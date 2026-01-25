@@ -1,0 +1,46 @@
+[project]
+name = "contextcommerce"
+version = "0.1.0"
+description = "Headless PIM & Commerce Backend for ContextUnity"
+dependencies = [
+    "django>=5.0.0",
+    "django-oscar>=3.2.0",
+    "wagtail>=6.0.0",
+    "psycopg2-binary>=2.9.0",
+    "django-environ>=0.11.0",
+    "django-htmx>=1.17.0",
+    "grpcio>=1.62.0",
+    "protobuf>=4.25.0",
+    "langgraph>=0.0.10",
+    "langchain>=0.1.0",
+    "contextcore @ file:///${PROJECT_ROOT}/../contextcore", # Local dependency
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-django>=4.8.0",
+    "pytest-cov>=4.1.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["tests.py", "test_*.py", "*_tests.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--tb=short",
+    "--strict-markers",
+    "--disable-warnings",
+    "--reuse-db",
+]
+testpaths = ["src"]
