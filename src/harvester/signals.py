@@ -1,15 +1,14 @@
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from .models import DealerProductCurrent
-from contextcore import ContextUnit
+from .models import DealerProduct
+from contextcore import ContextUnit, get_context_unit_logger
 from src.core.clients import BrainClient
 from django.conf import settings
-import logging
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
-@receiver(post_save, sender=DealerProductCurrent)
+@receiver(post_save, sender=DealerProduct)
 def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
     """
     Pushes incoming raw product data to Brain.
@@ -17,9 +16,13 @@ def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
     """
     try:
         brain_host = getattr(settings, "CONTEXT_BRAIN_HOST", "localhost:50051")
-        client = BrainClient(host=brain_host)
+        try:
+            client = BrainClient(host=brain_host)
+        except Exception:
+            return  # Brain client might not be init
 
-        content = f"Dealer Product: {instance.name}. Brand: {instance.brand_name}. SKU: {instance.sku}."
+        brand_name = instance.brand.name if instance.brand else "Unknown"
+        content = f"Dealer Product: {instance.name}. Brand: {brand_name}. SKU: {instance.sku}."
 
         unit = ContextUnit(
             payload={
@@ -35,7 +38,7 @@ def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
             security={"write": ["harvester:write"]},
         )
 
-        logger.info(f"Syncing dealer product {instance.sku} to Brain...")
+        logger.debug(f"Syncing dealer product {instance.sku} to Brain...")
         # TODO: Actually call client.upsert_taxonomy(unit) when async is set up
         _ = client, unit  # Suppress unused variable warnings for now
     except Exception as e:
