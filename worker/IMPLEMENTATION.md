@@ -1,55 +1,197 @@
-# ContextWorker: Orchestration & Automation
+# ContextWorker: Implementation Plan
 
 ## Overview
 
-ContextWorker is the **Job Runner** of the system. It handles long-running processes, scheduled tasks, and event-driven workflows. It does *not* contain business logic (which lives in Router Agents or Commerce Services) but *orchestrates* them.
+ContextWorker is the **Temporal Worker Infrastructure** for ContextUnity. It provides the core machinery for running workflows - module discovery, worker factory, and schedule management.
 
-## 1. Components
+**Key design**: Worker is pure infrastructure. All business modules live in ContextCommerce.
 
-### A. Harvester (Import Engine)
-*   **Role**: Fetches data from external suppliers (Files, API).
-*   **Flow**: Fetch -> Transform -> Brain (gRPC).
-*   **Status**: Migration from Commerce in progress. Orchestrator and logic moving to `contextworker/harvester`.
+## Architecture
 
-### B. Scheduler (Cron)
-*   **Role**: Triggers periodic tasks.
-*   **Tasks**:
-    *   `run_gardener`: Triggers Router's Gardener agent every X minutes.
-    *   `sync_horoshop`: Triggers Site Sync.
-*   **Implementation**: `APScheduler` (current), moving to Temporal (future).
-
-### C. Agents (Runners)
-*   **Role**: Wrappers to invoke Router Agents.
-*   **`GardenerAgent`**: Polls DB/Queue, invokes Router, writes results.
-*   **`HarvesterAgent`**: Wrapper around Harvester orchestrator.
-
-## 2. Architecture
-
-```mermaid
-graph TD
-    Scheduler -->|Trigger| HarvesterAgent
-    Scheduler -->|Trigger| GardenerAgent
-    
-    HarvesterAgent -- Fetch/Transform --> BrainDB[(Brain DB)]
-    
-    GardenerAgent -- 1. Poll Pending --> BrainDB
-    GardenerAgent -- 2. Classify --> Router[ContextRouter]
-    GardenerAgent -- 3. Write Result --> BrainDB
+```
+┌──────────────────────────────────────────────────────────────┐
+│                    ContextCommerce                            │
+│                                                               │
+│  dependencies:                                                │
+│    - contextworker (infrastructure)                           │
+│    - contextrouter (graphs)                                   │
+│    - django (ORM)                                             │
+│                                                               │
+│  modules/                                                     │
+│    harvester/   → Vendor data import                          │
+│    gardener/    → Product enrichment                          │
+│    sync/        → Channel sync                                │
+│                                                               │
+│  graphs/commerce/                                             │
+│    gardener/    → AI classification (LangGraph)               │
+│    lexicon/     → Content generation (LangGraph)              │
+│    matcher/     → Deduplication (LangGraph)                   │
+│                                                               │
+└──────────────────────────────────────────────────────────────┘
+                            │
+                            │ depends on
+                            ▼
+┌──────────────────────────────────────────────────────────────┐
+│                    ContextWorker                              │
+│                                                               │
+│  core/                                                        │
+│    registry.py  → Module discovery                            │
+│    worker.py    → Temporal worker factory                     │
+│                                                               │
+│  schedules.py   → Temporal schedule management CLI            │
+│  __main__.py    → python -m contextworker                     │
+│                                                               │
+│  harvester/     → Legacy orchestrator (used by modules)       │
+│                                                               │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-## 3. Implementation Order
+## Module Discovery
 
-### Phase 1: Harvester Migration ✅ COMPLETED
-- [x] **Orchestrator**: Logic in `contextworker/harvester/orchestrator.py`
-- [x] **Scheduler**: `contextworker/harvester/scheduler.py` with APScheduler
-- [x] **Suppliers**: Configs in `contextworker/harvester/suppliers/`
-- [x] **CLI**: `mise tasks` for harvest, sync-images, etc.
-- [x] **Image Sync**: `contextworker/harvester/sync_images.py`
+Worker discovers modules from installed packages:
 
-### Phase 2: Gardener Automation ✅ COMPLETED
-- [x] **Polling**: Scheduler triggers Gardener
-- [x] **Router Call**: Invokes Router Gardener graph
-- [x] **Write Back**: Updates `DealerProduct.enrichment` field
+```python
+# core/registry.py
+KNOWN_PACKAGES = [
+    "modules",                  # Running from Commerce dir
+    "contextcommerce.modules",  # pip installed
+]
 
-### Phase 3: Temporal Integration 📋 FUTURE
-- [ ] Replace `APScheduler` with Temporal workflows for better reliability and retries.
+def discover_plugins(self):
+    for package in KNOWN_PACKAGES:
+        try:
+            mod = importlib.import_module(package)
+            mod.register_all(self)
+            return
+        except ImportError:
+            continue
+```
+
+## Running
+
+### Docker Compose
+
+```yaml
+services:
+  django:
+    image: commerce:latest
+    command: python manage.py runserver 0.0.0.0:8000
+    
+  worker:
+    image: commerce:latest  # SAME IMAGE
+    command: python -m contextworker
+    deploy:
+      replicas: 3
+      
+  temporal:
+    image: temporalio/auto-setup:latest
+```
+
+### Local Development
+
+```bash
+# Install Commerce (includes Worker)
+cd contextcommerce
+uv sync
+
+# Run Worker
+python -m contextworker
+
+# Or run specific modules
+python -m contextworker --modules harvester gardener
+```
+
+### Schedules
+
+```bash
+# Create schedules
+python -m contextworker.schedules create --tenant-id myproject
+
+# List
+python -m contextworker.schedules list
+
+# Pause/unpause
+python -m contextworker.schedules pause gardener-every-5min-myproject
+```
+
+## Implementation Status
+
+### Phase 1: Harvester ✅
+- [x] Orchestrator with fetch/transform/save
+- [x] Supplier config loading
+- [x] Image sync
+- [x] Genericized (no project-specific code)
+
+### Phase 2: Temporal Workflows ✅
+- [x] HarvestWorkflow
+- [x] GardenerWorkflow
+- [x] SyncWorkflow
+- [x] Module registry
+- [x] Worker factory
+
+### Phase 3: Schedules ✅
+- [x] Temporal Schedules (replaced APScheduler)
+- [x] CLI for schedule management
+- [x] Default schedules (harvester-daily, gardener-every-5min)
+
+### Phase 4: Commerce Modules ✅
+- [x] Moved all modules to Commerce
+- [x] Django ORM in activities
+- [x] Direct graph imports
+- [x] Removed [commerce] optional dependency
+
+## Files Structure
+
+### Worker (infrastructure only)
+
+```
+contextworker/src/contextworker/
+├── __init__.py
+├── __main__.py         # CLI entry point
+├── schedules.py        # Schedule management CLI
+│
+├── core/
+│   ├── __init__.py
+│   ├── registry.py     # Module discovery
+│   └── worker.py       # Temporal worker factory
+│
+├── harvester/          # Legacy (used by Commerce modules)
+│   ├── orchestrator.py
+│   ├── config.py
+│   └── suppliers/
+│
+└── service.py          # gRPC service (optional)
+```
+
+### Commerce (modules)
+
+```
+contextcommerce/src/modules/
+├── __init__.py         # register_all()
+│
+├── harvester/
+│   ├── __init__.py     # register()
+│   ├── workflow.py
+│   └── activities.py   # Django ORM
+│
+├── gardener/
+│   ├── __init__.py
+│   ├── workflow.py
+│   └── activities.py   # Django ORM + graph import
+│
+└── sync/
+    ├── __init__.py
+    ├── workflow.py
+    ├── activities.py
+    └── adapters/
+        └── horoshop.py
+```
+
+## Environment Variables
+
+| Variable | Description |
+|----------|-------------|
+| `TEMPORAL_HOST` | Temporal server (default: localhost:7233) |
+| `DATABASE_URL` | PostgreSQL connection |
+| `PROJECT_DIR` | Project config directory |
+| `TENANT_ID` | Default tenant ID |
