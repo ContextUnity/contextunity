@@ -1,7 +1,18 @@
 import uuid
 import time
+from dataclasses import dataclass
+from typing import Tuple
 from django.utils.deprecation import MiddlewareMixin
-from contextcore import ContextToken, get_context_unit_logger
+from contextcore import get_context_unit_logger
+
+
+@dataclass
+class ContextToken:
+    """Simple placeholder for context token until contextcore implements it."""
+
+    token_id: str
+    permissions: Tuple[str, ...] = ()
+
 
 logger = get_context_unit_logger("contextcommerce.core.middleware")
 
