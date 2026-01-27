@@ -2,6 +2,7 @@
 name = "contextcommerce"
 version = "0.1.0"
 description = "Headless PIM & Commerce Backend for ContextUnity"
+requires-python = ">3.13"
 dependencies = [
     "django>=5.0.0",
     "django-oscar>=3.2.0",
@@ -13,7 +14,14 @@ dependencies = [
     "protobuf>=4.25.0",
     "langgraph>=0.0.10",
     "langchain>=0.1.0",
-    "contextcore @ file:///${PROJECT_ROOT}/../contextcore", # Local dependency
+    "contextcore",
+    "pandas>=2.0.0",
+    "openpyxl>=3.1.0",
+    "xlrd>=2.0.1",
+    "requests>=2.31.0",
+    "lxml>=5.1.0",
+    "boto3>=1.34.0",
+    "pillow>=10.0.0",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +40,11 @@ where = ["src"]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
+[dependency-groups]
+dev = [
+    "ruff>=0.14.14",
+]
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["tests.py", "test_*.py", "*_tests.py"]
@@ -44,3 +57,6 @@ addopts = [
     "--reuse-db",
 ]
 testpaths = ["src"]
+
+[tool.uv.sources]
+contextcore = { path = "../contextcore" }

@@ -27,6 +27,14 @@ run = "uv run python -m pytest tests/ -v"
 description = "Run unit tests only"
 run = "uv run python -m pytest tests/unit/ -v"
 
+[tasks.check]
+description = "Run all checks (lint + test + Django check)"
+run = "mise run lint && uv run python manage.py check && mise run test-unit"
+
+# =============================================================================
+# Django Commands
+# =============================================================================
+
 [tasks.migrate]
 description = "Run Django migrations"
 run = "uv run python manage.py migrate"
@@ -43,13 +51,31 @@ run = "uv run python manage.py runserver"
 description = "Start Django shell"
 run = "uv run python manage.py shell"
 
+[tasks.db_shell]
+description = "Connect to database via Django dbshell"
+run = "uv run python manage.py dbshell"
+
 [tasks.createsuperuser]
 description = "Create Django superuser"
 run = "uv run python manage.py createsuperuser"
 
-[tasks.check]
-description = "Run all checks (lint + test)"
-run = "mise run lint && mise run test-unit"
+# =============================================================================
+# Taxonomy Admin (stays in Commerce)
+# =============================================================================
+
+[tasks.taxonomy_sync]
+description = "Sync taxonomy from metadata"
+run = "uv run python manage.py taxonomy_sync"
+
+[tasks.taxonomy_import]
+description = "Import taxonomy from YAML file"
+run = "uv run python manage.py import_taxonomy_yaml"
+
+# =============================================================================
+# NOTE: Harvester commands moved to Worker!
+# Use: cd ../contextworker && mise run harvest
+# Or from project: cd ../projects/traverse && mise run harvest
+# =============================================================================
 
 [tasks.clean]
 description = "Clean cache files and build artifacts"

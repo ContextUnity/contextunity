@@ -12,7 +12,13 @@ env = environ.Env(
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Read .env file
-environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
+# Use static method to ensure variables are loaded into os.environ
+env_file = BASE_DIR / '.env'
+if env_file.exists():
+    environ.Env.read_env(str(env_file))
+else:
+    import warnings
+    warnings.warn(f'.env file not found at {env_file}. Using environment variables or defaults.')
 
 SECRET_KEY = env('SECRET_KEY')
 DEBUG = env.bool('DEBUG', default=False)
@@ -86,6 +92,7 @@ INSTALLED_APPS = [
     'django_htmx',
     'src.harvester', # Staging app
     'src.editor_ui.apps.EditorUiConfig', # Admin UI
+    'src.core', # Core utilities and management commands
 ]
 
 SITE_ID = 1
@@ -169,3 +176,34 @@ HAYSTACK_CONNECTIONS = {
 
 # ContextCore Logging Configuration
 # Setup logging at Django startup (see manage.py and config/__init__.py)
+
+# =====================================================
+# Cloudflare R2 Configuration (Image CDN)
+# =====================================================
+CLOUDFLARE_R2_ACCOUNT_ID = env('CLOUDFLARE_R2_ACCOUNT_ID', default='')
+CLOUDFLARE_R2_ACCESS_KEY_ID = env('CLOUDFLARE_R2_ACCESS_KEY_ID', default='')
+CLOUDFLARE_R2_SECRET_ACCESS_KEY = env('CLOUDFLARE_R2_SECRET_ACCESS_KEY', default='')
+CLOUDFLARE_R2_BUCKET_NAME = env('CLOUDFLARE_R2_BUCKET_NAME', default='product-images')
+CLOUDFLARE_R2_PUBLIC_URL = env('CLOUDFLARE_R2_PUBLIC_URL', default='https://cdn.example.com')
+S3_API_URL = env('S3_API_URL', default=None)  # Optional custom endpoint
+
+# =====================================================
+# Image Sync Worker Configuration
+# =====================================================
+IMAGE_SYNC_BATCH_SIZE = env.int('IMAGE_SYNC_BATCH_SIZE', default=100)
+IMAGE_SYNC_RATE_LIMIT = env.float('IMAGE_SYNC_RATE_LIMIT', default=10.0)
+
+# =====================================================
+# ContextRouter Configuration (LLM)
+# =====================================================
+CONTEXT_ROUTER_URL = env('CONTEXT_ROUTER_URL', default='http://contextfactory-router:8000')
+CONTEXT_ROUTER_API_KEY = env('CONTEXT_ROUTER_API_KEY', default='')
+CONTEXT_ROUTER_MODEL = env('CONTEXT_ROUTER_MODEL', default='google/gemini-2.0-flash-lite-preview-02-05')
+
+# =====================================================
+# ContextBrain Configuration (Taxonomy & Knowledge)
+# =====================================================
+CONTEXT_BRAIN_URL = env('CONTEXT_BRAIN_URL', default='localhost:50051')
+BRAIN_DATABASE_URL = env('BRAIN_DATABASE_URL', default='')
+BRAIN_CLIENT_MODE = env('BRAIN_CLIENT_MODE', default='grpc')  # 'grpc' or 'db'
+
