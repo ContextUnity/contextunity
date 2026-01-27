@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="uk" data-bs-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PIM Dashboard | ContextCommerce</title>
+    <meta name="description"
+        content="Product Information Management Dashboard - manage dealer products, pricing, and inventory">
+
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- AG Grid CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.1/styles/ag-grid.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.1/styles/ag-theme-balham.css" rel="stylesheet">
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --ag-font-size: 12px;
+            --pim-accent: #6366f1;
+            --pim-accent-hover: #4f46e5;
+            --pim-success: #10b981;
+            --pim-warning: #f59e0b;
+            --pim-danger: #ef4444;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            min-height: 100vh;
+        }
+
+        [data-bs-theme="dark"] body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+        }
+
+        /* Header */
+        .pim-header {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+            padding: 0.5rem 1.25rem;
+        }
+
+        [data-bs-theme="dark"] .pim-header {
+            background: rgba(30, 41, 59, 0.8);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .pim-logo {
+            font-size: 1.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--pim-accent), #a855f7);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        /* Stats Cards */
+        .stats-card {
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 12px;
+            padding: 1rem 1.25rem;
+            border: 1px solid rgba(0, 0, 0, 0.05);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .stats-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+        }
+
+        [data-bs-theme="dark"] .stats-card {
+            background: rgba(51, 65, 85, 0.6);
+            border-color: rgba(255, 255, 255, 0.05);
+        }
+
+        .stats-value {
+            font-size: 1.75rem;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .stats-label {
+            font-size: 0.75rem;
+            color: var(--bs-secondary-color);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Toolbar */
+        .pim-toolbar {
+            background: rgba(255, 255, 255, 0.6);
+            border-radius: 12px;
+            padding: 0.75rem 1rem;
+            margin-bottom: 1rem;
+        }
+
+        [data-bs-theme="dark"] .pim-toolbar {
+            background: rgba(51, 65, 85, 0.4);
+        }
+
+        .search-input {
+            background: transparent;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+            padding: 0.5rem 1rem 0.5rem 2.5rem;
+            transition: all 0.2s;
+        }
+
+        .search-input:focus {
+            border-color: var(--pim-accent);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+        }
+
+        [data-bs-theme="dark"] .search-input {
+            border-color: rgba(255, 255, 255, 0.1);
+            color: var(--bs-body-color);
+        }
+
+        /* Table Container */
+        .table-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 12px;
+            border: 1px solid rgba(0, 0, 0, 0.05);
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+        }
+
+        [data-bs-theme="dark"] .table-container {
+            background: rgba(30, 41, 59, 0.9);
+            border-color: rgba(255, 255, 255, 0.05);
+        }
+
+        /* AG Grid Theme Overrides */
+        .ag-theme-balham {
+            --ag-font-family: 'Inter', sans-serif;
+        }
+
+        [data-bs-theme="dark"] .ag-theme-balham {
+            --ag-background-color: transparent !important;
+            --ag-foreground-color: #e2e8f0 !important;
+            --ag-border-color: rgba(255, 255, 255, 0.1) !important;
+            --ag-header-background-color: rgba(51, 65, 85, 0.5) !important;
+            --ag-header-foreground-color: #e2e8f0 !important;
+            --ag-row-hover-color: rgba(99, 102, 241, 0.1) !important;
+            --ag-odd-row-background-color: rgba(0, 0, 0, 0.02) !important;
+            --ag-selected-row-background-color: rgba(99, 102, 241, 0.2) !important;
+        }
+
+        [data-bs-theme="light"] .ag-theme-balham {
+            --ag-background-color: transparent !important;
+            --ag-row-hover-color: rgba(99, 102, 241, 0.05) !important;
+            --ag-selected-row-background-color: rgba(99, 102, 241, 0.1) !important;
+        }
+
+        .ag-theme-balham .ag-cell {
+            line-height: 28px !important;
+            display: flex;
+            align-items: center;
+        }
+
+        /* Status Badges */
+        .status-badge {
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+
+        .status-raw {
+            background: #94a3b8;
+            color: white;
+        }
+
+        .status-normalized {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .status-enriched {
+            background: #8b5cf6;
+            color: white;
+        }
+
+        .status-matched {
+            background: #10b981;
+            color: white;
+        }
+
+        .status-manual_review {
+            background: #f59e0b;
+            color: #1e293b;
+        }
+
+        .status-ignored {
+            background: #ef4444;
+            color: white;
+        }
+
+        /* Price Cells */
+        .price-sale {
+            color: var(--pim-danger);
+            font-weight: 600;
+        }
+
+        .price-retail {
+            color: var(--bs-secondary-color);
+        }
+
+        /* Theme Toggle Button */
+        .theme-toggle {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            background: transparent;
+            transition: all 0.2s;
+        }
+
+        .theme-toggle:hover {
+            background: rgba(99, 102, 241, 0.1);
+            border-color: var(--pim-accent);
+        }
+
+        [data-bs-theme="dark"] .theme-toggle {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        /* Loading Spinner */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.5);
+            /* More transparent */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease-in-out;
+        }
+
+        .loading-overlay.visible {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        [data-bs-theme="dark"] .loading-overlay {
+            background: rgba(15, 23, 42, 0.5);
+        }
+
+
+        /* Quick Filters */
+        .quick-filter {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            background: transparent;
+            cursor: pointer;
+            transition: all 0.2s;
+            color: var(--bs-body-color);
+        }
+
+        .quick-filter:hover,
+        .quick-filter.active {
+            background: var(--pim-accent);
+            color: white;
+            border-color: var(--pim-accent);
+        }
+
+        [data-bs-theme="dark"] .quick-filter {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        /* Fix AG Grid Floating Filter & Menu Transparency */
+        .ag-theme-balham .ag-menu,
+        .ag-theme-balham .ag-filter-wrapper,
+        .ag-theme-balham .ag-floating-filter-body {
+            background-color: var(--bs-body-bg) !important;
+            color: var(--bs-body-color) !important;
+        }
+
+        [data-bs-theme="dark"] .ag-theme-balham .ag-menu,
+        [data-bs-theme="dark"] .ag-theme-balham .ag-filter-wrapper {
+            background-color: #2d3436 !important;
+            border: 1px solid #636e72 !important;
+        }
+
+        .smart-filter-input {
+            width: 100%;
+            padding: 4px 8px;
+            border: 1px solid var(--bs-border-color);
+            border-radius: 4px;
+            font-size: 12px;
+            background: var(--bs-body-bg);
+            color: var(--bs-body-color);
+        }
+
+        .smart-filter-input:focus {
+            outline: none;
+            border-color: var(--pim-accent);
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 4px;
+        }
+
+        [data-bs-theme="dark"] ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        /* Gallery Modal Styles */
+        .gallery-thumb {
+            width: 80px;
+            height: 80px;
+            object-fit: contain;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .gallery-thumb:hover {
+            transform: scale(1.1);
+            border-color: var(--pim-accent);
+        }
+
+        .gallery-main {
+            width: 100%;
+            max-height: 400px;
+            object-fit: contain;
+            margin-bottom: 1rem;
+        }
+
+        .description-content {
+            font-size: 1rem;
+            line-height: 1.6;
+            max-height: 50vh;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            background: rgba(0, 0, 0, 0.05);
+            padding: 1rem;
+            border-radius: 8px;
+        }
+
+        .modal-80 {
+            max-width: 85% !important;
+        }
+
+        .gallery-main {
+            width: 100%;
+            max-height: 550px;
+            object-fit: contain;
+            margin-bottom: 1rem;
+            background: white;
+            border-radius: 8px;
+        }
+
+        .modal-content-full {
+            min-height: 80vh;
+        }
+
+        .action-icon {
+            cursor: pointer;
+            color: var(--pim-accent);
+            font-size: 1.2rem;
+            transition: color 0.2s;
+        }
+
+        .action-icon:hover {
+            color: var(--pim-accent-hover);
+        }
+    </style>
+</head>
+
+<body class="d-flex flex-column vh-100 overflow-hidden">
+
+    <!-- Header -->
+    <header class="pim-header d-flex align-items-center gap-2">
+        <!-- Left: Logo & Filters -->
+        <div class="d-flex align-items-center gap-2">
+            <span class="pim-logo me-2" title="PIM Dashboard" style="cursor: pointer;">
+                <i class="bi bi-box-seam"></i>
+            </span>
+
+            <select id="dealer-filter" class="form-select form-select-sm" style="width: 140px; border-radius: 8px;">
+                <option value="">All Dealers</option>
+            </select>
+            <select id="brand-filter" class="form-select form-select-sm" style="width: 140px; border-radius: 8px;">
+                <option value="">All Brands</option>
+            </select>
+            <div class="d-flex align-items-center">
+                <select id="status-filter" class="form-select form-select-sm" style="width: 130px; border-radius: 8px;">
+                    <option value="">All Statuses</option>
+                </select>
+                <i class="bi bi-info-circle ms-2 text-secondary cursor-pointer" id="stats-info" data-bs-toggle="tooltip"
+                    data-bs-html="true" title="<div class='text-start'>
+                    <div class='mb-1 text-primary'><strong>Total: {{ stats.total_products }}</strong></div>
+                    <div class='small'>Dealers: {{ stats.dealers }}</div>
+                    <div class='small'>Brands: {{ stats.brands }}</div>
+                    <hr class='my-1'>
+                    <div class='small'>Raw: {{ stats.raw }}</div>
+                    <div class='small'>Normalized: {{ stats.normalized }}</div>
+                    <div class='small' style='color:#8b5cf6'>Enriched: {{ stats.enriched }}</div>
+                    <div class='small'>Matched: {{ stats.matched }}</div>
+                    <div class='small text-warning'>Review: {{ stats.manual_review }}</div>
+                   </div>" style="cursor: help;"></i>
+            </div>
+        </div>
+
+        <!-- Center: Search & Clear -->
+        <div class="d-flex align-items-center gap-2 mx-auto" style="width: 100%; max-width: 500px;">
+            <div class="position-relative flex-grow-1">
+                <i class="bi bi-search position-absolute"
+                    style="left: 12px; top: 50%; transform: translateY(-50%); color: var(--bs-secondary-color);"></i>
+                <input type="text" id="search-input" class="form-control form-control-sm search-input"
+                    placeholder="Space (narrow), , (or), + (add), - (exclude), >/< (remainder)" style="height: 32px;">
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" id="btn-clear-filters" title="Clear search and filters"
+                style="height: 32px; border-radius: 8px;">
+                <i class="bi bi-x-circle"></i>
+            </button>
+        </div>
+
+        <!-- Right: Export, Stats, Links -->
+        <div class="d-flex align-items-center gap-2">
+            <div class="text-secondary small me-2 d-none d-xl-block">
+                <span id="row-count">0</span> / <span id="total-count">{{ stats.total_products|default:0 }}</span>
+            </div>
+
+            <button class="btn btn-sm btn-outline-primary" id="btn-export-csv" title="Export CSV"
+                style="height: 32px; border-radius: 8px;">
+                <i class="bi bi-download"></i> <span class="d-none d-lg-inline">Export</span>
+            </button>
+
+            <div class="vr mx-1"></div>
+
+            <button id="btn-refresh" class="btn btn-sm btn-outline-secondary" title="Refresh data"
+                style="width: 32px; height: 32px; border-radius: 8px; padding: 0;">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+
+            <a href="/django-admin/harvester/dealerproduct/" class="btn btn-sm btn-outline-secondary" target="_blank"
+                title="Django Admin"
+                style="width: 32px; height: 32px; border-radius: 8px; padding: 0; display: flex; align-items: center; justify-content: center;">
+                <i class="bi bi-gear"></i>
+            </a>
+
+            <a href="/dashboard/" class="btn btn-sm btn-outline-secondary" target="_blank" title="Oscar Dashboard"
+                style="width: 32px; height: 32px; border-radius: 8px; padding: 0; display: flex; align-items: center; justify-content: center;">
+                <i class="bi bi-shop"></i>
+            </a>
+
+            <button id="theme-toggle" class="theme-toggle" title="Toggle dark mode">
+                <i class="bi bi-moon-fill"></i>
+            </button>
+
+            <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.75rem; border-radius: 6px;">
+                <i class="bi bi-clock me-1"></i><span id="last-updated">--:--:--</span>
+            </span>
+        </div>
+    </header>
+
+
+    <!-- Main Content -->
+    <main class="flex-grow-1 p-3 d-flex flex-column overflow-hidden">
+
+
+        <!-- Table -->
+        <div class="table-container flex-grow-1 position-relative">
+            <div id="loading-overlay" class="loading-overlay">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+            <div id="products-grid" class="ag-theme-balham w-100 h-100"></div>
+        </div>
+
+    </main>
+
+    <!-- Product Detail Modal -->
+    <div class="modal fade" id="productDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-80 modal-dialog-centered">
+            <div class="modal-content modal-content-full">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modal-product-name">Product Details</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div id="gallery-container">
+                                <img id="main-product-image" src="" class="gallery-main img-fluid d-none" alt="Product">
+                                <div id="thumbnail-row" class="d-flex flex-wrap gap-2 mt-2"></div>
+                            </div>
+                            <div id="no-images-msg" class="text-muted small d-none">No images available for this
+                                product.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <h6>Description</h6>
+                            <div id="product-description" class="description-content text-secondary mb-3"></div>
+                            <div id="no-desc-msg" class="text-muted small d-none mb-3">No description available.</div>
+
+                            <h6>Parameters</h6>
+                            <div id="product-params" class="small text-secondary">
+                                <table class="table table-sm table-borderless">
+                                    <tbody id="params-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.1/dist/ag-grid-community.min.js"></script>
+
+    <script>
+        // State
+        let gridApi = null;
+        const STORAGE_KEY_THEME = 'pim_theme';
+
+        // Theme handling
+        function initTheme() {
+            const themeBtn = document.getElementById('theme-toggle');
+
+            const getPreferredTheme = () => {
+                const stored = localStorage.getItem(STORAGE_KEY_THEME);
+                if (stored) return stored;
+                return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            };
+
+            const setTheme = (theme) => {
+                document.documentElement.setAttribute('data-bs-theme', theme);
+                localStorage.setItem(STORAGE_KEY_THEME, theme);
+                const icon = themeBtn.querySelector('i');
+                icon.className = theme === 'dark' ? 'bi bi-sun-fill' : 'bi bi-moon-fill';
+            };
+
+            setTheme(getPreferredTheme());
+
+            themeBtn.addEventListener('click', () => {
+                const current = document.documentElement.getAttribute('data-bs-theme');
+                setTheme(current === 'dark' ? 'light' : 'dark');
+            });
+        }
+
+        // Status cell renderer
+        function statusCellRenderer(params) {
+            if (!params.data || !params.value) return '';
+            const statusClass = 'status-' + params.value;
+            return `<span class="status-badge ${statusClass}">${params.data.status_display || params.value}</span>`;
+        }
+
+        // Price cell renderer
+        function priceCellRenderer(params) {
+            if (!params.data) return '-';
+            const data = params.data;
+            if (!data.price_retail_uah && !data.price_sale_uah) return '-';
+
+            if (data.price_sale_uah && data.price_sale_uah < data.price_retail_uah) {
+                return `<span class="price-sale">${data.price_sale_uah.toLocaleString('uk-UA')}</span> / <span class="price-retail">${data.price_retail_uah.toLocaleString('uk-UA')}</span>`;
+            }
+            if (data.price_retail_uah) {
+                return `<span>${data.price_retail_uah.toLocaleString('uk-UA')}</span>`;
+            }
+            return '-';
+        }
+
+        // Actions cell renderer
+        function actionsCellRenderer(params) {
+            if (!params.data) return '';
+            const images = params.data.images || [];
+            const description = params.data.description || '';
+            const params_data = params.data.params || {};
+
+            if (images.length === 0 && !description && Object.keys(params_data).length === 0) return '';
+
+            // Use string ID to avoid JS errors with string-based node IDs
+            return `
+                <i class="bi bi-eye action-icon" onclick="showProductDetails('${params.node.id}')" title="View details"></i>
+            `;
+        }
+
+        // Smart Text Filter Component
+        class SmartTextFilter {
+            init(params) {
+                this.params = params;
+                this.filterText = '';
+                this.gui = document.createElement('div');
+                this.gui.style.padding = '8px';
+                this.gui.innerHTML = `<input type="text" class="smart-filter-input" placeholder="Smart filter...">`;
+                this.input = this.gui.querySelector('input');
+                this.input.addEventListener('input', () => {
+                    this.filterText = this.input.value;
+                    this.params.filterChangedCallback();
+                });
+            }
+            getGui() { return this.gui; }
+            doesFilterPass(params) { return true; } // Filtering happens server-side
+            isFilterActive() { return !!this.filterText; }
+            getModel() { return this.filterText ? { filter: this.filterText, type: 'smart' } : null; }
+            setModel(model) {
+                this.filterText = model ? model.filter : '';
+                if (this.input) this.input.value = this.filterText;
+            }
+        }
+
+        const columnDefs = [
+            { headerName: '', field: 'actions', width: 50, cellRenderer: actionsCellRenderer, pinned: 'left', sortable: false, filter: false },
+            { headerName: 'SKU', field: 'sku', width: 130, filter: SmartTextFilter, pinned: 'left' },
+            {
+                headerName: 'Name',
+                field: 'name',
+                flex: 1,
+                minWidth: 300,
+                filter: SmartTextFilter,
+                tooltipField: 'name',
+                cellRenderer: function (params) {
+                    if (!params.data || !params.value) return '';
+                    const name = params.value;
+                    const url = params.data.url;
+                    const shortText = name.length > 70 ? name.substring(0, 70) + '...' : name;
+
+                    // Escape HTML to prevent XSS
+                    const escapeHtml = (text) => {
+                        const div = document.createElement('div');
+                        div.textContent = text;
+                        return div.innerHTML;
+                    };
+
+                    if (url) {
+                        const escapedUrl = escapeHtml(url);
+                        return '<a href="' + escapedUrl + '" target="_blank" style="color: inherit; text-decoration: none;" title="' + escapeHtml(name) + '">' + escapeHtml(shortText) + '</a>';
+                    }
+                    return escapeHtml(shortText);
+                }
+            },
+            { headerName: 'Dealer', field: 'dealer_name', width: 120, filter: SmartTextFilter },
+            { headerName: 'Brand', field: 'brand_name', width: 120, filter: SmartTextFilter },
+            { headerName: 'Category', field: 'category', width: 180, filter: SmartTextFilter },
+            { headerName: 'Price (UAH)', field: 'price_retail_uah', width: 140, cellRenderer: priceCellRenderer, filter: 'agNumberColumnFilter' },
+            { headerName: 'Stock', field: 'quantity', width: 80, filter: 'agNumberColumnFilter' },
+            { headerName: 'Status', field: 'status', width: 120, cellRenderer: statusCellRenderer, filter: 'agTextColumnFilter' },
+            { headerName: 'Variant', field: 'variant', width: 120, filter: 'agTextColumnFilter' },
+            {
+                headerName: 'Updated', field: 'updated_at', width: 160, filter: 'agDateColumnFilter',
+                valueFormatter: p => p.value ? new Date(p.value).toLocaleString('uk-UA') : ''
+            },
+        ];
+
+        // Data source for server-side model
+        const dataSource = {
+            getRows: function (params) {
+                const filters = getFilters();
+                const sortModel = params.sortModel;
+
+                let sortField = 'updated_at';
+                let sortOrder = 'desc';
+
+                if (sortModel.length > 0) {
+                    sortField = sortModel[0].colId;
+                    sortOrder = sortModel[0].sort;
+                }
+
+                const queryParams = new URLSearchParams({
+                    startRow: params.startRow,
+                    endRow: params.endRow,
+                    sortField: sortField,
+                    sortOrder: sortOrder,
+                    filterModel: JSON.stringify(params.filterModel),
+                    ...filters
+                });
+
+                fetch(`/ag-ui/products/api/?${queryParams}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        params.successCallback(data.rows, data.totalCount);
+                        document.getElementById('row-count').textContent = data.totalCount;
+                        document.getElementById('total-count').textContent = "{{ stats.total_products|default:0 }}";
+                        document.getElementById('last-updated').textContent = new Date().toLocaleTimeString('uk-UA');
+                        hideLoading();
+                    })
+                    .catch(error => {
+                        console.error('Error fetching data:', error);
+                        params.failCallback();
+                        hideLoading();
+                    });
+            }
+        };
+
+        // Grid options
+        const gridOptions = {
+            columnDefs: columnDefs,
+            defaultColDef: {
+                sortable: true,
+                resizable: true,
+                filter: true,
+            },
+            rowModelType: 'infinite',
+            cacheBlockSize: 100,
+            cacheOverflowSize: 2,
+            maxConcurrentDatasourceRequests: 1,
+            infiniteInitialRowCount: 100,
+            maxBlocksInCache: 10,
+            rowHeight: 36,
+            headerHeight: 40,
+            animateRows: true,
+            rowSelection: 'multiple',
+            suppressRowClickSelection: true,
+            onGridReady: function (params) {
+                gridApi = params.api;
+                params.api.setGridOption('datasource', dataSource);
+            }
+        };
+
+        // Initialize grid
+        function initGrid() {
+            const gridDiv = document.getElementById('products-grid');
+            agGrid.createGrid(gridDiv, gridOptions);
+        }
+
+        // Get current filter values
+        function getFilters() {
+            return {
+                dealer: document.getElementById('dealer-filter').value,
+                brand: document.getElementById('brand-filter').value,
+                status: document.getElementById('status-filter').value,
+                search: document.getElementById('search-input').value,
+            };
+        }
+
+        // Load filter options
+        function loadFilters() {
+            fetch('/ag-ui/products/api/filters/')
+                .then(response => response.json())
+                .then(data => {
+                    // Populate dealers
+                    const dealerSelect = document.getElementById('dealer-filter');
+                    data.dealers.forEach(d => {
+                        const opt = document.createElement('option');
+                        opt.value = d.code;
+                        opt.textContent = d.name;
+                        dealerSelect.appendChild(opt);
+                    });
+
+                    // Populate brands
+                    const brandSelect = document.getElementById('brand-filter');
+                    data.brands.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b;
+                        opt.textContent = b;
+                        brandSelect.appendChild(opt);
+                    });
+
+                    // Populate statuses
+                    const statusSelect = document.getElementById('status-filter');
+                    data.statuses.forEach(s => {
+                        const opt = document.createElement('option');
+                        opt.value = s[0];
+                        opt.textContent = s[1];
+                        statusSelect.appendChild(opt);
+                    });
+                });
+        }
+
+        // Refresh data
+        function refreshData() {
+            showLoading();
+            if (gridApi) {
+                gridApi.purgeInfiniteCache();
+            }
+        }
+
+        // Loading state with debounce
+        let loadingTimeout;
+
+        function showLoading() {
+            clearTimeout(loadingTimeout);
+            loadingTimeout = setTimeout(() => {
+                document.getElementById('loading-overlay').classList.add('visible');
+            }, 200);
+        }
+
+        function hideLoading() {
+            clearTimeout(loadingTimeout);
+            document.getElementById('loading-overlay').classList.remove('visible');
+        }
+
+        // Export to CSV
+        function exportCsv() {
+            if (gridApi) {
+                gridApi.exportDataAsCsv({
+                    fileName: `pim-products-${new Date().toISOString().split('T')[0]}.csv`
+                });
+            }
+        }
+
+        // Clear filters
+        function clearFilters() {
+            document.getElementById('dealer-filter').value = '';
+            document.getElementById('brand-filter').value = '';
+            document.getElementById('status-filter').value = '';
+            document.getElementById('search-input').value = '';
+            refreshData();
+        }
+
+        // Event listeners
+        function initEventListeners() {
+            // Filters
+            ['dealer-filter', 'brand-filter', 'status-filter'].forEach(id => {
+                document.getElementById(id).addEventListener('change', refreshData);
+            });
+
+            // Search with debounce
+            let searchTimeout;
+            document.getElementById('search-input').addEventListener('input', () => {
+                clearTimeout(searchTimeout);
+                searchTimeout = setTimeout(refreshData, 300);
+            });
+
+            // Buttons
+            document.getElementById('btn-refresh').addEventListener('click', refreshData);
+            document.getElementById('btn-clear-filters').addEventListener('click', clearFilters);
+            document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
+
+            // Initialize tooltips
+            const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            tooltipTriggerList.map(function (tooltipTriggerEl) {
+                return new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+        }
+
+        // Product details modal logic
+        function showProductDetails(rowId) {
+            if (!gridApi) return;
+            const rowNode = gridApi.getRowNode(rowId);
+            if (!rowNode) {
+                console.error('Row node not found for ID:', rowId);
+                return;
+            }
+            const data = rowNode.data;
+
+            document.getElementById('modal-product-name').textContent = data.name;
+
+            // Description
+            const descEl = document.getElementById('product-description');
+            const noDescEl = document.getElementById('no-desc-msg');
+            if (data.description) {
+                // If description contains HTML tags, use innerHTML. Otherwise, use textContent with pre-wrap
+                if (data.description.includes('<') && data.description.includes('>')) {
+                    descEl.innerHTML = data.description;
+                } else {
+                    descEl.textContent = data.description;
+                }
+                descEl.classList.remove('d-none');
+                noDescEl.classList.add('d-none');
+            } else {
+                descEl.classList.add('d-none');
+                noDescEl.classList.remove('d-none');
+            }
+
+            // Params & Metadata
+            const paramsBody = document.getElementById('params-body');
+            paramsBody.innerHTML = '';
+
+            // Collect all attributes
+            const params = data.params || {};
+            const metadata = data.metadata || {};
+
+            // Combine them, avoiding duplicates where metadata might have been extracted from params
+            const combined = { ...params };
+            for (const [key, value] of Object.entries(metadata)) {
+                if (key !== 'sku_history') { // Skip technical history
+                    combined[`[META] ${key}`] = value;
+                }
+            }
+
+            if (Object.keys(combined).length > 0) {
+                for (const [key, value] of Object.entries(combined)) {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <th class="ps-0 py-1" style="width: 40%">${key}</th>
+                        <td class="py-1 text-break">${value}</td>
+                    `;
+                    paramsBody.appendChild(row);
+                }
+            } else {
+                paramsBody.innerHTML = '<tr><td colspan="2" class="text-muted small ps-0">No parameters available.</td></tr>';
+            }
+
+            // Gallery
+            const mainImg = document.getElementById('main-product-image');
+            const thumbRow = document.getElementById('thumbnail-row');
+            const noImgEl = document.getElementById('no-images-msg');
+
+            thumbRow.innerHTML = '';
+            const images = data.images || [];
+
+            if (images.length > 0) {
+                mainImg.src = images[0];
+                mainImg.classList.remove('d-none');
+                noImgEl.classList.add('d-none');
+
+                images.forEach(imgUrl => {
+                    const thumb = document.createElement('img');
+                    thumb.src = imgUrl;
+                    thumb.className = 'gallery-thumb';
+                    thumb.onclick = () => mainImg.src = imgUrl;
+                    thumbRow.appendChild(thumb);
+                });
+            } else {
+                mainImg.classList.add('d-none');
+                noImgEl.classList.remove('d-none');
+            }
+
+            const modalElement = document.getElementById('productDetailModal');
+            const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+            modal.show();
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            initTheme();
+            initGrid();
+            loadFilters();
+            initEventListeners();
+        });
+    </script>
+</body>
+
+</html>
