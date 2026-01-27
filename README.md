@@ -1,103 +1,149 @@
 # ContextUnity Plans
 
-This directory contains all plans for all ContextUnity components.
+## 🎯 CONTEXT UNITY — FOREVER!
 
-## Plan Organization
+**ContextUnity** is the central umbrella that brings all services together into unprecedented synergy. Each component has a specific role, but together they form a unified AI platform.
+
+```
+                        ┌───────────────────────┐
+                        │     ContextUnity      │
+                        │   (The Orchestrator)  │
+                        └───────────┬───────────┘
+                                    │
+        ┌───────────────────────────┼───────────────────────────┐
+        │                           │                           │
+        ▼                           ▼                           ▼
+┌───────────────┐           ┌───────────────┐           ┌───────────────┐
+│ ContextRouter │◄─────────►│ ContextBrain  │◄──────────│ ContextWorker │
+│   (Gateway)   │   gRPC    │   (Memory)    │   gRPC    │    (Jobs)     │
+└───────┬───────┘           └───────────────┘           └───────┬───────┘
+        │                           ▲                           │
+        │                           │                           │
+        ▼                           │                           ▼
+┌───────────────┐           ┌───────────────┐           ┌───────────────┐
+│  ContextCore  │           │ContextShield  │           │ContextCommerce│
+│   (Protos)    │           │  (Security)   │           │    (PIM)      │
+└───────────────┘           └───────────────┘           └───────────────┘
+```
+
+## Directory Structure
 
 ```
 plans/
-├── commerce/       # ContextCommerce e-commerce platform
-├── router/         # ContextRouter AI gateway
-│   ├── core/       # Core functionality (Postgres migration, Voice, etc.)
-│   ├── pro/        # Enterprise/Pro features (Memory, Plugins, etc.)
-│   └── security/   # Security hardening
-├── brain/          # ContextBrain RAG engine
-├── studio/         # ContextStudio IDE
-├── shield/         # ContextShield security layer
-├── zero/           # ContextZero privacy/persona services
-├── view/           # ContextView frontend SDK
-└── net/            # ContextNet networking layer
+├── commerce/       # ContextCommerce PIM (9 plans)
+├── router/         # ContextRouter AI Gateway (11 active plans)
+├── brain/          # ContextBrain Knowledge Store (3 plans)
+├── worker/         # ContextWorker Job Runner (1 plan)
+├── core/           # ContextCore Protos & Contracts (1 plan)
+├── shield/         # ContextShield Security (7 plans)
+├── spatial/        # ContextSpatial 3D (3 plans)
+├── studio/         # ContextStudio IDE (2 plans)
+├── zero/           # ContextZero Privacy (1 plan)
+├── view/           # ContextView Frontend (1 plan)
+├── net/            # ContextNet Networking (1 plan)
+└── archive/        # Archived plans (26 files)
 ```
 
-## Naming Convention
+## 🚨 Critical Priority: gRPC Integration
 
-**Complexity-based prefixes (MANDATORY):**
-- `low-** - Low complexity, quick implementation, low risk
-- `mid-** - Medium complexity, requires planning, moderate risk
-- `high-** - High complexity, major changes, high risk/impact
+**Without gRPC, ContextToken/ContextUnit cannot work!**
 
-**Examples:**
-- `low-gcs-fuse-assets.md` - Low complexity GCS FUSE setup
-- `mid-multi-provider-models-fallback.md` - Medium complexity multi-provider layer
-- `high-postgres-pgvector-knowledge-store.md` - High complexity Postgres migration
+| Service | gRPC Status | Impact |
+|---------|-------------|--------|
+| Brain | 📋 TODO | Router can't validate tokens |
+| Commerce | 📋 TODO | Direct DB bypasses security |
+| Worker | 📋 TODO | No audit trail |
 
-## Plan States
+## Current Status (2026-01)
 
-- **ACTIVE** - Currently being worked on
-- **READY** - Ready for implementation
-- **DONE** - Completed implementation (moved to `done/` subdirectories)
-- **DEFERRED** - Future consideration
-- **OBSOLETE** - No longer relevant (can be deleted)
+### ✅ Completed
 
-## Related Documentation
+| Component | Implementation |
+|-----------|----------------|
+| Gardener Agent | `contextrouter/cortex/graphs/gardener.py` (753 lines) |
+| Harvester Migration | `contextworker/harvester/` |
+| Brain Schema | pgvector + ltree + Cognee |
+| DealerProduct Enrichment | Single JSON field pattern |
 
-See `/home/oleksii/Projects/contextrouter-plan/CONTEXT.md` for:
-- Safety rules (MANDATORY)
-- Plan creation guidelines
-- Plan quality standards
-- File operation protocols
-- Emergency recovery procedures
+### 🔄 In Progress
 
-See `/home/oleksii/Projects/contextrouter-plan/ROADMAP.md` for:
-- Executive summary
-- Implementation roadmap (Phases 1-5)
-- Cross-cutting concerns
-- Dependencies and prerequisites
+| Task | Location | Priority |
+|------|----------|----------|
+| **gRPC Brain Services** | `brain/IMPLEMENTATION-ORDER.md` | 🔴 CRITICAL |
+| Matcher Agent | `commerce/langgraph-agents.md` | High |
+| Connectors Module | `commerce/connectors-architecture.md` | Medium |
 
-## Component-Specific Plans
+### 📋 Pending
 
-### ContextCommerce (commerce/)
-The e-commerce platform with Django/Oscar admin interface.
+- Site Integration Horoshop
+- Supplier Admin Config
+- Admin Copilot Interface
+- Canonical Product Model
+- MCP Apps Integration
 
-**Plans:**
-- admin-copilot-interace.md - AI-powered admin copilot
-- horoshop-api-sync.md - Horoshop API integration
-- mcp-apps-integration.md - MCP Apps for interactive UIs
-- site-sync-architecture.md - Site sync data model
-- vector-taxonomy-kb.md - Vector KB integration
+## Component Plans
 
-### ContextRouter (router/)
-The central AI gateway and orchestration layer.
+### ContextCommerce (commerce/) — The PIM
 
-**core/ Plans:**
-- postgreSQL migration, Voice assistants, etc.
+| Plan | Status |
+|------|--------|
+| `IMPLEMENTATION-ORDER.md` | Master |
+| `product-enrichment-pipeline.md` | ✅ Core Done |
+| `langgraph-agents.md` | 🔄 Partial |
+| `connectors-architecture.md` | 📋 NEW |
+| `site-integration-horoshop.md` | 📋 Phase 0 |
+| `supplier-admin-config.md` | 📋 Pending |
+| `admin-copilot-interface.md` | 📋 Pending |
+| `canonical-product-model.md` | 📋 Pending |
+| `mcp-apps-integration.md` | 📋 Pending |
 
-**pro/ Plans:**
-- Memory architecture, Plugins, Enterprise features
+### ContextRouter (router/) — The Gateway
 
-**security/ Plans:**
-- Security hardening, compliance, secrets management
+| Plan | Status |
+|------|--------|
+| `IMPLEMENTATION-ORDER.md` | Master |
+| `retrieval-architecture.md` | ✅ Active |
+| `high-unified-memory-architecture.md` | 📋 Pro |
+| `high-plugin-architecture.md` | 📋 Future |
+| `high-observability-provenance-tracing.md` | 📋 Active |
+| `high-google-voice-personal-assistant.md` | 📋 Pro |
+| `mid-multi-instance-scaling.md` | 📋 Future |
+| `high-rag-settings-evaluation-framework.md` | 📋 DevTool |
+| `low-gcs-fuse-assets.md` | 📋 Infra |
+| `high-pro-postgres-memory-suite.md` | 📋 Pro |
 
-### Other Components
-- **brain/** - RAG engine, knowledge graphs, ingestion
-- **studio/** - Visual editor, Pulumi deployment
-- **shield/** - Security validation, threat detection
-- **zero/** - Privacy, persona injection, voice morphing
-- **view/** - Frontend SDK, spatial visualization
-- **net/** - Networking, service mesh (deferred)
+### ContextBrain (brain/) — The Memory
 
-## Getting Started
+| Plan | Status |
+|------|--------|
+| `IMPLEMENTATION-ORDER.md` | 🔄 Phase 2 |
+| `README.md` | Docs |
+| `knowledge-architecture.md` | Docs |
 
-1. Read `CONTEXT.md` for safety rules and guidelines
-2. Review `ROADMAP.md` for implementation phases
-3. Check component-specific README files for detailed plans
-4. Start with **core** plans before **pro** or **security** features
+### ContextWorker (worker/) — The Jobs
+
+| Plan | Status |
+|------|--------|
+| `IMPLEMENTATION.md` | ✅ Done |
+
+### ContextCore (core/) — The Contracts
+
+| Plan | Status |
+|------|--------|
+| `IMPLEMENTATION.md` | 🔄 Active |
+
+## Archive (26 files)
+
+Plans consolidated, deprecated, or deferred. Kept for reference.
 
 ## Contributing
 
-When creating new plans:
-1. Follow naming convention (low/mid/high prefix)
-2. Include clear problem statement and solution
-3. Add success criteria and risk assessment
-4. Link to dependencies and related plans
-5. Mark as DONE when complete and move to done/
+1. **gRPC First** — All new inter-service communication must use gRPC
+2. **ContextUnit Everywhere** — Trace everything with ContextUnit
+3. **ContextToken Required** — Validate permissions on every call
+4. **Consolidate, Don't Duplicate** — One plan per concept
+5. **Archive, Don't Delete** — Move obsolete to `archive/`
+
+---
+
+**🌟 CONTEXT UNITY — Synergy of all services into unprecedented AI capabilities!**

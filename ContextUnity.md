@@ -189,3 +189,44 @@
 | contextview | Lib | Nuxt SDK, AG-UI, A2UI | MIT |
 | contextspatial | Service | Audio, VR, AR | MIT |
 
+## **7\. Організація Планів Розробки**
+
+Всі плани розробки компонентів ContextUnity організовані в директорії `plans/` з розподілом по компонентах:
+
+```
+plans/
+├── commerce/       # ContextCommerce e-commerce platform
+├── router/         # ContextRouter AI gateway
+│   ├── core/       # Core functionality (Postgres migration, Voice, etc.)
+│   ├── pro/        # Enterprise/Pro features (Memory, Plugins, etc.)
+│   └── security/   # Security hardening (moved to shield/)
+├── brain/          # ContextBrain RAG engine
+├── studio/         # ContextStudio IDE
+├── shield/         # ContextShield security layer (centralized security)
+├── zero/           # ContextZero privacy/persona services
+├── view/           # ContextView frontend SDK
+└── net/            # ContextNet networking layer (deferred)
+```
+
+### **Конвенція Назв Планів**
+
+Плани мають префікси складності:
+- **`low-*`** — Низька складність, швидка реалізація, низький ризик
+- **`mid-*`** — Середня складність, потребує планування, помірний ризик
+- **`high-*`** — Висока складність, значні зміни, високий ризик/вплив
+
+### **Статуси Планів**- **ACTIVE** — Зараз в роботі
+- **READY** — Готовий до реалізації
+- **DONE** — Завершено (переміщено в `done/` піддиректорії)
+- **DEFERRED** — Відкладено на майбутнє
+- **OBSOLETE** — Більше не актуальний (можна видалити)
+
+### **Ключові Рішення по Організації**
+
+1. **ContextShield як Центральний Компонент Безпеки:** Всі плани безпеки з `contextrouter-plan/security/` переміщені в `plans/shield/`, що робить ContextShield центральним компонентом безпеки для всієї екосистеми.
+
+2. **ContextRouter: Core та Pro:** Плани розділені на `core/` (базова функціональність) та `pro/` (enterprise features), що відображає еволюцію від базового gateway до повноцінної enterprise платформи.
+
+3. **ContextCommerce Консолідація:** Всі плани ContextCommerce об'єднані з `IMPLEMENTATION-ORDER.md`, що визначає фази та залежності реалізації.
+
+4. **Майбутні Компоненти:** Компоненти без існуючих планів мають README файли зі структурою майбутніх планів (ContextBrain, ContextStudio, ContextZero, ContextView). ContextNet відкладено до фіналізації core архітектури.
