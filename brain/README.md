@@ -1,17 +1,22 @@
 # ContextBrain Plans
 
-This directory contains plans for ContextBrain component - RAG and SmartMemory services.
+This directory contains plans for ContextBrain component - RAG and Knowledge Store services.
 
 ## ContextBrain Overview
 
 **URL:** contextbrain.dev
 **Role:** RAG engine and knowledge store
 
-**Technical Details:**
-- Python, LanceDB (Embedded Vector DB) або Qdrant (Server)
-- GraphRAG: Гібридний підхід (Vector search + Graph знань)
-- Ingestion: ETL-пайплайни на базі Unstructured.io
-- Spatial Indexer: Force-Directed Graph для 3D-koordinate вузлів знань
+**Technical Stack (Actual):**
+- Python, PostgreSQL with `pgvector` extension
+- `ltree` for hierarchical taxonomy paths
+- Cognee for Knowledge Graph extraction
+- Direct DB access (no separate vector DB)
+
+**Architecture:**
+- `knowledge_nodes` - unified storage for Chunks and Concepts
+- `knowledge_edges` - semantic relationships (GraphRAG)
+- `catalog_taxonomy` - hierarchical classification with embeddings
 
 ## Plans to Create
 
