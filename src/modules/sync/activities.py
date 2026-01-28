@@ -32,16 +32,29 @@ async def sync_to_channel(
 
     if channel == "horoshop":
         from .adapters.horoshop import HoroshopAdapter
+
         adapter = HoroshopAdapter(tenant_id)
         return await adapter.sync(sync_type)
 
     elif channel == "prom":
         # Future implementation
-        return {"synced": 0, "errors": ["Prom sync not implemented"], "channel": channel}
+        return {
+            "synced": 0,
+            "errors": ["Prom sync not implemented"],
+            "channel": channel,
+        }
 
     elif channel == "rozetka":
         # Future implementation
-        return {"synced": 0, "errors": ["Rozetka sync not implemented"], "channel": channel}
+        return {
+            "synced": 0,
+            "errors": ["Rozetka sync not implemented"],
+            "channel": channel,
+        }
 
     else:
-        return {"synced": 0, "errors": [f"Unknown channel: {channel}"], "channel": channel}
+        return {
+            "synced": 0,
+            "errors": [f"Unknown channel: {channel}"],
+            "channel": channel,
+        }

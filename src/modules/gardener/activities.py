@@ -33,6 +33,7 @@ async def poll_pending_products(
     # Try Django ORM first
     try:
         from harvester.models import DealerProduct
+
         return await _poll_via_django(batch_size, DealerProduct)
     except ImportError:
         pass
@@ -48,15 +49,19 @@ async def _poll_via_django(batch_size, DealerProduct):
 
     @sync_to_async
     def get_pending():
-        qs = DealerProduct.objects.filter(
-            Q(status__in=['raw', 'enriching']) &
-            (
-                Q(enrichment__taxonomy__isnull=True) |
-                Q(enrichment__taxonomy__status__in=['pending', 'error']) |
-                Q(enrichment__ner__isnull=True) |
-                Q(enrichment__ner__status__in=['pending', 'error'])
+        qs = (
+            DealerProduct.objects.filter(
+                Q(status__in=["raw", "enriching"])
+                & (
+                    Q(enrichment__taxonomy__isnull=True)
+                    | Q(enrichment__taxonomy__status__in=["pending", "error"])
+                    | Q(enrichment__ner__isnull=True)
+                    | Q(enrichment__ner__status__in=["pending", "error"])
+                )
             )
-        ).order_by('created_at').values_list('id', flat=True)[:batch_size]
+            .order_by("created_at")
+            .values_list("id", flat=True)[:batch_size]
+        )
         return list(qs)
 
     product_ids = await get_pending()
@@ -118,25 +123,31 @@ async def call_gardener_graph(
     # Try direct import (Commerce context)
     try:
         from graphs.commerce import build_commerce_graph
+
         graph = build_commerce_graph()
     except ImportError:
         # Fallback to Router registry
         try:
             from contextrouter.cortex.graphs import compile_graph
+
             graph = compile_graph("commerce")
         except (ImportError, KeyError) as e:
             logger.error(f"Commerce graph not available: {e}")
             return {
                 "results": {},
-                "errors": {str(pid): "Commerce graph not available" for pid in product_ids},
+                "errors": {
+                    str(pid): "Commerce graph not available" for pid in product_ids
+                },
             }
 
     try:
-        result = await graph.ainvoke({
-            "intent": "enrich",
-            "tenant_id": tenant_id,
-            "product_ids": product_ids,
-        })
+        result = await graph.ainvoke(
+            {
+                "intent": "enrich",
+                "tenant_id": tenant_id,
+                "product_ids": product_ids,
+            }
+        )
 
         return {
             "results": result.get("enrichment_results", {}),
@@ -171,6 +182,7 @@ async def update_product_enrichment(
     # Try Django ORM first
     try:
         from harvester.models import DealerProduct
+
         return await _update_via_django(product_id, enrichment, status, DealerProduct)
     except ImportError:
         pass
@@ -189,7 +201,7 @@ async def _update_via_django(product_id, enrichment, status, DealerProduct):
             product = DealerProduct.objects.get(id=product_id)
             product.enrichment = enrichment or {}
             product.status = status
-            product.save(update_fields=['enrichment', 'status', 'updated_at'])
+            product.save(update_fields=["enrichment", "status", "updated_at"])
             return True
         except DealerProduct.DoesNotExist:
             return False

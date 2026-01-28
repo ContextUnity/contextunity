@@ -12,7 +12,7 @@ Modules:
 Usage:
     # Run via Worker CLI
     python -m contextworker
-    
+
     # Worker discovers modules automatically via import
 """
 
@@ -23,7 +23,7 @@ from .sync import register as register_sync
 
 def register_all(registry) -> None:
     """Register all Commerce modules with Worker registry.
-    
+
     Called by Worker's plugin discovery.
     """
     register_harvester(registry)

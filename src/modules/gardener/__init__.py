@@ -23,7 +23,11 @@ def register(registry) -> None:
         name="gardener",
         queue=TASK_QUEUE,
         workflows=[GardenerWorkflow],
-        activities=[poll_pending_products, call_gardener_graph, update_product_enrichment],
+        activities=[
+            poll_pending_products,
+            call_gardener_graph,
+            update_product_enrichment,
+        ],
     )
 
 

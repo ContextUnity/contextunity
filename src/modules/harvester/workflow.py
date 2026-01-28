@@ -36,7 +36,7 @@ class HarvestWorkflow:
     @workflow.run
     async def run(self, supplier_code: str, tenant_id: str) -> dict:
         """Execute the harvest workflow.
-        
+
         Args:
             supplier_code: Supplier identifier
             tenant_id: Tenant for multi-tenancy

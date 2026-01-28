@@ -46,7 +46,7 @@ class GardenerWorkflow:
         max_batches: int = 10,
     ) -> dict:
         """Execute the gardener workflow.
-        
+
         Args:
             tenant_id: Tenant identifier
             batch_size: Products per batch

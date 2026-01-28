@@ -32,7 +32,11 @@ async def fetch_vendor_data(supplier_code: str, tenant_id: str) -> Dict[str, Any
         try:
             from contextworker.harvester.orchestrator import HarvestOrchestrator
         except ImportError:
-            return {"error": "HarvestOrchestrator not available", "raw_items": [], "count": 0}
+            return {
+                "error": "HarvestOrchestrator not available",
+                "raw_items": [],
+                "count": 0,
+            }
 
     logger.info(f"[Harvest] Fetching {supplier_code} for tenant {tenant_id}")
 
@@ -66,7 +70,11 @@ async def transform_raw_data(
         try:
             from contextworker.harvester.orchestrator import HarvestOrchestrator
         except ImportError:
-            return {"items": [], "count": 0, "errors": ["HarvestOrchestrator not available"]}
+            return {
+                "items": [],
+                "count": 0,
+                "errors": ["HarvestOrchestrator not available"],
+            }
 
     logger.info(f"[Harvest] Transforming {len(raw_items)} items for {supplier_code}")
 
@@ -74,7 +82,11 @@ async def transform_raw_data(
     transformer = orchestrator._get_transformer()
 
     if not transformer:
-        return {"items": [], "count": 0, "errors": [f"No transformer for {supplier_code}"]}
+        return {
+            "items": [],
+            "count": 0,
+            "errors": [f"No transformer for {supplier_code}"],
+        }
 
     items = []
     errors = []
@@ -107,6 +119,7 @@ async def save_to_brain(
     # Try Django ORM first
     try:
         from harvester.models import DealerProduct
+
         return await _save_via_django(items, supplier_code, tenant_id, DealerProduct)
     except ImportError:
         pass

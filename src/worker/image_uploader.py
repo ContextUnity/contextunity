@@ -176,4 +176,3 @@ class ImageUploader:
             return True
         except Exception:
             return False
-

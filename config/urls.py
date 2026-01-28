@@ -6,19 +6,15 @@ from wagtail import urls as wagtail_urls
 from wagtail.documents import urls as wagtaildocs_urls
 
 urlpatterns = [
-    path('django-admin/', admin.site.urls),
-    
+    path("django-admin/", admin.site.urls),
     # Wagtail Admin & CMS
-    path('admin/', include(wagtailadmin_urls)),
-    path('documents/', include(wagtaildocs_urls)),
-    
+    path("admin/", include(wagtailadmin_urls)),
+    path("documents/", include(wagtaildocs_urls)),
     # Oscar Shop
-    path('i18n/', include('django.conf.urls.i18n')),
-    path('', include(apps.get_app_config('oscar').urls[0])),
-    
+    path("i18n/", include("django.conf.urls.i18n")),
+    path("", include(apps.get_app_config("oscar").urls[0])),
     # Wagtail pages (Catch-all)
-    path('pages/', include(wagtail_urls)),
-    
+    path("pages/", include(wagtail_urls)),
     # ContextUnity AG-UI
-    path('ag-ui/', include('src.editor_ui.urls')),
+    path("ag-ui/", include("src.editor_ui.urls")),
 ]

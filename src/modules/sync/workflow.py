@@ -41,7 +41,7 @@ class SyncWorkflow:
         sync_type: str = "full",
     ) -> dict:
         """Execute the sync workflow.
-        
+
         Args:
             channel: Target channel (horoshop, prom, rozetka)
             tenant_id: Tenant identifier
