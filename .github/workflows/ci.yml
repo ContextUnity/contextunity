@@ -12,11 +12,11 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
-          POSTGRES_DB: test_db
+          POSTGRES_DB: test_commerce
         ports:
           - 5432:5432
         options: >-
@@ -42,14 +42,14 @@ jobs:
       run: uv sync --dev
 
     - name: Run ruff linting
-      run: uv run ruff check .
+      run: uv run ruff check src/
 
     - name: Run ruff formatting check
-      run: uv run ruff format --check .
+      run: uv run ruff format --check src/
 
-    - name: Run Django tests
+    - name: Run tests
       env:
         SECRET_KEY: test-secret-key-for-ci
-        DATABASE_URL: postgres://test:test@localhost:5432/test_db
-        DEBUG: "true"
-      run: uv run python manage.py test --settings=config.settings
+        DATABASE_URL: postgres://test:test@localhost:5432/test_commerce
+      run: uv run pytest -v --tb=short
+

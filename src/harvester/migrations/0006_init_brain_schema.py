@@ -11,9 +11,9 @@ class Migration(migrations.Migration):
     operations = [
         migrations.RunSQL(
             sql="""
-            -- Extensions usually require superuser, so we assume they exist or ignore errors if not
-            -- CREATE EXTENSION IF NOT EXISTS vector;
-            -- CREATE EXTENSION IF NOT EXISTS ltree;
+            -- Extensions needed for Brain schema
+            CREATE EXTENSION IF NOT EXISTS vector;
+            CREATE EXTENSION IF NOT EXISTS ltree;
 
             CREATE TABLE IF NOT EXISTS knowledge_nodes (
                 id TEXT PRIMARY KEY,

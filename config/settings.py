@@ -145,13 +145,8 @@ DATABASES = {
     ),
 }
 
-# Use SQLite for tests (faster and no permissions needed)
-
-if "test" in sys.argv or "pytest" in sys.modules:
-    DATABASES["default"] = {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
-    }
+# Note: Tests require PostgreSQL since migrations use PG-specific SQL
+# Set DATABASE_URL to point to a test database
 
 AUTH_PASSWORD_VALIDATORS = [
     {
