@@ -1,8 +1,21 @@
 [project]
 name = "contextcommerce"
-version = "0.1.0"
-description = "Headless PIM & Commerce Backend for ContextUnity"
-requires-python = ">3.13"
+version = "0.2.0"
+description = "Headless PIM & Commerce Backend for ContextUnity — product catalog and supplier harvesting"
+readme = "README.md"
+requires-python = ">=3.13"
+authors = [
+    { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
+]
+license = { file = "LICENSE.md" }
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+    "Framework :: Django",
+]
 dependencies = [
     "django>=5.0.0",
     "django-oscar>=3.2.0",
@@ -26,6 +39,12 @@ dependencies = [
     "pillow>=10.0.0",
     "asgiref>=3.7.0",
 ]
+
+[project.urls]
+Homepage = "https://contextcommerce.dev"
+Documentation = "https://contextcommerce.dev"
+Repository = "https://github.com/ContextUnity/contextcommerce"
+Issues = "https://github.com/ContextUnity/contextcommerce/issues"
 
 [project.optional-dependencies]
 # Worker modules only (NO Django)
