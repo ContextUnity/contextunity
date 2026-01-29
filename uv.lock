@@ -484,7 +484,7 @@ dev = [
 
 [[package]]
 name = "contextcore"
-version = "0.2.0"
+version = "0.2.1"
 source = { directory = "../contextcore" }
 dependencies = [
     { name = "grpcio" },
@@ -515,7 +515,7 @@ dev = [
 
 [[package]]
 name = "contextrouter"
-version = "0.13.0"
+version = "0.13.1"
 source = { directory = "../contextrouter" }
 dependencies = [
     { name = "click" },
@@ -596,7 +596,7 @@ dev = [
 
 [[package]]
 name = "contextworker"
-version = "0.2.0"
+version = "0.2.1"
 source = { directory = "../contextworker" }
 dependencies = [
     { name = "grpcio" },
