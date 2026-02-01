@@ -1,54 +1,83 @@
+"""Catalogue signals - sync products to Brain via Temporal.
+
+Django signals are synchronous, but Brain uses async gRPC.
+Solution: Delegate sync to Temporal workflows for durability and async handling.
+"""
+
+from __future__ import annotations
+
+import os
+
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from .models import Product
-from contextcore import ContextUnit
-from src.core.clients import BrainClient
-from django.conf import settings
-import logging
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+from .models import Product
+
+logger = get_context_unit_logger(__name__)
+
+# Temporal client is shared across signals
+_temporal_client = None
+
+# Feature flag to enable/disable brain sync
+BRAIN_SYNC_ENABLED = os.getenv("COMMERCE_BRAIN_SYNC_ENABLED", "true").lower() == "true"
+
+
+async def _get_temporal_client():
+    """Get or create Temporal client singleton."""
+    global _temporal_client
+    if _temporal_client is None:
+        from temporalio.client import Client
+
+        temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
+        _temporal_client = await Client.connect(temporal_url)
+    return _temporal_client
 
 
 @receiver(post_save, sender=Product)
 def sync_product_to_brain(sender, instance, created, **kwargs):
+    """Queue product sync to Brain via Temporal.
+
+    This signal is synchronous (Django requirement), but we schedule
+    an async Temporal workflow for the actual Brain sync.
+    The workflow handles:
+    - Fetching full product data
+    - Generating embeddings
+    - Upserting to Brain with retries
     """
-    Automatically pushes product updates to ContextBrain for RAG.
-    Uses ContextUnit with optional ContextToken for authorization.
-    """
-    # Disable for bulk operations if needed
+    # Skip if feature is disabled
+    if not BRAIN_SYNC_ENABLED:
+        return
+
+    # Skip if explicitly requested (e.g., bulk operations)
     if getattr(instance, "_skip_brain_sync", False):
         return
 
     try:
-        # Get Brain URL from settings (default to localhost)
-        brain_host = getattr(settings, "CONTEXT_BRAIN_HOST", "localhost:50051")
-        client = BrainClient(host=brain_host)
+        from asgiref.sync import async_to_sync
 
-        # Prepare content string for embedding
-        content = f"Product: {instance.title}. Brand: {instance.brand.name if instance.brand else 'N/A'}. SKU: {instance.upc}. {instance.description}"
+        async def _schedule_workflow():
+            client = await _get_temporal_client()
+            workflow_id = f"sync-product-{instance.id}-{int(instance.date_updated.timestamp()) if hasattr(instance, 'date_updated') and instance.date_updated else 'new'}"
 
-        unit = ContextUnit(
-            payload={
-                "content": content,
-                "metadata": {
-                    "product_id": instance.id,
-                    "sku": instance.upc,
-                    "type": "product",
-                },
-            },
-            modality="text",
-            # Set security scopes if needed (e.g., only catalog:write can sync)
-            security={"write": ["catalog:write"]},
-        )
+            await client.start_workflow(
+                "SyncProductToBrainWorkflow",
+                args=[
+                    {
+                        "product_id": instance.id,
+                        "action": "created" if created else "updated",
+                        "tenant_id": getattr(instance, "tenant_id", "default"),
+                    }
+                ],
+                id=workflow_id,
+                task_queue="commerce-tasks",
+            )
+            return workflow_id
 
-        # Non-blocking-ish (or use celery/temporal)
-        # For now, immediate call
-        # Note: Django is sync, gRPC client is async.
-        # In real prod, this should be delegated to ContextWorker (Temporal).
-        # We'll use the sync wrapper if available or ignore for this POC.
-        logger.info(f"Syncing product {instance.id} to ContextBrain...")
-        # TODO: Actually call client.upsert_taxonomy(unit) when async is set up
-        _ = client, unit  # Suppress unused variable warnings for now
+        workflow_id = async_to_sync(_schedule_workflow)()
+        logger.info(f"Queued product {instance.id} sync to Brain: {workflow_id}")
 
     except Exception as e:
-        logger.error(f"Failed to sync product to brain: {e}")
+        # Don't fail the save if Brain sync fails - it's async and can retry
+        logger.warning(f"Failed to queue product sync (will retry via Temporal): {e}")

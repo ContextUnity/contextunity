@@ -179,6 +179,9 @@ class YmlTransformer(BaseTransformer):
             except Exception as e:
                 errors.append(f"Offer {idx}: {e}")
 
+        # Filter out items with no stock
+        items = [item for item in items if item.get("quantity", 0) > 0]
+
         return {
             "items": items,
             "errors": errors,
