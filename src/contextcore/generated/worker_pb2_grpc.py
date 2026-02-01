@@ -29,7 +29,14 @@ if _version_not_supported:
 
 
 class WorkerServiceStub(object):
-    """Background task executor and orchestrator"""
+    """=====================================================
+    Worker Service - Background Task Orchestration
+    =====================================================
+    All methods use ContextUnit as input/output.
+    Workflow type and parameters are passed via payload.
+    =====================================================
+
+    """
 
     def __init__(self, channel):
         """Constructor.
@@ -58,22 +65,38 @@ class WorkerServiceStub(object):
 
 
 class WorkerServiceServicer(object):
-    """Background task executor and orchestrator"""
+    """=====================================================
+    Worker Service - Background Task Orchestration
+    =====================================================
+    All methods use ContextUnit as input/output.
+    Workflow type and parameters are passed via payload.
+    =====================================================
+
+    """
 
     def StartWorkflow(self, request, context):
-        """Start a durable workflow process"""
+        """Start a durable workflow process via Temporal
+        Request payload: {workflow_type, tenant_id, ...workflow-specific params}
+        Response payload: {workflow_id, run_id, status}
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
     def GetTaskStatus(self, request, context):
-        """Get status of a running workflow/task"""
+        """Get status of a running workflow/task
+        Request payload: {workflow_id}
+        Response payload: {status, result?, error?}
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
     def ExecuteCode(self, request, context):
-        """Execute a small segment of agent-generated code"""
+        """Execute a small segment of agent-generated code (sandboxed)
+        Request payload: {code, language?, timeout?}
+        Response payload: {result, stdout?, stderr?}
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
@@ -108,7 +131,14 @@ def add_WorkerServiceServicer_to_server(servicer, server):
 
 # This class is part of an EXPERIMENTAL API.
 class WorkerService(object):
-    """Background task executor and orchestrator"""
+    """=====================================================
+    Worker Service - Background Task Orchestration
+    =====================================================
+    All methods use ContextUnit as input/output.
+    Workflow type and parameters are passed via payload.
+    =====================================================
+
+    """
 
     @staticmethod
     def StartWorkflow(
