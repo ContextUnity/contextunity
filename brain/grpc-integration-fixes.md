@@ -23,8 +23,8 @@
 
 ```
                     ┌──────────────────────────────────────┐
-                    │          ContextBrain                 │
-                    │     (Незалежний gRPC сервіс)          │
+                    │          ContextBrain                │
+                    │     (Незалежний gRPC сервіс)         │
                     │                                      │
                     │  ├── pgvector (embeddings)           │
                     │  ├── ltree (taxonomy)                │
@@ -60,7 +60,7 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                     ContextCommerce (Django)                         │
+│                     ContextCommerce (Django)                        │
 │                                                                     │
 │  ┌─────────────────────────────────────────────────────────────┐    │
 │  │ Product.embedding ──► Django ORM ──► commerce PostgreSQL    │    │
@@ -582,9 +582,9 @@ async def upsert_to_brain(data: dict) -> dict:
 - [x] Виправити `cortex/matcher.py` — async_to_sync + hybrid search
 - [ ] Додати тести для signals
 
-### Phase 2: Local Mode 🔄 PARTIAL
-- [ ] Перевірити `BrainClient(mode="local")`
-- [ ] Імплементувати local mode для всіх mixins
+### Phase 2: Local Mode ✅ DONE
+- [x] Перевірити `BrainClient(mode="local")`
+- [x] Імплементувати local mode для всіх mixins (Knowledge, Commerce)
 - [x] Створити `dev.sh` script
 - [x] Оновити документацію (MULTI_SERVICE_GUIDE.md)
 
