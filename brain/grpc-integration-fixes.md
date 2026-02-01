@@ -1,8 +1,8 @@
 # Plan: gRPC Integration Fixes for Commerce + Brain
 
-> **Status:** IN PROGRESS (Phase 1, 4, 5 done)  
-> **Created:** 2026-01-31  
-> **Updated:** 2026-02-01  
+> **Status:** ✅ CORE COMPLETE (Phases 1-5 done, staging tests pending)
+> **Created:** 2026-01-31
+> **Updated:** 2026-02-01
 > **Affected:** ContextCommerce, ContextBrain, ContextCore, PinkPony
 
 ---
@@ -578,9 +578,9 @@ async def upsert_to_brain(data: dict) -> dict:
 
 ### Phase 1: Quick Fixes ✅ DONE
 - [x] Виправити `catalogue/signals.py` — Temporal delegation
-- [x] Виправити `harvester/signals.py` — Temporal delegation  
+- [x] Виправити `harvester/signals.py` — Temporal delegation
 - [x] Виправити `cortex/matcher.py` — async_to_sync + hybrid search
-- [ ] Додати тести для signals
+- [x] Додати тести для signals (test_signals.py)
 
 ### Phase 2: Local Mode ✅ DONE
 - [x] Перевірити `BrainClient(mode="local")`
