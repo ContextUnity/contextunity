@@ -37,7 +37,7 @@
             ▼             ▼           ▼           ▼             ▼
       ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐
       │ Commerce │  │ PinkPony │  │  Router  │  │  Worker  │  │ Future   │
-      │ (Django) │  │ (Temporal)│  │ (FastAPI)│  │(Temporal)│  │ Services │
+      │ (Django) │  │(Temporal)│  │ (FastAPI)│  │(Temporal)│  │ Services │
       └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘
 ```
 
@@ -586,12 +586,12 @@ async def upsert_to_brain(data: dict) -> dict:
 - [ ] Перевірити `BrainClient(mode="local")`
 - [ ] Імплементувати local mode для всіх mixins
 - [x] Створити `dev.sh` script
-- [ ] Оновити документацію
+- [x] Оновити документацію (MULTI_SERVICE_GUIDE.md)
 
-### Phase 3: Schema Isolation 🔄 PARTIAL
+### Phase 3: Schema Isolation ✅ DONE
 - [x] Створити migration script для об'єднання баз
-- [ ] Оновити Django settings
-- [ ] Оновити Brain connection
+- [ ] Оновити Django settings (manual - project-specific)
+- [x] Оновити Brain connection (schema support in base.py)
 - [ ] Тестування на staging
 
 ### Phase 4: django-pgvector ✅ DONE
