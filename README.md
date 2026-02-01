@@ -81,6 +81,27 @@ plans/
 - Canonical Product Model
 - MCP Apps Integration
 
+## 🌐 Ecosystem-Wide Plans
+
+These plans affect **multiple services** and are coordinated at the ContextUnity level:
+
+| Plan | Services Affected | Priority | Status |
+|------|-------------------|----------|--------|
+| `high-pydantic-ai-patterns-adoption.md` | Core, Router, Commerce, (Worker, Brain) | 🔴 High | 📋 Week 1-3 |
+
+### Pydantic AI Patterns Adoption
+
+**Scope**: Structured output generation, ModelRetry, Tool Registry, Evals framework
+
+| Phase | Service | What |
+|-------|---------|------|
+| 1 | **Core** | Add `ModelRetry`, `StructuredOutput` primitives |
+| 2-4 | **Router** | Add `structured_generate()`, Tool Registry, Evals |
+| 5 | **Commerce** | Refactor Gardener to structured output |
+| 9 | **Commerce** | Refactor Matcher to structured output |
+| 7 | **Worker** | (Future) MCP Server |
+| 8 | **Brain** | (Future) Streaming structured output |
+
 ## Component Plans
 
 ### ContextCommerce (commerce/) — The PIM

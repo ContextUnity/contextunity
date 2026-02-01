@@ -12,7 +12,10 @@ This directory contains plans for ContextZero component - privacy and persona se
 - Crypto: Ефемерні ключі шифрування AES-256 в RAM (no disk save)
 - Voice Morphing: DSP-фильтри за допомогою ffmpeg/sox pipe
 
-## Plans to Create
+## Plans
+
+### Framework & Architecture
+- **mid-echo-framework-capabilities.md** - ✅ Echo framework capabilities for ContextUnity components
 
 ### Privacy & Anonymization
 - **high-anonymization-proxy.md** - Core proxy architecture
