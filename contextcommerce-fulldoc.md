@@ -255,6 +255,91 @@ async def match_products(dealer_id: str, batch_size: int = 100) -> dict:
     return {"matched": len(matches)}
 ```
 
+### Brain Sync Workflows
+
+Automatic synchronization of products to Brain knowledge store:
+
+```python
+# src/temporal/workflows/brain_sync.py
+@workflow.defn
+class SyncProductToBrainWorkflow:
+    @workflow.run
+    async def run(self, params: SyncProductParams) -> dict:
+        # 1. Fetch product from Django
+        product = await workflow.execute_activity("fetch_product", params.product_id)
+        
+        # 2. Generate embedding (optional)
+        embedding = await workflow.execute_activity("generate_embedding", product)
+        
+        # 3. Upsert to Brain
+        result = await workflow.execute_activity("upsert_to_brain", {...})
+        
+        return {"brain_id": result["id"]}
+```
+
+---
+
+## Brain Integration
+
+Commerce integrates with Brain for knowledge storage and semantic search.
+
+### Configuration
+
+```bash
+# Environment Variables
+CONTEXT_BRAIN_URL=localhost:50051
+CONTEXT_BRAIN_MODE=grpc  # or 'local' for development
+COMMERCE_BRAIN_SYNC_ENABLED=true
+```
+
+### Signal-Based Sync
+
+When products are saved, Django signals queue a Temporal workflow:
+
+```python
+# catalogue/signals.py
+@receiver(post_save, sender=Product)
+def sync_product_to_brain(sender, instance, created, **kwargs):
+    async def _schedule_workflow():
+        client = await _get_temporal_client()
+        await client.start_workflow(
+            SyncProductToBrainWorkflow.run,
+            SyncProductParams(product_id=instance.pk),
+            id=f"sync-product-{instance.pk}-{timestamp}",
+            task_queue="commerce-tasks",
+        )
+    
+    async_to_sync(_schedule_workflow)()
+```
+
+### Local Mode Development
+
+For development without running Brain gRPC server:
+
+```bash
+export CONTEXT_BRAIN_MODE=local
+./dev.sh
+```
+
+### pgvector Semantic Search
+
+Products support local semantic search via pgvector:
+
+```python
+# catalogue/models.py
+class Product(AbstractProduct):
+    embedding = VectorField(dimensions=1536, null=True)
+    
+    @classmethod
+    def semantic_search(cls, query_embedding: list[float], limit: int = 10):
+        from pgvector.django import CosineDistance
+        return (
+            cls.objects.filter(embedding__isnull=False)
+            .annotate(distance=CosineDistance("embedding", query_embedding))
+            .order_by("distance")[:limit]
+        )
+```
+
 ---
 
 ## Editor UI
@@ -406,4 +491,4 @@ uv run pytest --cov=harvester
 
 ---
 
-*Last updated: January 2026*
+*Last updated: February 2026*
