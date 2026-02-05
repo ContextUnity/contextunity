@@ -41,9 +41,12 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.sites",
     "django.contrib.flatpages",
+    # Rich text editor
+    "ckeditor",
     # Wagtail
     "wagtail.contrib.forms",
     "wagtail.contrib.redirects",
+    "wagtail.contrib.settings",  # For LanguageSettings
     "wagtail.embeds",
     "wagtail.sites",
     "wagtail.users",
@@ -52,6 +55,8 @@ INSTALLED_APPS = [
     "wagtail.images",
     "wagtail.search",
     "wagtail.admin",
+    "wagtail_localize",  # Advanced translation with machine translation
+    "wagtail_localize.locales",  # Locale management (replaces wagtail.locales)
     "wagtail",
     "modelcluster",
     "taggit",
@@ -91,11 +96,13 @@ INSTALLED_APPS = [
     "haystack",
     "treebeard",
     "django_tables2",
+    "sorl.thumbnail",  # Oscar image thumbnails
     # Third-party
     "django_htmx",
     "src.harvester",  # Staging app
     "src.editor_ui.apps.EditorUiConfig",  # Admin UI
-    "src.core",  # Core utilities and management commands
+    "src.core.apps.CoreConfig",  # Core utilities and translations
+    "src.wiki",  # Wiki: Brands, Technologies, Content
 ]
 
 SITE_ID = 1
@@ -103,6 +110,7 @@ SITE_ID = 1
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.locale.LocaleMiddleware",  # i18n support
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -113,6 +121,8 @@ MIDDLEWARE = [
     "wagtail.contrib.redirects.middleware.RedirectMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
     "src.core.middleware.ContextUnitMiddleware",
+    "src.core.middleware.AdminLanguageMiddleware",  # Admin language from settings
+    "src.catalogue.middleware.ProductURLRedirectMiddleware",  # 301 for old product URLs
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -157,22 +167,66 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
-LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Default language - Ukrainian (primary market)
+LANGUAGE_CODE = "uk"
+TIME_ZONE = "Europe/Kyiv"
 USE_I18N = True
+USE_L10N = True
 USE_TZ = True
 
+# Available languages (European, without Russian)
+# Ukrainian MUST be first as primary language
+LANGUAGES = [
+    ('uk', 'Українська'),
+    ('en', 'English'),
+    ('de', 'Deutsch'),
+    ('fr', 'Français'),
+    ('es', 'Español'),
+    ('pl', 'Polski'),
+    ('it', 'Italiano'),
+    ('pt', 'Português'),
+    ('nl', 'Nederlands'),
+    ('cs', 'Čeština'),
+    ('sk', 'Slovenčina'),
+    ('hu', 'Magyar'),
+    ('ro', 'Română'),
+    ('bg', 'Български'),
+    ('el', 'Ελληνικά'),
+    ('sv', 'Svenska'),
+    ('da', 'Dansk'),
+    ('fi', 'Suomi'),
+    ('no', 'Norsk'),
+]
+
+# Locale paths for translation files
+LOCALE_PATHS = [
+    BASE_DIR / 'locale',
+]
+
 STATIC_URL = "static/"
+STATICFILES_DIRS = [
+    BASE_DIR / "src" / "core" / "static",  # Core static files (translations widget)
+]
+
+# Media files (user uploads, product images)
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Wagtail Configuration
 WAGTAIL_SITE_NAME = "ContextCommerce"
 WAGTAILADMIN_BASE_URL = "http://localhost:8000"
 
-# Oscar Configuration
+# Wagtail i18n - native translation support
+WAGTAIL_I18N_ENABLED = True
+WAGTAIL_CONTENT_LANGUAGES = LANGUAGES  # Use same as Django LANGUAGES
+
+# Oscar Configuration - Search
 HAYSTACK_CONNECTIONS = {
     "default": {
-        "ENGINE": "haystack.backends.simple_backend.SimpleEngine",
+        "ENGINE": "haystack.backends.whoosh_backend.WhooshEngine",
+        "PATH": BASE_DIR / "whoosh_index",
     },
 }
 
@@ -214,3 +268,35 @@ CONTEXT_ROUTER_MODEL = env(
 CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL", default="localhost:50051")
 BRAIN_DATABASE_URL = env("BRAIN_DATABASE_URL", default="")
 BRAIN_CLIENT_MODE = env("BRAIN_CLIENT_MODE", default="grpc")  # 'grpc' or 'db'
+
+# =====================================================
+# Wagtail Localize - Machine Translation
+# =====================================================
+# Using wagtail-localize for Wagtail page translations
+# DeepL API for automatic translations
+#
+WAGTAIL_LOCALIZE_MACHINE_TRANSLATOR = {
+    "CLASS": "wagtail_localize.machine_translators.deepl.DeepLTranslator",
+    "OPTIONS": {
+        "AUTH_KEY": env("DEEPL_API_KEY", default=""),
+        # "IS_FREE_API": False,  # Set to True for DeepL Free API
+    },
+}
+
+# Language mapping for DeepL (if needed)
+# WAGTAIL_LOCALIZE_DEEPL_LANGUAGE_MAPPING = {
+#     "uk": "UK",  # Ukrainian
+#     "en": "EN-GB",  # British English
+# }
+
+# =====================================================
+# Multilingual Support (JSONField translations)
+# =====================================================
+# Translation strategy:
+# - Primary field (name, description) = English (canonical)
+# - translations JSONField = {"uk": {...}, "de": {...}}
+#
+# Usage: obj.get_name('uk'), obj.get_description('uk')
+# No migrations needed to add new languages.
+#
+# To add a language: just set obj.translations = {"uk": "...", "de": "..."}
