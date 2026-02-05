@@ -1,0 +1,80 @@
+/* Inline Translation Toggle Styles */
+/* Works for both Django Admin and Wagtail Admin */
+
+/* Hide the translations JSONField when managed by JS */
+.translation-data-hidden {
+    display: none !important;
+}
+
+/* ============================================= */
+/* Language Tabs for Translation                */
+/* ============================================= */
+
+.translation-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 16px;
+    border-bottom: 2px solid #e0e0e0;
+    padding-bottom: 0;
+}
+
+.translation-tabs button {
+    padding: 8px 16px;
+    border: 1px solid #e0e0e0;
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+    background: #f5f5f5;
+    cursor: pointer;
+    font-size: 14px;
+    transition: all 0.15s ease;
+    margin-bottom: -2px;
+}
+
+.translation-tabs button:hover {
+    background: #eaeaea;
+}
+
+.translation-tabs button.active {
+    background: #fff;
+    border-color: #e0e0e0;
+    border-bottom: 2px solid #fff;
+    font-weight: 600;
+}
+
+.translation-tabs button .flag {
+    margin-right: 6px;
+}
+
+/* Highlight field when viewing non-primary translation */
+.translation-active-field {
+    border-left: 3px solid #f0ad4e !important;
+    padding-left: 12px !important;
+    background: #fffef5 !important;
+}
+
+/* ============================================= */
+/* Language Settings - Inline checkboxes        */
+/* ============================================= */
+
+.language-checkboxes .w-panel__content {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 16px 32px !important;
+}
+
+.language-checkboxes .w-field--boolean_field {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin: 0 !important;
+}
+
+.language-checkboxes .w-field--boolean_field .w-field__label {
+    margin: 0 !important;
+    order: 2 !important;
+}
+
+.language-checkboxes .w-field--boolean_field .w-field__input {
+    order: 1 !important;
+}

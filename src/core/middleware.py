@@ -61,3 +61,31 @@ class ContextUnitMiddleware(MiddlewareMixin):
             },
         )
         return response
+
+
+class AdminLanguageMiddleware(MiddlewareMixin):
+    """Middleware to set admin interface language from LanguageSettings.
+    
+    For admin paths (/admin/, /django-admin/), uses the primary language
+    from LanguageSettings instead of browser Accept-Language.
+    """
+    
+    ADMIN_PREFIXES = ('/admin/', '/django-admin/')
+    
+    def process_request(self, request):
+        # Only apply to admin paths
+        if any(request.path.startswith(prefix) for prefix in self.ADMIN_PREFIXES):
+            try:
+                from django.utils import translation
+                from src.core.models import LanguageSettings
+                
+                primary_lang = LanguageSettings.get_primary_language()
+                
+                # Activate the language for this request
+                translation.activate(primary_lang)
+                request.LANGUAGE_CODE = primary_lang
+                
+            except Exception:
+                # Fallback to default
+                pass
+
