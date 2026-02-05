@@ -1,0 +1,56 @@
+{% extends "oscar/base.html" %}
+{% load wagtailcore_tags wagtailimages_tags i18n %}
+
+{% block title %}{{ page.title }} | {{ page.get_site.site_name }}{% endblock %}
+
+{% block layout %}
+<div class="brand-index">
+    <header class="brand-index__header">
+        <h1>{{ page.title }}</h1>
+        {% if page.intro %}
+        <div class="brand-index__intro">
+            {{ page.intro|richtext }}
+        </div>
+        {% endif %}
+    </header>
+
+    <!-- Alphabetical Brand List -->
+    <section class="brand-index__list">
+        {% for letter, brands in brands_by_letter.items %}
+        <div class="brand-letter-group" id="letter-{{ letter }}">
+            <h2 class="brand-letter-group__letter">{{ letter }}</h2>
+            <ul class="brand-letter-group__list">
+                {% for brand in brands %}
+                <li class="brand-letter-group__item">
+                    {% if brand.page %}
+                    <a href="{{ brand.page.url }}">
+                        {% if brand.logo %}
+                        {% image brand.logo max-32x32 class="brand-logo--small" %}
+                        {% endif %}
+                        {{ brand.name }}
+                    </a>
+                    {% else %}
+                    <span class="brand--no-page">
+                        {% if brand.logo %}
+                        {% image brand.logo max-32x32 class="brand-logo--small" %}
+                        {% endif %}
+                        {{ brand.name }}
+                    </span>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% empty %}
+        <p class="brand-index__empty">{% trans "No brands available yet." %}</p>
+        {% endfor %}
+    </section>
+
+    <!-- Alphabet Navigation -->
+    <nav class="brand-alphabet-nav">
+        {% for letter in brands_by_letter.keys %}
+        <a href="#letter-{{ letter }}">{{ letter }}</a>
+        {% endfor %}
+    </nav>
+</div>
+{% endblock %}

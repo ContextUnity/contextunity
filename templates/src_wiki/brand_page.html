@@ -1,0 +1,120 @@
+{% extends "oscar/base.html" %}
+{% load wagtailcore_tags wagtailimages_tags i18n %}
+
+{% block title %}{{ page.title }} | {{ page.get_site.site_name }}{% endblock %}
+
+{% block description %}
+{% if page.search_description %}{{ page.search_description }}{% else %}{{ page.tagline }}{% endif %}
+{% endblock %}
+
+{% block layout %}
+<div class="container">
+    <article class="brand-page">
+        <!-- Hero Section -->
+        <header class="brand-hero" style="margin-bottom: 2rem;">
+            {% if page.hero_image %}
+            {% image page.hero_image fill-1200x300 as hero %}
+            <div
+                style="background-image: url('{{ hero.url }}'); background-size: cover; background-position: center; padding: 4rem 2rem; border-radius: 8px;">
+                {% else %}
+                <div
+                    style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 4rem 2rem; border-radius: 8px;">
+                    {% endif %}
+                    {% if page.logo %}
+                    {% image page.logo max-200x100 as logo_img %}
+                    <img src="{{ logo_img.url }}" alt="{{ page.title }}" style="max-height: 80px; margin-bottom: 1rem;">
+                    {% endif %}
+                    <h1 style="color: white; margin: 0;">{{ page.title }}</h1>
+                    {% if page.tagline %}
+                    <p style="color: rgba(255,255,255,0.9); font-size: 1.2rem; margin-top: 0.5rem;">{{ page.tagline }}
+                    </p>
+                    {% endif %}
+                </div>
+        </header>
+
+        <!-- Brand Info -->
+        <section class="brand-info" style="display: flex; gap: 2rem; margin-bottom: 2rem; flex-wrap: wrap;">
+            {% if page.country %}
+            <span>🌍 {{ page.country }}</span>
+            {% endif %}
+            {% if page.founded_year %}
+            <span>📅 {% trans "Founded" %}: {{ page.founded_year }}</span>
+            {% endif %}
+            {% if page.website %}
+            <a href="{{ page.website }}" target="_blank" rel="noopener">
+                🔗 {% trans "Official Website" %}
+            </a>
+            {% endif %}
+        </section>
+
+        <!-- History / About -->
+        {% if page.history %}
+        <section class="brand-history" style="margin-bottom: 2rem;">
+            <h2>{% trans "About" %} {{ page.title }}</h2>
+            <div class="rich-text">
+                {{ page.history|richtext }}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Technologies Used -->
+        {% if page.uses_technologies.exists %}
+        <section class="brand-technologies" style="margin-bottom: 2rem;">
+            <h2>{% trans "Technologies" %}</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem;">
+                {% for tech in page.uses_technologies.all %}
+                <div style="padding: 1rem; border: 1px solid #eee; border-radius: 8px;">
+                    <h3 style="margin: 0 0 0.5rem 0;">{{ tech.name }}</h3>
+                    {% if tech.page %}
+                    <a href="{{ tech.page.url }}">{% trans "Learn more" %}</a>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Sizing Guide -->
+        {% if page.sizing_guide %}
+        <section class="brand-sizing" style="margin-bottom: 2rem;">
+            <h2>{% trans "Sizing Guide" %}</h2>
+            <div class="rich-text">
+                {{ page.sizing_guide|richtext }}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Products by this brand -->
+        {% if products %}
+        <section class="brand-products" style="margin-bottom: 2rem;">
+            <h2>{% trans "Products" %}</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem;">
+                {% for product in products %}
+                <div style="text-align: center;">
+                    {% if product.primary_image %}
+                    <img src="{{ product.primary_image.original.url }}" alt="{{ product.title }}"
+                        style="max-width: 100%; height: 150px; object-fit: contain;">
+                    {% endif %}
+                    <h4>
+                        <a href="{{ product.get_absolute_url }}">{{ product.title }}</a>
+                    </h4>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Catalogs (sub-pages) -->
+        {% if catalogs %}
+        <section class="brand-catalogs">
+            <h2>{% trans "Collections" %}</h2>
+            <ul>
+                {% for catalog in catalogs %}
+                <li><a href="{{ catalog.url }}">{{ catalog.title }}</a></li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+    </article>
+</div>
+{% endblock %}

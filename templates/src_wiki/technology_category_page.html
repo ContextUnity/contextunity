@@ -1,0 +1,112 @@
+{% extends "oscar/base.html" %}
+{% load wagtailcore_tags wagtailimages_tags i18n %}
+
+{% block title %}{{ page.title }} | {% trans "Technologies" %}{% endblock %}
+
+{% block description %}
+{% if page.search_description %}{{ page.search_description }}{% elif page.description %}{{
+page.description|striptags|truncatewords:30 }}{% endif %}
+{% endblock %}
+
+{% block layout %}
+<div class="container">
+    <article class="technology-category-page">
+        <!-- Hero Section -->
+        <header style="margin-bottom: 2rem;">
+            {% if page.hero_image %}
+            {% image page.hero_image fill-1200x300 as hero %}
+            <div
+                style="background-image: url('{{ hero.url }}'); background-size: cover; background-position: center; padding: 4rem 2rem; border-radius: 12px; margin-bottom: 1.5rem;">
+                {% if page.icon %}
+                {% image page.icon max-100x100 as icon_img %}
+                <img src="{{ icon_img.url }}" alt="{{ page.title }}"
+                    style="width: 80px; height: 80px; margin-bottom: 1rem;">
+                {% endif %}
+                <h1 style="color: white; margin: 0;">{{ page.title }}</h1>
+            </div>
+            {% else %}
+            <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                {% if page.icon %}
+                {% image page.icon max-80x80 as icon_img %}
+                <img src="{{ icon_img.url }}" alt="{{ page.title }}" style="width: 60px; height: 60px;">
+                {% endif %}
+                <h1 style="margin: 0;">{{ page.title }}</h1>
+            </div>
+            {% endif %}
+        </header>
+
+        <!-- Description -->
+        {% if page.description %}
+        <section style="margin-bottom: 2rem;">
+            <div class="rich-text">{{ page.description|richtext }}</div>
+        </section>
+        {% endif %}
+
+        <!-- Subcategories -->
+        {% if subcategories %}
+        <section style="margin-bottom: 2rem;">
+            <h2>{% trans "Subcategories" %}</h2>
+            <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
+                {% for subcat in subcategories %}
+                {% if subcat.wiki_page %}
+                <a href="{{ subcat.wiki_page.url }}"
+                    style="padding: 0.75rem 1.5rem; background: #f5f5f5; border-radius: 8px; text-decoration: none; color: inherit;">
+                    {{ subcat.name }}
+                </a>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Technologies in this category -->
+        {% if technologies %}
+        <section>
+            <h2>{% trans "Technologies" %}</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem;">
+                {% for tech in technologies %}
+                <div style="border: 1px solid #eee; border-radius: 12px; overflow: hidden;">
+                    {% if tech.wiki_page %}
+                    <a href="{{ tech.wiki_page.url }}" style="text-decoration: none; color: inherit;">
+                        {% endif %}
+                        <div style="padding: 1.5rem;">
+                            <h3 style="margin: 0 0 0.5rem 0;">{{ tech.name }}</h3>
+                            {% if tech.owner_brand %}
+                            <span style="font-size: 0.85rem; color: #888;">{% trans "by" %} {{ tech.owner_brand.name
+                                }}</span>
+                            {% endif %}
+                            {% if tech.wiki_page.tagline %}
+                            <p style="margin: 0.5rem 0 0 0; color: #666;">{{ tech.wiki_page.tagline }}</p>
+                            {% endif %}
+                        </div>
+                        {% if tech.wiki_page %}
+                    </a>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Child Pages (TechnologyPages under this category) -->
+        {% with child_pages=page.get_children.live.specific %}
+        {% if child_pages %}
+        <section style="margin-top: 2rem;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem;">
+                {% for child in child_pages %}
+                <a href="{{ child.url }}" style="text-decoration: none; color: inherit;">
+                    <div style="border: 1px solid #eee; border-radius: 12px; padding: 1.5rem;">
+                        <h3 style="margin: 0 0 0.5rem 0;">{{ child.title }}</h3>
+                        {% if child.tagline %}
+                        <p style="margin: 0; color: #666;">{{ child.tagline }}</p>
+                        {% endif %}
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+        {% endwith %}
+    </article>
+</div>
+{% endblock %}

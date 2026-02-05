@@ -1,0 +1,53 @@
+{% extends "oscar/base.html" %}
+{% load wagtailcore_tags wagtailimages_tags i18n %}
+
+{% block title %}{{ page.title }} | {% trans "Technologies" %}{% endblock %}
+
+{% block description %}
+{% if page.search_description %}{{ page.search_description }}{% endif %}
+{% endblock %}
+
+{% block layout %}
+<div class="container">
+    <article class="technology-index">
+        <header style="margin-bottom: 2rem;">
+            <h1>{% trans "Technologies" %}</h1>
+            {% if page.intro %}
+            <div class="rich-text">{{ page.intro|richtext }}</div>
+            {% endif %}
+        </header>
+
+        {% if categories %}
+        <section style="margin-bottom: 3rem;">
+            <h2>{% trans "Categories" %}</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1.5rem;">
+                {% for cat in categories %}
+                <a href="{{ cat.url }}" style="text-decoration: none; color: inherit;">
+                    <div style="border: 1px solid #eee; border-radius: 12px; padding: 1.5rem;">
+                        {% if cat.icon %}{% image cat.icon fill-60x60 as icon_img %}<img src="{{ icon_img.url }}" alt="">{% endif %}
+                        <h3 style="margin: 0 0 0.5rem 0;">{{ cat.title }}</h3>
+                        <p style="margin: 0; color: #666; font-size: 0.9rem;">{{ cat.description|striptags|truncatewords:15 }}</p>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        {% if technologies %}
+        <section>
+            <h2>{% trans "All Technologies" %}</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem;">
+                {% for tech in technologies %}
+                <a href="{{ tech.url }}" style="text-decoration: none; color: inherit;">
+                    <div style="padding: 1rem; border: 1px solid #eee; border-radius: 8px;">
+                        <h4 style="margin: 0;">{{ tech.title }}</h4>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+    </article>
+</div>
+{% endblock %}
