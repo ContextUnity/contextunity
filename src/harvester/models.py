@@ -157,8 +157,41 @@ class DealerProduct(models.Model):
     variant = models.CharField(
         max_length=255, blank=True, help_text="Distinguishing feature (Size/Color/Etc)"
     )
-    canonical_pk = models.IntegerField(
-        null=True, blank=True, db_index=True, help_text="Link to Oscar product ID"
+
+    # === Canonical Product Link (to Oscar) ===
+    canonical_product = models.ForeignKey(
+        "catalogue.Product",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="dealer_products",
+        db_index=True,
+        help_text="Linked Oscar Product (canonical)",
+    )
+
+    MATCHING_STATUS_CHOICES = [
+        ("pending", "Pending Matching"),
+        ("matched", "Auto-matched"),
+        ("manual", "Manually Linked"),
+        ("new_product", "New Product (no match)"),
+        ("conflict", "Multiple Matches"),
+        ("skipped", "Skipped"),
+    ]
+    matching_status = models.CharField(
+        max_length=20,
+        choices=MATCHING_STATUS_CHOICES,
+        default="pending",
+        db_index=True,
+        help_text="Matching status: pending → matched/manual/new_product",
+    )
+    matching_confidence = models.FloatField(
+        null=True,
+        blank=True,
+        help_text="Auto-match confidence score (0.0-1.0)",
+    )
+    matching_notes = models.TextField(
+        blank=True,
+        help_text="Notes from matching process (e.g., why auto-match failed)",
     )
 
     # NER Extracted Fields
@@ -179,6 +212,17 @@ class DealerProduct(models.Model):
     )
 
     brand = models.ForeignKey(Brand, on_delete=models.SET_NULL, null=True, blank=True)
+    
+    # Canonical brand from wiki (Snippet)
+    wiki_brand = models.ForeignKey(
+        "src_wiki.Brand",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="dealer_products",
+        verbose_name="Wiki Brand",
+        help_text="Brand snippet from wiki system (canonical)"
+    )
 
     # Metadata includes history
     metadata = models.JSONField(

@@ -206,7 +206,7 @@ class DealerProductAdmin(admin.ModelAdmin):
                     "normalized_category",
                     "normalized_size",
                     "normalized_color",
-                    "canonical_pk",
+                    "canonical_product",
                 ),
                 "classes": ("collapse",),
             },
