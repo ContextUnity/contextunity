@@ -13,54 +13,86 @@ from django.utils.translation import gettext_lazy as _
 from oscar.apps.catalogue.abstract_models import AbstractCategory, AbstractProduct
 
 
-class Brand(models.Model):
-    """Brand model with Brain Knowledge Graph integration."""
-
-    name = models.CharField(_("Name"), max_length=255, unique=True, db_index=True)
-    slug = models.SlugField(_("Slug"), max_length=255, unique=True)
-    description_summary = models.TextField(
-        _("Description Summary"), blank=True
-    )  # Lexicon Output
-    brain_node_id = models.CharField(max_length=64, blank=True)  # Graph Ref
-
-    class Meta:
-        db_table = "catalogue_brand"
-        verbose_name = _("Brand")
-        verbose_name_plural = _("Brands")
-
-    def __str__(self):
-        return self.name
+# Brand and Technology snippets in src_wiki for Product linking
+# Product.brand -> FK(Brand snippet)
+# Product.technologies -> M2M(Technology snippet)
+# Optional wiki Pages extend snippets with rich content
 
 
-class Category(AbstractCategory):
+from src.core.translations import TranslationMixin
+
+
+class Category(TranslationMixin, AbstractCategory):
     """Category model extending Oscar's AbstractCategory.
 
     Oscar's AbstractCategory uses treebeard MP_Node (path, depth, numchild)
     which is fundamentally similar to LTREE for hierarchy.
+    
+    i18n: name is canonical (any language), translations for others.
     """
 
     is_ready_for_site = models.BooleanField(default=False)
+    
+    # External system ID (e.g., Horoshop page ID)
+    external_id = models.CharField(
+        _("External ID"), max_length=100, db_index=True, blank=True,
+        help_text=_("ID in external system (Horoshop, etc.)")
+    )
+    
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True,
+        help_text=_('{"lang_code": {"name": "...", "slug": "..."}}')
+    )
 
     class Meta(AbstractCategory.Meta):
         db_table = "catalogue_category"
 
 
-class Product(AbstractProduct):
+class Product(TranslationMixin, AbstractProduct):
     """Product model with semantic search and Brain integration.
 
     Key features:
     - Local vector search via pgvector (embedding field)
     - Brain KG integration (brain_unit_id)
     - Harvester SSoT link (harvester_id)
+    - i18n: title/description canonical, translations JSONField for others
+    
+    Note: 'title' and 'description' from AbstractProduct are the canonical fields.
+    Use get_title(lang) and get_description(lang) for translations.
     """
+    
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True,
+        help_text=_('{"lang_code": {"title": "...", "description": "...", "slug": "..."}}')
+    )
 
+    # Brand - link to Brand snippet (not Page)
     brand = models.ForeignKey(
-        Brand,
-        on_delete=models.PROTECT,
+        "src_wiki.Brand",
+        on_delete=models.SET_NULL,
         related_name="products",
         verbose_name=_("Brand"),
         null=True,
         blank=True,
+    )
+    
+    # Technologies - ManyToMany to Technology snippet (not Page)
+    technologies = models.ManyToManyField(
+        "src_wiki.Technology",
+        blank=True,
+        related_name="products",
+        verbose_name=_("Technologies"),
+        help_text="Technologies used in this product (Gore-Tex, Vibram, etc.)"
+    )
+    
+    # Catalog pages where this product appears
+    # Links to wiki.BrandCatalogPage
+    catalog_pages = models.ManyToManyField(
+        "src_wiki.BrandCatalogPage",
+        blank=True,
+        related_name="products",
+        verbose_name=_("Catalog Pages"),
+        help_text="Brand catalog pages where this product appears"
     )
     canonical_model_name = models.CharField(
         _("Canonical Model Name"), max_length=255, db_index=True, blank=True
@@ -90,6 +122,17 @@ class Product(AbstractProduct):
     # Content & History
     site_urls = models.JSONField(_("Site URL History"), default=list, blank=True)
     extra_attrs = models.JSONField(_("Extra Attributes"), default=dict, blank=True)
+    
+    # Category metadata: primary category + URL history for redirects
+    # Uses Oscar's standard ProductCategory M2M for categories list
+    # This JSON tracks which is "primary" and old URLs for 301 redirects
+    # Structure: {"primary_id": 123, "url_history": [{"path": "/old/", "moved_at": "..."}]}
+    category_meta = models.JSONField(
+        _("Category Metadata"),
+        default=dict,
+        blank=True,
+        help_text=_('{"primary_id": category_id, "url_history": [...]}')
+    )
 
     # Brain Integration - legacy embedding reference
     brain_embedding_id = models.CharField(max_length=64, blank=True)
@@ -113,6 +156,98 @@ class Product(AbstractProduct):
 
     def __str__(self):
         return f"{self.brand.name if self.brand else ''} {self.title}"
+
+    # =========================================
+    # Primary/Secondary Category Methods
+    # =========================================
+    
+    @property
+    def primary_category(self) -> "Category | None":
+        """Get the primary category for URL generation.
+        
+        Returns the category marked as primary in category_meta,
+        or falls back to the first category if not set.
+        """
+        primary_id = self.category_meta.get("primary_id")
+        if primary_id:
+            return self.categories.filter(id=primary_id).first()
+        # Fallback to first category
+        return self.categories.first()
+    
+    @property
+    def secondary_categories(self):
+        """Get all non-primary categories."""
+        primary_id = self.category_meta.get("primary_id")
+        if primary_id:
+            return self.categories.exclude(id=primary_id)
+        # If no primary set, all except first are secondary
+        first = self.categories.first()
+        if first:
+            return self.categories.exclude(id=first.id)
+        return self.categories.none()
+    
+    def set_primary_category(
+        self, 
+        category: "Category", 
+        save_history: bool = True
+    ) -> None:
+        """Change primary category, optionally saving old URL for redirect.
+        
+        Args:
+            category: The new primary category
+            save_history: If True, save old URL for 301 redirect
+        """
+        from django.utils import timezone
+        
+        # Ensure category is in M2M relationship
+        if not self.categories.filter(id=category.id).exists():
+            self.categories.add(category)
+        
+        # Save old URL to history if changing primary
+        if save_history:
+            old_primary = self.primary_category
+            if old_primary and old_primary.id != category.id:
+                old_url = self.get_absolute_url()
+                history = self.category_meta.setdefault("url_history", [])
+                history.append({
+                    "path": old_url,
+                    "from_category_id": old_primary.id,
+                    "moved_at": timezone.now().isoformat()
+                })
+        
+        # Set new primary
+        self.category_meta["primary_id"] = category.id
+        self.save(update_fields=["category_meta"])
+    
+    def add_secondary_category(self, category: "Category") -> None:
+        """Add a secondary (non-primary) category."""
+        self.categories.add(category)
+    
+    def get_absolute_url(self) -> str:
+        """Generate URL for product detail page.
+        
+        Uses Oscar's standard format: /catalogue/{slug}_{pk}/
+        This matches the 'catalogue:detail' URL pattern.
+        """
+        from django.urls import reverse
+        return reverse('catalogue:detail', kwargs={
+            'product_slug': self.slug,
+            'pk': self.pk
+        })
+    
+    def get_url_history(self) -> list[dict]:
+        """Get URL history for redirect checking."""
+        return self.category_meta.get("url_history", [])
+    
+    def check_url_redirect(self, path: str) -> str | None:
+        """Check if path needs redirect (is in URL history).
+        
+        Returns new URL if redirect needed, None otherwise.
+        """
+        for entry in self.get_url_history():
+            if entry.get("path") == path:
+                return self.get_absolute_url()
+        return None
 
     def get_content_for_embedding(self) -> str:
         """Generate content string for embedding."""
@@ -207,5 +342,136 @@ class Product(AbstractProduct):
             return cls.objects.none()
 
 
+# ============================================================
+# Oscar Model Extensions with JSONField Translations
+# ============================================================
+# 
+# Translation strategy:
+# - `name` field = English (canonical, from Oscar abstract)
+# - `translations` JSONField = {"uk": "Назва", "de": "Name", ...}
+# 
+# To get translated value:
+#   obj.get_name('uk')  # Returns Ukrainian or falls back to English
+#   obj.get_name()      # Returns English (canonical name)
+#
+# This approach:
+# - Language-agnostic (no hardcoded language codes)
+# - Works with Oscar's existing name field
+# - No extra tables (unlike django-parler)
+# - Infinitely extensible languages
+# - No migrations needed to add languages
+
+from oscar.apps.catalogue.abstract_models import (
+    AbstractProductClass,
+    AbstractProductAttribute,
+    AbstractAttributeOptionGroup,
+    AbstractAttributeOption,
+)
+
+from src.core.translations import TranslationMixin
+
+
+class ProductClass(TranslationMixin, AbstractProductClass):
+    """ProductClass with JSON translations.
+    
+    name = English name (from Oscar abstract)
+    translations = {"uk": "Українська назва", "de": "Deutscher Name"}
+    """
+    external_id = models.CharField(
+        _("External ID"), max_length=100, db_index=True, blank=True,
+        help_text=_("Horoshop template ID")
+    )
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True,
+        help_text=_('{"uk": "Назва українською", "de": "German name"}')
+    )
+    
+    class Meta(AbstractProductClass.Meta):
+        app_label = 'catalogue'
+
+
+class ProductAttribute(TranslationMixin, AbstractProductAttribute):
+    """ProductAttribute with JSON translations."""
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True
+    )
+    
+    class Meta(AbstractProductAttribute.Meta):
+        app_label = 'catalogue'
+
+
+class AttributeOptionGroup(TranslationMixin, AbstractAttributeOptionGroup):
+    """AttributeOptionGroup with JSON translations.
+    
+    Example: name="Color", translations={"uk": "Колір"}
+    Maps to Horoshop Reference Book.
+    """
+    external_id = models.CharField(
+        _("External ID"), max_length=100, db_index=True, blank=True,
+        help_text=_("Horoshop reference book ID")
+    )
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True
+    )
+    
+    class Meta(AbstractAttributeOptionGroup.Meta):
+        app_label = 'catalogue'
+
+
+class AttributeOption(TranslationMixin, AbstractAttributeOption):
+    """AttributeOption with JSON translations.
+    
+    Example: option="Black", translations={"uk": {"option": "Чорний", "slug": "chornyi"}}
+    Maps to Horoshop Reference Value.
+    """
+    external_id = models.CharField(
+        _("External ID"), max_length=100, db_index=True, blank=True,
+        help_text=_("Horoshop reference value ID")
+    )
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True
+    )
+    
+    def get_option(self, lang: str | None = None) -> str:
+        """Get translated option value, falling back to English.
+        
+        Args:
+            lang: Language code. None = English canonical.
+        """
+        if lang is None:
+            return self.option
+        
+        translations = self.translations or {}
+        if lang in translations:
+            data = translations[lang]
+            if isinstance(data, str):
+                return data
+            elif isinstance(data, dict) and 'option' in data:
+                return data['option']
+        return self.option
+    
+    def get_slug(self, lang: str | None = None) -> str:
+        """Get translated slug, falling back to English option slugified."""
+        from django.utils.text import slugify
+        from src.core.translations import make_slug
+        
+        if lang is None:
+            return slugify(self.option)
+        
+        translations = self.translations or {}
+        if lang in translations:
+            data = translations[lang]
+            if isinstance(data, dict):
+                if 'slug' in data:
+                    return data['slug']
+                if 'option' in data:
+                    return make_slug(data['option'], transliterate=True)
+        return slugify(self.option)
+    
+    class Meta(AbstractAttributeOption.Meta):
+        app_label = 'catalogue'
+
+
 # Required for Oscar fork
 from oscar.apps.catalogue.models import *  # noqa: F403, E402
+

@@ -1,0 +1,2136 @@
+[
+  {
+    "model": "catalogue.category",
+    "pk": 1,
+    "fields": {
+      "name": "Бренди",
+      "slug": "brendy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 993,
+      "_horoshop_path": "Каталог > Бренди"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 2,
+    "fields": {
+      "name": "Туризм",
+      "slug": "turyzm",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1055,
+      "_horoshop_path": "Каталог > Туризм"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 3,
+    "fields": {
+      "name": "Намети",
+      "slug": "namety",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1056,
+      "_horoshop_path": "Каталог > Туризм > Намети",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/7/96135669329128_+ccb98a15f9.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 4,
+    "fields": {
+      "name": "Аксесуари та запчастини",
+      "slug": "aksesuary-ta-zapchastyny",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1130,
+      "_horoshop_path": "Каталог > Туризм > Аксесуари та запчастини",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/31/45362526842076_+a547cd32a2.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 5,
+    "fields": {
+      "name": "Спальники",
+      "slug": "spalnyky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1062,
+      "_horoshop_path": "Каталог > Туризм > Спальники",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/13/14224320310384_+910094e628.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 6,
+    "fields": {
+      "name": "Аптечки, медицина",
+      "slug": "aptechky-medytsyna",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1208,
+      "_horoshop_path": "Каталог > Туризм > Аптечки, медицина",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/9/96322051800293_+554f96585f.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 7,
+    "fields": {
+      "name": "Засоби гігієни",
+      "slug": "zasoby-hihiieny",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1200,
+      "_horoshop_path": "Каталог > Туризм > Засоби гігієни",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/1/79641204304636_+2f6995fd29.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 8,
+    "fields": {
+      "name": "Подушки",
+      "slug": "podushky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1148,
+      "_horoshop_path": "Каталог > Туризм > Подушки"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 9,
+    "fields": {
+      "name": "Килимки",
+      "slug": "kylymky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1063,
+      "_horoshop_path": "Каталог > Туризм > Килимки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/14/30396776567535_+2ccf3e3e14.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 10,
+    "fields": {
+      "name": "Килимки \"каремати\"",
+      "slug": "kylymky-karematy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1141,
+      "_horoshop_path": "Каталог > Туризм > Килимки > Килимки \"каремати\"",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/42/81569667608484_+02a1516c48.jpg"
+    },
+    "_parent_horoshop_id": 1063
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 11,
+    "fields": {
+      "name": "Складані килимки",
+      "slug": "skladani-kylymky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1142,
+      "_horoshop_path": "Каталог > Туризм > Килимки > Складані килимки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/43/13884573629268_+9047a8a371.jpg"
+    },
+    "_parent_horoshop_id": 1063
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 12,
+    "fields": {
+      "name": "Надувні килимки",
+      "slug": "naduvni-kylymky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1143,
+      "_horoshop_path": "Каталог > Туризм > Килимки > Надувні килимки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/44/92880888056950_+ca30824173.jpg"
+    },
+    "_parent_horoshop_id": 1063
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 13,
+    "fields": {
+      "name": "Самонадувні килимки",
+      "slug": "samonaduvni-kylymky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1144,
+      "_horoshop_path": "Каталог > Туризм > Килимки > Самонадувні килимки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/45/44243113451161_+a00f4e4e10.jpg"
+    },
+    "_parent_horoshop_id": 1063
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 14,
+    "fields": {
+      "name": "Аксесуари для килимків",
+      "slug": "aksesuary-dlia-kylymkiv",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1146,
+      "_horoshop_path": "Каталог > Туризм > Килимки > Аксесуари для килимків"
+    },
+    "_parent_horoshop_id": 1063
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 15,
+    "fields": {
+      "name": "Рюкзаки",
+      "slug": "riukzaky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1064,
+      "_horoshop_path": "Каталог > Туризм > Рюкзаки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/15/27326863164182_+e1af4a7920.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 16,
+    "fields": {
+      "name": "Аксесуари для рюкзаків",
+      "slug": "aksesuary-dlia-riukzakiv",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1169,
+      "_horoshop_path": "Каталог > Туризм > Рюкзаки > Аксесуари для рюкзаків"
+    },
+    "_parent_horoshop_id": 1064
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 17,
+    "fields": {
+      "name": "Сумки, баулі",
+      "slug": "sumky-bauli",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1158,
+      "_horoshop_path": "Каталог > Туризм > Сумки, баулі"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 18,
+    "fields": {
+      "name": "Валізи",
+      "slug": "valizy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1157,
+      "_horoshop_path": "Каталог > Туризм > Валізи"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 19,
+    "fields": {
+      "name": "Несессері, косметички",
+      "slug": "nesesseri-kosmetychky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1191,
+      "_horoshop_path": "Каталог > Туризм > Несессері, косметички",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/42/38657526293341_+eb6654658e.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 20,
+    "fields": {
+      "name": "Гермомішки, гермоупаковки",
+      "slug": "hermomishky-hermoupakovky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1161,
+      "_horoshop_path": "Каталог > Туризм > Гермомішки, гермоупаковки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/12/55547925057166_+43f6597293.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 21,
+    "fields": {
+      "name": "Гаманці, сумки поясні, на шию, на плече",
+      "slug": "hamantsi-sumky-poiasni-na-shyiu-na-pleche",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1204,
+      "_horoshop_path": "Каталог > Туризм > Гаманці, сумки поясні, на шию, на плече",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/5/81731662056658_+dbc3c6f4ac.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 22,
+    "fields": {
+      "name": "Пальники",
+      "slug": "palnyky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1065,
+      "_horoshop_path": "Каталог > Туризм > Пальники"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 23,
+    "fields": {
+      "name": "Газові пальники",
+      "slug": "hazovi-palnyky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1171,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Газові пальники"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 24,
+    "fields": {
+      "name": "Газові лампи",
+      "slug": "hazovi-lampy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1172,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Газові лампи"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 25,
+    "fields": {
+      "name": "Пальники на деревині",
+      "slug": "palnyky-na-derevyni",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1174,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Пальники на деревині"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 26,
+    "fields": {
+      "name": "Системи для приготування їжі ",
+      "slug": "systemy-dlia-pryhotuvannia-izhi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1183,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Системи для приготування їжі "
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 27,
+    "fields": {
+      "name": "Газові катриджи і ємності для палива",
+      "slug": "hazovi-katrydzhy-i-iemnosti-dlia-palyva",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1176,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Газові катриджи і ємності для палива",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/27/36905207340611_+d7c6f1f2ef.jpg"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 28,
+    "fields": {
+      "name": "Мультипаливні пальники",
+      "slug": "multypalyvni-palnyky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1186,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Мультипаливні пальники",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/37/13423405130636_+14544162ec.jpg"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 29,
+    "fields": {
+      "name": "Аксесуари для газових приладів",
+      "slug": "aksesuary-dlia-hazovykh-pryladiv",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1177,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Аксесуари для газових приладів"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 30,
+    "fields": {
+      "name": "Запчастини для газових приладів",
+      "slug": "zapchastyny-dlia-hazovykh-pryladiv",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1181,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Запчастини для газових приладів",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/32/42774414151622_+b07d0b6c4b.jpg"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 31,
+    "fields": {
+      "name": "Інші пальники",
+      "slug": "inshi-palnyky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1203,
+      "_horoshop_path": "Каталог > Туризм > Пальники > Інші пальники",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/4/69973752138426_+c4527ee3f5.jpg"
+    },
+    "_parent_horoshop_id": 1065
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 32,
+    "fields": {
+      "name": "Все для багаття",
+      "slug": "vse-dlia-bahattia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1205,
+      "_horoshop_path": "Каталог > Туризм > Все для багаття",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/6/62226546883876_+5e776e06c8.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 33,
+    "fields": {
+      "name": "Посуд",
+      "slug": "posud",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1074,
+      "_horoshop_path": "Каталог > Туризм > Посуд"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 34,
+    "fields": {
+      "name": "Питні системи, фляги для води",
+      "slug": "pytni-systemy-fliahy-dlia-vody",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1156,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Питні системи, фляги для води",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/7/59978922041568_+a329d347cd.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 35,
+    "fields": {
+      "name": "Фільтри для води",
+      "slug": "filtry-dlia-vody",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1160,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Фільтри для води"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 36,
+    "fields": {
+      "name": "Миски, тарілки",
+      "slug": "mysky-tarilky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1192,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Миски, тарілки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/43/66744309384588_+08c53c33c4.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 37,
+    "fields": {
+      "name": "Термоси",
+      "slug": "termosy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1193,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Термоси",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/44/37107896008750_+c0904d5fba.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 38,
+    "fields": {
+      "name": "Контейнери для їжі",
+      "slug": "konteinery-dlia-izhi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1194,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Контейнери для їжі",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/45/50038139997585_+0be3d7e26f.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 39,
+    "fields": {
+      "name": "Відра, ємності для води",
+      "slug": "vidra-iemnosti-dlia-vody",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1195,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Відра, ємності для води",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/46/81930771943679_+a3cc577d68.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 40,
+    "fields": {
+      "name": "Чайники, кавоварки",
+      "slug": "chainyky-kavovarky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1196,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Чайники, кавоварки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/47/93401610749890_+d5beb8c3f1.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 41,
+    "fields": {
+      "name": "Казани, каструлі",
+      "slug": "kazany-kastruli",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1197,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Казани, каструлі"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 42,
+    "fields": {
+      "name": "Кружки",
+      "slug": "kruzhky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1198,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Кружки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/49/77491707974165_+335eef23f3.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 43,
+    "fields": {
+      "name": "Столові прибори",
+      "slug": "stolovi-prybory",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1199,
+      "_horoshop_path": "Каталог > Туризм > Посуд > Столові прибори",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/50/73919535951718_+c54f17d035.jpg"
+    },
+    "_parent_horoshop_id": 1074
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 44,
+    "fields": {
+      "name": "Ножі",
+      "slug": "nozhi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1075,
+      "_horoshop_path": "Каталог > Туризм > Ножі",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/26/40549563296931_+a0e189a7ed.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 45,
+    "fields": {
+      "name": "Сокири, пилки, лопати",
+      "slug": "sokyry-pylky-lopaty",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1215,
+      "_horoshop_path": "Каталог > Туризм > Сокири, пилки, лопати",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/16/51703105241739_+327dd57899.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 46,
+    "fields": {
+      "name": "Палиці",
+      "slug": "palytsi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1076,
+      "_horoshop_path": "Каталог > Туризм > Палиці",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/27/74264523927610_+e195be59d4.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 47,
+    "fields": {
+      "name": "Меблі",
+      "slug": "mebli",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1077,
+      "_horoshop_path": "Каталог > Туризм > Меблі"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 48,
+    "fields": {
+      "name": "Освітлення",
+      "slug": "osvitlennia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1073,
+      "_horoshop_path": "Каталог > Туризм > Освітлення",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/24/74580485976357_+a4c0604a8e.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 49,
+    "fields": {
+      "name": "Зарядки для гаджетів",
+      "slug": "zariadky-dlia-hadzhetiv",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1170,
+      "_horoshop_path": "Каталог > Туризм > Зарядки для гаджетів",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/21/83925070393526_+7ca57f46fc.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 50,
+    "fields": {
+      "name": "Аксесуари для зарядок",
+      "slug": "aksesuary-dlia-zariadok",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1175,
+      "_horoshop_path": "Каталог > Туризм > Зарядки для гаджетів > Аксесуари для зарядок"
+    },
+    "_parent_horoshop_id": 1170
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 51,
+    "fields": {
+      "name": "Навігація",
+      "slug": "navihatsiia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1214,
+      "_horoshop_path": "Каталог > Туризм > Навігація",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/15/85469309539744_+225352a717.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 52,
+    "fields": {
+      "name": "Антимоскітні засоби",
+      "slug": "antymoskitni-zasoby",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1185,
+      "_horoshop_path": "Каталог > Туризм > Антимоскітні засоби",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/36/13410039538434_+142f4fba8f.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 53,
+    "fields": {
+      "name": "Аксесуари для туризму",
+      "slug": "aksesuary-dlia-turyzmu",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1189,
+      "_horoshop_path": "Каталог > Туризм > Аксесуари для туризму",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/40/17032447981670_+c2ab8f9c82.jpg"
+    },
+    "_parent_horoshop_id": 1055
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 54,
+    "fields": {
+      "name": "Альпінізм",
+      "slug": "alpinizm",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1007,
+      "_horoshop_path": "Каталог > Альпінізм"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 55,
+    "fields": {
+      "name": "Шоломи",
+      "slug": "sholomy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1060,
+      "_horoshop_path": "Каталог > Альпінізм > Шоломи",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/11/26378783647122_+8885fc82f0.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 56,
+    "fields": {
+      "name": "Мотузки",
+      "slug": "motuzky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1061,
+      "_horoshop_path": "Каталог > Альпінізм > Мотузки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/12/81285665298834_+78b5ac55a2.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 57,
+    "fields": {
+      "name": "Карабіни",
+      "slug": "karabiny",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1078,
+      "_horoshop_path": "Каталог > Альпінізм > Карабіни",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/29/75869465394634_+c95f95a766.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 58,
+    "fields": {
+      "name": "Такелажні пластини, з'єднувальні кільця",
+      "slug": "takelazhni-plastyny-ziednuvalni-kiltsia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1227,
+      "_horoshop_path": "Каталог > Альпінізм > Такелажні пластини, з'єднувальні кільця",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/28/94262841953925_+aefc5d0056.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 59,
+    "fields": {
+      "name": "Страхувальні системи",
+      "slug": "strakhuvalni-systemy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1221,
+      "_horoshop_path": "Каталог > Альпінізм > Страхувальні системи",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/22/66050799626619_+9bd64b9f17.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 60,
+    "fields": {
+      "name": "Петлі, стропи, відтяжки, самостраховки, амортизатори ривка",
+      "slug": "petli-stropy-vidtiazhky-samostrakhovky-amortyzator",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1080,
+      "_horoshop_path": "Каталог > Альпінізм > Петлі, стропи, відтяжки, самостраховки, амортизатори ривка",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/31/65410615307221_+fcb3f85fb3.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 61,
+    "fields": {
+      "name": "Страхувально-спускові пристрої",
+      "slug": "strakhuvalno-spuskovi-prystroi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1085,
+      "_horoshop_path": "Каталог > Альпінізм > Страхувально-спускові пристрої",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/36/92330453729053_+16ffdc39b3.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 62,
+    "fields": {
+      "name": "Затискачі для мотузки",
+      "slug": "zatyskachi-dlia-motuzky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1083,
+      "_horoshop_path": "Каталог > Альпінізм > Затискачі для мотузки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/34/53624802481138_+17bf8d3ce3.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 63,
+    "fields": {
+      "name": "Гаки, анкери, станції, провушини",
+      "slug": "haky-ankery-stantsii-provushyny",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1081,
+      "_horoshop_path": "Каталог > Альпінізм > Гаки, анкери, станції, провушини",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/32/25885202450435_+94638494bd.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 64,
+    "fields": {
+      "name": "Молотки, пробойники",
+      "slug": "molotky-proboinyky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1226,
+      "_horoshop_path": "Каталог > Альпінізм > Молотки, пробойники",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/27/19058310000676_+405b4d567e.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 65,
+    "fields": {
+      "name": "Закладні елементи",
+      "slug": "zakladni-elementy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1082,
+      "_horoshop_path": "Каталог > Альпінізм > Закладні елементи"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 66,
+    "fields": {
+      "name": "Блоки і такелаж",
+      "slug": "bloky-i-takelazh",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1084,
+      "_horoshop_path": "Каталог > Альпінізм > Блоки і такелаж",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/35/28952408790713_+868b5339f4.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 67,
+    "fields": {
+      "name": "Льодове спорядження",
+      "slug": "lodove-sporiadzhennia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1086,
+      "_horoshop_path": "Каталог > Альпінізм > Льодове спорядження"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 68,
+    "fields": {
+      "name": "Зачепи та кампусборди",
+      "slug": "zachepy-ta-kampusbordy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1087,
+      "_horoshop_path": "Каталог > Альпінізм > Зачепи та кампусборди",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/38/80501321701255_+9b7732d47d.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 69,
+    "fields": {
+      "name": "Рятувальне спорядження ",
+      "slug": "riatuvalne-sporiadzhennia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1088,
+      "_horoshop_path": "Каталог > Альпінізм > Рятувальне спорядження ",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/39/49145211063480_+e3bc341e9f.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 70,
+    "fields": {
+      "name": "Скальні туфлі",
+      "slug": "skalni-tufli",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1089,
+      "_horoshop_path": "Каталог > Альпінізм > Скальні туфлі"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 71,
+    "fields": {
+      "name": "Перчатки, рукавиці",
+      "slug": "perchatky-rukavytsi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1222,
+      "_horoshop_path": "Каталог > Альпінізм > Перчатки, рукавиці",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/23/33164101810481_+5be5139215.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 72,
+    "fields": {
+      "name": "Аксесуари для альпінізму",
+      "slug": "aksesuary-dlia-alpinizmu",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1211,
+      "_horoshop_path": "Каталог > Альпінізм > Аксесуари для альпінізму",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/12/85430131057420_+e380ca2ec8.jpg"
+    },
+    "_parent_horoshop_id": 1007
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 73,
+    "fields": {
+      "name": "Велотуризм",
+      "slug": "veloturyzm",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1005,
+      "_horoshop_path": "Каталог > Велотуризм",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/8/14566503961880_+488644593b.jpg"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 74,
+    "fields": {
+      "name": "Велосипеди",
+      "slug": "velosypedy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1091,
+      "_horoshop_path": "Каталог > Велотуризм > Велосипеди"
+    },
+    "_parent_horoshop_id": 1005
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 75,
+    "fields": {
+      "name": "Шоломи",
+      "slug": "sholomy-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1092,
+      "_horoshop_path": "Каталог > Велотуризм > Шоломи"
+    },
+    "_parent_horoshop_id": 1005
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 76,
+    "fields": {
+      "name": "Окуляри",
+      "slug": "okuliary",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1093,
+      "_horoshop_path": "Каталог > Велотуризм > Окуляри"
+    },
+    "_parent_horoshop_id": 1005
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 77,
+    "fields": {
+      "name": "Запчастини",
+      "slug": "zapchastyny",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1094,
+      "_horoshop_path": "Каталог > Велотуризм > Запчастини"
+    },
+    "_parent_horoshop_id": 1005
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 78,
+    "fields": {
+      "name": "Аксесуари",
+      "slug": "aksesuary",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1095,
+      "_horoshop_path": "Каталог > Велотуризм > Аксесуари"
+    },
+    "_parent_horoshop_id": 1005
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 79,
+    "fields": {
+      "name": "Водний туризм",
+      "slug": "vodnyi-turyzm",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1018,
+      "_horoshop_path": "Каталог > Водний туризм",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/16/21205134482847_+f616afb3a0.jpg"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 80,
+    "fields": {
+      "name": "Каяки",
+      "slug": "kaiaky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1066,
+      "_horoshop_path": "Каталог > Водний туризм > Каяки"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 81,
+    "fields": {
+      "name": "Катамарани",
+      "slug": "katamarany",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1067,
+      "_horoshop_path": "Каталог > Водний туризм > Катамарани"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 82,
+    "fields": {
+      "name": "Човни",
+      "slug": "chovny",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1068,
+      "_horoshop_path": "Каталог > Водний туризм > Човни"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 83,
+    "fields": {
+      "name": "Весла",
+      "slug": "vesla",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1069,
+      "_horoshop_path": "Каталог > Водний туризм > Весла"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 84,
+    "fields": {
+      "name": "Жилети",
+      "slug": "zhylety",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1070,
+      "_horoshop_path": "Каталог > Водний туризм > Жилети"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 85,
+    "fields": {
+      "name": "Шоломи та шапки",
+      "slug": "sholomy-ta-shapky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1071,
+      "_horoshop_path": "Каталог > Водний туризм > Шоломи та шапки"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 86,
+    "fields": {
+      "name": "Аксесуари",
+      "slug": "aksesuary-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1072,
+      "_horoshop_path": "Каталог > Водний туризм > Аксесуари"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 87,
+    "fields": {
+      "name": "Байдарки",
+      "slug": "baidarky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1223,
+      "_horoshop_path": "Каталог > Водний туризм > Байдарки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/24/47967994832213_+aac74b05d0.jpg"
+    },
+    "_parent_horoshop_id": 1018
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 88,
+    "fields": {
+      "name": "Зимові види",
+      "slug": "zymovi-vydy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1006,
+      "_horoshop_path": "Каталог > Зимові види"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 89,
+    "fields": {
+      "name": "Гірські лижі",
+      "slug": "hirski-lyzhi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1096,
+      "_horoshop_path": "Каталог > Зимові види > Гірські лижі"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 90,
+    "fields": {
+      "name": "Скі-тур",
+      "slug": "ski-tur",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1097,
+      "_horoshop_path": "Каталог > Зимові види > Скі-тур"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 91,
+    "fields": {
+      "name": "Палиці для скі-тур",
+      "slug": "palytsi-dlia-ski-tur",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1212,
+      "_horoshop_path": "Каталог > Зимові види > Скі-тур > Палиці для скі-тур",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/13/62806402387267_+f4f2ee985e.jpg"
+    },
+    "_parent_horoshop_id": 1097
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 92,
+    "fields": {
+      "name": "Кріплення для скі-тур",
+      "slug": "kriplennia-dlia-ski-tur",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1220,
+      "_horoshop_path": "Каталог > Зимові види > Скі-тур > Кріплення для скі-тур",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/21/41483513389475_+b608a767a0.jpg"
+    },
+    "_parent_horoshop_id": 1097
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 93,
+    "fields": {
+      "name": "Сноуборди",
+      "slug": "snoubordy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1098,
+      "_horoshop_path": "Каталог > Зимові види > Сноуборди"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 94,
+    "fields": {
+      "name": "Шоломи",
+      "slug": "sholomy-3",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1099,
+      "_horoshop_path": "Каталог > Зимові види > Шоломи"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 95,
+    "fields": {
+      "name": "Взуття",
+      "slug": "vzuttia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1100,
+      "_horoshop_path": "Каталог > Зимові види > Взуття"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 96,
+    "fields": {
+      "name": "Кріплення",
+      "slug": "kriplennia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1101,
+      "_horoshop_path": "Каталог > Зимові види > Кріплення",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/2/98591836287593_+24a80727bc.jpg"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 97,
+    "fields": {
+      "name": "Окуляри",
+      "slug": "okuliary-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1102,
+      "_horoshop_path": "Каталог > Зимові види > Окуляри"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 98,
+    "fields": {
+      "name": "Палиці",
+      "slug": "palytsi-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1103,
+      "_horoshop_path": "Каталог > Зимові види > Палиці"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 99,
+    "fields": {
+      "name": "Перчатки",
+      "slug": "perchatky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1104,
+      "_horoshop_path": "Каталог > Зимові види > Перчатки"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 100,
+    "fields": {
+      "name": "Чохли та сумки",
+      "slug": "chokhly-ta-sumky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1105,
+      "_horoshop_path": "Каталог > Зимові види > Чохли та сумки"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 101,
+    "fields": {
+      "name": "Захист",
+      "slug": "zakhyst",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1106,
+      "_horoshop_path": "Каталог > Зимові види > Захист"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 102,
+    "fields": {
+      "name": "Лавинне спорядження",
+      "slug": "lavynne-sporiadzhennia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1107,
+      "_horoshop_path": "Каталог > Зимові види > Лавинне спорядження",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/8/20640539276994_+4127c5fcbe.jpg"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 103,
+    "fields": {
+      "name": "Аксесуари",
+      "slug": "aksesuary-3",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1108,
+      "_horoshop_path": "Каталог > Зимові види > Аксесуари"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 104,
+    "fields": {
+      "name": "Грілки",
+      "slug": "hrilky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1115,
+      "_horoshop_path": "Каталог > Зимові види > Грілки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/16/40714868895424_+aa53d9d168.jpg"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 105,
+    "fields": {
+      "name": "Одяг",
+      "slug": "odiah",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1126,
+      "_horoshop_path": "Каталог > Зимові види > Одяг"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 106,
+    "fields": {
+      "name": "Снігоступи, льодоступи",
+      "slug": "snihostupy-lodostupy",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1219,
+      "_horoshop_path": "Каталог > Зимові види > Снігоступи, льодоступи",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/20/58856815507933_+22695a156f.jpg"
+    },
+    "_parent_horoshop_id": 1006
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 107,
+    "fields": {
+      "name": "Одяг",
+      "slug": "odiah-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1008,
+      "_horoshop_path": "Каталог > Одяг",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/9/85225349630355_+5a0d93a12f.jpg"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 108,
+    "fields": {
+      "name": "Головні убори",
+      "slug": "holovni-ubory",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1218,
+      "_horoshop_path": "Каталог > Одяг > Головні убори",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/19/89296358680140_+321b76f1ec.jpg"
+    },
+    "_parent_horoshop_id": 1008
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 109,
+    "fields": {
+      "name": "Штормовий одяг",
+      "slug": "shtormovyi-odiah",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1117,
+      "_horoshop_path": "Каталог > Одяг > Штормовий одяг"
+    },
+    "_parent_horoshop_id": 1008
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 110,
+    "fields": {
+      "name": "Куртки",
+      "slug": "kurtky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1120,
+      "_horoshop_path": "Каталог > Одяг > Штормовий одяг > Куртки"
+    },
+    "_parent_horoshop_id": 1117
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 111,
+    "fields": {
+      "name": "Брюки",
+      "slug": "briuky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1121,
+      "_horoshop_path": "Каталог > Одяг > Штормовий одяг > Брюки"
+    },
+    "_parent_horoshop_id": 1117
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 112,
+    "fields": {
+      "name": "Плащі",
+      "slug": "plashchi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1127,
+      "_horoshop_path": "Каталог > Одяг > Штормовий одяг > Плащі"
+    },
+    "_parent_horoshop_id": 1117
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 113,
+    "fields": {
+      "name": "Термобілізна",
+      "slug": "termobilizna",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1168,
+      "_horoshop_path": "Каталог > Одяг > Термобілізна",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/19/79441776954549_+6e56b7e01c.jpg"
+    },
+    "_parent_horoshop_id": 1008
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 114,
+    "fields": {
+      "name": "Термошкарпетки",
+      "slug": "termoshkarpetky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1187,
+      "_horoshop_path": "Каталог > Одяг > Термошкарпетки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/38/18723441516316_+ef7f6af956.jpg"
+    },
+    "_parent_horoshop_id": 1008
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 115,
+    "fields": {
+      "name": "Поясні ремені",
+      "slug": "poiasni-remeni",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1201,
+      "_horoshop_path": "Каталог > Одяг > Поясні ремені",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/2/76055870914680_+de8d6fba8e.jpg"
+    },
+    "_parent_horoshop_id": 1008
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 116,
+    "fields": {
+      "name": "Теплий одяг",
+      "slug": "teplyi-odiah",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1213,
+      "_horoshop_path": "Каталог > Одяг > Теплий одяг",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/14/61177598337967_+e61476a24e.jpg"
+    },
+    "_parent_horoshop_id": 1008
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 117,
+    "fields": {
+      "name": "Головні убори",
+      "slug": "holovni-ubory-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1217,
+      "_horoshop_path": "Каталог > Одяг > Теплий одяг > Головні убори"
+    },
+    "_parent_horoshop_id": 1213
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 118,
+    "fields": {
+      "name": "Взуття",
+      "slug": "vzuttia-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1209,
+      "_horoshop_path": "Каталог > Взуття",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/10/62857419394477_+148bbbd0ea.jpg"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 119,
+    "fields": {
+      "name": "Аксесуари для взуття",
+      "slug": "aksesuary-dlia-vzuttia",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1210,
+      "_horoshop_path": "Каталог > Взуття > Аксесуари для взуття",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/11/72070919335785_+b169fb3d21.jpg"
+    },
+    "_parent_horoshop_id": 1209
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 120,
+    "fields": {
+      "name": "Тактика",
+      "slug": "taktyka",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1122,
+      "_horoshop_path": "Каталог > Тактика"
+    }
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 121,
+    "fields": {
+      "name": "Тактичні ліхтарі",
+      "slug": "taktychni-likhtari",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1124,
+      "_horoshop_path": "Каталог > Тактика > Тактичні ліхтарі"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 122,
+    "fields": {
+      "name": "Тактичний одяг",
+      "slug": "taktychnyi-odiah",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1125,
+      "_horoshop_path": "Каталог > Тактика > Тактичний одяг"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 123,
+    "fields": {
+      "name": "Намети",
+      "slug": "namety-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1128,
+      "_horoshop_path": "Каталог > Тактика > Намети"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 124,
+    "fields": {
+      "name": "Аксесуари та запчастини",
+      "slug": "aksesuary-ta-zapchastyny-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1129,
+      "_horoshop_path": "Каталог > Тактика > Намети > Аксесуари та запчастини"
+    },
+    "_parent_horoshop_id": 1128
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 125,
+    "fields": {
+      "name": "Килимки",
+      "slug": "kylymky-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1145,
+      "_horoshop_path": "Каталог > Тактика > Килимки"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 126,
+    "fields": {
+      "name": "Спальники",
+      "slug": "spalnyky-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1149,
+      "_horoshop_path": "Каталог > Тактика > Спальники"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 127,
+    "fields": {
+      "name": "Підсумки",
+      "slug": "pidsumky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1150,
+      "_horoshop_path": "Каталог > Тактика > Підсумки"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 128,
+    "fields": {
+      "name": "Наплічники, сумки, чохли",
+      "slug": "naplichnyky-sumky-chokhly",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1151,
+      "_horoshop_path": "Каталог > Тактика > Наплічники, сумки, чохли"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 129,
+    "fields": {
+      "name": "РПС та плитоноски",
+      "slug": "rps-ta-plytonosky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1154,
+      "_horoshop_path": "Каталог > Тактика > РПС та плитоноски"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 130,
+    "fields": {
+      "name": "Аксесуари та запчастини",
+      "slug": "aksesuary-ta-zapchastyny-3",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1155,
+      "_horoshop_path": "Каталог > Тактика > Аксесуари та запчастини"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 131,
+    "fields": {
+      "name": "Ремені",
+      "slug": "remeni",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1159,
+      "_horoshop_path": "Каталог > Тактика > Ремені"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 132,
+    "fields": {
+      "name": "Металошукачі",
+      "slug": "metaloshukachi",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1184,
+      "_horoshop_path": "Каталог > Тактика > Металошукачі",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/35/66981286568976_+f46cf27744.jpg"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 133,
+    "fields": {
+      "name": "Посуд",
+      "slug": "posud-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1202,
+      "_horoshop_path": "Каталог > Тактика > Посуд",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/3/31253385676976_+a9f5a4f39b.jpg"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 134,
+    "fields": {
+      "name": "Питні системи та очищення води",
+      "slug": "pytni-systemy-ta-ochyshchennia-vody",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1166,
+      "_horoshop_path": "Каталог > Тактика > Питні системи та очищення води"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 135,
+    "fields": {
+      "name": "Гігієна",
+      "slug": "hihiiena",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1207,
+      "_horoshop_path": "Каталог > Тактика > Гігієна",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/8/80681454764475_+3587678323.jpg"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 136,
+    "fields": {
+      "name": "Ножі, сокири, пили, лопатки",
+      "slug": "nozhi-sokyry-pyly-lopatky",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1216,
+      "_horoshop_path": "Каталог > Тактика > Ножі, сокири, пили, лопатки",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/17/70616027381304_+be0974fac2.jpg"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 137,
+    "fields": {
+      "name": "Карабіни",
+      "slug": "karabiny-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1224,
+      "_horoshop_path": "Каталог > Тактика > Карабіни",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/25/54016678462485_+7c69b4e6b0.jpg"
+    },
+    "_parent_horoshop_id": 1122
+  },
+  {
+    "model": "catalogue.category",
+    "pk": 138,
+    "fields": {
+      "name": "Страхувальні системи",
+      "slug": "strakhuvalni-systemy-2",
+      "description": "",
+      "image": "",
+      "is_public": true,
+      "ancestors_are_public": true,
+      "_horoshop_id": 1225,
+      "_horoshop_path": "Каталог > Тактика > Страхувальні системи",
+      "_horoshop_image_url": "https://traverse.com.ua/content/images/26/87695833532575_+19ef9c93dc.jpg"
+    },
+    "_parent_horoshop_id": 1122
+  }
+]
