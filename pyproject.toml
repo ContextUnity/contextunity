@@ -39,6 +39,14 @@ dependencies = [
     "pillow>=10.0.0",
     "asgiref>=3.7.0",
     "pgvector>=0.3.0",
+    "transliterate>=1.10.2",
+    "django-jsoneditor>=0.2.4",
+    "django-countries>=8.2.0",
+    "django-ckeditor>=6.7.3",
+    "wagtail-localize>=1.13",
+
+    "sorl-thumbnail>=13.0.0",
+    "whoosh>=2.7.4",
 ]
 
 [project.urls]
@@ -95,3 +103,4 @@ testpaths = ["src"]
 contextcore = { path = "../contextcore" }
 contextworker = { path = "../contextworker" }
 contextrouter = { path = "../contextrouter" }
+

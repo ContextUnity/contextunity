@@ -59,6 +59,12 @@ venv.bak/
 .vscode/
 *.swp
 *.swo
-*~# Project specific
+*~
+
+# Project specific
 *.db
 *.pickle
+
+# Generated/runtime files
+media/
+whoosh_index/
