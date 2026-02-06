@@ -6,7 +6,7 @@ Rich text editing for description fields via CKEditor.
 
 from django import forms
 from django.contrib import admin
-from ckeditor.widgets import CKEditorWidget
+from django_ckeditor_5.widgets import CKEditor5Widget
 
 from oscar.core.loading import get_model
 
@@ -30,7 +30,7 @@ for model in [Category, Product, ProductClass, ProductAttribute, AttributeOption
 
 class CategoryForm(forms.ModelForm):
     """Form with CKEditor for description."""
-    description = forms.CharField(widget=CKEditorWidget(), required=False)
+    description = forms.CharField(widget=CKEditor5Widget(), required=False)
     
     class Meta:
         model = Category
@@ -93,7 +93,7 @@ class AttributeOptionAdmin(TranslatableModelAdmin):
 
 class ProductForm(forms.ModelForm):
     """Form with CKEditor for description."""
-    description = forms.CharField(widget=CKEditorWidget(), required=False)
+    description = forms.CharField(widget=CKEditor5Widget(), required=False)
     
     class Meta:
         model = Product

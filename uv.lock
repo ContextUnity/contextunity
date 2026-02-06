@@ -399,7 +399,7 @@ dependencies = [
     { name = "contextrouter" },
     { name = "contextworker" },
     { name = "django" },
-    { name = "django-ckeditor" },
+    { name = "django-ckeditor-5" },
     { name = "django-countries" },
     { name = "django-environ" },
     { name = "django-htmx" },
@@ -455,7 +455,7 @@ requires-dist = [
     { name = "contextrouter", directory = "../contextrouter" },
     { name = "contextworker", directory = "../contextworker" },
     { name = "django", specifier = ">=5.0.0" },
-    { name = "django-ckeditor", specifier = ">=6.7.3" },
+    { name = "django-ckeditor-5", specifier = ">=0.2.15" },
     { name = "django-countries", specifier = ">=8.2.0" },
     { name = "django-environ", specifier = ">=0.11.0" },
     { name = "django-htmx", specifier = ">=1.17.0" },
@@ -483,7 +483,7 @@ requires-dist = [
     { name = "sorl-thumbnail", specifier = ">=13.0.0" },
     { name = "temporalio", marker = "extra == 'worker'", specifier = ">=1.5.0" },
     { name = "transliterate", specifier = ">=1.10.2" },
-    { name = "wagtail", specifier = ">=6.0.0" },
+    { name = "wagtail", specifier = ">=7.3,<8.0" },
     { name = "wagtail-localize", specifier = ">=1.13" },
     { name = "whoosh", specifier = ">=2.7.4" },
     { name = "xlrd", specifier = ">=2.0.1" },
@@ -807,16 +807,16 @@ wheels = [
 ]
 
 [[package]]
-name = "django-ckeditor"
-version = "6.7.3"
+name = "django-ckeditor-5"
+version = "0.2.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
-    { name = "django-js-asset" },
+    { name = "pillow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/15/6e/7923d3932bcdc6df7deea3d0cc31552144444130e5a2bef669e88c4e8141/django_ckeditor-6.7.3.tar.gz", hash = "sha256:889fd80ee7d368e3c5b828c8dabf8907d56bcad6bf5881f3898416df4f2adfe7", size = 1726851, upload-time = "2025-06-06T10:16:35.748Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/48/ea0cd442deea58815704ac2287bdd9d2b6172d4a4189e937c7c280824394/django_ckeditor_5-0.2.19.tar.gz", hash = "sha256:627e0752d15c915665444b34b4d376855187a93660bdc9193d6b10c856ef843b", size = 3024635, upload-time = "2026-01-03T18:14:17.638Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d2/03/b2095f13b571ab78b2a3f55d30e2b3f126b3f4f350391037c37c418f7c2f/django_ckeditor-6.7.3-py3-none-any.whl", hash = "sha256:09771c9b8fb33b84bd2767dfc891a24b7fbdb0120910a7ec65b763a4ae6807bb", size = 2455696, upload-time = "2025-06-06T10:16:40.05Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/ee/7e5463c690813f8f25bf9dd17f69c3dd3630a014b057cffd98b16b01f152/django_ckeditor_5-0.2.19-py3-none-any.whl", hash = "sha256:7644e1b147444ee69e3abbfdbd9fb827ad307780abb26055d9ca3dca4e46f668", size = 3119378, upload-time = "2026-01-03T18:14:15.142Z" },
 ]
 
 [[package]]
@@ -886,18 +886,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/34/f2/8c3e28a5eed8e5226835c762892bfef74eda7e8629c65b49c186098eb303/django_htmx-1.27.0.tar.gz", hash = "sha256:036e5da801bfdf5f1ca815f21592cfb9f004a898f330c842f15e55c70e301a75", size = 65362, upload-time = "2025-11-28T23:18:55.049Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/23/ac/25d28489dc43224e260f4ebee7565f7ef1efe12af0f284a89500c19f75e2/django_htmx-1.27.0-py3-none-any.whl", hash = "sha256:13e1e13b87d39b57f95aae6e4987cb3df056d0b1373a41f4a94504a00298ffd8", size = 62126, upload-time = "2025-11-28T23:18:53.57Z" },
-]
-
-[[package]]
-name = "django-js-asset"
-version = "3.1.2"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "django" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/e6/91/c63f136f553ec24fc46ccf20ac7292a8df04815b383975b6f3f7f0060217/django_js_asset-3.1.2.tar.gz", hash = "sha256:1fc7584199ed1941ed7c8e7b87ca5524bb0f2ba941561d2a104e88ee9f07bedd", size = 9471, upload-time = "2025-03-04T15:22:49.789Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a6/cf/b208767db5e56b5189829f753eec6a14ee75d074922dc2bd19220b22a34d/django_js_asset-3.1.2-py3-none-any.whl", hash = "sha256:b5ffe376aebbd73b7af886d675ac9f43ca63b39540190fa8409c9f8e79145f68", size = 5905, upload-time = "2025-03-04T15:22:51.152Z" },
 ]
 
 [[package]]
@@ -2954,7 +2942,7 @@ wheels = [
 
 [[package]]
 name = "wagtail"
-version = "7.2.1"
+version = "7.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyascii" },
@@ -2976,9 +2964,9 @@ dependencies = [
     { name = "telepath" },
     { name = "willow", extra = ["heif"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/42/81/6fea7fcf87b23cdb3c6f1c1aa902be3ef4d4ed62d25610f5323e711f6853/wagtail-7.2.1.tar.gz", hash = "sha256:388bb42c4818c081a4ddf36e6f4529bfbc54ed262a91b65b0e5f951476f2cf74", size = 6765427, upload-time = "2025-11-26T18:03:50.112Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/59/cf/c707a97e68d3edba40d1706457cc32f3c7679aa72dc43a4470cf58bca6f8/wagtail-7.3.tar.gz", hash = "sha256:81c3449652b17341fc794d65bdd208ae9e15f21743e8a6ca6bc2ce2e7b7312ce", size = 6859380, upload-time = "2026-02-03T12:16:43.707Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/28/dc/471d10773058dbaab22d365be687ce8a10d74c6939611513e94ffc731d52/wagtail-7.2.1-py3-none-any.whl", hash = "sha256:b29f9fc226fadf744cf6fd5a24ee1c2b7a00ade5f801c72069af8b453d6a1241", size = 9237644, upload-time = "2025-11-26T18:03:38.221Z" },
+    { url = "https://files.pythonhosted.org/packages/79/5d/63694054535c99b04a476512810f5d254e6de440fc7d14696e93b9f43c7f/wagtail-7.3-py3-none-any.whl", hash = "sha256:519c84c47bccc2e42182a3879c6efe9f34d7233239b2899a99139ae3e17c5266", size = 9475481, upload-time = "2026-02-03T12:16:41.244Z" },
 ]
 
 [[package]]

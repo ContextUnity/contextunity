@@ -19,7 +19,7 @@ classifiers = [
 dependencies = [
     "django>=5.0.0",
     "django-oscar>=3.2.0",
-    "wagtail>=6.0.0",
+    "wagtail>=7.3,<8.0",
     "psycopg2-binary>=2.9.0",
     "django-environ>=0.11.0",
     "django-htmx>=1.17.0",
@@ -42,7 +42,7 @@ dependencies = [
     "transliterate>=1.10.2",
     "django-jsoneditor>=0.2.4",
     "django-countries>=8.2.0",
-    "django-ckeditor>=6.7.3",
+    "django-ckeditor-5>=0.2.15",
     "wagtail-localize>=1.13",
 
     "sorl-thumbnail>=13.0.0",

@@ -40,8 +40,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.sites",
     "django.contrib.flatpages",
-    # Rich text editor
-    "ckeditor",
+    # Rich text editor (CKEditor 5 - secure version)
+    "django_ckeditor_5",
     # Wagtail
     "wagtail.contrib.forms",
     "wagtail.contrib.redirects",
@@ -300,3 +300,28 @@ WAGTAIL_LOCALIZE_MACHINE_TRANSLATOR = {
 # No migrations needed to add new languages.
 #
 # To add a language: just set obj.translations = {"uk": "...", "de": "..."}
+
+# =====================================================
+# CKEditor 5 Configuration
+# =====================================================
+# django-ckeditor-5 configuration for Django admin
+# Used in catalogue admin forms for rich text editing
+
+CKEDITOR_5_CONFIGS = {
+    'default': {
+        'toolbar': [
+            'heading', '|',
+            'bold', 'italic', 'underline', '|',
+            'bulletedList', 'numberedList', '|',
+            'blockQuote', 'link', '|',
+            'undo', 'redo'
+        ],
+        'heading': {
+            'options': [
+                {'model': 'paragraph', 'title': 'Paragraph', 'class': 'ck-heading_paragraph'},
+                {'model': 'heading2', 'view': 'h2', 'title': 'Heading 2', 'class': 'ck-heading_heading2'},
+                {'model': 'heading3', 'view': 'h3', 'title': 'Heading 3', 'class': 'ck-heading_heading3'},
+            ]
+        },
+    },
+}
