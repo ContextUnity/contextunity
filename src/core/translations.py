@@ -23,7 +23,6 @@ To add a new language:
 """
 
 from __future__ import annotations
-from typing import Any
 
 from django.utils.text import slugify
 

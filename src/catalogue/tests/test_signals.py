@@ -1,11 +1,10 @@
 """Tests for catalogue signals - Brain sync via Temporal."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 # Mock Django models before importing signals
-from unittest.mock import Mock
 
 
 class MockProduct:

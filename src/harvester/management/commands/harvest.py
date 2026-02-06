@@ -65,7 +65,6 @@ class Command(BaseCommand):
         """Run harvest using Commerce orchestrator."""
         from src.harvester.registry import Registry
         from src.harvester.config import load_supplier_config
-        from src.harvester.models import Dealer, DealerProduct
 
         self.stdout.write(f"Starting harvest for: {supplier_code}")
 

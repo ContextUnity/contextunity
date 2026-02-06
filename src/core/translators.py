@@ -12,7 +12,6 @@ Usage in settings.py:
 """
 
 from wagtail_localize.machine_translators.base import BaseMachineTranslator
-from django.conf import settings
 import httpx
 
 

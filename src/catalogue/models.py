@@ -7,8 +7,6 @@ Extends Oscar's catalogue models with:
 """
 
 from django.db import models
-from django.db.models import F
-from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from oscar.apps.catalogue.abstract_models import AbstractCategory, AbstractProduct
 
@@ -266,6 +264,7 @@ class Product(TranslationMixin, AbstractProduct):
         """
         # Note: When VectorField is enabled, use:
         # self.embedding = embedding
+        from django.utils import timezone
         self.embedding_updated_at = timezone.now()
         self._skip_brain_sync = True  # Avoid recursive sync
         await self.asave(update_fields=["embedding_updated_at"])

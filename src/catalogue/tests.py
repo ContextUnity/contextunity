@@ -5,7 +5,7 @@ Tests for catalogue models and signals
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 from oscar.test.factories import ProductFactory, CategoryFactory
-from src.catalogue.models import Brand
+from src.wiki.models import Brand
 from unittest.mock import patch, MagicMock
 
 User = get_user_model()

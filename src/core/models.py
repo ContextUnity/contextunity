@@ -3,8 +3,7 @@
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from wagtail.contrib.settings.models import BaseSiteSetting, register_setting
-from wagtail.admin.panels import FieldPanel, MultiFieldPanel, FieldRowPanel
-from django import forms
+from wagtail.admin.panels import FieldPanel, MultiFieldPanel
 
 
 # European languages (without Russian)

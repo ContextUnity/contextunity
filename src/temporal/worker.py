@@ -69,7 +69,7 @@ async def main():
     )
 
     logger.info(f"Commerce worker starting on queue '{TASK_QUEUE}'...")
-    logger.info(f"  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow")
+    logger.info("  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow")
     logger.info(f"  Activities: {len(activities)} registered")
     
     await worker.run()
