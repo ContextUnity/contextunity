@@ -1,0 +1,516 @@
+{% extends "editor_ui/_base.html" %}
+{% block title %}Stock{% endblock %}
+
+{% block pim_center %}
+<div class="flex flex-col gap-1 mx-auto w-full max-w-3xl">
+    <div class="flex items-center gap-2">
+        <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
+            <input type="text" id="search-input"
+                class="w-full h-7 pl-8 pr-3 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md focus:border-accent-500 focus:ring-1 focus:ring-accent-500/30 outline-none transition-colors dark:text-gray-200"
+                placeholder="Space=AND  ,=OR  +=add  -=exclude  >/<=stock">
+        </div>
+        <select id="dealer-filter"
+            class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
+            style="min-width:120px;">
+            <option value="">All Dealers</option>
+        </select>
+        <select id="brand-filter"
+            class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
+            style="min-width:120px;">
+            <option value="">All Brands</option>
+        </select>
+        <select id="status-filter"
+            class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
+            style="min-width:110px;">
+            <option value="">All Statuses</option>
+        </select>
+        <button id="btn-save-search"
+            class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
+            title="Save current search">
+            <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="btn-clear"
+            class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
+            title="Clear filters">
+            <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+        </button>
+    </div>
+    <!-- Saved searches -->
+    <div id="saved-searches" class="flex flex-wrap gap-1 min-h-0 empty:hidden"></div>
+</div>
+{% endblock %}
+
+{% block pim_right %}
+<span class="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">
+    <span id="row-count" class="font-semibold text-gray-700 dark:text-gray-200">0</span>
+</span>
+<button id="btn-export"
+    class="h-7 px-2 flex items-center gap-1 rounded-md border border-gray-200 dark:border-gray-600 text-gray-500 hover:text-accent-500 hover:border-accent-400 transition-colors text-xs"
+    title="Export CSV">
+    <i data-lucide="download" class="w-3.5 h-3.5"></i><span class="hidden lg:inline">Export</span>
+</button>
+<button id="btn-refresh"
+    class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
+    title="Refresh">
+    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+</button>
+{% endblock %}
+
+{% block body %}
+<main class="flex-1 flex flex-col p-2 overflow-hidden min-h-0" x-data="stockPage()">
+    <!-- Grid -->
+    <div
+        class="flex-1 min-h-0 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden bg-white dark:bg-[#1e1e2e]">
+        <div id="stock-grid" class="ag-theme-balham w-full h-full"></div>
+    </div>
+
+    <!-- Product Detail Modal — 90% viewport -->
+    <template x-if="modalOpen">
+        <div class="fixed inset-0 z-50 flex items-center justify-center"
+            @keydown.escape.window="lightboxOpen ? lightboxClose() : (modalOpen=false)">
+            <div class="absolute inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-sm" @click="modalOpen=false"></div>
+            <div class="relative flex flex-col bg-white dark:bg-[#1e1e2e] rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden"
+                style="width:90vw;height:90vh;" @click.stop>
+
+                <!-- Header: Title + Close -->
+                <div
+                    class="flex items-center justify-between px-5 py-3 border-b border-gray-100 dark:border-gray-700 shrink-0">
+                    <h3 class="text-base font-bold truncate pr-4 text-gray-900 dark:text-gray-100" x-text="detail.name">
+                    </h3>
+                    <button @click="modalOpen=false"
+                        class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+
+                <!-- Meta bar: SKU/Dealer/Category left — Stock/Prices/Status right -->
+                <div
+                    class="flex items-center justify-between gap-4 px-5 py-2 border-b border-gray-50 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.02] shrink-0 flex-wrap">
+                    <div class="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 min-w-0">
+                        <span><span class="text-gray-400">SKU:</span> <code
+                                class="font-mono text-gray-700 dark:text-gray-300"
+                                x-text="detail.sku || '—'"></code></span>
+                        <span class="text-gray-300 dark:text-gray-600">|</span>
+                        <span><span class="text-gray-400">Dealer:</span> <span class="text-gray-700 dark:text-gray-300"
+                                x-text="detail.dealer_name"></span></span>
+                        <span class="text-gray-300 dark:text-gray-600">|</span>
+                        <span><span class="text-gray-400">Category:</span> <span
+                                class="text-gray-700 dark:text-gray-300" x-text="detail.category || '—'"></span></span>
+                        <template x-if="detail.brand_name">
+                            <span><span class="text-gray-300 dark:text-gray-600">|</span> <span
+                                    class="text-gray-400">Brand:</span> <span class="text-gray-700 dark:text-gray-300"
+                                    x-text="detail.brand_name"></span></span>
+                        </template>
+                        <template x-if="detail.variant">
+                            <span><span class="text-gray-300 dark:text-gray-600">|</span> <span
+                                    class="text-gray-400">Variant:</span> <span class="text-gray-700 dark:text-gray-300"
+                                    x-text="detail.variant"></span></span>
+                        </template>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold"
+                            :class="detail.quantity > 0 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-500'">
+                            Stock: <span x-text="detail.quantity ?? 0"></span>
+                        </span>
+                        <template x-if="detail.price_retail_uah">
+                            <span
+                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                Ціна: <span x-text="Number(detail.price_retail_uah).toLocaleString('uk-UA')"></span> ₴
+                            </span>
+                        </template>
+                        <template x-if="detail.price_sale_uah">
+                            <span
+                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400">
+                                Sale: <span x-text="Number(detail.price_sale_uah).toLocaleString('uk-UA')"></span> ₴
+                            </span>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Body: two-column -->
+                <div class="flex-1 overflow-y-auto min-h-0">
+                    <div class="flex gap-6 p-5 h-full">
+                        <!-- Left: Gallery -->
+                        <div class="w-1/2 shrink-0 flex flex-col min-h-0">
+                            <template x-if="detail.images && detail.images.length">
+                                <div class="flex flex-col min-h-0 h-full">
+                                    <!-- Main image (clickable → lightbox) -->
+                                    <div class="flex-1 min-h-0 flex items-center justify-center mb-3 cursor-zoom-in"
+                                        @click="lightboxIndex=detail.images.indexOf(mainImage); if(lightboxIndex<0) lightboxIndex=0; lightboxOpen=true; $nextTick(() => lucide.createIcons())">
+                                        <img :src="mainImage"
+                                            class="max-w-full max-h-full object-contain rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 shadow-sm"
+                                            @error="$el.style.display='none'">
+                                    </div>
+                                    <!-- Thumbnails (scrollable) -->
+                                    <div class="flex gap-2 shrink-0 overflow-x-auto pb-1 max-h-20">
+                                        <template x-for="(img, i) in detail.images" :key="i">
+                                            <img :src="img" @click="mainImage=img"
+                                                class="w-14 h-14 shrink-0 object-contain rounded-lg border-2 cursor-pointer transition-all hover:shadow-md"
+                                                :class="mainImage===img ? 'border-accent-500 ring-2 ring-accent-500/30 shadow-md' : 'border-gray-200 dark:border-gray-600 hover:border-accent-400'"
+                                                @error="$el.style.display='none'">
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                            <template x-if="!detail.images || !detail.images.length">
+                                <div
+                                    class="flex-1 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-center bg-gray-50 dark:bg-gray-800">
+                                    <div class="text-center text-gray-400">
+                                        <i data-lucide="image-off" class="w-8 h-8 mx-auto mb-2 opacity-40"></i>
+                                        <span class="text-xs">No images available</span>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Right: Tabbed content (Опис / Параметри) -->
+                        <div class="w-1/2 min-w-0 flex flex-col overflow-hidden"
+                            x-data="{ activeTab: detail.description ? 'desc' : 'params' }">
+                            <!-- Tab buttons -->
+                            <div class="flex gap-0 border-b border-gray-200 dark:border-gray-700 shrink-0 mb-4">
+                                <button @click="activeTab='desc'"
+                                    class="px-4 py-2 text-xs font-semibold transition-colors relative"
+                                    :class="activeTab==='desc' ? 'text-accent-600 dark:text-accent-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'">
+                                    Опис
+                                    <div class="absolute bottom-0 left-0 right-0 h-0.5 rounded-full transition-colors"
+                                        :class="activeTab==='desc' ? 'bg-accent-500' : 'bg-transparent'"></div>
+                                </button>
+                                <button @click="activeTab='params'"
+                                    class="px-4 py-2 text-xs font-semibold transition-colors relative"
+                                    :class="activeTab==='params' ? 'text-accent-600 dark:text-accent-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'">
+                                    Параметри
+                                    <div class="absolute bottom-0 left-0 right-0 h-0.5 rounded-full transition-colors"
+                                        :class="activeTab==='params' ? 'bg-accent-500' : 'bg-transparent'"></div>
+                                </button>
+                            </div>
+
+                            <!-- Tab: Опис -->
+                            <div x-show="activeTab==='desc'" class="flex-1 overflow-y-auto flex flex-col gap-4">
+                                <template x-if="detail.description">
+                                    <div class="text-sm leading-relaxed text-gray-700 dark:text-gray-300 [&>p]:mb-2 [&>br]:leading-6"
+                                        x-html="formatDescription(detail.description)"></div>
+                                </template>
+                                <template x-if="!detail.description">
+                                    <div class="flex-1 flex items-center justify-center text-gray-400 text-xs">Опис
+                                        відсутній</div>
+                                </template>
+                                <!-- URL -->
+                                <template x-if="detail.url">
+                                    <div class="mt-auto pt-3 border-t border-gray-100 dark:border-gray-800">
+                                        <a :href="detail.url" target="_blank"
+                                            class="text-xs text-accent-500 hover:text-accent-600 hover:underline break-all transition-colors"
+                                            x-text="detail.url"></a>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- Tab: Параметри (params + metadata) -->
+                            <div x-show="activeTab==='params'" class="flex-1 overflow-y-auto flex flex-col gap-4">
+                                <!-- Params -->
+                                <template x-if="detail.params && Object.keys(detail.params).length">
+                                    <div>
+                                        <h4
+                                            class="text-[10px] uppercase tracking-wider text-gray-400 font-semibold mb-2">
+                                            Параметри</h4>
+                                        <div
+                                            class="rounded-lg border border-gray-100 dark:border-gray-800 overflow-hidden">
+                                            <table class="w-full text-xs">
+                                                <tbody>
+                                                    <template x-for="[k,v] in Object.entries(detail.params)" :key="k">
+                                                        <tr
+                                                            class="border-b border-gray-100 dark:border-gray-800 last:border-0">
+                                                            <th class="py-1.5 px-3 text-left text-gray-500 dark:text-gray-400 font-medium w-2/5 bg-gray-50/50 dark:bg-white/[0.02]"
+                                                                x-text="k"></th>
+                                                            <td class="py-1.5 px-3 break-words text-gray-700 dark:text-gray-300"
+                                                                x-text="typeof v === 'object' ? JSON.stringify(v) : v">
+                                                            </td>
+                                                        </tr>
+                                                    </template>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </template>
+                                <!-- Metadata -->
+                                <template x-if="detail.metadata && Object.keys(detail.metadata).length">
+                                    <div>
+                                        <h4
+                                            class="text-[10px] uppercase tracking-wider text-gray-400 font-semibold mb-2">
+                                            Метадані</h4>
+                                        <div
+                                            class="rounded-lg border border-gray-100 dark:border-gray-800 overflow-hidden">
+                                            <table class="w-full text-xs">
+                                                <tbody>
+                                                    <template
+                                                        x-for="[k,v] in Object.entries(detail.metadata).filter(([k]) => k !== 'sku_history')"
+                                                        :key="k">
+                                                        <tr
+                                                            class="border-b border-gray-100 dark:border-gray-800 last:border-0">
+                                                            <th class="py-1.5 px-3 text-left text-gray-500 dark:text-gray-400 font-medium w-2/5 bg-gray-50/50 dark:bg-white/[0.02]"
+                                                                x-text="k"></th>
+                                                            <td class="py-1.5 px-3 break-words text-gray-700 dark:text-gray-300"
+                                                                x-text="typeof v === 'object' ? JSON.stringify(v) : v">
+                                                            </td>
+                                                        </tr>
+                                                    </template>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </template>
+                                <template
+                                    x-if="(!detail.params || !Object.keys(detail.params).length) && (!detail.metadata || !Object.keys(detail.metadata).length)">
+                                    <div class="flex-1 flex items-center justify-center text-gray-400 text-xs">Параметри
+                                        відсутні</div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Image Lightbox (shared component) -->
+                {% include "editor_ui/_image_lightbox.html" %}
+            </div>
+        </div>
+    </template>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let _stockRef = null;
+
+    /** Convert plain-text description to safe HTML with proper line breaks. */
+    function formatDescription(raw) {
+        if (!raw) return '';
+        // If already contains block-level HTML tags, return mostly as-is
+        // but still convert stray newlines that aren't wrapped in tags
+        const hasHtmlBlocks = /<(p|div|br|ul|ol|li|h[1-6]|table)\b/i.test(raw);
+        if (hasHtmlBlocks) {
+            // Ensure loose newlines become <br>
+            return raw.replace(/\n/g, '<br>');
+        }
+        // Plain text: escape HTML entities, then convert newlines to <br>
+        const escaped = raw
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        return escaped.replace(/\n/g, '<br>');
+    }
+
+    function stockPage() {
+        return {
+            modalOpen: false,
+            detail: {},
+            mainImage: '',
+            lightboxOpen: false,
+            lightboxImages: [],
+            lightboxIndex: 0,
+            lightboxActions: [],
+            gridApi: null,
+            filtersLoaded: false,
+
+            openDetail(rowData) {
+                this.detail = rowData;
+                this.mainImage = (rowData.images && rowData.images.length) ? rowData.images[0] : '';
+                this.lightboxImages = rowData.images || [];
+                this.lightboxOpen = false;
+                this.modalOpen = true;
+                this.$nextTick(() => lucide.createIcons());
+            },
+
+            lightboxPrev() {
+                if (!this.lightboxImages.length) return;
+                this.lightboxIndex = (this.lightboxIndex - 1 + this.lightboxImages.length) % this.lightboxImages.length;
+                this.mainImage = this.lightboxImages[this.lightboxIndex];
+            },
+            lightboxNext() {
+                if (!this.lightboxImages.length) return;
+                this.lightboxIndex = (this.lightboxIndex + 1) % this.lightboxImages.length;
+                this.mainImage = this.lightboxImages[this.lightboxIndex];
+            },
+            lightboxClose() {
+                this.lightboxOpen = false;
+            },
+
+            init() {
+                const self = this;
+                _stockRef = this;
+
+                function eyeRenderer(p) {
+                    if (!p.data) return '';
+                    const imgs = p.data.images || [];
+                    const desc = p.data.description || '';
+                    const params = p.data.params || {};
+                    if (imgs.length === 0 && !desc && Object.keys(params).length === 0) return '';
+                    return `<button class="eye-btn w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-accent-500 transition-colors" title="View details"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
+                }
+
+                function statusRenderer(p) {
+                    if (!p.value) return '';
+                    const colors = { raw: 'background:#e5e7eb;color:#4b5563', normalized: 'background:#dbeafe;color:#2563eb', enriched: 'background:#ede9fe;color:#7c3aed', matched: 'background:#d1fae5;color:#059669', manual_review: 'background:#fef3c7;color:#92400e', ignored: 'background:#fee2e2;color:#dc2626' };
+                    return `<span style="padding:2px 7px;border-radius:5px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;${colors[p.value] || ''}">${p.data.status_display || p.value}</span>`;
+                }
+
+                function stockRenderer(p) {
+                    if (p.value === undefined || p.value === null) return '';
+                    return p.value > 0 ? `<span style="color:#10b981;font-weight:600">${p.value}</span>` : `<span style="color:#94a3b8">0</span>`;
+                }
+
+                function salePriceRenderer(p) {
+                    if (!p.value) return '';
+                    return `<span style="color:#ef4444;font-weight:600">${Number(p.value).toLocaleString('uk-UA')}</span>`;
+                }
+
+                function priceRenderer(p) {
+                    if (!p.value) return '';
+                    return Number(p.value).toLocaleString('uk-UA');
+                }
+
+                const columnDefs = [
+                    { headerName: '', field: '_eye', width: 40, minWidth: 40, maxWidth: 40, cellRenderer: eyeRenderer, sortable: false, filter: false, suppressSizeToFit: true },
+                    { headerName: 'Dealer', field: 'dealer_name', width: 90, sortable: true },
+                    { headerName: 'Brand', field: 'brand_name', width: 100, sortable: true },
+                    { headerName: 'Category', field: 'category', width: 140, sortable: true },
+                    { headerName: 'Product', field: 'name', flex: 1, minWidth: 260, sortable: true, tooltipField: 'name' },
+                    { headerName: 'SKU', field: 'sku', width: 120, sortable: true },
+                    { headerName: 'Variant', field: 'variant', width: 120, sortable: true },
+                    { headerName: 'Stock', field: 'quantity', width: 70, cellRenderer: stockRenderer, sortable: true },
+                    { headerName: 'Sale', field: 'price_sale_uah', width: 80, cellRenderer: salePriceRenderer, sortable: true },
+                    { headerName: 'Ціна ₴', field: 'price_retail_uah', width: 80, valueFormatter: priceRenderer, sortable: true },
+                    { headerName: 'Status', field: 'status', width: 90, cellRenderer: statusRenderer, sortable: true },
+                ];
+
+                const dataSource = {
+                    getRows(params) {
+                        const search = document.getElementById('search-input').value;
+                        const dealer = document.getElementById('dealer-filter').value;
+                        const brand = document.getElementById('brand-filter').value;
+                        const status = document.getElementById('status-filter').value;
+                        const qp = new URLSearchParams({
+                            startRow: params.startRow, endRow: params.endRow,
+                            search, dealer, brand, status,
+                            sortField: params.sortModel.length ? params.sortModel[0].colId : 'updated_at',
+                            sortOrder: params.sortModel.length ? params.sortModel[0].sort : 'desc',
+                        });
+                        fetch(`/pim/stock/api/?${qp}`)
+                            .then(r => r.json())
+                            .then(data => {
+                                params.successCallback(data.rows, data.totalCount);
+                                document.getElementById('row-count').textContent = data.totalCount.toLocaleString();
+                                if (!self.filtersLoaded) {
+                                    self.loadFilters();
+                                    self.filtersLoaded = true;
+                                }
+                            })
+                            .catch(() => params.failCallback());
+                    }
+                };
+
+                const gridOptions = {
+                    columnDefs,
+                    defaultColDef: { sortable: true, resizable: true },
+                    rowModelType: 'infinite',
+                    cacheBlockSize: 100,
+                    maxBlocksInCache: 10,
+                    rowHeight: 28,
+                    headerHeight: 32,
+                    animateRows: true,
+                    enableCellTextSelection: true,
+                    onCellClicked(e) {
+                        if (e.column.colId === '_eye' && e.data) {
+                            self.openDetail(e.data);
+                        }
+                    },
+                    onGridReady(params) {
+                        self.gridApi = params.api;
+                        params.api.setGridOption('datasource', dataSource);
+                    },
+                };
+
+                this.$nextTick(() => {
+                    agGrid.createGrid(document.getElementById('stock-grid'), gridOptions);
+                });
+
+                let searchTimeout;
+                const refresh = () => { clearTimeout(searchTimeout); searchTimeout = setTimeout(() => { if (self.gridApi) self.gridApi.purgeInfiniteCache(); }, 300); };
+                document.getElementById('search-input').addEventListener('input', refresh);
+                document.getElementById('dealer-filter').addEventListener('change', refresh);
+                document.getElementById('brand-filter').addEventListener('change', refresh);
+                document.getElementById('status-filter').addEventListener('change', refresh);
+                document.getElementById('btn-clear').addEventListener('click', () => {
+                    document.getElementById('search-input').value = '';
+                    document.getElementById('dealer-filter').value = '';
+                    document.getElementById('brand-filter').value = '';
+                    document.getElementById('status-filter').value = '';
+                    refresh();
+                });
+                document.getElementById('btn-refresh').addEventListener('click', refresh);
+                document.getElementById('btn-export').addEventListener('click', () => {
+                    if (self.gridApi) self.gridApi.exportDataAsCsv({ fileName: 'stock-export.csv' });
+                });
+
+                // ─── Saved Searches ───
+                const STORAGE_KEY = 'pim_stock_saved_searches';
+                let savedSearches = [];
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    savedSearches = raw ? JSON.parse(raw) : [];
+                } catch (e) { savedSearches = []; }
+
+                function renderSavedSearches() {
+                    const container = document.getElementById('saved-searches');
+                    if (!container) return;
+                    container.innerHTML = '';
+                    savedSearches.forEach((q, idx) => {
+                        const chip = document.createElement('div');
+                        chip.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400 cursor-pointer hover:bg-accent-200 dark:hover:bg-accent-500/30 transition-colors';
+                        chip.dataset.index = idx;
+                        chip.innerHTML = `<span>${esc(q)}</span><button class="delete ml-0.5 text-accent-400 hover:text-red-500" data-action="delete"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>`;
+                        container.appendChild(chip);
+                    });
+                }
+                renderSavedSearches();
+
+                document.getElementById('btn-save-search').addEventListener('click', () => {
+                    const q = (document.getElementById('search-input').value || '').trim();
+                    if (q && !savedSearches.includes(q)) {
+                        savedSearches.push(q);
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSearches));
+                        renderSavedSearches();
+                    }
+                });
+
+                document.getElementById('saved-searches').addEventListener('click', (e) => {
+                    const chip = e.target.closest('[data-index]');
+                    if (!chip) return;
+                    const idx = parseInt(chip.dataset.index, 10);
+                    if (e.target.closest('.delete')) {
+                        savedSearches.splice(idx, 1);
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSearches));
+                        renderSavedSearches();
+                    } else {
+                        document.getElementById('search-input').value = savedSearches[idx];
+                        refresh();
+                    }
+                });
+            },
+
+            loadFilters() {
+                fetch('/pim/stock/api/filters/')
+                    .then(r => r.json())
+                    .then(data => {
+                        const ds = document.getElementById('dealer-filter');
+                        data.dealers.forEach(d => { const o = document.createElement('option'); o.value = d.code; o.textContent = d.name; ds.appendChild(o); });
+                        const bs = document.getElementById('brand-filter');
+                        data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
+                        const ss = document.getElementById('status-filter');
+                        data.statuses.forEach(s => { const o = document.createElement('option'); o.value = s[0]; o.textContent = s[1]; ss.appendChild(o); });
+                    });
+            },
+        };
+    }
+</script>
+{% endblock %}

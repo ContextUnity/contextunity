@@ -144,18 +144,18 @@
         }
 
         [data-bs-theme="dark"] .ag-theme-balham {
-            --ag-background-color: transparent !important;
-            --ag-foreground-color: #e2e8f0 !important;
-            --ag-border-color: rgba(255, 255, 255, 0.1) !important;
-            --ag-header-background-color: rgba(51, 65, 85, 0.5) !important;
-            --ag-header-foreground-color: #e2e8f0 !important;
-            --ag-row-hover-color: rgba(99, 102, 241, 0.1) !important;
-            --ag-odd-row-background-color: rgba(0, 0, 0, 0.02) !important;
-            --ag-selected-row-background-color: rgba(99, 102, 241, 0.2) !important;
+            --ag-background-color: var(--bs-body-bg) !important;
+            --ag-foreground-color: var(--bs-body-color) !important;
+            --ag-border-color: var(--bs-border-color) !important;
+            --ag-header-background-color: var(--bs-tertiary-bg) !important;
+            --ag-header-foreground-color: var(--bs-body-color) !important;
+            --ag-row-hover-color: rgba(99, 102, 241, 0.08) !important;
+            --ag-odd-row-background-color: rgba(255, 255, 255, 0.02) !important;
+            --ag-selected-row-background-color: rgba(99, 102, 241, 0.15) !important;
         }
 
         [data-bs-theme="light"] .ag-theme-balham {
-            --ag-background-color: transparent !important;
+            --ag-background-color: var(--bs-body-bg) !important;
             --ag-row-hover-color: rgba(99, 102, 241, 0.05) !important;
             --ag-selected-row-background-color: rgba(99, 102, 241, 0.1) !important;
         }
@@ -406,85 +406,58 @@
 
     <!-- Header -->
     <header class="pim-header d-flex align-items-center gap-2">
-        <!-- Left: Logo & Filters -->
-        <div class="d-flex align-items-center gap-2">
-            <span class="pim-logo me-2" title="PIM Dashboard" style="cursor: pointer;">
-                <i class="bi bi-box-seam"></i>
-            </span>
-
-            <select id="dealer-filter" class="form-select form-select-sm" style="width: 140px; border-radius: 8px;">
-                <option value="">All Dealers</option>
-            </select>
-            <select id="brand-filter" class="form-select form-select-sm" style="width: 140px; border-radius: 8px;">
-                <option value="">All Brands</option>
-            </select>
-            <div class="d-flex align-items-center">
-                <select id="status-filter" class="form-select form-select-sm" style="width: 130px; border-radius: 8px;">
-                    <option value="">All Statuses</option>
-                </select>
-                <i class="bi bi-info-circle ms-2 text-secondary cursor-pointer" id="stats-info" data-bs-toggle="tooltip"
-                    data-bs-html="true" title="<div class='text-start'>
-                    <div class='mb-1 text-primary'><strong>Total: {{ stats.total_products }}</strong></div>
-                    <div class='small'>Dealers: {{ stats.dealers }}</div>
-                    <div class='small'>Brands: {{ stats.brands }}</div>
-                    <hr class='my-1'>
-                    <div class='small'>Raw: {{ stats.raw }}</div>
-                    <div class='small'>Normalized: {{ stats.normalized }}</div>
-                    <div class='small' style='color:#8b5cf6'>Enriched: {{ stats.enriched }}</div>
-                    <div class='small'>Matched: {{ stats.matched }}</div>
-                    <div class='small text-warning'>Review: {{ stats.manual_review }}</div>
-                   </div>" style="cursor: help;"></i>
-            </div>
+        <!-- Left: Logo & Nav -->
+        <div class="d-flex align-items-center gap-1">
+            <a href="/pim/products/" class="pim-logo me-1 text-decoration-none" title="PIM"><i class="bi bi-grid-3x3-gap"></i></a>
+            <ul class="nav nav-pim gap-1 mb-0" style="font-size:0.8rem;">
+                <li><a class="nav-link" href="/pim/products/" style="padding:0.25rem 0.6rem; border-radius:6px;">Catalog</a></li>
+                <li><a class="nav-link" href="/pim/stock/" style="padding:0.25rem 0.6rem; border-radius:6px;">Stock</a></li>
+                <li><a class="nav-link active" href="/pim/matcher/" style="padding:0.25rem 0.6rem; border-radius:6px; background:var(--pim-accent); color:white;">Matcher</a></li>
+                <li><a class="nav-link" href="/pim/dealers/" style="padding:0.25rem 0.6rem; border-radius:6px;">Dealers</a></li>
+            </ul>
         </div>
 
-        <!-- Center: Search & Clear -->
-        <div class="d-flex align-items-center gap-2 mx-auto" style="width: 100%; max-width: 500px;">
+        <!-- Filters -->
+        <div class="d-flex align-items-center gap-2 ms-2">
+            <select id="dealer-filter" class="form-select form-select-sm" style="width:130px; border-radius:6px; height:28px; font-size:0.8rem;">
+                <option value="">All Dealers</option>
+            </select>
+            <select id="brand-filter" class="form-select form-select-sm" style="width:130px; border-radius:6px; height:28px; font-size:0.8rem;">
+                <option value="">All Brands</option>
+            </select>
+            <select id="status-filter" class="form-select form-select-sm" style="width:120px; border-radius:6px; height:28px; font-size:0.8rem;">
+                <option value="">All Statuses</option>
+            </select>
+        </div>
+
+        <!-- Center: Search -->
+        <div class="d-flex align-items-center gap-2 mx-auto" style="width:100%; max-width:400px;">
             <div class="position-relative flex-grow-1">
-                <i class="bi bi-search position-absolute"
-                    style="left: 12px; top: 50%; transform: translateY(-50%); color: var(--bs-secondary-color);"></i>
+                <i class="bi bi-search position-absolute" style="left:10px; top:50%; transform:translateY(-50%); color:var(--bs-secondary-color);"></i>
                 <input type="text" id="search-input" class="form-control form-control-sm search-input"
-                    placeholder="Space (narrow), , (or), + (add), - (exclude), >/< (remainder)" style="height: 32px;">
+                    placeholder="Space (narrow), , (or), + (add), - (exclude), >/< (stock)" style="height:28px;">
             </div>
-            <button class="btn btn-sm btn-outline-secondary" id="btn-clear-filters" title="Clear search and filters"
-                style="height: 32px; border-radius: 8px;">
+            <button class="btn btn-sm btn-outline-secondary" id="btn-clear-filters" title="Clear" style="height:28px; border-radius:6px; padding:0 8px;">
                 <i class="bi bi-x-circle"></i>
             </button>
         </div>
 
-        <!-- Right: Export, Stats, Links -->
+        <!-- Right -->
         <div class="d-flex align-items-center gap-2">
-            <div class="text-secondary small me-2 d-none d-xl-block">
-                <span id="row-count">0</span> / <span id="total-count">{{ stats.total_products|default:0 }}</span>
-            </div>
-
-            <button class="btn btn-sm btn-outline-primary" id="btn-export-csv" title="Export CSV"
-                style="height: 32px; border-radius: 8px;">
+            <span class="text-secondary small"><span id="row-count">0</span>/<span id="total-count">{{ stats.total_products|default:0 }}</span></span>
+            <button class="btn btn-sm btn-outline-primary" id="btn-export-csv" title="Export CSV" style="height:28px; border-radius:6px; padding:0 8px;">
                 <i class="bi bi-download"></i> <span class="d-none d-lg-inline">Export</span>
             </button>
-
-            <div class="vr mx-1"></div>
-
-            <button id="btn-refresh" class="btn btn-sm btn-outline-secondary" title="Refresh data"
-                style="width: 32px; height: 32px; border-radius: 8px; padding: 0;">
+            <button id="btn-refresh" class="btn btn-sm btn-outline-secondary" title="Refresh" style="width:28px; height:28px; border-radius:6px; padding:0;">
                 <i class="bi bi-arrow-clockwise"></i>
             </button>
-
-            <a href="/django-admin/harvester/dealerproduct/" class="btn btn-sm btn-outline-secondary" target="_blank"
-                title="Django Admin"
-                style="width: 32px; height: 32px; border-radius: 8px; padding: 0; display: flex; align-items: center; justify-content: center;">
+            <a href="/django-admin/" class="btn btn-sm btn-outline-secondary" title="Django Admin" style="width:28px; height:28px; border-radius:6px; padding:0; display:flex; align-items:center; justify-content:center;">
                 <i class="bi bi-gear"></i>
             </a>
-
-            <a href="/dashboard/" class="btn btn-sm btn-outline-secondary" target="_blank" title="Oscar Dashboard"
-                style="width: 32px; height: 32px; border-radius: 8px; padding: 0; display: flex; align-items: center; justify-content: center;">
-                <i class="bi bi-shop"></i>
-            </a>
-
             <button id="theme-toggle" class="theme-toggle" title="Toggle dark mode">
                 <i class="bi bi-moon-fill"></i>
             </button>
-
-            <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.75rem; border-radius: 6px;">
+            <span class="badge bg-secondary-subtle text-secondary" style="font-size:0.7rem; border-radius:6px;">
                 <i class="bi bi-clock me-1"></i><span id="last-updated">--:--:--</span>
             </span>
         </div>
@@ -704,7 +677,7 @@
                     ...filters
                 });
 
-                fetch(`/ag-ui/products/api/?${queryParams}`)
+                fetch(`/pim/matcher/api/?${queryParams}`)
                     .then(response => response.json())
                     .then(data => {
                         params.successCallback(data.rows, data.totalCount);
@@ -764,7 +737,7 @@
 
         // Load filter options
         function loadFilters() {
-            fetch('/ag-ui/products/api/filters/')
+            fetch('/pim/matcher/api/filters/')
                 .then(response => response.json())
                 .then(data => {
                     // Populate dealers

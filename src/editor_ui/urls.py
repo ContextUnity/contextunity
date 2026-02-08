@@ -4,17 +4,41 @@ from . import views
 app_name = "editor_ui"
 
 urlpatterns = [
-    # Existing AG-UI endpoints
+    # PIM endpoints
     path("sidebar/", views.sidebar_view, name="sidebar"),
     path("send/", views.send_request, name="send_request"),
     path("updates/", views.stream_updates, name="stream_updates"),
-    # PIM Dashboard
-    path("products/", views.products_list_view, name="products_list"),
-    path("products/api/", views.products_api, name="products_api"),
+    # Stock (DealerProducts — supplier stock & prices)
+    path("stock/", views.products_list_view, name="stock"),
+    path("stock/api/", views.products_api, name="stock_api"),
     path(
-        "products/api/filters/", views.products_filters_api, name="products_filters_api"
+        "stock/api/filters/", views.products_filters_api, name="stock_filters_api"
     ),
-    # Dealers Editor
+    # Products PIM (Oscar Products — master catalog with variants & stock)
+    path("products/", views.products_view, name="products"),
+    path("products/api/", views.products_catalog_api, name="products_api"),
+    path("products/api/<int:pk>/", views.products_detail_api, name="products_detail_api"),
+    path("products/api/<int:pk>/save/", views.products_save_api, name="products_save_api"),
+    path("products/api/<int:pk>/images/upload/", views.products_image_upload_api, name="products_image_upload_api"),
+    path("products/api/<int:pk>/images/upload-url/", views.products_image_url_upload_api, name="products_image_url_upload_api"),
+    path("products/api/<int:pk>/images/delete/", views.products_image_delete_api, name="products_image_delete_api"),
+    path("products/api/options/", views.products_options_api, name="products_options_api"),
+    path("products/api/sync-attributes/", views.products_sync_attributes_api, name="products_sync_attributes_api"),
+    path("products/api/<int:pk>/images/move/", views.products_image_move_api, name="products_image_move_api"),
+    path("products/api/<int:pk>/variant/add/", views.products_variant_add_api, name="products_variant_add_api"),
+    path("products/api/<int:pk>/variant/delete/", views.products_variant_delete_api, name="products_variant_delete_api"),
+    path("products/api/stock-search/", views.products_stock_search_api, name="products_stock_search_api"),
+    path("products/api/<int:pk>/stock-link/", views.products_stock_link_api, name="products_stock_link_api"),
+    # Categories PIM
+    path("categories/", views.categories_view, name="categories"),
+    path("categories/api/", views.categories_api, name="categories_api"),
+    path("categories/api/tree/", views.categories_tree_api, name="categories_tree_api"),
+    path("categories/api/create/", views.category_create_api, name="category_create_api"),
+    path("categories/api/<int:pk>/save/", views.category_save_api, name="category_save_api"),
+    path("categories/api/<int:pk>/move/", views.category_move_api, name="category_move_api"),
+    path("categories/api/<int:pk>/image/upload/", views.category_image_upload_api, name="category_image_upload_api"),
+    path("categories/api/<int:pk>/image/delete/", views.category_image_delete_api, name="category_image_delete_api"),
+    # Dealers
     path("dealers/", views.dealers_list_view, name="dealers_list"),
     path("dealers/api/", views.dealers_api, name="dealers_api"),
     path("dealers/<str:code>/", views.dealer_edit_view, name="dealer_edit"),
