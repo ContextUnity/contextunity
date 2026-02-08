@@ -1,11 +1,18 @@
 /**
  * Django Admin Inline Translation Toggle
  * 
- * Dynamic multi-language support:
- * - Languages loaded from API (LanguageSettings)
- * - Supports N languages simultaneously
- * - Brand pages: EN canonical ↔ Original
- * - Other pages: EN ↔ any configured language
+ * Language-agnostic multi-language support:
+ * - Primary language from LanguageSettings (default: Ukrainian)
+ * - Translations stored for OTHER languages (en, de, fr, etc.)
+ * - Toggle cycles through: Primary → Available translations
+ * 
+ * Supports two translation structures:
+ * 1. Lang-first (preferred): {"en": {"title": "...", "description": "..."}}
+ * 2. Field-first (legacy): {"title": {"en": "...", "uk": "..."}}
+ * 
+ * CKEditor 5 Support:
+ * - Django-CKEditor-5 stores instances in `window.editors` object
+ * - Access via `window.editors['id_' + fieldName]`
  */
 
 (function () {
@@ -14,35 +21,54 @@
     const translationsData = window.TRANSLATIONS_DATA || {};
     const translatableFields = window.TRANSLATABLE_FIELDS || [];
 
+    // Languages from backend
+    let availableLanguages = window.AVAILABLE_LANGUAGES || ['uk', 'en'];
+    // First language is primary (from settings)
+    let primaryLanguage = availableLanguages[0] || 'uk';
+
     const FLAGS = {
-        'en': '🇬🇧', 'uk': '🇺🇦', 'de': '🇩🇪', 'fr': '🇫🇷',
+        'uk': '🇺🇦', 'en': '🇬🇧', 'de': '🇩🇪', 'fr': '🇫🇷',
         'es': '🇪🇸', 'pl': '🇵🇱', 'it': '🇮🇹', 'pt': '🇵🇹',
         'ja': '🇯🇵', 'zh': '🇨🇳', 'ko': '🇰🇷', 'ar': '🇸🇦',
-        'original': '📝'
+        'nl': '🇳🇱', 'cs': '🇨🇿', 'sk': '🇸🇰', 'hu': '🇭🇺',
+        'ro': '🇷🇴', 'bg': '🇧🇬', 'el': '🇬🇷', 'sv': '🇸🇪',
+        'da': '🇩🇰', 'fi': '🇫🇮', 'no': '🇳🇴'
     };
 
-    const PLACEHOLDERS = {
-        'en': 'English (canonical)',
-        'uk': 'Введіть український переклад...',
-        'de': 'Deutsche Übersetzung eingeben...',
-        'fr': 'Entrez la traduction française...',
-        'es': 'Ingrese la traducción al español...',
-        'pl': 'Wprowadź polskie tłumaczenie...',
-        'original': 'Enter original (non-English) name...'
+    const LANGUAGE_NAMES = {
+        'uk': 'Українська',
+        'en': 'English',
+        'de': 'Deutsch',
+        'fr': 'Français',
+        'es': 'Español',
+        'pl': 'Polski',
+        'it': 'Italiano',
+        'pt': 'Português',
+        'nl': 'Nederlands',
+        'cs': 'Čeština',
+        'sk': 'Slovenčina',
+        'hu': 'Magyar',
+        'ro': 'Română',
+        'bg': 'Български',
+        'el': 'Ελληνικά',
+        'sv': 'Svenska',
+        'da': 'Dansk',
+        'fi': 'Suomi',
+        'no': 'Norsk'
     };
 
-    // Languages (will be populated from API or window)
-    let availableLanguages = window.AVAILABLE_LANGUAGES || ['en', 'uk'];
+    // Store for translation buffers per field
+    const fieldBuffers = {};
 
-    function isBrandPage() {
-        return window.location.pathname.includes('/brand/');
+    function getPlaceholder(lang) {
+        const name = LANGUAGE_NAMES[lang] || lang;
+        if (lang === primaryLanguage) {
+            return `${name} (основна мова)`;
+        }
+        return `Введіть переклад: ${name}...`;
     }
 
     function getNextLanguage(currentLang) {
-        if (isBrandPage()) {
-            return currentLang === 'en' ? 'original' : 'en';
-        }
-
         const idx = availableLanguages.indexOf(currentLang);
         if (idx === -1 || idx === availableLanguages.length - 1) {
             return availableLanguages[0];
@@ -50,56 +76,225 @@
         return availableLanguages[idx + 1];
     }
 
+    /**
+     * Get translation value from translationsData, supporting both structures
+     */
+    function getTranslation(fieldName, lang) {
+        if (lang === primaryLanguage) {
+            return '';
+        }
+
+        // Try lang-first: {"en": {"title": "..."}}
+        if (translationsData[lang] && translationsData[lang][fieldName] !== undefined) {
+            return translationsData[lang][fieldName];
+        }
+
+        // Try field-first: {"title": {"en": "..."}}
+        if (translationsData[fieldName] && typeof translationsData[fieldName] === 'object'
+            && translationsData[fieldName][lang] !== undefined) {
+            return translationsData[fieldName][lang];
+        }
+
+        return '';
+    }
+
+    /**
+     * Set translation value (saves in lang-first format)
+     */
+    function setTranslation(fieldName, lang, value) {
+        if (lang === primaryLanguage) {
+            return;
+        }
+
+        if (!translationsData[lang]) {
+            translationsData[lang] = {};
+        }
+        translationsData[lang][fieldName] = value;
+    }
+
+    /**
+     * Get CKEditor 5 instance for a field
+     * Django-CKEditor-5 stores instances in window.editors
+     */
+    function getCKEditor(fieldId) {
+        // Django-CKEditor-5 stores editors in window.editors
+        if (window.editors && window.editors[fieldId]) {
+            return window.editors[fieldId];
+        }
+
+        // Alternative: check the editable element
+        const editable = document.querySelector(`#${fieldId} + .ck-editor .ck-editor__editable`);
+        if (editable && editable.ckeditorInstance) {
+            return editable.ckeditorInstance;
+        }
+
+        return null;
+    }
+
+    /**
+     * Check if field has CKEditor
+     */
+    function hasCKEditor(fieldId) {
+        return getCKEditor(fieldId) !== null;
+    }
+
+    /**
+     * Get field value (supports regular inputs and CKEditor)
+     */
+    function getFieldValue(input) {
+        const fieldId = input.id;
+        const ckeditor = getCKEditor(fieldId);
+
+        if (ckeditor) {
+            try {
+                return ckeditor.getData();
+            } catch (e) {
+                console.warn('CKEditor getData failed:', e);
+                return input.value || '';
+            }
+        }
+        return input.value || '';
+    }
+
+    /**
+     * Set field value (supports regular inputs and CKEditor)
+     */
+    function setFieldValue(input, value) {
+        const fieldId = input.id;
+        const ckeditor = getCKEditor(fieldId);
+
+        if (ckeditor) {
+            try {
+                ckeditor.setData(value || '');
+            } catch (e) {
+                console.warn('CKEditor setData failed:', e);
+                input.value = value || '';
+            }
+        } else {
+            input.value = value || '';
+        }
+    }
+
     function initTranslationToggles() {
         translatableFields.forEach(fieldName => {
-            const input = document.getElementById('id_' + fieldName);
+            const fieldId = 'id_' + fieldName;
+            const input = document.getElementById(fieldId);
             if (!input) return;
 
-            // Wrap input in flex container if needed
-            if (!input.parentNode.classList.contains('flex-container')) {
-                const wrapper = document.createElement('div');
-                wrapper.className = 'flex-container';
-                input.parentNode.insertBefore(wrapper, input);
-                wrapper.appendChild(input);
+            const isCKEditor = hasCKEditor(fieldId);
+
+            // Find appropriate container for the button
+            let container;
+            if (isCKEditor) {
+                // For CKEditor - find the label or form row
+                container = input.closest('.form-row') || input.closest('.field-' + fieldName);
+                if (!container) {
+                    container = input.parentNode;
+                }
+            } else {
+                // Regular input - wrap in flex container
+                if (!input.parentNode.classList.contains('flex-container')) {
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'flex-container';
+                    wrapper.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+                    input.parentNode.insertBefore(wrapper, input);
+                    wrapper.appendChild(input);
+                }
+                container = input.parentNode;
             }
 
-            const wrapper = input.parentNode;
-
             // Skip if already has toggle
-            if (wrapper.querySelector('.translation-toggle')) return;
+            if (container.querySelector('.translation-toggle[data-field="' + fieldName + '"]')) return;
+
+            // Initialize field buffer with primary value
+            fieldBuffers[fieldName] = {
+                primary: getFieldValue(input),
+                translations: {}
+            };
+
+            // Pre-load translations from data
+            for (const lang of availableLanguages) {
+                if (lang !== primaryLanguage) {
+                    const translation = getTranslation(fieldName, lang);
+                    if (translation) {
+                        fieldBuffers[fieldName].translations[lang] = translation;
+                    }
+                }
+            }
 
             // Create toggle button
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'translation-toggle';
             btn.dataset.field = fieldName;
-            btn.dataset.lang = 'en';
-            btn.innerHTML = FLAGS['en'];
-            btn.title = 'English (canonical)';
+            btn.dataset.lang = primaryLanguage;
+            btn.innerHTML = FLAGS[primaryLanguage] || '🌐';
+            btn.title = `${LANGUAGE_NAMES[primaryLanguage] || primaryLanguage} (основна мова)`;
+            btn.style.cssText = `
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 32px;
+                height: 32px;
+                padding: 0;
+                margin-left: 8px;
+                border: 1px solid #d1d5db;
+                border-radius: 6px;
+                background: #f9fafb;
+                cursor: pointer;
+                font-size: 18px;
+                line-height: 1;
+                transition: all 0.15s ease;
+                flex-shrink: 0;
+            `;
 
-            // Store original EN value
-            input.dataset.enValue = input.value;
+            btn.addEventListener('mouseenter', () => {
+                btn.style.background = '#f3f4f6';
+                btn.style.borderColor = '#9ca3af';
+                btn.style.transform = 'scale(1.05)';
+            });
+            btn.addEventListener('mouseleave', () => {
+                if (!btn.classList.contains('translation-active')) {
+                    btn.style.background = '#f9fafb';
+                    btn.style.borderColor = '#d1d5db';
+                }
+                btn.style.transform = 'scale(1)';
+            });
 
-            // Check translations
-            updateButtonOpacity(btn, fieldName, translationsData);
+            updateButtonOpacity(btn, fieldName);
 
             btn.addEventListener('click', function (e) {
                 e.preventDefault();
+                e.stopPropagation();
                 toggleTranslation(this, input);
             });
 
-            wrapper.appendChild(btn);
+            // Position button appropriately
+            if (isCKEditor) {
+                // For CKEditor, add to label row
+                const label = container.querySelector('label');
+                if (label) {
+                    label.style.display = 'inline-flex';
+                    label.style.alignItems = 'center';
+                    label.style.gap = '8px';
+                    label.appendChild(btn);
+                } else {
+                    container.insertBefore(btn, container.firstChild);
+                }
+            } else {
+                container.appendChild(btn);
+            }
         });
     }
 
-    function updateButtonOpacity(btn, fieldName, translations) {
+    function updateButtonOpacity(btn, fieldName) {
         let hasAnyTranslation = false;
 
-        if (isBrandPage()) {
-            hasAnyTranslation = translations?.original?.[fieldName] ? true : false;
-        } else {
-            for (const lang of availableLanguages) {
-                if (lang !== 'en' && translations?.[lang]?.[fieldName]) {
+        for (const lang of availableLanguages) {
+            if (lang !== primaryLanguage) {
+                const translation = getTranslation(fieldName, lang);
+                const buffered = fieldBuffers[fieldName]?.translations[lang];
+                if ((translation && translation.trim()) || (buffered && buffered.trim())) {
                     hasAnyTranslation = true;
                     break;
                 }
@@ -115,36 +310,53 @@
         const nextLang = getNextLanguage(currentLang);
 
         // Save current value before switching
-        if (currentLang === 'en') {
-            input.dataset.enValue = input.value;
+        const currentValue = getFieldValue(input);
+
+        if (currentLang === primaryLanguage) {
+            fieldBuffers[fieldName].primary = currentValue;
         } else {
-            translationsData[currentLang] = translationsData[currentLang] || {};
-            translationsData[currentLang][fieldName] = input.value;
+            fieldBuffers[fieldName].translations[currentLang] = currentValue;
+            setTranslation(fieldName, currentLang, currentValue);
         }
 
         // Load next language value
         let nextValue = '';
-        if (nextLang === 'en') {
-            nextValue = input.dataset.enValue || '';
+        if (nextLang === primaryLanguage) {
+            nextValue = fieldBuffers[fieldName].primary || '';
         } else {
-            const langData = translationsData[nextLang] || {};
-            nextValue = langData[fieldName] || '';
+            nextValue = fieldBuffers[fieldName].translations[nextLang] || getTranslation(fieldName, nextLang) || '';
         }
 
-        input.value = nextValue;
-        input.placeholder = PLACEHOLDERS[nextLang] || `Enter ${nextLang} translation...`;
+        setFieldValue(input, nextValue);
+
+        // Update placeholder for regular inputs
+        if (input.type !== 'hidden' && input.placeholder !== undefined) {
+            input.placeholder = getPlaceholder(nextLang);
+        }
+
         btn.innerHTML = FLAGS[nextLang] || nextLang.toUpperCase();
-        btn.title = nextLang === 'en' ? 'English (canonical)' : nextLang;
+        btn.title = nextLang === primaryLanguage
+            ? `${LANGUAGE_NAMES[nextLang] || nextLang} (основна мова)`
+            : LANGUAGE_NAMES[nextLang] || nextLang;
         btn.dataset.lang = nextLang;
 
-        if (nextLang === 'en') {
+        // Visual feedback
+        if (nextLang === primaryLanguage) {
             input.classList.remove('translation-active');
+            btn.classList.remove('translation-active');
+            btn.style.background = '#f9fafb';
+            btn.style.borderColor = '#d1d5db';
+            btn.style.boxShadow = 'none';
         } else {
             input.classList.add('translation-active');
+            btn.classList.add('translation-active');
+            btn.style.background = '#fef3c7';
+            btn.style.borderColor = '#f59e0b';
+            btn.style.boxShadow = '0 0 0 2px rgba(245, 158, 11, 0.2)';
         }
 
         updateTranslationsField();
-        updateButtonOpacity(btn, fieldName, translationsData);
+        updateButtonOpacity(btn, fieldName);
     }
 
     function updateTranslationsField() {
@@ -153,21 +365,32 @@
 
         const toSave = {};
 
-        for (const [lang, data] of Object.entries(translationsData)) {
-            if (lang === 'en') continue;
+        // Merge from translationsData
+        for (const [key, data] of Object.entries(translationsData)) {
+            if (key === primaryLanguage) continue;
+            // Skip field-first entries (those are legacy reads)
+            if (translatableFields.includes(key)) continue;
 
-            const filtered = {};
-            for (const [k, v] of Object.entries(data)) {
-                if (v && v.toString().trim() && k !== 'lang') {
-                    filtered[k] = v;
+            if (typeof data === 'object') {
+                const filtered = {};
+                for (const [k, v] of Object.entries(data)) {
+                    if (v && v.toString().trim() && k !== 'lang') {
+                        filtered[k] = v;
+                    }
+                }
+                if (Object.keys(filtered).length > 0) {
+                    toSave[key] = filtered;
                 }
             }
+        }
 
-            if (Object.keys(filtered).length > 0) {
-                if (lang === 'original') {
-                    filtered.lang = 'uk';
+        // Also merge from field buffers
+        for (const [fieldName, buffer] of Object.entries(fieldBuffers)) {
+            for (const [lang, value] of Object.entries(buffer.translations || {})) {
+                if (lang !== primaryLanguage && value && value.trim()) {
+                    if (!toSave[lang]) toSave[lang] = {};
+                    toSave[lang][fieldName] = value;
                 }
-                toSave[lang] = filtered;
             }
         }
 
@@ -181,19 +404,65 @@
                 const btn = document.querySelector(`.translation-toggle[data-field="${fieldName}"]`);
                 const input = document.getElementById('id_' + fieldName);
 
-                if (btn && input && btn.dataset.lang !== 'en') {
-                    translationsData[btn.dataset.lang] = translationsData[btn.dataset.lang] || {};
-                    translationsData[btn.dataset.lang][fieldName] = input.value;
-                    input.value = input.dataset.enValue || '';
+                if (btn && input) {
+                    const currentLang = btn.dataset.lang;
+                    const currentValue = getFieldValue(input);
+
+                    // Save current state
+                    if (currentLang === primaryLanguage) {
+                        fieldBuffers[fieldName].primary = currentValue;
+                    } else {
+                        fieldBuffers[fieldName].translations[currentLang] = currentValue;
+                        setTranslation(fieldName, currentLang, currentValue);
+                        // Restore primary value to main field before submit
+                        setFieldValue(input, fieldBuffers[fieldName].primary || '');
+                    }
                 }
             });
             updateTranslationsField();
         }
-    });
+    }, true);
+
+    // Initialize on DOM ready
+    function init() {
+        // Wait a bit for CKEditor to initialize
+        setTimeout(initTranslationToggles, 500);
+    }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initTranslationToggles);
+        document.addEventListener('DOMContentLoaded', init);
     } else {
-        initTranslationToggles();
+        init();
     }
+
+    // Re-initialize after dynamic content loads
+    document.body.addEventListener('htmx:afterSwap', function () {
+        setTimeout(initTranslationToggles, 300);
+    });
+
+    // MutationObserver to catch dynamically added CKEditor instances
+    const observer = new MutationObserver(function (mutations) {
+        let shouldReinit = false;
+        mutations.forEach(function (mutation) {
+            if (mutation.addedNodes.length) {
+                mutation.addedNodes.forEach(node => {
+                    if (node.nodeType === 1) {
+                        if (node.classList &&
+                            (node.classList.contains('ck-editor') ||
+                                node.classList.contains('ck'))) {
+                            shouldReinit = true;
+                        }
+                        if (node.querySelector && node.querySelector('.ck-editor')) {
+                            shouldReinit = true;
+                        }
+                    }
+                });
+            }
+        });
+        if (shouldReinit) {
+            setTimeout(initTranslationToggles, 300);
+        }
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
 })();

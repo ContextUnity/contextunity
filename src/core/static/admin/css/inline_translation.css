@@ -7,7 +7,126 @@
 }
 
 /* ============================================= */
-/* Language Tabs for Translation                */
+/* Translation Toggle Button                    */
+/* ============================================= */
+
+.translation-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    margin-left: 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    background: #f9fafb;
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+}
+
+.translation-toggle:hover {
+    background: #f3f4f6;
+    border-color: #9ca3af;
+    transform: scale(1.05);
+}
+
+.translation-toggle.translation-active {
+    background: #fef3c7;
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+}
+
+/* Dark mode support (Unfold) */
+@media (prefers-color-scheme: dark) {
+    .translation-toggle {
+        background: #374151;
+        border-color: #4b5563;
+    }
+
+    .translation-toggle:hover {
+        background: #4b5563;
+        border-color: #6b7280;
+    }
+
+    .translation-toggle.translation-active {
+        background: #78350f;
+        border-color: #f59e0b;
+    }
+}
+
+/* Unfold dark mode class */
+.dark .translation-toggle {
+    background: #374151;
+    border-color: #4b5563;
+}
+
+.dark .translation-toggle:hover {
+    background: #4b5563;
+    border-color: #6b7280;
+}
+
+.dark .translation-toggle.translation-active {
+    background: #78350f;
+    border-color: #f59e0b;
+}
+
+/* Flex container for input + toggle */
+.flex-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.flex-container input,
+.flex-container textarea {
+    flex: 1;
+}
+
+/* Highlight field when viewing non-primary translation */
+input.translation-active,
+textarea.translation-active {
+    border-left: 3px solid #f59e0b !important;
+    background: #fffbeb !important;
+}
+
+.dark input.translation-active,
+.dark textarea.translation-active {
+    background: #1c1917 !important;
+}
+
+/* ============================================= */
+/* CKEditor 5 Integration                       */
+/* ============================================= */
+
+/* Position toggle on CKEditor fields */
+.field-description .translation-toggle,
+.form-row .translation-toggle {
+    position: absolute;
+    top: 0;
+    right: 40px;
+    z-index: 100;
+}
+
+/* Ensure CKEditor container has proper positioning */
+.field-description,
+.ck-editor-wrapper {
+    position: relative;
+}
+
+/* Toggle button in label row for rich text fields */
+.field-description label,
+label[for="id_description"] {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ============================================= */
+/* Language Tabs for Translation (legacy)       */
 /* ============================================= */
 
 .translation-tabs {
@@ -77,4 +196,23 @@
 
 .language-checkboxes .w-field--boolean_field .w-field__input {
     order: 1 !important;
+}
+
+/* ============================================= */
+/* Status indicator for translations            */
+/* ============================================= */
+
+.translation-status {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: 8px;
+    font-size: 10px;
+}
+
+.translation-status .has-translation {
+    opacity: 1;
+}
+
+.translation-status .no-translation {
+    opacity: 0.3;
 }

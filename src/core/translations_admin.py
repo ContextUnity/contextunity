@@ -43,11 +43,11 @@ class InlineTranslationTextarea(forms.Textarea):
         self.languages = languages or ['uk']
 
 
-class TranslatableModelAdmin(admin.ModelAdmin):
-    """ModelAdmin that adds inline translation toggles to specified fields.
+class TranslatableAdminMixin:
+    """Mixin that adds inline translation toggles to specified fields.
     
     Usage:
-        class BrandAdmin(TranslatableModelAdmin):
+        class BrandAdmin(TranslatableAdminMixin, admin.ModelAdmin):
             translatable_fields = ['name', 'description']
     
     For each translatable field, a flag button appears that toggles
@@ -85,3 +85,6 @@ class TranslatableModelAdmin(admin.ModelAdmin):
         
         return super().changeform_view(request, object_id, form_url, extra_context)
 
+
+# Alias for backward compatibility
+TranslatableModelAdmin = TranslatableAdminMixin
