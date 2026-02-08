@@ -11,6 +11,10 @@ urlpatterns = [
     path("django-admin/", admin.site.urls),
     # Core API
     path("api/", include("src.core.urls")),
+    # AI & GraphQL API
+    path("api/", include("src.api.urls")),
+    # Search Autocomplete API
+    path("search/autocomplete/", include("src.search.urls")),
     # Wagtail Admin & CMS
     path("admin/", include(wagtailadmin_urls)),
     path("documents/", include(wagtaildocs_urls)),
@@ -19,8 +23,10 @@ urlpatterns = [
     path("", include(apps.get_app_config("oscar").urls[0])),
     # Wagtail pages (Catch-all)
     path("pages/", include(wagtail_urls)),
-    # ContextUnity AG-UI
-    path("ag-ui/", include("src.editor_ui.urls")),
+    # PIM Frontend
+    path("pim/", include("src.pim.urls")),
+    # CKEditor 5 file uploads
+    path("ckeditor5/", include("django_ckeditor_5.urls")),
 ]
 
 # Serve media files in development

@@ -44,9 +44,10 @@ dependencies = [
     "django-countries>=8.2.0",
     "django-ckeditor-5>=0.2.15",
     "wagtail-localize>=1.13",
-
     "sorl-thumbnail>=13.0.0",
     "whoosh>=2.7.4",
+    "wagtail-ai>=3.0.0",
+    "django-jazzmin>=3.0.1",
 ]
 
 [project.urls]

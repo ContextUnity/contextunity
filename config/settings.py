@@ -32,6 +32,8 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 # Application definition
 INSTALLED_APPS = [
+    # Jazzmin - Modern admin UI with tabs (MUST be before django.contrib.admin)
+    "jazzmin",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -74,7 +76,8 @@ INSTALLED_APPS = [
     "oscar.apps.offer.apps.OfferConfig",
     "oscar.apps.order.apps.OrderConfig",
     "oscar.apps.customer.apps.CustomerConfig",
-    "oscar.apps.search.apps.SearchConfig",
+    # "oscar.apps.search.apps.SearchConfig",  # Replaced with PostgreSQL FTS
+    "src.search.apps.SearchConfig",
     "oscar.apps.voucher.apps.VoucherConfig",
     "oscar.apps.wishlists.apps.WishlistsConfig",
     "oscar.apps.dashboard.apps.DashboardConfig",
@@ -98,10 +101,13 @@ INSTALLED_APPS = [
     "sorl.thumbnail",  # Oscar image thumbnails
     # Third-party
     "django_htmx",
+    "django_ai_core",  # AI Core for wagtail-ai
+    "wagtail_ai",  # AI content generation for Wagtail
     "src.harvester",  # Staging app
-    "src.editor_ui.apps.EditorUiConfig",  # Admin UI
+    "src.pim.apps.PimConfig",  # PIM — Product Information Management
     "src.core.apps.CoreConfig",  # Core utilities and translations
     "src.wiki",  # Wiki: Brands, Technologies, Content
+    "src.api",  # API endpoints (AI Enrich, GraphQL)
 ]
 
 SITE_ID = 1
@@ -222,13 +228,11 @@ WAGTAILADMIN_BASE_URL = "http://localhost:8000"
 WAGTAIL_I18N_ENABLED = True
 WAGTAIL_CONTENT_LANGUAGES = LANGUAGES  # Use same as Django LANGUAGES
 
-# Oscar Configuration - Search
-HAYSTACK_CONNECTIONS = {
-    "default": {
-        "ENGINE": "haystack.backends.whoosh_backend.WhooshEngine",
-        "PATH": BASE_DIR / "whoosh_index",
-    },
-}
+# Oscar Configuration - Search (PostgreSQL Full-Text Search)
+# Replaced Haystack/Whoosh with native PostgreSQL FTS
+# See src/search/ for implementation
+# Haystack is no longer used but kept for Oscar compatibility
+HAYSTACK_CONNECTIONS = {"default": {}}
 
 # ContextCore Logging Configuration
 # Setup logging at Django startup (see manage.py and config/__init__.py)
@@ -325,3 +329,157 @@ CKEDITOR_5_CONFIGS = {
         },
     },
 }
+
+# =====================================================
+# Jazzmin Configuration
+# =====================================================
+# Modern admin UI with AdminLTE 3 + Bootstrap 4
+# https://github.com/farridav/django-jazzmin
+
+JAZZMIN_SETTINGS = {
+    # Title
+    "site_title": "ContextCommerce",
+    "site_header": "ContextCommerce PIM",
+    "site_brand": "ContextCommerce",
+    "site_logo": None,
+    "site_icon": None,
+    
+    # Welcome text
+    "welcome_sign": "Welcome to ContextCommerce PIM",
+    
+    # Copyright
+    "copyright": "ContextUnity",
+    
+    # Search
+    "search_model": ["catalogue.Product", "catalogue.Category"],
+    
+    # User menu links — cross-admin navigation
+    "usermenu_links": [
+        {"name": "Wagtail Admin", "url": "/admin/", "new_window": False, "icon": "fas fa-feather"},
+        {"name": "Oscar Dashboard", "url": "/dashboard/", "new_window": False, "icon": "fas fa-chart-line"},
+    ],
+    
+    # Top menu — PIM Hub navigation
+    "topmenu_links": [
+        {"name": "Home", "url": "admin:index", "permissions": ["auth.view_user"]},
+        {"app": "catalogue"},
+        {"app": "src_wiki"},
+        {"name": "Matching", "url": "/django-admin/harvester/dealerproduct/matching/", "icon": "fas fa-link"},
+        {"name": "Wiki", "url": "/admin/snippets/", "icon": "fas fa-book", "new_window": True},
+        {"name": "Shop", "url": "/dashboard/", "icon": "fas fa-shopping-cart", "new_window": True},
+    ],
+    
+    # Show navigation expandable
+    "show_sidebar": True,
+    "navigation_expanded": True,
+    
+    # Hide these apps in menu
+    "hide_apps": [],
+    "hide_models": [],
+    
+    # Custom sidebar links — cross-admin quick access
+    "custom_links": {
+        "catalogue": [
+            {"name": "Wiki (Brands/Tech)", "url": "/admin/snippets/", "icon": "fas fa-book", "new_window": True},
+            {"name": "Oscar Dashboard", "url": "/dashboard/", "icon": "fas fa-chart-line", "new_window": True},
+            {"name": "Product Matching", "url": "/django-admin/harvester/dealerproduct/matching/", "icon": "fas fa-link"},
+        ],
+    },
+    
+    # Order apps alphabetically
+    "order_with_respect_to": [
+        "catalogue", "src_wiki", "harvester", "auth"
+    ],
+    
+    # Custom icons (FontAwesome 5 Free solid icons)
+    "icons": {
+        "auth": "fas fa-users-cog",
+        "auth.user": "fas fa-user",
+        "auth.Group": "fas fa-users",
+        "catalogue.Product": "fas fa-box",
+        "catalogue.Category": "fas fa-folder-tree",
+        "catalogue.ProductClass": "fas fa-shapes",
+        "catalogue.ProductAttribute": "fas fa-tags",
+        "src_wiki.Brand": "fas fa-copyright",
+        "src_wiki.Technology": "fas fa-microchip",
+        "harvester.DealerProduct": "fas fa-warehouse",
+        "harvester.Dealer": "fas fa-truck",
+    },
+    
+    # Default icon
+    "default_icon_parents": "fas fa-chevron-circle-right",
+    "default_icon_children": "fas fa-circle",
+    
+    # Related modal
+    "related_modal_active": True,
+    
+    # Use tabbed fieldsets for change forms (KEY FEATURE!)
+    "changeform_format": "horizontal_tabs",
+    # Options: "horizontal_tabs", "vertical_tabs", "collapsible", "carousel", "single"
+    
+    # Override change templates
+    "changeform_format_overrides": {
+        "catalogue.product": "horizontal_tabs",
+        "catalogue.category": "collapsible",
+    },
+    
+    # Custom CSS/JS
+    "custom_css": "admin/css/pim_admin.css",
+    "custom_js": "admin/js/inline_translation.js",
+    
+    # Show UI builder
+    "show_ui_builder": False,
+}
+
+# Jazzmin UI Customizer (colors, fonts)
+JAZZMIN_UI_TWEAKS = {
+    "navbar_small_text": False,
+    "footer_small_text": False,
+    "body_small_text": False,
+    "brand_small_text": False,
+    "brand_colour": False,
+    "accent": "accent-primary",
+    "navbar": "navbar-dark",
+    "no_navbar_border": False,
+    "navbar_fixed": True,
+    "layout_boxed": False,
+    "footer_fixed": False,
+    "sidebar_fixed": True,
+    "sidebar": "sidebar-dark-primary",
+    "sidebar_nav_small_text": False,
+    "sidebar_disable_expand": False,
+    "sidebar_nav_child_indent": False,
+    "sidebar_nav_compact_style": False,
+    "sidebar_nav_legacy_style": False,
+    "sidebar_nav_flat_style": False,
+    "theme": "default",  # Options: default, darkly, flatly, pulse, etc.
+    "dark_mode_theme": "darkly",
+    "button_classes": {
+        "primary": "btn-primary",
+        "secondary": "btn-secondary",
+        "info": "btn-info",
+        "warning": "btn-warning",
+        "danger": "btn-danger",
+        "success": "btn-success"
+    },
+}
+
+
+# =====================================================
+# Wagtail AI Configuration
+# =====================================================
+# AI-powered content generation for Wagtail pages
+# Uses any-llm-sdk for provider-agnostic LLM access
+# https://github.com/wagtail/wagtail-ai
+
+WAGTAIL_AI = {
+    "BACKENDS": {
+        "default": {
+            "CLASS": "wagtail_ai.ai.llm.LLMBackend",
+            "CONFIG": {
+                "MODEL_ID": env("WAGTAIL_AI_MODEL", default="gpt-4o-mini"),
+            },
+        },
+    },
+}
+
