@@ -4,6 +4,11 @@ Extends Oscar's catalogue models with:
 - Brain integration (embedding_id, brain_unit_id)
 - Semantic search (via pgvector)
 - Harvester integration (harvester_id)
+
+i18n Strategy:
+- Primary fields (name, title, description) = Ukrainian (canonical)
+- translations JSONField = {"en": {...}, "de": {...}} for other languages
+- Primary language configurable via Wagtail Settings > Language Settings
 """
 
 from django.db import models
@@ -26,7 +31,14 @@ class Category(TranslationMixin, AbstractCategory):
     Oscar's AbstractCategory uses treebeard MP_Node (path, depth, numchild)
     which is fundamentally similar to LTREE for hierarchy.
     
-    i18n: name is canonical (any language), translations for others.
+    i18n: name/description = Ukrainian (primary), translations for en/de/etc.
+    
+    Inherited from AbstractCategory:
+        - name, slug, description, long_description
+        - meta_title, meta_description  
+        - image (ImageField)
+        - is_public, ancestors_are_public
+        - path, depth, numchild (treebeard)
     """
 
     is_ready_for_site = models.BooleanField(default=False)
@@ -39,11 +51,66 @@ class Category(TranslationMixin, AbstractCategory):
     
     translations = models.JSONField(
         _("Translations"), default=dict, blank=True,
-        help_text=_('{"lang_code": {"name": "...", "slug": "..."}}')
+        help_text=_('{"lang_code": {"name": "...", "slug": "...", "description": "...", "meta_title": "...", "meta_description": "..."}}')
+    )
+    
+    # Horoshop image URL (original source, before local download)
+    image_url = models.URLField(
+        _("Image URL"), max_length=500, blank=True,
+        help_text=_("Original image URL from Horoshop")
+    )
+    
+    # Slug history for SEO-safe renames (301 redirects)
+    # Structure: [{"slug": "old-slug", "changed_at": "2026-02-08T12:00:00"}]
+    slug_history = models.JSONField(
+        _("Slug History"), default=list, blank=True,
+        help_text=_("Previous slugs for 301 redirects")
     )
 
     class Meta(AbstractCategory.Meta):
         db_table = "catalogue_category"
+    
+    def change_slug(self, new_slug: str) -> None:
+        """Change slug, saving old slug to history for 301 redirects."""
+        from django.utils import timezone
+        
+        if self.slug and self.slug != new_slug:
+            history = self.slug_history or []
+            # Don't duplicate
+            existing_slugs = {h["slug"] for h in history}
+            if self.slug not in existing_slugs:
+                history.append({
+                    "slug": self.slug,
+                    "changed_at": timezone.now().isoformat(),
+                })
+            self.slug_history = history
+        self.slug = new_slug
+    
+    def move_to_parent(self, new_parent: "Category | None") -> None:
+        """Move category to a new parent using treebeard API.
+        
+        This changes the category's position in the tree.
+        Saves old full_name path to slug_history for redirects.
+        """
+        from django.utils import timezone
+        
+        # Save old path for redirect
+        old_full = self.full_name
+        history = self.slug_history or []
+        history.append({
+            "slug": self.slug,
+            "full_name": old_full,
+            "moved_at": timezone.now().isoformat(),
+            "type": "parent_change",
+        })
+        self.slug_history = history
+        self.save(update_fields=["slug_history"])
+        
+        if new_parent:
+            self.move(new_parent, pos="last-child")
+        else:
+            # Move to root
+            self.move(Category.get_first_root_node(), pos="last-sibling")
 
 
 class Product(TranslationMixin, AbstractProduct):
@@ -53,10 +120,10 @@ class Product(TranslationMixin, AbstractProduct):
     - Local vector search via pgvector (embedding field)
     - Brain KG integration (brain_unit_id)
     - Harvester SSoT link (harvester_id)
-    - i18n: title/description canonical, translations JSONField for others
+    - i18n: title/description = Ukrainian (primary), translations for en/de/etc.
     
-    Note: 'title' and 'description' from AbstractProduct are the canonical fields.
-    Use get_title(lang) and get_description(lang) for translations.
+    Note: 'title' and 'description' contain the canonical (Ukrainian) content.
+    Use get_title('en') for English translation with fallback to Ukrainian.
     """
     
     translations = models.JSONField(
@@ -469,6 +536,66 @@ class AttributeOption(TranslationMixin, AbstractAttributeOption):
     
     class Meta(AbstractAttributeOption.Meta):
         app_label = 'catalogue'
+
+
+class PatchAuditLog(models.Model):
+    """Audit trail for AI and manual patches to product fields.
+    
+    Tracks every change made via AI Copilot or bulk operations,
+    including old/new values, confidence scores, and provenance.
+    """
+    
+    APPLIED_BY_CHOICES = [
+        ('user', 'User'),
+        ('auto', 'Auto-applied'),
+        ('ai', 'AI Agent'),
+    ]
+    
+    product = models.ForeignKey(
+        'catalogue.Product',
+        on_delete=models.CASCADE,
+        related_name='patch_audit_logs',
+    )
+    user = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    
+    patch_type = models.CharField(
+        max_length=50,
+        db_index=True,
+        help_text="E.g. CATALOG_PATCH_TITLE, CATALOG_PATCH_DESCRIPTION",
+    )
+    field_name = models.CharField(max_length=100)
+    old_value = models.TextField(blank=True)
+    new_value = models.TextField(blank=True)
+    
+    confidence = models.FloatField(null=True, blank=True)
+    sources = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Provenance: which agent/tool produced the patch",
+    )
+    
+    applied_at = models.DateTimeField(auto_now_add=True)
+    applied_by = models.CharField(
+        max_length=20,
+        choices=APPLIED_BY_CHOICES,
+        default='user',
+    )
+    
+    class Meta:
+        db_table = 'catalogue_patch_audit_log'
+        ordering = ['-applied_at']
+        indexes = [
+            models.Index(fields=['product', '-applied_at']),
+            models.Index(fields=['patch_type']),
+        ]
+    
+    def __str__(self):
+        return f"Patch {self.patch_type} on Product#{self.product_id} ({self.applied_by})"
 
 
 # Required for Oscar fork
