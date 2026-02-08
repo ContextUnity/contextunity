@@ -1,494 +1,178 @@
-# ContextCommerce — Full Documentation
+# ContextCommerce — Technical Reference
 
-**The Domain Layer of ContextUnity**
+**Project-agnostic PIM & e-commerce platform**
 
-ContextCommerce is the e-commerce and Product Information Management (PIM) platform. Built on Django, it manages product catalogs, supplier integrations, and provides the business domain for AI agents.
-
----
-
-## Overview
-
-ContextCommerce serves as the business domain layer. It handles:
-- **Product Catalog** — Master product database with rich attributes
-- **Supplier Harvesting** — Import feeds from multiple vendors
-- **Taxonomy Definitions** — Categories, colors, sizes, brands (synced to Brain)
-- **Channel Sync** — Push products to external platforms (Horoshop, Prom)
-
-### Architecture Pattern
-
-Commerce contains the **data models** and **business rules**, while **Worker** handles execution and **Router** handles intelligence.
+> Last updated: February 2026
 
 ---
 
 ## Architecture
 
+ContextCommerce is the **engine** — a Django project with Oscar, Wagtail, and a harvester system. It is project-agnostic: all project-specific config (suppliers, credentials, connectors) lives in a separate project directory.
+
 ```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                            ContextCommerce                                  │
-├────────────────────────────────────────────────────────────────────────────┤
-│                                                                            │
-│  src/                                                                      │
-│  ├── catalogue/              ← Product models (Django Oscar)               │
-│  │   ├── models.py                                                         │
-│  │   └── migrations/                                                       │
-│  │                                                                         │
-│  ├── harvester/              ← Supplier ingestion                          │
-│  │   ├── models.py           ← DealerProduct, ImportRaw                    │
-│  │   ├── transformers/       ← Supplier-specific parsers                   │
-│  │   │   ├── base.py                                                       │
-│  │   │   ├── excel.py                                                      │
-│  │   │   └── suppliers/                                                    │
-│  │   │       ├── camping_trade.py                                          │
-│  │   │       └── supplier_x.py                                             │
-│  │   ├── metadata/           ← Taxonomy YAML definitions                   │
-│  │   │   ├── categories.yaml                                               │
-│  │   │   ├── colors.yaml                                                   │
-│  │   │   └── sizes.yaml                                                    │
-│  │   └── management/commands/                                              │
-│  │       ├── taxonomy_sync.py                                              │
-│  │       └── harvester_run.py                                              │
-│  │                                                                         │
-│  ├── modules/                ← Temporal workflow definitions               │
-│  │   ├── gardener/           ← Enrichment activities                       │
-│  │   ├── matcher/            ← Product matching activities                 │
-│  │   └── sync/               ← Channel sync activities                     │
-│  │                                                                         │
-│  ├── editor_ui/              ← AG-UI product editor                        │
-│  │                                                                         │
-│  └── config/                 ← Django settings                             │
-│      └── settings.py                                                       │
-│                                                                            │
-└────────────────────────────────────────────────────────────────────────────┘
+contextcommerce/                    ← Platform (agnostic)
+├── config/settings.py              ← Django settings (reads .env)
+├── config/urls.py                  ← URL routing
+├── manage.py                       ← Django entry point
+├── .env → project/.env             ← Symlink to active project
+├── src/
+│   ├── catalogue/                  ← Oscar Product (forked)
+│   ├── harvester/                  ← DealerProduct, matching, import pipeline
+│   ├── wiki/                       ← Wagtail: Brand, Technology snippets
+│   ├── api/                        ← AI Enrich + AI Copilot endpoints
+│   ├── core/                       ← TranslationMixin, middleware
+│   ├── search/                     ← PostgreSQL FTS
+│   └── editor_ui/                  ← PIM Frontend (AG Grid + HTMX)
+└── templates/                      ← Admin overrides (matching, AI sidebar)
+
+projects/traverse/                  ← Project instance
+├── .env                            ← Single source of truth for env vars
+├── .mise.toml                      ← All commands
+├── harvester/config/suppliers/     ← Supplier TOML configs
+├── harvester/fetchers/             ← Custom fetchers
+├── harvester/transformers/         ← Custom transformers
+├── connectors/                     ← Horoshop API connector
+└── scripts/                        ← Sync & import scripts
 ```
+
+### .env Strategy
+
+`.env` lives in the project directory. ContextCommerce has a **symlink** `.env → project/.env`. Django `settings.py` reads it via `django-environ`. Mise also loads it via `_.file` directive. Result: one `.env`, works from both directories.
 
 ---
 
 ## Data Models
 
-### Core Entities
+### catalogue (Oscar forked)
 
-#### Product (Oscar)
-Master product record with rich attributes.
+**Product** — master product record (Oscar `AbstractProduct` + extensions):
+- `brand` → FK to `wiki.Brand`
+- `technologies` → M2M to `wiki.Technology`
+- `translations` → JSONField `{"en": {...}, "de": {...}}`
+- `extra_attrs` → JSONField (AI enrichment data, SEO, etc.)
+- `embedding_id`, `brain_unit_id` — Brain integration
 
-```python
-from oscar.apps.catalogue.models import Product
+**Category** — Oscar `AbstractCategory` (treebeard MP_Node) + `TranslationMixin`
 
-product = Product.objects.create(
-    title="Winter Jacket",
-    upc="12345",
-    structure="standalone",
-    product_class=jacket_class,
-)
-```
+**PatchAuditLog** — audit trail for AI/manual patches:
+- `product`, `user`, `patch_type`, `field_name`, `old_value`, `new_value`
+- `confidence`, `sources` (JSON), `applied_by` (user/auto/ai)
 
-#### DealerProduct
-Supplier-specific product records.
+### harvester
 
-```python
-class DealerProduct(models.Model):
-    dealer = models.ForeignKey(Dealer)
-    external_id = models.CharField(max_length=100)
-    raw_data = models.JSONField()
-    
-    # Matching
-    matched_product = models.ForeignKey(Product, null=True)
-    match_confidence = models.FloatField(default=0)
-    match_status = models.CharField(choices=MATCH_STATUSES)
-    
-    # Pricing
-    price = models.DecimalField()
-    rrp = models.DecimalField(null=True)
-    stock = models.IntegerField(default=0)
-    
-    # Enrichment status
-    enrichment_status = models.CharField(choices=ENRICHMENT_STATUSES)
-    category_path = models.CharField(max_length=500, null=True)
-```
+**Dealer** — supplier identity (`name`, `code`, `config` JSON)
 
-#### ImportRaw
-Raw import history for audit.
+**DealerProduct** — raw product from supplier:
+- `dealer`, `sku`, `name`, `category`, `url`
+- `canonical_product` → FK to Oscar Product
+- `matching_status` — pending/matched/manual/skipped/new_product/conflict
+- `matching_confidence`, `matching_notes`
+- `brand` → FK to `harvester.Brand`, `wiki_brand` → FK to `wiki.Brand`
+- `metadata`, `enrichment` — JSONFields
 
-```python
-class ImportRaw(models.Model):
-    dealer = models.ForeignKey(Dealer)
-    imported_at = models.DateTimeField(auto_now_add=True)
-    file_hash = models.CharField(max_length=64)
-    row_count = models.IntegerField()
-    status = models.CharField(choices=IMPORT_STATUSES)
-    error_log = models.TextField(null=True)
-```
+**ImportRaw** — import audit record per file/source
+**ImportPayload** — content-deduplicated raw payloads
+
+### wiki (Wagtail snippets)
+
+**Brand** — `name`, `country`, `logo`, `description`, translations
+**Technology** — `name`, `description`, `icon`, translations
 
 ---
 
-## Harvester System
+## Admin Interfaces
 
-### Transformer Pattern
+| URL | Interface | Purpose |
+|-----|-----------|---------|
+| `/django-admin/` | Django Admin (Jazzmin) | PIM Hub: Products, Categories, Harvester |
+| `/admin/` | Wagtail Admin | Wiki: Brands, Technologies, Pages |
+| `/dashboard/` | Oscar Dashboard | Orders, Partners, Reports |
 
-Each supplier has a dedicated transformer:
+### PIM Admin Features (implemented)
 
-```python
-# src/harvester/transformers/suppliers/camping_trade.py
-from harvester.transformers.base import BaseTransformer
+**Cross-admin navigation:** Jazzmin sidebar + top menu + user menu link to Wagtail and Oscar.
 
-class CampingTradeTransformer(BaseTransformer):
-    SUPPLIER_CODE = "camping-trade"
-    
-    def parse_row(self, row: dict) -> DealerProductData:
-        return DealerProductData(
-            external_id=row["SKU"],
-            title=row["Название"],
-            price=Decimal(row["Цена"]),
-            rrp=Decimal(row.get("РРЦ", 0)),
-            stock=int(row.get("Остаток", 0)),
-            raw_data=row,
-        )
-    
-    def validate(self, data: DealerProductData) -> list[str]:
-        errors = []
-        if not data.external_id:
-            errors.append("Missing SKU")
-        return errors
-```
+**Product edit page:**
+- `brand_with_link` — clickable link to Wagtail Brand snippet
+- `tech_links` — clickable links to Wagtail Technology snippets
+- `dealer_products_link` — link to filtered DealerProducts
+- AI Copilot sidebar (toggle button on right edge)
 
-### Registration
+**Matching Dashboard** (`/django-admin/harvester/dealerproduct/matching/`):
+- Filter by dealer, brand, status, text search
+- Paginated (50/page), stats bar with match rate
+- HTMX inline search for Oscar products per row
+- Link and Skip APIs
+- Keyboard navigation: J/K navigate, F find, S skip
 
-```python
-# src/harvester/transformers/__init__.py
-from harvester.transformers.suppliers.camping_trade import CampingTradeTransformer
+**AI Copilot Sidebar** (on Product change form):
+- Quick actions: Enrich All, Improve Description, Generate SEO, Classify, Translate, Find Matches
+- SSE streaming for action responses
+- Free-form chat with intent detection
+- OOB field updates (highlight changed fields)
+- Enrichment status display
 
-TRANSFORMERS = {
-    "camping-trade": CampingTradeTransformer,
-    "supplier-x": SupplierXTransformer,
-}
-```
-
-### Running Harvester
-
-```bash
-# Via CLI
-mise run harvest --supplier camping-trade
-
-# Via Django command
-uv run python manage.py harvester_run --supplier camping-trade
-
-# Full refresh
-uv run python manage.py harvester_run --supplier camping-trade --full
-```
+**PatchAuditLog Admin** — read-only audit log with date hierarchy and filters.
 
 ---
 
-## Taxonomy Management
+## API Endpoints
 
-### YAML Definitions
-
-```yaml
-# src/harvester/metadata/categories.yaml
-categories:
-  - code: clothing
-    name_uk: Одяг
-    name_en: Clothing
-    children:
-      - code: jackets
-        name_uk: Куртки
-        name_en: Jackets
-        children:
-          - code: winter-jackets
-            name_uk: Зимові куртки
-            name_en: Winter Jackets
-```
-
-### Sync to Brain
-
-```bash
-# Push taxonomy to Brain
-mise run taxonomy_sync
-
-# Or via Python
-from harvester.management.commands.taxonomy_sync import sync_taxonomy
-await sync_taxonomy(domain="category")
-```
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/api/ai/enrich-product/<pk>/` | POST | HTMX AI Enrich button (OOB swaps) |
+| `/api/ai/product-panel/<pk>/` | GET | Enrichment status HTML fragment |
+| `/api/ai/product-chat/<pk>/` | GET | SSE stream for quick actions |
+| `/api/ai/product-chat/<pk>/` | POST | Chat message handler |
 
 ---
 
-## Workflow Integration
+## i18n Strategy
 
-Commerce defines Temporal activities that Worker executes.
-
-### Gardener Activities
-
-```python
-# src/modules/gardener/activities.py
-from temporalio import activity
-
-@activity.defn
-async def classify_products(product_ids: list[str]) -> dict:
-    """Called by Worker, uses Router for AI classification."""
-    from contextrouter.cortex import run_gardener
-    
-    products = DealerProduct.objects.filter(id__in=product_ids)
-    results = await run_gardener(products)
-    
-    for product_id, category in results.items():
-        DealerProduct.objects.filter(id=product_id).update(
-            category_path=category,
-            enrichment_status="classified"
-        )
-    
-    return {"processed": len(results)}
-```
-
-### Matcher Activities
-
-```python
-# src/modules/matcher/activities.py
-@activity.defn
-async def match_products(dealer_id: str, batch_size: int = 100) -> dict:
-    """Match supplier products to catalog."""
-    unmatched = DealerProduct.objects.filter(
-        dealer_id=dealer_id,
-        match_status="pending"
-    )[:batch_size]
-    
-    catalog = Product.objects.all()
-    matches = await run_matcher(unmatched, catalog)
-    
-    return {"matched": len(matches)}
-```
-
-### Brain Sync Workflows
-
-Automatic synchronization of products to Brain knowledge store:
-
-```python
-# src/temporal/workflows/brain_sync.py
-@workflow.defn
-class SyncProductToBrainWorkflow:
-    @workflow.run
-    async def run(self, params: SyncProductParams) -> dict:
-        # 1. Fetch product from Django
-        product = await workflow.execute_activity("fetch_product", params.product_id)
-        
-        # 2. Generate embedding (optional)
-        embedding = await workflow.execute_activity("generate_embedding", product)
-        
-        # 3. Upsert to Brain
-        result = await workflow.execute_activity("upsert_to_brain", {...})
-        
-        return {"brain_id": result["id"]}
-```
+- Primary language: **Ukrainian** (stored in main fields: `name`, `title`, `description`)
+- Other languages: `translations` JSONField `{"en": {"name": "...", "description": "..."}, "de": {...}}`
+- `TranslationMixin` provides `get_name(lang)`, `get_description(lang)` etc.
+- Admin: translation toggle buttons (🇬🇧/📝) per field
+- Wagtail: `wagtail-localize` with DeepL machine translation
 
 ---
 
 ## Brain Integration
 
-Commerce integrates with Brain for knowledge storage and semantic search.
-
-### Configuration
-
-```bash
-# Environment Variables
-CONTEXT_BRAIN_URL=localhost:50051
-CONTEXT_BRAIN_MODE=grpc  # or 'local' for development
-COMMERCE_BRAIN_SYNC_ENABLED=true
-```
-
-### Signal-Based Sync
-
-When products are saved, Django signals queue a Temporal workflow:
-
-```python
-# catalogue/signals.py
-@receiver(post_save, sender=Product)
-def sync_product_to_brain(sender, instance, created, **kwargs):
-    async def _schedule_workflow():
-        client = await _get_temporal_client()
-        await client.start_workflow(
-            SyncProductToBrainWorkflow.run,
-            SyncProductParams(product_id=instance.pk),
-            id=f"sync-product-{instance.pk}-{timestamp}",
-            task_queue="commerce-tasks",
-        )
-    
-    async_to_sync(_schedule_workflow)()
-```
-
-### Local Mode Development
-
-For development without running Brain gRPC server:
-
-```bash
-export CONTEXT_BRAIN_MODE=local
-./dev.sh
-```
-
-### pgvector Semantic Search
-
-Products support local semantic search via pgvector:
-
-```python
-# catalogue/models.py
-class Product(AbstractProduct):
-    embedding = VectorField(dimensions=1536, null=True)
-    
-    @classmethod
-    def semantic_search(cls, query_embedding: list[float], limit: int = 10):
-        from pgvector.django import CosineDistance
-        return (
-            cls.objects.filter(embedding__isnull=False)
-            .annotate(distance=CosineDistance("embedding", query_embedding))
-            .order_by("distance")[:limit]
-        )
-```
-
----
-
-## Editor UI
-
-Web-based product editor using AG-UI components.
-
-### Endpoints
-
-| URL | Description |
-|-----|-------------|
-| `/ag-ui/products/` | Product list with filters |
-| `/ag-ui/products/<id>/` | Product detail editor |
-| `/ag-ui/dealers/` | Dealer management |
-| `/django-admin/` | Django admin interface |
-
-### Templates
-
-```
-src/editor_ui/templates/
-├── base.html
-├── products/
-│   ├── list.html
-│   └── detail.html
-└── components/
-    ├── taxonomy_tree.html
-    └── match_panel.html
-```
-
----
-
-## Configuration
-
-### Environment Variables
-
-```bash
-# Database
-DATABASE_URL="postgres://user:pass@localhost:5432/commerce"
-
-# Services
-BRAIN_GRPC_HOST="localhost:50051"
-TEMPORAL_HOST="localhost:7233"
-
-# Django
-SECRET_KEY="..."
-DEBUG=false
-ALLOWED_HOSTS=".example.com"
-
-# Channels (optional)
-HOROSHOP_API_KEY="..."
-PROM_API_KEY="..."
-```
-
-### Django Settings
-
-```python
-# src/config/settings.py
-from environ import Env
-
-env = Env()
-
-DATABASES = {
-    "default": env.db("DATABASE_URL")
-}
-
-INSTALLED_APPS = [
-    # Django
-    "django.contrib.admin",
-    # Oscar
-    "oscar.config.Shop",
-    # Local
-    "catalogue",
-    "harvester",
-    "editor_ui",
-]
-```
+- `DealerProduct.post_save` signal queues sync to ContextBrain via Temporal
+- `BRAIN_CLIENT_MODE=db` for direct DB access (default dev), `grpc` for production
+- Products support pgvector embeddings for semantic search
 
 ---
 
 ## Running
 
-### Development
+All commands from project directory (e.g. `projects/traverse/`):
 
 ```bash
-# Apply migrations
-uv run python manage.py migrate
-
-# Run server
-uv run python manage.py runserver
-
-# Create superuser
-uv run python manage.py createsuperuser
-```
-
-### Production (Docker)
-
-```dockerfile
-FROM python:3.13-slim
-WORKDIR /app
-COPY . .
-RUN pip install -e ".[all]"
-CMD ["gunicorn", "config.wsgi:application", "-b", "0.0.0.0:8000"]
+mise run commerce          # Django server on 0.0.0.0:8000
+mise run migrate           # Run migrations
+mise run makemigrations    # Create migrations
+mise run harvest           # Run all suppliers
+mise run harvest:supplier abris  # Run specific supplier
 ```
 
 ---
 
-## CLI Commands
-
-| Command | Description |
-|---------|-------------|
-| `mise run harvest` | Run harvester for supplier |
-| `mise run taxonomy_sync` | Sync taxonomy to Brain |
-| `mise run db_shell` | Database REPL |
-| `mise run sync_images` | Sync product images |
-
----
-
-## Testing
-
-```bash
-# Run all tests
-uv run pytest
-
-# Django-specific
-uv run pytest --reuse-db
-
-# Coverage
-uv run pytest --cov=harvester
-```
-
----
-
-## Key Files Reference
+## Key Files
 
 | File | Purpose |
 |------|---------|
-| `src/harvester/models.py` | DealerProduct, ImportRaw models |
-| `src/harvester/transformers/base.py` | Base transformer class |
-| `src/harvester/metadata/` | Taxonomy YAML definitions |
-| `src/modules/gardener/activities.py` | Enrichment activities |
-| `src/config/settings.py` | Django configuration |
-
----
-
-## Links
-
-- **Documentation**: https://contextcommerce.dev
-- **Repository**: https://github.com/ContextUnity/contextcommerce
-- **Harvester Guide**: https://contextcommerce.dev/guides/harvester/
-
----
-
-*Last updated: February 2026*
+| `config/settings.py` | Django settings (reads .env via symlink) |
+| `config/urls.py` | URL routing (django-admin, wagtail, oscar, api) |
+| `src/catalogue/models.py` | Product, Category, PatchAuditLog |
+| `src/catalogue/admin.py` | ProductAdmin, PatchAuditLogAdmin |
+| `src/harvester/models.py` | Dealer, DealerProduct, ImportRaw, Brand |
+| `src/harvester/admin.py` | DealerProductAdmin + Matching Dashboard |
+| `src/wiki/models.py` | Brand, Technology snippets |
+| `src/api/views/ai_enrich.py` | HTMX AI Enrich endpoint |
+| `src/api/views/ai_panel.py` | AI Copilot sidebar endpoints |
+| `src/core/translations.py` | TranslationMixin |
+| `templates/admin/harvester/matching/index.html` | Matching dashboard UI |
+| `templates/admin/catalogue/product/change_form.html` | AI sidebar UI |
