@@ -6,37 +6,81 @@ This plan defines the "Canonical Product" — the central, merged, and enriched 
 
 ## 1. Canonical Record Definition
 
-The Canonical Record is the *best known merged view* of a product with explicit provenance, editable fields, and stable identifiers. It serves as the source of truth for the storefront (Traverse) and external sync (Horoshop).
+The Canonical Record is the *best known merged view* of a product with explicit provenance, editable fields, and stable identifiers. It serves as the source of truth for the storefront and external sync.
 
-### Field Schema
+### Core Oscar Fields (Product Model)
 
-#### Identity
-*   **`product.id`** (Internal PK)
-*   **`product.upc`** (Canonical SKU) — Stable identifier, not agent-editable.
-*   **`product.extra_attrs.supplier_sku`** — Raw SKU from supplier.
-*   **`product.extra_attrs.dealer_id`** — Source dealer (for unmerged products).
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | PK | Internal database ID |
+| `upc` | CharField | Canonical SKU (unique, stable identifier) |
+| `title` | CharField | Primary product name (canonical language) |
+| `description` | TextField | Rich description (canonical language) |
+| `slug` | SlugField | URL-safe identifier |
+| `structure` | Enum | STANDALONE, PARENT, CHILD |
+| `parent` | FK | Parent product (for CHILD variants) |
+| `product_class` | FK | Oscar ProductClass (Apparel, Footwear, etc.) |
+| `brand` | FK | Link to wiki.Brand |
+| `manufacturer_sku` | CharField | MPN (Manufacturer Part Number) |
+| `is_public` | Boolean | Visibility on storefront |
 
-#### Naming & SEO
-*   **`product.title`** — Official full name (e.g., "Arcteryx Beta AR Jacket Men's Black L").
-*   **`product.extra_attrs.short_name`** — Marketing name (e.g., "Куртка Beta AR").
-*   **`product.extra_attrs.product_type`** — Functional type (e.g., "Налобний ліхтар").
-*   **`product.description`** — Rich HTML description (generated/edited).
+### Translations JSONField
 
-#### Classification
-*   **`product.product_class`** — Oscar Class (e.g., "Footwear", "Apparel").
-*   **`product.category`** — Primary catalog category.
+Multilingual content using TranslationMixin:
 
-#### Attributes (Rich)
-*   **`brand`** — Linked to `harvester_brand`.
-*   **`model`** — Linked to extracted model entity.
-*   **`color`** — Normalized color (linked to Taxonomy).
-*   **`size`** — Normalized size (linked to Taxonomy).
-*   **`gender`** — Normalized gender.
-*   **`tech_specs`** — JSON-structured specs (Material, Weight, Membrane, etc.).
+```python
+translations = {
+    "title": {"uk": "Куртка Sierra", "en": "Sierra Jacket"},
+    "mod_title": {"uk": "Чорний / M", "en": "Black / M"},  # Variant display name
+    "description": {"uk": "Опис...", "en": "Description..."},
+}
+```
 
-#### Site Linkage
-*   **`site_catalog.product.site_offer_id`** — ID in Horoshop.
-*   **`site_url`** — Public URL.
+**API:**
+- `product.get_title('uk')` → Ukrainian title or fallback
+- `product.get_translated('mod_title', 'uk')` → Variant name
+
+### Extra Attributes JSONField
+
+Structured storage for additional product data:
+
+```python
+extra_attrs = {
+    # === Warranty ===
+    "warranty_term": 12,                    # Months
+    "warranty_type": {"uk": "Виробник", "en": "Manufacturer"},
+    
+    # === SEO (multilingual) ===
+    "meta_title": {"uk": "...", "en": "..."},
+    "meta_description": {"uk": "...", "en": "..."},
+    "meta_keywords": {"uk": "...", "en": "..."},
+    
+    # === Pricing ===
+    "price_old": 2814,                      # Old price (for promotions)
+    
+    # === Images (phased migration structure) ===
+    "images": [                             # Variant-specific
+        {
+            "horoshop_url": "https://...",  # Source URL
+            "cdn_url": None,                # CDN URL (after migration)
+            "status": "pending"             # pending | synced | failed
+        }
+    ],
+    "gallery_common": [                     # Shared images (PARENT)
+        {"horoshop_url": "...", "cdn_url": None, "status": "pending"}
+    ],
+    
+    # === Source-specific metadata ===
+    "supplier_sku": "ABC-123",              # Raw SKU from supplier
+    "dealer_id": 42,                        # Source dealer FK
+    "source_link": "https://...",           # Original product URL
+    "source_presence_id": 1,                # Stock status ID
+    "source_presence": {"uk": "В наявності", "en": "In stock"},
+    "source_color": {"uk": "Чорний", "en": "Black"},
+    "source_icons": ["Новинка", "Хіт"],     # Promotional badges
+    "source_creation_time": "2023-11-24",
+}
+```
 
 ---
 
@@ -51,41 +95,45 @@ We use Django-Oscar's `ProductClass` to enforce schemas for different types of p
 | **Footwear** | Size (EU/US), Color, Gender | Outsole, Waterproof |
 | **Backpacks** | Volume (L), Weight (g) | Frame Type, Raincover |
 | **Tents** | Capacity (persons), Weight | Seasons, Material |
+| **Sleeping Gear** | Temperature Rating, Weight | Fill Type, Shape |
 
-### Mapping Logic (Harvester -> Canonical)
+### Variant Strategy (PARENT/CHILD)
 
-1.  **Analyze**: Harvester aggregates `normalized_category` from imports.
-2.  **Map**: `TaxonomyMapping` table rules link `normalized_category` → `ProductClass`.
-    *   Example: `outdoor.apparel.jackets` → `Apparel`
-3.  **Resolve Attributes**:
-    *   Parser extracts `params` from raw supplier data.
-    *   Mapper converts params to `ProductAttribute` values (e.g., "Вага: 450г" -> `weight_g=450`).
+Products with variants (size, color) use Oscar's structure:
+
+1. **PARENT** product: Holds shared data (title, description, gallery_common)
+2. **CHILD** products: Hold variant-specific data (size, color, price, images)
+
+**Grouping Logic:**
+- Products with the same title = variants of one model
+- First product becomes PARENT, others become CHILD
 
 ---
 
-## 3. Implementation Roadmap
+## 3. Implementation Status
 
-### Phase 1: Classification Infrastructure
-- [ ] Define initial `ProductClass` list in Oscar (via fixture/migration).
-- [ ] Create `ProductAttribute` definitions for each class.
-- [ ] Implement `TaxonomyMapping` model (Rule Engine).
+### ✅ Complete
 
-### Phase 2: Canonical Worker
-- [ ] Create `CanonicalSyncAgent` (Worker/Router):
-    - Reads `harvester_dealer_product` (status: `enriched`).
-    - Resolves `ProductClass`.
-    - Creates/Updates Oscar `Product`.
-    - Creates Variants (Child Products) for Size/Color combinations.
-    - Syncs Media (Images).
+- [x] ProductClass fixtures (39 classes with translations)
+- [x] ProductAttribute fixtures (192 attributes)
+- [x] TranslationMixin for multilingual fields
+- [x] extra_attrs structure for warranty, SEO, images
+- [x] Title-based variant grouping (PARENT/CHILD)
+- [x] Brand integration (wiki.Brand FK)
 
-### Phase 3: SKU History & Change Detection
-- [ ] Port SKU tracking logic to detect format changes.
-- [ ] Ensure persistence of `sku_history`.
+### ⏳ Pending
+
+- [ ] TaxonomyMapping model (Rule Engine)
+- [ ] CanonicalSyncAgent (DealerProduct → Oscar Product)
+- [ ] Background image upload to CDN
+- [ ] ProductImage creation from extra_attrs
 
 ---
 
 ## 4. Provenance & Editing
+
 *   All changes to Canonical fields must be logged.
 *   **Agents** initiate patches (proposals).
 *   **Humans** approve patches via Admin Copilot.
 *   **Locking**: Fields can be locked to prevent Agent overwrite (e.g., manually written description).
+

@@ -54,32 +54,36 @@ plans/
 | Commerce | 📋 TODO | Direct DB bypasses security |
 | Worker | 📋 TODO | No audit trail |
 
-## Current Status (2026-01)
+## Current Status (2026-02)
 
 ### ✅ Completed
 
 | Component | Implementation |
 |-----------|----------------|
 | Gardener Agent | `contextrouter/cortex/graphs/gardener.py` (753 lines) |
-| Harvester Migration | `contextworker/harvester/` |
+| Harvester (canonical) | `contextcommerce/src/harvester/` (Django app) |
 | Brain Schema | pgvector + ltree + Cognee |
 | DealerProduct Enrichment | Single JSON field pattern |
+| Horoshop Import | `projects/traverse/connectors/` (9k products) |
+| Wiki (Brands/Tech) | `contextcommerce/src/wiki/` (180 brands, 33 tech) |
+| i18n (TranslationMixin) | `contextcommerce/src/core/translations.py` |
+| Admin Copilot Phase 1 | Unfold + HTMX OOB swaps |
 
 ### 🔄 In Progress
 
 | Task | Location | Priority |
 |------|----------|----------|
-| **gRPC Brain Services** | `brain/IMPLEMENTATION-ORDER.md` | 🔴 CRITICAL |
-| Matcher Agent | `commerce/langgraph-agents.md` | High |
-| Connectors Module | `commerce/connectors-architecture.md` | Medium |
+| Product Matching | `commerce/canonical-product-model.md` | 🔴 CRITICAL |
+| CanonicalSyncAgent | `commerce/canonical-product-model.md` | 🔴 CRITICAL |
+| Oscar → Horoshop Push | `commerce/site-sync-strategy.md` | HIGH |
+| Gardener E2E | `commerce/product-enrichment-pipeline.md` | HIGH |
 
-### 📋 Pending
+### 📋 Deferred
 
-- Site Integration Horoshop
-- Supplier Admin Config
-- Admin Copilot Interface
-- Canonical Product Model
-- MCP Apps Integration
+- gRPC Integration (direct DB for now)
+- GraphQL API (after frontend)
+- Frontend (Nuxt) — separate phase
+- Multi-tenant — enterprise phase
 
 ## 🌐 Ecosystem-Wide Plans
 

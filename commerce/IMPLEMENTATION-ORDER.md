@@ -1,120 +1,127 @@
-# ContextCommerce Implementation Plan (Ordered)
+# ContextCommerce — Implementation Order
+
+> Останнє оновлення: 2026-02-09
 
 ## Overview
 
-Цей документ консолідує всі плани ContextCommerce в порядку впровадження від базової інфраструктури до повноцінної AI-платформи.
+ContextCommerce — Django + Oscar + Wagtail PIM platform. Цей документ визначає порядок впровадження функціоналу.
 
-## Implementation Phases
+**Архітектурні рішення:**
+- **ContextCommerce** = project-agnostic platform (engine). Не знає про конкретних постачальників/магазини
+- **Traverse** = project instance (thin layer): `.env`, supplier configs, connectors, scripts
+- `.env` живе в traverse, symlink в contextcommerce
+- **Harvester** canonical в `contextcommerce/src/harvester/` (Django app)
+- **Oscar Product** = SSoT (після реалізації push-back до Horoshop)
+- **gRPC** — відкладено, поки direct DB access
+- **GraphQL API** — відкладено до реалізації фронтенду
 
-### Phase 1: Foundation & Data Model (Weeks 1-4)
+## Phase 1: Core Pipeline (Current)
 
-**1.1 Site Integration & Horoshop Sync**
-- **Plan:** `site-integration-horoshop.md`
-- **Priority:** CRITICAL
-- **Complexity:** HIGH
-- **Dependencies:** None
-- **Status:** In Progress (Phase 0)
-- **Description:** Consolidates Site Sync schema (`site_catalog`) and Horoshop API integration (read/write).
-- **Key Deliverables:**
-  - `site_catalog` schema (raw/staging/normalized/matching)
-  - Horoshop API Client
-  - Importer & Matcher Agents
-  - Two-way sync (Content & Stock)
+### 1.1 Product Matching ❌ CRITICAL
+- **Plan:** `canonical-product-model.md`, `rlm-deep-product-matching.md`
+- **Status:** Models ready, matcher not implemented
+- **What:** DealerProduct → Oscar Product linking (50k → 9k)
+- **Deliverables:**
+  - Rule-based matcher (SKU, brand+name)
+  - LangGraph Matcher Agent with vector search
+  - Manual matching UI
 
-**1.2 Supplier Configuration Admin**
-- **Plan:** `supplier-admin-config.md`
-- **Priority:** HIGH
-- **Complexity:** MEDIUM
-- **Dependencies:** None
-- **Description:** Move supplier configs from TOML to Django Admin for easier management and credential security.
-
-### Phase 2: Intelligent Enrichment (Weeks 5-8)
-
-**2.1 Product Enrichment Pipeline (Gardener)**
-- **Plan:** `product-enrichment-pipeline.md`
-- **Technical Detail:** `langgraph-agents.md`
-- **Priority:** HIGH
-- **Complexity:** HIGH
-- **Dependencies:** 1.1
-- **Status:** Partially Implemented (Gardener graph exists in Router)
-- **Description:** Automatic classification and enrichment of products using Agents.
-- **Key Deliverables:**
-  - Gardener Agent (Taxonomy, NER, Tech extraction)
-  - Knowledge Graph population
-  - Migration of Harvester to Worker/Router architecture
-
-**2.2 Admin Copilot Interface**
-- **Plan:** `admin-copilot-interface.md`
-- **Priority:** MEDIUM
-- **Complexity:** HIGH
-- **Dependencies:** 2.1
-- **Description:** Interactive Django Admin interface with Chat and Mutable Diff Forms for managing Agent proposals.
-- **Key Deliverables:**
-  - HTMX+Alpine UI
-  - SSE Streaming from Router
-  - Patch permission model
-
-### Phase 3: Advanced Features (Weeks 9-12)
-
-**3.1 Canonical Product Model**
+### 1.2 CanonicalSyncAgent ❌ CRITICAL
 - **Plan:** `canonical-product-model.md`
-- **Priority:** MEDIUM
-- **Complexity:** MEDIUM
-- **Dependencies:** 1.1, 2.1
-- **Description:** Definition of the central Oscar `Product` structure and `ProductClass` mapping logic.
+- **What:** Enriched DealerProduct → Oscar Product creation/update
+- **Deliverables:**
+  - ProductClass resolution
+  - PARENT/CHILD variant creation
+  - Category/Brand linking
 
-**3.2 MCP Apps Integration**
-- **Plan:** `mcp-apps-integration.md`
-- **Priority:** LOW
-- **Complexity:** HIGH
-- **Dependencies:** 2.2
-- **Description:** Embedded interactive mini-apps within the Admin Copilot chat (e.g., Match Reviewer).
+### 1.3 Oscar → Horoshop Push ❌ HIGH
+- **Plan:** `site-sync-strategy.md`
+- **What:** Reverse sync to make Oscar SSoT
+- **Deliverables:**
+  - Price/stock push via `/api/catalog/import/`
+  - Incremental sync with `modified_from`
 
-### Phase 4: Enterprise Features (Weeks 13-16)
+## Phase 2: Enrichment & Quality
 
-**4.1 Multi-tenant Support**
-- **Priority:** HIGH
-- **Complexity:** HIGH
-- **Dependencies:** All previous phases
-- **Description:** Isolation for multi-tenant deployments (Row-level security, tenant-aware caching).
+### 2.1 Gardener E2E ⚠️ 70%
+- **Plan:** `ai-agents-pipeline.md`
+- **Status:** Core nodes done, E2E not tested
+- **Deliverables:**
+  - E2E test flow
+  - ContextBrain integration verification
+  - `/v1/gardener/run` endpoint
 
-**4.2 Advanced Analytics**
-- **Priority:** LOW
-- **Description:** Memory usage analytics, User behavior insights.
+### 2.2 Image Pipeline ⚠️ Structure only
+- **What:** Cloudflare R2 upload, WebP conversion, dedup
+- **Deliverables:**
+  - Background upload workflow
+  - Oscar ProductImage from extra_attrs
+
+### 2.3 Supplier Admin Config 📋
+- **Plan:** `supplier-admin-config.md`
+- **What:** TOML → Django Admin migration
+
+## Phase 3: Intelligence
+
+### 3.1 Lexicon Agent 📋
+- **Plan:** `ai-agents-pipeline.md`
+- **What:** AI research for Wiki content (Perplexity)
+
+### 3.2 Unified PIM Admin ✅
+- **Plan:** `unified-pim-admin.md`
+- **Status:** Phases 1–3 implemented
+- **What:** Cross-admin navigation, Matching Dashboard, AI Copilot sidebar, PatchAuditLog
+
+### 3.3 Admin Copilot ✅
+- **Plan:** `admin-copilot-interface.md`
+- **Status:** Implemented (Jazzmin + HTMX + SSE)
+- **What:** AI sidebar with quick actions, SSE streaming, chat. Placeholder until ContextRouter agents wired.
+
+## Phase 4: Deferred
+
+| Item | Plan | Notes |
+|------|------|-------|
+| GraphQL API | `graphql-frontend-api.md` | After frontend |
+| gRPC Integration | - | Direct DB for now |
+| Overlord Agent | `ai-agents-pipeline.md` | After all agents |
+| MCP Apps | `mcp-apps-integration.md` | After Admin Copilot |
+| Frontend (Nuxt) | `frontend-nuxt.md` | Separate phase |
+| Multi-tenant | - | Enterprise phase |
 
 ## Status Summary
 
-| Plan | Status | Implementation Ref |
-|------|--------|-------------------|
-| `site-integration-horoshop.md` | 📋 Phase 0 | - |
-| `supplier-admin-config.md` | 📋 Pending | - |
-| `product-enrichment-pipeline.md` | ✅ Core Done | `contextrouter/cortex/graphs/gardener.py` (753 lines) |
-| `langgraph-agents.md` | 🔄 Partial | Gardener ✅, Matcher 📋, Lexicon 📋 |
-| `admin-copilot-interface.md` | 📋 Pending | - |
-| `canonical-product-model.md` | 📋 Pending | - |
-| `mcp-apps-integration.md` | 📋 Pending | - |
+| Plan | Status |
+|------|--------|
+| `site-sync-strategy.md` | ✅ Import done, push pending |
+| `ai-agents-pipeline.md` | Gardener ✅, Matcher 📋, Lexicon 📋 |
+| `admin-copilot-interface.md` | ✅ Implemented (sidebar + SSE + chat) |
+| `unified-pim-admin.md` | ✅ Phases 1–3 implemented |
+| `canonical-product-model.md` | ⚠️ Models ready, sync pending |
+| `wiki-architecture.md` | ✅ Done |
+| `i18n-implementation.md` | ✅ TranslationMixin done |
+| `supplier-admin-config.md` | 📋 Pending |
+| `connectors-architecture.md` | ✅ Archived (implemented in traverse/connectors/) |
+| `graphql-frontend-api.md` | 📋 Deferred |
+| `mcp-apps-integration.md` | 📋 Deferred |
 
-### Gardener Implementation Status (as of 2026-01)
+### Completed Components
 
-| Task | Status | Location |
-|------|--------|----------|
-| Taxonomy Classification | ✅ Done | `classify_taxonomy_node` |
-| NER Extraction | ✅ Done | `extract_ner_node` |
-| Parameters Extraction | ✅ Done | `extract_params_node` |
-| Technology Extraction | ✅ Done | `extract_tech_node` |
-| KG Relations | ✅ Done | `create_kg_relation` |
-| DealerProduct.enrichment field | ✅ Done | `harvester/models.py` |
-
-### Harvester Migration Status
-
-| Component | Status | Location |
-|-----------|--------|----------|
-| Orchestrator | ✅ Done | `contextworker/harvester/orchestrator.py` |
-| Scheduler | ✅ Done | `contextworker/harvester/scheduler.py` |
-| Supplier Configs | ✅ Done | `contextworker/harvester/suppliers/` |
-| CLI Commands | ✅ Done | `mise tasks` |
+| Component | Location |
+|-----------|----------|
+| Gardener graph (753 lines) | `contextrouter/cortex/graphs/gardener.py` |
+| Harvester Django app | `contextcommerce/src/harvester/` |
+| Wiki (Brands, Technologies) | `contextcommerce/src/wiki/` |
+| Horoshop Connector | `projects/traverse/connectors/` |
+| TranslationMixin (i18n) | `contextcommerce/src/core/translations.py` |
+| PIM Admin (Jazzmin) | `src/catalogue/admin.py`, `src/harvester/admin.py` |
+| Matching Dashboard | `src/harvester/admin.py` + `templates/admin/harvester/matching/` |
+| AI Copilot Sidebar | `templates/admin/catalogue/product/change_form.html` |
+| AI Panel/Chat API | `src/api/views/ai_panel.py` (SSE + chat) |
+| PatchAuditLog | `src/catalogue/models.py` + migration 0036 |
+| .env symlink architecture | `contextcommerce/.env → projects/traverse/.env` |
 
 ## Notes
 
-- **Validation:** Always verify existing code in `contextworker` and `contextrouter` before starting a new phase.
-- **Archive:** Old consolidated plans moved to `plans/archive/`.
+- Traverse-specific plans consolidated in `projects/traverse/PLAN.md`
+- Old plans archived in `plans/archive/`
+- ContextCommerce is project-agnostic; traverse is the first project instance
