@@ -1,0 +1,228 @@
+{% extends "pim/shared/_base.html" %}
+{% block title %}Dealers{% endblock %}
+
+{% block pim_center %}
+<div class="flex items-center gap-2 mx-auto w-full max-w-md">
+    <div class="relative flex-1">
+        <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input type="text" id="search-input"
+            class="w-full h-7 pl-8 pr-3 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md focus:border-accent-500 focus:ring-1 focus:ring-accent-500/30 outline-none transition-colors dark:text-gray-200"
+            placeholder="Search dealers...">
+    </div>
+</div>
+{% endblock %}
+
+{% block pim_right %}
+<span
+    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400 whitespace-nowrap">
+    <i data-lucide="store" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>{{ total_dealers }}
+</span>
+{% endblock %}
+
+{% block body %}
+<main class="flex-1 flex flex-col p-2 overflow-hidden min-h-0" x-data="dealersPage()">
+    <div
+        class="flex-1 min-h-0 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden bg-white dark:bg-[#1e1e2e]">
+        <div id="dealers-grid" class="ag-theme-balham w-full h-full"></div>
+    </div>
+
+    <!-- Dealer Detail Modal -->
+    <template x-if="modalOpen">
+        <div class="fixed inset-0 z-50 flex items-center justify-center" @keydown.escape.window="modalOpen=false">
+            <div class="absolute inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-sm" @click="modalOpen=false"></div>
+            <div class="relative flex flex-col bg-white dark:bg-[#1e1e2e] rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden"
+                style="width:70vw;height:70vh;" @click.stop>
+
+                <!-- Header -->
+                <div
+                    class="flex items-center justify-between px-5 py-3 border-b border-gray-100 dark:border-gray-700 shrink-0">
+                    <div class="flex items-center gap-3">
+                        <h3 class="text-base font-bold text-gray-900 dark:text-gray-100" x-text="dealer.name"></h3>
+                        <code
+                            class="px-2 py-0.5 rounded text-[11px] font-semibold bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400"
+                            x-text="dealer.code"></code>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a :href="'/pim/stock/?dealer=' + dealer.code"
+                            class="px-2.5 py-1 rounded-md text-xs font-medium bg-accent-500 text-white hover:bg-accent-600 transition-colors no-underline">
+                            <i data-lucide="package" class="w-3.5 h-3.5 inline-block mr-0.5 align-[-2px]"></i>View Stock
+                        </a>
+                        <a :href="'/pim/dealers/' + dealer.code + '/'"
+                            class="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors no-underline">
+                            <i data-lucide="settings" class="w-3.5 h-3.5 inline-block mr-0.5 align-[-2px]"></i>Edit
+                            Config
+                        </a>
+                        <button @click="modalOpen=false"
+                            class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
+                            <i data-lucide="x" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Stats row -->
+                <div
+                    class="flex items-center gap-6 px-5 py-3 border-b border-gray-50 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.02] shrink-0">
+                    <div class="text-center">
+                        <div class="text-xl font-bold text-accent-500"
+                            x-text="dealer.product_count?.toLocaleString() || '0'"></div>
+                        <div class="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">Products</div>
+                    </div>
+                    <div class="text-center">
+                        <div class="text-xl font-bold text-purple-500" x-text="dealer.source_count || '0'"></div>
+                        <div class="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">Sources</div>
+                    </div>
+                    <div class="text-center">
+                        <div class="text-xl font-bold"
+                            :class="dealer.last_import ? 'text-emerald-500' : 'text-gray-300'">
+                            <template x-if="dealer.last_import"><span
+                                    x-text="new Date(dealer.last_import).toLocaleDateString('uk-UA')"></span></template>
+                            <template x-if="!dealer.last_import"><span>—</span></template>
+                        </div>
+                        <div class="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">Last Import</div>
+                    </div>
+                    <template x-if="!dealer.has_config">
+                        <span
+                            class="ml-auto px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                            <i data-lucide="alert-triangle" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>No
+                            Config
+                        </span>
+                    </template>
+                </div>
+
+                <!-- Body: Sources list -->
+                <div class="flex-1 overflow-y-auto p-5">
+                    <h4 class="text-[10px] uppercase tracking-wider text-gray-400 font-semibold mb-3">Data Sources</h4>
+                    <template x-if="dealer.sources && dealer.sources.length">
+                        <div class="grid grid-cols-3 gap-2">
+                            <template x-for="(src, i) in dealer.sources" :key="i">
+                                <div
+                                    class="rounded-lg border border-gray-100 dark:border-gray-800 p-3 bg-gray-50/50 dark:bg-white/[0.02]">
+                                    <span class="text-xs font-medium text-accent-600 dark:text-accent-400"
+                                        x-text="src"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <template x-if="!dealer.sources || !dealer.sources.length">
+                        <p class="text-gray-400 text-xs">No sources configured</p>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </template>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function dealersPage() {
+        return {
+            modalOpen: false,
+            dealer: {},
+            gridApi: null,
+
+            openDetail(data) {
+                this.dealer = data;
+                this.modalOpen = true;
+                this.$nextTick(() => lucide.createIcons());
+            },
+
+            init() {
+                const self = this;
+
+                function statusRenderer(p) {
+                    if (!p.data) return '';
+                    if (!p.data.has_config) {
+                        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold" style="background:#fef3c7;color:#92400e"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>No Config</span>`;
+                    }
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold" style="background:#d1fae5;color:#059669"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>OK</span>`;
+                }
+
+                function sourcesRenderer(p) {
+                    if (!p.data || !p.data.sources || !p.data.sources.length) return '<span style="color:#94a3b8">—</span>';
+                    return p.data.sources.map(s =>
+                        `<span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:500;background:rgba(99,102,241,0.12);color:#818cf8;margin-right:3px">${esc(s)}</span>`
+                    ).join('');
+                }
+
+                function productCountRenderer(p) {
+                    if (!p.value) return '<span style="color:#94a3b8">0</span>';
+                    return `<span style="font-weight:600">${p.value.toLocaleString()}</span>`;
+                }
+
+                function lastImportRenderer(p) {
+                    if (!p.value) return '<span style="color:#94a3b8">—</span>';
+                    return new Date(p.value).toLocaleDateString('uk-UA');
+                }
+
+                function eyeRenderer(p) {
+                    if (!p.data) return '';
+                    return `<button class="eye-btn w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-accent-500 transition-colors" title="View details"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
+                }
+
+                function actionsRenderer(p) {
+                    if (!p.data) return '';
+                    return `<div class="flex items-center gap-1">
+                    <a href="/pim/dealers/${p.data.code}/" class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-medium bg-accent-500/10 text-accent-600 hover:bg-accent-500/20 transition-colors no-underline" title="Edit Config">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>Config
+                    </a>
+                    <a href="/pim/stock/?dealer=${p.data.code}" class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 transition-colors no-underline" title="View Stock">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Stock
+                    </a>
+                </div>`;
+                }
+
+                const columnDefs = [
+                    { headerName: '', field: '_eye', width: 40, minWidth: 40, maxWidth: 40, cellRenderer: eyeRenderer, sortable: false, filter: false, suppressSizeToFit: true },
+                    { headerName: 'Name', field: 'name', flex: 1, minWidth: 180, sortable: true, tooltipField: 'name' },
+                    { headerName: 'Code', field: 'code', width: 100, sortable: true },
+                    { headerName: 'Products', field: 'product_count', width: 90, cellRenderer: productCountRenderer, sortable: true },
+                    { headerName: 'Sources', field: 'source_count', width: 80, sortable: true },
+                    { headerName: 'Data Sources', field: 'sources', width: 200, cellRenderer: sourcesRenderer, sortable: false },
+                    { headerName: 'Last Import', field: 'last_import', width: 110, cellRenderer: lastImportRenderer, sortable: true },
+                    { headerName: 'Status', field: 'has_config', width: 100, cellRenderer: statusRenderer, sortable: true },
+                    { headerName: 'Actions', field: '_actions', width: 160, cellRenderer: actionsRenderer, sortable: false, filter: false },
+                ];
+
+                // Load dealers data
+                fetch('/pim/dealers/api/')
+                    .then(r => r.json())
+                    .then(data => {
+                        const gridOptions = {
+                            columnDefs,
+                            defaultColDef: { sortable: true, resizable: true },
+                            rowData: data.dealers,
+                            rowHeight: 36,
+                            headerHeight: 34,
+                            animateRows: true,
+                            enableCellTextSelection: true,
+                            onCellClicked(e) {
+                                if (e.column.colId === '_eye' && e.data) {
+                                    self.openDetail(e.data);
+                                }
+                            },
+                            onGridReady(params) {
+                                self.gridApi = params.api;
+                            },
+                        };
+
+                        self.$nextTick(() => {
+                            agGrid.createGrid(document.getElementById('dealers-grid'), gridOptions);
+                        });
+                    });
+
+                // Search filtering
+                let searchTimeout;
+                document.getElementById('search-input').addEventListener('input', () => {
+                    clearTimeout(searchTimeout);
+                    searchTimeout = setTimeout(() => {
+                        if (self.gridApi) {
+                            self.gridApi.setGridOption('quickFilterText', document.getElementById('search-input').value);
+                        }
+                    }, 200);
+                });
+            }
+        };
+    }
+</script>
+{% endblock %}
