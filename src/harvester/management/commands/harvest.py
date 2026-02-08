@@ -129,7 +129,21 @@ class Command(BaseCommand):
 
     async def _save_items(self, items: list, dealer):
         """Save transformed items to DealerProduct."""
-        from src.harvester.models import DealerProduct
+        from src.harvester.models import DealerProduct, Brand as HarvesterBrand
+
+        # Build brand lookup caches
+        @sync_to_async
+        def build_brand_caches():
+            h_brands = {b.name.lower(): b for b in HarvesterBrand.objects.all()}
+            w_brands = {}
+            try:
+                from src.wiki.models import Brand as WikiBrand
+                w_brands = {b.name.lower(): b for b in WikiBrand.objects.all()}
+            except Exception:
+                pass
+            return h_brands, w_brands
+
+        h_brand_cache, w_brand_cache = await build_brand_caches()
 
         saved = 0
         errors = 0
@@ -141,20 +155,42 @@ class Command(BaseCommand):
                 return False
 
             try:
+                defaults = {
+                    "name": item.get("name", "")[:500] if item.get("name") else "",
+                    "category": item.get("category", "") or "",
+                    "url": item.get("url", "") or "",
+                    "quantity": item.get("quantity", 0) or 0,
+                    "price_retail_uah": item.get("price_retail"),
+                    "price_sale_uah": item.get("price_sale"),
+                    "params": item.get("params", {}),
+                    "metadata": item.get("metadata", {}),
+                    "description": item.get("description", "") or "",
+                    "images": item.get("images", []),
+                    "status": "raw",
+                }
+
+                # Resolve brand
+                brand_name = item.get("brand_name", "") or ""
+                if brand_name:
+                    brand_key = brand_name.strip().lower()
+                    # Try harvester Brand
+                    h_brand = h_brand_cache.get(brand_key)
+                    if not h_brand:
+                        h_brand, _ = HarvesterBrand.objects.get_or_create(
+                            name=brand_name.strip(),
+                        )
+                        h_brand_cache[brand_key] = h_brand
+                    defaults["brand"] = h_brand
+
+                    # Try wiki Brand
+                    w_brand = w_brand_cache.get(brand_key)
+                    if w_brand:
+                        defaults["wiki_brand"] = w_brand
+
                 DealerProduct.objects.update_or_create(
                     dealer=dealer,
                     sku=sku,
-                    defaults={
-                        "name": item.get("name", "")[:500] if item.get("name") else "",
-                        "category": item.get("category", "") or "",
-                        "url": item.get("url", "") or "",
-                        "quantity": item.get("quantity", 0) or 0,
-                        "price_retail_uah": item.get("price_retail"),
-                        "price_sale_uah": item.get("price_sale"),
-                        "params": item.get("params", {}),
-                        "metadata": item.get("metadata", {}),
-                        "status": "raw",
-                    }
+                    defaults=defaults,
                 )
                 return True
             except Exception as e:

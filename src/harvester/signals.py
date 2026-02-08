@@ -16,6 +16,25 @@ from .models import DealerProduct
 
 logger = get_context_unit_logger(__name__)
 
+# Temporal availability check (one-time)
+_temporal_available: bool | None = None
+
+async def _check_temporal_available() -> bool:
+    """Check if Temporal server is available (cached)."""
+    global _temporal_available
+    if _temporal_available is None:
+        try:
+            from temporalio.client import Client
+            temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
+            client = await Client.connect(temporal_url)
+            _temporal_available = True
+            await client.close()
+        except Exception:
+            _temporal_available = False
+            logger.info("Temporal not available, brain sync disabled for this session")
+    return _temporal_available
+
+
 # Temporal client singleton
 _temporal_client = None
 
@@ -40,6 +59,7 @@ def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
 
     For high-volume harvesting, the signal only enqueues;
     actual processing happens in Temporal workers with retry logic.
+    Skips silently if Temporal is not available (one-time check).
     """
     # Skip if disabled
     if not BRAIN_SYNC_ENABLED:
@@ -53,6 +73,10 @@ def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
         from asgiref.sync import async_to_sync
 
         async def _schedule_workflow():
+            # Check Temporal availability once per session
+            if not await _check_temporal_available():
+                return None
+
             client = await _get_temporal_client()
 
             # Use SKU in workflow ID for deduplication
@@ -74,8 +98,9 @@ def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
             return workflow_id
 
         workflow_id = async_to_sync(_schedule_workflow)()
-        logger.debug(f"Queued dealer product {instance.sku} sync: {workflow_id}")
+        if workflow_id:
+            logger.debug(f"Queued dealer product {instance.sku} sync: {workflow_id}")
 
     except Exception as e:
-        # Log and continue - don't block harvesting
-        logger.warning(f"Failed to queue dealer product sync: {e}")
+        # Log once and continue - don't block harvesting
+        logger.debug(f"Brain sync skipped for {instance.sku}: {e}")
