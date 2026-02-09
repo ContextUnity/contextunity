@@ -108,6 +108,18 @@ description = "Unpause a Temporal schedule"
 run = "uv run python -m contextworker.schedules unpause $1"
 
 # =============================================================================
+# MCP Server (Product Catalog for AI assistants)
+# =============================================================================
+
+[tasks.mcp]
+description = "Start MCP server (stdio — for Cursor/Antigravity/Claude)"
+run = "uv run python -m src.mcp.server"
+
+[tasks."mcp:sse"]
+description = "Start MCP server (SSE — for web clients, port 8100)"
+run = "uv run python -m src.mcp.server --sse --port 8100"
+
+# =============================================================================
 # Admin
 # =============================================================================
 

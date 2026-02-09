@@ -48,6 +48,7 @@ dependencies = [
     "whoosh>=2.7.4",
     "wagtail-ai>=3.0.0",
     "django-jazzmin>=3.0.1",
+    "fastmcp>=2.14.5",
 ]
 
 [project.urls]
