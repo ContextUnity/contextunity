@@ -316,6 +316,9 @@ def products_detail_api(request, pk):
         product_class_id = product.product_class.id
 
     # i18n: translations JSON
+    from src.core.translations import get_primary_language
+    primary_lang = get_primary_language()  # e.g. "uk"
+
     translations = getattr(product, "translations", {}) or {}
     if not isinstance(translations, dict):
         translations = {}
@@ -335,7 +338,9 @@ def products_detail_api(request, pk):
     if not isinstance(extra, dict):
         extra = {}
 
-    def _ea(key, lang="uk"):
+    def _ea(key, lang=None):
+        if lang is None:
+            lang = primary_lang
         """Get extra_attrs multilingual value."""
         val = extra.get(key, {})
         if isinstance(val, dict):
@@ -348,10 +353,10 @@ def products_detail_api(request, pk):
         seo_saved = {}
 
     seo_uk = {
-        "meta_title": getattr(product, "meta_title", "") or _ea("meta_title", "uk") or seo_saved.get("title", ""),
-        "meta_description": getattr(product, "meta_description", "") or _ea("meta_description", "uk") or seo_saved.get("description", ""),
-        "meta_keywords": _ea("meta_keywords", "uk") or seo_saved.get("keywords", ""),
-        "slug": product.slug or _t("slug", "uk"),
+        "meta_title": getattr(product, "meta_title", "") or _ea("meta_title", primary_lang) or seo_saved.get("title", ""),
+        "meta_description": getattr(product, "meta_description", "") or _ea("meta_description", primary_lang) or seo_saved.get("description", ""),
+        "meta_keywords": _ea("meta_keywords", primary_lang) or seo_saved.get("keywords", ""),
+        "slug": product.slug or _t("slug", primary_lang),
     }
     seo_en = {
         "meta_title": _ea("meta_title", "en"),
@@ -452,6 +457,9 @@ def products_save_api(request, pk):
         product.categories.set(cats)
 
     # Update translations
+    from src.core.translations import get_primary_language
+    primary_lang = get_primary_language()
+
     translations = product.translations or {}
     if not isinstance(translations, dict):
         translations = {}
@@ -462,15 +470,15 @@ def products_save_api(request, pk):
         translations[field][lang] = value
 
     if "title" in data:
-        _set_t("title", "uk", data["title"])
+        _set_t("title", primary_lang, data["title"])
     if "title_en" in data:
         _set_t("title", "en", data["title_en"])
     if "description" in data:
-        _set_t("description", "uk", data["description"])
+        _set_t("description", primary_lang, data["description"])
     if "description_en" in data:
         _set_t("description", "en", data["description_en"])
 
-    # Update SEO (uk)
+    # Update SEO (primary language)
     if "seo" in data:
         extra = product.extra_attrs or {}
         if not isinstance(extra, dict):
@@ -479,13 +487,13 @@ def products_save_api(request, pk):
         for key in ("meta_title", "meta_description", "meta_keywords"):
             if key not in extra or not isinstance(extra.get(key), dict):
                 extra[key] = {}
-            extra[key]["uk"] = seo_data.get(key, "")
+            extra[key][primary_lang] = seo_data.get(key, "")
         product.extra_attrs = extra
         product.meta_title = (seo_data.get("meta_title", "") or "")[:255]
         product.meta_description = seo_data.get("meta_description", "") or ""
         if seo_data.get("slug"):
             product.slug = seo_data["slug"]
-            _set_t("slug", "uk", seo_data["slug"])
+            _set_t("slug", primary_lang, seo_data["slug"])
 
     # Update SEO EN
     if "seo_en" in data:
