@@ -1,7 +1,7 @@
 # Headless PIM Architecture Plan
 
 > ContextCommerce — Headless Product Information Management
-> Updated: 2026-02-06
+> Updated: 2026-02-09
 
 ## Overview
 
@@ -61,7 +61,14 @@ ContextCommerce впроваджує архітектуру **Headless PIM** д�
 
 ---
 
-## Phase 1: Django Unfold + HTMX ✅ IMPLEMENTED
+## Phase 1: Django Admin (Jazzmin) + HTMX ✅ IMPLEMENTED
+
+> **Note:** Originally planned with Django Unfold, implemented with Jazzmin (AdminLTE 3)
+> for better Oscar/Wagtail compatibility. Provides horizontal tabs, custom CSS/JS,
+> and cross-admin navigation (Django Admin ↔ Wagtail ↔ Oscar Dashboard).
+>
+> LanguageSettings is accessible from **both** Django Admin and Wagtail Admin,
+> allowing language configuration from either interface.
 
 ### 1.1 Dependencies
 
@@ -334,13 +341,14 @@ class PatchAuditLog(models.Model):
 
 ## Implementation Checklist
 
-### Phase 1: Unfold + HTMX ✅
-- [x] Install django-unfold
-- [x] Configure UNFOLD settings
-- [x] Update ProductAdmin to UnfoldTranslatableAdmin
+### Phase 1: Jazzmin + HTMX ✅
+- [x] Install Jazzmin (replaced Unfold for Oscar compatibility)
+- [x] Configure JAZZMIN_SETTINGS with sidebar navigation
+- [x] Update ProductAdmin with tabbed fieldsets
 - [x] Add AI Enrich button with HTMX
 - [x] Create /api/ai/enrich-product/ endpoint
 - [x] Implement GardenerService (placeholder)
+- [x] Register LanguageSettings in Django Admin (cross-admin)
 
 ### Phase 2: wagtail-ai ✅
 - [x] Install wagtail-ai
@@ -368,7 +376,7 @@ class PatchAuditLog(models.Model):
 
 | Component | Technology | Status |
 |-----------|------------|--------|
-| Admin UI | Django Unfold | ✅ Done |
+| Admin UI | Jazzmin (AdminLTE 3) | ✅ Done |
 | Dynamic Forms | HTMX OOB Swaps | ✅ Done |
 | AI Enrichment | Gardener (ContextRouter) | 🔄 Integration pending |
 | Wiki Content AI | wagtail-ai | ✅ Installed |

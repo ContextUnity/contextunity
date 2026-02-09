@@ -21,7 +21,7 @@ contextcommerce/                    ← Platform (agnostic)
 │   ├── harvester/                  ← DealerProduct, matching, import pipeline
 │   ├── wiki/                       ← Wagtail: Brand, Technology snippets
 │   ├── api/                        ← AI Enrich + AI Copilot endpoints
-│   ├── core/                       ← TranslationMixin, middleware
+│   ├── core/                       ← TranslationMixin, LanguageSettings, middleware
 │   ├── search/                     ← PostgreSQL FTS
 │   └── editor_ui/                  ← PIM Frontend (AG Grid + HTMX)
 └── templates/                      ← Admin overrides (matching, AI sidebar)
@@ -85,8 +85,8 @@ projects/traverse/                  ← Project instance
 
 | URL | Interface | Purpose |
 |-----|-----------|---------|
-| `/django-admin/` | Django Admin (Jazzmin) | PIM Hub: Products, Categories, Harvester |
-| `/admin/` | Wagtail Admin | Wiki: Brands, Technologies, Pages |
+| `/django-admin/` | Django Admin (Jazzmin) | PIM Hub: Products, Categories, Harvester, Language Settings |
+| `/admin/` | Wagtail Admin | Wiki: Brands, Technologies, Pages, Language Settings |
 | `/dashboard/` | Oscar Dashboard | Orders, Partners, Reports |
 
 ### PIM Admin Features (implemented)
@@ -130,11 +130,15 @@ projects/traverse/                  ← Project instance
 
 ## i18n Strategy
 
-- Primary language: **Ukrainian** (stored in main fields: `name`, `title`, `description`)
+- Primary language: configurable via **LanguageSettings** (default: Ukrainian)
+- Accessed dynamically: `get_primary_language()` — never hardcode `"uk"`
+- Primary language stored in main fields: `name`, `title`, `description`
 - Other languages: `translations` JSONField `{"en": {"name": "...", "description": "..."}, "de": {...}}`
-- `TranslationMixin` provides `get_name(lang)`, `get_description(lang)` etc.
+- `TranslationMixin` provides `get_translated(field, lang)` with fallback
 - Admin: translation toggle buttons (🇬🇧/📝) per field
 - Wagtail: `wagtail-localize` with DeepL machine translation
+- LanguageSettings accessible from **both** Django Admin and Wagtail Admin (same DB record)
+- See `docs/i18n-architecture.md` for full details
 
 ---
 
@@ -173,6 +177,11 @@ mise run harvest:supplier abris  # Run specific supplier
 | `src/wiki/models.py` | Brand, Technology snippets |
 | `src/api/views/ai_enrich.py` | HTMX AI Enrich endpoint |
 | `src/api/views/ai_panel.py` | AI Copilot sidebar endpoints |
-| `src/core/translations.py` | TranslationMixin |
+| `src/core/models.py` | LanguageSettings (Wagtail BaseSiteSetting) |
+| `src/core/admin.py` | LanguageSettings in Django Admin |
+| `src/core/translations.py` | TranslationMixin, get_primary_language() |
+| `src/pim/views/products.py` | PIM product detail + save (uses get_primary_language) |
+| `src/editor_ui/views/products.py` | Editor UI product detail + save |
+| `src/mcp/tools/enrichment.py` | MCP enrichment tool (dynamic language) |
 | `templates/admin/harvester/matching/index.html` | Matching dashboard UI |
 | `templates/admin/catalogue/product/change_form.html` | AI sidebar UI |

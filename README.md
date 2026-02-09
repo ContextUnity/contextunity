@@ -22,7 +22,7 @@ contextcommerce/              ← Platform (agnostic)
 │   ├── harvester/            ← DealerProduct, ImportRaw, matching
 │   ├── wiki/                 ← Wagtail snippets: Brand, Technology
 │   ├── api/                  ← AI Enrich, AI Panel endpoints
-│   ├── core/                 ← TranslationMixin, middleware
+│   ├── core/                 ← TranslationMixin, LanguageSettings, middleware
 │   ├── search/               ← PostgreSQL FTS (replaces Haystack)
 │   └── editor_ui/            ← PIM Frontend (AG Grid + HTMX)
 ├── templates/                ← Admin templates (matching, AI sidebar)
@@ -47,7 +47,7 @@ The `.env` file lives in the **project directory** (e.g. `projects/traverse/.env
 - **🌾 Harvester** — Ingest product feeds from multiple suppliers with pluggable fetchers/transformers
 - **🔗 Product Matching** — Dashboard for linking DealerProduct → Oscar Product (HTMX, keyboard shortcuts)
 - **🤖 AI Copilot** — Sidebar panel on Product edit with quick actions and SSE streaming chat
-- **🌐 i18n** — Ukrainian primary, TranslationMixin with JSONField for multi-language support
+- **🌐 i18n** — Configurable primary language via LanguageSettings, TranslationMixin with JSONField for multi-language support
 - **📊 Oscar E-commerce** — Full checkout flow via Django Oscar
 - **📝 Wiki** — Wagtail snippets for Brands and Technologies with rich content pages
 
@@ -87,8 +87,8 @@ uv run python manage.py runserver
 
 | URL | Interface | Purpose |
 |-----|-----------|---------|
-| `/django-admin/` | **Django Admin (Jazzmin)** | PIM Hub: Products, Categories, Harvester, Matching |
-| `/admin/` | **Wagtail Admin** | Wiki content: Brands, Technologies, Pages |
+| `/django-admin/` | **Django Admin (Jazzmin)** | PIM Hub: Products, Categories, Harvester, Language Settings |
+| `/admin/` | **Wagtail Admin** | Wiki content: Brands, Technologies, Pages, Language Settings |
 | `/dashboard/` | **Oscar Dashboard** | Orders, Partners, Reports, Vouchers |
 | `/django-admin/harvester/dealerproduct/matching/` | **Matching Dashboard** | Link DealerProducts to Oscar Products |
 
@@ -116,7 +116,9 @@ src/
 │   ├── views/ai_enrich.py   # HTMX AI Enrich button
 │   └── views/ai_panel.py    # AI Copilot sidebar (SSE + chat)
 ├── core/                    # Shared utilities
-│   ├── translations.py      # TranslationMixin
+│   ├── models.py            # LanguageSettings (Wagtail BaseSiteSetting)
+│   ├── admin.py             # LanguageSettings in Django Admin
+│   ├── translations.py      # TranslationMixin, get_primary_language()
 │   └── translations_admin.py # Admin translation toggles
 ├── search/                  # PostgreSQL FTS
 └── editor_ui/               # PIM Frontend (AG Grid + HTMX)

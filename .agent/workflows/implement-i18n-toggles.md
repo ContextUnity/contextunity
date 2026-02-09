@@ -6,8 +6,12 @@ description: How to implement i18n translation toggles across Wagtail and Oscar 
 
 ## Overview
 Add 🇬🇧/📝 toggle buttons next to translatable fields in admin interfaces.
-- **Canonical**: English in primary field (name, description)
-- **Original**: Stored in `translations.original` JSONField
+- **Canonical**: Primary language in primary field (name, description)
+- **Translations**: Stored in `translations` JSONField per language
+- Primary language is dynamic: use `get_primary_language()`, never hardcode `"uk"`
+
+> **Full reference:** See `docs/i18n-architecture.md` for complete i18n details,
+> including LanguageSettings, source_keys, and attribute mapping.
 
 ## Prerequisites
 1. Model must use `TranslationMixin` from `src.core.translations`
