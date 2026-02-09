@@ -184,6 +184,15 @@ class Product(TranslationMixin, AbstractProduct):
         blank=True,
     )
 
+    # Pricing — sale_price is the discounted price (when on promotion)
+    # Retail price lives in StockRecord.price (Oscar standard)
+    # When sale_price is set and < StockRecord.price → product is on sale
+    sale_price = models.DecimalField(
+        _("Sale Price"), decimal_places=2, max_digits=12,
+        blank=True, null=True,
+        help_text=_("Discounted price (lower than retail). When set, retail price is shown crossed out."),
+    )
+
     # Content & History
     site_urls = models.JSONField(_("Site URL History"), default=list, blank=True)
     extra_attrs = models.JSONField(_("Extra Attributes"), default=dict, blank=True)
@@ -430,6 +439,7 @@ class Product(TranslationMixin, AbstractProduct):
 from oscar.apps.catalogue.abstract_models import (
     AbstractProductClass,
     AbstractProductAttribute,
+    AbstractProductAttributeValue,
     AbstractAttributeOptionGroup,
     AbstractAttributeOption,
 )
@@ -457,12 +467,50 @@ class ProductClass(TranslationMixin, AbstractProductClass):
 
 
 class ProductAttribute(TranslationMixin, AbstractProductAttribute):
-    """ProductAttribute with JSON translations."""
+    """ProductAttribute with JSON translations and source mapping.
+    
+    source_keys: maps external system attribute keys to this attribute.
+        Format: {"horoshop": "brend", "prom": "brand_name", ...}
+        Used by sync connectors to look up the correct Oscar attribute
+        for a given source system's characteristic key.
+    
+    needs_review: True for auto-generated attributes that haven't been
+        manually verified. These usually have camelCase-derived names
+        that need proper translation/naming.
+    """
+    translations = models.JSONField(
+        _("Translations"), default=dict, blank=True
+    )
+    source_keys = models.JSONField(
+        _("Source Keys"), default=dict, blank=True,
+        help_text=_('Maps source system keys to this attribute. '
+                    'Example: {"horoshop": "brend", "prom": "brand_name"}')
+    )
+    needs_review = models.BooleanField(
+        _("Needs Review"), default=False,
+        help_text=_("Auto-generated attribute that needs manual naming/translation review")
+    )
+    
+    class Meta(AbstractProductAttribute.Meta):
+        app_label = 'catalogue'
+
+
+class ProductAttributeValue(TranslationMixin, AbstractProductAttributeValue):
+    """ProductAttributeValue with JSON translations for multilingual values.
+    
+    Canonical value (value_text etc.) = Ukrainian (primary language).
+    translations JSONField stores other languages:
+        {"en": {"value_text": "English value"}}
+    """
     translations = models.JSONField(
         _("Translations"), default=dict, blank=True
     )
     
-    class Meta(AbstractProductAttribute.Meta):
+    def get_value_text(self, lang: str | None = None) -> str:
+        """Get translated text value."""
+        return self.get_translated('value_text', lang)
+    
+    class Meta(AbstractProductAttributeValue.Meta):
         app_label = 'catalogue'
 
 
