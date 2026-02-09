@@ -80,7 +80,7 @@
                 <div class="flex-1 font-semibold text-center info-col px-1">Linked Stock</div>
                 <div style="width:55px" class="shrink-0 font-semibold text-center info-col px-1">Stock</div>
                 <div style="width:70px" class="shrink-0 font-semibold text-center info-col px-1">Price</div>
-                <div style="width:70px" class="shrink-0 font-semibold text-center info-col px-1">Old Price</div>
+                <div style="width:70px" class="shrink-0 font-semibold text-center info-col px-1">Sale ₴</div>
                 <div style="width:50px" class="shrink-0 font-semibold text-center px-1">Lock</div>
             </div>
 
@@ -250,29 +250,29 @@
                 <div style="width:70px" class="shrink-0 info-col px-0.5 flex items-center justify-center">
                     <template x-if="editing">
                         <input type="text" inputmode="decimal" class="info-input"
-                            :class="((p.manual_price||p.parent_price) && p.manual_old_price && parseFloat(p.manual_price||p.parent_price) < parseFloat(p.manual_old_price)) ? 'is-sale' : ''"
+                            :class="((p.manual_price||p.parent_price) && p.manual_sale_price && parseFloat(p.manual_sale_price) < parseFloat(p.manual_price||p.parent_price)) ? 'is-sale' : ''"
                             :value="p.manual_price ?? p.parent_price ?? ''"
                             @change="fetch('/pim/products/api/'+p.id+'/stock-save/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({price:$el.value})}).then(()=>openDetail(p.id))"
                             title="Price ₴">
                     </template>
                     <template x-if="!editing">
                         <span class="info-static"
-                            :class="((p.manual_price||p.parent_price) && p.manual_old_price && parseFloat(p.manual_price||p.parent_price) < parseFloat(p.manual_old_price)) ? 'text-red-500 font-bold' : 'text-gray-700 dark:text-gray-300 font-medium'"
+                            :class="((p.manual_price||p.parent_price) && p.manual_sale_price && parseFloat(p.manual_sale_price) < parseFloat(p.manual_price||p.parent_price)) ? 'text-red-500 font-bold' : 'text-gray-700 dark:text-gray-300 font-medium'"
                             x-text="(p.manual_price ?? p.parent_price) ? '₴'+(p.manual_price ?? p.parent_price) : '—'"></span>
                     </template>
                 </div>
 
-                <!-- Old Price -->
+                <!-- Sale Price -->
                 <div style="width:70px" class="shrink-0 info-col px-0.5 flex items-center justify-center">
                     <template x-if="editing">
                         <input type="text" inputmode="decimal" class="info-input"
-                            style="text-decoration: line-through; opacity: 0.6;" :value="p.manual_old_price ?? ''"
-                            @change="fetch('/pim/products/api/'+p.id+'/stock-save/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old_price:$el.value})}).then(()=>openDetail(p.id))"
-                            title="Old price ₴">
+                            style="text-decoration: line-through; opacity: 0.6;" :value="p.manual_sale_price ?? ''"
+                            @change="fetch('/pim/products/api/'+p.id+'/stock-save/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sale_price:$el.value})}).then(()=>openDetail(p.id))"
+                            title="Sale price ₴">
                     </template>
                     <template x-if="!editing">
                         <span class="info-static text-gray-400 dark:text-gray-500 line-through opacity-60"
-                            x-text="p.manual_old_price ? '₴'+p.manual_old_price : ''"></span>
+                            x-text="p.manual_sale_price ? '₴'+p.manual_sale_price : ''"></span>
                     </template>
                 </div>
 

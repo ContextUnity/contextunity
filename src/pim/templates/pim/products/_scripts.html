@@ -222,7 +222,8 @@
                 if (!this.newAttrId || !this.newAttrVal) return;
                 const attr = this.options.attributes.find(a => a.id == this.newAttrId);
                 if (!attr) return;
-                this.draft.attr_values.push({ id: null, attribute_id: attr.id, name: attr.name, value: this.newAttrVal, type: attr.type });
+                const isClassAttr = !!(this.draft.product_class_id && attr.product_class_id == this.draft.product_class_id);
+                this.draft.attr_values.push({ id: null, attribute_id: attr.id, name: attr.name, value: this.newAttrVal, type: attr.type, is_class_attr: isClassAttr });
                 this.draft.new_attrs.push({ attribute_id: attr.id, value: this.newAttrVal });
                 this.newAttrId = '';
                 this.newAttrVal = '';
@@ -231,17 +232,84 @@
             onProductClassChange() {
                 const classId = this.draft.product_class_id;
                 if (!classId) return;
+                // Re-flag all existing attr_values based on new class
+                const classAttrIds = this.options.attributes.filter(a => a.product_class_id == classId).map(a => a.id);
+                for (const av of this.draft.attr_values) {
+                    av.is_class_attr = classAttrIds.includes(av.attribute_id);
+                }
+                // Add missing class attrs
                 const classAttrs = this.options.attributes.filter(a => a.product_class_id == classId);
                 for (const attr of classAttrs) {
                     const exists = this.draft.attr_values.find(av => av.attribute_id == attr.id || av.name == attr.name);
                     if (!exists) {
                         this.draft.attr_values.push({
-                            id: null, attribute_id: attr.id, name: attr.name, value: '', type: attr.type
+                            id: null, attribute_id: attr.id, name: attr.name, value: '', type: attr.type, is_class_attr: true
                         });
                         this.draft.new_attrs.push({ attribute_id: attr.id, value: '' });
                     }
                 }
                 this.$nextTick(() => lucide.createIcons());
+            },
+
+            async createNewAttribute(name) {
+                if (!name || !name.trim()) return;
+                try {
+                    const body = {
+                        name: name.trim(),
+                        type: 'text',
+                    };
+                    if (this.draft.product_class_id) {
+                        body.product_class_id = Number(this.draft.product_class_id);
+                    }
+                    const res = await fetch('/pim/products/api/attributes/create/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                    const data = await res.json();
+                    if (data.ok && data.attribute) {
+                        // Add to options cache
+                        this.options.attributes.push(data.attribute);
+                        // Pre-select for value input
+                        this.newAttrId = data.attribute.id;
+                        this.newAttrVal = '';
+                        this.$nextTick(() => {
+                            if (this.$refs.newAttrValInput) this.$refs.newAttrValInput.focus();
+                            lucide.createIcons();
+                        });
+                    } else {
+                        alert('Create attribute failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    console.error('Create attribute failed:', e);
+                    alert('Error creating attribute: ' + e.message);
+                }
+            },
+
+            async assignAttrToClass(attributeId) {
+                if (!this.draft.product_class_id || !attributeId) return;
+                try {
+                    const res = await fetch('/pim/products/api/attributes/assign-class/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            attribute_id: attributeId,
+                            product_class_id: Number(this.draft.product_class_id),
+                        }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                        // Refresh options to get updated product_class_id
+                        const optRes = await fetch('/pim/products/api/options/');
+                        const optData = await optRes.json();
+                        this.options = optData;
+                        this.$nextTick(() => lucide.createIcons());
+                    } else {
+                        alert('Assign failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    console.error('Assign to class failed:', e);
+                }
             },
 
             // ─── Images ───
