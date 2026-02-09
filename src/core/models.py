@@ -70,6 +70,7 @@ class LanguageSettings(BaseSiteSetting):
     
     class Meta:
         verbose_name = _("Language Settings")
+        verbose_name_plural = _("Language Settings")
     
     @property
     def additional_languages(self) -> list[str]:

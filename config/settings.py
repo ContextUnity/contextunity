@@ -388,7 +388,7 @@ JAZZMIN_SETTINGS = {
     
     # Order apps alphabetically
     "order_with_respect_to": [
-        "catalogue", "src_wiki", "harvester", "auth"
+        "catalogue", "src_wiki", "harvester", "src_core", "auth"
     ],
     
     # Custom icons (FontAwesome 5 Free solid icons)
@@ -404,6 +404,7 @@ JAZZMIN_SETTINGS = {
         "src_wiki.Technology": "fas fa-microchip",
         "harvester.DealerProduct": "fas fa-warehouse",
         "harvester.Dealer": "fas fa-truck",
+        "src_core.LanguageSettings": "fas fa-globe",
     },
     
     # Default icon
