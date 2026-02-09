@@ -24,7 +24,7 @@ contextcommerce/              ← Platform (agnostic)
 │   ├── api/                  ← AI Enrich, AI Panel endpoints
 │   ├── core/                 ← TranslationMixin, LanguageSettings, middleware
 │   ├── search/               ← PostgreSQL FTS (replaces Haystack)
-│   └── editor_ui/            ← PIM Frontend (AG Grid + HTMX)
+│   └── pim/                  ← PIM Frontend (AG Grid + HTMX)
 ├── templates/                ← Admin templates (matching, AI sidebar)
 ├── manage.py
 └── .env → project/.env       ← Symlink to project's .env
@@ -121,7 +121,7 @@ src/
 │   ├── translations.py      # TranslationMixin, get_primary_language()
 │   └── translations_admin.py # Admin translation toggles
 ├── search/                  # PostgreSQL FTS
-└── editor_ui/               # PIM Frontend (AG Grid + HTMX)
+└── pim/                     # PIM Frontend (AG Grid + HTMX)
 
 templates/
 ├── admin/catalogue/product/change_form.html  # AI Copilot sidebar

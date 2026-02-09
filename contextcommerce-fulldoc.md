@@ -23,7 +23,7 @@ contextcommerce/                    ← Platform (agnostic)
 │   ├── api/                        ← AI Enrich + AI Copilot endpoints
 │   ├── core/                       ← TranslationMixin, LanguageSettings, middleware
 │   ├── search/                     ← PostgreSQL FTS
-│   └── editor_ui/                  ← PIM Frontend (AG Grid + HTMX)
+│   └── pim/                        ← PIM Frontend (AG Grid + HTMX)
 └── templates/                      ← Admin overrides (matching, AI sidebar)
 
 projects/traverse/                  ← Project instance
@@ -181,7 +181,6 @@ mise run harvest:supplier abris  # Run specific supplier
 | `src/core/admin.py` | LanguageSettings in Django Admin |
 | `src/core/translations.py` | TranslationMixin, get_primary_language() |
 | `src/pim/views/products.py` | PIM product detail + save (uses get_primary_language) |
-| `src/editor_ui/views/products.py` | Editor UI product detail + save |
 | `src/mcp/tools/enrichment.py` | MCP enrichment tool (dynamic language) |
 | `templates/admin/harvester/matching/index.html` | Matching dashboard UI |
 | `templates/admin/catalogue/product/change_form.html` | AI sidebar UI |

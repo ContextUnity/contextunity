@@ -66,7 +66,6 @@ def my_func(lang="uk"):  # Don't do this
 | File | Usage |
 |------|-------|
 | `src/pim/views/products.py` | SEO read/write, translation save |
-| `src/editor_ui/views/products.py` | SEO read/write, translation save |
 | `src/mcp/tools/enrichment.py` | Default language for AI enrichment |
 | `src/core/middleware.py` | Admin interface language |
 
