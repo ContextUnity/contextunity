@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "contextshield"
+version = "0.1.0"
+description = "AI Firewall and PII masking for ContextUnity ecosystem"
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=42.0",
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+presidio = [
+    "presidio-analyzer>=2.2",
+    "presidio-anonymizer>=2.2",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/contextshield"]

@@ -1,0 +1,55 @@
+"""Masking configuration — business-agnostic entity rules.
+
+The consumer project (e.g. medical_analyst, contextcommerce) provides
+the column_rules and text_patterns configuration. ContextShield itself
+does NOT know what a "doctor" or "patient" is — it only knows entity types
+and their token prefixes.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class EntityRule(BaseModel):
+    """Rule for a single entity type.
+
+    Attributes:
+        entity_type: Semantic type name (e.g. "doctor", "patient", "episode").
+        prefix: Token prefix (e.g. "DOC", "PAT", "EPI"). Max 5 uppercase chars.
+        pattern: Optional regex to detect this entity in free text.
+    """
+
+    entity_type: str
+    prefix: str = Field(max_length=5, pattern=r"^[A-Z]{2,5}$")
+    pattern: str | None = None  # regex for text detection
+
+    def compiled_pattern(self) -> re.Pattern | None:
+        """Return compiled regex if pattern is set."""
+        if self.pattern:
+            return re.compile(self.pattern, re.UNICODE)
+        return None
+
+
+class MaskingConfig(BaseModel):
+    """Configuration for PII masking.
+
+    Attributes:
+        column_rules: Mapping of DataFrame column name → EntityRule.
+                      Used by PIIMasker.mask_dataframe().
+        text_entity_rules: List of EntityRule for free-text masking.
+                           Used by PIIMasker.mask_text().
+        drop_columns: Column names to remove entirely from DataFrame.
+        transform_columns: Column name → transform function name.
+                           E.g. {"Вік": "age_bucket"} — 23 → "20-29".
+        token_style: How to generate token suffixes.
+    """
+
+    column_rules: dict[str, EntityRule] = Field(default_factory=dict)
+    text_entity_rules: list[EntityRule] = Field(default_factory=list)
+    drop_columns: list[str] = Field(default_factory=list)
+    transform_columns: dict[str, str] = Field(default_factory=dict)
+    token_style: Literal["random_hex", "uuid", "sequential"] = "random_hex"
