@@ -13,6 +13,7 @@ from contextcore import (
     router_pb2_grpc,
     setup_logging,
 )
+from contextcore.security import get_security_interceptors, shield_status
 
 from .dispatcher_service import DispatcherService
 
@@ -22,11 +23,20 @@ logger = get_context_unit_logger(__name__)
 async def serve():
     """Start the gRPC server for Router Service. Config: .env loaded only via Config.load() (single entry)."""
     from contextrouter.core.config import Config
+
     Config.load()  # Load service .env once
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextrouter")
 
-    server = grpc.aio.server()
+    server = grpc.aio.server(interceptors=get_security_interceptors())
+
+    # Log security status
+    sec = shield_status()
+    logger.info(
+        "Security: enabled=%s, shield=%s",
+        sec["security_enabled"],
+        "active" if sec["shield_active"] else "not installed",
+    )
 
     # Register Dispatcher Service
     dispatcher = DispatcherService()
