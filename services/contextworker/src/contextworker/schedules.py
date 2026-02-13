@@ -24,7 +24,6 @@ Usage:
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Callable, List, Optional
 
 from temporalio.client import (
@@ -41,6 +40,7 @@ async def get_temporal_client(host: str = None) -> Client:
     """Get Temporal client (host from config if not provided)."""
     if host is None:
         from contextworker.config import get_config
+
         host = get_config().temporal_host
     return await Client.connect(host)
 

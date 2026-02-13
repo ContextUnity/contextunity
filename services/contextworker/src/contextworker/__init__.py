@@ -7,7 +7,7 @@ Provides utilities for running Temporal workers:
 
 Usage:
     from contextworker import get_registry, run_workers
-    
+
     registry = get_registry()
     registry.register(
         name="harvest",
@@ -15,7 +15,7 @@ Usage:
         workflows=[HarvestWorkflow],
         activities=[fetch_products, save_products],
     )
-    
+
     await run_workers()
 """
 

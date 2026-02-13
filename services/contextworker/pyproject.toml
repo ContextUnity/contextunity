@@ -46,7 +46,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-contextcore = { path = "../contextcore" }
+contextcore = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

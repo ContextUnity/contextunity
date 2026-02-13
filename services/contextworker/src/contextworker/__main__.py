@@ -78,7 +78,9 @@ def main():
         logger.info("Example:")
         logger.info("  from contextworker import get_registry")
         logger.info("  registry = get_registry()")
-        logger.info("  registry.register('mymodule', 'my-queue', [Workflow], [activity])")
+        logger.info(
+            "  registry.register('mymodule', 'my-queue', [Workflow], [activity])"
+        )
         sys.exit(1)
 
     # Run workers

@@ -11,7 +11,7 @@ from contextcore import ContextUnit, Modality
 
 class SubAgentDataType(str, Enum):
     """Types of data that sub-agents can produce."""
-    
+
     TEXT = "text"  # Standard LLM response
     STREAMING_TEXT = "streaming_text"  # Streaming LLM response
     IMAGE = "image"  # Image generation/processing
@@ -27,26 +27,26 @@ class SubAgentDataType(str, Enum):
 @dataclass
 class SubAgentResult:
     """Result from sub-agent execution."""
-    
+
     subagent_id: str
     status: str  # completed, failed, streaming
     data_type: SubAgentDataType
     data: Union[str, bytes, Dict[str, Any], None] = None
-    
+
     # For streaming
     stream_url: Optional[str] = None
     stream_token: Optional[str] = None
-    
+
     # For files
     file_path: Optional[str] = None
     file_url: Optional[str] = None
-    
+
     # Metadata
     metadata: Dict[str, Any] = field(default_factory=dict)
-    
+
     # Modality for ContextUnit
     modality: Modality = Modality.TEXT
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {
@@ -61,17 +61,17 @@ class SubAgentResult:
             "metadata": self.metadata,
             "modality": self.modality.value,
         }
-    
+
     def to_context_unit(self, isolation_context) -> ContextUnit:
         """Convert to ContextUnit for Brain storage."""
         from contextcore import ContextUnit
-        
+
         payload = {
             "subagent_id": self.subagent_id,
             "status": self.status,
             "data_type": self.data_type.value,
         }
-        
+
         # Add data based on type
         if self.data_type == SubAgentDataType.TEXT:
             payload["text"] = self.data
@@ -91,10 +91,10 @@ class SubAgentResult:
         elif self.data_type == SubAgentDataType.STREAMING_TEXT:
             payload["stream_url"] = self.stream_url
             payload["stream_token"] = self.stream_token
-        
+
         if self.metadata:
             payload["metadata"] = self.metadata
-        
+
         return ContextUnit(
             payload=payload,
             modality=self.modality,
