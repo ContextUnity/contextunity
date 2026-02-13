@@ -16,9 +16,25 @@ service RouterService {
     // Request payload: {tenant_id, agent_id, input_text, context?: {...}}
     // Response payload: {output_text, tool_calls?: {...}, metadata?: {...}}
     rpc ExecuteAgent(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    
+
     // Stream agent execution (for UI with real-time output)
     // Request payload: {tenant_id, agent_id, input_text, context?: {...}}
     // Response payload: {output_text, tool_calls?: {...}, metadata?: {...}}
     rpc StreamAgent(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
+
+    // =========================================
+    // Dispatcher Agent - Always-Active Agent
+    // =========================================
+
+    // Execute dispatcher agent (always-active agent with all tools)
+    // Request payload: {tenant_id, messages: [{role, content}], session_id?, platform?, max_iterations?}
+    // Response payload: {messages: [...], session_id, metadata: {...}}
+    // Security: Uses SecurityScopes from ContextUnit for access control
+    rpc ExecuteDispatcher(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Stream dispatcher agent execution
+    // Request payload: {tenant_id, messages: [{role, content}], session_id?, platform?, max_iterations?}
+    // Response payload: {event_type, data: {...}} (streaming events)
+    // Security: Uses SecurityScopes from ContextUnit for access control
+    rpc StreamDispatcher(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
 }

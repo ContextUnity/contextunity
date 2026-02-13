@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import grpc
 
 if TYPE_CHECKING:
-    pass
+    from contextcore import ContextToken
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,23 @@ def get_context_unit_pb2():
 class BrainClientBase:
     """Base class for BrainClient with connection management."""
 
-    def __init__(self, host: str | None = None, mode: str | None = None):
+    def __init__(
+        self,
+        host: str | None = None,
+        mode: str | None = None,
+        token: "ContextToken | None" = None,
+    ):
+        """Initialize BrainClient.
+
+        Args:
+            host: Brain gRPC endpoint (e.g., "brain:50051")
+            mode: "grpc" or "local"
+            token: Optional ContextToken for authorization
+        """
+
         self.mode = mode or os.getenv("CONTEXT_BRAIN_MODE", "grpc")
         self.host = host or os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+        self.token: ContextToken | None = token
         self._stub = None
         self._commerce_stub = None
         self._service = None
@@ -75,6 +89,16 @@ class BrainClientBase:
                     "Brain local mode requested but contextbrain not installed"
                 )
                 raise
+
+    def _get_metadata(self) -> list[tuple[str, str]]:
+        """Get gRPC metadata with token for requests.
+
+        Returns:
+            List of (key, value) tuples for gRPC metadata
+        """
+        from contextcore import create_grpc_metadata_with_token
+
+        return create_grpc_metadata_with_token(self.token)
 
 
 __all__ = ["BrainClientBase", "get_context_unit_pb2", "logger"]

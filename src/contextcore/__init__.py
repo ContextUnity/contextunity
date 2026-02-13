@@ -18,6 +18,15 @@ from .sdk import (
     SearchResult,
 )
 from .tokens import ContextToken, TokenBuilder
+from .token_utils import (
+    extract_token_from_grpc_metadata,
+    create_grpc_metadata_with_token,
+    extract_token_from_http_request,
+    create_http_headers_with_token,
+    TokenMetadataInterceptor,
+    serialize_token,
+    parse_token_string,
+)
 
 # Proto modules (gRPC)
 from . import context_unit_pb2
@@ -50,6 +59,14 @@ __all__ = [
     # Tokens
     "ContextToken",
     "TokenBuilder",
+    # Token utilities
+    "extract_token_from_grpc_metadata",
+    "create_grpc_metadata_with_token",
+    "extract_token_from_http_request",
+    "create_http_headers_with_token",
+    "TokenMetadataInterceptor",
+    "serialize_token",
+    "parse_token_string",
     # Proto modules (gRPC)
     "context_unit_pb2",
     "brain_pb2",

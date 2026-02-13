@@ -54,8 +54,9 @@ class KnowledgeMixin:
         if self.mode == "grpc":
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
+            metadata = self._get_metadata()  # Include token in metadata
             results = []
-            async for response_pb in self._stub.Search(req):
+            async for response_pb in self._stub.Search(req, metadata=metadata):
                 result = ContextUnit.from_protobuf(response_pb)
                 results.append(
                     SearchResult(
@@ -147,7 +148,8 @@ class KnowledgeMixin:
         if self.mode == "grpc":
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
-            response_pb = await self._stub.Upsert(req)
+            metadata = self._get_metadata()  # Include token in metadata
+            response_pb = await self._stub.Upsert(req, metadata=metadata)
             result = ContextUnit.from_protobuf(response_pb)
             return result.payload.get("id", "")
         else:
@@ -202,6 +204,8 @@ class KnowledgeMixin:
         relation: str,
         target_type: str,
         target_id: str,
+        trace_id: "str | None" = None,
+        parent_provenance: "List[str] | None" = None,
     ) -> bool:
         """Create a Knowledge Graph relation.
 
@@ -212,10 +216,17 @@ class KnowledgeMixin:
             relation: Relation type (e.g., 'MADE_BY', 'BELONGS_TO').
             target_type: Type of target node (e.g., 'brand', 'category').
             target_id: Target node ID.
+            trace_id: Optional trace ID for distributed tracing.
+            parent_provenance: Optional provenance chain from parent.
 
         Returns:
             True if successful.
         """
+        from uuid import UUID
+
+        provenance = list(parent_provenance) if parent_provenance else []
+        provenance.append("sdk:brain_client:create_kg")
+
         unit = ContextUnit(
             payload={
                 "tenant_id": tenant_id,
@@ -225,13 +236,15 @@ class KnowledgeMixin:
                 "target_type": target_type,
                 "target_id": target_id,
             },
-            provenance=["sdk:brain_client:create_kg"],
+            trace_id=UUID(trace_id) if trace_id else None,
+            provenance=provenance,
         )
 
         if self.mode == "grpc":
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
-            response_pb = await self._stub.CreateKGRelation(req)
+            metadata = self._get_metadata()  # Include token in metadata
+            response_pb = await self._stub.CreateKGRelation(req, metadata=metadata)
             result = ContextUnit.from_protobuf(response_pb)
             return result.payload.get("success", False)
         else:

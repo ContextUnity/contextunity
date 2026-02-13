@@ -56,6 +56,18 @@ class RouterServiceStub(object):
             response_deserializer=context__unit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.ExecuteDispatcher = channel.unary_unary(
+            "/contextrouter.RouterService/ExecuteDispatcher",
+            request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=context__unit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.StreamDispatcher = channel.unary_stream(
+            "/contextrouter.RouterService/StreamDispatcher",
+            request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=context__unit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
 
 
 class RouterServiceServicer(object):
@@ -86,6 +98,30 @@ class RouterServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def ExecuteDispatcher(self, request, context):
+        """=========================================
+        Dispatcher Agent - Always-Active Agent
+        =========================================
+
+        Execute dispatcher agent (always-active agent with all tools)
+        Request payload: {tenant_id, messages: [{role, content}], session_id?, platform?, max_iterations?}
+        Response payload: {messages: [...], session_id, metadata: {...}}
+        Security: Uses SecurityScopes from ContextUnit for access control
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def StreamDispatcher(self, request, context):
+        """Stream dispatcher agent execution
+        Request payload: {tenant_id, messages: [{role, content}], session_id?, platform?, max_iterations?}
+        Response payload: {event_type, data: {...}} (streaming events)
+        Security: Uses SecurityScopes from ContextUnit for access control
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
 
 def add_RouterServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -96,6 +132,16 @@ def add_RouterServiceServicer_to_server(servicer, server):
         ),
         "StreamAgent": grpc.unary_stream_rpc_method_handler(
             servicer.StreamAgent,
+            request_deserializer=context__unit__pb2.ContextUnit.FromString,
+            response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+        ),
+        "ExecuteDispatcher": grpc.unary_unary_rpc_method_handler(
+            servicer.ExecuteDispatcher,
+            request_deserializer=context__unit__pb2.ContextUnit.FromString,
+            response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+        ),
+        "StreamDispatcher": grpc.unary_stream_rpc_method_handler(
+            servicer.StreamDispatcher,
             request_deserializer=context__unit__pb2.ContextUnit.FromString,
             response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
         ),
@@ -167,6 +213,66 @@ class RouterService(object):
             request,
             target,
             "/contextrouter.RouterService/StreamAgent",
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def ExecuteDispatcher(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextrouter.RouterService/ExecuteDispatcher",
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def StreamDispatcher(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            "/contextrouter.RouterService/StreamDispatcher",
             context__unit__pb2.ContextUnit.SerializeToString,
             context__unit__pb2.ContextUnit.FromString,
             options,
