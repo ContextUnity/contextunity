@@ -20,6 +20,7 @@ Part of **ContextUnity** — the unified AI ecosystem.
 | Agent | Status | Location |
 |-------|--------|----------|
 | Gardener | ✅ Done | `cortex/graphs/gardener.py` (753 lines) |
+| Dispatcher | ✅ Done | `cortex/graphs/dispatcher_agent/` (always-active universal agent) |
 | Matcher | 📋 TODO | Vector search + rule matching |
 | Lexicon | 📋 TODO | Content generation via Perplexity |
 
@@ -53,11 +54,14 @@ Part of **ContextUnity** — the unified AI ecosystem.
 ContextRouter (this service)
 ├── cortex/graphs/      # LangGraph agents
 │   ├── gardener.py     ✅ Enrichment
+│   ├── dispatcher_agent/ ✅ Universal agent (always-active)
 │   ├── matcher.py      📋 Matching
 │   └── lexicon.py      📋 Content
 ├── modules/providers/  # Storage abstraction
 │   └── storage/
 │       └── postgres.py 🔄 → Should use Brain gRPC
+├── service/            # gRPC services
+│   └── dispatcher_service.py ✅ Dispatcher gRPC
 └── core/               # Security, config
     └── token.py        📋 ContextToken validation
 ```

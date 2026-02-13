@@ -35,16 +35,33 @@ Write: Oscar Product → Connector → Storefront API (push TODO)
 
 ### Oscar → Horoshop Push (P0)
 
+> **Детальний план:** `plans/commerce/oscar-to-horoshop-push.md`
+
 **Endpoint:** POST `/api/catalog/import/`
 
-| Oscar | Horoshop |
-|-------|----------|
-| `Product.upc` | `article` |
-| `Product.title` | `title` |
-| `StockRecord.price` | `price` |
-| `StockRecord.num_in_stock` | `presence` |
+**Phased approach:**
 
-**Rules:** Push CHILD only, skip PARENT. Map `extra_attrs.horoshop_color` back.
+| Phase | Scope | Status |
+|-------|-------|--------|
+| 1 — Price & Stock (MVP) | price, price_old, presence, visibility | ❌ TODO |
+| 2 — Content | title, description, SEO, brand — all `{ua, en}` | ❌ TODO |
+| 3 — Images | images, gallery_common (+override options) | ❌ TODO |
+| 4 — Full Sync | characteristics `{ua, en}`, categories, icons, residues | ❌ TODO |
+
+**Admin Config:** `HoroshopSyncConfig` Django model (singleton):
+- Granular toggles per field group (sync_price, sync_title, sync_images, etc.)
+- `images_override` / `gallery_common_override` booleans
+- `dry_run` mode, `incremental_mode`, batch_size
+- `push_children_only = True` (skip PARENT abstracts)
+
+**Price mapping:**
+```
+Oscar:  StockRecord.price=1500, Product.sale_price=1200
+  ↓
+Horoshop: price=1200, price_old=1500, discount=20
+```
+
+**Rules:** Push CHILD + STANDALONE only, skip PARENT.
 
 ### Image Pipeline
 1. **Current:** source URLs in `extra_attrs.images[]`

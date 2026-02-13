@@ -17,6 +17,7 @@ ContextRouter is the **AI Gateway** — the reasoning and orchestration engine o
 |------|----------|-------------|
 | `IMPLEMENTATION-ORDER.md` | Master | Phased roadmap |
 | `retrieval-architecture.md` | High | RAG pipeline via Brain gRPC |
+| `dispatcher-agent-implementation.md` | ✅ Complete | Always-active universal agent with all tools |
 | `high-unified-memory-architecture.md` | Pro | 5-layer memory system |
 | `mid-multi-instance-scaling.md` | Future | Redis/Firestore shared state |
 | `high-plugin-architecture.md` | Future | YAML-based plugin system |
@@ -33,6 +34,7 @@ ContextRouter is the **AI Gateway** — the reasoning and orchestration engine o
 | Component | Location |
 |-----------|----------|
 | Gardener Graph | `cortex/graphs/gardener.py` (753 lines) |
+| Dispatcher Agent | `cortex/graphs/dispatcher_agent/` (always-active universal agent) |
 | Brain Integration | `modules/providers/storage/postgres.py` |
 | Langfuse Integration | Observability |
 

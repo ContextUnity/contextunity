@@ -12,11 +12,16 @@ This directory contains plans for ContextShield component - firewall and traffic
 - Validators: Prompt Injection (ML), PII (Microsoft Presidio), Jailbreak (heuristic)
 - Telemetry: Export traces via OpenTelemetry (OTEL)
 
+## Active Plans
+
+### PII Masking & Privacy
+- **high-pii-masking-gateway.md** - 🔥 **ACTIVE** — Agnostic PII Masking Gateway (mask/unmask with mapping tables, encryption, audit trail). First consumer: `medical_analyst`.
+
 ## Plans to Create
 
 ### Security Validation
 - **high-prompt-injection-defense.md** - ML-based prompt injection detection
-- **mid-pii-detection-presidio.md** - Microsoft Presidio integration
+- **mid-pii-detection-presidio.md** - Microsoft Presidio integration (also used as post-mask scanner in PII Masking Gateway)
 - **high-jailbreak-prevention.md** - Heuristic jailbreak detection
 
 ### Performance & PyO3

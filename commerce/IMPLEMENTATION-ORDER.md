@@ -35,11 +35,15 @@ ContextCommerce — Django + Oscar + Wagtail PIM platform. Цей докумен
   - Category/Brand linking
 
 ### 1.3 Oscar → Horoshop Push ❌ HIGH
-- **Plan:** `site-sync-strategy.md`
+- **Plan:** `site-sync-strategy.md`, **`oscar-to-horoshop-push.md`** (detailed)
 - **What:** Reverse sync to make Oscar SSoT
-- **Deliverables:**
-  - Price/stock push via `/api/catalog/import/`
-  - Incremental sync with `modified_from`
+- **Deliverables (phased):**
+  - **Phase 1 (MVP):** Price/stock push via `/api/catalog/import/`
+  - **Phase 1:** `HoroshopSyncConfig` Django Admin model (granular toggles)
+  - **Phase 1:** `HoroshopSyncLog` audit trail
+  - **Phase 2:** Content push (title, description, SEO, brand)
+  - **Phase 3:** Images push with `images_override` / `gallery_common_override`
+  - **Phase 4:** Characteristics, categories, icons, incremental sync
 
 ## Phase 2: Enrichment & Quality
 
@@ -84,7 +88,7 @@ ContextCommerce — Django + Oscar + Wagtail PIM platform. Цей докумен
 | GraphQL API | `graphql-frontend-api.md` | After frontend |
 | gRPC Integration | - | Direct DB for now |
 | Overlord Agent | `ai-agents-pipeline.md` | After all agents |
-| MCP Apps | `mcp-apps-integration.md` | After Admin Copilot |
+| MCP Apps | `mcp-apps-integration.md` | ✅ MCP Server implemented (`src/mcp/`) |
 | Frontend (Nuxt) | `frontend-nuxt.md` | Separate phase |
 | Multi-tenant | - | Enterprise phase |
 
@@ -92,7 +96,7 @@ ContextCommerce — Django + Oscar + Wagtail PIM platform. Цей докумен
 
 | Plan | Status |
 |------|--------|
-| `site-sync-strategy.md` | ✅ Import done, push pending |
+| `site-sync-strategy.md` | ✅ Import done, push planned (`oscar-to-horoshop-push.md`) |
 | `ai-agents-pipeline.md` | Gardener ✅, Matcher 📋, Lexicon 📋 |
 | `admin-copilot-interface.md` | ✅ Implemented (sidebar + SSE + chat) |
 | `unified-pim-admin.md` | ✅ Phases 1–3 implemented |
@@ -102,7 +106,7 @@ ContextCommerce — Django + Oscar + Wagtail PIM platform. Цей докумен
 | `supplier-admin-config.md` | 📋 Pending |
 | `connectors-architecture.md` | ✅ Archived (implemented in traverse/connectors/) |
 | `graphql-frontend-api.md` | 📋 Deferred |
-| `mcp-apps-integration.md` | 📋 Deferred |
+| `mcp-apps-integration.md` | ✅ MCP Server implemented (FastMCP, 16 tools) |
 
 ### Completed Components
 
@@ -118,6 +122,7 @@ ContextCommerce — Django + Oscar + Wagtail PIM platform. Цей докумен
 | AI Copilot Sidebar | `templates/admin/catalogue/product/change_form.html` |
 | AI Panel/Chat API | `src/api/views/ai_panel.py` (SSE + chat) |
 | PatchAuditLog | `src/catalogue/models.py` + migration 0036 |
+| MCP Server (16 tools) | `src/mcp/` (products, suppliers, matching, enrichment) |
 | .env symlink architecture | `contextcommerce/.env → projects/traverse/.env` |
 
 ## Notes
