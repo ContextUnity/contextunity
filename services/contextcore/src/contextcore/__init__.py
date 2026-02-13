@@ -1,10 +1,15 @@
 # Proto modules (gRPC)
-from . import (
+# 1. Well-known types MUST load first (protobuf 5+ requires explicit dep loading)
+# 2. context_unit_pb2 next (all other protos depend on it)
+# 3. Service protos last
+from google.protobuf import struct_pb2 as _struct_pb2  # isort:skip  # noqa: F401
+from google.protobuf import timestamp_pb2 as _timestamp_pb2  # isort:skip  # noqa: F401
+from . import context_unit_pb2  # isort:skip  # noqa: F401
+from . import (  # isort:skip
     brain_pb2,
     brain_pb2_grpc,
     commerce_pb2,
     commerce_pb2_grpc,
-    context_unit_pb2,
     router_pb2,
     router_pb2_grpc,
     worker_pb2,
