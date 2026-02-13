@@ -10,6 +10,7 @@ import logging
 from typing import Any, AsyncIterator, Sequence
 
 from langchain_core.messages import BaseMessage, HumanMessage
+from contextcore import ContextToken
 
 from contextrouter.cortex.services.dispatcher import get_dispatcher_service
 
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 async def invoke_dispatcher(
     messages: Sequence[BaseMessage] | list[dict[str, Any]],
+    tenant_id: str = "default",
     session_id: str = "default",
     platform: str = "api",
     metadata: dict[str, Any] | None = None,
@@ -25,11 +27,13 @@ async def invoke_dispatcher(
     allowed_tools: list[str] | None = None,
     denied_tools: list[str] | None = None,
     trace_id: str | None = None,
+    access_token: ContextToken | None = None,
 ) -> dict[str, Any]:
     """Invoke the dispatcher agent (non-streaming).
     
     Args:
         messages: List of messages (LangChain BaseMessage or dict format)
+        tenant_id: Tenant identifier for multi-tenant isolation
         session_id: Session identifier
         platform: Platform identifier
         metadata: Additional metadata
@@ -57,6 +61,7 @@ async def invoke_dispatcher(
     service = get_dispatcher_service()
     return await service.invoke(
         messages=list(messages),
+        tenant_id=tenant_id,
         session_id=session_id,
         platform=platform,
         metadata=metadata,
@@ -64,11 +69,13 @@ async def invoke_dispatcher(
         allowed_tools=allowed_tools or [],
         denied_tools=denied_tools or [],
         trace_id=trace_id,
+        access_token=access_token,
     )
 
 
 async def stream_dispatcher(
     messages: Sequence[BaseMessage] | list[dict[str, Any]],
+    tenant_id: str = "default",
     session_id: str = "default",
     platform: str = "api",
     metadata: dict[str, Any] | None = None,
@@ -76,11 +83,13 @@ async def stream_dispatcher(
     allowed_tools: list[str] | None = None,
     denied_tools: list[str] | None = None,
     trace_id: str | None = None,
+    access_token: ContextToken | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream results from the dispatcher agent.
     
     Args:
         messages: List of messages (LangChain BaseMessage or dict format)
+        tenant_id: Tenant identifier for multi-tenant isolation
         session_id: Session identifier
         platform: Platform identifier
         metadata: Additional metadata
@@ -108,6 +117,7 @@ async def stream_dispatcher(
     service = get_dispatcher_service()
     async for event in service.stream(
         messages=list(messages),
+        tenant_id=tenant_id,
         session_id=session_id,
         platform=platform,
         metadata=metadata,
@@ -115,6 +125,7 @@ async def stream_dispatcher(
         allowed_tools=allowed_tools or [],
         denied_tools=denied_tools or [],
         trace_id=trace_id,
+        access_token=access_token,
     ):
         yield event
 

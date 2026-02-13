@@ -403,6 +403,15 @@ from contextcommerce.management.commands import taxonomy_sync
 
 ---
 
+## Migrated Service Notes (from retired `services/contextbrain/docs/`)
+
+- **Multi-service operation**: Brain is intended to serve multiple clients concurrently with tenant isolation.
+- **gRPC migration status tracking**: endpoint parity, security boundary checks, and client compatibility should be part of release readiness.
+- **Database configuration contract**: keep connection/schema variables explicit, with migration safety checks before rollout.
+- **Transformer planning notes**: NER and transformer-extension ideas are retained as roadmap input, while implementation remains code-driven.
+
+---
+
 ## Links
 
 - **Documentation**: https://contextbrain.dev

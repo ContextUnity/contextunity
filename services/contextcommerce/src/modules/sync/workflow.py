@@ -27,7 +27,7 @@ class SyncWorkflow:
 
     Steps:
     1. Get products ready for sync
-    2. Push to channel (Horoshop, Prom, etc.)
+    2. Push to target channel
     3. Update sync status
 
     Triggers: Cron schedule or on enrichment complete

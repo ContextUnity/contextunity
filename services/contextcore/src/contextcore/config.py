@@ -70,6 +70,12 @@ class SharedConfig(BaseModel):
         description="Default tenant ID for multi-tenant deployments",
     )
 
+    # Security
+    secret_key: str = Field(
+        default="",
+        description="HMAC secret key for token signing/verification (CONTEXTUNITY_SECRET_KEY)",
+    )
+
     @field_validator("redis_url")
     @classmethod
     def validate_redis_url(cls, v: Optional[str]) -> Optional[str]:
@@ -129,6 +135,7 @@ def load_shared_config_from_env() -> SharedConfig:
         service_name=os.getenv("SERVICE_NAME"),
         service_version=os.getenv("SERVICE_VERSION"),
         tenant_id=os.getenv("TENANT_ID"),
+        secret_key=os.getenv("CONTEXTUNITY_SECRET_KEY", ""),
     )
 
 

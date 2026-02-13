@@ -48,7 +48,7 @@ class TestCatalogueSignals:
         """Workflow params should have required fields."""
         params = {
             "product_id": mock_product.pk,
-            "tenant_id": "traverse",
+            "tenant_id": "tenant-a",
         }
 
         assert "product_id" in params
@@ -101,9 +101,9 @@ class TestSyncProductWorkflow:
             product_id: int
             tenant_id: str = "default"
 
-        params = SyncProductParams(product_id=42, tenant_id="traverse")
+        params = SyncProductParams(product_id=42, tenant_id="tenant-a")
         assert params.product_id == 42
-        assert params.tenant_id == "traverse"
+        assert params.tenant_id == "tenant-a"
 
     @pytest.mark.asyncio
     async def test_fetch_product_returns_dict(self):

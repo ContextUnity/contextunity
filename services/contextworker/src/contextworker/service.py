@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Optional
 
 import grpc
@@ -21,8 +20,10 @@ except ImportError:
         worker_pb2_grpc = None
         context_unit_pb2 = None
 
+from .config import get_config
 from .core.worker import get_temporal_client
 from .subagents.executor import SubAgentExecutor
+from .subagents.isolation import IsolationContext
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +46,9 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc els
             temporal_host: Temporal server host (default: localhost:7233)
             brain_endpoint: Brain gRPC endpoint (default: brain.contextunity.ts.net:50051)
         """
-        self.temporal_host = temporal_host or os.getenv("TEMPORAL_HOST", "localhost:7233")
-        self.brain_endpoint = brain_endpoint or os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
+        cfg = get_config()
+        self.temporal_host = temporal_host or cfg.temporal_host
+        self.brain_endpoint = brain_endpoint or cfg.brain_endpoint
         self._client = None
         self._executor = SubAgentExecutor(brain_endpoint=self.brain_endpoint)
 
@@ -101,6 +103,14 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc els
             workflow_type = unit.payload.get("workflow_type")
             tenant_id = unit.payload.get("tenant_id", "default")
 
+            # Validate tenant access if token is present
+            if token and not token.can_access_tenant(tenant_id):
+                context.abort(
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    f"Token not authorized for tenant '{tenant_id}'. "
+                    f"Allowed tenants: {list(token.allowed_tenants) or 'none'}",
+                )
+
             # Get Temporal client
             client = await self.get_client()
 
@@ -115,6 +125,47 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc els
                     id=f"harvest-{unit.unit_id}",
                     task_queue="harvester-tasks",
                 )
+            elif workflow_type == "subagent":
+                subagent_id = unit.payload.get("subagent_id")
+                task = unit.payload.get("task") or {}
+                agent_type = unit.payload.get("agent_type", "task_executor")
+                config = unit.payload.get("config") or {}
+                isolation_context_data = unit.payload.get("isolation_context") or {}
+                isolation_context = IsolationContext.from_dict(isolation_context_data)
+
+                if not subagent_id:
+                    context.abort(
+                        grpc.StatusCode.INVALID_ARGUMENT,
+                        "subagent_id is required for workflow_type=subagent",
+                    )
+
+                # Execute sub-agent immediately via executor path.
+                # Temporal orchestration for sub-agents can be added later.
+                execution_result = await self._executor.execute_subagent(
+                    subagent_id=subagent_id,
+                    task=task,
+                    agent_type=agent_type,
+                    isolation_context=isolation_context,
+                    config=config,
+                    unit=unit,
+                    token=token,
+                )
+
+                response_unit = ContextUnit(
+                    payload={
+                        "workflow_id": subagent_id,
+                        "run_id": None,
+                        "status": execution_result.get("status", "completed"),
+                        "result": execution_result.get("result"),
+                        "error": execution_result.get("error"),
+                    },
+                    trace_id=unit.trace_id,
+                    provenance=list(unit.provenance) + ["worker:start_workflow:subagent"],
+                )
+
+                if context_unit_pb2:
+                    return response_unit.to_protobuf(context_unit_pb2)
+                return response_unit.to_protobuf()
             else:
                 # Generic workflow - use workflow_type as workflow class name
                 logger.warning(f"Unknown workflow type: {workflow_type}, creating placeholder")
@@ -356,7 +407,7 @@ async def serve():
     worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
     logger.info("Worker Service registered")
     
-    port = os.getenv("WORKER_PORT", "50052")
+    port = get_config().worker_port
     server.add_insecure_port(f"[::]:{port}")
     
     logger.info(f"Worker Service starting on :{port} (ContextUnit Protocol)")
@@ -366,9 +417,7 @@ async def serve():
 
 if __name__ == "__main__":
     import asyncio
-    from dotenv import load_dotenv
-    
-    load_dotenv()
+    # Config (and .env) loaded via get_config() when serve() runs
     asyncio.run(serve())
 
 

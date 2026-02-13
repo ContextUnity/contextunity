@@ -223,15 +223,10 @@ uv run pytest tests/ -v
 - [Technical Reference](./contextbrain-fulldoc.md) — architecture deep-dive
 - [Proto Definitions](../contextcore/protos/brain.proto) — gRPC contract
 
-## Testing & Implementation Reports
+## Testing & docs
 
-Implementation reports and test results are available in the [tests/](../tests/) directory:
-
-- [Tests Index](../tests/INDEX.md) — complete index of all test reports
-- [Brain gRPC Migration](../tests/BRAIN_GRPC_MIGRATION_REPORT.md) — Gardener migration to Brain gRPC
-- [Token & Trace Propagation](../tests/TOKEN_TRACE_PROPAGATION_REPORT.md) — End-to-end token/trace flow
-- [Token Integration](../tests/CONTEXT_TOKEN_INTEGRATION.md) — ContextToken in gRPC/ContextUnit
-- [Token Serialization](../tests/TOKEN_SERIALIZATION_EXPLANATION.md) — Token serialization details
+- [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
+- Doc site: [contextbrain.dev](https://contextbrain.dev)
 
 ## ContextUnity Ecosystem
 

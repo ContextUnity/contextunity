@@ -24,7 +24,7 @@ from src.contextunity.tasks import (
 def index(request):
     """Dashboard overview page with KPIs and service breakdown."""
     time_range = request.GET.get("range", "24h")  # 24h, 7d, 30d
-    brain_instance = request.GET.get("brain", "all")  # "all", "shared", "nszu", etc.
+    brain_instance = request.GET.get("brain", "all")  # "all", "shared", "tenant_b", etc.
     
     # Calculate hours
     if time_range == "24h":
@@ -36,7 +36,7 @@ def index(request):
     else:
         hours = 24
     
-    # Initialize Brain client(s) (використовує shared Redis з Brain/Router)
+    # Initialize Brain client(s) (uses shared Redis with Brain/Router)
     redis_url = getattr(settings, "REDIS_URL", settings.CELERY_BROKER_URL)
     
     # Use MultiBrainClient if multiple brains configured, otherwise single BrainDataClient

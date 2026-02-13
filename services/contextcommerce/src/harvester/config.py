@@ -7,7 +7,7 @@ Loads supplier configs from TOML files, compatible with original harvester forma
 import tomllib
 from pathlib import Path
 from typing import Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field  # pyright: ignore[reportMissingImports]
 from functools import lru_cache
 
 
@@ -48,7 +48,7 @@ def find_config_dir() -> Path:
 
     Looks in these locations in order:
     1. HARVESTER_CONFIG_DIR environment variable
-    2. projects/traverse/harvester/config (for Traverse project)
+    2. projects/<project>/harvester/config (project-specific location)
     3. contextcommerce/config/harvester (for generic installs)
     """
     import os
@@ -59,13 +59,14 @@ def find_config_dir() -> Path:
         if p.exists():
             return p
 
-    # 2. Traverse project config (relative to workspace root)
-    # If we are in contextcommerce/src/harvester/config.py
-    # parents[3] should be 'cu' root
-    workspace_root = Path(__file__).resolve().parents[3]
-    traverse_config = workspace_root / "projects" / "traverse" / "harvester" / "config"
-    if traverse_config.exists():
-        return traverse_config
+    # 2. Project harvester config from env (project-agnostic)
+    # Set PROJECTS_ROOT (or CONTEXTUNITY_PROJECTS_ROOT) and optionally HARVESTER_PROJECT (default: default)
+    projects_root = os.getenv("PROJECTS_ROOT") or os.getenv("CONTEXTUNITY_PROJECTS_ROOT")
+    harvester_project = os.getenv("HARVESTER_PROJECT", "default")
+    if projects_root:
+        project_config = Path(projects_root) / harvester_project / "harvester" / "config"
+        if project_config.exists():
+            return project_config
 
     # 3. Commerce config
     commerce_config = Path(__file__).resolve().parents[2] / "config" / "harvester"
@@ -74,7 +75,7 @@ def find_config_dir() -> Path:
 
     raise FileNotFoundError(
         "Harvester config directory not found. "
-        "Set HARVESTER_CONFIG_DIR or create projects/traverse/harvester/config/"
+        "Set HARVESTER_CONFIG_DIR or PROJECTS_ROOT (and optionally HARVESTER_PROJECT) to point to a project with harvester/config/."
     )
 
 

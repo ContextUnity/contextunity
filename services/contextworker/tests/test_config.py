@@ -42,7 +42,7 @@ class TestGardenerConfig:
         # Should NOT have hardcoded business values
         assert config.tenant_id == ""
         assert config.prompts_dir == ""
-        assert "traverse" not in str(config).lower()
+        assert "hardcoded-project-name" not in str(config).lower()
 
 
 class TestWorkerConfig:

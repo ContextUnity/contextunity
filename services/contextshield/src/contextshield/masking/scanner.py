@@ -1,7 +1,7 @@
 """PostMaskScanner — validates no PII leaked through masking.
 
-Use case: a doctor name "Петренко І.В." might appear in a free-text column
-like "Деталі виявлених помилок" that was NOT classified as a PII column.
+Use case: a doctor name "John D." might appear in a free-text column
+like "Error details" that was NOT classified as a PII column.
 The scanner catches these leaks.
 
 Two detection strategies:
@@ -84,7 +84,7 @@ class PostMaskScanner:
                         leak_type="known_value",
                         value_preview=word[:20],
                     ))
-                # Also check bigrams (for names like "Іванов О.П.")
+                # Also check bigrams (for names like "John D.")
                 if i + 1 < len(words):
                     bigram = f"{word} {words[i + 1]}"
                     if self._hash(bigram) in self._known_hashes:

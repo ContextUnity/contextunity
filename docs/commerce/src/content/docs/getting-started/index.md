@@ -11,7 +11,7 @@ ContextCommerce is a **Django-based e-commerce platform** enhanced with AI agent
 
 Key capabilities:
 - **Admin Copilot** — Interactive Django Admin UI with AI chat
-- **Horoshop Integration** — Automated product sync via Horoshop API
+- **Channel Integration** — Automated product sync via external channel APIs
 - **AI Agents** — Five specialized agents for different workflows
 - **Vector Knowledge Base** — Semantic search across products, brands, and articles
 
@@ -36,7 +36,7 @@ Five specialized agents orchestrated by ContextRouter:
 - **ContextRouter** — Agent orchestration
 - **ContextWorker** — Background task execution
 - **ContextCore** — Centralized logging and configuration
-- **Horoshop API** — E-commerce platform integration
+- **Channel API** — E-commerce channel integration
 
 ## How It Works
 
@@ -80,7 +80,7 @@ Ready to dive in? Here's your path:
 1. **[Installation](/getting-started/installation/)** — Get ContextCommerce installed
 2. **[Architecture](/architecture/)** — Understand system architecture
 3. **[Agents](/agents/)** — Learn about the five agents
-4. **[Horoshop Integration](/architecture/horoshop/)** — Set up API sync
+4. **[Channel Integration](/architecture/)** — Set up API sync
 
 ## Logging
 

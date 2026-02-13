@@ -96,32 +96,32 @@ User Request → ContextShield (Rust/PyO3) → Validators → Decision
 ## Development Plans
 
 ### Security Validation
-- ✅ **high-prompt-injection-defense.md** - ML-based prompt injection detection
-- ✅ **mid-pii-detection-presidio.md** - Microsoft Presidio integration
-- ✅ **high-jailbreak-prevention.md** - Heuristic jailbreak detection
+- 📋 **high_prompt_injection_defense.md** - ML-based prompt injection detection
+- 📋 **mid_pii_detection_presidio.md** - Microsoft Presidio integration
+- 📋 **high_jailbreak_prevention.md** - Heuristic jailbreak detection
 
 ### Performance
-- ✅ **high-rust-python-interop.md** - PyO3 integration patterns
-- ✅ **high-performance-regex.md** - Regex engine optimization
-- ✅ **mid-memory-safety.md** - Rust integration best practices
+- 📋 **high_rust_python_interop.md** - PyO3 integration patterns
+- 📋 **high_performance_regex.md** - Regex engine optimization
+- 📋 **mid_memory_safety.md** - Rust integration best practices
 
 ### Telemetry & Observability
-- ✅ **high-opentelemetry-integration.md** - OTEL trace export
-- ✅ **mid-security-event-logging.md** - Structured security event logging
-- ✅ **high-alerting-system.md** - Real-time alerting for threats
+- 📋 **high_opentelemetry_integration.md** - OTEL trace export
+- 📋 **mid_security_event_logging.md** - Structured security event logging
+- 📋 **high_alerting_system.md** - Real-time alerting for threats
 
 ### Enterprise Features
-- ✅ **high-enterprise-security-controls.md** - KMS/Secret Manager/Perimeter controls
-- ✅ **high-kms-hsm-signing-rotation.md** - Advanced key management
-- ✅ **high-secrets-encryption-posture.md** - Secrets & encryption posture
-- ✅ **high-enterprise-compliance-suite.md** - SOC 2, GDPR, HIPAA compliance
+- 📋 **high_enterprise_security_controls.md** - KMS/Secret Manager/Perimeter controls
+- 📋 **high_kms_hsm_signing_rotation.md** - Advanced key management
+- 📋 **high_secrets_encryption_posture.md** - Secrets & encryption posture
+- 📋 **high_enterprise_compliance_suite.md** - SOC 2, GDPR, HIPAA compliance
 
 ### Integration Points
-- ✅ **high-contextrouter-orchestration.md** - Integration with ContextRouter flows
-- ✅ **mid-request-filtering.md** - Request/response filtering middleware
-- ✅ **high-contextcommerce-security.md** - E-commerce specific security rules
-- ✅ **high-rag-security-hardening.md** - RAG security hardening
-- ✅ **high-contextrouter-rag-security.md** - ContextRouter RAG authorization
+- 📋 **high_contextrouter_orchestration.md** - Integration with ContextRouter flows
+- 📋 **mid_request_filtering.md** - Request/response filtering middleware
+- 📋 **high_contextcommerce_security.md** - E-commerce specific security rules
+- 📋 **high_rag_security_hardening.md** - RAG security hardening
+- 📋 **high_contextrouter_rag_security.md** - ContextRouter RAG authorization
 
 ## Technical Details
 
@@ -216,10 +216,10 @@ ContextShield provides support for:
 ## Documentation
 
 Detailed development plans are located in `/plans/shield/`:
-- [README.md](../../plans/shield/README.md) - Plans overview
-- [high-enterprise-security-controls.md](../../plans/shield/high-enterprise-security-controls.md) - Enterprise security
-- [high-rag-security-hardening.md](../../plans/shield/high-rag-security-hardening.md) - RAG security
-- [high-enterprise-compliance-suite.md](../../plans/shield/high-enterprise-compliance-suite.md) - Compliance features
+- [readme.md](../../plans/shield/readme.md) - Plans overview
+- [high-enterprise-security-controls.md](../../plans/shield/high_enterprise_security_controls.md) - Enterprise security
+- [high-rag-security-hardening.md](../../plans/shield/high_rag_security_hardening.md) - RAG security
+- [high-enterprise-compliance-suite.md](../../plans/shield/high_enterprise_compliance_suite.md) - Compliance features
 
 ## Dependencies
 

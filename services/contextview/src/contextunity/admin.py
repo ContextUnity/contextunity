@@ -44,7 +44,6 @@ class AgentAdmin(admin.ModelAdmin):
 
 
 # NOTE: Execution data models (AgentExecution, MemoryEvent, Trace, ServiceHealth, MemoryStats)
-# видалені, оскільки дані тепер читаються з Brain через BrainDataClient.
+# were removed because data is now read from Brain via BrainDataClient.
 # 
-# Для перегляду execution data використовуйте Dashboard views, які використовують
-# BrainDataClient для читання даних з Brain.
+# For execution data, use Dashboard views that read via BrainDataClient.

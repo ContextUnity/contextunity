@@ -2,7 +2,7 @@
 Payload deduplication utilities.
 
 This module provides content-based deduplication for imported data.
-Based on the mature implementation from traverse/harvester.
+Based on a generalized harvester implementation pattern.
 """
 
 import hashlib

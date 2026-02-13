@@ -20,7 +20,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='attributeoption',
             name='external_id',
-            field=models.CharField(blank=True, db_index=True, help_text='Horoshop reference value ID', max_length=100, verbose_name='External ID'),
+            field=models.CharField(blank=True, db_index=True, help_text='External source reference value ID', max_length=100, verbose_name='External ID'),
         ),
         migrations.AddField(
             model_name='attributeoption',
@@ -30,7 +30,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='attributeoptiongroup',
             name='external_id',
-            field=models.CharField(blank=True, db_index=True, help_text='Horoshop reference book ID', max_length=100, verbose_name='External ID'),
+            field=models.CharField(blank=True, db_index=True, help_text='External source reference book ID', max_length=100, verbose_name='External ID'),
         ),
         migrations.AddField(
             model_name='attributeoptiongroup',
@@ -40,7 +40,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='category',
             name='external_id',
-            field=models.CharField(blank=True, db_index=True, help_text='ID in external system (Horoshop, etc.)', max_length=100, verbose_name='External ID'),
+            field=models.CharField(blank=True, db_index=True, help_text='ID in an external source system', max_length=100, verbose_name='External ID'),
         ),
         migrations.AddField(
             model_name='category',
@@ -90,12 +90,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='productclass',
             name='external_id',
-            field=models.CharField(blank=True, db_index=True, help_text='Horoshop template ID', max_length=100, verbose_name='External ID'),
+            field=models.CharField(blank=True, db_index=True, help_text='External source template ID', max_length=100, verbose_name='External ID'),
         ),
         migrations.AddField(
             model_name='productclass',
             name='translations',
-            field=models.JSONField(blank=True, default=dict, help_text='{"uk": "Назва українською", "de": "German name"}', verbose_name='Translations'),
+            field=models.JSONField(blank=True, default=dict, help_text='{"en": "English name", "de": "German name"}', verbose_name='Translations'),
         ),
         migrations.DeleteModel(
             name='Brand',

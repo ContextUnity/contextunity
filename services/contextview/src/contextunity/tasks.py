@@ -1,4 +1,4 @@
-"""Celery tasks for ContextView — синхронізація кешу з сервісів."""
+"""Celery tasks for ContextView cache synchronization."""
 
 import json
 import logging
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task
 def sync_service_health_to_cache():
-    """Синхронізує service health в Redis кеш."""
+    """Sync service health to Redis cache."""
     try:
         import asyncio
 
@@ -27,13 +27,13 @@ def sync_service_health_to_cache():
             response = await admin.get_service_health()
             health_data = response.payload if hasattr(response, "payload") else {}
 
-            # Використовуємо той самий Redis, що й Brain (REDIS_URL)
+            # Reuse the same Redis instance as Brain (REDIS_URL)
             redis_url = getattr(settings, "REDIS_URL", settings.CELERY_BROKER_URL)
             redis_client = redis.from_url(
                 redis_url,
                 decode_responses=True,
             )
-            # Key prefix для ізоляції від Brain/Router keys
+            # Key prefix to isolate from Brain/Router keys
             await redis_client.setex(
                 "contextview:cache:service_health",
                 60,  # TTL
@@ -50,7 +50,7 @@ def sync_service_health_to_cache():
 
 @shared_task
 def sync_memory_stats_to_cache():
-    """Синхронізує memory stats в Redis кеш."""
+    """Sync memory stats to Redis cache."""
     try:
         import asyncio
 
@@ -62,13 +62,13 @@ def sync_memory_stats_to_cache():
             response = await admin.get_memory_stats()
             stats_data = response.payload if hasattr(response, "payload") else {}
 
-            # Використовуємо той самий Redis, що й Brain (REDIS_URL)
+            # Reuse the same Redis instance as Brain (REDIS_URL)
             redis_url = getattr(settings, "REDIS_URL", settings.CELERY_BROKER_URL)
             redis_client = redis.from_url(
                 redis_url,
                 decode_responses=True,
             )
-            # Key prefix для ізоляції від Brain/Router keys
+            # Key prefix to isolate from Brain/Router keys
             await redis_client.setex(
                 "contextview:cache:memory_stats",
                 60,  # TTL
@@ -84,7 +84,7 @@ def sync_memory_stats_to_cache():
 
 
 async def get_service_health_from_cache() -> Dict[str, Any]:
-    """Отримати service health з Redis кешу (shared with Brain)."""
+    """Get service health from Redis cache (shared with Brain)."""
     try:
         redis_url = getattr(settings, "REDIS_URL", settings.CELERY_BROKER_URL)
         redis_client = redis.from_url(
@@ -103,7 +103,7 @@ async def get_service_health_from_cache() -> Dict[str, Any]:
 
 
 async def get_memory_stats_from_cache() -> Dict[str, Any]:
-    """Отримати memory stats з Redis кешу (shared with Brain)."""
+    """Get memory stats from Redis cache (shared with Brain)."""
     try:
         redis_url = getattr(settings, "REDIS_URL", settings.CELERY_BROKER_URL)
         redis_client = redis.from_url(

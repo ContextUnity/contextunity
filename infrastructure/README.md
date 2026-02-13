@@ -1,0 +1,63 @@
+# Infrastructure
+
+Deploy and run scripts for the ContextUnity monorepo. Replaces the previous top-level `deploy/` and `scripts/` (breaking change).
+
+## Layout
+
+- **deploy/** — Docker Compose, deploy scripts, wrangler config examples
+- **scripts/** — Start ContextUnity services (Brain, Router, Worker, View), project startup template
+
+## How infrastructure is started
+
+All commands from repo root (or with `PROJECTS_ROOT` set if projects live elsewhere, e.g. `cu-projects`):
+
+| Command | What runs |
+|--------|------------|
+| `./infrastructure/scripts/start_contextunity_services.sh **services**` | Shared services only: Brain (:50051), Router (:50050), Worker (:50052). No Docker, no project. |
+| `./infrastructure/scripts/start_contextunity_services.sh **infrastructure** [project]` | Docker infra for one project (default `traverse`): PostgreSQL, Redis, Temporal. Does **not** start Brain/Router/Worker or ContextView. |
+| `./infrastructure/scripts/start_contextunity_services.sh **all** [project]` | Services + infrastructure for that project. For `nszu_report_analyst` starts a project-specific Brain. Use `START_VIEW=1` to also start ContextView. |
+| `./infrastructure/scripts/start_contextunity_services.sh **view**` | ContextView dashboard only (Django on :8000). Optional; not started by `all` unless `START_VIEW=1`. |
+| `./infrastructure/scripts/start_contextunity_services.sh **status**` | Prints status (ports/processes) for Brain, Router, Worker, ContextView, Redis, Temporal. |
+
+**ContextView with infrastructure:** run `START_VIEW=1 ./infrastructure/scripts/start_contextunity_services.sh all [project]` to start the dashboard together with services and infra.
+
+## Quick start
+
+From repo root:
+
+```bash
+# Start shared services (Brain, Router, Worker)
+./infrastructure/scripts/start_contextunity_services.sh services
+
+# Start infrastructure for a project (default: traverse). Set PROJECTS_ROOT if projects live elsewhere (e.g. cu-projects).
+export PROJECTS_ROOT=/path/to/cu-projects  # optional
+./infrastructure/scripts/start_contextunity_services.sh infrastructure traverse
+
+# Start everything for a project (optionally with ContextView)
+./infrastructure/scripts/start_contextunity_services.sh all traverse
+START_VIEW=1 ./infrastructure/scripts/start_contextunity_services.sh all traverse   # includes dashboard
+
+# Status
+./infrastructure/scripts/start_contextunity_services.sh status
+```
+
+Services run from `services/contextbrain`, `services/contextrouter`, etc. Project dir is `$PROJECTS_ROOT/$PROJECT` (default `$REPO_ROOT/projects/$PROJECT`).
+
+### Projects and gRPC
+
+Application projects (e.g. in `cu-projects`) talk to Brain, Router, and Worker **only via gRPC** and env:
+
+- Install **contextcore** (PyPI or local wheel); it provides `BrainClient`, `WorkerClient`, and gRPC stubs.
+- Set in the project `.env` (or environment): `CONTEXT_BRAIN_URL`, `CONTEXT_ROUTER_URL`, `CONTEXT_WORKER_URL` (e.g. `localhost:50051`, `localhost:50050`, `localhost:50052`).
+- Use the SDK clients; they read these env vars by default. No direct imports from contextunity services.
+
+The start script can write a project `.env` with these URLs when creating or updating project config.
+
+**Configuration rule:** Project `.env` is **only** applied by this script (it `source`s the file before starting each process). Services must not load any project path `.env` themselves; they only load their own config (and optionally their own service `.env`). See AGENTS.md § Configuration.
+
+### Build and PyPI
+
+- **Build wheels**: `./infrastructure/scripts/build-wheel.sh` (all packages) or `./infrastructure/scripts/build-wheel.sh contextrouter` (one package).
+- **Publish to PyPI**: `./infrastructure/scripts/publish-pypi.sh contextrouter` (requires twine and PyPI credentials). Use `--test` for Test PyPI.
+
+CI: `.github/workflows/build.yml` runs tests and build per package; `.github/workflows/publish-pypi.yml` publishes to PyPI on release (set `PYPI_API_TOKEN` in repo secrets).

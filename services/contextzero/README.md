@@ -130,24 +130,24 @@ User Request → ContextZero (Go Proxy) → Anonymization → Persona Injection
 ## Development Plans
 
 ### Privacy & Anonymization
-- ✅ **high-anonymization-proxy.md** - Core proxy architecture
-- ✅ **mid-ephemeral-keys.md** - RAM-based encryption key management
-- ✅ **high-pii-redaction.md** - Automatic PII detection and redaction
+- 📋 **high_anonymization_proxy.md** - Core proxy architecture
+- 📋 **mid_ephemeral_keys.md** - RAM-based encryption key management
+- 📋 **high_pii_redaction.md** - Automatic PII detection and redaction
 
 ### Persona Injection
-- ✅ **high-persona-engine.md** - Persona definition and injection system
-- ✅ **mid-persona-templates.md** - Pre-built persona templates
-- ✅ **high-persona-switching.md** - Dynamic persona changes
+- 📋 **high_persona_engine.md** - Persona definition and injection system
+- 📋 **mid_persona_templates.md** - Pre-built persona templates
+- 📋 **high_persona_switching.md** - Dynamic persona changes
 
 ### Voice Morphing
-- ✅ **high-dsp-filters.md** - Real-time DSP implementation
-- ✅ **mid-ffmpeg-pipelines.md** - ffmpeg/sox integration
-- ✅ **high-voice-latency-optimization.md** - Low-latency voice processing
+- 📋 **high_dsp_filters.md** - Real-time DSP implementation
+- 📋 **mid_ffmpeg_pipelines.md** - ffmpeg/sox integration
+- 📋 **high_voice_latency_optimization.md** - Low-latency voice processing
 
 ### Integration Points
-- ✅ **high-contextrouter-persona.md** - Integration with ContextRouter
-- ✅ **mid-contextcommerce-personas.md** - E-commerce persona use cases
-- ✅ **high-websocket-voice.md** - WebSocket voice streaming
+- 📋 **high_contextrouter_persona.md** - Integration with ContextRouter
+- 📋 **mid_contextcommerce_personas.md** - E-commerce persona use cases
+- 📋 **high_websocket_voice.md** - WebSocket voice streaming
 
 ## Usage
 
@@ -244,7 +244,7 @@ ContextZero provides MCP (Model Context Protocol) servers for integration:
 ## Documentation
 
 Detailed development plans are located in `/plans/zero/`:
-- [README.md](../../plans/zero/README.md) - Plans overview
+- [readme.md](../../plans/zero/readme.md) - Plans overview
 - Development plans for each feature area
 
 ## Dependencies

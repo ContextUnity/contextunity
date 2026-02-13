@@ -1,54 +1,41 @@
-# AGENTS.md — ContextUnity Monorepo
+# ContextUnity — Agent instructions
 
-## What Is This?
-ContextUnity is a modular AI ecosystem. This monorepo contains all core infrastructure services.
-Business logic lives in separate project repositories (traverse, pinkpony, nszu-report-analyst).
+Guidance for AI agents and contributors working in the ContextUnity monorepo.
 
-## Services Map
+## Repo layout
 
-| Service | Role | Dependencies | Key Skills |
-|---------|------|-------------|------------|
-| **contextcore** | Kernel — types, gRPC contracts, tokens | — (none) | `contextcore` |
-| **contextbrain** | Knowledge — vector store, graph, memory | contextcore | `brain_ops`, `brain_connection` |
-| **contextrouter** | Reasoning — AI gateway, agents, RAG | contextcore | `router_ops` |
-| **contextcommerce** | Domain — PIM, commerce agents | contextcore, contextworker, contextrouter | `commerce_ops` |
-| **contextworker** | Action — Temporal job runner | contextcore | `worker_ops` |
-| **contextshield** | Security — firewall, PII masking | — | — |
-| **contextzero** | Privacy — anonymization, personas | — | — |
+- **services/** — Core packages: contextcore, contextbrain, contextrouter, contextworker, contextcommerce, contextview, contextshield, contextspatial, contextworkshop, contextzero
+- **docs/** — Doc sites (Astro) per component + root-level .md (architecture, deployment). Service-specific reference stays in **services/\<name\>/\<name\>-fulldoc.md** (do not move to root).
+- **plans/** — All implementation plans (by theme); single source of truth. No plans live under services/. See plans/readme.md.
+- **tests/** — Root-level tests; **tests/integration/** — cross-service integration tests; unit tests stay in **services/\<svc\>/tests/**
+- **infrastructure/** — Deploy and run scripts (replaces legacy `deploy/` and `scripts/`)
 
-## Dependency Graph
+## Tools and workflows
 
-```
-contextcore (kernel)
-├── contextbrain
-├── contextrouter
-├── contextworker
-│   └── contextcommerce (also depends on contextcore, contextrouter)
-```
+- **Build/test**: From repo root, `uv sync` then `uv run pytest tests/` or `uv run --package contextrouter pytest`
+- **Run services**: `./infrastructure/scripts/start_contextunity_services.sh services` (Brain, Router, Worker). Set `PROJECTS_ROOT` if projects live in another repo (e.g. cu-projects).
+- **PyPI**: Build and publish per-service via `uv build` in each `services/<name>/`; see `infrastructure/` for deploy/publish scripts.
 
-## Communication Protocol
-- **gRPC** via proto files in `services/contextcore/protos/`
-- **ContextUnit** — the universal data envelope
-- **ContextToken** — service-to-service authorization
+## Skills and conventions
 
-## Agent Skills
-Skills are located in `.agent/skills/` and provide specialized capabilities:
-- `contextcore` — Core types and proto management
-- `brain_ops` — Brain service operations
-- `brain_connection` — Brain client connectivity
-- `router_ops` — Router service operations
-- `commerce_ops` — Commerce/PIM operations
-- `worker_ops` — Worker/Temporal operations
-- `code_quality` — Shared code quality standards
+- **.agent/** — Shared skills and workflow descriptions for agents
+- **Per-service AGENTS.md** — In each `services/<name>/AGENTS.md` (if present) for service-specific context, main entry points, and test commands
+- Prefer editing code and docs in the appropriate service directory; keep cross-cutting docs in **docs/** and **plans/**.
+- Canonical execution and alignment trackers:
+  - `plans/execution_master_plan.md`
+  - `docs/documentation_alignment.md`
 
-## Key Rules
-1. **Proto files are sacred** — never remove/renumber fields, add as `optional`
-2. **Services are agnostic** — zero business logic in this repo
-3. **ContextCore exports must be explicit** — module → `__init__.py` → `__all__`
-4. **No `os.environ` in core** — use `SharedConfig` (Pydantic BaseSettings)
-5. **All gRPC communication** uses ContextUnit protocol
+## Configuration (single entry, no project .env outside config)
 
-## Projects (External Repos)
-- **traverse** — Outdoor equipment e-commerce (ContextCommerce skin)
-- **pinkpony** — Solarpunk news agency (ContextRouter workflows)
-- **nszu-report-analyst** — Medical analytics (ContextMed)
+- **Single entry per service:** Each service has one place that loads configuration (and, if any, its own `.env`). All code must read settings from that config (e.g. Django `settings`, `get_config()`, `Config.load()`); do not call `os.getenv()` for service settings outside the config module, and do not call `load_dotenv()` outside the config entry point.
+- **Project `.env` only via infrastructure:** Application project `.env` (e.g. `projects/<project_name>/.env`) must **not** be loaded by service code. The only way project env reaches a process is: **infrastructure script** sources `project/.env` and then starts the service; the service then reads already-set `os.environ` through its **own** config module only.
+- **Service `.env`:** A service may have its own `.env` under its directory (e.g. `services/contextview/.env`). Only that service’s config (e.g. `config/settings.py`, `contextworker/config.py`, `Config.load()`) may load it.
+
+## Project-agnostic design
+
+- ContextUnity **does not** import or reference application project code directly. Project-specific paths (harvester config, sync_products, Brain taxonomy) are driven by **env**: `PROJECTS_ROOT`, `HARVESTER_CONFIG_DIR`, `CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH`, `CONTEXTBRAIN_PROJECT_PATH`, etc.
+- Application projects (e.g. in cu-projects) talk to Brain/Router/Worker via **gRPC** only, using **contextcore** SDK and `CONTEXT_BRAIN_URL`, `CONTEXT_ROUTER_URL`, `CONTEXT_WORKER_URL`.
+
+## Communication
+
+- All services use **gRPC** and the **ContextUnit** protocol; protos in `services/contextcore/protos/`.

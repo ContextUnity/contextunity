@@ -113,6 +113,23 @@ async def chat_endpoint(
         yield event
 ```
 
+### Dispatcher REST API: allowed_tools / denied_tools
+
+The Dispatcher REST API accepts optional **allowed_tools** and **denied_tools** so callers can restrict which tools the agent may use. This matches the gRPC `ExecuteDispatcherPayload` behavior and avoids security gaps when using the REST endpoint.
+
+- **allowed_tools**: list of tool names allowed; empty list = all tools allowed; `['*']` = all tools.
+- **denied_tools**: blacklist; takes precedence over allowed_tools.
+
+Request body example:
+
+```json
+{
+  "messages": [...],
+  "allowed_tools": ["spawn_subagent", "search"],
+  "denied_tools": []
+}
+```
+
 ### Session Management
 
 Implement secure session handling:

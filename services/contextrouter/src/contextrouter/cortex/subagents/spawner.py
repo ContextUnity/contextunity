@@ -6,7 +6,7 @@ import logging
 import uuid
 from typing import Any, Dict, Optional
 
-from contextcore import ContextUnit
+from contextcore import ContextToken, ContextUnit
 from contextrouter.modules.grpc import get_worker_client
 
 from .prompt_generator import SubAgentPromptGenerator

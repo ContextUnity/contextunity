@@ -18,6 +18,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='productattribute',
             name='source_keys',
-            field=models.JSONField(blank=True, default=dict, help_text='Maps source system keys to this attribute. Example: {"horoshop": "brend", "prom": "brand_name"}', verbose_name='Source Keys'),
+            field=models.JSONField(blank=True, default=dict, help_text='Maps source system keys to this attribute. Example: {"source_a": "brand", "source_b": "brand_name"}', verbose_name='Source Keys'),
         ),
     ]

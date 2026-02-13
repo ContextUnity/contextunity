@@ -1,0 +1,43 @@
+# Publish to PyPI on release (tag). Configure PyPI token in repo secrets as TWINE_PASSWORD.
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      package:
+        description: 'Package to publish (e.g. contextrouter) or "all"'
+        required: true
+        default: 'all'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [contextcore, contextbrain, contextrouter, contextworker, contextcommerce, contextshield]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install workspace and twine
+        run: uv sync --all-packages && uv add --dev twine
+
+      - name: Build package
+        run: uv build --package ${{ matrix.package }}
+
+      - name: Publish to PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv run twine upload dist/*
+        working-directory: ${{ github.workspace }}/services/${{ matrix.package }}

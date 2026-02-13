@@ -9,6 +9,7 @@ from contextcore import (
     brain_pb2_grpc,
     get_context_unit_logger,
     load_shared_config_from_env,
+    register_service,
     setup_logging,
 )
 
@@ -24,7 +25,9 @@ logger = get_context_unit_logger(__name__)
 
 
 async def serve():
-    """Start the gRPC server."""
+    """Start the gRPC server. Config: .env loaded only via Config.load() (single entry)."""
+    from contextbrain.core.config import Config
+    Config.load()  # Load service .env once; port and rest from env
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextbrain")
 
@@ -38,17 +41,35 @@ async def serve():
         logger.info("Commerce Service registered")
 
     port = os.getenv("BRAIN_PORT", "50051")
+    instance_name = os.getenv("BRAIN_INSTANCE_NAME", "shared")
     server.add_insecure_port(f"[::]:{port}")
 
-    logger.info(f"Unified Brain Service starting on :{port} (ContextUnit Protocol)")
+    logger.info(f"Unified Brain Service starting on :{port} (instance={instance_name})")
     await server.start()
-    await server.wait_for_termination()
+
+    # Register in Redis for service discovery (ContextView, other services)
+    # BRAIN_TENANTS: comma-separated tenant IDs this Brain serves.
+    #   Empty = shared instance (serves all tenants).
+    #   Example: BRAIN_TENANTS=nszu → only nszu project discovers this Brain.
+    tenants_raw = os.getenv("BRAIN_TENANTS", "")
+    tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
+
+    heartbeat_task = await register_service(
+        service="brain",
+        instance=instance_name,
+        endpoint=f"localhost:{port}",
+        tenants=tenants,
+        metadata={"port": int(port)},
+    )
+
+    try:
+        await server.wait_for_termination()
+    finally:
+        if heartbeat_task:
+            heartbeat_task.cancel()
 
 
 if __name__ == "__main__":
     import asyncio
-
-    from dotenv import load_dotenv
-
-    load_dotenv()
+    # .env loaded in serve() via Config.load()
     asyncio.run(serve())

@@ -67,7 +67,7 @@ def categories_api(request):
 
     rows = []
     for cat in all_cats:
-        # Get image URL (local or Horoshop)
+        # Get image URL (local or external channel)
         image_url = ""
         if cat.image:
             try:

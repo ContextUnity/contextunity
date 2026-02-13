@@ -134,7 +134,7 @@ Admin UI → Mutator → HTMX Update → Save → HD Catalog
 ### Permission Model
 
 - **CATALOG_PATCH_*** — Product modification permissions
-- **HOROSHOP_*** — Horoshop API access permissions
+- **CHANNEL_*** — external channel API access permissions
 - **ContextToken** — Capability-based access control
 
 ### Multi-Tenant Isolation
@@ -146,5 +146,5 @@ Admin UI → Mutator → HTMX Update → Save → HD Catalog
 ## Next Steps
 
 - **[Admin Copilot](/architecture/admin-copilot/)** — Interactive UI with AI agents
-- **[Horoshop Integration](/architecture/horoshop/)** — API synchronization
+- **[Channel Integration](/architecture/)** — API synchronization
 - **[Site Sync](/architecture/site-sync/)** — XML/API data import architecture

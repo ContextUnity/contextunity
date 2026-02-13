@@ -1,10 +1,7 @@
 """
 Sync Module - Channel Synchronization.
 
-Temporal workflow for syncing products to external channels:
-- Horoshop (Ukrainian e-commerce platform)
-- Prom.ua (future)
-- Rozetka (future)
+Temporal workflow for syncing products to configured external channels.
 """
 
 from .workflow import SyncWorkflow

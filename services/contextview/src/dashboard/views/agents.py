@@ -97,18 +97,16 @@ def agent_hierarchy(request, trace_id: str = None):
     Args:
         trace_id: Optional trace ID to filter by specific trace
     """
-    import os
-    
+    from django.conf import settings
+
     # Get trace_id from query params if not in URL
     if not trace_id:
         trace_id = request.GET.get("trace_id")
-    
-    # Initialize Brain client
-    brain_endpoint = os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
-    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+    # Initialize Brain client (config from config.settings only)
     brain_client = BrainDataClient(
-        brain_endpoint=brain_endpoint,
-        redis_url=redis_url,
+        brain_endpoint=settings.CONTEXT_BRAIN_URL,
+        redis_url=settings.REDIS_URL,
     )
     
     # Get episodic events with provenance

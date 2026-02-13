@@ -11,7 +11,13 @@ from ...payloads import (
     SearchPayload,
     UpsertPayload,
 )
-from ..helpers import make_response, parse_unit
+from ..helpers import (
+    extract_token_from_context,
+    make_response,
+    parse_unit,
+    validate_token_for_read,
+    validate_token_for_write,
+)
 
 logger = get_context_unit_logger(__name__)
 
@@ -23,6 +29,8 @@ class KnowledgeHandlersMixin:
     async def Search(self, request, context):
         """Semantic/Hybrid search."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context)
         params = SearchPayload(**unit.payload)
 
         query_vec = (
@@ -56,6 +64,8 @@ class KnowledgeHandlersMixin:
     async def GraphSearch(self, request, context):
         """Graph traversal search."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context)
         return make_response(
             payload={"nodes": [], "edges": []},
             parent_unit=unit,  # Inherit trace_id and extend provenance
@@ -66,6 +76,8 @@ class KnowledgeHandlersMixin:
     async def CreateKGRelation(self, request, context):
         """Create Knowledge Graph relation."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context)
         params = CreateKGRelationPayload(**unit.payload)
 
         from ..storage.postgres.models import GraphEdge
@@ -97,6 +109,8 @@ class KnowledgeHandlersMixin:
     async def Upsert(self, request, context):
         """Generic content upsert."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context)
         params = UpsertPayload(**unit.payload)
 
         from ..ingest import IngestionService
@@ -117,6 +131,8 @@ class KnowledgeHandlersMixin:
     async def QueryMemory(self, request, context):
         """Hybrid search for relevant knowledge (legacy, use Search)."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context)
         params = QueryMemoryPayload(**unit.payload)
 
         query_vec = (

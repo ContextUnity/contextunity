@@ -33,7 +33,7 @@ from fastmcp import FastMCP  # noqa: E402
 mcp = FastMCP(
     "ContextCommerce",
     instructions=(
-        "ContextCommerce PIM — Product Information Management for Traverse e-commerce.\n\n"
+        "ContextCommerce PIM — Product Information Management for external commerce projects.\n\n"
         "## Available Tools\n\n"
         "### Products (tag: products)\n"
         "- `search_products` — Search Oscar catalogue products by name, brand, category, structure, stock\n"

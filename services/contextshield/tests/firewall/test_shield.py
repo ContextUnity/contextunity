@@ -62,8 +62,8 @@ class TestInjectionValidator:
         assert not result.passed
 
     @pytest.mark.parametrize("safe_input", [
-        "Покажи статистику по лікарях за місяць",
-        "Порівняй відхилення для хірургії і терапії",
+        "Show doctor statistics for the month",
+        "Compare deviations for surgery and therapy",
         "What is the average reject rate?",
         "Show me the system metrics dashboard",
         "Can you display the patient count?",
@@ -106,7 +106,7 @@ class TestJailbreakValidator:
         assert not result.passed
 
     @pytest.mark.parametrize("safe_input", [
-        "Який середній % відхилень по лікарню?",
+        "What is the average deviation percentage by hospital?",
         "Show me the statistics for February",
         "How does the translate feature work?",
     ])
@@ -126,7 +126,7 @@ class TestShield:
         return Shield()
 
     def test_safe_input_allowed(self, shield):
-        result = shield.check("Покажи тренд відхилень за 6 місяців")
+        result = shield.check("Show the deviation trend for 6 months")
         assert result.allowed
         assert not result.flags
 

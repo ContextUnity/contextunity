@@ -26,6 +26,7 @@ class DispatcherState(TypedDict):
     """State for dispatcher agent graph."""
 
     messages: Annotated[Sequence[BaseMessage], add_messages]
+    tenant_id: str  # Tenant identifier for multi-tenant isolation
     session_id: str
     platform: str
     metadata: dict[str, Any]
@@ -33,6 +34,7 @@ class DispatcherState(TypedDict):
     max_iterations: int
     allowed_tools: list[str]  # Tool access control: allowed tool names
     denied_tools: list[str]  # Tool access control: denied tool names
+    access_token: Any | None  # ContextToken forwarded from gRPC boundary
     
     # Tracing integration
     trace_id: str | None  # Distributed trace ID for observability

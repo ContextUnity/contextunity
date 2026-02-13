@@ -17,10 +17,10 @@ contextunity/
 │   ├── contextview/        # Frontend — real-time AI interface
 │   ├── contextspatial/     # Immersive — VR/AR, spatial data
 │   └── contextworkshop/    # IDE — visual agent builder
-├── docs/                   # Documentation sites
-├── plans/                  # Implementation plans
+├── docs/                   # Doc sites (Astro) + ecosystem .md; landing: docs/unity/; service ref: services/*/*-fulldoc.md
+├── plans/                  # All implementation plans (by theme); see plans/readme.md
 ├── tests/                  # Integration tests
-├── deploy/                 # Docker, Pulumi, infrastructure
+├── infrastructure/         # Deploy, Docker, run scripts (replaces deploy/ + scripts/)
 ├── rules/                  # Shared linting/quality rules
 └── pyproject.toml          # uv workspace root
 ```
@@ -47,9 +47,8 @@ All business logic lives in **project repositories**, not here.
 Services provide infrastructure, protocols, and AI capabilities.
 
 ### Projects (separate repositories)
-- **[traverse](https://github.com/ContextUnity/traverse)** — Outdoor equipment PIM & Horoshop sync
-- **[pinkpony](https://github.com/ContextUnity/pinkpony)** — Solarpunk News Agency
-- **[nszu-report-analyst](https://github.com/ContextUnity/nszu-report-analyst)** — Medical reporting analytics (ContextMed)
+- Project repositories live under `cu-projects/` and integrate through service APIs.
+- Keep all project-specific business logic, taxonomy content, and deployment behavior in project repos only.
 
 ## Communication Protocol
 

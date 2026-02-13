@@ -57,7 +57,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='brandpage',
             name='external_id',
-            field=models.CharField(blank=True, db_index=True, help_text='ID from Horoshop', max_length=64, null=True, unique=True, verbose_name='External ID'),
+            field=models.CharField(blank=True, db_index=True, help_text='ID from external source system', max_length=64, null=True, unique=True, verbose_name='External ID'),
         ),
         migrations.AddField(
             model_name='technologycategorypage',

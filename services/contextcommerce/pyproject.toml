@@ -1,8 +1,8 @@
 [project]
 name = "contextcommerce"
-version = "0.2.0"
+version = "0.3.0"
 description = "Headless PIM & Commerce Backend for ContextUnity — product catalog and supplier harvesting"
-readme = "README.md"
+readme = "readme.md"
 requires-python = ">=3.13"
 authors = [
     { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
