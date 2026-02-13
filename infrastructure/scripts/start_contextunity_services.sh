@@ -18,7 +18,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Repo root: we are in infrastructure/scripts
 CU_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-PROJECTS_ROOT="${PROJECTS_ROOT:-$CU_ROOT/projects}"
+PROJECTS_ROOT="${PROJECTS_ROOT:-$HOME/Projects/cu-projects}"
 
 # Load service-level env (infra-only: ports, DB URLs, Redis).
 # Project-specific config (models, prompts) is passed via gRPC payload.
@@ -305,10 +305,10 @@ check_status() {
     fi
     
     # Check ContextView
-    if lsof -Pi :8000 -sTCP:LISTEN -t >/dev/null 2>&1; then
-        echo -e "${GREEN}✅ ContextView:8000 - RUNNING${NC}"
+    if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
+        echo -e "${GREEN}✅ ContextView:8300 - RUNNING${NC}"
     else
-        echo -e "${YELLOW}❌ ContextView:8000 - NOT RUNNING${NC}"
+        echo -e "${YELLOW}❌ ContextView:8300 - NOT RUNNING${NC}"
     fi
     
     # Check Redis (may be in different projects)
@@ -332,8 +332,8 @@ start_view() {
     cd "$CU_ROOT/services/contextview"
     
     # Check if already running
-    if lsof -Pi :8000 -sTCP:LISTEN -t >/dev/null 2>&1; then
-        echo -e "${YELLOW}⚠️  ContextView already running on :8000${NC}"
+    if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
+        echo -e "${YELLOW}⚠️  ContextView already running on :8300${NC}"
         return
     fi
     
@@ -355,11 +355,11 @@ start_view() {
     fi
     
     # Start in background
-    uv run python manage.py runserver 0.0.0.0:8000 > /tmp/contextview.log 2>&1 &
+    uv run python manage.py runserver 0.0.0.0:8300 > /tmp/contextview.log 2>&1 &
     VIEW_PID=$!
     echo $VIEW_PID > /tmp/contextview.pid
-    echo -e "${GREEN}✅ ContextView started (PID: $VIEW_PID, Port: 8000)${NC}"
-    echo "   URL: http://localhost:8000"
+    echo -e "${GREEN}✅ ContextView started (PID: $VIEW_PID, Port: 8300)${NC}"
+    echo "   URL: http://localhost:8300"
     echo "   Logs: tail -f /tmp/contextview.log"
     sleep 2
 }
