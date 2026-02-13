@@ -1,0 +1,90 @@
+name: Pulumi Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: 'Pulumi stack name'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - prod
+      command:
+        description: 'Pulumi command'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - up
+  # Uncomment to enable automatic deployments on push:
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - 'cicd/gcloud/**'
+  #     - '.github/workflows/pulumi-deploy.yml'
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: us-central1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+
+      - name: Google Auth (WIF)
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          # This automatically sets up GOOGLE_APPLICATION_CREDENTIALS for ADC
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Install Pulumi CLI
+        uses: pulumi/actions@v6
+        with:
+          pulumi-version: latest
+
+      - name: Install dependencies
+        working-directory: cicd/gcloud
+        run: |
+          uv sync
+
+      - name: Run Pulumi ${{ github.event.inputs.command }}
+        working-directory: cicd/gcloud
+        run: |
+          uv run pulumi ${{ github.event.inputs.command }} --stack ${{ github.event.inputs.stack }} --yes
+        env:
+          # WIF auth already sets up ADC, but we can also set project explicitly
+          PROJECT_ID: ${{ env.PROJECT_ID }}
+          REGION: ${{ env.REGION }}
+
+
+
+
+
+

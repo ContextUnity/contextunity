@@ -1,0 +1,357 @@
+"""Admin Client for ContextUnity Admin API."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+import grpc
+
+from contextcore import ContextUnit, admin_pb2_grpc
+
+logger = logging.getLogger(__name__)
+
+
+class AdminClient:
+    """Client for ContextUnity Admin gRPC Service."""
+    
+    def __init__(self, endpoint: str, mode: str = "grpc"):
+        self.endpoint = endpoint
+        self.mode = mode
+        self._channel = None
+        self._stub = None
+    
+    async def _ensure_connected(self):
+        """Ensure gRPC connection is established."""
+        if not self._channel:
+            self._channel = grpc.aio.insecure_channel(self.endpoint)
+            self._stub = admin_pb2_grpc.AdminServiceStub(self._channel)
+    
+    async def get_service_health(self) -> ContextUnit:
+        """Get health status of all services."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetServiceHealth(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_service_metrics(self, service_endpoint: str) -> ContextUnit:
+        """Get detailed metrics for a service."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"service_endpoint": service_endpoint},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetServiceMetrics(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def check_service_connectivity(self, service_endpoint: str) -> ContextUnit:
+        """Test connectivity to a service."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"service_endpoint": service_endpoint},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.CheckServiceConnectivity(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_memory_stats(self, tenant_id: Optional[str] = None) -> ContextUnit:
+        """Get statistics for all memory layers."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"tenant_id": tenant_id} if tenant_id else {},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetMemoryStats(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_memory_layer_stats(
+        self,
+        layer: str,
+        tenant_id: Optional[str] = None,
+    ) -> ContextUnit:
+        """Get statistics for a specific memory layer."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={
+                "layer": layer,
+                "tenant_id": tenant_id,
+            },
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetMemoryLayerStats(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_memory_usage(self, tenant_id: Optional[str] = None) -> ContextUnit:
+        """Get memory usage breakdown."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"tenant_id": tenant_id} if tenant_id else {},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetMemoryUsage(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def list_agents(self, service: Optional[str] = None) -> ContextUnit:
+        """List all agents."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"service": service} if service else {},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.ListAgents(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_agent_config(self, agent_id: str) -> ContextUnit:
+        """Get agent configuration."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"agent_id": agent_id},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetAgentConfig(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def update_agent_permissions(
+        self,
+        agent_id: str,
+        permissions: List[str],
+    ) -> ContextUnit:
+        """Update agent permissions."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={
+                "agent_id": agent_id,
+                "permissions": permissions,
+            },
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.UpdateAgentPermissions(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_agent_activity(
+        self,
+        agent_id: str,
+        hours: int = 24,
+    ) -> ContextUnit:
+        """Get agent activity log."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={
+                "agent_id": agent_id,
+                "hours": hours,
+            },
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetAgentActivity(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_trace_details(self, trace_id: str) -> ContextUnit:
+        """Get trace details."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"trace_id": trace_id},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetTraceDetails(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def search_traces(
+        self,
+        service: Optional[str] = None,
+        agent_id: Optional[str] = None,
+        status: Optional[str] = None,
+        hours: int = 24,
+    ) -> ContextUnit:
+        """Search traces."""
+        await self._ensure_connected()
+        
+        payload = {"hours": hours}
+        if service:
+            payload["service"] = service
+        if agent_id:
+            payload["agent_id"] = agent_id
+        if status:
+            payload["status"] = status
+        
+        unit = ContextUnit(
+            payload=payload,
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.SearchTraces(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_trace_chain_of_thought(self, trace_id: str) -> ContextUnit:
+        """Get trace chain of thought."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"trace_id": trace_id},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetTraceChainOfThought(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_system_analytics(self, hours: int = 24) -> ContextUnit:
+        """Get system analytics."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"hours": hours},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetSystemAnalytics(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_error_analytics(self, hours: int = 24) -> ContextUnit:
+        """Get error analytics."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"hours": hours},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetErrorAnalytics(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_performance_analytics(self, hours: int = 24) -> ContextUnit:
+        """Get performance analytics."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"hours": hours},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetPerformanceAnalytics(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def detect_errors(self) -> ContextUnit:
+        """Detect errors."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.DetectErrors(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def heal_service(
+        self,
+        service_endpoint: str,
+        error_type: Optional[str] = None,
+    ) -> ContextUnit:
+        """Heal a service."""
+        await self._ensure_connected()
+        
+        payload = {"service_endpoint": service_endpoint}
+        if error_type:
+            payload["error_type"] = error_type
+        
+        unit = ContextUnit(
+            payload=payload,
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.HealService(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_healing_status(
+        self,
+        service_endpoint: Optional[str] = None,
+    ) -> ContextUnit:
+        """Get healing status."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"service_endpoint": service_endpoint} if service_endpoint else {},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetHealingStatus(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def get_service_logs(
+        self,
+        service_endpoint: str,
+        lines: int = 100,
+    ) -> ContextUnit:
+        """Get service logs."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={
+                "service_endpoint": service_endpoint,
+                "lines": lines,
+            },
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.GetServiceLogs(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def restart_agent(self, agent_id: str) -> ContextUnit:
+        """Restart an agent."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"agent_id": agent_id},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.RestartAgent(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def pause_agent(self, agent_id: str) -> ContextUnit:
+        """Pause an agent."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"agent_id": agent_id},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.PauseAgent(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+    
+    async def resume_agent(self, agent_id: str) -> ContextUnit:
+        """Resume an agent."""
+        await self._ensure_connected()
+        
+        unit = ContextUnit(
+            payload={"agent_id": agent_id},
+            provenance=["unity:admin"],
+        )
+        
+        response = await self._stub.ResumeAgent(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)

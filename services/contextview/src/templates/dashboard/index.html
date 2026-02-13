@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Dashboard — ContextUnity{% endblock %}
+
+{% block content %}
+<!-- ── KPI strip ── -->
+<div class="flex gap-2.5 my-3.5 flex-wrap">
+
+  <div
+    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-indigo-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+    <span class="text-xl">🤖</span>
+    <div class="flex flex-col">
+      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ totals.total|floatformat:0 }}</span>
+      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Executions</span>
+      <span class="text-[.65rem] text-[--cm-muted]">{{ active_agents }}/{{ total_agents }} agents active</span>
+    </div>
+  </div>
+
+  <div
+    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-green-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+    <span class="text-xl">✅</span>
+    <div class="flex flex-col">
+      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ totals.completed|floatformat:0 }}</span>
+      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Completed</span>
+      <span class="text-[.65rem] text-[--cm-muted]">{{ success_rate }}% success rate</span>
+    </div>
+  </div>
+
+  <div
+    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-red-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+    <span class="text-xl">❌</span>
+    <div class="flex flex-col">
+      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ totals.failed|floatformat:0 }}</span>
+      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Failed</span>
+      <span class="text-[.65rem] text-[--cm-muted]">{{ failure_rate }}% · {{ error_agents }} agents</span>
+    </div>
+  </div>
+
+  <div
+    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-amber-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+    <span class="text-xl">⏳</span>
+    <div class="flex flex-col">
+      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ totals.running|floatformat:0 }}</span>
+      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Running</span>
+    </div>
+  </div>
+
+  <div
+    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-purple-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+    <span class="text-xl">💾</span>
+    <div class="flex flex-col">
+      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ total_memory_items|floatformat:0 }}</span>
+      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Memory Items</span>
+    </div>
+  </div>
+
+  <div
+    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-indigo-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
+    <span class="text-xl">💚</span>
+    <div class="flex flex-col">
+      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ services_healthy }}/{{ services_total }}</span>
+      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Services</span>
+      <span class="text-[.65rem] text-[--cm-muted]">{{ avg_duration_ms }}ms avg</span>
+    </div>
+  </div>
+</div>
+
+<!-- ── Chart section ── -->
+<div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] p-4 mb-4 transition-colors">
+  <div class="flex items-center gap-2 mb-2">
+    <div class="flex gap-1 flex-wrap flex-1 min-w-0" id="chart-tabs">
+      <span
+        class="px-3 py-1 rounded-[14px] border border-transparent text-xs cursor-pointer whitespace-nowrap transition-all bg-indigo-500 text-white font-semibold"
+        onclick="switchChartRange('{{ time_range }}')">{{ time_range }}</span>
+    </div>
+  </div>
+  <div class="overflow-hidden transition-all duration-300 max-h-[400px] opacity-100" id="chart-body">
+    <div id="service-chart" style="width:100%; height:300px;"></div>
+  </div>
+</div>
+
+<!-- ── Services table ── -->
+<div class="grid grid-cols-1 gap-4 items-start">
+  <div>
+    <div class="text-sm font-bold uppercase tracking-wide text-[--cm-muted] my-4 flex items-center gap-1.5">🔧
+      Services</div>
+    <div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] overflow-hidden transition-colors">
+      <table class="w-full border-collapse">
+        <thead>
+          <tr class="bg-[--cm-surface-elevated] border-b border-[--cm-border]">
+            <th class="text-left px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Service</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Total</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Completed</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Failed</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Success Rate</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Avg Duration</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for service in services %}
+          <tr class="border-b border-[--cm-border] hover:bg-[--cm-surface-elevated] transition-colors">
+            <td class="px-4 py-2 text-sm font-medium">{{ service.service }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ service.total }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums text-green-600">{{ service.completed }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums text-red-600">{{ service.failed }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ service.success_rate }}%</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ service.avg_duration_ms }}ms</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── Top Agents ── -->
+<div class="grid grid-cols-1 gap-4 items-start mt-4">
+  <div>
+    <div class="text-sm font-bold uppercase tracking-wide text-[--cm-muted] my-4 flex items-center gap-1.5">🤖
+      Top Agents</div>
+    <div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] overflow-hidden transition-colors">
+      <table class="w-full border-collapse">
+        <thead>
+          <tr class="bg-[--cm-surface-elevated] border-b border-[--cm-border]">
+            <th class="text-left px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Agent</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Total</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Completed</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Failed</th>
+            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Success Rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for agent in agents %}
+          <tr class="border-b border-[--cm-border] hover:bg-[--cm-surface-elevated] transition-colors">
+            <td class="px-4 py-2 text-sm font-medium">
+              <a href="{% url 'dashboard:agent_detail' agent.agent_id %}" class="text-indigo-600 hover:text-indigo-800">
+                {{ agent.name }}
+              </a>
+            </td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ agent.total }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums text-green-600">{{ agent.completed }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums text-red-600">{{ agent.failed }}</td>
+            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ agent.success_rate }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script>
+  const chart = echarts.init(document.getElementById('service-chart'));
+  
+  const option = {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' }
+    },
+    legend: {
+      data: ['Completed', 'Failed']
+    },
+    xAxis: {
+      type: 'category',
+      data: {{ chart_labels|safe }}
+    },
+    yAxis: {
+      type: 'value'
+    },
+    series: [
+      {
+        name: 'Completed',
+        type: 'bar',
+        data: {{ chart_completed|safe }},
+        itemStyle: { color: '#10b981' }
+      },
+      {
+        name: 'Failed',
+        type: 'bar',
+        data: {{ chart_failed|safe }},
+        itemStyle: { color: '#ef4444' }
+      }
+    ]
+  };
+  
+  chart.setOption(option);
+  
+  function switchChartRange(range) {
+    window.location.href = '?range=' + range;
+  }
+</script>
+{% endblock %}

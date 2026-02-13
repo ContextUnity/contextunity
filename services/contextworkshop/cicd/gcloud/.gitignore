@@ -1,0 +1,38 @@
+# Pulumi
+.pulumi/
+*.yaml
+!Pulumi.yaml
+!Pulumi.*.yaml.example
+
+# Service account keys (break-glass only, never commit)
+*-key.json
+*-deployer-key.json
+*-ingestion-key.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+
+
+
+
+

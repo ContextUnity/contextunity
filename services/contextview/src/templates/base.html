@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}ContextUnity{% endblock %}</title>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <style>
+        :root {
+            --cm-surface: #ffffff;
+            --cm-surface-elevated: #f9fafb;
+            --cm-border: #e5e7eb;
+            --cm-text: #111827;
+            --cm-muted: #6b7280;
+        }
+        [data-theme="dark"] {
+            --cm-surface: #1f2937;
+            --cm-surface-elevated: #374151;
+            --cm-border: #4b5563;
+            --cm-text: #f9fafb;
+            --cm-muted: #9ca3af;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--cm-surface-elevated);
+            color: var(--cm-text);
+            margin: 0;
+            padding: 1rem;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+    </style>
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <div class="container">
+        <nav class="mb-4">
+            <a href="{% url 'dashboard:index' %}" class="text-xl font-bold">ContextUnity</a>
+            <a href="{% url 'dashboard:agents_list' %}" class="ml-4">Agents</a>
+            <a href="{% url 'dashboard:events_search' %}" class="ml-4">Events</a>
+            <a href="{% url 'dashboard:memory_stats' %}" class="ml-4">Memory</a>
+            <a href="{% url 'dashboard:traces_search' %}" class="ml-4">Traces</a>
+        </nav>
+        
+        {% block content %}{% endblock %}
+    </div>
+    
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
