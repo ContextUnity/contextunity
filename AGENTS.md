@@ -25,11 +25,26 @@ Guidance for AI agents and contributors working in the ContextUnity monorepo.
   - `plans/execution_master_plan.md`
   - `docs/documentation_alignment.md`
 
-## Configuration (single entry, no project .env outside config)
+## Configuration (STRICT — single entry, no project .env outside config)
 
-- **Single entry per service:** Each service has one place that loads configuration (and, if any, its own `.env`). All code must read settings from that config (e.g. Django `settings`, `get_config()`, `Config.load()`); do not call `os.getenv()` for service settings outside the config module, and do not call `load_dotenv()` outside the config entry point.
+- **Single entry per service:** Each service has one place that loads configuration (and, if any, its own `.env`). All code must read settings from that config (e.g. Django `settings`, `get_config()`, `Config.load()`).
+- **🚫 FORBIDDEN: direct `os.getenv()` / `os.environ` for managed settings.** All settings defined in `SharedConfig` or `SharedSecurityConfig` MUST be accessed through the config object, NOT through `os.getenv()`. The ONLY exception is the config loading module itself (`config.py`, `settings.py`).
+- **Managed settings include:** `CONTEXTUNITY_SECRET_KEY`, `REDIS_URL`, `LOG_LEVEL`, `SIGNING_BACKEND`, `SIGNING_KEY_ID`, `TENANT_ID`, `OTEL_ENABLED`, and all `SharedSecurityConfig` fields.
 - **Project `.env` only via infrastructure:** Application project `.env` (e.g. `projects/<project_name>/.env`) must **not** be loaded by service code. The only way project env reaches a process is: **infrastructure script** sources `project/.env` and then starts the service; the service then reads already-set `os.environ` through its **own** config module only.
-- **Service `.env`:** A service may have its own `.env` under its directory (e.g. `services/contextview/.env`). Only that service’s config (e.g. `config/settings.py`, `contextworker/config.py`, `Config.load()`) may load it.
+- **Service `.env`:** A service may have its own `.env` under its directory (e.g. `services/contextview/.env`). Only that service's config (e.g. `config/settings.py`, `contextworker/config.py`, `Config.load()`) may load it.
+- **Adding new env vars:** Always add to `SharedConfig` / `SharedSecurityConfig` first, then reference from service configs. Never scatter raw `os.getenv()` calls.
+
+## Security (STRICT — ContextUnit Protocol)
+
+- **ContextUnit Protocol** (NOT "Biscuit") — our native capability-based access control. `ContextToken` provides permissions, tenant isolation, TTL, and attenuation.
+- **SharedSecurityConfig** — unified security config in contextcore. Services MUST NOT define standalone `SecurityConfig` classes. Extend `SharedSecurityConfig` if service-specific fields are needed.
+- **SigningBackend** — abstract signing interface in `contextcore.signing`. Three implementations:
+  - `HmacBackend` — Phase 0 (dev/staging, symmetric shared secret)
+  - `Ed25519Backend` — Phase 1 (production, asymmetric: Router signs, others verify)
+  - `KmsBackend` — Phase 2 (enterprise, cloud KMS/HSM)
+- **Token handling:** Always use `contextcore.token_utils` (`serialize_token`, `parse_token_string`). Never write inline HMAC/crypto in services.
+- **gRPC protos:** Import from `contextcore` (`from contextcore import brain_pb2`), never local copies.
+- **Architecture conformance tests:** `tests/test_architecture_conformance.py` enforces all of the above. Run before every PR.
 
 ## Project-agnostic design
 

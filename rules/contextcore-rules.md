@@ -76,18 +76,39 @@ worker:gardener               # Worker workflow
 - **Trace Propagation**: Propagate `trace_id` across all service boundaries
 - **Telemetry**: OpenTelemetry (OTEL) compatible formats
 
-## Authorization: ContextToken
+## Authorization: ContextUnit Protocol (NOT Biscuit)
 - `token_id`: Unique identifier for audit trails
-- `permissions`: Capability strings (e.g., "catalog:read", "product:write")
+- `permissions`: Capability strings (e.g., "catalog:read", "dispatcher:execute")
+- `allowed_tenants`: Tenant isolation — empty = admin (all tenants)
 - `exp_unix`: Expiration timestamp
+- **Attenuation**: `TokenBuilder.attenuate()` reduces permissions (no escalation)
 
-ContextToken validates against `ContextUnit.security` for access control.
+ContextToken validates against `ContextUnit.security` (SecurityScopes) for access.
+
+### SigningBackend (contextcore.signing)
+- `HmacBackend`: Phase 0 (dev/staging, symmetric shared secret)
+- `Ed25519Backend`: Phase 1 (production, asymmetric: Router signs, others verify-only)
+- `KmsBackend`: Phase 2 (enterprise, Cloud KMS/HSM, kid-based rotation)
+
+### Token handling rules
+- ALWAYS use `contextcore.token_utils` (`serialize_token`, `parse_token_string`)
+- NEVER write inline HMAC/crypto code in services
+- ALWAYS pass `backend=` or `secret_key=` explicitly, avoid env fallbacks
 
 ## Technical Standards
 1. **Pydantic Validation**: All payload validation via Pydantic models
 2. **SDK Wrapper**: All common operations exposed via `BrainClient`/`WorkerClient`
 3. **gRPC Contracts**: `.proto` files define service boundaries (ContextUnit only)
-4. **Shared Config**: Pydantic settings for cross-service configuration
+4. **SharedConfig + SharedSecurityConfig**: Pydantic settings for cross-service configuration
+5. **SigningBackend**: Token signing/verification in `contextcore.signing`
+
+## 🚫 Configuration Rules (STRICT)
+1. **No direct `os.getenv()`** for managed settings — use config objects
+2. **No standalone `SecurityConfig`** — extend `SharedSecurityConfig`
+3. **No inline HMAC** — use `SigningBackend` via `contextcore.signing`
+4. **No local proto imports** — import from `contextcore`
+5. **All public modules must have `__all__`** — explicit exports only
+6. **Architecture conformance**: `tests/test_architecture_conformance.py` enforces all rules
 
 ## Development Constraints
 - **Zero Business Logic**: Core contains only types, interfaces, and primitives
