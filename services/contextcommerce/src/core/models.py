@@ -2,9 +2,8 @@
 
 from django.db import models
 from django.utils.translation import gettext_lazy as _
-from wagtail.contrib.settings.models import BaseSiteSetting, register_setting
 from wagtail.admin.panels import FieldPanel, MultiFieldPanel
-
+from wagtail.contrib.settings.models import BaseSiteSetting, register_setting
 
 # European languages (without Russian)
 EUROPEAN_LANGUAGES = [

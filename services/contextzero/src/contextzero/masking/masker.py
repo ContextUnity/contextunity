@@ -20,11 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Transforms for special columns
 TRANSFORMS = {
-    "age_bucket": lambda v: (
-        f"{(int(v) // 10) * 10}-{(int(v) // 10) * 10 + 9}"
-        if str(v).isdigit()
-        else str(v)
-    ),
+    "age_bucket": lambda v: f"{(int(v) // 10) * 10}-{(int(v) // 10) * 10 + 9}" if str(v).isdigit() else str(v),
 }
 
 
@@ -67,9 +63,7 @@ class PIIMasker:
 
             def _replace(match: re.Match, r: EntityRule = rule) -> str:
                 real_value = match.group(0)
-                return self._store.get_or_create_token(
-                    real_value, r.entity_type, r.prefix
-                )
+                return self._store.get_or_create_token(real_value, r.entity_type, r.prefix)
 
             masked = pattern.sub(_replace, masked)
 
@@ -129,9 +123,7 @@ class PIIMasker:
             count = 0
             for idx, val in result[col].items():
                 if val is not None and str(val).strip():
-                    token = self._store.get_or_create_token(
-                        str(val), rule.entity_type, rule.prefix
-                    )
+                    token = self._store.get_or_create_token(str(val), rule.entity_type, rule.prefix)
                     result.at[idx, col] = token
                     count += 1
             entity_counts[rule.entity_type] = count
@@ -145,9 +137,7 @@ class PIIMasker:
 
         return result
 
-    def mask_dict(
-        self, data: dict, column_rules: dict[str, EntityRule] | None = None
-    ) -> dict:
+    def mask_dict(self, data: dict, column_rules: dict[str, EntityRule] | None = None) -> dict:
         """Mask PII values in a dict using column_rules.
 
         Args:
@@ -162,9 +152,7 @@ class PIIMasker:
         for key, value in data.items():
             if key in rules and value is not None and str(value).strip():
                 rule = rules[key]
-                result[key] = self._store.get_or_create_token(
-                    str(value), rule.entity_type, rule.prefix
-                )
+                result[key] = self._store.get_or_create_token(str(value), rule.entity_type, rule.prefix)
             else:
                 result[key] = value
         return result

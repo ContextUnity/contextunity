@@ -6,15 +6,14 @@ Provides:
 - FacetedSearchView: Full search results page (compatibility alias)
 """
 
+from django.contrib.postgres.search import TrigramSimilarity
 from django.http import JsonResponse
 from django.views import View
 from django.views.generic import ListView
-from django.contrib.postgres.search import TrigramSimilarity
-
 from oscar.core.loading import get_model
 
-from .search_handlers import PostgresSearchHandler
 from .facets import FacetBuilder
+from .search_handlers import PostgresSearchHandler
 
 Product = get_model("catalogue", "Product")
 

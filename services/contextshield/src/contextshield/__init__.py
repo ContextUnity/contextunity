@@ -38,44 +38,44 @@ PII Masking (provided by ContextZero):
     from contextzero.masking import PIIMasker, PIIUnmasker, MappingStore
 """
 
-from contextshield.firewall import (
-    Shield,
-    ShieldResult,
-    ShieldBlockedError,
-    PIIValidator,
-    RAGContextValidator,
-)
-from contextshield.policy import (
-    PolicyEngine,
-    Policy,
-    PolicyResult,
-    PermissionCondition,
-    TenantCondition,
-    OperationCondition,
-    TimeCondition,
-    ContextCondition,
-)
-from contextshield.delegation import (
-    DelegationChain,
-    ChainToken,
-    AttenuationBlock,
-)
-from contextshield.revocation import (
-    RevocationStore,
-)
 from contextshield.audit import (
-    AuditTrail,
     AuditEvent,
     AuditEventType,
-)
-from contextshield.middleware import (
-    ShieldMiddleware,
-    MiddlewareConfig,
-    MiddlewareResult,
+    AuditTrail,
 )
 from contextshield.compliance import (
     ComplianceChecker,
     ComplianceReport,
+)
+from contextshield.delegation import (
+    AttenuationBlock,
+    ChainToken,
+    DelegationChain,
+)
+from contextshield.firewall import (
+    PIIValidator,
+    RAGContextValidator,
+    Shield,
+    ShieldBlockedError,
+    ShieldResult,
+)
+from contextshield.middleware import (
+    MiddlewareConfig,
+    MiddlewareResult,
+    ShieldMiddleware,
+)
+from contextshield.policy import (
+    ContextCondition,
+    OperationCondition,
+    PermissionCondition,
+    Policy,
+    PolicyEngine,
+    PolicyResult,
+    TenantCondition,
+    TimeCondition,
+)
+from contextshield.revocation import (
+    RevocationStore,
 )
 from contextshield.tls import (
     TLSConfig,

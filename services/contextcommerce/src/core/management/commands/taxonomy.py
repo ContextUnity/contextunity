@@ -1,7 +1,9 @@
-import yaml
 import logging
-from django.core.management.base import BaseCommand
+
+import yaml
 from contextcore import ContextUnit
+from django.core.management.base import BaseCommand
+
 from src.core.clients import BrainClient
 
 logger = logging.getLogger(__name__)
@@ -16,9 +18,7 @@ class Command(BaseCommand):
             choices=["load", "dump"],
             help="load (YAML -> DB) or dump (DB -> YAML)",
         )
-        parser.add_argument(
-            "--domain", choices=["category", "color", "size"], required=True
-        )
+        parser.add_argument("--domain", choices=["category", "color", "size"], required=True)
         parser.add_argument("--file", required=True, help="Path to YAML file")
         parser.add_argument("--tenant", default="default", help="Tenant ID")
 
@@ -61,9 +61,7 @@ class Command(BaseCommand):
                 _ = data.get("size_taxonomy", {})
                 # ... loop through size groups ...
 
-            self.stdout.write(
-                self.style.SUCCESS(f"Successfully loaded {domain} taxonomy")
-            )
+            self.stdout.write(self.style.SUCCESS(f"Successfully loaded {domain} taxonomy"))
 
         elif action == "dump":
             self.stdout.write(f"Dumping {domain} from DB into {file_path}...")
@@ -78,19 +76,13 @@ class Command(BaseCommand):
             elif domain == "color":
                 color_tax = {}
                 for res in results:
-                    color_tax[res.payload["name"]] = {
-                        "synonyms": res.payload["keywords"]
-                    }
+                    color_tax[res.payload["name"]] = {"synonyms": res.payload["keywords"]}
                 output_data = {"color_taxonomy": color_tax}
 
             with open(file_path, "w", encoding="utf-8") as f:
                 yaml.dump(output_data, f, allow_unicode=True, sort_keys=False)
 
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"Successfully dumped {domain} taxonomy to {file_path}"
-                )
-            )
+            self.stdout.write(self.style.SUCCESS(f"Successfully dumped {domain} taxonomy to {file_path}"))
 
     def _recursive_load_categories(self, client, tenant, nodes, path_prefix=""):
         for name, node in nodes.items():
@@ -109,6 +101,4 @@ class Command(BaseCommand):
 
             children = node.get("children", {})
             if children:
-                self._recursive_load_categories(
-                    client, tenant, children, f"{full_path}."
-                )
+                self._recursive_load_categories(client, tenant, children, f"{full_path}.")

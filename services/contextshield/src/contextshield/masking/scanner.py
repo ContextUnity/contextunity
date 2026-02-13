@@ -54,9 +54,7 @@ class PostMaskScanner:
                 from presidio_analyzer import AnalyzerEngine
 
                 self._presidio = AnalyzerEngine()
-                logger.info(
-                    "Presidio analyzer initialized for language: %s", presidio_language
-                )
+                logger.info("Presidio analyzer initialized for language: %s", presidio_language)
             except ImportError:
                 logger.warning(
                     "presidio-analyzer not installed — ML-based PII detection disabled. "
@@ -171,7 +169,5 @@ class PIILeakageError(Exception):
 
     def __init__(self, leaks: list[PIILeak]) -> None:
         self.leaks = leaks
-        details = ", ".join(
-            f"{leak.column}[{leak.row}]:{leak.leak_type}" for leak in leaks[:5]
-        )
+        details = ", ".join(f"{leak.column}[{leak.row}]:{leak.leak_type}" for leak in leaks[:5])
         super().__init__(f"PII detected in {len(leaks)} location(s): {details}")

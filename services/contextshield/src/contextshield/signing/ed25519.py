@@ -21,13 +21,12 @@ import base64
 import logging
 from pathlib import Path
 
+from contextcore.signing import SignedPayload
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-
-from contextcore.signing import SignedPayload
 
 logger = logging.getLogger(__name__)
 
@@ -62,14 +61,9 @@ class Ed25519Backend:
             logger.info("Ed25519Backend: loaded private key (SIGNER mode), kid=%s", kid)
         elif public_key_path:
             self._public_key = self._load_public_key(public_key_path)
-            logger.info(
-                "Ed25519Backend: loaded public key (VERIFIER mode), kid=%s", kid
-            )
+            logger.info("Ed25519Backend: loaded public key (VERIFIER mode), kid=%s", kid)
         else:
-            raise ValueError(
-                "Ed25519Backend requires either private_key_path (signer) "
-                "or public_key_path (verifier)"
-            )
+            raise ValueError("Ed25519Backend requires either private_key_path (signer) or public_key_path (verifier)")
 
     @property
     def algorithm(self) -> str:
@@ -98,8 +92,7 @@ class Ed25519Backend:
         """
         if self._private_key is None:
             raise RuntimeError(
-                "Ed25519Backend: cannot sign — no private key loaded. "
-                "This service is in verifier-only mode."
+                "Ed25519Backend: cannot sign — no private key loaded. This service is in verifier-only mode."
             )
 
         payload_b64 = base64.b64encode(payload).decode()

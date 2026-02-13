@@ -7,12 +7,12 @@ Temporal workflow for importing vendor data:
 3. Save to Brain via gRPC
 """
 
-from .workflow import HarvestWorkflow
 from .activities import (
     fetch_vendor_data,
-    transform_raw_data,
     save_to_brain,
+    transform_raw_data,
 )
+from .workflow import HarvestWorkflow
 
 TASK_QUEUE = "harvest-tasks"
 

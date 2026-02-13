@@ -2,9 +2,7 @@
 
 from django.templatetags.static import static
 from django.utils.html import format_html
-
 from wagtail import hooks
-
 
 # ============================================================
 # Translation Toggle Hooks (inject CSS/JS globally)
@@ -14,17 +12,13 @@ from wagtail import hooks
 @hooks.register("insert_global_admin_css")
 def translation_toggle_css():
     """Inject translation toggle CSS into Wagtail admin."""
-    return format_html(
-        '<link rel="stylesheet" href="{}">', static("admin/css/inline_translation.css")
-    )
+    return format_html('<link rel="stylesheet" href="{}">', static("admin/css/inline_translation.css"))
 
 
 @hooks.register("insert_global_admin_js")
 def translation_toggle_js():
     """Inject translation toggle JS into Wagtail admin."""
-    return format_html(
-        '<script src="{}"></script>', static("admin/js/wagtail_translation_toggle.js")
-    )
+    return format_html('<script src="{}"></script>', static("admin/js/wagtail_translation_toggle.js"))
 
 
 # ============================================================

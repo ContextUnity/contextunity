@@ -41,16 +41,10 @@ class TLSConfig:
     client_key_path: str = ""
 
     def __post_init__(self) -> None:
-        self.enabled = os.environ.get(
-            "GRPC_TLS_ENABLED", str(self.enabled)
-        ).lower() in ("true", "1", "yes")
+        self.enabled = os.environ.get("GRPC_TLS_ENABLED", str(self.enabled)).lower() in ("true", "1", "yes")
         self.ca_cert_path = os.environ.get("GRPC_TLS_CA_CERT", self.ca_cert_path)
-        self.client_cert_path = os.environ.get(
-            "GRPC_TLS_CLIENT_CERT", self.client_cert_path
-        )
-        self.client_key_path = os.environ.get(
-            "GRPC_TLS_CLIENT_KEY", self.client_key_path
-        )
+        self.client_cert_path = os.environ.get("GRPC_TLS_CLIENT_CERT", self.client_cert_path)
+        self.client_key_path = os.environ.get("GRPC_TLS_CLIENT_KEY", self.client_key_path)
 
     @property
     def is_mtls(self) -> bool:
@@ -135,9 +129,7 @@ def create_server_credentials(
     key_path = key_path or os.environ.get("GRPC_TLS_SERVER_KEY", "")
 
     if not cert_path or not key_path:
-        raise ValueError(
-            "Server TLS requires GRPC_TLS_SERVER_CERT and GRPC_TLS_SERVER_KEY"
-        )
+        raise ValueError("Server TLS requires GRPC_TLS_SERVER_CERT and GRPC_TLS_SERVER_KEY")
 
     server_cert = _read_file(cert_path)
     server_key = _read_file(key_path)

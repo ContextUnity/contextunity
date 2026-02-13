@@ -95,9 +95,7 @@ class MappingStore:
         """SHA-256 hash of a value for lookup (without storing plaintext)."""
         return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
-    def get_or_create_token(
-        self, real_value: str, entity_type: str, prefix: str
-    ) -> str:
+    def get_or_create_token(self, real_value: str, entity_type: str, prefix: str) -> str:
         """Return existing token or create a new one. Consistent within session.
 
         Args:

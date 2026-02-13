@@ -5,16 +5,14 @@ from __future__ import annotations
 import logging
 
 import grpc
-
-from contextcore import ContextUnit
-from contextcore import extract_token_from_grpc_metadata
+from contextcore import ContextUnit, extract_token_from_grpc_metadata
 
 # Import generated protobuf stubs
 try:
-    from contextcore.generated import worker_pb2_grpc, context_unit_pb2
+    from contextcore.generated import context_unit_pb2, worker_pb2_grpc
 except ImportError:
     try:
-        from contextcore import worker_pb2_grpc, context_unit_pb2
+        from contextcore import context_unit_pb2, worker_pb2_grpc
     except ImportError:
         worker_pb2_grpc = None
         context_unit_pb2 = None
@@ -31,17 +29,13 @@ def parse_unit(request) -> ContextUnit:
     return ContextUnit.from_protobuf(request)
 
 
-class WorkerService(
-    worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc else object
-):
+class WorkerService(worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc else object):
     """gRPC service for ContextWorker.
 
     Handles workflow triggers and sub-agent execution via ContextUnit protocol.
     """
 
-    def __init__(
-        self, temporal_host: str | None = None, brain_endpoint: str | None = None
-    ):
+    def __init__(self, temporal_host: str | None = None, brain_endpoint: str | None = None):
         """Initialize WorkerService.
 
         Args:
@@ -164,8 +158,7 @@ class WorkerService(
                         "error": execution_result.get("error"),
                     },
                     trace_id=unit.trace_id,
-                    provenance=list(unit.provenance)
-                    + ["worker:start_workflow:subagent"],
+                    provenance=list(unit.provenance) + ["worker:start_workflow:subagent"],
                 )
 
                 if context_unit_pb2:
@@ -173,9 +166,7 @@ class WorkerService(
                 return response_unit.to_protobuf()
             else:
                 # Generic workflow - use workflow_type as workflow class name
-                logger.warning(
-                    f"Unknown workflow type: {workflow_type}, creating placeholder"
-                )
+                logger.warning(f"Unknown workflow type: {workflow_type}, creating placeholder")
                 # For now, return error for unknown types
                 error_unit = ContextUnit(
                     payload={
@@ -254,9 +245,7 @@ class WorkerService(
 
             workflow_id = unit.payload.get("workflow_id")
             if not workflow_id:
-                context.abort(
-                    grpc.StatusCode.INVALID_ARGUMENT, "workflow_id is required"
-                )
+                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "workflow_id is required")
 
             # Get Temporal client
             client = await self.get_client()
@@ -375,8 +364,7 @@ class WorkerService(
                     "stderr": "ExecuteCode not yet implemented",
                 },
                 trace_id=unit.trace_id,
-                provenance=list(unit.provenance)
-                + ["worker:execute_code:not_implemented"],
+                provenance=list(unit.provenance) + ["worker:execute_code:not_implemented"],
             )
 
             if context_unit_pb2:
@@ -412,9 +400,7 @@ async def serve():
     from contextcore.security import get_security_interceptors, shield_status
 
     if worker_pb2_grpc is None:
-        logger.error(
-            "worker_pb2_grpc not found. Run compile_protos.sh in contextcore to generate."
-        )
+        logger.error("worker_pb2_grpc not found. Run compile_protos.sh in contextcore to generate.")
         return
 
     config = load_shared_config_from_env()

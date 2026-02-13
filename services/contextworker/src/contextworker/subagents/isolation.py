@@ -80,18 +80,14 @@ class IsolationManager:
         """
         # Create Redis key prefix from session_id
         redis_key_prefix = (
-            f"{isolation_context.session_id}:"
-            if isolation_context.session_id
-            else f"{isolation_context.subagent_id}:"
+            f"{isolation_context.session_id}:" if isolation_context.session_id else f"{isolation_context.subagent_id}:"
         )
 
         # Create DB schema from tenant_id
         db_schema = isolation_context.tenant_id or "public"
 
         # Create checkpoint thread_id from session_id or subagent_id
-        checkpoint_thread_id = (
-            isolation_context.session_id or isolation_context.subagent_id
-        )
+        checkpoint_thread_id = isolation_context.session_id or isolation_context.subagent_id
 
         logger.info(
             f"Creating isolated environment for {isolation_context.subagent_id}: "
@@ -115,7 +111,5 @@ class IsolationManager:
         Args:
             environment: Isolated environment to cleanup
         """
-        logger.info(
-            f"Cleaning up isolated environment for {environment.isolation_context.subagent_id}"
-        )
+        logger.info(f"Cleaning up isolated environment for {environment.isolation_context.subagent_id}")
         # TODO: Implement cleanup logic (close connections, etc.)

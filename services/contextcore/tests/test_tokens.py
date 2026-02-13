@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 
 import pytest
-
 from contextcore import ContextToken, ContextUnit, SecurityScopes, TokenBuilder
 
 
@@ -339,7 +338,7 @@ class TestTokenSigning:
     def test_unsigned_roundtrip(self) -> None:
         """Unsigned token roundtrip preserves all fields in dev mode."""
         from contextcore.signing import UnsignedBackend
-        from contextcore.token_utils import serialize_token, parse_token_string
+        from contextcore.token_utils import parse_token_string, serialize_token
 
         backend = UnsignedBackend()
         token = ContextToken(
@@ -377,7 +376,7 @@ class TestTokenSigning:
     def test_unsigned_admin_token(self) -> None:
         """Admin token (empty allowed_tenants) serializes correctly."""
         from contextcore.signing import UnsignedBackend
-        from contextcore.token_utils import serialize_token, parse_token_string
+        from contextcore.token_utils import parse_token_string, serialize_token
 
         backend = UnsignedBackend()
         token = ContextToken(

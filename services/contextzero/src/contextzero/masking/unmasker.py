@@ -11,7 +11,7 @@ import logging
 import re
 from typing import Any
 
-from contextzero.masking.store import MappingStore, TOKEN_PATTERN
+from contextzero.masking.store import TOKEN_PATTERN, MappingStore
 
 logger = logging.getLogger(__name__)
 

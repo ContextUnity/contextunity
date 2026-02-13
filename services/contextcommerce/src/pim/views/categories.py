@@ -5,11 +5,11 @@ Editor UI Views — Category PIM endpoints.
 import json as json_mod
 
 from django.apps import apps
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
-from django.db.models import Q, Count
 
 
 def categories_view(request):
@@ -45,11 +45,7 @@ def categories_api(request):
         qs = Category.objects.all()
 
     if search:
-        qs = qs.filter(
-            Q(name__icontains=search)
-            | Q(slug__icontains=search)
-            | Q(external_id__icontains=search)
-        )
+        qs = qs.filter(Q(name__icontains=search) | Q(slug__icontains=search) | Q(external_id__icontains=search))
 
     # Annotate with product count
     qs = qs.annotate(product_count=Count("product"))
@@ -57,9 +53,7 @@ def categories_api(request):
 
     # Pre-fetch children for all categories (not just filtered qs)
     all_cats = list(qs)
-    all_category_children = Category.objects.annotate(
-        product_count=Count("product")
-    ).order_by("path")
+    all_category_children = Category.objects.annotate(product_count=Count("product")).order_by("path")
     children_map = {}
     for c in all_category_children:
         if c.depth > 1:

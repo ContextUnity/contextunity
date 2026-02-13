@@ -43,9 +43,7 @@ class ImportRaw(models.Model):
     """
 
     dealer = models.ForeignKey(Dealer, on_delete=models.CASCADE, related_name="imports")
-    source = models.CharField(
-        max_length=100, help_text="Source identifier e.g. 'supplier:stock'"
-    )
+    source = models.CharField(max_length=100, help_text="Source identifier e.g. 'supplier:stock'")
     payload = models.ForeignKey(
         ImportPayload,
         on_delete=models.SET_NULL,
@@ -54,9 +52,7 @@ class ImportRaw(models.Model):
         related_name="imports",
         db_column="payload_id",
     )
-    row_count = models.IntegerField(
-        null=True, blank=True, help_text="Number of rows in payload"
-    )
+    row_count = models.IntegerField(null=True, blank=True, help_text="Number of rows in payload")
 
     STATUS_CHOICES = [
         ("new", "New"),
@@ -65,9 +61,7 @@ class ImportRaw(models.Model):
         ("transformed", "Transformed"),
         ("error", "Error"),
     ]
-    status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default="new", db_index=True
-    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="new", db_index=True)
 
     received_at = models.DateTimeField(auto_now_add=True)
     processed_at = models.DateTimeField(null=True, blank=True)
@@ -104,9 +98,7 @@ class Country(models.Model):
 
 class Brand(models.Model):
     name = models.CharField(max_length=255, unique=True, db_index=True)
-    country = models.ForeignKey(
-        Country, on_delete=models.SET_NULL, null=True, blank=True
-    )
+    country = models.ForeignKey(Country, on_delete=models.SET_NULL, null=True, blank=True)
 
     class Meta:
         db_table = "harvester_brand"
@@ -122,13 +114,9 @@ class DealerProduct(models.Model):
     Identity is (dealer, sku) OR (dealer, name).
     """
 
-    dealer = models.ForeignKey(
-        Dealer, on_delete=models.CASCADE, related_name="products"
-    )
+    dealer = models.ForeignKey(Dealer, on_delete=models.CASCADE, related_name="products")
     sku = models.CharField(max_length=255, db_index=True, blank=True, null=True)
-    ean = models.CharField(
-        max_length=13, db_index=True, blank=True, null=True, help_text="EAN-13 Barcode"
-    )
+    ean = models.CharField(max_length=13, db_index=True, blank=True, null=True, help_text="EAN-13 Barcode")
 
     # Core Attributes
     name = models.TextField()
@@ -136,27 +124,15 @@ class DealerProduct(models.Model):
     url = models.URLField(max_length=1000, blank=True)
 
     # Pricing & Stock
-    price_retail_uah = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
-    )
-    price_sale_uah = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
-    )
+    price_retail_uah = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    price_sale_uah = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     quantity = models.IntegerField(default=0)
 
     # Normalization & Matching
-    normalized_category = models.TextField(
-        blank=True, help_text="Matched category from Brain/Global Taxonomy"
-    )
-    normalized_size = models.CharField(
-        max_length=100, blank=True, help_text="Normalized size from sizes taxonomy"
-    )
-    normalized_color = models.CharField(
-        max_length=100, blank=True, help_text="Normalized color from colors taxonomy"
-    )
-    variant = models.CharField(
-        max_length=255, blank=True, help_text="Distinguishing feature (Size/Color/Etc)"
-    )
+    normalized_category = models.TextField(blank=True, help_text="Matched category from Brain/Global Taxonomy")
+    normalized_size = models.CharField(max_length=100, blank=True, help_text="Normalized size from sizes taxonomy")
+    normalized_color = models.CharField(max_length=100, blank=True, help_text="Normalized color from colors taxonomy")
+    variant = models.CharField(max_length=255, blank=True, help_text="Distinguishing feature (Size/Color/Etc)")
 
     # === Canonical Product Link (to Oscar) ===
     canonical_product = models.ForeignKey(
@@ -200,16 +176,12 @@ class DealerProduct(models.Model):
         blank=True,
         help_text="Product type: Куртка, Спальник, Рюкзак, etc.",
     )
-    model_name = models.CharField(
-        max_length=100, blank=True, help_text="Extracted model name"
-    )
+    model_name = models.CharField(max_length=100, blank=True, help_text="Extracted model name")
 
     # Content & Media
     description = models.TextField(blank=True)
     images = models.JSONField(default=list, blank=True, help_text="List of image URLs")
-    params = models.JSONField(
-        default=dict, blank=True, help_text="Raw parameters/attributes from source"
-    )
+    params = models.JSONField(default=dict, blank=True, help_text="Raw parameters/attributes from source")
 
     brand = models.ForeignKey(Brand, on_delete=models.SET_NULL, null=True, blank=True)
 
@@ -225,9 +197,7 @@ class DealerProduct(models.Model):
     )
 
     # Metadata includes history
-    metadata = models.JSONField(
-        default=dict, blank=True, help_text="Technical metadata & history"
-    )
+    metadata = models.JSONField(default=dict, blank=True, help_text="Technical metadata & history")
 
     # --- Enrichment (single JSON field) ---
     # Structure: {
@@ -242,9 +212,7 @@ class DealerProduct(models.Model):
         blank=True,
         help_text="Enrichment status and results per task: taxonomy, ner, params, tech, kg",
     )
-    enrichment_trace_id = models.CharField(
-        max_length=100, blank=True, db_index=True, help_text="ContextUnit trace ID"
-    )
+    enrichment_trace_id = models.CharField(max_length=100, blank=True, db_index=True, help_text="ContextUnit trace ID")
 
     # --- Product Status (workflow) ---
     STATUS_CHOICES = [
@@ -258,9 +226,7 @@ class DealerProduct(models.Model):
         ("manual_review", "Manual Review"),  # Needs human help
         ("ignored", "Ignored"),  # Skip this product
     ]
-    status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default="raw", db_index=True
-    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="raw", db_index=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -304,9 +270,7 @@ class DealerProduct(models.Model):
 
 class DealerStockCurrent(models.Model):
     dealer = models.ForeignKey(Dealer, on_delete=models.CASCADE)
-    product = models.ForeignKey(
-        DealerProduct, on_delete=models.CASCADE, related_name="stock_current"
-    )
+    product = models.ForeignKey(DealerProduct, on_delete=models.CASCADE, related_name="stock_current")
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     valid_at = models.DateTimeField(auto_now=True)
     raw_payload = models.JSONField(default=dict)
@@ -318,9 +282,7 @@ class DealerStockCurrent(models.Model):
 
 class DealerStockHist(models.Model):
     dealer = models.ForeignKey(Dealer, on_delete=models.CASCADE)
-    product = models.ForeignKey(
-        DealerProduct, on_delete=models.CASCADE, related_name="stock_hist"
-    )
+    product = models.ForeignKey(DealerProduct, on_delete=models.CASCADE, related_name="stock_hist")
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     changed_at = models.DateTimeField(auto_now_add=True)
     raw_payload = models.JSONField(default=dict)
@@ -349,13 +311,9 @@ class DealerPriceColumn(models.Model):
 
 class DealerProductPriceCurrent(models.Model):
     dealer = models.ForeignKey(Dealer, on_delete=models.CASCADE)
-    product = models.ForeignKey(
-        DealerProduct, on_delete=models.CASCADE, related_name="price_current"
-    )
+    product = models.ForeignKey(DealerProduct, on_delete=models.CASCADE, related_name="price_current")
     column_name = models.CharField(max_length=100)  # Denormalized for query ease
-    source_column = models.ForeignKey(
-        DealerPriceColumn, on_delete=models.SET_NULL, null=True
-    )
+    source_column = models.ForeignKey(DealerPriceColumn, on_delete=models.SET_NULL, null=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     currency = models.CharField(max_length=3)
     valid_at = models.DateTimeField(auto_now=True)
@@ -367,13 +325,9 @@ class DealerProductPriceCurrent(models.Model):
 
 class DealerProductPriceHist(models.Model):
     dealer = models.ForeignKey(Dealer, on_delete=models.CASCADE)
-    product = models.ForeignKey(
-        DealerProduct, on_delete=models.CASCADE, related_name="price_hist"
-    )
+    product = models.ForeignKey(DealerProduct, on_delete=models.CASCADE, related_name="price_hist")
     column_name = models.CharField(max_length=100)
-    source_column = models.ForeignKey(
-        DealerPriceColumn, on_delete=models.SET_NULL, null=True
-    )
+    source_column = models.ForeignKey(DealerPriceColumn, on_delete=models.SET_NULL, null=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     currency = models.CharField(max_length=3)
     changed_at = models.DateTimeField(auto_now_add=True)
@@ -382,9 +336,7 @@ class DealerProductPriceHist(models.Model):
 class Taxonomy(models.Model):
     """Registry of synchronized taxonomy files to Brain."""
 
-    key = models.CharField(
-        max_length=100, unique=True, help_text="e.g. categories, colors, sizes"
-    )
+    key = models.CharField(max_length=100, unique=True, help_text="e.g. categories, colors, sizes")
     name = models.CharField(max_length=255)
     brain_unit_id = models.CharField(
         max_length=255,
@@ -417,9 +369,7 @@ class TaxonomyTerm(models.Model):
     ]
 
     domain = models.CharField(max_length=50, choices=DOMAIN_CHOICES, db_index=True)
-    slug = models.CharField(
-        max_length=255, db_index=True, help_text="Canonical code (e.g. 'navy')"
-    )
+    slug = models.CharField(max_length=255, db_index=True, help_text="Canonical code (e.g. 'navy')")
     name = models.CharField(max_length=255, help_text="Human readable name")
 
     # Metadata for LLM context (e.g. "Also known as Dark Blue")
@@ -440,9 +390,7 @@ class TaxonomyMapping(models.Model):
     Used for normalization.
     """
 
-    term = models.ForeignKey(
-        TaxonomyTerm, on_delete=models.CASCADE, related_name="mappings"
-    )
+    term = models.ForeignKey(TaxonomyTerm, on_delete=models.CASCADE, related_name="mappings")
     raw_value = models.CharField(
         max_length=500,
         db_index=True,
@@ -456,9 +404,7 @@ class TaxonomyMapping(models.Model):
         ("system", "System"),
     ]
     source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default="system")
-    is_approved = models.BooleanField(
-        default=True, help_text="Only approved mappings are used in production"
-    )
+    is_approved = models.BooleanField(default=True, help_text="Only approved mappings are used in production")
     confidence = models.FloatField(default=1.0)
 
     created_at = models.DateTimeField(auto_now_add=True)

@@ -1,9 +1,8 @@
 """Tests for MappingStore — encrypted PII ↔ token storage."""
 
 import pytest
-
-from contextzero.masking.store import MappingStore
 from contextzero.masking.encryption import FernetBackend
+from contextzero.masking.store import MappingStore
 
 
 @pytest.fixture
@@ -34,9 +33,7 @@ class TestConsistency:
         assert t1 == t2
 
     def test_consistent_across_calls(self, store):
-        tokens = [
-            store.get_or_create_token("Smith J.D.", "doctor", "DOC") for _ in range(10)
-        ]
+        tokens = [store.get_or_create_token("Smith J.D.", "doctor", "DOC") for _ in range(10)]
         assert len(set(tokens)) == 1
 
 
@@ -123,9 +120,7 @@ class TestEncryption:
         encrypted_store.get_or_create_token("Secret", "doctor", "DOC")
 
         # Read raw from DB — value should NOT be plaintext
-        row = encrypted_store._conn.execute(
-            "SELECT real_value_enc FROM shield_identity_map LIMIT 1"
-        ).fetchone()
+        row = encrypted_store._conn.execute("SELECT real_value_enc FROM shield_identity_map LIMIT 1").fetchone()
         raw_bytes = row[0]
         assert raw_bytes != b"Secret"
         assert b"Secret" not in raw_bytes

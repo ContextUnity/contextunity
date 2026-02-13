@@ -2,7 +2,8 @@
 Transformation utilities for harvester.
 """
 
-from typing import Any, Callable, List, Optional, Tuple, Dict
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
 from src.harvester.utils.parsers import safe_float
 
 

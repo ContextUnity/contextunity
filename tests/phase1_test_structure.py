@@ -28,9 +28,7 @@ def test_file_syntax(file_path: str):
 
 def test_trace_id_in_state():
     """Test that trace_id is in DispatcherState."""
-    file_path = (
-        "contextrouter/src/contextrouter/cortex/graphs/dispatcher_agent/builder.py"
-    )
+    file_path = "contextrouter/src/contextrouter/cortex/graphs/dispatcher_agent/builder.py"
     path = Path(file_path)
 
     if not path.exists():

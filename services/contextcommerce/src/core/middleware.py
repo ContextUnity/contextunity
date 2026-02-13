@@ -1,10 +1,9 @@
 import time
 import uuid
 
-from django.utils.deprecation import MiddlewareMixin
 from contextcore import get_context_unit_logger
 from contextcore.token_utils import extract_token_from_http_request
-
+from django.utils.deprecation import MiddlewareMixin
 
 logger = get_context_unit_logger("contextcommerce.core.middleware")
 
@@ -71,6 +70,7 @@ class AdminLanguageMiddleware(MiddlewareMixin):
         if any(request.path.startswith(prefix) for prefix in self.ADMIN_PREFIXES):
             try:
                 from django.utils import translation
+
                 from src.core.models import LanguageSettings
 
                 primary_lang = LanguageSettings.get_primary_language()

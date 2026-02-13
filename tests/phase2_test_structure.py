@@ -8,9 +8,7 @@ def test_prompt_generator_structure():
     """Test prompt_generator.py structure."""
     print("\n=== Test 1: Prompt Generator Structure ===")
 
-    file_path = Path(
-        "contextrouter/src/contextrouter/cortex/subagents/prompt_generator.py"
-    )
+    file_path = Path("contextrouter/src/contextrouter/cortex/subagents/prompt_generator.py")
     if not file_path.exists():
         print("❌ File not found")
         return False

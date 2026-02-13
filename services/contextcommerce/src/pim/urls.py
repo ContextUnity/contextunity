@@ -1,4 +1,5 @@
 from django.urls import path
+
 from . import views
 
 app_name = "pim"
@@ -15,12 +16,8 @@ urlpatterns = [
     # Products PIM (Oscar Products — master catalog with variants & stock)
     path("products/", views.products_view, name="products"),
     path("products/api/", views.products_catalog_api, name="products_api"),
-    path(
-        "products/api/<int:pk>/", views.products_detail_api, name="products_detail_api"
-    ),
-    path(
-        "products/api/<int:pk>/save/", views.products_save_api, name="products_save_api"
-    ),
+    path("products/api/<int:pk>/", views.products_detail_api, name="products_detail_api"),
+    path("products/api/<int:pk>/save/", views.products_save_api, name="products_save_api"),
     path(
         "products/api/<int:pk>/images/upload/",
         views.products_image_upload_api,
@@ -41,9 +38,7 @@ urlpatterns = [
         views.products_image_reorder_api,
         name="products_image_reorder_api",
     ),
-    path(
-        "products/api/options/", views.products_options_api, name="products_options_api"
-    ),
+    path("products/api/options/", views.products_options_api, name="products_options_api"),
     path(
         "products/api/attributes/create/",
         views.products_attribute_create_api,
@@ -93,9 +88,7 @@ urlpatterns = [
     path("categories/", views.categories_view, name="categories"),
     path("categories/api/", views.categories_api, name="categories_api"),
     path("categories/api/tree/", views.categories_tree_api, name="categories_tree_api"),
-    path(
-        "categories/api/create/", views.category_create_api, name="category_create_api"
-    ),
+    path("categories/api/create/", views.category_create_api, name="category_create_api"),
     path(
         "categories/api/<int:pk>/save/",
         views.category_save_api,

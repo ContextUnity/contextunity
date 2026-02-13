@@ -2,9 +2,8 @@
 BaseSearchView - Oscar expects this at search.views.base
 """
 
-from django.views.generic import ListView
 from django.conf import settings
-
+from django.views.generic import ListView
 from oscar.core.loading import get_model
 
 Product = get_model("catalogue", "Product")

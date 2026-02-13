@@ -98,9 +98,7 @@ class TokenBuilder:
     service-specific configuration (e.g., Config, private keys).
     """
 
-    def __init__(
-        self, *, enabled: bool = True, private_key_path: str | None = None
-    ) -> None:
+    def __init__(self, *, enabled: bool = True, private_key_path: str | None = None) -> None:
         self._enabled = enabled
         self._private_key_path = private_key_path
 
@@ -213,14 +211,10 @@ class TokenBuilder:
         scopes = unit.security
         if operation == "read":
             if not token.can_read(scopes):
-                raise PermissionError(
-                    f"Token lacks read permission for unit scopes: {scopes.read}"
-                )
+                raise PermissionError(f"Token lacks read permission for unit scopes: {scopes.read}")
         elif operation == "write":
             if not token.can_write(scopes):
-                raise PermissionError(
-                    f"Token lacks write permission for unit scopes: {scopes.write}"
-                )
+                raise PermissionError(f"Token lacks write permission for unit scopes: {scopes.write}")
         else:
             raise ValueError(f"Invalid operation: {operation}")
 

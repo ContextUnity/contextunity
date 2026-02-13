@@ -15,15 +15,15 @@ Usage:
         handle_blocked(result.reason)
 """
 
-from contextshield.firewall.shield import Shield, ShieldResult, ShieldBlockedError
+from contextshield.firewall.pii import PIIValidator
+from contextshield.firewall.rag import RAGCheckResult, RAGContextValidator
+from contextshield.firewall.shield import Shield, ShieldBlockedError, ShieldResult
 from contextshield.firewall.validators import (
     InjectionValidator,
     JailbreakValidator,
     Severity,
     ValidatorResult,
 )
-from contextshield.firewall.pii import PIIValidator
-from contextshield.firewall.rag import RAGContextValidator, RAGCheckResult
 
 __all__ = [
     "Shield",

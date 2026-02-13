@@ -2,7 +2,7 @@
 Tests for WorkerConfig and GardenerConfig.
 """
 
-from contextworker.config import WorkerConfig, GardenerConfig
+from contextworker.config import GardenerConfig, WorkerConfig
 
 
 class TestGardenerConfig:

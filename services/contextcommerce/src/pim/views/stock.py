@@ -4,11 +4,11 @@ PIM Views — Stock / DealerProducts endpoints.
 
 import json
 
+from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.db.models import Q
 
-from ...harvester.models import DealerProduct, Dealer, Brand
+from ...harvester.models import Brand, Dealer, DealerProduct
 from .common import apply_smart_filtering
 
 
@@ -30,9 +30,7 @@ def stock_list_view(request):
         "brands_list": Brand.objects.all().order_by("name"),
     }
 
-    return render(
-        request, "pim/stock/stock.html", {"stats": stats, "pim_active": "stock"}
-    )
+    return render(request, "pim/stock/stock.html", {"stats": stats, "pim_active": "stock"})
 
 
 def stock_api(request):
@@ -54,17 +52,13 @@ def stock_api(request):
     sort_order = request.GET.get("sortOrder", "desc")
 
     # Build queryset
-    queryset = DealerProduct.objects.select_related(
-        "dealer", "brand", "wiki_brand"
-    ).all()
+    queryset = DealerProduct.objects.select_related("dealer", "brand", "wiki_brand").all()
 
     # Apply filters
     if dealer_filter:
         queryset = queryset.filter(dealer__code=dealer_filter)
     if brand_filter:
-        queryset = queryset.filter(
-            Q(brand__name=brand_filter) | Q(wiki_brand__name=brand_filter)
-        )
+        queryset = queryset.filter(Q(brand__name=brand_filter) | Q(wiki_brand__name=brand_filter))
     if status_filter:
         queryset = queryset.filter(status=status_filter)
 
@@ -137,16 +131,13 @@ def stock_api(request):
                 "name": p.name,
                 "dealer_name": p.dealer.name if p.dealer else "",
                 "dealer_code": p.dealer.code if p.dealer else "",
-                "brand_name": (p.brand.name if p.brand else "")
-                or (p.wiki_brand.name if p.wiki_brand else ""),
+                "brand_name": (p.brand.name if p.brand else "") or (p.wiki_brand.name if p.wiki_brand else ""),
                 "category": p.category or "",
                 "description": p.description or "",
                 "images": p.display_images or [],
                 "params": p.params or {},
                 "variant": p.variant or "",
-                "price_retail_uah": float(p.price_retail_uah)
-                if p.price_retail_uah
-                else None,
+                "price_retail_uah": float(p.price_retail_uah) if p.price_retail_uah else None,
                 "price_sale_uah": float(p.price_sale_uah) if p.price_sale_uah else None,
                 "quantity": p.quantity,
                 "status": p.status,
@@ -175,9 +166,7 @@ def stock_filters_api(request):
     # Combine harvester brands + wiki brands
     harvester_brands = set(Brand.objects.values_list("name", flat=True))
     wiki_brands = set(
-        DealerProduct.objects.filter(wiki_brand__isnull=False)
-        .values_list("wiki_brand__name", flat=True)
-        .distinct()
+        DealerProduct.objects.filter(wiki_brand__isnull=False).values_list("wiki_brand__name", flat=True).distinct()
     )
     brands = sorted(harvester_brands | wiki_brands)
 

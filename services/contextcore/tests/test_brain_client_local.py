@@ -49,9 +49,7 @@ class TestKnowledgeMixinLocalMode:
         from contextcore.sdk.brain.knowledge import KnowledgeMixin
 
         # Bind mixin methods to mock client (search method not needed for this test)
-        _local_search = KnowledgeMixin._local_search.__get__(
-            mock_client, type(mock_client)
-        )
+        _local_search = KnowledgeMixin._local_search.__get__(mock_client, type(mock_client))
 
         # Call local search directly
         results = await _local_search(
@@ -69,9 +67,7 @@ class TestKnowledgeMixinLocalMode:
         """Local upsert should call storage.upsert_knowledge."""
         from contextcore.sdk.brain.knowledge import KnowledgeMixin
 
-        _local_upsert = KnowledgeMixin._local_upsert.__get__(
-            mock_client, type(mock_client)
-        )
+        _local_upsert = KnowledgeMixin._local_upsert.__get__(mock_client, type(mock_client))
 
         # This will fail because we don't have full Brain imports
         # but it tests the structure
@@ -102,9 +98,7 @@ class TestCommerceMixinLocalMode:
         """Local get_products should call storage."""
         from contextcore.sdk.brain.commerce import CommerceMixin
 
-        _local_get_products = CommerceMixin._local_get_products.__get__(
-            mock_client, type(mock_client)
-        )
+        _local_get_products = CommerceMixin._local_get_products.__get__(mock_client, type(mock_client))
 
         await _local_get_products(
             tenant_id="test",
@@ -121,9 +115,7 @@ class TestCommerceMixinLocalMode:
         """Local update_enrichment should return boolean."""
         from contextcore.sdk.brain.commerce import CommerceMixin
 
-        _local_update_enrichment = CommerceMixin._local_update_enrichment.__get__(
-            mock_client, type(mock_client)
-        )
+        _local_update_enrichment = CommerceMixin._local_update_enrichment.__get__(mock_client, type(mock_client))
 
         result = await _local_update_enrichment(
             tenant_id="test",
@@ -141,9 +133,7 @@ class TestCommerceMixinLocalMode:
         """Local upsert_dealer_product should return product ID."""
         from contextcore.sdk.brain.commerce import CommerceMixin
 
-        _local_upsert = CommerceMixin._local_upsert_dealer_product.__get__(
-            mock_client, type(mock_client)
-        )
+        _local_upsert = CommerceMixin._local_upsert_dealer_product.__get__(mock_client, type(mock_client))
 
         result = await _local_upsert(
             tenant_id="test",

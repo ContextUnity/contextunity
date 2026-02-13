@@ -1,69 +1,77 @@
-from .logging import (
-    setup_logging,
-    get_context_unit_logger,
-    safe_preview,
-    redact_secrets,
-    safe_log_value,
-    ContextUnitFormatter,
-    ContextUnitLoggerAdapter,
+# Proto modules (gRPC)
+from . import (
+    brain_pb2,
+    brain_pb2_grpc,
+    commerce_pb2,
+    commerce_pb2_grpc,
+    context_unit_pb2,
+    router_pb2,
+    router_pb2_grpc,
+    worker_pb2,
+    worker_pb2_grpc,
 )
 from .config import (
-    load_shared_config_from_env,
+    LogLevel,
     SharedConfig,
     SharedSecurityConfig,
     SigningBackendType,
-    LogLevel,
+    load_shared_config_from_env,
+)
+
+# Proto enums re-exported for convenience
+from .context_unit_pb2 import Modality
+from .discovery import (
+    ServiceInfo,
+    deregister_service,
+    discover_endpoints,
+    discover_services,
+    register_service,
+)
+from .logging import (
+    ContextUnitFormatter,
+    ContextUnitLoggerAdapter,
+    get_context_unit_logger,
+    redact_secrets,
+    safe_log_value,
+    safe_preview,
+    setup_logging,
 )
 from .sdk import (
-    ContextUnit,
     BrainClient,
-    WorkerClient,
-    SecurityScopes,
+    ContextUnit,
     CotStep,
-    UnitMetrics,
     SearchResult,
+    SecurityScopes,
+    UnitMetrics,
+    WorkerClient,
 )
-from .tokens import ContextToken, TokenBuilder
-from .token_utils import (
-    extract_token_from_grpc_metadata,
-    create_grpc_metadata_with_token,
-    extract_token_from_http_request,
-    create_http_headers_with_token,
-    TokenMetadataInterceptor,
-    serialize_token,
-    parse_token_string,
-    reset_default_backend,
+from .security import (
+    GuardResult,
+    SecurityConfig,
+    SecurityGuard,
+    TokenValidationInterceptor,
+    get_security_guard,
+    get_security_interceptors,
+    reset_security_guard,
+    shield_status,
 )
 from .signing import (
-    SigningBackend,
     SignedPayload,
+    SigningBackend,
     UnsignedBackend,
     get_signing_backend,
 )
-from .discovery import (
-    ServiceInfo,
-    register_service,
-    deregister_service,
-    discover_services,
-    discover_endpoints,
+from .token_utils import (
+    TokenMetadataInterceptor,
+    create_grpc_metadata_with_token,
+    create_http_headers_with_token,
+    extract_token_from_grpc_metadata,
+    extract_token_from_http_request,
+    parse_token_string,
+    reset_default_backend,
+    serialize_token,
 )
-from .security import (
-    SecurityConfig,
-    SecurityGuard,
-    GuardResult,
-    get_security_guard,
-    reset_security_guard,
-    TokenValidationInterceptor,
-    get_security_interceptors,
-    shield_status,
-)
-
-# Proto modules (gRPC)
-from . import context_unit_pb2
-from . import brain_pb2, brain_pb2_grpc
-from . import commerce_pb2, commerce_pb2_grpc
-from . import worker_pb2, worker_pb2_grpc
-from . import router_pb2, router_pb2_grpc
+from .tokens import ContextToken, TokenBuilder
 
 __all__ = [
     # Logging
@@ -130,4 +138,6 @@ __all__ = [
     "worker_pb2_grpc",
     "router_pb2",
     "router_pb2_grpc",
+    # Proto enums
+    "Modality",
 ]

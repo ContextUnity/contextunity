@@ -1,10 +1,10 @@
 """Tests for telemetry — OpenTelemetry integration (no-op mode)."""
 
 from contextshield.telemetry import (
-    shield_span,
+    InstrumentedShield,
     record_security_event,
     set_shield_attributes,
-    InstrumentedShield,
+    shield_span,
 )
 
 

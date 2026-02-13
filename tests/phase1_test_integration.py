@@ -80,9 +80,10 @@ async def test_security_validation():
     """Test security validation logic."""
     print("=== Test 2: Security Validation ===")
 
-    from contextcore import ContextUnit, ContextToken, SecurityScopes
-    from contextworker.subagents.executor import SubAgentExecutor
     import time
+
+    from contextcore import ContextToken, ContextUnit, SecurityScopes
+    from contextworker.subagents.executor import SubAgentExecutor
 
     executor = SubAgentExecutor()
 
@@ -176,9 +177,7 @@ async def test_spawn_tool_registration():
             print("   ⚠️  Tool not in registry (may need import)")
 
     except Exception as e:
-        print(
-            f"   ⚠️  Tool discovery failed (may need dependencies): {type(e).__name__}"
-        )
+        print(f"   ⚠️  Tool discovery failed (may need dependencies): {type(e).__name__}")
 
     # Test 3.2: Tool schema
     print("3.2 Testing tool schema...")
@@ -232,14 +231,8 @@ async def test_spawn_subagent_integration():
         except Exception as e:
             # Expected to fail at gRPC, but we can check the logic
             error_msg = str(e)
-            if (
-                "gRPC" in error_msg
-                or "worker" in error_msg.lower()
-                or "connection" in error_msg.lower()
-            ):
-                print(
-                    f"   ⚠️  Spawn failed at gRPC (expected without Worker): {type(e).__name__}"
-                )
+            if "gRPC" in error_msg or "worker" in error_msg.lower() or "connection" in error_msg.lower():
+                print(f"   ⚠️  Spawn failed at gRPC (expected without Worker): {type(e).__name__}")
             else:
                 print(f"   ❌ Unexpected error: {e}")
                 raise
@@ -310,7 +303,7 @@ async def test_end_to_end_flow():
 
     # Step 4: Worker receives spawn request
     print("   Step 4: Worker receives spawn request...")
-    from contextcore import ContextUnit, ContextToken, SecurityScopes
+    from contextcore import ContextToken, ContextUnit, SecurityScopes
     from contextworker.subagents.executor import SubAgentExecutor
 
     executor = SubAgentExecutor()

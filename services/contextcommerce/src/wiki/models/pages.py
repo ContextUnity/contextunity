@@ -39,7 +39,6 @@ from wagtail.fields import RichTextField
 from wagtail.models import Page
 from wagtail.search import index
 
-
 # =============================================================================
 # Brand Pages
 # =============================================================================
@@ -111,9 +110,7 @@ class BrandPage(Page):
         help_text=_("ISO 3166-1 alpha-2 code (e.g., UA, US, DE)"),
     )
     website = models.URLField(_("Official Website"), blank=True)
-    founded_year = models.PositiveSmallIntegerField(
-        _("Year Founded"), null=True, blank=True
-    )
+    founded_year = models.PositiveSmallIntegerField(_("Year Founded"), null=True, blank=True)
 
     tagline = models.CharField(_("Tagline"), max_length=255, blank=True)
     hero_image = models.ForeignKey(
@@ -202,9 +199,7 @@ class BrandPage(Page):
 class BrandCatalogPage(Page):
     """Catalog page within brand - nestable to any depth."""
 
-    brand = models.ForeignKey(
-        "src_wiki.Brand", on_delete=models.PROTECT, related_name="catalog_pages"
-    )
+    brand = models.ForeignKey("src_wiki.Brand", on_delete=models.PROTECT, related_name="catalog_pages")
     description = RichTextField(_("Description"), blank=True)
     hero_image = models.ForeignKey(
         "wagtailimages.Image",
@@ -221,9 +216,7 @@ class BrandCatalogPage(Page):
         ("newest", _("Newest")),
         ("name", _("Name")),
     ]
-    sort_order = models.CharField(
-        _("Sort"), max_length=20, choices=SORT_CHOICES, default="manual"
-    )
+    sort_order = models.CharField(_("Sort"), max_length=20, choices=SORT_CHOICES, default="manual")
     featured_technologies = ParentalManyToManyField(
         "src_wiki.Technology", blank=True, related_name="featured_in_catalogs"
     )
@@ -375,9 +368,7 @@ class TechnologyPage(Page):
         related_name="+",
         verbose_name=_("Hero Image"),
     )
-    description = RichTextField(
-        _("Description"), blank=True, help_text=_("Technology description and features")
-    )
+    description = RichTextField(_("Description"), blank=True, help_text=_("Technology description and features"))
     how_it_works = RichTextField(_("How It Works"), blank=True)
 
     # Technical specs
@@ -470,8 +461,7 @@ class TechnologyPage(Page):
         return {
             "headers": ["Spec"] + [v.title for v in variants],
             "rows": [
-                [k.replace("_", " ").title()]
-                + [getattr(v, "specs", {}).get(k, "—") for v in variants]
+                [k.replace("_", " ").title()] + [getattr(v, "specs", {}).get(k, "—") for v in variants]
                 for k in sorted(keys)
             ],
         }
@@ -631,12 +621,8 @@ class ArticlePage(Page):
     publish_date = models.DateField(_("Publish Date"), null=True, blank=True)
 
     # Link to snippets (not pages)
-    related_brands = ParentalManyToManyField(
-        "src_wiki.Brand", blank=True, related_name="articles"
-    )
-    related_technologies = ParentalManyToManyField(
-        "src_wiki.Technology", blank=True, related_name="articles"
-    )
+    related_brands = ParentalManyToManyField("src_wiki.Brand", blank=True, related_name="articles")
+    related_technologies = ParentalManyToManyField("src_wiki.Technology", blank=True, related_name="articles")
 
     content_panels = Page.content_panels + [
         FieldPanel("excerpt"),

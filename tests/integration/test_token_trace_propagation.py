@@ -5,15 +5,12 @@ from __future__ import annotations
 import os
 
 import pytest
-
 from contextcore import ContextToken, ContextUnit
 
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_token_propagation_router_to_worker(
-    test_token: ContextToken, test_trace_id: str
-):
+async def test_token_propagation_router_to_worker(test_token: ContextToken, test_trace_id: str):
     """Test that token is correctly propagated from Router to Worker."""
     from contextcore import WorkerClient
 
@@ -36,9 +33,7 @@ async def test_token_propagation_router_to_worker(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_token_propagation_worker_to_brain(
-    test_token: ContextToken, test_trace_id: str
-):
+async def test_token_propagation_worker_to_brain(test_token: ContextToken, test_trace_id: str):
     """Test that token is correctly propagated from Worker to Brain."""
     from contextcore import BrainClient
 
@@ -124,8 +119,5 @@ async def test_token_validation_in_worker(test_token: ContextToken):
 async def test_token_validation_in_brain(test_token: ContextToken):
     """Test that Brain validates token correctly."""
     assert test_token is not None
-    assert (
-        "brain:read" in test_token.permissions
-        or "brain:write" in test_token.permissions
-    )
+    assert "brain:read" in test_token.permissions or "brain:write" in test_token.permissions
     assert not test_token.is_expired()

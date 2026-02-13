@@ -4,11 +4,11 @@ Tests for Agent Registry.
 
 import pytest
 from contextworker.registry import (
-    register,
-    get_agent,
-    list_agents,
     BaseAgent,
     _agents,
+    get_agent,
+    list_agents,
+    register,
 )
 
 

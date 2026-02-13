@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from contextcore import ContextToken
 
 
-from .types import SubAgentResult, SubAgentDataType
 from .isolation import IsolationContext
+from .types import SubAgentDataType, SubAgentResult
 
 # Try to import BrainClient from contextcore
 try:
@@ -44,9 +44,7 @@ class BrainIntegration:
             logger.warning("BrainClient not available, Brain integration disabled")
             self.brain_client = None
         else:
-            self.brain_client = BrainClient(
-                host=brain_endpoint, mode="grpc", token=token
-            )
+            self.brain_client = BrainClient(host=brain_endpoint, mode="grpc", token=token)
 
     async def record_subagent_step(
         self,
@@ -109,13 +107,9 @@ class BrainIntegration:
 
                 pb2 = get_context_unit_pb2()
                 req = unit.to_protobuf(pb2)
-                metadata = (
-                    self.brain_client._get_metadata()
-                )  # Include token in metadata
+                metadata = self.brain_client._get_metadata()  # Include token in metadata
                 await self.brain_client._stub.AddEpisode(req, metadata=metadata)
-                logger.info(
-                    f"Recorded step {step_name} for sub-agent {subagent_id} in Brain"
-                )
+                logger.info(f"Recorded step {step_name} for sub-agent {subagent_id} in Brain")
             else:
                 logger.warning("Brain stub not available, skipping step recording")
 
@@ -134,17 +128,11 @@ class BrainIntegration:
         elif result.data_type == SubAgentDataType.CODE:
             return f"[{step_name}] Generated code:\n{result.data}"
         elif result.data_type == SubAgentDataType.IMAGE:
-            return (
-                f"[{step_name}] Generated image: {result.file_url or result.file_path}"
-            )
+            return f"[{step_name}] Generated image: {result.file_url or result.file_path}"
         elif result.data_type == SubAgentDataType.AUDIO:
-            return (
-                f"[{step_name}] Generated audio: {result.file_url or result.file_path}"
-            )
+            return f"[{step_name}] Generated audio: {result.file_url or result.file_path}"
         elif result.data_type == SubAgentDataType.VIDEO:
-            return (
-                f"[{step_name}] Generated video: {result.file_url or result.file_path}"
-            )
+            return f"[{step_name}] Generated video: {result.file_url or result.file_path}"
         elif result.data_type == SubAgentDataType.STREAMING_TEXT:
             return f"[{step_name}] Streaming response: {result.stream_url}"
         else:

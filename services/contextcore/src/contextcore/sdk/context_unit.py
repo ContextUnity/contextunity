@@ -145,17 +145,13 @@ class ContextUnit(BaseModel):
         return cls(
             unit_id=UUID(unit_pb.unit_id) if unit_pb.unit_id else uuid4(),
             trace_id=UUID(unit_pb.trace_id) if unit_pb.trace_id else uuid4(),
-            parent_unit_id=UUID(unit_pb.parent_unit_id)
-            if unit_pb.parent_unit_id
-            else None,
+            parent_unit_id=UUID(unit_pb.parent_unit_id) if unit_pb.parent_unit_id else None,
             payload=dict(unit_pb.payload),
             provenance=list(unit_pb.provenance),
             chain_of_thought=cot_steps,
             metrics=metrics,
             security=security,
-            created_at=unit_pb.created_at.ToDatetime()
-            if unit_pb.created_at.seconds
-            else datetime.now(timezone.utc),
+            created_at=unit_pb.created_at.ToDatetime() if unit_pb.created_at.seconds else datetime.now(timezone.utc),
         )
 
 

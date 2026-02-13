@@ -2,8 +2,8 @@
 Tests for core module: auth, clients, middleware
 """
 
-from django.test import TestCase, RequestFactory
-from contextcore import ContextUnit, TokenBuilder, SecurityScopes
+from contextcore import ContextUnit, SecurityScopes, TokenBuilder
+from django.test import RequestFactory, TestCase
 
 
 class ContextTokenAuthTests(TestCase):
@@ -87,9 +87,9 @@ class ContextTokenAuthTests(TestCase):
 
     def test_verify_unit_access_no_token(self):
         """Test verifying access without a token"""
-        from src.core.auth import verify_unit_access
-
         from uuid import uuid4
+
+        from src.core.auth import verify_unit_access
 
         unit = ContextUnit(
             unit_id=uuid4(),
@@ -113,8 +113,9 @@ class BrainClientTests(TestCase):
 
     def test_query_memory_with_token(self):
         """Test querying memory from brain with ContextToken"""
-        from contextcore import ContextUnit, TokenBuilder
         from uuid import uuid4
+
+        from contextcore import ContextUnit, TokenBuilder
 
         token_builder = TokenBuilder()
         token = token_builder.mint_root(
@@ -139,8 +140,9 @@ class BrainClientTests(TestCase):
 
     def test_query_memory_without_token(self):
         """Test querying memory without a token"""
-        from contextcore import ContextUnit
         from uuid import uuid4
+
+        from contextcore import ContextUnit
 
         ContextUnit(
             unit_id=uuid4(),
@@ -160,10 +162,11 @@ class ContextUnitMiddlewareTests(TestCase):
 
     def test_middleware_attaches_token(self):
         """Test that middleware attaches token to request"""
-        from src.core.middleware import ContextUnitMiddleware
-        from django.http import HttpResponse
         from contextcore import TokenBuilder
         from contextcore.token_utils import serialize_token
+        from django.http import HttpResponse
+
+        from src.core.middleware import ContextUnitMiddleware
 
         token_builder = TokenBuilder()
         token = token_builder.mint_root(
@@ -188,8 +191,9 @@ class ContextUnitMiddlewareTests(TestCase):
 
     def test_middleware_without_token(self):
         """Test middleware when no token is present"""
-        from src.core.middleware import ContextUnitMiddleware
         from django.http import HttpResponse
+
+        from src.core.middleware import ContextUnitMiddleware
 
         def get_response(req):
             return HttpResponse("OK")

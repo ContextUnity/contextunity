@@ -6,7 +6,6 @@ import os
 import uuid
 
 import pytest
-
 from contextcore import ContextToken, ContextUnit, TokenBuilder
 
 
@@ -38,7 +37,7 @@ async def test_router_to_worker_to_brain_flow(
     test_trace_id: str,
 ):
     """Test complete flow: Router → Worker → Brain."""
-    from contextcore import WorkerClient, BrainClient
+    from contextcore import BrainClient, WorkerClient
 
     # Step 1: Router spawns sub-agent via Worker
     worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
@@ -129,8 +128,7 @@ async def test_gardener_flow_with_trace(
             "status": "enriched",
         },
         trace_id=get_products_unit.trace_id,  # Same trace_id
-        provenance=list(get_products_unit.provenance)
-        + ["router:gardener:write_results"],
+        provenance=list(get_products_unit.provenance) + ["router:gardener:write_results"],
     )
 
     # Verify trace_id is preserved

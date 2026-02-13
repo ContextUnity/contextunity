@@ -4,8 +4,8 @@ Handles 301 redirects when product's primary category changes.
 Old URLs are stored in Product.category_meta["url_history"].
 """
 
-from django.http import HttpResponsePermanentRedirect
 from django.core.cache import cache
+from django.http import HttpResponsePermanentRedirect
 
 
 class ProductURLRedirectMiddleware:
@@ -74,9 +74,7 @@ class ProductURLRedirectMiddleware:
 
             # Find product with this path in URL history
             # PostgreSQL: category_meta->'url_history' @> '[{"path": "/..."}]'
-            product = Product.objects.filter(
-                category_meta__url_history__contains=[{"path": path}]
-            ).first()
+            product = Product.objects.filter(category_meta__url_history__contains=[{"path": path}]).first()
 
             if product:
                 return product.get_absolute_url()

@@ -1,7 +1,8 @@
 """Test Phase 1: ContextToken Security in Worker."""
 
 import asyncio
-from contextcore import ContextUnit, ContextToken, SecurityScopes
+
+from contextcore import ContextToken, ContextUnit, SecurityScopes
 from contextworker.subagents.executor import SubAgentExecutor
 from contextworker.subagents.isolation import IsolationContext
 

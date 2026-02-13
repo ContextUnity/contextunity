@@ -83,7 +83,7 @@ async def _poll_via_sql(batch_size):
                     """
                     SELECT id
                     FROM harvester_dealer_product
-                    WHERE 
+                    WHERE
                         status IN ('raw', 'enriching')
                         AND (
                             enrichment->>'taxonomy' IS NULL
@@ -135,9 +135,7 @@ async def call_gardener_graph(
             logger.error(f"Commerce graph not available: {e}")
             return {
                 "results": {},
-                "errors": {
-                    str(pid): "Commerce graph not available" for pid in product_ids
-                },
+                "errors": {str(pid): "Commerce graph not available" for pid in product_ids},
             }
 
     try:
@@ -226,7 +224,7 @@ async def _update_via_sql(product_id, enrichment, status):
                 await cur.execute(
                     """
                     UPDATE harvester_dealer_product
-                    SET 
+                    SET
                         enrichment = %s::jsonb,
                         status = %s,
                         updated_at = NOW()

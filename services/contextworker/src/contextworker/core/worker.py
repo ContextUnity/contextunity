@@ -111,11 +111,7 @@ async def run_workers(
         instance_name = os.getenv("WORKER_INSTANCE_NAME", "default")
         temporal_addr = temporal_host or os.getenv("TEMPORAL_HOST", "localhost:7233")
         tenants_raw = os.getenv("WORKER_TENANTS", "")
-        tenants = (
-            [t.strip() for t in tenants_raw.split(",") if t.strip()]
-            if tenants_raw
-            else []
-        )
+        tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
 
         heartbeat_task = await register_service(
             service="worker",

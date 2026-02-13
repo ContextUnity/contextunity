@@ -14,9 +14,8 @@ from django.contrib.postgres.search import (
     SearchVector,
     TrigramSimilarity,
 )
-from django.db.models import Q, F, Value
+from django.db.models import F, Q, Value
 from django.db.models.functions import Greatest
-
 from oscar.core.loading import get_model
 
 Product = get_model("catalogue", "Product")

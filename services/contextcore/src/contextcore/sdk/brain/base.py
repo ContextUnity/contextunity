@@ -24,8 +24,8 @@ def _ensure_protos():
     global context_unit_pb2, brain_pb2_grpc, commerce_pb2_grpc
     if context_unit_pb2 is None:
         try:
-            from ... import context_unit_pb2 as cu_pb2
             from ... import brain_pb2_grpc as brain_grpc
+            from ... import context_unit_pb2 as cu_pb2
 
             context_unit_pb2 = cu_pb2
             brain_pb2_grpc = brain_grpc
@@ -76,18 +76,14 @@ class BrainClientBase:
             self.channel = grpc.aio.insecure_channel(self.host)
             self._stub = brain_pb2_grpc.BrainServiceStub(self.channel)
             if commerce_pb2_grpc:
-                self._commerce_stub = commerce_pb2_grpc.CommerceServiceStub(
-                    self.channel
-                )
+                self._commerce_stub = commerce_pb2_grpc.CommerceServiceStub(self.channel)
         else:
             try:
                 from contextbrain import BrainService
 
                 self._service = BrainService()
             except ImportError:
-                logger.error(
-                    "Brain local mode requested but contextbrain not installed"
-                )
+                logger.error("Brain local mode requested but contextbrain not installed")
                 raise
 
     def _get_metadata(self) -> list[tuple[str, str]]:

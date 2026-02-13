@@ -57,11 +57,7 @@ def safe_sale_price(product) -> float | None:
     catches any error if the column doesn't exist.
     """
     try:
-        val = (
-            product.__class__.objects.filter(pk=product.pk)
-            .values_list("sale_price", flat=True)
-            .first()
-        )
+        val = product.__class__.objects.filter(pk=product.pk).values_list("sale_price", flat=True).first()
         return float(val) if val else None
     except Exception:
         return None

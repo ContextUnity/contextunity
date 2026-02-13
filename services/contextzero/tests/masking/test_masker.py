@@ -1,7 +1,6 @@
 """Tests for PIIMasker — text and DataFrame masking."""
 
 import pytest
-
 from contextzero.masking.config import EntityRule, MaskingConfig
 from contextzero.masking.masker import PIIMasker
 from contextzero.masking.store import MappingStore

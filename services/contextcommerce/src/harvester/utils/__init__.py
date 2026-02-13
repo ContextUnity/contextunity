@@ -2,10 +2,10 @@
 Harvester utilities.
 """
 
-from .parsers import safe_float, safe_str, parse_stock_quantity, parse_decimal
-from .transform import extract_prices, deduplicate_skus
 from .common import clean_string, normalize_sku
-from .normalizer import TaxonomyService, get_normalizer, MatchResult
+from .normalizer import MatchResult, TaxonomyService, get_normalizer
+from .parsers import parse_decimal, parse_stock_quantity, safe_float, safe_str
+from .transform import deduplicate_skus, extract_prices
 
 # Backward compatibility aliases
 TaxonomyNormalizer = TaxonomyService

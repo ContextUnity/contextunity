@@ -156,9 +156,7 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
                     return ContextToken(token_id=token_str, permissions=())
 
             # Check X-Context-Token header
-            token_str = request.META.get(
-                f"HTTP_{HTTP_TOKEN_HEADER.upper().replace('-', '_')}", ""
-            )
+            token_str = request.META.get(f"HTTP_{HTTP_TOKEN_HEADER.upper().replace('-', '_')}", "")
             if token_str:
                 return ContextToken(token_id=token_str, permissions=())
 
@@ -380,10 +378,7 @@ def parse_token_string(
         # Do NOT fall through to unsigned fallback — that would allow
         # tampered or wrong-key tokens to bypass verification.
         if is_secure:
-            logger.warning(
-                "Token signature verification failed with secure backend. "
-                "Rejecting token."
-            )
+            logger.warning("Token signature verification failed with secure backend. Rejecting token.")
             return None
 
     # Try bare base64 JSON (legacy unsigned)
@@ -393,10 +388,7 @@ def parse_token_string(
         data = json.loads(decoded)
         if is_secure:
             # Unsigned token with secure backend → accept but strip tenants
-            logger.warning(
-                "Unsigned token accepted in secure mode. "
-                "Token will have no tenant access."
-            )
+            logger.warning("Unsigned token accepted in secure mode. Token will have no tenant access.")
             return ContextToken(
                 token_id=data["token_id"],
                 permissions=tuple(data.get("permissions", [])),

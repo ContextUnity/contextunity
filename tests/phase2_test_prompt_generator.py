@@ -115,12 +115,8 @@ async def test_manifest_content():
         async def mock_query_memory(*args, **kwargs):
             return []
 
-        with patch.object(
-            generator, "_query_semantic_memory", side_effect=mock_query_memory
-        ):
-            with patch.object(
-                generator, "_query_procedural_memory", side_effect=mock_query_memory
-            ):
+        with patch.object(generator, "_query_semantic_memory", side_effect=mock_query_memory):
+            with patch.object(generator, "_query_procedural_memory", side_effect=mock_query_memory):
                 task = {"description": "Process data", "context": {}}
                 manifest = await generator.generate_manifest(
                     task=task,
@@ -129,9 +125,7 @@ async def test_manifest_content():
 
                 # Check for expected sections
                 assert "## Task" in manifest or "task" in manifest.lower()
-                assert (
-                    "## Instructions" in manifest or "instructions" in manifest.lower()
-                )
+                assert "## Instructions" in manifest or "instructions" in manifest.lower()
 
                 print("✅ Manifest has expected structure")
                 print("   Sections found: Task, Instructions")

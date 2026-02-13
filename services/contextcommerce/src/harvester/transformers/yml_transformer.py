@@ -5,12 +5,13 @@ Handles standard fields common for most XML price lists.
 
 from pathlib import Path
 from typing import Any, Dict
+
+from contextcore import get_context_unit_logger
 from lxml import etree
 
 from src.harvester.base import BaseTransformer
 from src.harvester.registry import Registry
-from src.harvester.utils.common import parse_decimal, clean_string
-from contextcore import get_context_unit_logger
+from src.harvester.utils.common import clean_string, parse_decimal
 
 logger = get_context_unit_logger(__name__)
 
@@ -135,11 +136,7 @@ class YmlTransformer(BaseTransformer):
 
                 # Determine canonical prices for DealerProduct (flattened)
                 # You can customize this priority list in subclasses
-                current_price = (
-                    raw_prices.get("price")
-                    or raw_prices.get("price_uah")
-                    or raw_prices.get("priceUAH")
-                )
+                current_price = raw_prices.get("price") or raw_prices.get("price_uah") or raw_prices.get("priceUAH")
                 old_price = raw_prices.get("oldprice") or raw_prices.get("old_price")
 
                 if old_price and current_price and old_price > current_price:
@@ -164,9 +161,7 @@ class YmlTransformer(BaseTransformer):
                     "price_retail": price_retail,
                     "price_sale": price_sale,
                     "brand_name": brand,
-                    "category": clean_string(
-                        categories_map.get(offer.findtext("categoryId"), "")
-                    ),
+                    "category": clean_string(categories_map.get(offer.findtext("categoryId"), "")),
                     "description": description,
                     "images": images,
                     "params": params,

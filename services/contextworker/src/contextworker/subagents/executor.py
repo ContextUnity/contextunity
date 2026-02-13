@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
-from contextcore import ContextUnit, ContextToken
+from contextcore import ContextToken, ContextUnit
 
-from .isolation import IsolationManager, IsolationContext
-from .types import SubAgentResult, SubAgentDataType
 from .brain_integration import BrainIntegration
+from .isolation import IsolationContext, IsolationManager
+from .types import SubAgentDataType, SubAgentResult
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,7 @@ class SubAgentExecutor:
             token: Optional ContextToken for authorization
         """
         self.isolation_manager = IsolationManager()
-        self.brain_integration = BrainIntegration(
-            brain_endpoint=brain_endpoint, token=token
-        )
+        self.brain_integration = BrainIntegration(brain_endpoint=brain_endpoint, token=token)
         self._agent_registry: Dict[str, Any] = {}
 
     async def execute_subagent(
@@ -81,9 +79,7 @@ class SubAgentExecutor:
         )
 
         # Create isolated environment
-        isolated_env = await self.isolation_manager.create_isolated_environment(
-            isolation_context
-        )
+        isolated_env = await self.isolation_manager.create_isolated_environment(isolation_context)
 
         try:
             # Get agent instance
@@ -161,14 +157,12 @@ class SubAgentExecutor:
         if hasattr(agent, "run_with_recording"):
             return await agent.run_with_recording(
                 task=task,
-                record_step=lambda step_name, result: (
-                    self.brain_integration.record_subagent_step(
-                        subagent_id=subagent_id,
-                        step_name=step_name,
-                        result=result,
-                        isolation_context=isolation_context,
-                        parent_step_id=parent_step_id,
-                    )
+                record_step=lambda step_name, result: self.brain_integration.record_subagent_step(
+                    subagent_id=subagent_id,
+                    step_name=step_name,
+                    result=result,
+                    isolation_context=isolation_context,
+                    parent_step_id=parent_step_id,
                 ),
             )
 
@@ -179,9 +173,7 @@ class SubAgentExecutor:
             subagent_id=subagent_id,
             status="completed",
             data_type=SubAgentDataType.TEXT,
-            data=result_data
-            if isinstance(result_data, (str, dict))
-            else str(result_data),
+            data=result_data if isinstance(result_data, (str, dict)) else str(result_data),
         )
 
     async def _get_agent_instance(
@@ -214,9 +206,7 @@ class SubAgentExecutor:
             get_registry()
             # Look for agent in registry
             # For now, return a placeholder
-            logger.warning(
-                f"Agent type {agent_type} not found in registry, using placeholder"
-            )
+            logger.warning(f"Agent type {agent_type} not found in registry, using placeholder")
 
             # Return placeholder agent
             return PlaceholderAgent(config=config, isolation_context=isolation_context)
@@ -246,8 +236,7 @@ class SubAgentExecutor:
         # Check worker:execute permission
         if token and not token.has_permission("worker:execute"):
             raise PermissionError(
-                "ContextToken does not have 'worker:execute' permission. "
-                f"Token permissions: {token.permissions}"
+                f"ContextToken does not have 'worker:execute' permission. Token permissions: {token.permissions}"
             )
 
         # Check SecurityScopes if present
@@ -255,19 +244,14 @@ class SubAgentExecutor:
             if token:
                 # Check write permission (execution is a write operation)
                 if not token.can_write(unit.security):
-                    raise PermissionError(
-                        f"ContextToken cannot write to SecurityScopes: {unit.security.write}"
-                    )
+                    raise PermissionError(f"ContextToken cannot write to SecurityScopes: {unit.security.write}")
             else:
                 # No token but security scopes present - deny in production
                 from contextcore.config import get_core_config
 
                 config = get_core_config()
                 if config.security.enabled:
-                    raise PermissionError(
-                        "Security scopes present but no ContextToken provided. "
-                        "Execution denied."
-                    )
+                    raise PermissionError("Security scopes present but no ContextToken provided. Execution denied.")
 
         logger.debug("Security validation passed for sub-agent execution")
 

@@ -129,10 +129,7 @@ class TestNoDirectOsGetenv:
             msg = "Direct os.getenv for managed settings found:\n"
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += (
-                "\nUse SharedConfig or service-specific config instead. "
-                "See contextcore-rules.md #4."
-            )
+            msg += "\nUse SharedConfig or service-specific config instead. See contextcore-rules.md #4."
             pytest.fail(msg)
 
 
@@ -347,10 +344,7 @@ class TestGrpcProtosFromCore:
             msg = "Local proto imports found (should use contextcore):\n"
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += (
-                "\nUse: from contextcore import brain_pb2, brain_pb2_grpc\n"
-                "See contextcore-rules.md #1."
-            )
+            msg += "\nUse: from contextcore import brain_pb2, brain_pb2_grpc\nSee contextcore-rules.md #1."
             pytest.fail(msg)
 
 

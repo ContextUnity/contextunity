@@ -1,14 +1,12 @@
 """Tests for Shield firewall — prompt injection and jailbreak detection."""
 
 import pytest
-
 from contextshield.firewall import Shield, ShieldResult
 from contextshield.firewall.validators import (
     InjectionValidator,
     JailbreakValidator,
     Severity,
 )
-
 
 # ── Injection Validator ──────────────────────────────────────────
 

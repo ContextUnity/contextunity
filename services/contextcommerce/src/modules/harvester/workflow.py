@@ -10,7 +10,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    from .activities import fetch_vendor_data, transform_raw_data, save_to_brain
+    from .activities import fetch_vendor_data, save_to_brain, transform_raw_data
 
 
 DEFAULT_RETRY = RetryPolicy(

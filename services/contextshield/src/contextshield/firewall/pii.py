@@ -21,8 +21,8 @@ Usage:
 
 from __future__ import annotations
 
-import re
 import logging
+import re
 from typing import Literal
 
 from contextshield.firewall.validators import Severity, ValidatorResult
@@ -69,9 +69,7 @@ _PII_PATTERNS: list[tuple[str, str, Severity]] = [
     ),
 ]
 
-_COMPILED_PII = [
-    (re.compile(p, re.UNICODE), name, sev) for p, name, sev in _PII_PATTERNS
-]
+_COMPILED_PII = [(re.compile(p, re.UNICODE), name, sev) for p, name, sev in _PII_PATTERNS]
 
 
 class PIIValidator:
@@ -114,9 +112,7 @@ class PIIValidator:
                 from presidio_analyzer import AnalyzerEngine
 
                 self._presidio = AnalyzerEngine()
-                logger.info(
-                    "PIIValidator: Presidio engine initialized (lang=%s)", language
-                )
+                logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
             except ImportError:
                 logger.warning(
                     "presidio-analyzer not installed — falling back to pattern-only. "

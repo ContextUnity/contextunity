@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
-from .types import SubAgentResult, SubAgentDataType
 from .local_compute import LocalComputeManager
+from .types import SubAgentDataType, SubAgentResult
 
 logger = logging.getLogger(__name__)
 
@@ -78,12 +78,8 @@ class RLMSubAgent:
             data=response.text,
             metadata={
                 "rlm_environment": "local" if is_local else "docker",
-                "model": response.raw_provider.model_name
-                if hasattr(response, "raw_provider")
-                else "unknown",
-                "usage": response.usage.model_dump()
-                if hasattr(response, "usage")
-                else {},
+                "model": response.raw_provider.model_name if hasattr(response, "raw_provider") else "unknown",
+                "usage": response.usage.model_dump() if hasattr(response, "usage") else {},
             },
         )
 

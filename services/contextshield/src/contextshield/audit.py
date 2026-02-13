@@ -139,9 +139,7 @@ class AuditTrail:
         input_preview: str = "",
     ) -> None:
         """Log a Shield firewall check."""
-        event_type = (
-            AuditEventType.SHIELD_CHECK if allowed else AuditEventType.SHIELD_BLOCK
-        )
+        event_type = AuditEventType.SHIELD_CHECK if allowed else AuditEventType.SHIELD_BLOCK
         self.record(
             AuditEvent(
                 event_type=event_type,
@@ -154,9 +152,7 @@ class AuditTrail:
                     "allowed": allowed,
                     "flags": flags or [],
                     "input_preview": input_preview[:200],
-                    "summary": "allowed"
-                    if allowed
-                    else f"blocked: {', '.join(flags or [])}",
+                    "summary": "allowed" if allowed else f"blocked: {', '.join(flags or [])}",
                 },
             )
         )
@@ -184,9 +180,7 @@ class AuditTrail:
                 request_id=request_id,
                 actor=actor,
                 tenant=tenant,
-                severity="warning"
-                if operation in ("revoke", "verify_fail")
-                else "info",
+                severity="warning" if operation in ("revoke", "verify_fail") else "info",
                 details={
                     "operation": operation,
                     "token_id": token_id,
@@ -207,11 +201,7 @@ class AuditTrail:
         tenant: str = "",
     ) -> None:
         """Log a policy engine decision."""
-        event_type = (
-            AuditEventType.POLICY_EVALUATE
-            if effect == "allow"
-            else AuditEventType.POLICY_DENY
-        )
+        event_type = AuditEventType.POLICY_EVALUATE if effect == "allow" else AuditEventType.POLICY_DENY
         self.record(
             AuditEvent(
                 event_type=event_type,

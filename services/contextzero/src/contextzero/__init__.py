@@ -9,11 +9,11 @@ Post-Mask Scanning (Leak Detection):
 """
 
 from contextzero.masking import (
-    PIIMasker,
-    PIIUnmasker,
+    EntityRule,
     MappingStore,
     MaskingConfig,
-    EntityRule,
+    PIIMasker,
+    PIIUnmasker,
 )
 
 __all__ = [

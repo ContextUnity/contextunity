@@ -34,9 +34,7 @@ class InlineTranslationTextarea(forms.Textarea):
 
     template_name = "admin/widgets/inline_translation_textarea.html"
 
-    def __init__(
-        self, field_name: str = "description", languages: list = None, attrs=None
-    ):
+    def __init__(self, field_name: str = "description", languages: list = None, attrs=None):
         attrs = attrs or {}
         attrs.setdefault("rows", 4)
         super().__init__(attrs)
@@ -65,6 +63,7 @@ class TranslatableAdminMixin:
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
         import json
+
         from src.core.models import LanguageSettings
 
         extra_context = extra_context or {}
@@ -77,9 +76,7 @@ class TranslatableAdminMixin:
             obj = self.get_object(request, object_id)
             if obj and hasattr(obj, "translations"):
                 extra_context["translations_json"] = json.dumps(obj.translations or {})
-                extra_context["translatable_fields"] = json.dumps(
-                    self.translatable_fields
-                )
+                extra_context["translatable_fields"] = json.dumps(self.translatable_fields)
         else:
             extra_context["translations_json"] = "{}"
             extra_context["translatable_fields"] = json.dumps(self.translatable_fields)

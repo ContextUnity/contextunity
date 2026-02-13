@@ -16,8 +16,8 @@ Usage:
     # Worker discovers modules automatically via import
 """
 
-from .harvester import register as register_harvester
 from .gardener import register as register_gardener
+from .harvester import register as register_harvester
 from .sync import register as register_sync
 
 

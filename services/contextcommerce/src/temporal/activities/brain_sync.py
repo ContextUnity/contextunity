@@ -9,10 +9,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from temporalio import activity
-
-from contextcore.sdk import BrainClient
 from contextcore import get_context_unit_logger
+from contextcore.sdk import BrainClient
+from temporalio import activity
 
 logger = get_context_unit_logger(__name__)
 
@@ -36,12 +35,7 @@ async def fetch_product(product_id: int) -> dict[str, Any] | None:
 
         # Build content string for embedding
         brand_name = product.brand.name if product.brand else "N/A"
-        content = (
-            f"Product: {product.title}. "
-            f"Brand: {brand_name}. "
-            f"SKU: {product.upc}. "
-            f"{product.description or ''}"
-        )
+        content = f"Product: {product.title}. Brand: {brand_name}. SKU: {product.upc}. {product.description or ''}"
 
         return {
             "id": product.id,
@@ -66,9 +60,7 @@ async def fetch_dealer_product(dealer_product_id: int) -> dict[str, Any] | None:
         from harvester.models import DealerProduct
 
         try:
-            dp = DealerProduct.objects.select_related("brand", "dealer").get(
-                pk=dealer_product_id
-            )
+            dp = DealerProduct.objects.select_related("brand", "dealer").get(pk=dealer_product_id)
         except DealerProduct.DoesNotExist:
             logger.warning(f"DealerProduct {dealer_product_id} not found")
             return None

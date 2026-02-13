@@ -11,8 +11,8 @@ Usage in settings.py:
     }
 """
 
-from wagtail_localize.machine_translators.base import BaseMachineTranslator
 import httpx
+from wagtail_localize.machine_translators.base import BaseMachineTranslator
 
 
 class OpenAITranslator(BaseMachineTranslator):
@@ -52,9 +52,7 @@ class OpenAITranslator(BaseMachineTranslator):
                 continue
 
             # Translate using OpenAI
-            translated = self._translate_text(
-                api_key, model, text, source_lang, target_lang
-            )
+            translated = self._translate_text(api_key, model, text, source_lang, target_lang)
             translations[string_value] = translated
 
         return translations
@@ -124,9 +122,7 @@ class ClaudeTranslator(BaseMachineTranslator):
                 translations[string_value] = ""
                 continue
 
-            translated = self._translate_text(
-                api_key, model, text, source_lang, target_lang
-            )
+            translated = self._translate_text(api_key, model, text, source_lang, target_lang)
             translations[string_value] = translated
 
         return translations

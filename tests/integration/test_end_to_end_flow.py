@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 
 import pytest
-
 from contextcore import ContextToken, ContextUnit
 
 
@@ -94,8 +93,7 @@ async def test_gardener_flow_with_trace(
             "status": "enriched",
         },
         trace_id=get_products_unit.trace_id,
-        provenance=list(get_products_unit.provenance)
-        + ["router:gardener:write_results"],
+        provenance=list(get_products_unit.provenance) + ["router:gardener:write_results"],
     )
     assert str(update_unit.trace_id) == test_trace_id
     assert "router:gardener:fetch_pending" in update_unit.provenance

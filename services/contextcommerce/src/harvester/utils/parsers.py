@@ -3,8 +3,8 @@ Safe parsing utilities for harvester.
 """
 
 import math
-from typing import Any, Optional
 from decimal import Decimal, InvalidOperation
+from typing import Any, Optional
 
 
 def safe_float(val: Any) -> Optional[float]:

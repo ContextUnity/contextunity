@@ -11,11 +11,10 @@ from django.http import Http404, HttpResponsePermanentRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import ListView
-
 from oscar.core.loading import get_model
 
-from src.search.search_handlers import PostgresSearchHandler
 from src.search.facets import FacetBuilder
+from src.search.search_handlers import PostgresSearchHandler
 
 Product = get_model("catalogue", "Product")
 Category = get_model("catalogue", "Category")

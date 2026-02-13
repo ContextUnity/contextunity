@@ -99,9 +99,7 @@ class SubAgentMonitor:
                 await asyncio.sleep(1)
 
         # Timeout
-        await self.set_status(
-            subagent_id, "timeout", error="Sub-agent execution timeout"
-        )
+        await self.set_status(subagent_id, "timeout", error="Sub-agent execution timeout")
         return {
             "status": "timeout",
             "error": "Sub-agent execution timeout",

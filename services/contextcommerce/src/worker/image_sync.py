@@ -3,10 +3,10 @@ Image sync worker - background task to upload supplier images to CDN.
 Supports parallel execution for high performance.
 """
 
-import logging
 import hashlib
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import List, Dict
+from typing import Dict, List
 
 from django.db import connection
 
@@ -61,10 +61,7 @@ class ImageSyncWorker:
         """Process a batch of products in parallel."""
         with ThreadPoolExecutor(max_workers=self.concurrency) as executor:
             # Create a future for each product
-            futures = {
-                executor.submit(self._sync_product_safe, pid): pid
-                for pid in product_ids
-            }
+            futures = {executor.submit(self._sync_product_safe, pid): pid for pid in product_ids}
 
             for future in as_completed(futures):
                 try:
@@ -91,9 +88,7 @@ class ImageSyncWorker:
         """Sync images for a single product (synchronous)."""
         self._sync_product_safe(product_id)
 
-    def _find_products_to_sync(
-        self, dealer_code: str = None, retry_errors: bool = False
-    ):
+    def _find_products_to_sync(self, dealer_code: str = None, retry_errors: bool = False):
         """Find products that need processing."""
         query = DealerProduct.objects.exclude(images=[])
         if dealer_code:
@@ -136,9 +131,7 @@ class ImageSyncWorker:
 
             # Ensure hash exists even for dicts
             if not img_data.get("hash_orig") and img_data.get("url"):
-                img_data["hash_orig"] = hashlib.md5(
-                    img_data["url"].encode("utf-8")
-                ).hexdigest()
+                img_data["hash_orig"] = hashlib.md5(img_data["url"].encode("utf-8")).hexdigest()
 
             status = img_data.get("status", "orig")
 
@@ -167,9 +160,7 @@ class ImageSyncWorker:
             # Upload Attempt
             cdn_url = None
             try:
-                cdn_url = self.uploader.upload_image(
-                    original_url=original_url, dealer_id=product.dealer.pk
-                )
+                cdn_url = self.uploader.upload_image(original_url=original_url, dealer_id=product.dealer.pk)
             except Exception as e:
                 logger.error(f"Uploader exception: {e}")
 
@@ -180,9 +171,7 @@ class ImageSyncWorker:
 
                 # Hash calc
                 if not img_data.get("hash_orig"):
-                    img_data["hash_orig"] = hashlib.md5(
-                        original_url.encode("utf-8")
-                    ).hexdigest()
+                    img_data["hash_orig"] = hashlib.md5(original_url.encode("utf-8")).hexdigest()
 
                 self.stats["uploaded"] += 1
                 updated = True

@@ -4,10 +4,10 @@ Standard HTTP Fetcher.
 
 import logging
 import time
-import urllib.request
 import urllib.error
-from pathlib import Path
+import urllib.request
 from email.message import Message
+from pathlib import Path
 from typing import Optional
 
 from src.harvester.base import BaseFetcher
@@ -56,9 +56,7 @@ class HttpFetcher(BaseFetcher):
 
         raise ConnectionError(f"Failed to download {url}: {last_error}")
 
-    def _download_once(
-        self, url: str, dest_path: Path, timeout: int, max_size: int, headers: dict
-    ) -> Optional[str]:
+    def _download_once(self, url: str, dest_path: Path, timeout: int, max_size: int, headers: dict) -> Optional[str]:
         request = urllib.request.Request(url)
 
         # Add headers
@@ -74,9 +72,7 @@ class HttpFetcher(BaseFetcher):
                 # Check size
                 content_length = resp.headers.get("Content-Length")
                 if content_length and int(content_length) > max_size:
-                    raise RuntimeError(
-                        f"File too large: {int(content_length)} bytes (max: {max_size})"
-                    )
+                    raise RuntimeError(f"File too large: {int(content_length)} bytes (max: {max_size})")
 
                 # Get filename
                 filename = None
@@ -95,9 +91,7 @@ class HttpFetcher(BaseFetcher):
                             break
                         downloaded += len(chunk)
                         if downloaded > max_size:
-                            raise RuntimeError(
-                                f"File size exceeded limit ({max_size} bytes)"
-                            )
+                            raise RuntimeError(f"File size exceeded limit ({max_size} bytes)")
                         f.write(chunk)
 
                 logger.info(f"Downloaded {downloaded} bytes from {url}")

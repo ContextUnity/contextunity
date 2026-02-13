@@ -15,12 +15,6 @@ Wiki pages (optional, for rich content):
     CategoryPage.category → OneToOne(Oscar Category)
 """
 
-from .snippets import (
-    Brand,
-    Technology,
-    TechnologyType,
-)
-
 from .pages import (
     ArticlePage,
     BrandCatalogPage,
@@ -29,9 +23,14 @@ from .pages import (
     CategoryIndexPage,
     CategoryPage,
     ServicePage,
-    TechnologyTypePage,
     TechnologyIndexPage,
     TechnologyPage,
+    TechnologyTypePage,
+)
+from .snippets import (
+    Brand,
+    Technology,
+    TechnologyType,
 )
 
 __all__ = [

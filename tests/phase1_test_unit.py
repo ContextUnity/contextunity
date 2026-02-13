@@ -8,17 +8,12 @@ def test_trace_id_in_code():
     print("\n=== Unit Test 1: Trace ID Implementation ===")
 
     # Test DispatcherState
-    builder_file = Path(
-        "contextrouter/src/contextrouter/cortex/graphs/dispatcher_agent/builder.py"
-    )
+    builder_file = Path("contextrouter/src/contextrouter/cortex/graphs/dispatcher_agent/builder.py")
     with open(builder_file) as f:
         builder_code = f.read()
 
     # Check DispatcherState has trace_id
-    assert (
-        "trace_id: str | None" in builder_code
-        or "trace_id: Optional[str]" in builder_code
-    )
+    assert "trace_id: str | None" in builder_code or "trace_id: Optional[str]" in builder_code
     print("✅ DispatcherState has trace_id field")
 
     # Test DispatcherService
@@ -32,10 +27,7 @@ def test_trace_id_in_code():
     print("✅ DispatcherService generates trace_id")
 
     # Check trace_id parameter
-    assert (
-        "trace_id: str | None = None" in service_code
-        or "trace_id: Optional[str] = None" in service_code
-    )
+    assert "trace_id: str | None = None" in service_code or "trace_id: Optional[str] = None" in service_code
     print("✅ trace_id parameter added to invoke/stream")
 
     # Test spawner
@@ -159,9 +151,7 @@ def test_code_structure():
             code = f.read()
 
         # Check for proper imports
-        assert (
-            "from __future__ import annotations" in code or "from typing import" in code
-        )
+        assert "from __future__ import annotations" in code or "from typing import" in code
         print(f"✅ {name}: Proper imports")
 
         # Check for type hints
@@ -185,9 +175,7 @@ def test_integration_points():
     print("=== Unit Test 5: Integration Points ===")
 
     # Test 1: Dispatcher -> Spawner integration
-    builder_file = Path(
-        "contextrouter/src/contextrouter/cortex/graphs/dispatcher_agent/builder.py"
-    )
+    builder_file = Path("contextrouter/src/contextrouter/cortex/graphs/dispatcher_agent/builder.py")
     with open(builder_file) as f:
         builder_code = f.read()
 

@@ -3,13 +3,13 @@ Standard XLSX Transformer.
 """
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
-from dataclasses import dataclass
 
 from src.harvester.base import BaseTransformer
 from src.harvester.registry import Registry
-from src.harvester.utils.common import parse_decimal, clean_string
+from src.harvester.utils.common import clean_string, parse_decimal
 
 logger = logging.getLogger(__name__)
 

@@ -256,9 +256,7 @@ class TokenValidationInterceptor(grpc.aio.ServerInterceptor):
     def __init__(self, config: SecurityConfig | None = None) -> None:
         self._config = config or SecurityConfig()
 
-    async def intercept_service(
-        self, continuation, handler_call_details
-    ) -> grpc.RpcMethodHandler:
+    async def intercept_service(self, continuation, handler_call_details) -> grpc.RpcMethodHandler:
         """Intercept incoming gRPC calls for token validation."""
         if not self._config.security_enabled:
             return await continuation(handler_call_details)

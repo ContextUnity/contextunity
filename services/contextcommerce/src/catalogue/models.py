@@ -25,7 +25,6 @@ from oscar.apps.catalogue.abstract_models import (
 
 from src.core.translations import TranslationMixin
 
-
 # Brand and Technology snippets in src_wiki for Product linking
 # Product.brand -> FK(Brand snippet)
 # Product.technologies -> M2M(Technology snippet)
@@ -152,9 +151,7 @@ class Product(TranslationMixin, AbstractProduct):
         _("Translations"),
         default=dict,
         blank=True,
-        help_text=_(
-            '{"lang_code": {"title": "...", "description": "...", "slug": "..."}}'
-        ),
+        help_text=_('{"lang_code": {"title": "...", "description": "...", "slug": "..."}}'),
     )
 
     # Brand - link to Brand snippet (not Page)
@@ -185,18 +182,10 @@ class Product(TranslationMixin, AbstractProduct):
         verbose_name=_("Catalog Pages"),
         help_text="Brand catalog pages where this product appears",
     )
-    canonical_model_name = models.CharField(
-        _("Canonical Model Name"), max_length=255, db_index=True, blank=True
-    )
-    canonical_variant = models.CharField(
-        _("Canonical Variant"), max_length=255, blank=True
-    )
-    manufacturer_sku = models.CharField(
-        _("Manufacturer SKU (MPN)"), max_length=128, db_index=True, blank=True
-    )
-    harvester_id = models.BigIntegerField(
-        _("Harvester SSoT ID"), db_index=True, null=True, blank=True
-    )
+    canonical_model_name = models.CharField(_("Canonical Model Name"), max_length=255, db_index=True, blank=True)
+    canonical_variant = models.CharField(_("Canonical Variant"), max_length=255, blank=True)
+    manufacturer_sku = models.CharField(_("Manufacturer SKU (MPN)"), max_length=128, db_index=True, blank=True)
+    harvester_id = models.BigIntegerField(_("Harvester SSoT ID"), db_index=True, null=True, blank=True)
 
     gender = models.CharField(
         _("Gender"),
@@ -219,9 +208,7 @@ class Product(TranslationMixin, AbstractProduct):
         max_digits=12,
         blank=True,
         null=True,
-        help_text=_(
-            "Discounted price (lower than retail). When set, retail price is shown crossed out."
-        ),
+        help_text=_("Discounted price (lower than retail). When set, retail price is shown crossed out."),
     )
 
     # Content & History
@@ -246,15 +233,11 @@ class Product(TranslationMixin, AbstractProduct):
     # Note: For full pgvector support, uncomment when migrating:
     # from pgvector.django import VectorField
     # embedding = VectorField(dimensions=1536, null=True, blank=True)
-    embedding_model = models.CharField(
-        max_length=50, default="text-embedding-3-small", blank=True
-    )
+    embedding_model = models.CharField(max_length=50, default="text-embedding-3-small", blank=True)
     embedding_updated_at = models.DateTimeField(null=True, blank=True)
 
     # Brain Unit reference for KG operations
-    brain_unit_id = models.CharField(
-        max_length=36, null=True, blank=True, db_index=True
-    )
+    brain_unit_id = models.CharField(max_length=36, null=True, blank=True, db_index=True)
 
     class Meta(AbstractProduct.Meta):
         db_table = "catalogue_product"
@@ -291,9 +274,7 @@ class Product(TranslationMixin, AbstractProduct):
             return self.categories.exclude(id=first.id)
         return self.categories.none()
 
-    def set_primary_category(
-        self, category: "Category", save_history: bool = True
-    ) -> None:
+    def set_primary_category(self, category: "Category", save_history: bool = True) -> None:
         """Change primary category, optionally saving old URL for redirect.
 
         Args:
@@ -336,9 +317,7 @@ class Product(TranslationMixin, AbstractProduct):
         """
         from django.urls import reverse
 
-        return reverse(
-            "catalogue:detail", kwargs={"product_slug": self.slug, "pk": self.pk}
-        )
+        return reverse("catalogue:detail", kwargs={"product_slug": self.slug, "pk": self.pk})
 
     def get_url_history(self) -> list[dict]:
         """Get URL history for redirect checking."""
@@ -357,12 +336,7 @@ class Product(TranslationMixin, AbstractProduct):
     def get_content_for_embedding(self) -> str:
         """Generate content string for embedding."""
         brand_name = self.brand.name if self.brand else "N/A"
-        return (
-            f"Product: {self.title}. "
-            f"Brand: {brand_name}. "
-            f"SKU: {self.upc}. "
-            f"{self.description or ''}"
-        )
+        return f"Product: {self.title}. Brand: {brand_name}. SKU: {self.upc}. {self.description or ''}"
 
     async def update_embedding(self, embedding: list[float]) -> None:
         """Update product embedding and timestamp.
@@ -512,17 +486,12 @@ class ProductAttribute(TranslationMixin, AbstractProductAttribute):
         _("Source Keys"),
         default=dict,
         blank=True,
-        help_text=_(
-            "Maps source system keys to this attribute. "
-            'Example: {"horoshop": "brend", "prom": "brand_name"}'
-        ),
+        help_text=_('Maps source system keys to this attribute. Example: {"horoshop": "brend", "prom": "brand_name"}'),
     )
     needs_review = models.BooleanField(
         _("Needs Review"),
         default=False,
-        help_text=_(
-            "Auto-generated attribute that needs manual naming/translation review"
-        ),
+        help_text=_("Auto-generated attribute that needs manual naming/translation review"),
     )
 
     class Meta(AbstractProductAttribute.Meta):
@@ -604,6 +573,7 @@ class AttributeOption(TranslationMixin, AbstractAttributeOption):
     def get_slug(self, lang: str | None = None) -> str:
         """Get translated slug, falling back to English option slugified."""
         from django.utils.text import slugify
+
         from src.core.translations import make_slug
 
         if lang is None:
@@ -680,9 +650,7 @@ class PatchAuditLog(models.Model):
         ]
 
     def __str__(self):
-        return (
-            f"Patch {self.patch_type} on Product#{self.product_id} ({self.applied_by})"
-        )
+        return f"Patch {self.patch_type} on Product#{self.product_id} ({self.applied_by})"
 
 
 # Required for Oscar fork

@@ -5,7 +5,7 @@ import os
 import sys
 
 # Setup ContextCore logging before Django initialization
-from contextcore import setup_logging, load_shared_config_from_env
+from contextcore import load_shared_config_from_env, setup_logging
 
 config = load_shared_config_from_env()
 setup_logging(config=config, service_name="contextcommerce")

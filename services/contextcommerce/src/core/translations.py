@@ -29,7 +29,6 @@ from __future__ import annotations
 
 from django.utils.text import slugify
 
-
 # Cache for primary language to avoid repeated DB queries
 _primary_language_cache = None
 
@@ -192,9 +191,7 @@ class TranslationMixin:
         # Fallback to canonical slug
         return getattr(self, "slug", "")
 
-    def set_translation(
-        self, lang: str, field: str, value: str, auto_slug: bool = True
-    ) -> None:
+    def set_translation(self, lang: str, field: str, value: str, auto_slug: bool = True) -> None:
         """Set translation for a specific field and language.
 
         Args:

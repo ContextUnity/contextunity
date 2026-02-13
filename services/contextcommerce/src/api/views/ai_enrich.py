@@ -11,13 +11,12 @@ Uses Gardener AI Agent from ContextRouter for product enrichment.
 import logging
 from dataclasses import dataclass
 
-from django.http import HttpResponse, HttpRequest
+from django.contrib.admin.views.decorators import staff_member_required
+from django.http import HttpRequest, HttpResponse
+from django.utils.decorators import method_decorator
+from django.utils.html import escape
 from django.views import View
 from django.views.decorators.csrf import csrf_protect
-from django.utils.decorators import method_decorator
-from django.contrib.admin.views.decorators import staff_member_required
-from django.utils.html import escape
-
 from oscar.core.loading import get_model
 
 logger = logging.getLogger(__name__)
@@ -64,9 +63,7 @@ class GardenerService:
             # Simple enhancement for demo
             if product.brand:
                 if not enhanced_description.startswith(product.brand.name):
-                    enhanced_description = (
-                        f"{product.brand.name}. {enhanced_description}"
-                    )
+                    enhanced_description = f"{product.brand.name}. {enhanced_description}"
 
             # Get technologies (sync ORM call)
             technologies = list(product.technologies.all()[:3])
@@ -106,15 +103,11 @@ class AIEnrichProductView(View):
         try:
             product = Product.objects.get(pk=pk)
         except Product.DoesNotExist:
-            return HttpResponse(
-                '<div class="alert alert-danger">❌ Product not found</div>', status=404
-            )
+            return HttpResponse('<div class="alert alert-danger">❌ Product not found</div>', status=404)
 
         # Check permission
         if not request.user.has_perm("catalogue.change_product"):
-            return HttpResponse(
-                '<div class="alert alert-danger">❌ Permission denied</div>', status=403
-            )
+            return HttpResponse('<div class="alert alert-danger">❌ Permission denied</div>', status=403)
 
         # Run Gardener enrichment (sync)
         gardener = GardenerService()
@@ -123,9 +116,7 @@ class AIEnrichProductView(View):
         if result.success:
             # Note: metadata tracking will be added when Product model has a metadata field
             # For now, just log the successful enrichment
-            logger.info(
-                f"Product {pk} enriched successfully with confidence {result.confidence}"
-            )
+            logger.info(f"Product {pk} enriched successfully with confidence {result.confidence}")
 
             # Escape HTML for safe output
             safe_title = escape(result.title)
@@ -145,23 +136,23 @@ class AIEnrichProductView(View):
                     <p class="mt-2 text-sm text-green-700 dark:text-green-300">
                         Confidence: {result.confidence:.0%}
                     </p>
-                    <button type="button" 
-                            class="mt-3 px-3 py-1.5 text-sm font-medium text-green-700 bg-green-100 
-                                   rounded-md hover:bg-green-200 dark:bg-green-800 dark:text-green-200 
+                    <button type="button"
+                            class="mt-3 px-3 py-1.5 text-sm font-medium text-green-700 bg-green-100
+                                   rounded-md hover:bg-green-200 dark:bg-green-800 dark:text-green-200
                                    dark:hover:bg-green-700 transition-colors"
                             onclick="location.reload()">
                         Refresh to see all changes
                     </button>
                 </div>
-                
+
                 <!-- OOB Swap: Update title field -->
-                <input type="text" 
-                       name="title" 
+                <input type="text"
+                       name="title"
                        value="{safe_title}"
                        id="id_title"
                        hx-swap-oob="true"
                        class="vTextField form-control" />
-                
+
                 <!-- OOB Swap: Update description field -->
                 <textarea name="description"
                           id="id_description"
@@ -184,8 +175,8 @@ class AIEnrichProductView(View):
                     </div>
                     <p class="mt-2 text-sm text-red-700 dark:text-red-300">{safe_error}</p>
                 </div>
-                <button type="button" 
-                        class="px-4 py-2 text-sm font-medium text-white bg-primary-600 
+                <button type="button"
+                        class="px-4 py-2 text-sm font-medium text-white bg-primary-600
                                rounded-md hover:bg-primary-700 transition-colors"
                         hx-post="/api/ai/enrich-product/{pk}/"
                         hx-target="#ai-enrich-container"

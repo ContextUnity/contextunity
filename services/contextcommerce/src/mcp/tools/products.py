@@ -43,10 +43,7 @@ def register(mcp):
             dict with 'total', 'products' list, 'limit', 'offset'.
         """
         if structure and structure not in ("standalone", "parent", "child"):
-            raise ToolError(
-                f"Invalid structure '{structure}'. "
-                "Must be 'standalone', 'parent', or 'child'."
-            )
+            raise ToolError(f"Invalid structure '{structure}'. Must be 'standalone', 'parent', or 'child'.")
 
         def _search():
             from django.apps import apps
@@ -61,8 +58,7 @@ def register(mcp):
                 qs = qs.filter(title__icontains=query)
             if brand:
                 qs = qs.filter(
-                    Q(attr__brand__name__icontains=brand)
-                    | Q(dealer_products__brand__name__icontains=brand)
+                    Q(attr__brand__name__icontains=brand) | Q(dealer_products__brand__name__icontains=brand)
                 ).distinct()
             if category:
                 qs = qs.filter(categories__name__icontains=category).distinct()
@@ -70,22 +66,16 @@ def register(mcp):
                 qs = qs.filter(structure=structure)
 
             if has_stock is True:
-                ids_with_stock = StockRecord.objects.filter(
-                    num_in_stock__gt=0
-                ).values_list("product_id", flat=True)
+                ids_with_stock = StockRecord.objects.filter(num_in_stock__gt=0).values_list("product_id", flat=True)
                 qs = qs.filter(id__in=ids_with_stock)
             elif has_stock is False:
-                ids_with_stock = StockRecord.objects.filter(
-                    num_in_stock__gt=0
-                ).values_list("product_id", flat=True)
+                ids_with_stock = StockRecord.objects.filter(num_in_stock__gt=0).values_list("product_id", flat=True)
                 qs = qs.exclude(id__in=ids_with_stock)
 
             total = qs.count()
             _limit = min(limit, 100)
             products = list(
-                qs.select_related("product_class", "parent").order_by("-date_updated")[
-                    offset : offset + _limit
-                ]
+                qs.select_related("product_class", "parent").order_by("-date_updated")[offset : offset + _limit]
             )
 
             results = []
@@ -100,9 +90,7 @@ def register(mcp):
                         "title": p.title,
                         "upc": p.upc or "",
                         "structure": p.structure,
-                        "product_class": (
-                            str(p.product_class) if p.product_class else ""
-                        ),
+                        "product_class": (str(p.product_class) if p.product_class else ""),
                         "parent_id": p.parent_id,
                         "is_public": p.is_public,
                         "price": float(sr.price) if sr and sr.price else None,
@@ -110,12 +98,8 @@ def register(mcp):
                         "stock": sr.num_in_stock if sr else 0,
                         "children_count": children_count,
                         "linked_dealers": dealer_count,
-                        "categories": list(
-                            p.categories.values_list("name", flat=True)[:5]
-                        ),
-                        "date_updated": (
-                            p.date_updated.isoformat() if p.date_updated else None
-                        ),
+                        "categories": list(p.categories.values_list("name", flat=True)[:5]),
+                        "date_updated": (p.date_updated.isoformat() if p.date_updated else None),
                     }
                 )
 
@@ -127,9 +111,7 @@ def register(mcp):
             }
 
         result = await sync_to_async(_search)()
-        await log_info(
-            f"Found {result['total']} products (returning {len(result['products'])})"
-        )
+        await log_info(f"Found {result['total']} products (returning {len(result['products'])})")
         return result
 
     @mcp.tool(tags={"products", "query"})
@@ -151,9 +133,7 @@ def register(mcp):
             StockRecord = apps.get_model("partner", "StockRecord")
 
             try:
-                p = safe_queryset(
-                    Product.objects.select_related("product_class", "parent")
-                ).get(pk=product_id)
+                p = safe_queryset(Product.objects.select_related("product_class", "parent")).get(pk=product_id)
             except Product.DoesNotExist:
                 raise ToolError(f"Product {product_id} not found")
 
@@ -221,12 +201,8 @@ def register(mcp):
                         "sku": dp.sku or "",
                         "ean": dp.ean or "",
                         "name": dp.name,
-                        "price_retail": (
-                            float(dp.price_retail_uah) if dp.price_retail_uah else None
-                        ),
-                        "price_sale": (
-                            float(dp.price_sale_uah) if dp.price_sale_uah else None
-                        ),
+                        "price_retail": (float(dp.price_retail_uah) if dp.price_retail_uah else None),
+                        "price_sale": (float(dp.price_sale_uah) if dp.price_sale_uah else None),
                         "quantity": dp.quantity,
                         "matching_status": dp.matching_status,
                     }
@@ -242,11 +218,7 @@ def register(mcp):
                             "id": child.id,
                             "title": child.title,
                             "upc": child.upc or "",
-                            "price": (
-                                float(child_sr.price)
-                                if child_sr and child_sr.price
-                                else None
-                            ),
+                            "price": (float(child_sr.price) if child_sr and child_sr.price else None),
                             "sale_price": safe_sale_price(child),
                             "stock": child_sr.num_in_stock if child_sr else 0,
                             "linked_dealers": child_dealers,
@@ -278,12 +250,8 @@ def register(mcp):
                 "extra_attrs": extra_attrs,
                 "linked_dealers": linked_dealers,
                 "children": children,
-                "date_created": (
-                    p.date_created.isoformat() if p.date_created else None
-                ),
-                "date_updated": (
-                    p.date_updated.isoformat() if p.date_updated else None
-                ),
+                "date_created": (p.date_created.isoformat() if p.date_created else None),
+                "date_updated": (p.date_updated.isoformat() if p.date_updated else None),
             }
 
         return await sync_to_async(_get)()
@@ -345,10 +313,7 @@ def register(mcp):
             }
 
         result = await sync_to_async(_update)()
-        await log_info(
-            f"Updated product {result['product_id']}: "
-            f"{', '.join(result['fields_updated'])}"
-        )
+        await log_info(f"Updated product {result['product_id']}: {', '.join(result['fields_updated'])}")
         return result
 
     @mcp.tool(tags={"products", "mutate"})
@@ -370,9 +335,7 @@ def register(mcp):
             Updated price/stock info.
         """
         if all(v is None for v in [price, sale_price, stock]):
-            raise ToolError(
-                "No fields to update. Provide at least one of: price, sale_price, stock."
-            )
+            raise ToolError("No fields to update. Provide at least one of: price, sale_price, stock.")
 
         def _update():
             from django.apps import apps
@@ -450,12 +413,7 @@ def register(mcp):
             standalone = Product.objects.filter(structure="standalone").count()
             public_products = Product.objects.filter(is_public=True).count()
 
-            with_stock = (
-                StockRecord.objects.filter(num_in_stock__gt=0)
-                .values("product_id")
-                .distinct()
-                .count()
-            )
+            with_stock = StockRecord.objects.filter(num_in_stock__gt=0).values("product_id").distinct().count()
 
             total_categories = Category.objects.count()
             total_dealers = Dealer.objects.count()
@@ -467,15 +425,11 @@ def register(mcp):
                 .values_list("matching_status", "count")
             )
 
-            linked_dp = DealerProduct.objects.filter(
-                canonical_product__isnull=False
-            ).count()
+            linked_dp = DealerProduct.objects.filter(canonical_product__isnull=False).count()
 
             ProductAttribute = apps.get_model("catalogue", "ProductAttribute")
             total_attrs = ProductAttribute.objects.count()
-            attrs_needs_review = ProductAttribute.objects.filter(
-                needs_review=True
-            ).count()
+            attrs_needs_review = ProductAttribute.objects.filter(needs_review=True).count()
             attrs_with_source = ProductAttribute.objects.exclude(source_keys={}).count()
 
             return {

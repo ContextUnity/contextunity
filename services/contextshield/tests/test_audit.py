@@ -3,9 +3,9 @@
 import json
 
 from contextshield.audit import (
-    AuditTrail,
     AuditEvent,
     AuditEventType,
+    AuditTrail,
 )
 
 

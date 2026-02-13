@@ -6,7 +6,7 @@ Provides a professional interface for managing dealer products (PIM).
 import json
 
 from django.contrib import admin
-from django.db.models import Q, Count
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.template.response import TemplateResponse
 from django.urls import path
@@ -15,18 +15,18 @@ from django.utils.safestring import mark_safe
 from oscar.core.loading import get_model
 
 from .models import (
-    Dealer,
-    ImportRaw,
-    DealerProduct,
-    DealerStockCurrent,
-    DealerStockHist,
     Brand,
     Country,
-    Taxonomy,
+    Dealer,
     DealerPriceColumn,
+    DealerProduct,
     DealerProductPriceCurrent,
-    TaxonomyTerm,
+    DealerStockCurrent,
+    DealerStockHist,
+    ImportRaw,
+    Taxonomy,
     TaxonomyMapping,
+    TaxonomyTerm,
 )
 
 
@@ -299,9 +299,7 @@ class DealerProductAdmin(admin.ModelAdmin):
         status_filter = request.GET.get("matching_status", "pending")
         search_q = request.GET.get("q", "")
 
-        qs = DealerProduct.objects.select_related(
-            "dealer", "brand", "wiki_brand", "canonical_product"
-        )
+        qs = DealerProduct.objects.select_related("dealer", "brand", "wiki_brand", "canonical_product")
         if dealer_id:
             qs = qs.filter(dealer_id=dealer_id)
         if brand_id:
@@ -321,17 +319,13 @@ class DealerProductAdmin(admin.ModelAdmin):
             "skipped": total_qs.filter(matching_status="skipped").count(),
         }
         if stats["total"] > 0:
-            stats["match_rate"] = round(
-                (stats["matched"] + stats["manual"]) / stats["total"] * 100, 1
-            )
+            stats["match_rate"] = round((stats["matched"] + stats["manual"]) / stats["total"] * 100, 1)
         else:
             stats["match_rate"] = 0
 
         page_num = int(request.GET.get("page", 1))
         per_page = 20
-        items = qs.order_by("-updated_at")[
-            (page_num - 1) * per_page : page_num * per_page
-        ]
+        items = qs.order_by("-updated_at")[(page_num - 1) * per_page : page_num * per_page]
         total_filtered = qs.count()
         total_pages = max(1, (total_filtered + per_page - 1) // per_page)
 
@@ -340,12 +334,8 @@ class DealerProductAdmin(admin.ModelAdmin):
             "title": "Product Matching Dashboard",
             "items": items,
             "stats": stats,
-            "dealers": Dealer.objects.annotate(cnt=Count("products"))
-            .filter(cnt__gt=0)
-            .order_by("name"),
-            "brands": Brand.objects.annotate(cnt=Count("dealerproduct"))
-            .filter(cnt__gt=0)
-            .order_by("name")[:50],
+            "dealers": Dealer.objects.annotate(cnt=Count("products")).filter(cnt__gt=0).order_by("name"),
+            "brands": Brand.objects.annotate(cnt=Count("dealerproduct")).filter(cnt__gt=0).order_by("name")[:50],
             "filters": {
                 "dealer": dealer_id,
                 "brand": brand_id,
@@ -405,12 +395,8 @@ class DealerProductAdmin(admin.ModelAdmin):
         dp.canonical_product = product
         dp.matching_status = "manual"
         dp.matching_notes = f"Manually linked by {request.user.username}"
-        dp.save(
-            update_fields=["canonical_product", "matching_status", "matching_notes"]
-        )
-        return JsonResponse(
-            {"ok": True, "status": "manual", "product_title": product.title}
-        )
+        dp.save(update_fields=["canonical_product", "matching_status", "matching_notes"])
+        return JsonResponse({"ok": True, "status": "manual", "product_title": product.title})
 
     def matching_skip_api(self, request):
         """HTMX: skip a DealerProduct from matching."""
@@ -469,8 +455,7 @@ class DealerProductAdmin(admin.ModelAdmin):
         }
         color = colors.get(obj.matching_status, "#6b7280")
         return format_html(
-            '<span style="background:{}; color:#fff; padding:2px 8px; '
-            'border-radius:4px; font-size:11px;">{}</span>',
+            '<span style="background:{}; color:#fff; padding:2px 8px; border-radius:4px; font-size:11px;">{}</span>',
             color,
             obj.get_matching_status_display(),
         )
@@ -512,15 +497,9 @@ class DealerProductAdmin(admin.ModelAdmin):
             )
 
         if len(image_urls) > 5:
-            html_parts.append(
-                format_html(
-                    '<span style="padding: 10px;">+{} more</span>', len(image_urls) - 5
-                )
-            )
+            html_parts.append(format_html('<span style="padding: 10px;">+{} more</span>', len(image_urls) - 5))
 
-        return mark_safe(
-            f'<div style="display: flex; gap: 8px; flex-wrap: wrap;">{"".join(html_parts)}</div>'
-        )
+        return mark_safe(f'<div style="display: flex; gap: 8px; flex-wrap: wrap;">{"".join(html_parts)}</div>')
 
     images_preview.short_description = "Images"
 
@@ -694,9 +673,7 @@ class ImportRawAdmin(admin.ModelAdmin):
             preview = json.dumps(obj.payload.payload, indent=2, ensure_ascii=False)
             if len(preview) > 2000:
                 preview = preview[:2000] + "\n... (truncated)"
-            return format_html(
-                '<pre style="max-height:400px; overflow:auto;">{}</pre>', preview
-            )
+            return format_html('<pre style="max-height:400px; overflow:auto;">{}</pre>', preview)
         return "-"
 
     payload_preview.short_description = "Payload"

@@ -39,10 +39,7 @@ class TestComplianceChecker:
         checker = ComplianceChecker(standards=["gdpr"])
         report = checker.check()
         assert len(report.findings) > 0
-        assert any(
-            "PII" in f.description or "masking" in f.description.lower()
-            for f in report.findings
-        )
+        assert any("PII" in f.description or "masking" in f.description.lower() for f in report.findings)
 
     def test_hipaa_check(self):
         checker = ComplianceChecker(standards=["hipaa"])

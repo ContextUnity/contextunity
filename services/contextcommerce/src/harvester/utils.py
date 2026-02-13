@@ -1,5 +1,5 @@
 import hashlib
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 
 def get_url_hash(url: str) -> str:

@@ -86,12 +86,8 @@ def register(mcp):
                         "name": dp.name,
                         "category": dp.category,
                         "brand": dp.brand.name if dp.brand else "",
-                        "price_retail": (
-                            float(dp.price_retail_uah) if dp.price_retail_uah else None
-                        ),
-                        "price_sale": (
-                            float(dp.price_sale_uah) if dp.price_sale_uah else None
-                        ),
+                        "price_retail": (float(dp.price_retail_uah) if dp.price_retail_uah else None),
+                        "price_sale": (float(dp.price_sale_uah) if dp.price_sale_uah else None),
                         "quantity": dp.quantity,
                         "status": dp.status,
                         "matching_status": dp.matching_status,
@@ -108,10 +104,7 @@ def register(mcp):
             }
 
         result = await sync_to_async(_search)()
-        await log_info(
-            f"Found {result['total']} dealer products "
-            f"(returning {len(result['products'])})"
-        )
+        await log_info(f"Found {result['total']} dealer products (returning {len(result['products'])})")
         return result
 
     @mcp.tool(tags={"suppliers", "query"})
@@ -134,18 +127,14 @@ def register(mcp):
             Product = apps.get_model("catalogue", "Product")
 
             try:
-                dp = DealerProduct.objects.select_related(
-                    "dealer", "brand", "wiki_brand"
-                ).get(pk=dealer_product_id)
+                dp = DealerProduct.objects.select_related("dealer", "brand", "wiki_brand").get(pk=dealer_product_id)
             except DealerProduct.DoesNotExist:
                 raise ToolError(f"DealerProduct {dealer_product_id} not found")
 
             linked_product = None
             if dp.canonical_product_id:
                 try:
-                    cp = Product.objects.only("id", "title", "upc", "structure").get(
-                        pk=dp.canonical_product_id
-                    )
+                    cp = Product.objects.only("id", "title", "upc", "structure").get(pk=dp.canonical_product_id)
                     linked_product = {
                         "id": cp.id,
                         "title": cp.title,
@@ -171,9 +160,7 @@ def register(mcp):
                 "variant": dp.variant,
                 "description": dp.description[:500] if dp.description else "",
                 "url": dp.url or "",
-                "price_retail": (
-                    float(dp.price_retail_uah) if dp.price_retail_uah else None
-                ),
+                "price_retail": (float(dp.price_retail_uah) if dp.price_retail_uah else None),
                 "price_sale": (float(dp.price_sale_uah) if dp.price_sale_uah else None),
                 "quantity": dp.quantity,
                 "normalized_size": dp.normalized_size,
@@ -220,11 +207,7 @@ def register(mcp):
                     "total_products": d.total_products,
                     "linked_products": d.linked_products,
                     "unlinked_products": d.total_products - d.linked_products,
-                    "link_rate": (
-                        round(d.linked_products / d.total_products * 100, 1)
-                        if d.total_products > 0
-                        else 0
-                    ),
+                    "link_rate": (round(d.linked_products / d.total_products * 100, 1) if d.total_products > 0 else 0),
                 }
                 for d in dealers
             ]
@@ -253,9 +236,7 @@ def register(mcp):
         def _list():
             from src.harvester.models import DealerProduct
 
-            qs = DealerProduct.objects.filter(
-                canonical_product__isnull=True
-            ).select_related("dealer", "brand")
+            qs = DealerProduct.objects.filter(canonical_product__isnull=True).select_related("dealer", "brand")
 
             if dealer:
                 qs = qs.filter(dealer__code=dealer)
@@ -275,9 +256,7 @@ def register(mcp):
                         "name": dp.name,
                         "brand": dp.brand.name if dp.brand else "",
                         "category": dp.category,
-                        "price_retail": (
-                            float(dp.price_retail_uah) if dp.price_retail_uah else None
-                        ),
+                        "price_retail": (float(dp.price_retail_uah) if dp.price_retail_uah else None),
                         "quantity": dp.quantity,
                         "matching_status": dp.matching_status,
                     }

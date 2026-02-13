@@ -123,9 +123,7 @@ class Registry:
                 if module_path:
                     cls._import_module(module_path)
 
-        logger.info(
-            f"Registry: {len(cls._fetchers)} fetchers, {len(cls._transformers)} transformers"
-        )
+        logger.info(f"Registry: {len(cls._fetchers)} fetchers, {len(cls._transformers)} transformers")
 
     @classmethod
     def _import_module(cls, module_path: str):

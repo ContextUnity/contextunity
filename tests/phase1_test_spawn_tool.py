@@ -1,6 +1,7 @@
 """Test Phase 1: spawn_subagent Tool."""
 
 import asyncio
+
 from contextrouter.modules.tools import discover_all_tools, get_tool
 
 
@@ -26,10 +27,9 @@ def test_tool_schema():
 
     # Check tool description
     assert "spawn" in tool.description.lower(), "Tool description should mention spawn"
-    assert (
-        "sub-agent" in tool.description.lower()
-        or "subagent" in tool.description.lower()
-    ), "Tool description should mention sub-agent"
+    assert "sub-agent" in tool.description.lower() or "subagent" in tool.description.lower(), (
+        "Tool description should mention sub-agent"
+    )
 
     print("✅ Tool schema valid:")
     print(f"   Name: {tool.name}")
@@ -53,19 +53,13 @@ async def test_tool_call():
         )
 
         # Should return a result (even if spawn fails)
-        assert "subagent_id" in result or "status" in result, (
-            "Tool should return result"
-        )
+        assert "subagent_id" in result or "status" in result, "Tool should return result"
         print(f"✅ Tool call succeeded: {result.get('status', 'unknown')}")
 
     except Exception as e:
         # Expected to fail at gRPC call to Worker
         error_type = type(e).__name__
-        if (
-            "gRPC" in str(e)
-            or "connection" in str(e).lower()
-            or "worker" in str(e).lower()
-        ):
+        if "gRPC" in str(e) or "connection" in str(e).lower() or "worker" in str(e).lower():
             print(f"⚠️  Tool call failed at gRPC (expected): {error_type}")
             print("   This is expected if Worker is not running")
         else:

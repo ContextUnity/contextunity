@@ -12,8 +12,8 @@ import os
 import sys
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
 from asgiref.sync import sync_to_async
+from django.core.management.base import BaseCommand
 
 logger = logging.getLogger(__name__)
 
@@ -65,20 +65,14 @@ class Command(BaseCommand):
 
             suppliers_dir = Path(project_dir) / "harvester" / "config" / "suppliers"
             if not suppliers_dir.exists():
-                self.stderr.write(
-                    self.style.ERROR(f"Suppliers dir not found: {suppliers_dir}")
-                )
+                self.stderr.write(self.style.ERROR(f"Suppliers dir not found: {suppliers_dir}"))
                 return
 
             supplier_codes = [f.stem for f in suppliers_dir.glob("*.toml")]
-            self.stdout.write(
-                self.style.SUCCESS(f"Found {len(supplier_codes)} suppliers.")
-            )
+            self.stdout.write(self.style.SUCCESS(f"Found {len(supplier_codes)} suppliers."))
 
             for supplier_code in supplier_codes:
-                self.stdout.write(
-                    self.style.SUCCESS(f"--- Running harvest for: {supplier_code} ---")
-                )
+                self.stdout.write(self.style.SUCCESS(f"--- Running harvest for: {supplier_code} ---"))
                 asyncio.run(self._run_harvest(supplier_code))
         else:
             # Run for a single supplier
@@ -89,8 +83,8 @@ class Command(BaseCommand):
 
     async def _run_harvest(self, supplier_code: str):
         """Run harvest using Commerce orchestrator."""
-        from src.harvester.registry import Registry
         from src.harvester.config import load_supplier_config
+        from src.harvester.registry import Registry
 
         self.stdout.write(f"Starting harvest for: {supplier_code}")
 
@@ -105,9 +99,7 @@ class Command(BaseCommand):
             source = config.sources[0]
             fetcher_cls = Registry.get_fetcher_class(source.type)
             if not fetcher_cls:
-                self.stderr.write(
-                    self.style.ERROR(f"No fetcher for source type: {source.type}")
-                )
+                self.stderr.write(self.style.ERROR(f"No fetcher for source type: {source.type}"))
                 return
 
             fetcher = fetcher_cls(config.model_dump())
@@ -133,9 +125,7 @@ class Command(BaseCommand):
                 # Save to database
                 await self._save_items(items, dealer)
             else:
-                self.stderr.write(
-                    self.style.WARNING(f"No transformer for: {supplier_code}")
-                )
+                self.stderr.write(self.style.WARNING(f"No transformer for: {supplier_code}"))
 
         except Exception as e:
             self.stderr.write(self.style.ERROR(f"Harvest failed: {e}"))
@@ -151,7 +141,8 @@ class Command(BaseCommand):
 
     async def _save_items(self, items: list, dealer):
         """Save transformed items to DealerProduct."""
-        from src.harvester.models import DealerProduct, Brand as HarvesterBrand
+        from src.harvester.models import Brand as HarvesterBrand
+        from src.harvester.models import DealerProduct
 
         # Build brand lookup caches
         @sync_to_async

@@ -103,11 +103,7 @@ class ChainToken:
         """Compute effective tenants (intersection, empty = admin)."""
         if not self.chain:
             return ()
-        tenants = (
-            set(self.chain[0].allowed_tenants)
-            if self.chain[0].allowed_tenants
-            else None
-        )
+        tenants = set(self.chain[0].allowed_tenants) if self.chain[0].allowed_tenants else None
         for block in self.chain[1:]:
             if block.allowed_tenants:
                 if tenants is None:
@@ -224,9 +220,7 @@ class DelegationChain:
         new_tenants = last.allowed_tenants
         if allowed_tenants is not None:
             if last.allowed_tenants:
-                new_tenants = tuple(
-                    t for t in allowed_tenants if t in last.allowed_tenants
-                )
+                new_tenants = tuple(t for t in allowed_tenants if t in last.allowed_tenants)
             else:
                 new_tenants = tuple(allowed_tenants)
 

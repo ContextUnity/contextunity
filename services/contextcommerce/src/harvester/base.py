@@ -3,8 +3,8 @@ Core abstractions for Harvester system.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, TypeVar, Protocol
 from pathlib import Path
+from typing import Any, Dict, Optional, Protocol, TypeVar
 
 TConfig = TypeVar("TConfig", bound=Dict[str, Any])
 

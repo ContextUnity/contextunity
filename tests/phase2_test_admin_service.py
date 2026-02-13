@@ -71,28 +71,16 @@ async def test_admin_proto_exists():
     """Test that admin.proto exists and was compiled."""
     print("\n=== Test 3: Protobuf Files ===")
     try:
-        proto_file = (
-            Path(__file__).parent.parent / "contextcore" / "protos" / "admin.proto"
-        )
+        proto_file = Path(__file__).parent.parent / "contextcore" / "protos" / "admin.proto"
         assert proto_file.exists(), "admin.proto not found"
         print("✅ admin.proto exists")
 
         # Check generated files
         generated_pb2 = (
-            Path(__file__).parent.parent
-            / "contextcore"
-            / "src"
-            / "contextcore"
-            / "generated"
-            / "admin_pb2.py"
+            Path(__file__).parent.parent / "contextcore" / "src" / "contextcore" / "generated" / "admin_pb2.py"
         )
         generated_grpc = (
-            Path(__file__).parent.parent
-            / "contextcore"
-            / "src"
-            / "contextcore"
-            / "generated"
-            / "admin_pb2_grpc.py"
+            Path(__file__).parent.parent / "contextcore" / "src" / "contextcore" / "generated" / "admin_pb2_grpc.py"
         )
 
         if generated_pb2.exists():
@@ -117,12 +105,7 @@ async def test_admin_service_methods_exist():
     try:
         # Read the service file
         service_file = (
-            Path(__file__).parent.parent
-            / "contextview"
-            / "src"
-            / "contextunity"
-            / "service"
-            / "admin_service.py"
+            Path(__file__).parent.parent / "contextview" / "src" / "contextunity" / "service" / "admin_service.py"
         )
         with open(service_file) as f:
             content = f.read()
@@ -162,14 +145,7 @@ async def test_server_file_exists():
     """Test that server.py exists."""
     print("\n=== Test 5: Server File ===")
     try:
-        server_file = (
-            Path(__file__).parent.parent
-            / "contextview"
-            / "src"
-            / "contextunity"
-            / "service"
-            / "server.py"
-        )
+        server_file = Path(__file__).parent.parent / "contextview" / "src" / "contextunity" / "service" / "server.py"
         assert server_file.exists(), "server.py not found"
 
         with open(server_file) as f:

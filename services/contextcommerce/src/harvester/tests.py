@@ -11,7 +11,7 @@ class HarvesterModelsTests(TestCase):
     def setUp(self):
         # Import models if they exist
         try:
-            from src.harvester.models import SupplierProduct, Supplier
+            from src.harvester.models import Supplier, SupplierProduct
 
             self.SupplierProduct = SupplierProduct
             self.Supplier = Supplier

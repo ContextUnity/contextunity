@@ -4,12 +4,12 @@ Editor UI Views — Dealer configuration endpoints.
 
 import json
 
-from django.http import JsonResponse
-from django.shortcuts import render, get_object_or_404
-from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Count, Max
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.csrf import csrf_exempt
 
-from ...harvester.models import DealerProduct, Dealer
+from ...harvester.models import Dealer, DealerProduct
 
 
 def dealers_list_view(request):
@@ -24,9 +24,7 @@ def dealers_list_view(request):
     ).order_by("name")
 
     # Get last import dates
-    last_imports = ImportRaw.objects.values("dealer_id").annotate(
-        last_import=Max("received_at")
-    )
+    last_imports = ImportRaw.objects.values("dealer_id").annotate(last_import=Max("received_at"))
     last_import_map = {li["dealer_id"]: li["last_import"] for li in last_imports}
 
     dealers_data = []
@@ -67,9 +65,7 @@ def dealers_api(request):
         product_count=Count("products"),
     ).order_by("name")
 
-    last_imports = ImportRaw.objects.values("dealer_id").annotate(
-        last_import=Max("received_at")
-    )
+    last_imports = ImportRaw.objects.values("dealer_id").annotate(last_import=Max("received_at"))
     last_import_map = {li["dealer_id"]: li["last_import"] for li in last_imports}
 
     rows = []
@@ -84,9 +80,7 @@ def dealers_api(request):
                 "product_count": d.product_count,
                 "source_count": len(sources),
                 "sources": [s.get("id", "?") for s in sources],
-                "last_import": last_import_map.get(d.id).isoformat()
-                if last_import_map.get(d.id)
-                else None,
+                "last_import": last_import_map.get(d.id).isoformat() if last_import_map.get(d.id) else None,
                 "has_config": bool(config),
             }
         )
@@ -103,16 +97,10 @@ def dealer_edit_view(request, code):
     dealer = get_object_or_404(Dealer, code=code)
 
     # Get recent imports
-    recent_imports = ImportRaw.objects.filter(dealer=dealer).order_by("-received_at")[
-        :10
-    ]
+    recent_imports = ImportRaw.objects.filter(dealer=dealer).order_by("-received_at")[:10]
 
     # Get products by status
-    status_stats = (
-        DealerProduct.objects.filter(dealer=dealer)
-        .values("status")
-        .annotate(count=Count("id"))
-    )
+    status_stats = DealerProduct.objects.filter(dealer=dealer).values("status").annotate(count=Count("id"))
     status_map = {s["status"]: s["count"] for s in status_stats}
 
     return render(
@@ -120,9 +108,7 @@ def dealer_edit_view(request, code):
         "pim/dealers/dealer_edit.html",
         {
             "dealer": dealer,
-            "config_json": json.dumps(
-                dealer.config or {}, indent=2, ensure_ascii=False
-            ),
+            "config_json": json.dumps(dealer.config or {}, indent=2, ensure_ascii=False),
             "recent_imports": recent_imports,
             "product_count": DealerProduct.objects.filter(dealer=dealer).count(),
             "status_stats": status_map,
@@ -157,9 +143,7 @@ def dealer_detail_api(request, code):
                 }
             )
         except json.JSONDecodeError as e:
-            return JsonResponse(
-                {"success": False, "error": f"Invalid JSON: {e}"}, status=400
-            )
+            return JsonResponse({"success": False, "error": f"Invalid JSON: {e}"}, status=400)
         except Exception as e:
             return JsonResponse({"success": False, "error": str(e)}, status=500)
 

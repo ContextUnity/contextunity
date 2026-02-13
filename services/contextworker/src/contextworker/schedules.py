@@ -107,9 +107,7 @@ async def list_schedules(
         schedules.append(
             {
                 "id": schedule.id,
-                "workflow": schedule.info.action.workflow
-                if schedule.info.action
-                else None,
+                "workflow": schedule.info.action.workflow if schedule.info.action else None,
             }
         )
 

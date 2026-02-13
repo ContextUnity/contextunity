@@ -14,8 +14,8 @@ Usage:
 """
 
 from .ed25519 import Ed25519Backend
-from .kms import KmsBackend
 from .factory import create_backend
+from .kms import KmsBackend
 
 __all__ = [
     "Ed25519Backend",

@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 def cmd_keygen(args: argparse.Namespace) -> None:
     """Generate Ed25519 keypair for token signing."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -97,8 +97,9 @@ def cmd_mint(args: argparse.Namespace) -> None:
     }
 
     if args.sign:
-        from contextshield.signing import create_backend
         from contextcore.config import SharedSecurityConfig
+
+        from contextshield.signing import create_backend
 
         config = SharedSecurityConfig(enabled=True)
         backend = create_backend(config)
@@ -116,8 +117,9 @@ def cmd_mint(args: argparse.Namespace) -> None:
 
 def cmd_verify(args: argparse.Namespace) -> None:
     """Verify a signed token string."""
-    from contextshield.signing import create_backend
     from contextcore.config import SharedSecurityConfig
+
+    from contextshield.signing import create_backend
 
     config = SharedSecurityConfig(enabled=True)
     backend = create_backend(config)
@@ -209,15 +211,11 @@ def main(argv: list[str] | None = None) -> None:
 
     # mint
     p_mint = sub.add_parser("mint", help="Mint a new token")
-    p_mint.add_argument(
-        "--permissions", default="*", help="Comma-separated permissions"
-    )
+    p_mint.add_argument("--permissions", default="*", help="Comma-separated permissions")
     p_mint.add_argument("--tenants", default="*", help="Comma-separated tenants")
     p_mint.add_argument("--ttl", type=int, default=3600, help="TTL in seconds")
     p_mint.add_argument("--issuer", default="contextctl", help="Token issuer")
-    p_mint.add_argument(
-        "--sign", action="store_true", help="Sign with configured backend"
-    )
+    p_mint.add_argument("--sign", action="store_true", help="Sign with configured backend")
 
     # verify
     p_verify = sub.add_parser("verify", help="Verify a signed token")

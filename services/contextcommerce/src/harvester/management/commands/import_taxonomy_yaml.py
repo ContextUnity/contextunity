@@ -1,8 +1,10 @@
-import yaml
 import logging
 from pathlib import Path
+
+import yaml
 from django.core.management.base import BaseCommand
-from src.harvester.models import TaxonomyTerm, TaxonomyMapping
+
+from src.harvester.models import TaxonomyMapping, TaxonomyTerm
 
 logger = logging.getLogger(__name__)
 
@@ -94,9 +96,7 @@ class Command(BaseCommand):
                 slug = f"{prefix}.{k}" if prefix else k
                 name = v.get("name_en", k)
 
-                term, _ = TaxonomyTerm.objects.get_or_create(
-                    domain="categories", slug=slug, defaults={"name": name}
-                )
+                term, _ = TaxonomyTerm.objects.get_or_create(domain="categories", slug=slug, defaults={"name": name})
 
                 # Keywords
                 keywords = v.get("keywords", [])
@@ -126,9 +126,7 @@ class Command(BaseCommand):
                     continue
                 if isinstance(v, dict) and "synonyms" in v:
                     # It's a term
-                    term, _ = TaxonomyTerm.objects.get_or_create(
-                        domain=domain, slug=k, defaults={"name": k}
-                    )
+                    term, _ = TaxonomyTerm.objects.get_or_create(domain=domain, slug=k, defaults={"name": k})
                     for syn in v["synonyms"]:
                         TaxonomyMapping.objects.get_or_create(
                             term=term,

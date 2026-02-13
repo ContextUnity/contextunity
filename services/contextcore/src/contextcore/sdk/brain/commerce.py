@@ -62,9 +62,7 @@ class CommerceMixin:
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             products = []
-            async for response_pb in self._commerce_stub.GetProducts(
-                req, metadata=metadata
-            ):
+            async for response_pb in self._commerce_stub.GetProducts(req, metadata=metadata):
                 result = ContextUnit.from_protobuf(response_pb)
                 products.append(result.payload)
             return products
@@ -135,16 +133,12 @@ class CommerceMixin:
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
-            response_pb = await self._commerce_stub.UpdateEnrichment(
-                req, metadata=metadata
-            )
+            response_pb = await self._commerce_stub.UpdateEnrichment(req, metadata=metadata)
             result = ContextUnit.from_protobuf(response_pb)
             return result.payload.get("success", False)
         else:
             # Local mode
-            return await self._local_update_enrichment(
-                tenant_id, product_id, enrichment, trace_id, status
-            )
+            return await self._local_update_enrichment(tenant_id, product_id, enrichment, trace_id, status)
 
     async def _local_update_enrichment(
         self: BrainClientBase,
@@ -232,15 +226,11 @@ class CommerceMixin:
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
-            response_pb = await self._commerce_stub.UpsertDealerProduct(
-                req, metadata=metadata
-            )
+            response_pb = await self._commerce_stub.UpsertDealerProduct(req, metadata=metadata)
             result = ContextUnit.from_protobuf(response_pb)
 
             if not result.payload.get("success"):
-                raise RuntimeError(
-                    f"UpsertDealerProduct failed: {result.payload.get('message')}"
-                )
+                raise RuntimeError(f"UpsertDealerProduct failed: {result.payload.get('message')}")
 
             return result.payload.get("product_id", 0)
         else:

@@ -5,12 +5,12 @@ Editor UI Views — Products PIM endpoints (Oscar Products with variants & stock
 import json as json_mod
 
 from django.apps import apps
-from django.http import JsonResponse
-from django.shortcuts import render, get_object_or_404
-from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Count
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.csrf import csrf_exempt
 
-from ...harvester.models import DealerProduct, Dealer
+from ...harvester.models import Dealer, DealerProduct
 
 
 def products_view(request):
@@ -30,9 +30,7 @@ def products_view(request):
         "categories": Category.objects.count(),
         "dealers": Dealer.objects.count(),
         "dealer_products": DealerProduct.objects.count(),
-        "matched": DealerProduct.objects.filter(
-            canonical_product__isnull=False
-        ).count(),
+        "matched": DealerProduct.objects.filter(canonical_product__isnull=False).count(),
     }
 
     return render(
@@ -64,24 +62,16 @@ def products_api(request):
     sort_order = request.GET.get("sortOrder", "asc")
 
     if parent_id:
-        qs = Product.objects.filter(parent_id=parent_id).select_related(
-            "parent", "product_class"
-        )
+        qs = Product.objects.filter(parent_id=parent_id).select_related("parent", "product_class")
     else:
-        qs = Product.objects.filter(
-            structure__in=["parent", "standalone"]
-        ).select_related("product_class")
+        qs = Product.objects.filter(structure__in=["parent", "standalone"]).select_related("product_class")
 
     # Annotate with children count
     qs = qs.annotate(num_children=Count("children"))
 
     # Filters
     if search:
-        qs = qs.filter(
-            Q(title__icontains=search)
-            | Q(upc__icontains=search)
-            | Q(manufacturer_sku__icontains=search)
-        )
+        qs = qs.filter(Q(title__icontains=search) | Q(upc__icontains=search) | Q(manufacturer_sku__icontains=search))
     if structure_filter:
         qs = qs.filter(structure=structure_filter)
     if brand_filter:
@@ -122,9 +112,7 @@ def products_api(request):
         dealer_stock = {}
         total_stock = 0
         price = None
-        for dp in DealerProduct.objects.filter(canonical_product=p).select_related(
-            "dealer"
-        ):
+        for dp in DealerProduct.objects.filter(canonical_product=p).select_related("dealer"):
             dname = dp.dealer.code if dp.dealer else "?"
             qty = dp.quantity or 0
             dealer_stock[dname] = dealer_stock.get(dname, 0) + qty
@@ -134,13 +122,9 @@ def products_api(request):
 
         # Also aggregate children's stock for parent products
         if p.structure == "parent":
-            child_ids = list(
-                Product.objects.filter(parent=p).values_list("id", flat=True)
-            )
+            child_ids = list(Product.objects.filter(parent=p).values_list("id", flat=True))
             if child_ids:
-                for dp in DealerProduct.objects.filter(
-                    canonical_product_id__in=child_ids
-                ).select_related("dealer"):
+                for dp in DealerProduct.objects.filter(canonical_product_id__in=child_ids).select_related("dealer"):
                     dname = dp.dealer.code if dp.dealer else "?"
                     qty = dp.quantity or 0
                     dealer_stock[dname] = dealer_stock.get(dname, 0) + qty
@@ -194,9 +178,7 @@ def products_detail_api(request, pk):
         child_linked_stock = []
         child_price = None
         child_sale_price = None
-        for dp in DealerProduct.objects.filter(canonical_product=child).select_related(
-            "dealer"
-        ):
+        for dp in DealerProduct.objects.filter(canonical_product=child).select_related("dealer"):
             dname = dp.dealer.code if dp.dealer else "?"
             qty = dp.quantity or 0
             child_stock[dname] = child_stock.get(dname, 0) + qty
@@ -209,12 +191,8 @@ def products_detail_api(request, pk):
                     "ean": dp.ean or "",
                     "name": dp.name[:60] if dp.name else "",
                     "quantity": qty,
-                    "price": float(dp.price_retail_uah)
-                    if dp.price_retail_uah
-                    else None,
-                    "sale_price": float(dp.price_sale_uah)
-                    if dp.price_sale_uah
-                    else None,
+                    "price": float(dp.price_retail_uah) if dp.price_retail_uah else None,
+                    "sale_price": float(dp.price_sale_uah) if dp.price_sale_uah else None,
                 }
             )
             if dp.price_retail_uah and child_price is None:
@@ -225,9 +203,7 @@ def products_detail_api(request, pk):
         # Child StockRecord (manual overrides)
         StockRecord = apps.get_model("partner", "StockRecord")
         child_sr = StockRecord.objects.filter(product=child).first()
-        child_manual_price = (
-            float(child_sr.price) if child_sr and child_sr.price else None
-        )
+        child_manual_price = float(child_sr.price) if child_sr and child_sr.price else None
         child_manual_stock = child_sr.num_in_stock if child_sr else None
         child_extra = getattr(child, "extra_attrs", {}) or {}
         if not isinstance(child_extra, dict):
@@ -250,9 +226,7 @@ def products_detail_api(request, pk):
         child_title_en = ""
         if "en" in child_translations and isinstance(child_translations["en"], dict):
             child_title_en = child_translations["en"].get("title", "")
-        elif "title" in child_translations and isinstance(
-            child_translations["title"], dict
-        ):
+        elif "title" in child_translations and isinstance(child_translations["title"], dict):
             child_title_en = child_translations["title"].get("en", "")
 
         children.append(
@@ -281,15 +255,11 @@ def products_detail_api(request, pk):
     # Deduplicate by name — prefer attributes from the product's own class
     attrs = {}
     attr_values_by_name = {}  # name → attr_value dict (best match)
-    product_class_id = (
-        getattr(product.product_class, "id", None) if product.product_class else None
-    )
+    product_class_id = getattr(product.product_class, "id", None) if product.product_class else None
     for av in product.attribute_values.select_related("attribute__product_class"):
         val = str(av.value_as_text or av.value)
         name = av.attribute.name
-        is_class_attr = bool(
-            product_class_id and av.attribute.product_class_id == product_class_id
-        )
+        is_class_attr = bool(product_class_id and av.attribute.product_class_id == product_class_id)
 
         # Collect all translations (language-agnostic)
         attr_trans = getattr(av.attribute, "translations", {}) or {}
@@ -303,16 +273,8 @@ def products_detail_api(request, pk):
             if isinstance(data, dict) and data.get("value_text"):
                 all_langs.add(lang)
         for lang in all_langs:
-            name_t = (
-                attr_trans.get(lang, {}).get("name", "")
-                if isinstance(attr_trans.get(lang), dict)
-                else ""
-            )
-            value_t = (
-                val_trans.get(lang, {}).get("value_text", "")
-                if isinstance(val_trans.get(lang), dict)
-                else ""
-            )
+            name_t = attr_trans.get(lang, {}).get("name", "") if isinstance(attr_trans.get(lang), dict) else ""
+            value_t = val_trans.get(lang, {}).get("value_text", "") if isinstance(val_trans.get(lang), dict) else ""
             translations[lang] = {"name": name_t, "value": value_t}
 
         entry = {
@@ -370,9 +332,7 @@ def products_detail_api(request, pk):
     parent_total = 0
     parent_linked_stock = []
     parent_price = None
-    for dp in DealerProduct.objects.filter(canonical_product=product).select_related(
-        "dealer"
-    ):
+    for dp in DealerProduct.objects.filter(canonical_product=product).select_related("dealer"):
         dname = dp.dealer.code if dp.dealer else "?"
         qty = dp.quantity or 0
         parent_stock[dname] = parent_stock.get(dname, 0) + qty
@@ -393,9 +353,7 @@ def products_detail_api(request, pk):
     # Parent StockRecord (manual overrides)
     StockRecord = apps.get_model("partner", "StockRecord")
     parent_sr = StockRecord.objects.filter(product=product).first()
-    parent_manual_price = (
-        float(parent_sr.price) if parent_sr and parent_sr.price else None
-    )
+    parent_manual_price = float(parent_sr.price) if parent_sr and parent_sr.price else None
     parent_manual_stock = parent_sr.num_in_stock if parent_sr else None
     parent_extra = getattr(product, "extra_attrs", {}) or {}
     if not isinstance(parent_extra, dict):
@@ -404,17 +362,11 @@ def products_detail_api(request, pk):
     parent_stock_locked = bool(parent_extra.get("stock_locked", False))
 
     # All dealers that have stock for this product or its children
-    all_dealers = sorted(
-        set(
-            list(parent_stock.keys())
-            + [d for c in children for d in c["dealer_stock"].keys()]
-        )
-    )
+    all_dealers = sorted(set(list(parent_stock.keys()) + [d for c in children for d in c["dealer_stock"].keys()]))
 
     # Categories (with IDs for editing)
     categories = [
-        {"id": c.id, "name": c.full_name if hasattr(c, "full_name") else c.name}
-        for c in product.categories.all()
+        {"id": c.id, "name": c.full_name if hasattr(c, "full_name") else c.name} for c in product.categories.all()
     ]
 
     # Images
@@ -487,8 +439,7 @@ def products_detail_api(request, pk):
         "meta_description": getattr(product, "meta_description", "")
         or _ea("meta_description", primary_lang)
         or seo_saved.get("description", ""),
-        "meta_keywords": _ea("meta_keywords", primary_lang)
-        or seo_saved.get("keywords", ""),
+        "meta_keywords": _ea("meta_keywords", primary_lang) or seo_saved.get("keywords", ""),
         "slug": product.slug or _t("slug", primary_lang),
     }
     seo_en = {
@@ -532,9 +483,7 @@ def products_detail_api(request, pk):
             "edit_url": f"/dashboard/catalogue/products/{product.id}/",
             "characteristics": extra.get("characteristics", {}),
             "site_urls": getattr(product, "site_urls", []) or [],
-            "url_history": (getattr(product, "category_meta", {}) or {}).get(
-                "url_history", []
-            ),
+            "url_history": (getattr(product, "category_meta", {}) or {}).get("url_history", []),
             "harvester_id": getattr(product, "harvester_id", None),
             "manufacturer_sku": getattr(product, "manufacturer_sku", "") or "",
         }
@@ -573,9 +522,7 @@ def products_save_api(request, pk):
         ProductClass = apps.get_model("catalogue", "ProductClass")
         if data["product_class_id"]:
             try:
-                product.product_class = ProductClass.objects.get(
-                    pk=data["product_class_id"]
-                )
+                product.product_class = ProductClass.objects.get(pk=data["product_class_id"])
             except ProductClass.DoesNotExist:
                 pass
         else:
@@ -755,8 +702,8 @@ def products_image_url_upload_api(request, pk):
         return JsonResponse({"error": f"Not an image: {content_type}"}, status=400)
 
     # Extract filename from URL
-    from urllib.parse import urlparse
     import os
+    from urllib.parse import urlparse
 
     parsed = urlparse(url)
     filename = os.path.basename(parsed.path) or "image.jpg"
@@ -801,9 +748,7 @@ def products_image_delete_api(request, pk):
     if index is None:
         return JsonResponse({"error": "index or image_id required"}, status=400)
 
-    images = list(
-        ProductImage.objects.filter(product=product).order_by("display_order", "id")
-    )
+    images = list(ProductImage.objects.filter(product=product).order_by("display_order", "id"))
     if 0 <= index < len(images):
         images[index].delete()
         return JsonResponse({"ok": True})
@@ -840,9 +785,7 @@ def products_image_reorder_api(request, pk):
 
     # Update display_order for each image
     for order, img_id in enumerate(image_ids):
-        ProductImage.objects.filter(pk=img_id, product=product).update(
-            display_order=order
-        )
+        ProductImage.objects.filter(pk=img_id, product=product).update(display_order=order)
 
     return JsonResponse({"ok": True})
 
@@ -856,17 +799,12 @@ def products_options_api(request):
     ProductClass = apps.get_model("catalogue", "ProductClass")
     ProductAttribute = apps.get_model("catalogue", "ProductAttribute")
 
-    brands = [
-        {"id": b.id, "name": b.name} for b in WikiBrand.objects.all().order_by("name")
-    ]
+    brands = [{"id": b.id, "name": b.name} for b in WikiBrand.objects.all().order_by("name")]
     categories = [
         {"id": c.id, "name": c.full_name if hasattr(c, "full_name") else c.name}
         for c in Category.objects.all().order_by("name")
     ]
-    product_classes = [
-        {"id": pc.id, "name": pc.name}
-        for pc in ProductClass.objects.all().order_by("name")
-    ]
+    product_classes = [{"id": pc.id, "name": pc.name} for pc in ProductClass.objects.all().order_by("name")]
     attributes = [
         {
             "id": a.id,
@@ -875,9 +813,7 @@ def products_options_api(request):
             "product_class_id": a.product_class_id,
             "product_class_name": a.product_class.name if a.product_class else None,
         }
-        for a in ProductAttribute.objects.select_related("product_class")
-        .all()
-        .order_by("product_class__name", "name")
+        for a in ProductAttribute.objects.select_related("product_class").all().order_by("product_class__name", "name")
     ]
 
     return JsonResponse(
@@ -980,9 +916,7 @@ def products_attribute_assign_class_api(request):
     product_class_id = data.get("product_class_id")
 
     if not attribute_id or not product_class_id:
-        return JsonResponse(
-            {"error": "attribute_id and product_class_id required"}, status=400
-        )
+        return JsonResponse({"error": "attribute_id and product_class_id required"}, status=400)
 
     ProductAttribute = apps.get_model("catalogue", "ProductAttribute")
     ProductClass = apps.get_model("catalogue", "ProductClass")
@@ -1004,9 +938,7 @@ def products_attribute_assign_class_api(request):
     # If attr has no product_class (global), assign it directly
     if attr.product_class is None:
         # Check if code is unique in this product class
-        if not ProductAttribute.objects.filter(
-            code=attr.code, product_class=pc
-        ).exists():
+        if not ProductAttribute.objects.filter(code=attr.code, product_class=pc).exists():
             attr.product_class = pc
             attr.save(update_fields=["product_class"])
             return JsonResponse({"ok": True, "attribute_id": attr.id})
@@ -1019,15 +951,11 @@ def products_attribute_assign_class_api(request):
             type=attr.type,
             product_class=pc,
         )
-        return JsonResponse(
-            {"ok": True, "attribute_id": new_attr.id, "created_copy": True}
-        )
+        return JsonResponse({"ok": True, "attribute_id": new_attr.id, "created_copy": True})
 
     # Already exists for this class
     existing = ProductAttribute.objects.get(code=attr.code, product_class=pc)
-    return JsonResponse(
-        {"ok": True, "attribute_id": existing.id, "already_exists": True}
-    )
+    return JsonResponse({"ok": True, "attribute_id": existing.id, "already_exists": True})
 
 
 @csrf_exempt
@@ -1104,9 +1032,7 @@ def products_image_move_api(request, pk):
     image_id = data.get("image_id")
     target_id = data.get("target_product_id")
     if not image_id or not target_id:
-        return JsonResponse(
-            {"error": "image_id and target_product_id required"}, status=400
-        )
+        return JsonResponse({"error": "image_id and target_product_id required"}, status=400)
 
     Product = apps.get_model("catalogue", "Product")
     try:
@@ -1433,11 +1359,7 @@ def products_stock_save_api(request, pk):
     sr.save()
 
     # sale_price → Product.sale_price column (also accept legacy "old_price" key)
-    sale_price_key = (
-        "sale_price"
-        if "sale_price" in data
-        else ("old_price" if "old_price" in data else None)
-    )
+    sale_price_key = "sale_price" if "sale_price" in data else ("old_price" if "old_price" in data else None)
     if sale_price_key:
         val = data[sale_price_key]
         if val in (None, "", "—"):

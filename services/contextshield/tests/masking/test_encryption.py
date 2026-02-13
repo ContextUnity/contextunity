@@ -1,7 +1,6 @@
 """Tests for encryption backends."""
 
 import pytest
-
 from contextshield.masking.encryption import FernetBackend, PlaintextBackend
 
 

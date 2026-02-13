@@ -11,7 +11,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from contextrouter.cortex.llm import create_llm
+from contextrouter.modules.models import model_registry
 from contextrouter.modules.tools import discover_all_tools
 
 logger = logging.getLogger(__name__)
@@ -153,7 +153,7 @@ Always explain what you're doing and why. If a tool call fails, try alternative 
 
 async def agent_node(state: DispatcherState) -> dict[str, Any]:
     """LLM reasoning node - decides which tools to use."""
-    llm = create_llm()
+    llm = model_registry.get_llm_with_fallback()
 
     # Check for errors and trigger self-healing if needed
     error_detected = state.get("error_detected", False)

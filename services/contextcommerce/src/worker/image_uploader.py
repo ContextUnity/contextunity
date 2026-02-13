@@ -5,17 +5,17 @@ Handles uploading product images from supplier URLs to our CDN.
 
 import hashlib
 import logging
-from io import BytesIO
 import mimetypes
+from io import BytesIO
 from pathlib import Path
 from typing import Optional, Union
 from urllib.parse import urlparse
 
 import boto3
 import requests
-from PIL import Image
 from botocore.config import Config
 from django.conf import settings
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -76,9 +76,7 @@ class ImageUploader:
             # Check size
             content_length = response.headers.get("content-length")
             if content_length and int(content_length) > max_size_mb * 1024 * 1024:
-                logger.warning(
-                    f"Image too large: {content_length} bytes (Limit: {max_size_mb}MB)"
-                )
+                logger.warning(f"Image too large: {content_length} bytes (Limit: {max_size_mb}MB)")
                 return None
 
             image_content = response.content
@@ -122,9 +120,7 @@ class ImageUploader:
                 valid_extension = self._get_extension(original_url, content_type)
 
             # --- Upload Logic ---
-            filename = self._generate_filename(
-                original_url, str(dealer_id), valid_extension
-            )
+            filename = self._generate_filename(original_url, str(dealer_id), valid_extension)
 
             self.s3_client.put_object(
                 Bucket=self.bucket_name,

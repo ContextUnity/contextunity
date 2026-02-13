@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import os
 
+from contextcore import get_context_unit_logger
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-
-from contextcore import get_context_unit_logger
 
 from .models import DealerProduct
 
@@ -89,9 +88,7 @@ def sync_dealer_product_to_brain(sender, instance, created, **kwargs):
                 args=[
                     {
                         "dealer_product_id": instance.id,
-                        "tenant_id": getattr(instance.dealer, "tenant_id", "default")
-                        if instance.dealer
-                        else "default",
+                        "tenant_id": getattr(instance.dealer, "tenant_id", "default") if instance.dealer else "default",
                     }
                 ],
                 id=workflow_id,

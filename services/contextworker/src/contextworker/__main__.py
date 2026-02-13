@@ -17,8 +17,8 @@ Usage:
 
 from __future__ import annotations
 
-import asyncio
 import argparse
+import asyncio
 import logging
 import sys
 
@@ -34,9 +34,7 @@ def setup_logging(level: str = "INFO"):
 
 def main():
     """CLI entry point."""
-    parser = argparse.ArgumentParser(
-        description="ContextWorker - Temporal worker for ContextUnity"
-    )
+    parser = argparse.ArgumentParser(description="ContextWorker - Temporal worker for ContextUnity")
     parser.add_argument(
         "--modules",
         "-m",
@@ -78,9 +76,7 @@ def main():
         logger.info("Example:")
         logger.info("  from contextworker import get_registry")
         logger.info("  registry = get_registry()")
-        logger.info(
-            "  registry.register('mymodule', 'my-queue', [Workflow], [activity])"
-        )
+        logger.info("  registry.register('mymodule', 'my-queue', [Workflow], [activity])")
         sys.exit(1)
 
     # Run workers

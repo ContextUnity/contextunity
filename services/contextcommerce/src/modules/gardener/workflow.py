@@ -12,8 +12,8 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from .activities import (
-        poll_pending_products,
         call_gardener_graph,
+        poll_pending_products,
         update_product_enrichment,
     )
 

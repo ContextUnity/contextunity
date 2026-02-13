@@ -131,13 +131,7 @@ class ContextCondition:
 
 
 # Union of all condition types
-Condition = (
-    PermissionCondition
-    | TenantCondition
-    | OperationCondition
-    | TimeCondition
-    | ContextCondition
-)
+Condition = PermissionCondition | TenantCondition | OperationCondition | TimeCondition | ContextCondition
 
 
 # =========================================

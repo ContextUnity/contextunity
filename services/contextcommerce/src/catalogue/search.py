@@ -29,9 +29,7 @@ class ProductSearchMixin(models.Model):
     embedding_updated_at = models.DateTimeField(null=True, blank=True)
 
     # Reference to Brain record (for KG operations)
-    brain_unit_id = models.CharField(
-        max_length=36, null=True, blank=True, db_index=True
-    )
+    brain_unit_id = models.CharField(max_length=36, null=True, blank=True, db_index=True)
 
     class Meta:
         abstract = True
@@ -94,8 +92,7 @@ class ProductSearchMixin(models.Model):
                     text_rank=SearchRank(SearchVector("title", "description"), query),
                     vector_distance=CosineDistance("embedding", query_embedding),
                     # Hybrid score: semantic + text (higher is better)
-                    hybrid_score=(semantic_weight * (1 - F("vector_distance")))
-                    + (text_weight * F("text_rank")),
+                    hybrid_score=(semantic_weight * (1 - F("vector_distance"))) + (text_weight * F("text_rank")),
                 )
                 .order_by("-hybrid_score")[:limit]
             )

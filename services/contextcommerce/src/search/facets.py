@@ -8,8 +8,7 @@ Provides manual faceting (filters) since Haystack's automatic faceting is gone:
 - Attribute value counts
 """
 
-from django.db.models import Count, Min, Max, Q
-
+from django.db.models import Count, Max, Min, Q
 from oscar.core.loading import get_model
 
 Category = get_model("catalogue", "Category")
@@ -29,9 +28,7 @@ class FacetBuilder:
     def get_category_facets(self, limit=20):
         """Get category counts for products in queryset."""
         return list(
-            self.queryset.values(
-                "categories__id", "categories__name", "categories__slug"
-            )
+            self.queryset.values("categories__id", "categories__name", "categories__slug")
             .annotate(count=Count("id", distinct=True))
             .filter(count__gt=0, categories__id__isnull=False)
             .order_by("-count")[:limit]
@@ -87,13 +84,7 @@ class FacetBuilder:
             if max_p:
                 q &= Q(price__lt=max_p)
 
-            count = (
-                StockRecord.objects.filter(product__in=self.queryset)
-                .filter(q)
-                .values("product")
-                .distinct()
-                .count()
-            )
+            count = StockRecord.objects.filter(product__in=self.queryset).filter(q).values("product").distinct().count()
 
             if count > 0:
                 result.append(

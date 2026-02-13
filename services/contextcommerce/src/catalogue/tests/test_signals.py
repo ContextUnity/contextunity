@@ -65,13 +65,9 @@ class TestCatalogueSignals:
             assert enabled is False
 
     @pytest.mark.asyncio
-    async def test_exception_does_not_propagate(
-        self, mock_product, mock_temporal_client
-    ):
+    async def test_exception_does_not_propagate(self, mock_product, mock_temporal_client):
         """Signal exceptions should be caught, not propagate to save."""
-        mock_temporal_client.start_workflow.side_effect = Exception(
-            "Connection refused"
-        )
+        mock_temporal_client.start_workflow.side_effect = Exception("Connection refused")
 
         # Simulate the try/except from the signal
         try:

@@ -8,7 +8,8 @@ This module is kept for backward compatibility.
 """
 
 from typing import Optional
-from contextcore import ContextUnit, ContextToken, extract_token_from_http_request
+
+from contextcore import ContextToken, ContextUnit, extract_token_from_http_request
 
 
 # Re-export from contextcore for backward compatibility
@@ -23,9 +24,7 @@ def get_token_from_request(request) -> Optional[ContextToken]:
     return extract_token_from_http_request(request)
 
 
-def verify_unit_access(
-    unit: ContextUnit, token: Optional[ContextToken], operation: str = "read"
-) -> bool:
+def verify_unit_access(unit: ContextUnit, token: Optional[ContextToken], operation: str = "read") -> bool:
     """Verify ContextToken can access ContextUnit based on security scopes.
 
     Args:

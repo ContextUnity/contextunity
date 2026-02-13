@@ -7,8 +7,8 @@ Provides access to ContextBrain services:
 """
 
 import logging
-from typing import Optional, Dict, Any
 from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 from django.conf import settings
 
@@ -48,9 +48,7 @@ class BrainTaxonomyClient:
         self.tenant_id = getattr(settings, "TENANT_ID", "default")
         self.embedding_model = getattr(settings, "EMBEDDING_MODEL", "nomic-embed-text")
 
-    def search_taxonomy(
-        self, domain: str, query: str, threshold: float = 0.8
-    ) -> Optional[TaxonomyMatch]:
+    def search_taxonomy(self, domain: str, query: str, threshold: float = 0.8) -> Optional[TaxonomyMatch]:
         """
         Search for a taxonomy term matching the query (sync wrapper).
         """
@@ -68,16 +66,12 @@ class BrainTaxonomyClient:
                         self._search_taxonomy_async(domain, query, threshold),
                     ).result()
             else:
-                return asyncio.run(
-                    self._search_taxonomy_async(domain, query, threshold)
-                )
+                return asyncio.run(self._search_taxonomy_async(domain, query, threshold))
         except Exception as e:
             logger.error(f"Taxonomy search failed: {e}")
             return None
 
-    async def _search_taxonomy_async(
-        self, domain: str, query: str, threshold: float
-    ) -> Optional[TaxonomyMatch]:
+    async def _search_taxonomy_async(self, domain: str, query: str, threshold: float) -> Optional[TaxonomyMatch]:
         """Async implementation of taxonomy search."""
         query_clean = query.strip().lower()
 
@@ -89,26 +83,20 @@ class BrainTaxonomyClient:
             logger.warning("psycopg not installed, cannot query Brain DB")
             return None
 
-        async with await psycopg.AsyncConnection.connect(
-            self.brain_db_url, row_factory=dict_row
-        ) as conn:
+        async with await psycopg.AsyncConnection.connect(self.brain_db_url, row_factory=dict_row) as conn:
             # 1. Exact keyword match (fastest, confidence=1.0)
             exact = await self._exact_match(conn, domain, query_clean)
             if exact:
                 return exact
 
             # 2. Vector similarity search (requires embeddings)
-            vector_match = await self._vector_search(
-                conn, domain, query_clean, threshold
-            )
+            vector_match = await self._vector_search(conn, domain, query_clean, threshold)
             if vector_match:
                 return vector_match
 
         return None
 
-    async def _vector_search(
-        self, conn, domain: str, query: str, threshold: float
-    ) -> Optional[TaxonomyMatch]:
+    async def _vector_search(self, conn, domain: str, query: str, threshold: float) -> Optional[TaxonomyMatch]:
         """
         Vector similarity search using pgvector.
 
@@ -126,7 +114,7 @@ class BrainTaxonomyClient:
             await cur.execute(
                 """
                 SELECT path, name, 1 - (embedding <=> %s::vector) as similarity
-                FROM catalog_taxonomy 
+                FROM catalog_taxonomy
                 WHERE tenant_id = %s AND domain = %s AND embedding IS NOT NULL
                 ORDER BY similarity DESC
                 LIMIT 1
@@ -172,9 +160,7 @@ class BrainTaxonomyClient:
         logger.debug("No embedding source available")
         return None
 
-    async def _exact_match(
-        self, conn, domain: str, query: str
-    ) -> Optional[TaxonomyMatch]:
+    async def _exact_match(self, conn, domain: str, query: str) -> Optional[TaxonomyMatch]:
         """
         Search catalog_taxonomy by exact keyword match.
 
@@ -184,8 +170,8 @@ class BrainTaxonomyClient:
         async with conn.cursor() as cur:
             await cur.execute(
                 """
-                SELECT path, name 
-                FROM catalog_taxonomy 
+                SELECT path, name
+                FROM catalog_taxonomy
                 WHERE tenant_id = %s AND domain = %s AND %s = ANY(keywords)
                 LIMIT 1
             """,
@@ -194,14 +180,10 @@ class BrainTaxonomyClient:
 
             row = await cur.fetchone()
             if row:
-                return TaxonomyMatch(
-                    path=row["path"], name=row["name"], confidence=1.0, source="keyword"
-                )
+                return TaxonomyMatch(path=row["path"], name=row["name"], confidence=1.0, source="keyword")
         return None
 
-    def create_pending_item(
-        self, item_type: str, raw_value: str, context: Dict[str, Any]
-    ) -> bool:
+    def create_pending_item(self, item_type: str, raw_value: str, context: Dict[str, Any]) -> bool:
         """
         Add an unmatched item to gardener_pending queue (sync wrapper).
         """
@@ -218,16 +200,12 @@ class BrainTaxonomyClient:
                         self._create_pending_async(item_type, raw_value, context),
                     ).result()
             else:
-                return asyncio.run(
-                    self._create_pending_async(item_type, raw_value, context)
-                )
+                return asyncio.run(self._create_pending_async(item_type, raw_value, context))
         except Exception as e:
             logger.error(f"Failed to queue pending item: {e}")
             return False
 
-    async def _create_pending_async(
-        self, item_type: str, raw_value: str, context: dict
-    ) -> bool:
+    async def _create_pending_async(self, item_type: str, raw_value: str, context: dict) -> bool:
         """Insert into gardener_pending table."""
         if not self.brain_db_url:
             logger.warning("BRAIN_DATABASE_URL not configured")
@@ -244,7 +222,7 @@ class BrainTaxonomyClient:
                 # Check if already exists
                 await cur.execute(
                     """
-                    SELECT id FROM gardener_pending 
+                    SELECT id FROM gardener_pending
                     WHERE item_type = %s AND raw_value = %s AND status = 'pending'
                 """,
                     (item_type, raw_value),

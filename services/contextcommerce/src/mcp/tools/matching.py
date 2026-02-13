@@ -45,9 +45,7 @@ def register(mcp):
             StockRecord = apps.get_model("partner", "StockRecord")
 
             try:
-                dp = DealerProduct.objects.select_related("dealer", "brand").get(
-                    pk=dealer_product_id
-                )
+                dp = DealerProduct.objects.select_related("dealer", "brand").get(pk=dealer_product_id)
             except DealerProduct.DoesNotExist:
                 raise ToolError(f"DealerProduct {dealer_product_id} not found")
 
@@ -74,16 +72,12 @@ def register(mcp):
 
             # Strategy 1: Exact SKU
             if dp.sku:
-                for p in safe_queryset(
-                    Product.objects.filter(Q(upc=dp.sku) | Q(upc__iexact=dp.sku))
-                )[:limit]:
+                for p in safe_queryset(Product.objects.filter(Q(upc=dp.sku) | Q(upc__iexact=dp.sku)))[:limit]:
                     _add(p, "sku_exact", 0.95)
 
             # Strategy 2: EAN
             if dp.ean and len(candidates) < limit:
-                for p in safe_queryset(
-                    Product.objects.filter(upc=dp.ean).exclude(id__in=seen_ids)
-                )[:limit]:
+                for p in safe_queryset(Product.objects.filter(upc=dp.ean).exclude(id__in=seen_ids))[:limit]:
                     _add(p, "ean_match", 0.90)
 
             # Strategy 3: Name keywords
@@ -94,19 +88,14 @@ def register(mcp):
                     for word in words[:5]:
                         name_q &= Q(title__icontains=word)
                     for p in safe_queryset(
-                        Product.objects.filter(name_q)
-                        .exclude(id__in=seen_ids)
-                        .order_by("-date_updated")
+                        Product.objects.filter(name_q).exclude(id__in=seen_ids).order_by("-date_updated")
                     )[: limit - len(candidates)]:
                         _add(p, "name_contains", 0.60)
 
             # Strategy 4: Brand + product type
             if dp.brand and dp.product_type and len(candidates) < limit:
                 for p in safe_queryset(
-                    Product.objects.filter(
-                        Q(title__icontains=dp.brand.name)
-                        & Q(title__icontains=dp.product_type)
-                    )
+                    Product.objects.filter(Q(title__icontains=dp.brand.name) & Q(title__icontains=dp.product_type))
                     .exclude(id__in=seen_ids)
                     .order_by("-date_updated")
                 )[: limit - len(candidates)]:
@@ -123,18 +112,13 @@ def register(mcp):
                     "name": dp.name,
                     "brand": dp.brand.name if dp.brand else "",
                     "category": dp.category,
-                    "price_retail": (
-                        float(dp.price_retail_uah) if dp.price_retail_uah else None
-                    ),
+                    "price_retail": (float(dp.price_retail_uah) if dp.price_retail_uah else None),
                 },
                 "candidates": candidates[:limit],
             }
 
         result = await sync_to_async(_find)()
-        await log_info(
-            f"Found {len(result['candidates'])} match candidates "
-            f"for: {result['dealer_product']['name']}"
-        )
+        await log_info(f"Found {len(result['candidates'])} match candidates for: {result['dealer_product']['name']}")
         return result
 
     @mcp.tool(tags={"matching", "mutate"})
@@ -167,9 +151,7 @@ def register(mcp):
             Partner = apps.get_model("partner", "Partner")
 
             try:
-                dp = DealerProduct.objects.select_related("dealer").get(
-                    pk=dealer_product_id
-                )
+                dp = DealerProduct.objects.select_related("dealer").get(pk=dealer_product_id)
             except DealerProduct.DoesNotExist:
                 raise ToolError(f"DealerProduct {dealer_product_id} not found")
 
@@ -198,9 +180,7 @@ def register(mcp):
             if sync_price:
                 sr = StockRecord.objects.filter(product=product).first()
                 if sr is None:
-                    partner = Partner.objects.first() or Partner.objects.create(
-                        name="Default"
-                    )
+                    partner = Partner.objects.first() or Partner.objects.create(name="Default")
                     sr = StockRecord(
                         product=product,
                         partner=partner,
@@ -210,9 +190,7 @@ def register(mcp):
                 total_qty = 0
                 best_price = None
                 best_sale = None
-                for linked_dp in DealerProduct.objects.filter(
-                    canonical_product=product
-                ):
+                for linked_dp in DealerProduct.objects.filter(canonical_product=product):
                     total_qty += linked_dp.quantity or 0
                     if linked_dp.price_retail_uah and best_price is None:
                         best_price = float(linked_dp.price_retail_uah)
@@ -260,9 +238,7 @@ def register(mcp):
 
             old_product_id = dp.canonical_product_id
             if old_product_id is None:
-                raise ToolError(
-                    f"DealerProduct {dealer_product_id} is not linked to any product"
-                )
+                raise ToolError(f"DealerProduct {dealer_product_id} is not linked to any product")
 
             dp.canonical_product = None
             dp.matching_status = "pending"
@@ -338,9 +314,7 @@ def register(mcp):
                 dp.canonical_product_id = oscar_id
                 dp.matching_status = "manual"
                 dp.save(update_fields=["canonical_product", "matching_status"])
-                success.append(
-                    {"dealer_product_id": dp_id, "oscar_product_id": oscar_id}
-                )
+                success.append({"dealer_product_id": dp_id, "oscar_product_id": oscar_id})
 
             return {
                 "ok": True,
@@ -351,7 +325,5 @@ def register(mcp):
             }
 
         result = await sync_to_async(_bulk)()
-        await log_info(
-            f"Bulk link complete: {result['linked']} linked, {result['errors']} errors"
-        )
+        await log_info(f"Bulk link complete: {result['linked']} linked, {result['errors']} errors")
         return result

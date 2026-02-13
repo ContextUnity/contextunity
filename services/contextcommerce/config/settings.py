@@ -1,7 +1,7 @@
 import os
+from pathlib import Path
 
 import environ
-from pathlib import Path
 from oscar.defaults import *  # noqa: F403
 
 env = environ.Env(
@@ -20,9 +20,7 @@ if env_file.exists():
 else:
     import warnings
 
-    warnings.warn(
-        f".env file not found at {env_file}. Using environment variables or defaults."
-    )
+    warnings.warn(f".env file not found at {env_file}. Using environment variables or defaults.")
 
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
@@ -155,18 +153,14 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {
-    "default": env.db(
-        "DATABASE_URL", default="postgres://user:pass@localhost:5432/context_commerce"
-    ),
+    "default": env.db("DATABASE_URL", default="postgres://user:pass@localhost:5432/context_commerce"),
 }
 
 # Note: Tests require PostgreSQL since migrations use PG-specific SQL
 # Set DATABASE_URL to point to a test database
 
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
-    },
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -244,9 +238,7 @@ CLOUDFLARE_R2_ACCOUNT_ID = env("CLOUDFLARE_R2_ACCOUNT_ID", default="")
 CLOUDFLARE_R2_ACCESS_KEY_ID = env("CLOUDFLARE_R2_ACCESS_KEY_ID", default="")
 CLOUDFLARE_R2_SECRET_ACCESS_KEY = env("CLOUDFLARE_R2_SECRET_ACCESS_KEY", default="")
 CLOUDFLARE_R2_BUCKET_NAME = env("CLOUDFLARE_R2_BUCKET_NAME", default="product-images")
-CLOUDFLARE_R2_PUBLIC_URL = env(
-    "CLOUDFLARE_R2_PUBLIC_URL", default="https://cdn.example.com"
-)
+CLOUDFLARE_R2_PUBLIC_URL = env("CLOUDFLARE_R2_PUBLIC_URL", default="https://cdn.example.com")
 S3_API_URL = env("S3_API_URL", default=None)  # Optional custom endpoint
 
 # =====================================================
@@ -258,13 +250,9 @@ IMAGE_SYNC_RATE_LIMIT = env.float("IMAGE_SYNC_RATE_LIMIT", default=10.0)
 # =====================================================
 # ContextRouter Configuration (LLM)
 # =====================================================
-CONTEXT_ROUTER_URL = env(
-    "CONTEXT_ROUTER_URL", default="http://contextfactory-router:8000"
-)
+CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL", default="http://contextfactory-router:8000")
 CONTEXT_ROUTER_API_KEY = env("CONTEXT_ROUTER_API_KEY", default="")
-CONTEXT_ROUTER_MODEL = env(
-    "CONTEXT_ROUTER_MODEL", default="google/gemini-2.0-flash-lite-preview-02-05"
-)
+CONTEXT_ROUTER_MODEL = env("CONTEXT_ROUTER_MODEL", default="google/gemini-2.0-flash-lite-preview-02-05")
 
 # =====================================================
 # ContextBrain Configuration (Taxonomy & Knowledge)

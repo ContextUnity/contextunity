@@ -13,14 +13,11 @@ Features:
 from django import forms
 from django.contrib import admin
 from django.utils.html import format_html
-
 from django_ckeditor_5.widgets import CKEditor5Widget
-
 from oscar.core.loading import get_model
 
-from src.core.translations_admin import TranslatableModelAdmin
-
 from src.catalogue.models import PatchAuditLog
+from src.core.translations_admin import TranslatableModelAdmin
 
 Category = get_model("catalogue", "Category")
 Product = get_model("catalogue", "Product")
@@ -71,9 +68,7 @@ class CategoryForm(forms.ModelForm):
     """Form with CKEditor for description."""
 
     description = forms.CharField(widget=CKEditor5Widget(), required=False)
-    meta_description = forms.CharField(
-        widget=forms.Textarea(attrs={"rows": 3}), required=False
-    )
+    meta_description = forms.CharField(widget=forms.Textarea(attrs={"rows": 3}), required=False)
 
     class Meta:
         model = Category
@@ -218,9 +213,7 @@ class AttributeOptionAdmin(JazzminTranslatableAdmin):
 class ProductForm(forms.ModelForm):
     """Form with CKEditor for description and SEO fields."""
 
-    description = forms.CharField(
-        widget=CKEditor5Widget(), required=False, label="Description"
-    )
+    description = forms.CharField(widget=CKEditor5Widget(), required=False, label="Description")
 
     # SEO fields - will be stored in extra_attrs JSON
     meta_title = forms.CharField(
@@ -559,8 +552,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
         """HTMX-powered AI Enrich button with OOB swaps."""
         if not obj.pk:
             return format_html(
-                '<p class="text-sm text-gray-500 dark:text-gray-400">'
-                "Save product first to enable AI enrichment</p>"
+                '<p class="text-sm text-gray-500 dark:text-gray-400">Save product first to enable AI enrichment</p>'
             )
 
         # Check current enrichment status
@@ -570,8 +562,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
         status_text = ""
         if enriched_at:
             status_text = format_html(
-                '<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">'
-                "Last enriched: {}</p>",
+                '<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Last enriched: {}</p>',
                 enriched_at[:16].replace("T", " "),
             )
 
@@ -579,10 +570,10 @@ class ProductAdmin(JazzminTranslatableAdmin):
             """
             <div id="ai-enrich-container" class="space-y-2">
                 <button type="button"
-                    class="inline-flex items-center px-4 py-2 text-sm font-medium 
-                           text-white bg-gradient-to-r from-purple-600 to-blue-600 
-                           rounded-lg shadow-sm hover:from-purple-700 hover:to-blue-700 
-                           focus:outline-none focus:ring-2 focus:ring-offset-2 
+                    class="inline-flex items-center px-4 py-2 text-sm font-medium
+                           text-white bg-gradient-to-r from-purple-600 to-blue-600
+                           rounded-lg shadow-sm hover:from-purple-700 hover:to-blue-700
+                           focus:outline-none focus:ring-2 focus:ring-offset-2
                            focus:ring-purple-500 transition-all duration-200
                            dark:from-purple-500 dark:to-blue-500"
                     hx-post="/api/ai/enrich-product/{pk}/"
@@ -591,11 +582,11 @@ class ProductAdmin(JazzminTranslatableAdmin):
                     hx-indicator="#ai-spinner"
                     hx-confirm="Run AI enrichment? This will enhance title, description and extract attributes.">
                     <span id="ai-spinner" class="htmx-indicator mr-2">
-                        <svg class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" 
+                        <svg class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg"
                              fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" 
+                            <circle class="opacity-25" cx="12" cy="12" r="10"
                                     stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" 
+                            <path class="opacity-75" fill="currentColor"
                                   d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
                     </span>
@@ -624,9 +615,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
         """Display all categories with primary marked."""
         categories = list(obj.categories.all())
         if not categories:
-            return format_html(
-                '<span class="text-gray-500 dark:text-gray-400">No categories assigned</span>'
-            )
+            return format_html('<span class="text-gray-500 dark:text-gray-400">No categories assigned</span>')
 
         primary = obj.primary_category
         lines = []
@@ -718,9 +707,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
 
         lines = []
         for entry in history[-5:]:  # Show last 5
-            lines.append(
-                f"• {entry.get('path', '?')} ({entry.get('moved_at', '?')[:10]})"
-            )
+            lines.append(f"• {entry.get('path', '?')} ({entry.get('moved_at', '?')[:10]})")
 
         if len(history) > 5:
             lines.append(f"... and {len(history) - 5} more")

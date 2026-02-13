@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from contextshield.delegation import DelegationChain, ChainToken, AttenuationBlock
+from contextshield.delegation import AttenuationBlock, ChainToken, DelegationChain
 
 
 @pytest.fixture

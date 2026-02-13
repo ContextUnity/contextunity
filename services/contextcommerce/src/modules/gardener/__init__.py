@@ -7,12 +7,12 @@ Temporal workflow for enriching products:
 3. Update product enrichment field
 """
 
-from .workflow import GardenerWorkflow
 from .activities import (
-    poll_pending_products,
     call_gardener_graph,
+    poll_pending_products,
     update_product_enrichment,
 )
+from .workflow import GardenerWorkflow
 
 TASK_QUEUE = "gardener-tasks"
 

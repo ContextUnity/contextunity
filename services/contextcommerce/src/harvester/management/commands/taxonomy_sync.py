@@ -3,12 +3,13 @@ Universal taxonomy sync command.
 Iterates over YAML files in a directory and upserts them to ContextBrain as dictionaries.
 """
 
-import yaml
+import asyncio
 import os
 from pathlib import Path
-from django.core.management.base import BaseCommand
+
+import yaml
 from contextcore.sdk import BrainClient, ContextUnit
-import asyncio
+from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
@@ -25,9 +26,7 @@ class Command(BaseCommand):
         raw_dir = options.get("dir") or os.getenv("HARVESTER_METADATA_DIR")
         if not raw_dir:
             self.stdout.write(
-                self.style.ERROR(
-                    "Metadata directory not specified (use --dir or HARVESTER_METADATA_DIR)"
-                )
+                self.style.ERROR("Metadata directory not specified (use --dir or HARVESTER_METADATA_DIR)")
             )
             return
 
@@ -39,20 +38,14 @@ class Command(BaseCommand):
         client = BrainClient()
 
         # 2. Iterate over all YAML files
-        yaml_files = list(metadata_dir.glob("*.yaml")) + list(
-            metadata_dir.glob("*.yml")
-        )
+        yaml_files = list(metadata_dir.glob("*.yaml")) + list(metadata_dir.glob("*.yml"))
         if not yaml_files:
-            self.stdout.write(
-                self.style.WARNING(f"No YAML files found in {metadata_dir}")
-            )
+            self.stdout.write(self.style.WARNING(f"No YAML files found in {metadata_dir}"))
             return
 
         for file_path in yaml_files:
             taxonomy_key = file_path.stem  # e.g. 'categories', 'colors'
-            self.stdout.write(
-                f"Syncing taxonomy '{taxonomy_key}' from {file_path.name}..."
-            )
+            self.stdout.write(f"Syncing taxonomy '{taxonomy_key}' from {file_path.name}...")
 
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
@@ -62,9 +55,7 @@ class Command(BaseCommand):
 
                 # 1. Categories (Hierarchical)
                 if taxonomy_key == "categories" or "taxonomy" in data:
-                    cats = data.get(
-                        "categories", data.get("taxonomy", {}).get("categories", {})
-                    )
+                    cats = data.get("categories", data.get("taxonomy", {}).get("categories", {}))
 
                     async def sync_node(node_key, node_data, parent_path=""):
                         path = f"{parent_path}.{node_key}" if parent_path else node_key
@@ -103,9 +94,7 @@ class Command(BaseCommand):
 
                 # 2. Colors (Flat with synonyms)
                 elif taxonomy_key == "colors" or "color_taxonomy" in data:
-                    colors = data.get(
-                        "colors", data.get("color_taxonomy", {}).get("colors", {})
-                    )
+                    colors = data.get("colors", data.get("color_taxonomy", {}).get("colors", {}))
                     for c_key, c_val in colors.items():
                         metadata = {"name_en": c_val.get("name_en")}
                         # Capture regex patterns from YAML
@@ -162,8 +151,9 @@ class Command(BaseCommand):
 
                 # --- Update local registry (ORM in Async) ---
                 from asgiref.sync import sync_to_async
-                from src.harvester.models import Taxonomy
                 from django.utils import timezone
+
+                from src.harvester.models import Taxonomy
 
                 @sync_to_async
                 def _update_registry(key, uid):
@@ -182,7 +172,5 @@ class Command(BaseCommand):
             except Exception as e:
                 import traceback
 
-                self.stdout.write(
-                    self.style.ERROR(f"✗ Failed to sync {taxonomy_key}: {e}")
-                )
+                self.stdout.write(self.style.ERROR(f"✗ Failed to sync {taxonomy_key}: {e}"))
                 self.stdout.write(traceback.format_exc())

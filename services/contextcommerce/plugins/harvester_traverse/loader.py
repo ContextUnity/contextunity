@@ -1,5 +1,7 @@
 import os
+
 import tomli
+
 from ....src.harvester.adapters.horoshop import HoroshopClient
 
 PLUGIN_DIR = os.path.dirname(__file__)

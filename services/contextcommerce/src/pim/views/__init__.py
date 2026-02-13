@@ -6,56 +6,54 @@ All views are re-exported here so that urls.py imports remain clean:
     views.products_catalog_api(...)
 """
 
-from .common import (
-    sidebar_view,
-    apply_smart_filtering,
-    send_request,
-    stream_updates,
-)
-
-from .stock import (
-    stock_list_view,
-    stock_api,
-    stock_filters_api,
-)
-
 from .categories import (
-    categories_view,
     categories_api,
     categories_tree_api,
-    category_save_api,
+    categories_view,
     category_create_api,
-    category_move_api,
-    category_image_upload_api,
     category_image_delete_api,
+    category_image_upload_api,
+    category_move_api,
+    category_save_api,
 )
-
+from .common import (
+    apply_smart_filtering,
+    send_request,
+    sidebar_view,
+    stream_updates,
+)
 from .dealers import (
-    dealers_list_view,
-    dealers_api,
-    dealer_edit_view,
     dealer_detail_api,
+    dealer_edit_view,
+    dealers_api,
+    dealers_list_view,
 )
-
 from .products import (
-    products_view,
     products_api as products_catalog_api,
+)
+from .products import (
+    products_attribute_assign_class_api,
+    products_attribute_create_api,
     products_detail_api,
-    products_save_api,
+    products_image_delete_api,
+    products_image_move_api,
+    products_image_reorder_api,
     products_image_upload_api,
     products_image_url_upload_api,
-    products_image_delete_api,
-    products_image_reorder_api,
-    products_image_move_api,
     products_options_api,
-    products_attribute_create_api,
-    products_attribute_assign_class_api,
+    products_save_api,
+    products_stock_link_api,
+    products_stock_save_api,
+    products_stock_search_api,
     products_sync_attributes_api,
     products_variant_add_api,
     products_variant_delete_api,
-    products_stock_search_api,
-    products_stock_link_api,
-    products_stock_save_api,
+    products_view,
+)
+from .stock import (
+    stock_api,
+    stock_filters_api,
+    stock_list_view,
 )
 
 __all__ = [

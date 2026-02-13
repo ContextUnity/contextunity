@@ -75,9 +75,7 @@ def register(mcp):
         def _list():
             from src.harvester.models import DealerProduct
 
-            qs = DealerProduct.objects.filter(
-                status__in=["raw", "enriching"]
-            ).select_related("dealer", "brand")
+            qs = DealerProduct.objects.filter(status__in=["raw", "enriching"]).select_related("dealer", "brand")
 
             if dealer:
                 qs = qs.filter(dealer__code=dealer)
@@ -128,9 +126,7 @@ def register(mcp):
 
             language = get_primary_language()
         if style not in ("professional", "casual", "seo"):
-            raise ToolError(
-                f"Invalid style '{style}'. Must be 'professional', 'casual', or 'seo'."
-            )
+            raise ToolError(f"Invalid style '{style}'. Must be 'professional', 'casual', or 'seo'.")
 
         def _get_product_context():
             from django.apps import apps
@@ -155,9 +151,7 @@ def register(mcp):
             }
 
         product_context = await sync_to_async(_get_product_context)()
-        await log_info(
-            f"Generating {style} description for: {product_context['title']}"
-        )
+        await log_info(f"Generating {style} description for: {product_context['title']}")
 
         # Try to call ContextRouter for description generation
         import requests
@@ -205,18 +199,13 @@ def register(mcp):
                 "title": product_context["title"],
                 "language": language,
                 "generated_description": result.get("text", result.get("content", "")),
-                "hint": (
-                    "Use update_product() to save this description to the product."
-                ),
+                "hint": ("Use update_product() to save this description to the product."),
             }
         except requests.RequestException as e:
             return {
                 "error": f"ContextRouter request failed: {e!s}",
                 "product_context": product_context,
-                "hint": (
-                    "You can generate the description yourself using "
-                    "the product_context above."
-                ),
+                "hint": ("You can generate the description yourself using the product_context above."),
             }
 
     @mcp.tool(tags={"enrichment", "query"})
@@ -237,9 +226,7 @@ def register(mcp):
             Category = apps.get_model("catalogue", "Category")
 
             cats = (
-                Category.objects.filter(depth__lte=max_depth)
-                .annotate(product_count=Count("product"))
-                .order_by("path")
+                Category.objects.filter(depth__lte=max_depth).annotate(product_count=Count("product")).order_by("path")
             )
 
             return [

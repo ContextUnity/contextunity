@@ -3,12 +3,12 @@
 import pytest
 from contextcore.tokens import ContextToken
 from contextshield.policy import (
-    PolicyEngine,
-    Policy,
-    PermissionCondition,
-    TenantCondition,
-    OperationCondition,
     ContextCondition,
+    OperationCondition,
+    PermissionCondition,
+    Policy,
+    PolicyEngine,
+    TenantCondition,
 )
 
 

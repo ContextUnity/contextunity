@@ -9,7 +9,7 @@ Endpoints:
 from django.urls import path
 
 from .views.ai_enrich import AIEnrichProductView
-from .views.ai_panel import ProductAIPanelView, ProductAIChatView
+from .views.ai_panel import ProductAIChatView, ProductAIPanelView
 
 app_name = "api"
 
@@ -19,8 +19,6 @@ urlpatterns = [
         AIEnrichProductView.as_view(),
         name="enrich-product",
     ),
-    path(
-        "ai/product-panel/<int:pk>/", ProductAIPanelView.as_view(), name="product-panel"
-    ),
+    path("ai/product-panel/<int:pk>/", ProductAIPanelView.as_view(), name="product-panel"),
     path("ai/product-chat/<int:pk>/", ProductAIChatView.as_view(), name="product-chat"),
 ]

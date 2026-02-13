@@ -20,8 +20,8 @@ Usage:
 
 from __future__ import annotations
 
-import os
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -113,9 +113,7 @@ class ComplianceChecker:
         self,
         standards: list[str] | None = None,
     ) -> None:
-        self._standards = [
-            ComplianceStandard(s) for s in (standards or ["soc2", "gdpr"])
-        ]
+        self._standards = [ComplianceStandard(s) for s in (standards or ["soc2", "gdpr"])]
 
     def check(self) -> ComplianceReport:
         """Run all compliance checks.
@@ -278,9 +276,7 @@ class ComplianceChecker:
             standard=ComplianceStandard(standard),
             description="Encryption key configured",
             severity=FindingSeverity.PASS if has_key else FindingSeverity.WARNING,
-            remediation="Set SHIELD_ENCRYPTION_KEY environment variable"
-            if not has_key
-            else "",
+            remediation="Set SHIELD_ENCRYPTION_KEY environment variable" if not has_key else "",
         )
 
     def _check_signing_enabled(self, standard: str) -> ComplianceFinding:
@@ -292,9 +288,7 @@ class ComplianceChecker:
             standard=ComplianceStandard(standard),
             description="Token signing enabled",
             severity=FindingSeverity.PASS if enabled else FindingSeverity.CRITICAL,
-            remediation="Set SECURITY_SIGNING_BACKEND=ed25519 and configure keys"
-            if not enabled
-            else "",
+            remediation="Set SECURITY_SIGNING_BACKEND=ed25519 and configure keys" if not enabled else "",
         )
 
     def _check_audit_logging(self, standard: str) -> ComplianceFinding:
@@ -305,9 +299,7 @@ class ComplianceChecker:
             standard=ComplianceStandard(standard),
             description="Audit logging configured",
             severity=FindingSeverity.PASS if audit_path else FindingSeverity.WARNING,
-            remediation="Set SHIELD_AUDIT_LOG_PATH for compliance audit trail"
-            if not audit_path
-            else "",
+            remediation="Set SHIELD_AUDIT_LOG_PATH for compliance audit trail" if not audit_path else "",
         )
 
     def _check_key_management(self, standard: str) -> ComplianceFinding:
@@ -366,9 +358,7 @@ class ComplianceChecker:
             standard=ComplianceStandard(standard),
             description="TLS encryption for inter-service communication",
             severity=FindingSeverity.PASS if tls_enabled else FindingSeverity.WARNING,
-            remediation="Set GRPC_TLS_ENABLED=true and configure TLS certificates"
-            if not tls_enabled
-            else "",
+            remediation="Set GRPC_TLS_ENABLED=true and configure TLS certificates" if not tls_enabled else "",
         )
 
     @staticmethod

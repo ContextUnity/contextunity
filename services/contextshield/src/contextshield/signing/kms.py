@@ -47,14 +47,9 @@ class KmsBackend:
             from google.cloud import kms  # type: ignore[import-not-found]
 
             self._client = kms.KeyManagementServiceClient()
-            logger.info(
-                "KmsBackend: initialized with key=%s, kid=%s", key_resource, kid
-            )
+            logger.info("KmsBackend: initialized with key=%s, kid=%s", key_resource, kid)
         except ImportError:
-            raise ImportError(
-                "KmsBackend requires google-cloud-kms. "
-                "Install with: pip install google-cloud-kms"
-            )
+            raise ImportError("KmsBackend requires google-cloud-kms. Install with: pip install google-cloud-kms")
 
     @property
     def algorithm(self) -> str:
@@ -113,12 +108,8 @@ class KmsBackend:
 
         try:
             # Get public key from KMS (should be cached in production)
-            public_key_response = self._client.get_public_key(
-                request={"name": self._key_resource}
-            )
-            public_key = serialization.load_pem_public_key(
-                public_key_response.pem.encode()
-            )
+            public_key_response = self._client.get_public_key(request={"name": self._key_resource})
+            public_key = serialization.load_pem_public_key(public_key_response.pem.encode())
 
             signature = base64.b64decode(sig_b64)
             public_key.verify(

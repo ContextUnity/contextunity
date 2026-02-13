@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from contextcore import ContextToken
 
 
@@ -22,8 +21,8 @@ class TestEd25519Signing:
 
     def test_ed25519_roundtrip(self, keypair) -> None:
         """Ed25519 signed token roundtrip preserves all fields."""
+        from contextcore.token_utils import parse_token_string, serialize_token
         from contextshield.signing.ed25519 import Ed25519Backend
-        from contextcore.token_utils import serialize_token, parse_token_string
 
         private_key_path, public_key_path = keypair
         signer = Ed25519Backend(private_key_path=private_key_path)
@@ -47,8 +46,8 @@ class TestEd25519Signing:
 
     def test_ed25519_wire_format(self, keypair) -> None:
         """Ed25519 tokens use kid.payload.signature format (3 parts)."""
-        from contextshield.signing.ed25519 import Ed25519Backend
         from contextcore.token_utils import serialize_token
+        from contextshield.signing.ed25519 import Ed25519Backend
 
         private_key_path, _ = keypair
         signer = Ed25519Backend(private_key_path=private_key_path, kid="ed25519-002")
@@ -62,8 +61,8 @@ class TestEd25519Signing:
 
     def test_ed25519_tampered_rejected(self, keypair) -> None:
         """Tampered Ed25519 signed token is rejected."""
+        from contextcore.token_utils import parse_token_string, serialize_token
         from contextshield.signing.ed25519 import Ed25519Backend
-        from contextcore.token_utils import serialize_token, parse_token_string
 
         private_key_path, public_key_path = keypair
         signer = Ed25519Backend(private_key_path=private_key_path)
@@ -85,8 +84,8 @@ class TestEd25519Signing:
 
     def test_ed25519_wrong_key_rejected(self, keypair, tmp_path) -> None:
         """Token signed with different key is rejected."""
+        from contextcore.token_utils import parse_token_string, serialize_token
         from contextshield.signing.ed25519 import Ed25519Backend
-        from contextcore.token_utils import serialize_token, parse_token_string
 
         private_key_path, _ = keypair
 
@@ -120,8 +119,8 @@ class TestEd25519Signing:
 
     def test_ed25519_signer_can_verify(self, keypair) -> None:
         """Signer backend can also verify (has both keys)."""
+        from contextcore.token_utils import parse_token_string, serialize_token
         from contextshield.signing.ed25519 import Ed25519Backend
-        from contextcore.token_utils import serialize_token, parse_token_string
 
         private_key_path, _ = keypair
         signer = Ed25519Backend(private_key_path=private_key_path)
@@ -144,9 +143,9 @@ class TestEd25519Signing:
 
     def test_ed25519_unsigned_token_rejected_by_secure_backend(self, keypair) -> None:
         """Unsigned token is rejected when secure backend is configured."""
-        from contextshield.signing.ed25519 import Ed25519Backend
         from contextcore.signing import UnsignedBackend
-        from contextcore.token_utils import serialize_token, parse_token_string
+        from contextcore.token_utils import parse_token_string, serialize_token
+        from contextshield.signing.ed25519 import Ed25519Backend
 
         _, public_key_path = keypair
         unsigned_backend = UnsignedBackend()
@@ -166,8 +165,9 @@ class TestEd25519Signing:
 
     def test_keypair_generation(self, tmp_path) -> None:
         """Keypair generation creates valid PEM files."""
-        from contextshield.signing.ed25519 import Ed25519Backend
         from pathlib import Path
+
+        from contextshield.signing.ed25519 import Ed25519Backend
 
         priv_path = str(tmp_path / "new.key")
         pub_path = str(tmp_path / "new.pub")

@@ -22,10 +22,9 @@ import django
 
 django.setup()
 
+from contextcore import get_context_unit_logger  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 from temporalio.worker import Worker  # noqa: E402
-
-from contextcore import get_context_unit_logger  # noqa: E402
 
 from .activities.brain_sync import (  # noqa: E402
     fetch_dealer_product,
@@ -70,9 +69,7 @@ async def main():
     )
 
     logger.info(f"Commerce worker starting on queue '{TASK_QUEUE}'...")
-    logger.info(
-        "  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow"
-    )
+    logger.info("  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow")
     logger.info(f"  Activities: {len(activities)} registered")
 
     await worker.run()

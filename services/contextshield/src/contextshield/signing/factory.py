@@ -35,9 +35,7 @@ def create_backend(config: SharedSecurityConfig) -> SigningBackend:
         ImportError: If required dependencies are missing.
     """
     backend_type = (
-        config.signing_backend.value
-        if hasattr(config.signing_backend, "value")
-        else str(config.signing_backend)
+        config.signing_backend.value if hasattr(config.signing_backend, "value") else str(config.signing_backend)
     )
 
     match backend_type:
@@ -54,19 +52,14 @@ def create_backend(config: SharedSecurityConfig) -> SigningBackend:
             from .kms import KmsBackend
 
             if not config.kms_key_resource:
-                raise ValueError(
-                    "KmsBackend requires KMS_KEY_RESOURCE environment variable"
-                )
+                raise ValueError("KmsBackend requires KMS_KEY_RESOURCE environment variable")
             return KmsBackend(
                 key_resource=config.kms_key_resource,
                 kid=config.signing_key_id,
             )
 
         case _:
-            raise ValueError(
-                f"Unknown signing backend: {backend_type!r}. "
-                f"Supported by contextshield: ed25519, kms"
-            )
+            raise ValueError(f"Unknown signing backend: {backend_type!r}. Supported by contextshield: ed25519, kms")
 
 
 __all__ = ["create_backend"]

@@ -9,12 +9,11 @@ Provides:
 import json
 import logging
 
-from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
-from django.views import View
-from django.utils.decorators import method_decorator
 from django.contrib.admin.views.decorators import staff_member_required
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
+from django.utils.decorators import method_decorator
 from django.utils.html import escape
-
+from django.views import View
 from oscar.core.loading import get_model
 
 logger = logging.getLogger(__name__)
@@ -28,13 +27,9 @@ class ProductAIPanelView(View):
 
     def get(self, request, pk):
         try:
-            product = Product.objects.select_related("product_class", "brand").get(
-                pk=pk
-            )
+            product = Product.objects.select_related("product_class", "brand").get(pk=pk)
         except Product.DoesNotExist:
-            return HttpResponse(
-                '<span style="color:red;">Product not found</span>', status=404
-            )
+            return HttpResponse('<span style="color:red;">Product not found</span>', status=404)
 
         extra = product.extra_attrs or {}
         enriched = extra.get("ai_enriched", False)
@@ -43,21 +38,13 @@ class ProductAIPanelView(View):
 
         # Build status HTML
         lines = []
-        lines.append(
-            f'<div style="font-weight:600;margin-bottom:4px;">Product #{pk}</div>'
-        )
-        lines.append(
-            f'<div style="color:#6b7280;font-size:12px;margin-bottom:8px;">{escape(product.title[:60])}</div>'
-        )
+        lines.append(f'<div style="font-weight:600;margin-bottom:4px;">Product #{pk}</div>')
+        lines.append(f'<div style="color:#6b7280;font-size:12px;margin-bottom:8px;">{escape(product.title[:60])}</div>')
 
         if enriched:
-            lines.append(
-                f'<span class="badge-done">✅ Enriched ({confidence:.0%})</span>'
-            )
+            lines.append(f'<span class="badge-done">✅ Enriched ({confidence:.0%})</span>')
             if enriched_at:
-                lines.append(
-                    f'<div style="font-size:11px;color:#999;margin-top:2px;">Last: {enriched_at[:16]}</div>'
-                )
+                lines.append(f'<div style="font-size:11px;color:#999;margin-top:2px;">Last: {enriched_at[:16]}</div>')
         else:
             lines.append('<span class="badge-pending">⏳ Not enriched</span>')
 
@@ -90,9 +77,7 @@ class ProductAIChatView(View):
             return JsonResponse({"error": "No action specified"}, status=400)
 
         try:
-            product = Product.objects.select_related("product_class", "brand").get(
-                pk=pk
-            )
+            product = Product.objects.select_related("product_class", "brand").get(pk=pk)
         except Product.DoesNotExist:
             return JsonResponse({"error": "Product not found"}, status=404)
 
@@ -104,9 +89,7 @@ class ProductAIChatView(View):
     def post(self, request, pk):
         """Handle chat message."""
         try:
-            product = Product.objects.select_related("product_class", "brand").get(
-                pk=pk
-            )
+            product = Product.objects.select_related("product_class", "brand").get(pk=pk)
         except Product.DoesNotExist:
             return JsonResponse({"error": "Product not found"}, status=404)
 
@@ -193,9 +176,7 @@ class ProductAIChatView(View):
 
         yield "event: token\ndata: \n\n📝 Description improved.\n\n"
 
-        oob = (
-            {"description": improved} if improved != (product.description or "") else {}
-        )
+        oob = {"description": improved} if improved != (product.description or "") else {}
         done_data = json.dumps({"oob_updates": oob})
         yield f"event: done\ndata: {done_data}\n\n"
 

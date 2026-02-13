@@ -19,7 +19,6 @@ from uuid import UUID
 from .config import LogLevel, SharedConfig
 from .sdk import ContextUnit
 
-
 # Patterns for detecting secrets (common patterns to redact)
 SECRET_PATTERNS = [
     r'(?i)(?:password|passwd|pwd|secret|token|key|api[_-]?key|auth[_-]?token)\s*[:=]\s*["\']?([^"\'\s]+)',
@@ -165,13 +164,9 @@ class ContextUnitFormatter(logging.Formatter):
         # Add trace context if available
         if self.include_trace_id:
             if trace_id:
-                log_data["trace_id"] = (
-                    str(trace_id) if isinstance(trace_id, UUID) else trace_id
-                )
+                log_data["trace_id"] = str(trace_id) if isinstance(trace_id, UUID) else trace_id
             if unit_id:
-                log_data["unit_id"] = (
-                    str(unit_id) if isinstance(unit_id, UUID) else unit_id
-                )
+                log_data["unit_id"] = str(unit_id) if isinstance(unit_id, UUID) else unit_id
 
         # Add exception info if present
         if record.exc_info:

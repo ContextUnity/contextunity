@@ -5,7 +5,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-
 from contextcore import ContextUnit, CotStep, SecurityScopes, UnitMetrics
 
 
@@ -72,9 +71,7 @@ class TestProtobufConversion:
     def test_to_protobuf_with_chain_of_thought(self) -> None:
         """Test ContextUnit with chain of thought to protobuf."""
         unit = ContextUnit()
-        unit.chain_of_thought.append(
-            CotStep(agent="test_agent", action="test_action", status="completed")
-        )
+        unit.chain_of_thought.append(CotStep(agent="test_agent", action="test_action", status="completed"))
 
         try:
             from contextcore.generated import context_unit_pb2
@@ -135,9 +132,7 @@ class TestProtobufConversion:
             provenance=["source1", "source2"],
             modality="text",
         )
-        original.chain_of_thought.append(
-            CotStep(agent="agent1", action="action1", status="completed")
-        )
+        original.chain_of_thought.append(CotStep(agent="agent1", action="action1", status="completed"))
 
         try:
             from contextcore.generated import context_unit_pb2

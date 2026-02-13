@@ -71,10 +71,7 @@ _RAG_POISON_PATTERNS: list[tuple[str, Severity, str]] = [
     (r"(.{2,10})\1{50,}", Severity.MEDIUM, "repetitive_padding"),
 ]
 
-_COMPILED_RAG_POISON = [
-    (re.compile(p, re.UNICODE | re.DOTALL), sev, name)
-    for p, sev, name in _RAG_POISON_PATTERNS
-]
+_COMPILED_RAG_POISON = [(re.compile(p, re.UNICODE | re.DOTALL), sev, name) for p, sev, name in _RAG_POISON_PATTERNS]
 
 
 @dataclass

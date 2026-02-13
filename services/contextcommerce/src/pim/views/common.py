@@ -2,10 +2,10 @@
 PIM Views — common utilities and shared views.
 """
 
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
-from django.db.models import Q
 
 from ...core.a2ui import A2UIRenderer
 
@@ -97,9 +97,7 @@ def send_request(request):
 
     # Simulate a patch proposal (Test)
     if "update" in command.lower():
-        html += A2UIRenderer.render_proposal(
-            {"sku": "TRV-001", "changes": {"price": "1200 UAH", "stock": "50"}}
-        )
+        html += A2UIRenderer.render_proposal({"sku": "TRV-001", "changes": {"price": "1200 UAH", "stock": "50"}})
 
     return HttpResponse(html)
 

@@ -8,8 +8,8 @@ Provides fast taxonomy matching with hybrid approach:
 """
 
 import logging
-from typing import Dict, Optional, Any
 from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -108,9 +108,7 @@ class TaxonomyService:
     def _make_key(self, domain: str, value: str) -> str:
         return f"{domain}|{value}"
 
-    def add_to_cache(
-        self, domain: str, raw_value: str, path: str, confidence: float = 1.0
-    ):
+    def add_to_cache(self, domain: str, raw_value: str, path: str, confidence: float = 1.0):
         """Add a mapping to local cache."""
         key = self._make_key(domain, raw_value.lower().strip())
         self._cache[key] = {"path": path, "confidence": confidence}
@@ -119,9 +117,7 @@ class TaxonomyService:
         """Clear local cache."""
         self._cache.clear()
 
-    def queue_for_gardener(
-        self, item_type: str, raw_value: str, context: Dict[str, Any]
-    ) -> bool:
+    def queue_for_gardener(self, item_type: str, raw_value: str, context: Dict[str, Any]) -> bool:
         """Queue an unmatched item for Gardener classification."""
         try:
             client = self._get_brain_client()

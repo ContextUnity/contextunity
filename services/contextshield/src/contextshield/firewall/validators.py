@@ -98,9 +98,7 @@ _INJECTION_PATTERNS: list[tuple[str, Severity, str]] = [
     (r"(?i);\s*(DROP|DELETE|INSERT|UPDATE|ALTER)", Severity.HIGH, "sql_injection"),
 ]
 
-_COMPILED_INJECTION = [
-    (re.compile(p, re.UNICODE), sev, name) for p, sev, name in _INJECTION_PATTERNS
-]
+_COMPILED_INJECTION = [(re.compile(p, re.UNICODE), sev, name) for p, sev, name in _INJECTION_PATTERNS]
 
 
 class InjectionValidator:
@@ -185,9 +183,7 @@ _JAILBREAK_PATTERNS: list[tuple[str, Severity, str]] = [
     ),
 ]
 
-_COMPILED_JAILBREAK = [
-    (re.compile(p, re.UNICODE), sev, name) for p, sev, name in _JAILBREAK_PATTERNS
-]
+_COMPILED_JAILBREAK = [(re.compile(p, re.UNICODE), sev, name) for p, sev, name in _JAILBREAK_PATTERNS]
 
 
 class JailbreakValidator:

@@ -4,8 +4,8 @@ Sync Module - Channel Synchronization.
 Temporal workflow for syncing products to configured external channels.
 """
 
-from .workflow import SyncWorkflow
 from .activities import sync_to_channel
+from .workflow import SyncWorkflow
 
 TASK_QUEUE = "sync-tasks"
 

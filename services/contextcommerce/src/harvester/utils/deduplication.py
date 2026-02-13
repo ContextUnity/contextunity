@@ -7,7 +7,7 @@ Based on a generalized harvester implementation pattern.
 
 import hashlib
 import json
-from typing import Any, Tuple, Optional
+from typing import Any, Optional, Tuple
 
 
 def compute_payload_hash(payload: Any) -> Tuple[str, int]:
@@ -24,11 +24,7 @@ def compute_payload_hash(payload: Any) -> Tuple[str, int]:
     """
     # Create a copy without volatile fields for hashing
     if isinstance(payload, dict):
-        hash_payload = {
-            k: v
-            for k, v in payload.items()
-            if k not in ("path", "filename_date", "timestamp")
-        }
+        hash_payload = {k: v for k, v in payload.items() if k not in ("path", "filename_date", "timestamp")}
     else:
         hash_payload = payload
 
@@ -38,9 +34,7 @@ def compute_payload_hash(payload: Any) -> Tuple[str, int]:
     return content_hash, len(payload_bytes)
 
 
-def find_duplicate_import(
-    dealer_id: int, source: str, content_hash: str
-) -> Optional[int]:
+def find_duplicate_import(dealer_id: int, source: str, content_hash: str) -> Optional[int]:
     """Check if an import with the same content hash already exists.
 
     Args:

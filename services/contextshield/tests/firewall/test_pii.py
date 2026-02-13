@@ -1,7 +1,6 @@
 """Tests for PIIValidator — PII detection in prompts."""
 
 import pytest
-
 from contextshield.firewall.pii import PIIValidator
 from contextshield.firewall.validators import Severity
 

@@ -107,9 +107,8 @@ class WorkerClient:
             response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
             return ContextUnit.from_protobuf(response_pb)
         else:
-            from temporalio.client import Client
-
             from contextworker.workflows import HarvesterImportWorkflow
+            from temporalio.client import Client
 
             client = await Client.connect(self.temporal_host)
             url = unit.payload.get("url")

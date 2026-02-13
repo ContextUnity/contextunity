@@ -5,10 +5,11 @@ Loads supplier configs from TOML files, compatible with original harvester forma
 """
 
 import tomllib
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
 from pydantic import BaseModel, Field  # pyright: ignore[reportMissingImports]
-from functools import lru_cache
 
 
 class SourceConfig(BaseModel):
@@ -61,14 +62,10 @@ def find_config_dir() -> Path:
 
     # 2. Project harvester config from env (project-agnostic)
     # Set PROJECTS_ROOT (or CONTEXTUNITY_PROJECTS_ROOT) and optionally HARVESTER_PROJECT (default: default)
-    projects_root = os.getenv("PROJECTS_ROOT") or os.getenv(
-        "CONTEXTUNITY_PROJECTS_ROOT"
-    )
+    projects_root = os.getenv("PROJECTS_ROOT") or os.getenv("CONTEXTUNITY_PROJECTS_ROOT")
     harvester_project = os.getenv("HARVESTER_PROJECT", "default")
     if projects_root:
-        project_config = (
-            Path(projects_root) / harvester_project / "harvester" / "config"
-        )
+        project_config = Path(projects_root) / harvester_project / "harvester" / "config"
         if project_config.exists():
             return project_config
 
@@ -98,20 +95,14 @@ def load_settings(config_dir: Path | None = None) -> HarvesterSettings:
 
     return HarvesterSettings(
         import_dir=data.get("paths", {}).get("import_dir", "import"),
-        processed_dir=data.get("paths", {}).get(
-            "processed_dir", "import/processed_payload"
-        ),
+        processed_dir=data.get("paths", {}).get("processed_dir", "import/processed_payload"),
         max_file_size_mb=data.get("fetching", {}).get("max_file_size_mb", 50),
-        download_timeout_seconds=data.get("fetching", {}).get(
-            "download_timeout_seconds", 30
-        ),
+        download_timeout_seconds=data.get("fetching", {}).get("download_timeout_seconds", 30),
         cleanup_files=data.get("fetching", {}).get("cleanup_files", False),
     )
 
 
-def load_supplier_config(
-    supplier_code: str, config_dir: Path | None = None
-) -> SupplierConfig:
+def load_supplier_config(supplier_code: str, config_dir: Path | None = None) -> SupplierConfig:
     """Load configuration for a specific supplier."""
     if config_dir is None:
         config_dir = find_config_dir()

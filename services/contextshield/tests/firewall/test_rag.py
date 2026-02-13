@@ -1,7 +1,6 @@
 """Tests for RAG context security validator."""
 
 import pytest
-
 from contextshield.firewall.rag import RAGContextValidator
 
 

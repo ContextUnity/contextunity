@@ -50,10 +50,7 @@ class RevocationStore:
             try:
                 import redis.asyncio as aioredis
             except ImportError:
-                raise ImportError(
-                    "RevocationStore requires redis[async]. "
-                    "Install with: pip install redis[async]"
-                )
+                raise ImportError("RevocationStore requires redis[async]. Install with: pip install redis[async]")
             self._redis = aioredis.from_url(self._redis_url, decode_responses=True)
         return self._redis
 
