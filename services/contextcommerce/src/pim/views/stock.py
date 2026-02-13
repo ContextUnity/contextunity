@@ -30,7 +30,9 @@ def stock_list_view(request):
         "brands_list": Brand.objects.all().order_by("name"),
     }
 
-    return render(request, "pim/stock/stock.html", {"stats": stats, "pim_active": "stock"})
+    return render(
+        request, "pim/stock/stock.html", {"stats": stats, "pim_active": "stock"}
+    )
 
 
 def stock_api(request):
@@ -52,7 +54,9 @@ def stock_api(request):
     sort_order = request.GET.get("sortOrder", "desc")
 
     # Build queryset
-    queryset = DealerProduct.objects.select_related("dealer", "brand", "wiki_brand").all()
+    queryset = DealerProduct.objects.select_related(
+        "dealer", "brand", "wiki_brand"
+    ).all()
 
     # Apply filters
     if dealer_filter:
@@ -133,13 +137,16 @@ def stock_api(request):
                 "name": p.name,
                 "dealer_name": p.dealer.name if p.dealer else "",
                 "dealer_code": p.dealer.code if p.dealer else "",
-                "brand_name": (p.brand.name if p.brand else "") or (p.wiki_brand.name if p.wiki_brand else ""),
+                "brand_name": (p.brand.name if p.brand else "")
+                or (p.wiki_brand.name if p.wiki_brand else ""),
                 "category": p.category or "",
                 "description": p.description or "",
                 "images": p.display_images or [],
                 "params": p.params or {},
                 "variant": p.variant or "",
-                "price_retail_uah": float(p.price_retail_uah) if p.price_retail_uah else None,
+                "price_retail_uah": float(p.price_retail_uah)
+                if p.price_retail_uah
+                else None,
                 "price_sale_uah": float(p.price_sale_uah) if p.price_sale_uah else None,
                 "quantity": p.quantity,
                 "status": p.status,

@@ -52,7 +52,9 @@ def main():
     product_images = {}
     all_images = {}  # id -> original path
 
-    for img in ProductImage.objects.all().only("id", "product_id", "original").iterator():
+    for img in (
+        ProductImage.objects.all().only("id", "product_id", "original").iterator()
+    ):
         fname = os.path.basename(str(img.original))
         pid = img.product_id
         if pid not in product_images:
@@ -79,7 +81,9 @@ def main():
     print(f"\nTotal ProductImage records: {ProductImage.objects.count()}")
     print(f"Images to delete: {len(to_delete_ids)}")
     print(f"Products affected: {len(products_affected)}")
-    print(f"Images remaining after cleanup: {ProductImage.objects.count() - len(to_delete_ids)}")
+    print(
+        f"Images remaining after cleanup: {ProductImage.objects.count() - len(to_delete_ids)}"
+    )
 
     if not to_delete_ids:
         print("\nNothing to delete!")
@@ -124,7 +128,9 @@ def main():
         # Fix display_order for affected products
         print("\nFixing display_order for affected products...")
         for pid in products_affected:
-            imgs = ProductImage.objects.filter(product_id=pid).order_by("display_order", "id")
+            imgs = ProductImage.objects.filter(product_id=pid).order_by(
+                "display_order", "id"
+            )
             for idx, img in enumerate(imgs):
                 if img.display_order != idx:
                     img.display_order = idx
@@ -143,7 +149,9 @@ def main():
                     except OSError:
                         pass
 
-    print(f"\n{'DRY RUN complete — no changes made.' if dry_run else 'Cleanup complete!'}")
+    print(
+        f"\n{'DRY RUN complete — no changes made.' if dry_run else 'Cleanup complete!'}"
+    )
 
 
 if __name__ == "__main__":

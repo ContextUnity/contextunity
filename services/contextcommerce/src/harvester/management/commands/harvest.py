@@ -23,7 +23,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--supplier", "-s",
+            "--supplier",
+            "-s",
             type=str,
             help="Supplier code to harvest (e.g., abris)",
         )
@@ -45,9 +46,7 @@ class Command(BaseCommand):
         project_dir = options.get("project")
 
         if not supplier and not harvest_all:
-            self.stderr.write(self.style.ERROR(
-                "Specify --supplier <name> or --all"
-            ))
+            self.stderr.write(self.style.ERROR("Specify --supplier <name> or --all"))
             return
 
         # Setup project path for configs
@@ -63,17 +62,23 @@ class Command(BaseCommand):
             if not project_dir:
                 self.stderr.write(self.style.ERROR("Specify --project directory"))
                 return
-            
+
             suppliers_dir = Path(project_dir) / "harvester" / "config" / "suppliers"
             if not suppliers_dir.exists():
-                self.stderr.write(self.style.ERROR(f"Suppliers dir not found: {suppliers_dir}"))
+                self.stderr.write(
+                    self.style.ERROR(f"Suppliers dir not found: {suppliers_dir}")
+                )
                 return
-            
+
             supplier_codes = [f.stem for f in suppliers_dir.glob("*.toml")]
-            self.stdout.write(self.style.SUCCESS(f"Found {len(supplier_codes)} suppliers."))
+            self.stdout.write(
+                self.style.SUCCESS(f"Found {len(supplier_codes)} suppliers.")
+            )
 
             for supplier_code in supplier_codes:
-                self.stdout.write(self.style.SUCCESS(f"--- Running harvest for: {supplier_code} ---"))
+                self.stdout.write(
+                    self.style.SUCCESS(f"--- Running harvest for: {supplier_code} ---")
+                )
                 asyncio.run(self._run_harvest(supplier_code))
         else:
             # Run for a single supplier
@@ -100,13 +105,13 @@ class Command(BaseCommand):
             source = config.sources[0]
             fetcher_cls = Registry.get_fetcher_class(source.type)
             if not fetcher_cls:
-                self.stderr.write(self.style.ERROR(
-                    f"No fetcher for source type: {source.type}"
-                ))
+                self.stderr.write(
+                    self.style.ERROR(f"No fetcher for source type: {source.type}")
+                )
                 return
 
             fetcher = fetcher_cls(config.model_dump())
-            
+
             # Fetch
             dest_path = Path(f"/tmp/harvest_{supplier_code}.{source.format}")
             self.stdout.write(f"Fetching from {source.url}...")
@@ -123,16 +128,14 @@ class Command(BaseCommand):
                 self.stdout.write("Transforming data...")
                 result = transformer.transform(dest_path)
                 items = result.get("items", [])
-                self.stdout.write(self.style.SUCCESS(
-                    f"Transformed {len(items)} items"
-                ))
+                self.stdout.write(self.style.SUCCESS(f"Transformed {len(items)} items"))
 
                 # Save to database
                 await self._save_items(items, dealer)
             else:
-                self.stderr.write(self.style.WARNING(
-                    f"No transformer for: {supplier_code}"
-                ))
+                self.stderr.write(
+                    self.style.WARNING(f"No transformer for: {supplier_code}")
+                )
 
         except Exception as e:
             self.stderr.write(self.style.ERROR(f"Harvest failed: {e}"))
@@ -142,10 +145,8 @@ class Command(BaseCommand):
     def _get_or_create_dealer(self, code: str, name: str):
         """Get or create Dealer record."""
         from src.harvester.models import Dealer
-        dealer, _ = Dealer.objects.get_or_create(
-            code=code,
-            defaults={"name": name}
-        )
+
+        dealer, _ = Dealer.objects.get_or_create(code=code, defaults={"name": name})
         return dealer
 
     async def _save_items(self, items: list, dealer):
@@ -159,6 +160,7 @@ class Command(BaseCommand):
             w_brands = {}
             try:
                 from src.wiki.models import Brand as WikiBrand
+
                 w_brands = {b.name.lower(): b for b in WikiBrand.objects.all()}
             except Exception:
                 pass
@@ -226,6 +228,4 @@ class Command(BaseCommand):
             else:
                 errors += 1
 
-        self.stdout.write(self.style.SUCCESS(
-            f"Saved {saved} items, {errors} errors"
-        ))
+        self.stdout.write(self.style.SUCCESS(f"Saved {saved} items, {errors} errors"))

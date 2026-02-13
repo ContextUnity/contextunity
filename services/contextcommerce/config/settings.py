@@ -182,30 +182,30 @@ USE_TZ = True
 # Available languages (European, without Russian)
 # Ukrainian MUST be first as primary language
 LANGUAGES = [
-    ('uk', 'Українська'),
-    ('en', 'English'),
-    ('de', 'Deutsch'),
-    ('fr', 'Français'),
-    ('es', 'Español'),
-    ('pl', 'Polski'),
-    ('it', 'Italiano'),
-    ('pt', 'Português'),
-    ('nl', 'Nederlands'),
-    ('cs', 'Čeština'),
-    ('sk', 'Slovenčina'),
-    ('hu', 'Magyar'),
-    ('ro', 'Română'),
-    ('bg', 'Български'),
-    ('el', 'Ελληνικά'),
-    ('sv', 'Svenska'),
-    ('da', 'Dansk'),
-    ('fi', 'Suomi'),
-    ('no', 'Norsk'),
+    ("uk", "Українська"),
+    ("en", "English"),
+    ("de", "Deutsch"),
+    ("fr", "Français"),
+    ("es", "Español"),
+    ("pl", "Polski"),
+    ("it", "Italiano"),
+    ("pt", "Português"),
+    ("nl", "Nederlands"),
+    ("cs", "Čeština"),
+    ("sk", "Slovenčina"),
+    ("hu", "Magyar"),
+    ("ro", "Română"),
+    ("bg", "Български"),
+    ("el", "Ελληνικά"),
+    ("sv", "Svenska"),
+    ("da", "Dansk"),
+    ("fi", "Suomi"),
+    ("no", "Norsk"),
 ]
 
 # Locale paths for translation files
 LOCALE_PATHS = [
-    BASE_DIR / 'locale',
+    BASE_DIR / "locale",
 ]
 
 STATIC_URL = "static/"
@@ -312,19 +312,42 @@ WAGTAIL_LOCALIZE_MACHINE_TRANSLATOR = {
 # Used in catalogue admin forms for rich text editing
 
 CKEDITOR_5_CONFIGS = {
-    'default': {
-        'toolbar': [
-            'heading', '|',
-            'bold', 'italic', 'underline', '|',
-            'bulletedList', 'numberedList', '|',
-            'blockQuote', 'link', '|',
-            'undo', 'redo'
+    "default": {
+        "toolbar": [
+            "heading",
+            "|",
+            "bold",
+            "italic",
+            "underline",
+            "|",
+            "bulletedList",
+            "numberedList",
+            "|",
+            "blockQuote",
+            "link",
+            "|",
+            "undo",
+            "redo",
         ],
-        'heading': {
-            'options': [
-                {'model': 'paragraph', 'title': 'Paragraph', 'class': 'ck-heading_paragraph'},
-                {'model': 'heading2', 'view': 'h2', 'title': 'Heading 2', 'class': 'ck-heading_heading2'},
-                {'model': 'heading3', 'view': 'h3', 'title': 'Heading 3', 'class': 'ck-heading_heading3'},
+        "heading": {
+            "options": [
+                {
+                    "model": "paragraph",
+                    "title": "Paragraph",
+                    "class": "ck-heading_paragraph",
+                },
+                {
+                    "model": "heading2",
+                    "view": "h2",
+                    "title": "Heading 2",
+                    "class": "ck-heading_heading2",
+                },
+                {
+                    "model": "heading3",
+                    "view": "h3",
+                    "title": "Heading 3",
+                    "class": "ck-heading_heading3",
+                },
             ]
         },
     },
@@ -343,54 +366,80 @@ JAZZMIN_SETTINGS = {
     "site_brand": "ContextCommerce",
     "site_logo": None,
     "site_icon": None,
-    
     # Welcome text
     "welcome_sign": "Welcome to ContextCommerce PIM",
-    
     # Copyright
     "copyright": "ContextUnity",
-    
     # Search
     "search_model": ["catalogue.Product", "catalogue.Category"],
-    
     # User menu links — cross-admin navigation
     "usermenu_links": [
-        {"name": "Wagtail Admin", "url": "/admin/", "new_window": False, "icon": "fas fa-feather"},
-        {"name": "Oscar Dashboard", "url": "/dashboard/", "new_window": False, "icon": "fas fa-chart-line"},
+        {
+            "name": "Wagtail Admin",
+            "url": "/admin/",
+            "new_window": False,
+            "icon": "fas fa-feather",
+        },
+        {
+            "name": "Oscar Dashboard",
+            "url": "/dashboard/",
+            "new_window": False,
+            "icon": "fas fa-chart-line",
+        },
     ],
-    
     # Top menu — PIM Hub navigation
     "topmenu_links": [
         {"name": "Home", "url": "admin:index", "permissions": ["auth.view_user"]},
         {"app": "catalogue"},
         {"app": "src_wiki"},
-        {"name": "Matching", "url": "/django-admin/harvester/dealerproduct/matching/", "icon": "fas fa-link"},
-        {"name": "Wiki", "url": "/admin/snippets/", "icon": "fas fa-book", "new_window": True},
-        {"name": "Shop", "url": "/dashboard/", "icon": "fas fa-shopping-cart", "new_window": True},
+        {
+            "name": "Matching",
+            "url": "/django-admin/harvester/dealerproduct/matching/",
+            "icon": "fas fa-link",
+        },
+        {
+            "name": "Wiki",
+            "url": "/admin/snippets/",
+            "icon": "fas fa-book",
+            "new_window": True,
+        },
+        {
+            "name": "Shop",
+            "url": "/dashboard/",
+            "icon": "fas fa-shopping-cart",
+            "new_window": True,
+        },
     ],
-    
     # Show navigation expandable
     "show_sidebar": True,
     "navigation_expanded": True,
-    
     # Hide these apps in menu
     "hide_apps": [],
     "hide_models": [],
-    
     # Custom sidebar links — cross-admin quick access
     "custom_links": {
         "catalogue": [
-            {"name": "Wiki (Brands/Tech)", "url": "/admin/snippets/", "icon": "fas fa-book", "new_window": True},
-            {"name": "Oscar Dashboard", "url": "/dashboard/", "icon": "fas fa-chart-line", "new_window": True},
-            {"name": "Product Matching", "url": "/django-admin/harvester/dealerproduct/matching/", "icon": "fas fa-link"},
+            {
+                "name": "Wiki (Brands/Tech)",
+                "url": "/admin/snippets/",
+                "icon": "fas fa-book",
+                "new_window": True,
+            },
+            {
+                "name": "Oscar Dashboard",
+                "url": "/dashboard/",
+                "icon": "fas fa-chart-line",
+                "new_window": True,
+            },
+            {
+                "name": "Product Matching",
+                "url": "/django-admin/harvester/dealerproduct/matching/",
+                "icon": "fas fa-link",
+            },
         ],
     },
-    
     # Order apps alphabetically
-    "order_with_respect_to": [
-        "catalogue", "src_wiki", "harvester", "src_core", "auth"
-    ],
-    
+    "order_with_respect_to": ["catalogue", "src_wiki", "harvester", "src_core", "auth"],
     # Custom icons (FontAwesome 5 Free solid icons)
     "icons": {
         "auth": "fas fa-users-cog",
@@ -406,28 +455,22 @@ JAZZMIN_SETTINGS = {
         "harvester.Dealer": "fas fa-truck",
         "src_core.LanguageSettings": "fas fa-globe",
     },
-    
     # Default icon
     "default_icon_parents": "fas fa-chevron-circle-right",
     "default_icon_children": "fas fa-circle",
-    
     # Related modal
     "related_modal_active": True,
-    
     # Use tabbed fieldsets for change forms (KEY FEATURE!)
     "changeform_format": "horizontal_tabs",
     # Options: "horizontal_tabs", "vertical_tabs", "collapsible", "carousel", "single"
-    
     # Override change templates
     "changeform_format_overrides": {
         "catalogue.product": "horizontal_tabs",
         "catalogue.category": "collapsible",
     },
-    
     # Custom CSS/JS
     "custom_css": "admin/css/pim_admin.css",
     "custom_js": "admin/js/inline_translation.js",
-    
     # Show UI builder
     "show_ui_builder": False,
 }
@@ -461,7 +504,7 @@ JAZZMIN_UI_TWEAKS = {
         "info": "btn-info",
         "warning": "btn-warning",
         "danger": "btn-danger",
-        "success": "btn-success"
+        "success": "btn-success",
     },
 }
 
@@ -483,4 +526,3 @@ WAGTAIL_AI = {
         },
     },
 }
-

@@ -11,7 +11,7 @@ workflows for Brain sync. This was an anti-pattern because:
 
 Brain sync should be batch-based:
 
-1. **After bulk import**: `mise run sync-to-brain` 
+1. **After bulk import**: `mise run sync-to-brain`
 2. **Scheduled job**: Temporal workflow syncs changed products periodically
 3. **On-demand**: Admin action to sync selected products
 

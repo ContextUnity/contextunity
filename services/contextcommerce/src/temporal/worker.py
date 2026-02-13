@@ -19,6 +19,7 @@ import sys
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 import django
+
 django.setup()
 
 from temporalio.client import Client
@@ -45,7 +46,7 @@ TASK_QUEUE = "commerce-tasks"
 async def main():
     """Start the Commerce Temporal worker."""
     temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
-    
+
     logger.info(f"Connecting to Temporal at {temporal_url}...")
     client = await Client.connect(temporal_url)
 
@@ -69,9 +70,11 @@ async def main():
     )
 
     logger.info(f"Commerce worker starting on queue '{TASK_QUEUE}'...")
-    logger.info("  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow")
+    logger.info(
+        "  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow"
+    )
     logger.info(f"  Activities: {len(activities)} registered")
-    
+
     await worker.run()
 
 

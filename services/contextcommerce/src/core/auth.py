@@ -14,9 +14,9 @@ from contextcore import ContextUnit, ContextToken, extract_token_from_http_reque
 # Re-export from contextcore for backward compatibility
 def get_token_from_request(request) -> Optional[ContextToken]:
     """Extract ContextToken from Django request.
-    
+
     DEPRECATED: Use contextcore.extract_token_from_http_request() instead.
-    
+
     Returns:
         ContextToken if found, None otherwise
     """

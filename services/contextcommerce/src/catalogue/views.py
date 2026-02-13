@@ -3,4 +3,4 @@
 
 from oscar.apps.catalogue.views import ProductDetailView
 
-__all__ = ['ProductDetailView']
+__all__ = ["ProductDetailView"]

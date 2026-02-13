@@ -29,7 +29,9 @@ class ProductSearchMixin(models.Model):
     embedding_updated_at = models.DateTimeField(null=True, blank=True)
 
     # Reference to Brain record (for KG operations)
-    brain_unit_id = models.CharField(max_length=36, null=True, blank=True, db_index=True)
+    brain_unit_id = models.CharField(
+        max_length=36, null=True, blank=True, db_index=True
+    )
 
     class Meta:
         abstract = True

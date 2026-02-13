@@ -17,48 +17,48 @@ import httpx
 
 class OpenAITranslator(BaseMachineTranslator):
     """Machine translator using OpenAI GPT models."""
-    
+
     display_name = "OpenAI GPT"
-    
+
     def translate(self, source_locale, target_locale, strings):
         """
         Translate strings from source to target locale using OpenAI.
-        
+
         Args:
             source_locale: The source locale (e.g., Locale with language_code='uk')
             target_locale: The target locale (e.g., Locale with language_code='en')
             strings: List of StringValue objects to translate
-        
+
         Returns:
             Dict mapping StringValue -> translated string
         """
         api_key = self.options.get("API_KEY", "")
         model = self.options.get("MODEL", "gpt-4o-mini")
-        
+
         if not api_key:
             raise ValueError("OPENAI_API_KEY not configured")
-        
+
         # Language names for the prompt
         source_lang = self._get_language_name(source_locale.language_code)
         target_lang = self._get_language_name(target_locale.language_code)
-        
+
         translations = {}
-        
+
         for string_value in strings:
             text = string_value.render_text()
-            
+
             if not text.strip():
                 translations[string_value] = ""
                 continue
-            
+
             # Translate using OpenAI
             translated = self._translate_text(
                 api_key, model, text, source_lang, target_lang
             )
             translations[string_value] = translated
-        
+
         return translations
-    
+
     def _translate_text(self, api_key, model, text, source_lang, target_lang):
         """Call OpenAI API to translate text."""
         prompt = f"""Translate the following text from {source_lang} to {target_lang}.
@@ -81,16 +81,16 @@ Text to translate:
             },
             timeout=30.0,
         )
-        
+
         response.raise_for_status()
         data = response.json()
         return data["choices"][0]["message"]["content"].strip()
-    
+
     def _get_language_name(self, code):
         """Convert language code to full name."""
         names = {
             "uk": "Ukrainian",
-            "en": "English", 
+            "en": "English",
             "de": "German",
             "fr": "French",
             "es": "Spanish",
@@ -102,35 +102,35 @@ Text to translate:
 
 class ClaudeTranslator(BaseMachineTranslator):
     """Machine translator using Anthropic Claude."""
-    
+
     display_name = "Claude AI"
-    
+
     def translate(self, source_locale, target_locale, strings):
         api_key = self.options.get("API_KEY", "")
         model = self.options.get("MODEL", "claude-3-5-sonnet-20241022")
-        
+
         if not api_key:
             raise ValueError("ANTHROPIC_API_KEY not configured")
-        
+
         source_lang = self._get_language_name(source_locale.language_code)
         target_lang = self._get_language_name(target_locale.language_code)
-        
+
         translations = {}
-        
+
         for string_value in strings:
             text = string_value.render_text()
-            
+
             if not text.strip():
                 translations[string_value] = ""
                 continue
-            
+
             translated = self._translate_text(
                 api_key, model, text, source_lang, target_lang
             )
             translations[string_value] = translated
-        
+
         return translations
-    
+
     def _translate_text(self, api_key, model, text, source_lang, target_lang):
         prompt = f"""Translate the following text from {source_lang} to {target_lang}.
 Keep the same formatting if present. Only output the translation.
@@ -151,14 +151,18 @@ Keep the same formatting if present. Only output the translation.
             },
             timeout=30.0,
         )
-        
+
         response.raise_for_status()
         data = response.json()
         return data["content"][0]["text"].strip()
-    
+
     def _get_language_name(self, code):
         names = {
-            "uk": "Ukrainian", "en": "English", "de": "German",
-            "fr": "French", "es": "Spanish", "pl": "Polish",
+            "uk": "Ukrainian",
+            "en": "English",
+            "de": "German",
+            "fr": "French",
+            "es": "Spanish",
+            "pl": "Polish",
         }
         return names.get(code, code)

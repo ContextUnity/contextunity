@@ -60,13 +60,18 @@ class TestCatalogueSignals:
         """When COMMERCE_BRAIN_SYNC_ENABLED=false, no workflow should be scheduled."""
         with patch.dict("os.environ", {"COMMERCE_BRAIN_SYNC_ENABLED": "false"}):
             import os
+
             enabled = os.getenv("COMMERCE_BRAIN_SYNC_ENABLED", "true").lower() == "true"
             assert enabled is False
 
     @pytest.mark.asyncio
-    async def test_exception_does_not_propagate(self, mock_product, mock_temporal_client):
+    async def test_exception_does_not_propagate(
+        self, mock_product, mock_temporal_client
+    ):
         """Signal exceptions should be caught, not propagate to save."""
-        mock_temporal_client.start_workflow.side_effect = Exception("Connection refused")
+        mock_temporal_client.start_workflow.side_effect = Exception(
+            "Connection refused"
+        )
 
         # Simulate the try/except from the signal
         try:
@@ -80,6 +85,7 @@ class TestCatalogueSignals:
 
         # But signal should catch it
         import logging
+
         logger = logging.getLogger(__name__)
 
         try:
@@ -139,6 +145,7 @@ class TestBrainClientModes:
         """Default mode should be grpc."""
         with patch.dict("os.environ", {}, clear=True):
             import os
+
             mode = os.getenv("CONTEXT_BRAIN_MODE", "grpc")
             assert mode == "grpc"
 
@@ -146,6 +153,7 @@ class TestBrainClientModes:
         """Local mode should be selectable via env var."""
         with patch.dict("os.environ", {"CONTEXT_BRAIN_MODE": "local"}):
             import os
+
             mode = os.getenv("CONTEXT_BRAIN_MODE", "grpc")
             assert mode == "local"
 
@@ -153,5 +161,6 @@ class TestBrainClientModes:
         """Default Brain URL should be localhost:50051."""
         with patch.dict("os.environ", {}, clear=True):
             import os
+
             url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
             assert url == "localhost:50051"

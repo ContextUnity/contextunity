@@ -299,7 +299,9 @@ class DealerProductAdmin(admin.ModelAdmin):
         status_filter = request.GET.get("matching_status", "pending")
         search_q = request.GET.get("q", "")
 
-        qs = DealerProduct.objects.select_related("dealer", "brand", "wiki_brand", "canonical_product")
+        qs = DealerProduct.objects.select_related(
+            "dealer", "brand", "wiki_brand", "canonical_product"
+        )
         if dealer_id:
             qs = qs.filter(dealer_id=dealer_id)
         if brand_id:
@@ -319,13 +321,17 @@ class DealerProductAdmin(admin.ModelAdmin):
             "skipped": total_qs.filter(matching_status="skipped").count(),
         }
         if stats["total"] > 0:
-            stats["match_rate"] = round((stats["matched"] + stats["manual"]) / stats["total"] * 100, 1)
+            stats["match_rate"] = round(
+                (stats["matched"] + stats["manual"]) / stats["total"] * 100, 1
+            )
         else:
             stats["match_rate"] = 0
 
         page_num = int(request.GET.get("page", 1))
         per_page = 20
-        items = qs.order_by("-updated_at")[(page_num - 1) * per_page : page_num * per_page]
+        items = qs.order_by("-updated_at")[
+            (page_num - 1) * per_page : page_num * per_page
+        ]
         total_filtered = qs.count()
         total_pages = max(1, (total_filtered + per_page - 1) // per_page)
 
@@ -334,8 +340,12 @@ class DealerProductAdmin(admin.ModelAdmin):
             "title": "Product Matching Dashboard",
             "items": items,
             "stats": stats,
-            "dealers": Dealer.objects.annotate(cnt=Count("products")).filter(cnt__gt=0).order_by("name"),
-            "brands": Brand.objects.annotate(cnt=Count("dealerproduct")).filter(cnt__gt=0).order_by("name")[:50],
+            "dealers": Dealer.objects.annotate(cnt=Count("products"))
+            .filter(cnt__gt=0)
+            .order_by("name"),
+            "brands": Brand.objects.annotate(cnt=Count("dealerproduct"))
+            .filter(cnt__gt=0)
+            .order_by("name")[:50],
             "filters": {
                 "dealer": dealer_id,
                 "brand": brand_id,
@@ -359,9 +369,7 @@ class DealerProductAdmin(admin.ModelAdmin):
             return JsonResponse({"results": []})
 
         results = (
-            OscarProduct.objects.filter(
-                Q(title__icontains=q) | Q(upc__icontains=q)
-            )
+            OscarProduct.objects.filter(Q(title__icontains=q) | Q(upc__icontains=q))
             .select_related("product_class", "brand")
             .order_by("title")[:10]
         )
@@ -397,8 +405,12 @@ class DealerProductAdmin(admin.ModelAdmin):
         dp.canonical_product = product
         dp.matching_status = "manual"
         dp.matching_notes = f"Manually linked by {request.user.username}"
-        dp.save(update_fields=["canonical_product", "matching_status", "matching_notes"])
-        return JsonResponse({"ok": True, "status": "manual", "product_title": product.title})
+        dp.save(
+            update_fields=["canonical_product", "matching_status", "matching_notes"]
+        )
+        return JsonResponse(
+            {"ok": True, "status": "manual", "product_title": product.title}
+        )
 
     def matching_skip_api(self, request):
         """HTMX: skip a DealerProduct from matching."""

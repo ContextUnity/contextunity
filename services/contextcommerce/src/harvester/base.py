@@ -67,6 +67,7 @@ class BaseTransformer(ABC):
         class SimpleContext:
             def __init__(self, config_dict):
                 self.config = config_dict
+
         self.context = SimpleContext(self.config)
 
     @abstractmethod

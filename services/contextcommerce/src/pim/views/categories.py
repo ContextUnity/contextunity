@@ -19,7 +19,11 @@ def categories_view(request):
         "total": Category.objects.count(),
         "root": Category.get_root_nodes().count(),
     }
-    return render(request, "pim/categories/categories.html", {"stats": stats, "pim_active": "categories"})
+    return render(
+        request,
+        "pim/categories/categories.html",
+        {"stats": stats, "pim_active": "categories"},
+    )
 
 
 def categories_api(request):
@@ -42,8 +46,9 @@ def categories_api(request):
 
     if search:
         qs = qs.filter(
-            Q(name__icontains=search) | Q(slug__icontains=search) |
-            Q(external_id__icontains=search)
+            Q(name__icontains=search)
+            | Q(slug__icontains=search)
+            | Q(external_id__icontains=search)
         )
 
     # Annotate with product count
@@ -85,33 +90,39 @@ def categories_api(request):
         # Get children info
         kids = children_map.get(cat.id, [])
         children_list = [
-            {"id": k.id, "name": k.name, "product_count": getattr(k, "product_count", 0)}
+            {
+                "id": k.id,
+                "name": k.name,
+                "product_count": getattr(k, "product_count", 0),
+            }
             for k in kids
         ]
 
-        rows.append({
-            "id": cat.id,
-            "name": cat.name,
-            "slug": cat.slug,
-            "full_name": cat.full_name,
-            "description": cat.description or "",
-            "long_description": cat.long_description or "",
-            "meta_title": cat.meta_title or "",
-            "meta_description": cat.meta_description or "",
-            "image": image_url,
-            "image_url": getattr(cat, "image_url", "") or "",
-            "depth": cat.depth,
-            "numchild": cat.numchild,
-            "product_count": cat.product_count,
-            "is_public": cat.is_public,
-            "is_ready_for_site": getattr(cat, "is_ready_for_site", False),
-            "external_id": getattr(cat, "external_id", ""),
-            "parent_name": parent_name,
-            "parent_id": parent_id_val,
-            "translations": getattr(cat, "translations", {}) or {},
-            "slug_history": getattr(cat, "slug_history", []) or [],
-            "children": children_list,
-        })
+        rows.append(
+            {
+                "id": cat.id,
+                "name": cat.name,
+                "slug": cat.slug,
+                "full_name": cat.full_name,
+                "description": cat.description or "",
+                "long_description": cat.long_description or "",
+                "meta_title": cat.meta_title or "",
+                "meta_description": cat.meta_description or "",
+                "image": image_url,
+                "image_url": getattr(cat, "image_url", "") or "",
+                "depth": cat.depth,
+                "numchild": cat.numchild,
+                "product_count": cat.product_count,
+                "is_public": cat.is_public,
+                "is_ready_for_site": getattr(cat, "is_ready_for_site", False),
+                "external_id": getattr(cat, "external_id", ""),
+                "parent_name": parent_name,
+                "parent_id": parent_id_val,
+                "translations": getattr(cat, "translations", {}) or {},
+                "slug_history": getattr(cat, "slug_history", []) or [],
+                "children": children_list,
+            }
+        )
 
     return JsonResponse({"rows": rows, "totalCount": len(rows)})
 
@@ -128,12 +139,14 @@ def categories_tree_api(request):
     for cat in cats:
         indent = "—" * (cat["depth"] - 1)
         display = f"{indent} {cat['name']}" if indent else cat["name"]
-        items.append({
-            "id": cat["id"],
-            "name": cat["name"],
-            "display": display.strip(),
-            "depth": cat["depth"],
-        })
+        items.append(
+            {
+                "id": cat["id"],
+                "name": cat["name"],
+                "display": display.strip(),
+                "depth": cat["depth"],
+            }
+        )
 
     return JsonResponse({"items": items})
 
@@ -253,12 +266,14 @@ def category_create_api(request):
         else:
             category = Category.add_root(**kwargs)
 
-        return JsonResponse({
-            "ok": True,
-            "id": category.id,
-            "name": category.name,
-            "slug": category.slug,
-        })
+        return JsonResponse(
+            {
+                "ok": True,
+                "id": category.id,
+                "name": category.name,
+                "slug": category.slug,
+            }
+        )
     except Category.DoesNotExist:
         return JsonResponse({"error": "Parent not found"}, status=404)
     except Exception as e:
@@ -307,13 +322,16 @@ def category_move_api(request, pk):
     try:
         # Save old path for slug history
         from django.utils import timezone
+
         history = category.slug_history or []
-        history.append({
-            "slug": category.slug,
-            "full_name": category.full_name,
-            "moved_at": timezone.now().isoformat(),
-            "type": "tree_move",
-        })
+        history.append(
+            {
+                "slug": category.slug,
+                "full_name": category.full_name,
+                "moved_at": timezone.now().isoformat(),
+                "type": "tree_move",
+            }
+        )
         category.slug_history = history
         category.save(update_fields=["slug_history"])
 
@@ -321,12 +339,14 @@ def category_move_api(request, pk):
         category.move(target, pos=pos)
         category.refresh_from_db()
 
-        return JsonResponse({
-            "ok": True,
-            "id": category.id,
-            "full_name": category.full_name,
-            "depth": category.depth,
-        })
+        return JsonResponse(
+            {
+                "ok": True,
+                "id": category.id,
+                "full_name": category.full_name,
+                "depth": category.depth,
+            }
+        )
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=400)
 

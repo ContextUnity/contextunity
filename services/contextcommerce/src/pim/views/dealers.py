@@ -103,7 +103,9 @@ def dealer_edit_view(request, code):
     dealer = get_object_or_404(Dealer, code=code)
 
     # Get recent imports
-    recent_imports = ImportRaw.objects.filter(dealer=dealer).order_by("-received_at")[:10]
+    recent_imports = ImportRaw.objects.filter(dealer=dealer).order_by("-received_at")[
+        :10
+    ]
 
     # Get products by status
     status_stats = (

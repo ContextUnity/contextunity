@@ -2,7 +2,7 @@
 name = "contextcommerce"
 version = "0.3.0"
 description = "Headless PIM & Commerce Backend for ContextUnity — product catalog and supplier harvesting"
-readme = "readme.md"
+readme = "README.md"
 requires-python = ">=3.13"
 authors = [
     { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
@@ -102,7 +102,7 @@ addopts = [
 testpaths = ["src"]
 
 [tool.uv.sources]
-contextcore = { path = "../contextcore" }
-contextworker = { path = "../contextworker" }
-contextrouter = { path = "../contextrouter" }
+contextcore = { workspace = true }
+contextworker = { workspace = true }
+contextrouter = { workspace = true }
 

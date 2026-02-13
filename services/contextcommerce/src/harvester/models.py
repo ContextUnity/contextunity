@@ -212,7 +212,7 @@ class DealerProduct(models.Model):
     )
 
     brand = models.ForeignKey(Brand, on_delete=models.SET_NULL, null=True, blank=True)
-    
+
     # Canonical brand from wiki (Snippet)
     wiki_brand = models.ForeignKey(
         "src_wiki.Brand",
@@ -221,7 +221,7 @@ class DealerProduct(models.Model):
         blank=True,
         related_name="dealer_products",
         verbose_name="Wiki Brand",
-        help_text="Brand snippet from wiki system (canonical)"
+        help_text="Brand snippet from wiki system (canonical)",
     )
 
     # Metadata includes history

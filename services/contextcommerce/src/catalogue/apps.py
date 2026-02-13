@@ -10,4 +10,3 @@ class CatalogueConfig(apps.CatalogueConfig):
         # NOTE: Brain sync signals removed (2026-02-05)
         # Per-save Temporal workflows are inefficient for bulk operations.
         # Use batch sync instead: mise run sync-to-brain
-

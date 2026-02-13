@@ -61,10 +61,14 @@ def find_config_dir() -> Path:
 
     # 2. Project harvester config from env (project-agnostic)
     # Set PROJECTS_ROOT (or CONTEXTUNITY_PROJECTS_ROOT) and optionally HARVESTER_PROJECT (default: default)
-    projects_root = os.getenv("PROJECTS_ROOT") or os.getenv("CONTEXTUNITY_PROJECTS_ROOT")
+    projects_root = os.getenv("PROJECTS_ROOT") or os.getenv(
+        "CONTEXTUNITY_PROJECTS_ROOT"
+    )
     harvester_project = os.getenv("HARVESTER_PROJECT", "default")
     if projects_root:
-        project_config = Path(projects_root) / harvester_project / "harvester" / "config"
+        project_config = (
+            Path(projects_root) / harvester_project / "harvester" / "config"
+        )
         if project_config.exists():
             return project_config
 

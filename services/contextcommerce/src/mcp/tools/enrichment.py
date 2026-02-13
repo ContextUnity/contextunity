@@ -125,6 +125,7 @@ def register(mcp):
         """
         if not language:
             from src.core.translations import get_primary_language
+
             language = get_primary_language()
         if style not in ("professional", "casual", "seo"):
             raise ToolError(

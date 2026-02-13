@@ -182,11 +182,11 @@ def register(mcp):
                     canonical_name = av.attribute.name
                     canonical_value = str(av.value)
                     attrs[canonical_name] = canonical_value
-                    
+
                     # Collect all translations for this attribute
                     attr_trans = getattr(av.attribute, "translations", {}) or {}
                     val_trans = getattr(av, "translations", {}) or {}
-                    
+
                     # Merge language codes from both attribute name and value translations
                     all_langs = set()
                     for lang, data in attr_trans.items():
@@ -195,7 +195,7 @@ def register(mcp):
                     for lang, data in val_trans.items():
                         if isinstance(data, dict) and data.get("value_text"):
                             all_langs.add(lang)
-                    
+
                     if all_langs:
                         lang_data = {}
                         for lang in sorted(all_langs):
@@ -210,7 +210,6 @@ def register(mcp):
                                 "value": value_t or canonical_value,
                             }
                         attrs_i18n[canonical_name] = lang_data
-
 
             linked_dealers = []
             for dp in p.dealer_products.select_related("dealer", "brand")[:20]:
@@ -474,7 +473,9 @@ def register(mcp):
 
             ProductAttribute = apps.get_model("catalogue", "ProductAttribute")
             total_attrs = ProductAttribute.objects.count()
-            attrs_needs_review = ProductAttribute.objects.filter(needs_review=True).count()
+            attrs_needs_review = ProductAttribute.objects.filter(
+                needs_review=True
+            ).count()
             attrs_with_source = ProductAttribute.objects.exclude(source_keys={}).count()
 
             return {

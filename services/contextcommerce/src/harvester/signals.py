@@ -19,12 +19,14 @@ logger = get_context_unit_logger(__name__)
 # Temporal availability check (one-time)
 _temporal_available: bool | None = None
 
+
 async def _check_temporal_available() -> bool:
     """Check if Temporal server is available (cached)."""
     global _temporal_available
     if _temporal_available is None:
         try:
             from temporalio.client import Client
+
             temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
             client = await Client.connect(temporal_url)
             _temporal_available = True

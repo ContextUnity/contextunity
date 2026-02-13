@@ -22,32 +22,33 @@ from oscar.core.loading import get_model
 
 logger = logging.getLogger(__name__)
 
-Product = get_model('catalogue', 'Product')
+Product = get_model("catalogue", "Product")
 
 
 @dataclass
 class EnrichmentResult:
     """Result from Gardener AI enrichment."""
+
     success: bool
-    title: str = ''
-    description: str = ''
-    error: str = ''
+    title: str = ""
+    description: str = ""
+    error: str = ""
     confidence: float = 0.0
 
 
 class GardenerService:
     """Service for calling Gardener AI Agent.
-    
+
     Gardener is implemented in ContextRouter and provides:
     - Taxonomy classification
     - NER extraction (brands, technologies)
     - Parameters extraction
     - Description enhancement
     """
-    
+
     def enrich_product(self, product) -> EnrichmentResult:
         """Enrich a product using Gardener AI.
-        
+
         TODO: Integrate with actual Gardener graph from ContextRouter.
         For now, returns enhanced content based on existing data.
         """
@@ -55,42 +56,41 @@ class GardenerService:
             # TODO: Call actual Gardener service
             # from contextrouter.cortex.graphs.gardener import run_gardener
             # result = await run_gardener(product.title, product.description)
-            
+
             # Placeholder: enhance existing content
             enhanced_title = product.title
-            enhanced_description = product.description or ''
-            
+            enhanced_description = product.description or ""
+
             # Simple enhancement for demo
             if product.brand:
                 if not enhanced_description.startswith(product.brand.name):
-                    enhanced_description = f"{product.brand.name}. {enhanced_description}"
-            
+                    enhanced_description = (
+                        f"{product.brand.name}. {enhanced_description}"
+                    )
+
             # Get technologies (sync ORM call)
             technologies = list(product.technologies.all()[:3])
             if technologies:
-                tech_list = ', '.join(t.name for t in technologies)
+                tech_list = ", ".join(t.name for t in technologies)
                 if tech_list not in enhanced_description:
                     enhanced_description += f"\n\nТехнології: {tech_list}"
-            
+
             return EnrichmentResult(
                 success=True,
                 title=enhanced_title,
                 description=enhanced_description,
-                confidence=0.85
+                confidence=0.85,
             )
-            
+
         except Exception as e:
             logger.exception(f"Gardener enrichment failed for product {product.pk}")
-            return EnrichmentResult(
-                success=False,
-                error=str(e)
-            )
+            return EnrichmentResult(success=False, error=str(e))
 
 
-@method_decorator([csrf_protect, staff_member_required], name='dispatch')
+@method_decorator([csrf_protect, staff_member_required], name="dispatch")
 class AIEnrichProductView(View):
     """HTMX endpoint for AI product enrichment with OOB swaps.
-    
+
     Flow:
     1. Admin clicks "AI Enrich" button
     2. HTMX sends POST to this endpoint
@@ -100,37 +100,37 @@ class AIEnrichProductView(View):
        - OOB swaps for form fields (title, description)
     5. Form fields update without page reload
     """
-    
+
     def post(self, request: HttpRequest, pk: int):
         """Handle AI enrichment request."""
         try:
             product = Product.objects.get(pk=pk)
         except Product.DoesNotExist:
             return HttpResponse(
-                '<div class="alert alert-danger">❌ Product not found</div>',
-                status=404
+                '<div class="alert alert-danger">❌ Product not found</div>', status=404
             )
-        
+
         # Check permission
-        if not request.user.has_perm('catalogue.change_product'):
+        if not request.user.has_perm("catalogue.change_product"):
             return HttpResponse(
-                '<div class="alert alert-danger">❌ Permission denied</div>',
-                status=403
+                '<div class="alert alert-danger">❌ Permission denied</div>', status=403
             )
-        
+
         # Run Gardener enrichment (sync)
         gardener = GardenerService()
         result = gardener.enrich_product(product)
-        
+
         if result.success:
             # Note: metadata tracking will be added when Product model has a metadata field
             # For now, just log the successful enrichment
-            logger.info(f"Product {pk} enriched successfully with confidence {result.confidence}")
-            
+            logger.info(
+                f"Product {pk} enriched successfully with confidence {result.confidence}"
+            )
+
             # Escape HTML for safe output
             safe_title = escape(result.title)
             safe_description = escape(result.description)
-            
+
             # Return success + OOB swaps for form fields
             return HttpResponse(f'''
                 <div class="p-4 mb-4 rounded-lg bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800">
@@ -172,7 +172,7 @@ class AIEnrichProductView(View):
         else:
             # Return error with retry button
             safe_error = escape(result.error)
-            return HttpResponse(f'''
+            return HttpResponse(f"""
                 <div class="p-4 mb-4 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800">
                     <div class="flex items-center gap-2">
                         <svg class="w-5 h-5 text-red-600 dark:text-red-400" fill="currentColor" viewBox="0 0 20 20">
@@ -192,4 +192,4 @@ class AIEnrichProductView(View):
                         hx-swap="innerHTML">
                     🔄 Retry
                 </button>
-            ''')
+            """)

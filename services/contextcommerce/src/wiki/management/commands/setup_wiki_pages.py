@@ -35,7 +35,9 @@ class Command(BaseCommand):
             )
             home.add_child(instance=brand_index)
             brand_index.save_revision().publish()
-            self.stdout.write(self.style.SUCCESS(f"✅ Created BrandIndexPage: {brand_index.url}"))
+            self.stdout.write(
+                self.style.SUCCESS(f"✅ Created BrandIndexPage: {brand_index.url}")
+            )
         else:
             brand_index = BrandIndexPage.objects.first()
             self.stdout.write(f"BrandIndexPage already exists: {brand_index.url}")
@@ -49,7 +51,9 @@ class Command(BaseCommand):
             )
             home.add_child(instance=tech_index)
             tech_index.save_revision().publish()
-            self.stdout.write(self.style.SUCCESS(f"✅ Created TechnologyIndexPage: {tech_index.url}"))
+            self.stdout.write(
+                self.style.SUCCESS(f"✅ Created TechnologyIndexPage: {tech_index.url}")
+            )
         else:
             tech_index = TechnologyIndexPage.objects.first()
             self.stdout.write(f"TechnologyIndexPage already exists: {tech_index.url}")
