@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
 
-import grpc
 
 from contextcore import ContextUnit
+from contextcore.security import get_security_guard
+
+logger = logging.getLogger(__name__)
 
 # Import generated protobuf stubs
 # Note: These will be available after running compile_protos.sh
@@ -24,15 +25,13 @@ except ImportError:
         context_unit_pb2 = None
         logger.warning("admin_pb2_grpc not found. Run compile_protos.sh to generate.")
 
-from ..data.brain_client import BrainDataClient
-from ..models import Agent
-
-logger = logging.getLogger(__name__)
+from ..data.brain_client import BrainDataClient  # noqa: E402
+from ..models import Agent  # noqa: E402
 
 
 class AdminService(admin_pb2_grpc.AdminServiceServicer):
     """gRPC service for ContextUnity administration and monitoring.
-    
+
     This service provides methods for:
     - Agent management (list, config, permissions)
     - Trace management (details, search)
@@ -46,7 +45,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
         redis_url: str = "redis://localhost:6379/0",
     ):
         """Initialize Admin Service.
-        
+
         Args:
             brain_endpoint: Brain gRPC endpoint
             redis_url: Redis URL for caching
@@ -55,18 +54,22 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             brain_endpoint=brain_endpoint,
             redis_url=redis_url,
         )
+        self._guard = get_security_guard()
 
     async def ListAgents(self, request, context):
         """List all registered agents with their permissions.
-        
+
         Request payload:
             - service (optional): Filter by service name
             - tenant_id (optional): Filter by tenant
-        
+
         Response payload:
             - agents: List of agent configurations
         """
         try:
+            # Token validation (skipped if security disabled)
+            self._guard.validate_token(context, require=False)
+
             unit = ContextUnit.from_protobuf(request)
             service_filter = unit.payload.get("service")
             tenant_id = unit.payload.get("tenant_id")
@@ -80,21 +83,25 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
 
             agents_data = []
             for agent in query:
-                agents_data.append({
-                    "agent_id": agent.agent_id,
-                    "agent_name": agent.agent_name,
-                    "service": agent.service,
-                    "agent_type": agent.agent_type,
-                    "status": agent.status,
-                    "permissions": agent.permissions,
-                    "allowed_tools": agent.allowed_tools,
-                    "denied_tools": agent.denied_tools,
-                    "tenant_id": agent.tenant_id,
-                    "config": agent.config,
-                    "last_activity": agent.last_activity.isoformat() if agent.last_activity else None,
-                    "error_count": agent.error_count,
-                    "request_count": agent.request_count,
-                })
+                agents_data.append(
+                    {
+                        "agent_id": agent.agent_id,
+                        "agent_name": agent.agent_name,
+                        "service": agent.service,
+                        "agent_type": agent.agent_type,
+                        "status": agent.status,
+                        "permissions": agent.permissions,
+                        "allowed_tools": agent.allowed_tools,
+                        "denied_tools": agent.denied_tools,
+                        "tenant_id": agent.tenant_id,
+                        "config": agent.config,
+                        "last_activity": agent.last_activity.isoformat()
+                        if agent.last_activity
+                        else None,
+                        "error_count": agent.error_count,
+                        "request_count": agent.request_count,
+                    }
+                )
 
             response_unit = ContextUnit(
                 payload={
@@ -127,10 +134,10 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
 
     async def GetTraceDetails(self, request, context):
         """Get full trace details for a given trace_id.
-        
+
         Request payload:
             - trace_id: Trace ID to retrieve
-        
+
         Response payload:
             - trace_id: Trace ID
             - events: List of events in the trace
@@ -139,6 +146,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             - status: Overall status
         """
         try:
+            self._guard.validate_token(context, require=False)
+
             unit = ContextUnit.from_protobuf(request)
             trace_id = unit.payload.get("trace_id")
 
@@ -160,20 +169,22 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             for event in events:
                 metadata = event.get("metadata", {})
                 service = metadata.get("service", "unknown")
-                
+
                 if service not in services:
                     services[service] = {
                         "service": service,
                         "events": [],
                         "count": 0,
                     }
-                
-                services[service]["events"].append({
-                    "episode_id": event.get("episode_id"),
-                    "content": event.get("content"),
-                    "metadata": metadata,
-                    "created_at": event.get("created_at"),
-                })
+
+                services[service]["events"].append(
+                    {
+                        "episode_id": event.get("episode_id"),
+                        "content": event.get("content"),
+                        "metadata": metadata,
+                        "created_at": event.get("created_at"),
+                    }
+                )
                 services[service]["count"] += 1
 
                 # Calculate duration
@@ -218,14 +229,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
 
     async def GetAgentConfig(self, request, context):
         """Get configuration for a specific agent.
-        
+
         Request payload:
             - agent_id: Agent ID
-        
+
         Response payload:
             - agent: Agent configuration
         """
         try:
+            self._guard.validate_token(context, require=False)
+
             unit = ContextUnit.from_protobuf(request)
             agent_id = unit.payload.get("agent_id")
 
@@ -247,7 +260,9 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                         "denied_tools": agent.denied_tools,
                         "tenant_id": agent.tenant_id,
                         "config": agent.config,
-                        "last_activity": agent.last_activity.isoformat() if agent.last_activity else None,
+                        "last_activity": agent.last_activity.isoformat()
+                        if agent.last_activity
+                        else None,
                         "error_count": agent.error_count,
                         "request_count": agent.request_count,
                     },
@@ -313,6 +328,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
     async def GetMemoryStats(self, request, context):
         """Get statistics for all memory layers."""
         try:
+            self._guard.validate_token(context, require=False)
+
             unit = ContextUnit.from_protobuf(request)
             tenant_id = unit.payload.get("tenant_id")
             response_unit = ContextUnit(
@@ -357,7 +374,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 limit=100,
             )
             filtered_traces = [
-                t for t in traces
+                t
+                for t in traces
                 if (not agent_id or t.get("agent_id") == agent_id)
                 and (not status or t.get("status") == status)
             ]
@@ -365,7 +383,12 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 payload={
                     "traces": filtered_traces,
                     "total": len(filtered_traces),
-                    "filters": {"service": service, "agent_id": agent_id, "status": status, "hours": hours},
+                    "filters": {
+                        "service": service,
+                        "agent_id": agent_id,
+                        "status": status,
+                        "hours": hours,
+                    },
                 },
                 provenance=["unity:admin:search_traces"],
             )
@@ -390,8 +413,12 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             hours = unit.payload.get("hours", 24)
             if not agent_id:
                 raise ValueError("agent_id is required")
-            events = await self.brain_client.get_episodic_events(user_id=agent_id, hours=hours, limit=100)
-            executions = await self.brain_client.get_agent_executions(agent_id=agent_id, hours=hours, limit=100)
+            events = await self.brain_client.get_episodic_events(
+                user_id=agent_id, hours=hours, limit=100
+            )
+            executions = await self.brain_client.get_agent_executions(
+                agent_id=agent_id, hours=hours, limit=100
+            )
             response_unit = ContextUnit(
                 payload={
                     "agent_id": agent_id,
@@ -419,6 +446,9 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
     async def UpdateAgentPermissions(self, request, context):
         """Update permissions for an agent."""
         try:
+            # Write operations require token when security enabled
+            self._guard.validate_token(context, require=True)
+
             unit = ContextUnit.from_protobuf(request)
             agent_id = unit.payload.get("agent_id")
             permissions = unit.payload.get("permissions", [])
@@ -428,7 +458,11 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             agent.permissions = permissions
             agent.save()
             response_unit = ContextUnit(
-                payload={"success": True, "agent_id": agent_id, "permissions": permissions},
+                payload={
+                    "success": True,
+                    "agent_id": agent_id,
+                    "permissions": permissions,
+                },
                 provenance=["unity:admin:update_agent_permissions"],
             )
             if context_unit_pb2:
@@ -436,7 +470,10 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return response_unit.to_protobuf()
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
-                payload={"error": f"Agent {agent_id} not found", "error_type": "NotFoundError"},
+                payload={
+                    "error": f"Agent {agent_id} not found",
+                    "error_type": "NotFoundError",
+                },
                 provenance=["unity:admin:update_agent_permissions:error"],
             )
             if context_unit_pb2:
@@ -455,6 +492,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
     async def UpdateAgentTools(self, request, context):
         """Update allowed/denied tools for an agent."""
         try:
+            self._guard.validate_token(context, require=True)
+
             unit = ContextUnit.from_protobuf(request)
             agent_id = unit.payload.get("agent_id")
             allowed_tools = unit.payload.get("allowed_tools")
@@ -481,7 +520,10 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return response_unit.to_protobuf()
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
-                payload={"error": f"Agent {agent_id} not found", "error_type": "NotFoundError"},
+                payload={
+                    "error": f"Agent {agent_id} not found",
+                    "error_type": "NotFoundError",
+                },
                 provenance=["unity:admin:update_agent_tools:error"],
             )
             if context_unit_pb2:
