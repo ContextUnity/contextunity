@@ -48,8 +48,8 @@ class KnowledgeHandlersMixin:
                     "source_type": res.node.source_type or "",
                     "metadata": {k: str(v) for k, v in (res.node.metadata or {}).items()},
                 },
-                trace_id=str(unit.trace_id),
-                provenance=list(unit.provenance) + ["brain:search"],
+                parent_unit=unit,  # Inherit trace_id and extend provenance
+                provenance=["brain:search"],
             )
 
     @grpc_error_handler
@@ -58,8 +58,8 @@ class KnowledgeHandlersMixin:
         unit = parse_unit(request)
         return make_response(
             payload={"nodes": [], "edges": []},
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["brain:graph_search"],
+            parent_unit=unit,  # Inherit trace_id and extend provenance
+            provenance=["brain:graph_search"],
         )
 
     @grpc_error_handler
@@ -89,8 +89,8 @@ class KnowledgeHandlersMixin:
         )
         return make_response(
             payload={"success": True},
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["brain:create_kg"],
+            parent_unit=unit,  # Inherit trace_id and extend provenance
+            provenance=["brain:create_kg"],
         )
 
     @grpc_error_handler
@@ -109,8 +109,8 @@ class KnowledgeHandlersMixin:
 
         return make_response(
             payload={"id": doc_id, "success": True},
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["brain:upsert"],
+            parent_unit=unit,  # Inherit trace_id and extend provenance
+            provenance=["brain:upsert"],
         )
 
     @grpc_stream_error_handler
@@ -136,8 +136,8 @@ class KnowledgeHandlersMixin:
                     "metadata": res.node.metadata,
                     "score": res.score,
                 },
-                trace_id=str(unit.trace_id),
-                provenance=list(unit.provenance) + ["brain:query_memory"],
+                parent_unit=unit,  # Inherit trace_id and extend provenance
+                provenance=["brain:query_memory"],
             )
 
 

@@ -20,18 +20,25 @@ class MemoryHandlersMixin:
         unit = parse_unit(request)
         params = AddEpisodePayload(**unit.payload)
 
+        # Ensure trace_id is stored in metadata for traceability
+        metadata = params.metadata.copy() if params.metadata else {}
+        if unit.trace_id:
+            metadata["trace_id"] = str(unit.trace_id)
+        if unit.provenance:
+            metadata["provenance"] = list(unit.provenance)
+
         await self.storage.add_episode(
             id=str(unit.unit_id),
             user_id=params.user_id,
             tenant_id=params.tenant_id,
             session_id=params.session_id,
             content=params.content,
-            metadata=params.metadata,
+            metadata=metadata,
         )
         return make_response(
             payload={"success": True},
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["brain:add_episode"],
+            parent_unit=unit,  # Inherit trace_id and extend provenance
+            provenance=["brain:add_episode"],
         )
 
     @grpc_error_handler
@@ -49,8 +56,8 @@ class MemoryHandlersMixin:
         )
         return make_response(
             payload={"success": True},
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["brain:upsert_fact"],
+            parent_unit=unit,  # Inherit trace_id and extend provenance
+            provenance=["brain:upsert_fact"],
         )
 
 
