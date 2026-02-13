@@ -7,6 +7,7 @@ from typing import Any, Dict
 
 from langchain_core.tools import tool
 
+from contextrouter.cortex.runtime_context import get_current_access_token
 from contextrouter.cortex.subagents.spawner import SubAgentSpawner
 from contextrouter.modules.tools import register_tool
 
@@ -76,6 +77,7 @@ async def spawn_subagent(
         # Note: This will be automatically passed from DispatcherState
         # when the tool is called from within the dispatcher graph
         trace_id = None  # Will be set by dispatcher graph integration
+        access_token = get_current_access_token()
         
         subagent_id = await spawner.spawn_subagent(
             parent_agent_id="dispatcher",
@@ -85,6 +87,7 @@ async def spawn_subagent(
             trace_id=trace_id,
             agent_type=agent_type,
             config={"strategy": strategy},
+            token=access_token,
         )
         
         logger.info(f"Spawned sub-agent {subagent_id} for task: {task.get('description', 'unknown')}")

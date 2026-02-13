@@ -1,7 +1,7 @@
 """
 ContextUnity — Django settings.
 
-Postiйно запущений Django проект для моніторингу та управління ContextUnity екосистемою.
+Long-running Django service for monitoring and managing the ContextUnity ecosystem.
 """
 
 import os
@@ -20,9 +20,12 @@ env = environ.Env(
     ALLOWED_HOSTS=(list, ["*"]),
     DATABASE_URL=(str, "postgres://contextunity:contextunity@localhost:5432/contextunity"),
     CONTEXT_BRAIN_URL=(str, "localhost:50051"),
-    CONTEXT_ROUTER_URL=(str, "localhost:50051"),
-    CONTEXT_WORKER_URL=(str, "localhost:50051"),
+    CONTEXT_ROUTER_URL=(str, "localhost:50050"),
+    CONTEXT_WORKER_URL=(str, "localhost:50052"),
+    REDIS_URL=(str, "redis://localhost:6379/0"),
+    ADMIN_PORT=(int, 50056),
 )
+# Single entry: only this file loads .env for ContextView (service's own .env under BASE_DIR).
 environ.Env.read_env(BASE_DIR / ".env")
 
 # ── Core ──────────────────────────────────────────────────────────
@@ -216,8 +219,62 @@ JAZZMIN_UI_TWEAKS = {
     },
 }
 
-# ── ContextUnity Service URLs ────────────────────────────────────
+# ── ContextUnity Service URLs (single source; do not use os.getenv elsewhere) ──
 
 CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL")
 CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL")
 CONTEXT_WORKER_URL = env("CONTEXT_WORKER_URL")
+REDIS_URL = env("REDIS_URL")
+ADMIN_PORT = env("ADMIN_PORT")
+
+# ── Service Discovery Settings ────────────────────────────────────
+
+SERVICE_DISCOVERY_PREFIX = env("SERVICE_DISCOVERY_PREFIX", default="contextunity:services")
+SERVICE_DISCOVERY_TTL = env.int("SERVICE_DISCOVERY_TTL", default=30)
+
+
+def _parse_static_configs(raw: str) -> dict[str, str]:
+    """Parse 'name=endpoint,name2=endpoint2' format from env."""
+    configs: dict[str, str] = {}
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if "=" in pair:
+            name, endpoint = pair.split("=", 1)
+            configs[name.strip()] = endpoint.strip()
+    return configs
+
+
+def _discover_or_fallback(
+    service_type: str,
+    static_env_key: str,
+    fallback_url: str,
+) -> dict[str, str]:
+    """Discover service instances: static config → Redis discovery → single fallback."""
+    # 1. Static config from env (highest priority)
+    raw = env(static_env_key, default="")
+    if raw:
+        return _parse_static_configs(raw)
+
+    # 2. Redis auto-discovery via contextcore
+    try:
+        from contextcore import discover_endpoints
+
+        discovered = discover_endpoints(service_type, redis_url=REDIS_URL)
+        if discovered:
+            return discovered
+    except Exception:
+        pass
+
+    # 3. Fallback to single URL
+    return {"default": fallback_url}
+
+
+# ── Multi-Service Configuration ───────────────────────────────────
+# Static: BRAIN_CONFIGS="shared=localhost:50051,nszu=localhost:50053"
+# Auto-discovery: services register in Redis, View discovers them.
+# Fallback: single CONTEXT_*_URL from env.
+
+BRAIN_CONFIGS = _discover_or_fallback("brain", "BRAIN_CONFIGS", CONTEXT_BRAIN_URL)
+ROUTER_CONFIGS = _discover_or_fallback("router", "ROUTER_CONFIGS", CONTEXT_ROUTER_URL)
+WORKER_CONFIGS = _discover_or_fallback("worker", "WORKER_CONFIGS", CONTEXT_WORKER_URL)
+

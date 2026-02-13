@@ -14,7 +14,7 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AlterModelOptions(
             name='technologytype',
-            options={'ordering': ['name'], 'verbose_name': 'Тип технології', 'verbose_name_plural': 'Типи технологій'},
+            options={'ordering': ['name'], 'verbose_name': 'Technology Type', 'verbose_name_plural': 'Technology Types'},
         ),
         migrations.AddField(
             model_name='categorypage',

@@ -37,8 +37,9 @@ async def serve():
             logger.error("admin_pb2_grpc not found. Run compile_protos.sh in contextcore to generate.")
             raise
 
-    # Start server
-    port = os.getenv("ADMIN_PORT", "50056")
+    # Start server (port from config.settings only)
+    from django.conf import settings
+    port = settings.ADMIN_PORT
     server.add_insecure_port(f"[::]:{port}")
 
     logger.info(f"ContextUnity Admin Service starting on :{port}")

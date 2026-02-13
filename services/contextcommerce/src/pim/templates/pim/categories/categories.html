@@ -402,7 +402,7 @@
                                     x-text="(editing ? getDraftField('meta_title') : getField('meta_title')) || getField('name') || 'Category Title'">
                                 </div>
                                 <div class="text-emerald-700 dark:text-emerald-400 text-xs mt-0.5 font-mono"
-                                    x-text="'traverse.com.ua/' + (editing ? getDraftField('slug') : getField('slug'))">
+                                    x-text="'example.com/' + (editing ? getDraftField('slug') : getField('slug'))">
                                 </div>
                                 <div class="text-gray-600 dark:text-gray-400 text-xs mt-1 line-clamp-2"
                                     x-text="(editing ? getDraftField('meta_description') : getField('meta_description')) || 'No meta description set.'">
@@ -585,7 +585,7 @@
                 if (this.syncing) return;
                 this.syncing = true;
                 try {
-                    // TODO: implement actual sync with Horoshop
+                    // TODO: implement actual sync with external channel APIs
                     await new Promise(r => setTimeout(r, 2000));
                     alert('Category sync: not yet implemented');
                 } catch (e) {

@@ -1,6 +1,6 @@
 ---
 title: Multi-Service Architecture
-description: Running Brain with multiple client services (Commerce, PinkPony, Router)
+description: Running Brain with multiple client services
 ---
 
 # Multi-Service Architecture
@@ -15,8 +15,8 @@ ContextBrain is designed to serve multiple client services simultaneously. This 
 │                         (Single instance, port 50051)                    │
 │                                                                         │
 │  ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐           │
-│  │ BrainService    │ │ CommerceService │ │ NewsService     │           │
-│  │ (Knowledge, KG) │ │ (Products)      │ │ (Pink Pony)     │           │
+│  │ BrainService    │ │ CommerceService │ │ ClientService   │           │
+│  │ (Knowledge, KG) │ │ (Products)      │ │ (Analytics)     │           │
 │  └─────────────────┘ └─────────────────┘ └─────────────────┘           │
 │                              │                                          │
 │                    ┌─────────┴─────────┐                               │
@@ -28,7 +28,7 @@ ContextBrain is designed to serve multiple client services simultaneously. This 
           ┌───────────────┼───────────────┬───────────────┐
           │               │               │               │
     ┌─────┴─────┐   ┌─────┴─────┐   ┌─────┴─────┐   ┌─────┴─────┐
-    │ Commerce  │   │ PinkPony  │   │ Router    │   │ Worker    │
+    │ Commerce  │   │ Client B  │   │ Router    │   │ Worker    │
     │ (Django)  │   │ (Temporal)│   │ (LangGraph)│  │ (Temporal)│
     └───────────┘   └───────────┘   └───────────┘   └───────────┘
 ```
@@ -40,11 +40,11 @@ ContextBrain is designed to serve multiple client services simultaneously. This 
 Every request to Brain includes a `tenant_id` for data isolation:
 
 ```python
-# Commerce uses 'traverse' tenant
-await client.search(tenant_id="traverse", query="winter jacket")
+# Client A uses tenant-a
+await client.search(tenant_id="tenant-a", query="catalog query")
 
-# PinkPony uses 'pinkpony' tenant
-await client.search(tenant_id="pinkpony", query="news about AI")
+# Client B uses tenant-b
+await client.search(tenant_id="tenant-b", query="news query")
 ```
 
 ### Connection Pooling
@@ -127,7 +127,7 @@ This creates:
 
 ```bash
 # Terminal 1: Infrastructure
-cd projects/traverse && mise run dev
+cd path/to/project-a && mise run dev
 
 # Terminal 2: Brain gRPC (port 50051)
 cd contextbrain && uv run python -m contextbrain.service
@@ -138,14 +138,14 @@ cd contextcommerce && uv run python manage.py runserver
 # Terminal 4: Commerce Worker
 mise run commerce_worker
 
-# Terminal 5: PinkPony (optional)
-cd projects/pinkpony && uv run python -m pinkpony
+# Terminal 5: Optional second client
+cd path/to/project-b && uv run python -m project_b
 ```
 
 ### Docker Compose (All-in-One)
 
 ```bash
-cd projects/traverse
+cd path/to/project-a
 docker-compose up -d
 ```
 
@@ -164,7 +164,7 @@ BrainClient supports two modes:
 from contextcore import BrainClient
 
 client = BrainClient(mode="grpc", host="localhost:50051")
-results = await client.search(tenant_id="traverse", query="...")
+results = await client.search(tenant_id="tenant-a", query="...")
 ```
 
 ### Local Mode (Development)
@@ -172,7 +172,7 @@ results = await client.search(tenant_id="traverse", query="...")
 ```python
 # No Brain server needed - direct library calls
 client = BrainClient(mode="local")
-results = await client.search(tenant_id="traverse", query="...")
+results = await client.search(tenant_id="tenant-a", query="...")
 ```
 
 Set via environment:
@@ -215,7 +215,7 @@ TEMPORAL_URL=localhost:7233
 COMMERCE_BRAIN_SYNC_ENABLED=true
 ```
 
-### PinkPony / Router
+### Additional Client / Router
 
 ```bash
 # Only Brain connection needed
@@ -242,9 +242,9 @@ GROUP BY client_addr;
 Brain logs all operations with tenant info:
 
 ```
-INFO brain:search tenant=traverse query="winter jacket" results=5
-INFO commerce:upsert_dealer dealer=vysota sku=ABC123
-INFO news:publish tenant=pinkpony post_id=123
+INFO brain:search tenant=tenant-a query="catalog query" results=5
+INFO commerce:upsert_item tenant=tenant-a item_id=ABC123
+INFO news:publish tenant=tenant-b post_id=123
 ```
 
 ## Troubleshooting

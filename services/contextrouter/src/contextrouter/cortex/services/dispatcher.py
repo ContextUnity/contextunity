@@ -7,6 +7,7 @@ import logging
 import threading
 from typing import Any
 
+from contextcore import ContextToken
 from contextrouter.cortex.graphs.dispatcher_agent import compile_dispatcher_graph
 from contextrouter.core import get_core_config
 
@@ -74,6 +75,7 @@ class DispatcherService:
     async def invoke(
         self,
         messages: list[dict[str, Any]],
+        tenant_id: str = "default",
         session_id: str = "default",
         platform: str = "api",
         metadata: dict[str, Any] | None = None,
@@ -81,11 +83,13 @@ class DispatcherService:
         allowed_tools: list[str] | None = None,
         denied_tools: list[str] | None = None,
         trace_id: str | None = None,
+        access_token: ContextToken | None = None,
     ) -> dict[str, Any]:
         """Invoke the dispatcher agent.
         
         Args:
             messages: List of messages (LangChain format)
+            tenant_id: Tenant identifier for multi-tenant isolation
             session_id: Session identifier
             platform: Platform identifier (api, web, telegram, etc.)
             metadata: Additional metadata
@@ -107,6 +111,7 @@ class DispatcherService:
         
         state = {
             "messages": messages,
+            "tenant_id": tenant_id,
             "session_id": session_id,
             "platform": platform,
             "metadata": metadata or {},
@@ -115,10 +120,11 @@ class DispatcherService:
             "allowed_tools": allowed_tools or [],
             "denied_tools": denied_tools or [],
             "trace_id": trace_id,
+            "access_token": access_token,
         }
         
-        # Use session_id as thread_id for checkpointing
-        config = {"configurable": {"thread_id": session_id}}
+        # Prefix thread_id with tenant for checkpointing isolation
+        config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
         
         result = await self._graph.ainvoke(state, config=config)
         return result
@@ -126,6 +132,7 @@ class DispatcherService:
     async def stream(
         self,
         messages: list[dict[str, Any]],
+        tenant_id: str = "default",
         session_id: str = "default",
         platform: str = "api",
         metadata: dict[str, Any] | None = None,
@@ -133,11 +140,13 @@ class DispatcherService:
         allowed_tools: list[str] | None = None,
         denied_tools: list[str] | None = None,
         trace_id: str | None = None,
+        access_token: ContextToken | None = None,
     ) -> Any:
         """Stream results from the dispatcher agent.
         
         Args:
             messages: List of messages (LangChain format)
+            tenant_id: Tenant identifier for multi-tenant isolation
             session_id: Session identifier
             platform: Platform identifier
             metadata: Additional metadata
@@ -158,6 +167,7 @@ class DispatcherService:
         
         state = {
             "messages": messages,
+            "tenant_id": tenant_id,
             "session_id": session_id,
             "platform": platform,
             "metadata": metadata or {},
@@ -166,10 +176,11 @@ class DispatcherService:
             "allowed_tools": allowed_tools or [],
             "denied_tools": denied_tools or [],
             "trace_id": trace_id,
+            "access_token": access_token,
         }
         
-        # Use session_id as thread_id for checkpointing
-        config = {"configurable": {"thread_id": session_id}}
+        # Prefix thread_id with tenant for checkpointing isolation
+        config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
         
         async for event in self._graph.astream(state, config=config):
             yield event

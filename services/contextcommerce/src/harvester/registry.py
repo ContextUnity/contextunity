@@ -2,7 +2,7 @@
 Component Registry for Harvester.
 
 Provides automatic discovery and registration of fetchers and transformers.
-External modules (like traverse) can be registered via HARVESTER_MODULES env var.
+External modules can be registered via HARVESTER_MODULES env var.
 """
 
 import importlib
@@ -25,7 +25,7 @@ class Registry:
         class XlsxTransformer(BaseTransformer): ...
 
     External modules are discovered via HARVESTER_MODULES env var:
-        HARVESTER_MODULES=projects.traverse.harvester.fetchers,projects.traverse.harvester.transformers
+        HARVESTER_MODULES=projects.demo_project.harvester.fetchers,projects.demo_project.harvester.transformers
     """
 
     _fetchers: Dict[str, Type] = {}
@@ -114,7 +114,7 @@ class Registry:
 
         # External modules from env var
         # Format: comma-separated list of module paths
-        # Example: HARVESTER_MODULES=projects.traverse.harvester.fetchers,projects.traverse.harvester.transformers
+        # Example: HARVESTER_MODULES=projects.demo_project.harvester.fetchers,projects.demo_project.harvester.transformers
         external_modules = os.environ.get("HARVESTER_MODULES", "")
 
         if external_modules:

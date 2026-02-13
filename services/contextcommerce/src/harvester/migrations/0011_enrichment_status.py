@@ -52,7 +52,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 max_length=100,
                 blank=True,
-                help_text="Product type: Куртка, Спальник, Рюкзак, etc.",
+                help_text="Product type: jacket, sleeping bag, backpack, etc.",
             ),
         ),
         migrations.AddField(

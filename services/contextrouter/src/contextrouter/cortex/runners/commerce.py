@@ -6,7 +6,7 @@ This module provides entry points for invoking Commerce agents:
 - Lexicon: Term extraction and normalization
 
 Architecture:
-    See plans/router/gardener-architecture.md for the hybrid batch/agentic/manual approach.
+    See plans/router/gardener_architecture.md for the hybrid batch/agentic/manual approach.
 
 Usage:
     from contextrouter.cortex.runners.commerce import (

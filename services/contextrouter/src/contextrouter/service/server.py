@@ -9,6 +9,7 @@ import grpc
 from contextcore import (
     get_context_unit_logger,
     load_shared_config_from_env,
+    register_service,
     router_pb2_grpc,
     setup_logging,
 )
@@ -19,7 +20,9 @@ logger = get_context_unit_logger(__name__)
 
 
 async def serve():
-    """Start the gRPC server for Router Service."""
+    """Start the gRPC server for Router Service. Config: .env loaded only via Config.load() (single entry)."""
+    from contextrouter.core.config import Config
+    Config.load()  # Load service .env once
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextrouter")
 
@@ -31,15 +34,31 @@ async def serve():
     logger.info("Dispatcher Service registered")
 
     port = os.getenv("ROUTER_PORT", "50050")
+    instance_name = os.getenv("ROUTER_INSTANCE_NAME", "default")
     server.add_insecure_port(f"[::]:{port}")
 
-    logger.info(f"Router Service starting on :{port} (ContextUnit Protocol)")
+    logger.info(f"Router Service starting on :{port} (instance={instance_name})")
     await server.start()
-    await server.wait_for_termination()
+
+    # Register in Redis for service discovery
+    tenants_raw = os.getenv("ROUTER_TENANTS", "")
+    tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
+
+    heartbeat_task = await register_service(
+        service="router",
+        instance=instance_name,
+        endpoint=f"localhost:{port}",
+        tenants=tenants,
+        metadata={"port": int(port)},
+    )
+
+    try:
+        await server.wait_for_termination()
+    finally:
+        if heartbeat_task:
+            heartbeat_task.cancel()
 
 
 if __name__ == "__main__":
-    from dotenv import load_dotenv
-
-    load_dotenv()
+    # .env loaded in Config.load() when router runs; no load_dotenv here (single config entry)
     asyncio.run(serve())

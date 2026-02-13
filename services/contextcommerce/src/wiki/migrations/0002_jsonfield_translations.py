@@ -37,7 +37,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='brand',
             name='translations',
-            field=models.JSONField(blank=True, default=dict, help_text='{"uk": {"name": "Назва", "description": "Опис"}}', verbose_name='Translations'),
+            field=models.JSONField(blank=True, default=dict, help_text='{"en": {"name": "Name", "description": "Description"}}', verbose_name='Translations'),
         ),
         migrations.AddField(
             model_name='technology',

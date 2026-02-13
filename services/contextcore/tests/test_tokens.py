@@ -115,6 +115,49 @@ class TestContextToken:
         scopes = SecurityScopes(read=[], write=["write:data"])
         assert not token.can_write(scopes)
 
+    def test_can_access_tenant_admin(self) -> None:
+        """Admin token (empty allowed_tenants) can access any tenant."""
+        token = ContextToken(
+            token_id="admin",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=(),  # admin
+        )
+        assert token.can_access_tenant("traverse") is True
+        assert token.can_access_tenant("nszu") is True
+        assert token.can_access_tenant("any_tenant") is True
+
+    def test_can_access_tenant_scoped(self) -> None:
+        """Scoped token can only access listed tenants."""
+        token = ContextToken(
+            token_id="traverse_token",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=("traverse",),
+        )
+        assert token.can_access_tenant("traverse") is True
+        assert token.can_access_tenant("nszu") is False
+        assert token.can_access_tenant("pinkpony") is False
+
+    def test_can_access_tenant_multi(self) -> None:
+        """Token scoped to multiple tenants."""
+        token = ContextToken(
+            token_id="multi_token",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=("traverse", "pinkpony"),
+        )
+        assert token.can_access_tenant("traverse") is True
+        assert token.can_access_tenant("pinkpony") is True
+        assert token.can_access_tenant("nszu") is False
+
+    def test_can_access_tenant_empty_id_rejected(self) -> None:
+        """Empty tenant_id is always rejected, even for admin tokens."""
+        admin_token = ContextToken(
+            token_id="admin",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=(),
+        )
+        assert admin_token.can_access_tenant("") is False
+        assert admin_token.can_access_tenant(None) is False
+
 
 class TestTokenBuilder:
     """Tests for TokenBuilder."""
@@ -143,6 +186,19 @@ class TestTokenBuilder:
         assert "write:data" in token.permissions
         assert token.exp_unix is not None
         assert token.exp_unix > time.time()
+
+    def test_mint_root_token_with_tenants(self) -> None:
+        """Test minting a root token with tenant restrictions."""
+        builder = TokenBuilder()
+        token = builder.mint_root(
+            user_ctx={},
+            permissions=["dispatcher:execute"],
+            ttl_s=3600,
+            allowed_tenants=["traverse", "pinkpony"],
+        )
+        assert token.allowed_tenants == ("traverse", "pinkpony")
+        assert token.can_access_tenant("traverse") is True
+        assert token.can_access_tenant("nszu") is False
 
     def test_attenuate_token_permissions(self) -> None:
         """Test attenuating token permissions."""
@@ -275,3 +331,109 @@ class TestTokenBuilder:
         # Should not raise
         builder.verify_unit_access(token, unit, operation="read")
         builder.verify_unit_access(token, unit, operation="write")
+
+
+class TestTokenSigning:
+    """Tests for HMAC token signing/verification."""
+
+    def test_signed_roundtrip(self) -> None:
+        """Signed token roundtrip preserves all fields."""
+        from contextcore.token_utils import serialize_token, parse_token_string
+
+        token = ContextToken(
+            token_id="test123",
+            permissions=("dispatcher:execute", "brain:read"),
+            allowed_tenants=("traverse", "pinkpony"),
+            exp_unix=9999999999.0,
+        )
+        signed = serialize_token(token, secret_key="test-secret")
+        assert "." in signed  # payload.signature format
+
+        parsed = parse_token_string(signed, secret_key="test-secret")
+        assert parsed is not None
+        assert parsed.token_id == "test123"
+        assert parsed.permissions == ("dispatcher:execute", "brain:read")
+        assert parsed.allowed_tenants == ("traverse", "pinkpony")
+        assert parsed.exp_unix == 9999999999.0
+
+    def test_tampered_token_rejected(self) -> None:
+        """Tampered signed token is rejected."""
+        from contextcore.token_utils import serialize_token, parse_token_string
+
+        token = ContextToken(
+            token_id="legit",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=("traverse",),
+        )
+        signed = serialize_token(token, secret_key="real-secret")
+
+        # Tamper: change payload but keep signature
+        payload, sig = signed.rsplit(".", 1)
+        tampered = f"AAAA{payload[4:]}.{sig}"
+
+        parsed = parse_token_string(tampered, secret_key="real-secret")
+        assert parsed is None  # Rejected!
+
+    def test_wrong_secret_rejected(self) -> None:
+        """Token signed with different secret is rejected."""
+        from contextcore.token_utils import serialize_token, parse_token_string
+
+        token = ContextToken(
+            token_id="test",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=("traverse",),
+        )
+        signed = serialize_token(token, secret_key="secret-A")
+
+        parsed = parse_token_string(signed, secret_key="secret-B")
+        assert parsed is None  # Wrong key!
+
+    def test_unsigned_token_no_tenants(self) -> None:
+        """Unsigned (legacy) token gets empty allowed_tenants."""
+        from contextcore.token_utils import serialize_token, parse_token_string
+
+        token = ContextToken(
+            token_id="legacy",
+            permissions=("read:data",),
+            allowed_tenants=("traverse",),  # Will be lost!
+        )
+        # Serialize WITHOUT secret (no signing)
+        unsigned = serialize_token(token, secret_key="")
+        assert "." not in unsigned  # No signature
+
+        # Parse WITH secret — legacy token accepted but no tenant access
+        parsed = parse_token_string(unsigned, secret_key="some-secret")
+        assert parsed is not None
+        assert parsed.token_id == "legacy"
+        assert parsed.permissions == ("read:data",)
+        assert parsed.allowed_tenants == ()  # Stripped for safety!
+
+    def test_unsigned_roundtrip_no_key(self) -> None:
+        """Unsigned token works in dev mode (no secret key)."""
+        from contextcore.token_utils import serialize_token, parse_token_string
+
+        token = ContextToken(
+            token_id="dev",
+            permissions=("read:data",),
+        )
+        unsigned = serialize_token(token, secret_key="")
+        parsed = parse_token_string(unsigned, secret_key="")
+        assert parsed is not None
+        assert parsed.token_id == "dev"
+        assert parsed.permissions == ("read:data",)
+
+    def test_admin_token_empty_tenants(self) -> None:
+        """Admin token (empty allowed_tenants) serializes correctly."""
+        from contextcore.token_utils import serialize_token, parse_token_string
+
+        token = ContextToken(
+            token_id="admin",
+            permissions=("dispatcher:execute",),
+            allowed_tenants=(),  # Admin
+        )
+        signed = serialize_token(token, secret_key="secret")
+        parsed = parse_token_string(signed, secret_key="secret")
+        assert parsed is not None
+        assert parsed.allowed_tenants == ()
+        assert parsed.can_access_tenant("anything") is True
+

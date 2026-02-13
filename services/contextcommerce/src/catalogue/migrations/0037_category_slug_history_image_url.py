@@ -31,7 +31,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='category',
             name='image_url',
-            field=models.URLField(blank=True, help_text='Original image URL from Horoshop', max_length=500, verbose_name='Image URL'),
+            field=models.URLField(blank=True, help_text='Original image URL from external source system', max_length=500, verbose_name='Image URL'),
         ),
         migrations.AddField(
             model_name='category',

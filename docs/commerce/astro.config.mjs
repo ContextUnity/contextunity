@@ -58,7 +58,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Overview', link: '/architecture/' },
 						{ label: 'Admin Copilot', link: '/architecture/admin-copilot/' },
-						{ label: 'Horoshop Integration', link: '/architecture/horoshop/' },
+						{ label: 'Channel Integration', link: '/architecture/' },
 						{ label: 'Site Sync', link: '/architecture/site-sync/' },
 					],
 				},

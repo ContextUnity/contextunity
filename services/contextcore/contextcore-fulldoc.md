@@ -383,6 +383,16 @@ async with BrainClient(host="localhost:50051") as client:
 
 ---
 
+## Migrated Service Notes (from retired `services/contextcore/docs/`)
+
+- **Token utilities**: keep extraction/validation helpers centralized to avoid per-service divergence.
+- **Usage quality checks**: verify scope coverage, boundary enforcement, and missing/expired token handling.
+- **Trace/token propagation**: trace IDs and token context must remain stable across service hops.
+- **Serialization guarantees**: token serialization must be deterministic, backward-compatible, and strictly validated.
+- **Integration expectations**: enforce token checks at boundaries and propagate token context explicitly downstream.
+
+---
+
 ## Links
 
 - **Documentation**: https://contextcore.dev

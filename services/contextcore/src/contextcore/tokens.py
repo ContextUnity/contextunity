@@ -24,6 +24,7 @@ class ContextToken:
     ContextToken provides:
     - token_id: Unique identifier for audit trails
     - permissions: List of capability strings (e.g., "catalog:read", "product:write")
+    - allowed_tenants: Tenant IDs this token can access. Empty = admin (all tenants).
     - exp_unix: Expiration timestamp (None = no expiration)
 
     The token's permissions are validated against ContextUnit.security.scopes
@@ -32,6 +33,7 @@ class ContextToken:
 
     token_id: str
     permissions: tuple[str, ...] = ()
+    allowed_tenants: tuple[str, ...] = ()  # Empty = admin (all tenants)
     exp_unix: float | None = None
 
     def is_expired(self, *, now: float | None = None) -> bool:
@@ -44,6 +46,23 @@ class ContextToken:
     def has_permission(self, permission: str) -> bool:
         """Check if token has a specific permission."""
         return permission in self.permissions
+
+    def can_access_tenant(self, tenant_id: str) -> bool:
+        """Check if token is authorized to access a given tenant.
+
+        Returns True if:
+        - allowed_tenants is empty (admin token — unrestricted), OR
+        - tenant_id is in allowed_tenants
+
+        Returns False if:
+        - tenant_id is empty/falsy (abuse prevention)
+        - tenant_id is not in allowed_tenants
+        """
+        if not tenant_id:
+            return False  # Empty tenant_id is never allowed
+        if not self.allowed_tenants:
+            return True  # Admin token — all tenants
+        return tenant_id in self.allowed_tenants
 
     def can_read(self, scopes: SecurityScopes) -> bool:
         """Check if token can read from the given security scopes.
@@ -89,7 +108,12 @@ class TokenBuilder:
         return self._enabled
 
     def mint_root(
-        self, *, user_ctx: dict[str, Any], permissions: Iterable[str], ttl_s: float
+        self,
+        *,
+        user_ctx: dict[str, Any],
+        permissions: Iterable[str],
+        ttl_s: float,
+        allowed_tenants: Iterable[str] | None = None,
     ) -> ContextToken:
         """Create a new root token with specified permissions.
 
@@ -97,6 +121,9 @@ class TokenBuilder:
             user_ctx: User context (reserved for future datalog facts)
             permissions: Capability strings (e.g., ["catalog:read", "product:write"])
             ttl_s: Time-to-live in seconds
+            allowed_tenants: Tenant IDs this token can access.
+                             None or empty = admin (all tenants).
+                             Example: ["traverse", "pinkpony"]
 
         Returns:
             New ContextToken instance
@@ -105,7 +132,10 @@ class TokenBuilder:
         token_id = secrets.token_urlsafe(16)
         exp_unix = time.time() + float(ttl_s)
         return ContextToken(
-            token_id=token_id, permissions=tuple(permissions), exp_unix=exp_unix
+            token_id=token_id,
+            permissions=tuple(permissions),
+            allowed_tenants=tuple(allowed_tenants or ()),
+            exp_unix=exp_unix,
         )
 
     def attenuate(

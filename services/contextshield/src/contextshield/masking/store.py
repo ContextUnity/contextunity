@@ -31,7 +31,7 @@ class MappingStore:
     Thread-safe via SQLite's own locking. Session-isolated.
 
     Args:
-        session_id: Isolation boundary (e.g. "nszu-2025-q4", "chat-abc123").
+        session_id: Isolation boundary (e.g. "tenant-a-session", "chat-abc123").
         db_path: Path to SQLite file. Use ":memory:" for testing.
         encryption: Encryption backend for real values.
         token_style: Token generation strategy.
@@ -102,7 +102,7 @@ class MappingStore:
         """Return existing token or create a new one. Consistent within session.
 
         Args:
-            real_value: The actual PII value (e.g. "Іванов О.П.").
+            real_value: The actual PII value (e.g. "John Doe").
             entity_type: Semantic type (e.g. "doctor").
             prefix: Token prefix (e.g. "DOC").
 

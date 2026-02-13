@@ -28,13 +28,13 @@ class TestConsistency:
     """Same input → same token within a session."""
 
     def test_same_value_same_token(self, store):
-        t1 = store.get_or_create_token("Іванов О.П.", "doctor", "DOC")
-        t2 = store.get_or_create_token("Іванов О.П.", "doctor", "DOC")
+        t1 = store.get_or_create_token("Smith J.D.", "doctor", "DOC")
+        t2 = store.get_or_create_token("Smith J.D.", "doctor", "DOC")
         assert t1 == t2
 
     def test_consistent_across_calls(self, store):
         tokens = [
-            store.get_or_create_token("Іванов О.П.", "doctor", "DOC")
+            store.get_or_create_token("Smith J.D.", "doctor", "DOC")
             for _ in range(10)
         ]
         assert len(set(tokens)) == 1
@@ -44,8 +44,8 @@ class TestUniqueness:
     """Different inputs → different tokens."""
 
     def test_different_values_different_tokens(self, store):
-        t1 = store.get_or_create_token("Іванов О.П.", "doctor", "DOC")
-        t2 = store.get_or_create_token("Петренко І.М.", "doctor", "DOC")
+        t1 = store.get_or_create_token("Smith J.D.", "doctor", "DOC")
+        t2 = store.get_or_create_token("Brown A.K.", "doctor", "DOC")
         assert t1 != t2
 
     def test_different_entity_types(self, store):
@@ -81,11 +81,11 @@ class TestRoundtrip:
         assert store.resolve_token("DOC_ffff") is None
 
     def test_resolve_all_in_text(self, store):
-        t1 = store.get_or_create_token("Іванов", "doctor", "DOC")
+        t1 = store.get_or_create_token("Smith", "doctor", "DOC")
         t2 = store.get_or_create_token("12345", "patient", "PAT")
-        text = f"Лікар {t1} має пацієнта {t2}"
+        text = f"Doctor {t1} has patient {t2}"
         resolved = store.resolve_all_tokens(text)
-        assert "Іванов" in resolved
+        assert "Smith" in resolved
         assert "12345" in resolved
         assert "DOC_" not in resolved
         assert "PAT_" not in resolved

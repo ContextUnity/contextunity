@@ -39,6 +39,14 @@ class DispatcherRequest(BaseModel):
     platform: str = Field(default="api", description="Platform identifier")
     metadata: dict[str, Any] = Field(default_factory=dict, description="Additional metadata")
     max_iterations: int = Field(default=10, ge=1, le=50, description="Maximum iterations")
+    allowed_tools: list[str] = Field(
+        default_factory=list,
+        description="List of allowed tool names. Empty list = all tools allowed. ['*'] = all tools.",
+    )
+    denied_tools: list[str] = Field(
+        default_factory=list,
+        description="List of denied tool names (blacklist). Takes precedence over allowed_tools.",
+    )
 
 
 class DispatcherResponse(BaseModel):
@@ -73,6 +81,8 @@ async def invoke_dispatcher_endpoint(request: DispatcherRequest) -> DispatcherRe
             platform=request.platform,
             metadata=request.metadata,
             max_iterations=request.max_iterations,
+            allowed_tools=request.allowed_tools,
+            denied_tools=request.denied_tools,
         )
         
         return DispatcherResponse(
@@ -108,6 +118,8 @@ async def stream_dispatcher_endpoint(request: DispatcherRequest) -> Any:
                 platform=request.platform,
                 metadata=request.metadata,
                 max_iterations=request.max_iterations,
+                allowed_tools=request.allowed_tools,
+                denied_tools=request.denied_tools,
             ):
                 # Format as SSE
                 yield f"data: {json.dumps(event)}\n\n"

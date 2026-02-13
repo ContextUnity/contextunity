@@ -8263,7 +8263,7 @@ When using a queryset to render a list of items with images, you can now make us
 * Switch focus outlines implementation to `:focus-visible` for cross-browser consistency (Paarth Agarwal)
 * Migrate multiple documentation pages from RST to MD - including the editor’s guide (Vibhakar Solanki, LB (Ben Johnston), Shwet Khatri)
 * Add documentation for defining custom form validation on models used in Wagtail’s `ModelAdmin` (Serafeim Papastefanos)
-* Update `README.md` logo to work for GitHub dark mode (Paarth Agarwal)
+* Update `readme.md` logo to work for GitHub dark mode (Paarth Agarwal)
 * Avoid an unnecessary page reload when pressing enter within the header search bar (Images, Pages, Documents) (Riley de Mestre)
 * Removed unofficial length parameter on `If-Modified-Since` header in `sendfile_streaming_backend` which was only used by IE (Mariusz Felisiak)
 * Add Pinterest support to the list of default oEmbed providers (Dharmik Gangani)
@@ -46330,7 +46330,7 @@ All import paths shown below continue to work, but they are only references to t
 
 “Template components” are not restricted to extensions of the Wagtail admin. You can use the concepts and tools below in your user-facing code as well.
 
-You can find more information on the use of components in the [Laces documentation](https://github.com/tbrlpld/laces/blob/main/README.md).
+You can find more information on the use of components in the [Laces documentation](https://github.com/tbrlpld/laces/blob/main/readme.md).
 
 <a id="creating-template-components"></a>
 

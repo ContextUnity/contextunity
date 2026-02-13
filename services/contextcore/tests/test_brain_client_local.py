@@ -151,7 +151,7 @@ class TestCommerceMixinLocalMode:
             dealer_name="Vysota",
             sku="WJ-001",
             name="Winter Jacket",
-            category="Одяг > Куртки",
+            category="Clothing > Jackets",
             brand_name="Nike",
             quantity=10,
             price_retail=1500.00,

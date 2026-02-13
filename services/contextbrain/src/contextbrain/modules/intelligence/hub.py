@@ -1,4 +1,5 @@
 import logging
+import os
 from typing import Any, Dict
 
 from .keyphrases import KeyphraseExtractor
@@ -13,13 +14,14 @@ class IntelligenceHub:
     Coordinator for all smart features in the Knowledge Hub.
     """
 
-    def __init__(self, project_path: str = "/home/oleksii/Projects/traverse"):
+    def __init__(self, project_path: str | None = None):
         self.ner = EntityExtractor()
         self.keyphrases = KeyphraseExtractor()
 
         from .taxonomy_manager import TaxonomyManager
 
-        self.taxonomy = TaxonomyManager(project_path)
+        path = project_path or os.getenv("CONTEXTBRAIN_PROJECT_PATH", "")
+        self.taxonomy = TaxonomyManager(path)
         self.keywords = KeywordExtractor(taxonomy=self.taxonomy.categories)
 
     async def enrich_content(self, text: str) -> Dict[str, Any]:

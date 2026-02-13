@@ -14,7 +14,7 @@ class TestFernetBackend:
         return FernetBackend(Fernet.generate_key())
 
     def test_encrypt_decrypt_roundtrip(self, backend):
-        plaintext = "Іванов Олексій Петрович"
+        plaintext = "John Michael Smith"
         encrypted = backend.encrypt(plaintext)
         decrypted = backend.decrypt(encrypted)
         assert decrypted == plaintext
@@ -36,7 +36,7 @@ class TestFernetBackend:
         assert backend.decrypt(backend.encrypt("test")) == "test"
 
     def test_unicode(self, backend):
-        text = "Тест кирилиці 🇺🇦 і спеціальних символів: <>&'\""
+        text = "Unicode test with symbols: <>&'\" and emoji 😀"
         assert backend.decrypt(backend.encrypt(text)) == text
 
 

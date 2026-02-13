@@ -33,7 +33,7 @@ class ExecuteDispatcherPayload(BaseModel):
     }
     """
 
-    tenant_id: str = Field(..., description="Tenant identifier")
+    tenant_id: str = Field(..., min_length=1, description="Tenant identifier")
     messages: list[MessagePayload] = Field(..., description="List of messages")
     session_id: str = Field(default="default", description="Session identifier")
     platform: str = Field(default="grpc", description="Platform identifier")

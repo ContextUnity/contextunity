@@ -1,6 +1,26 @@
-# ContextUnity Documentation Sites
+# ContextUnity Documentation
 
-This repository contains the documentation websites for all ContextUnity ecosystem components. Each component has its own documentation site built with [Astro Starlight](https://starlight.astro.build/).
+## Where documentation lives
+
+| What | Where |
+|------|--------|
+| **Doc sites** (Astro Starlight) | `docs/core/`, `docs/router/`, `docs/brain/`, `docs/commerce/`, `docs/worker/`, … — one site per component, deploy to *.dev |
+| **Landing page** (Astro) | `docs/unity/` — contextunity.com landing; markdown: `ecosystem.md`, `repositories.md`, `audit_report.md` |
+| **Ecosystem markdown** | `docs/*.md` at this level (architecture, deployment, project config); vision/ecosystem/repos in `docs/unity/*.md` |
+| **Plans** | `plans/` — all implementation plans; each service uses `plans/<service>/readme.md` and `plans/<service>/done/` |
+| **Service-specific reference** | `services/<name>/<name>-fulldoc.md` — canonical in-repo service technical reference |
+
+## Canonical Status Tracking
+
+- Master execution plan: `plans/execution_master_plan.md`
+- Documentation alignment tracker: `docs/documentation_alignment.md`
+- Shield/Zero integration status: `docs/shield_zero_integration_status.md`
+- Consolidated architecture docs:
+  - `docs/architecture.md`
+  - `docs/deployment.md`
+  - `docs/projects.md`
+  - `docs/roadmap.md`
+  - `docs/traceability.md`
 
 ## Documentation Sites
 

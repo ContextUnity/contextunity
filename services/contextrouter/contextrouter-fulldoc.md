@@ -328,6 +328,33 @@ uv run pytest --cov=contextrouter
 
 ---
 
+## Migrated Service Notes (from retired `services/contextrouter/docs/`)
+
+### Dispatcher Security and API Parity
+
+- REST and gRPC dispatcher surfaces must expose equivalent security controls.
+- Tool-level allow/deny lists are enforced by a graph-level guard prior to tool execution.
+- Security violation events should be observable and auditable.
+
+### Dispatcher Runtime Memory and Caching
+
+- Redis-backed session memory supports continuity and multi-instance behavior.
+- Cache strategy is layered: in-memory hot cache plus Redis persistence.
+- TTL selection must follow data freshness and sensitivity requirements.
+- Tenant-aware cache keys are required for isolation.
+
+### Dispatcher Integration Direction
+
+- MCP/discovery and tool metadata/rate-limit/timeout capabilities are tracked as platform-hardening priorities.
+- Any new tool execution path must include input validation and audit span coverage.
+
+### Transformer and NER Guidance
+
+- NER and transformer composition guidance remains part of service reference.
+- New transformer additions should follow modular registration and envelope-based enrichment patterns.
+
+---
+
 ## Links
 
 - **Documentation**: https://contextrouter.dev

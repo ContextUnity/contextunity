@@ -38,9 +38,10 @@ logger = logging.getLogger(__name__)
 
 
 async def get_temporal_client(host: str = None) -> Client:
-    """Get Temporal client."""
+    """Get Temporal client (host from config if not provided)."""
     if host is None:
-        host = os.getenv("TEMPORAL_HOST", "localhost:7233")
+        from contextworker.config import get_config
+        host = get_config().temporal_host
     return await Client.connect(host)
 
 

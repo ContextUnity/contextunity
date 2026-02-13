@@ -43,8 +43,8 @@ class MaskingConfig(BaseModel):
         text_entity_rules: List of EntityRule for free-text masking.
                            Used by PIIMasker.mask_text().
         drop_columns: Column names to remove entirely from DataFrame.
-        transform_columns: Column name → transform function name.
-                           E.g. {"Вік": "age_bucket"} — 23 → "20-29".
+        transform_columns: Column name -> transform function name.
+                           E.g. {"age": "age_bucket"} -> 23 -> "20-29".
         token_style: How to generate token suffixes.
     """
 

@@ -7,7 +7,7 @@ Requires ContextWorker to be installed.
 Modules:
 - harvester: Vendor data import (Fetch → Transform → DB)
 - gardener: Product enrichment (Taxonomy, NER, KG)
-- sync: Channel synchronization (Horoshop, Prom, Rozetka)
+- sync: Channel synchronization (configured channel adapters)
 
 Usage:
     # Run via Worker CLI

@@ -27,6 +27,13 @@ from .token_utils import (
     serialize_token,
     parse_token_string,
 )
+from .discovery import (
+    ServiceInfo,
+    register_service,
+    deregister_service,
+    discover_services,
+    discover_endpoints,
+)
 
 # Proto modules (gRPC)
 from . import context_unit_pb2
@@ -67,6 +74,12 @@ __all__ = [
     "TokenMetadataInterceptor",
     "serialize_token",
     "parse_token_string",
+    # Service discovery
+    "ServiceInfo",
+    "register_service",
+    "deregister_service",
+    "discover_services",
+    "discover_endpoints",
     # Proto modules (gRPC)
     "context_unit_pb2",
     "brain_pb2",

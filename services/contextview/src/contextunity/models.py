@@ -1,12 +1,12 @@
 """
 ContextUnity — Core models for agents configuration.
 
-NOTE: Execution data (AgentExecution, MemoryEvent, Trace) тепер читається
-напряму з ContextBrain через BrainDataClient, а не з Django DB.
+NOTE: Execution data (AgentExecution, MemoryEvent, Trace) is now read
+directly from ContextBrain via BrainDataClient, not from Django DB.
 
-Django DB використовується тільки для:
+Django DB is used only for:
 - Agent configuration (permissions, allowed_tools, config)
-- Локальних налаштувань
+- Local settings
 """
 
 from django.db import models
@@ -21,8 +21,8 @@ from django.utils import timezone
 class Agent(models.Model):
     """Registered AI agent configuration in ContextUnity ecosystem.
 
-    NOTE: Execution data (executions, events) тепер читається з Brain,
-    не з цієї таблиці. Ця модель зберігає тільки конфігурацію.
+    NOTE: Execution data (executions, events) is read from Brain,
+    not from this table. This model stores configuration only.
     """
 
     class AgentStatus(models.TextChoices):
@@ -74,16 +74,16 @@ class Agent(models.Model):
 # NOTE: Execution Data Models Removed
 # ═══════════════════════════════════════════════════════════════════
 #
-# Наступні моделі видалені, оскільки дані тепер читаються з Brain:
+# The following models were removed because data is now read from Brain:
 #
 # - AgentExecution → Brain episodic_events (metadata.event_type = "agent_execution")
 # - AgentEvent → Brain episodic_events (metadata.event_type = "agent_event")
 # - MemoryEvent → Brain episodic_events (source_type = "episodic")
 # - Trace → Brain episodic_events (metadata.trace_type = "trace")
-# - ServiceHealth → Redis cache (оновлюється через Celery)
-# - MemoryStats → Redis cache (оновлюється через Celery)
+# - ServiceHealth → Redis cache (updated via Celery)
+# - MemoryStats → Redis cache (updated via Celery)
 #
-# Використовуйте BrainDataClient для читання цих даних:
+# Use BrainDataClient to read this data:
 #
 #   from src.contextunity.data.brain_client import BrainDataClient
 #   

@@ -43,7 +43,7 @@ Schedule ID                          State     Next Run
 ─────────────────────────────────────────────────────────
 harvester-daily-myproject            running   2026-01-30 06:00:00
 gardener-every-5min-myproject        running   2026-01-29 15:35:00
-sync-horoshop-myproject              paused    -
+sync-channel-myproject               paused    -
 ```
 
 ### Pause/Unpause

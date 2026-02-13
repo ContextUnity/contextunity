@@ -174,15 +174,10 @@ uv run pytest tests/ -v
 - [Technical Reference](./contextcore-fulldoc.md) — architecture deep-dive
 - [Proto Definitions](./protos/) — gRPC contract definitions
 
-## Testing & Implementation Reports
+## Testing & docs
 
-Implementation reports and test results are available in the [tests/](../tests/) directory:
-
-- [Tests Index](../tests/INDEX.md) — complete index of all test reports
-- [Token Serialization](../tests/TOKEN_SERIALIZATION_EXPLANATION.md) — ContextToken serialization
-- [Token Integration](../tests/CONTEXT_TOKEN_INTEGRATION.md) — ContextToken in gRPC/ContextUnit
-- [Centralized Token Utils](../tests/CENTRALIZED_TOKEN_UTILS.md) — Token utility functions
-- [Token & Trace Propagation](../tests/TOKEN_TRACE_PROPAGATION_REPORT.md) — End-to-end flow
+- [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
+- Doc site: [contextcore.dev](https://contextcore.dev)
 
 ## ContextUnity Ecosystem
 

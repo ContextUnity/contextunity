@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class BrainDataClient:
-    """Client для читання даних з Brain через gRPC з Redis кешуванням."""
+    """Client for reading data from Brain via gRPC with Redis caching."""
 
     def __init__(
         self,
@@ -50,7 +50,7 @@ class BrainDataClient:
         hours: int = 24,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
-        """Отримати episodic events з Brain.
+        """Get episodic events from Brain.
 
         Args:
             tenant_id: Tenant ID filter
@@ -65,7 +65,7 @@ class BrainDataClient:
         """
         cache_key = f"{self.key_prefix}brain:episodes:{tenant_id}:{user_id}:{session_id}:{trace_id}:{hours}:{limit}"
 
-        # Перевірка кешу
+        # Check cache first
         try:
             r = await self._get_redis()
             cached = await r.get(cache_key)
@@ -75,7 +75,7 @@ class BrainDataClient:
         except Exception as e:
             logger.warning(f"Redis cache read failed: {e}")
 
-        # Запит до Brain через QueryMemory
+        # Query Brain via QueryMemory
         try:
             unit = ContextUnit(
                 payload={
@@ -106,7 +106,7 @@ class BrainDataClient:
                 if len(events) >= limit:
                     break
 
-            # Кешування
+            # Cache results
             try:
                 r = await self._get_redis()
                 await r.setex(cache_key, self.cache_ttl, json.dumps(events))
@@ -126,7 +126,7 @@ class BrainDataClient:
         hours: int = 24,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
-        """Отримати виконання агентів з Brain episodic memory.
+        """Get agent executions from Brain episodic memory.
 
         Args:
             agent_id: Agent ID filter
@@ -137,15 +137,15 @@ class BrainDataClient:
         Returns:
             List of agent executions
         """
-        # Фільтр по metadata.agent_id або user_id
+        # Filter by metadata.agent_id or user_id
         events = await self.get_episodic_events(
             tenant_id=tenant_id,
-            user_id=agent_id,  # agent_id може бути user_id
+            user_id=agent_id,  # agent_id may also be user_id
             hours=hours,
             limit=limit * 2,  # Get more to filter
         )
 
-        # Фільтруємо тільки execution events
+        # Keep only execution-related events
         executions = []
         for e in events:
             metadata = e.get("metadata", {})
@@ -181,7 +181,7 @@ class BrainDataClient:
         hours: int = 24,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
-        """Отримати traces з Brain.
+        """Get traces from Brain.
 
         Args:
             trace_id: Specific trace ID
@@ -193,7 +193,7 @@ class BrainDataClient:
         Returns:
             List of traces
         """
-        # Traces можуть бути в episodic memory з metadata.trace_type = "trace"
+        # Traces may be stored in episodic memory with metadata.trace_type = "trace"
         events = await self.get_episodic_events(
             tenant_id=tenant_id,
             trace_id=trace_id,

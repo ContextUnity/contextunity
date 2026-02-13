@@ -961,7 +961,7 @@ def products_attribute_assign_class_api(request):
 
 @csrf_exempt
 def products_sync_attributes_api(request):
-    """Trigger product attribute sync from Horoshop characteristics stored in extra_attrs.
+    """Trigger product attribute sync from channel characteristics stored in extra_attrs.
 
     Runs within the Django process which has DB access.
     POST /pim/products/api/sync-attributes/?limit=100
@@ -969,8 +969,17 @@ def products_sync_attributes_api(request):
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
 
+    import os
+    sync_path = os.getenv("CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH")
+    if not sync_path:
+        return JsonResponse({
+            "ok": False,
+            "error": "Sync from project not configured. Set CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH to a project root path that contains connectors.sync_products.",
+        }, status=503)
+
     import sys
-    sys.path.insert(0, "/home/oleksii/Projects/cu/projects/traverse")
+    if sync_path not in sys.path:
+        sys.path.insert(0, sync_path)
 
     try:
         from connectors.sync_products import sync_product_attributes

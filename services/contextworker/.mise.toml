@@ -33,11 +33,11 @@ description = "Run harvester for default project"
 run = "uv run python -m contextworker.harvester.run"
 
 [tasks."harvest:project"]
-description = "Run harvester for specific project (e.g., mise run harvest:project traverse)"
+description = "Run harvester for a specific project (e.g., mise run harvest:project demo_project)"
 run = "uv run python -m contextworker.harvester.run --project"
 
 [tasks."harvest:supplier"]
-description = "Run harvester for specific supplier (e.g., mise run harvest:supplier traverse vysota)"
+description = "Run harvester for a specific supplier (e.g., mise run harvest:supplier demo_project supplier_a)"
 run = """
 PROJECT=$1
 SUPPLIER=$2

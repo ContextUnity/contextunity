@@ -38,7 +38,7 @@ User Request
 **Role**: Routes intent within the PIM Chat and orchestrates multi-step tasks.
 
 **Skills**:
-- `sync_channel(channel_name)` — Triggers push to external channels (e.g., Horoshop)
+- `sync_channel(channel_name)` — Triggers push to external channels
 
 **Example**:
 ```

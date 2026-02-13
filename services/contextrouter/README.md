@@ -136,7 +136,7 @@ Set your mode via `BRAIN_MODE=local` or `BRAIN_MODE=grpc`.
 
 | Provider | Key | Use Case |
 |----------|-----|----------|
-| **Vertex AI** | `vertex/gemini-2.0-flash` | Production, multimodal |
+| **Vertex AI** | `vertex/gemini-2.5-flash` | Production, multimodal |
 | **OpenAI** | `openai/gpt-5-mini` | General purpose |
 | **Anthropic** | `anthropic/claude-sonnet-4` | Reasoning, analysis |
 | **Perplexity** | `perplexity/sonar` | Web-grounded search |
@@ -202,16 +202,11 @@ export PERPLEXITY_API_KEY="pplx-..."
 - [gRPC API](./docs/DISPATCHER_GRPC.md) — gRPC API documentation
 - [Caching Strategies](./docs/CACHING_STRATEGIES.md) — advanced caching patterns
 
-## Testing & Implementation Reports
+## Testing & docs
 
-Implementation reports and test results are available in the [tests/](../tests/) directory:
-
-- [Tests Index](../tests/INDEX.md) — complete index of all test reports
-- [Phase 1 Report](../tests/PHASE1_FINAL_REPORT.md) — Tracing, Security, Spawn Tool
-- [Phase 2 Report](../tests/PHASE2_FINAL_REPORT.md) — Prompt Generation, Admin Service
-- [Token & Trace Propagation](../tests/TOKEN_TRACE_PROPAGATION_REPORT.md) — End-to-end token/trace flow
-- [Brain gRPC Migration](../tests/BRAIN_GRPC_MIGRATION_REPORT.md) — Gardener migration to Brain gRPC
-- [Next Phases](../tests/NEXT_PHASES.md) — upcoming phases and priorities
+- [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
+- [Security guide](https://contextrouter.dev/guides/security/) — includes Dispatcher REST API `allowed_tools` / `denied_tools`
+- [Roadmap](../../docs/roadmap.md) — current priorities and execution direction
 
 ## Contributing
 

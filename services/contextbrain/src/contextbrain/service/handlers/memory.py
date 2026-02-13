@@ -6,7 +6,12 @@ from contextcore import get_context_unit_logger
 
 from ...core.exceptions import grpc_error_handler
 from ...payloads import AddEpisodePayload, UpsertFactPayload
-from ..helpers import make_response, parse_unit
+from ..helpers import (
+    extract_token_from_context,
+    make_response,
+    parse_unit,
+    validate_token_for_write,
+)
 
 logger = get_context_unit_logger(__name__)
 
@@ -18,6 +23,8 @@ class MemoryHandlersMixin:
     async def AddEpisode(self, request, context):
         """Persist a conversation turn into Episodic memory."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context)
         params = AddEpisodePayload(**unit.payload)
 
         # Ensure trace_id is stored in metadata for traceability
@@ -45,6 +52,8 @@ class MemoryHandlersMixin:
     async def UpsertFact(self, request, context):
         """Update Entity memory with persistent user facts."""
         unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context)
         params = UpsertFactPayload(**unit.payload)
 
         await self.storage.upsert_fact(

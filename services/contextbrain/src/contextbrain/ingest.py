@@ -20,10 +20,11 @@ class IngestionService:
     """
 
     def __init__(
-        self, storage: PostgresKnowledgeStore, project_path: str = "/home/oleksii/Projects/traverse"
+        self, storage: PostgresKnowledgeStore, project_path: str | None = None
     ):
         """
         Initialize the modular ingestion pipeline.
+        project_path: optional project root for taxonomy; defaults to CONTEXTBRAIN_PROJECT_PATH env.
         """
         self.storage = storage
         from .modules.intelligence.hub import IntelligenceHub

@@ -11,7 +11,7 @@ Architecture:
     TechnologyPage.technology → OneToOne(Technology snippet) [optional]
     
 This allows:
-    1. Fast import of brands/technologies from Horoshop (snippets only)
+    1. Fast import of brands/technologies from external channels (snippets only)
     2. Gradual content creation via wiki pages (by Gardener AI)
     3. Products always have valid brand/tech references
 """
@@ -34,7 +34,7 @@ class Brand(models.Model):
     external_id = models.CharField(
         _("External ID"), max_length=64,
         unique=True, null=True, blank=True, db_index=True,
-        help_text=_("ID from Horoshop")
+        help_text=_("ID from external source system")
     )
     
     # Optional logo for listing views

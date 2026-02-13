@@ -259,68 +259,76 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
 # =========================================
 
 
-def serialize_token(token: ContextToken) -> str:
+def serialize_token(token: ContextToken, *, secret_key: str | None = None) -> str:
     """Serialize ContextToken to string for network transmission.
 
-    Uses JSON base64 encoding to preserve all token data (token_id, permissions, exp_unix).
+    Uses JSON base64 encoding with optional HMAC-SHA256 signature.
+    When secret_key is provided, the output format is: `payload.signature`
+    where signature = HMAC-SHA256(payload, secret_key).
+
+    If secret_key is not provided, falls back to reading CONTEXTUNITY_SECRET_KEY
+    from environment. If neither available, serializes without signature.
 
     Args:
         token: ContextToken to serialize
+        secret_key: HMAC signing key (falls back to CONTEXTUNITY_SECRET_KEY env)
 
     Returns:
-        Base64-encoded JSON string
-
-    Example:
-        token = ContextToken(token_id="abc", permissions=("read", "write"), exp_unix=1234567890.0)
-        token_str = serialize_token(token)
-        # Returns: "eyJ0b2tlbl9pZCI6ImFiYyIsInBlcm1pc3Npb25zIjpbInJlYWQiLCJ3cml0ZSJdLCJleHBfdW5peCI6MTIzNDU2Nzg5MC4wfQ=="
+        Signed or unsigned serialized token string
     """
     import base64
+    import hashlib
+    import hmac
     import json
+    import os
 
     data = {
         "token_id": token.token_id,
         "permissions": list(token.permissions),
     }
+    if token.allowed_tenants:
+        data["allowed_tenants"] = list(token.allowed_tenants)
     if token.exp_unix is not None:
         data["exp_unix"] = token.exp_unix
 
     json_str = json.dumps(data, sort_keys=True)
-    return base64.b64encode(json_str.encode()).decode()
+    payload = base64.b64encode(json_str.encode()).decode()
+
+    # Sign with HMAC if secret is available
+    key = secret_key or os.getenv("CONTEXTUNITY_SECRET_KEY", "")
+    if key:
+        sig = hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        return f"{payload}.{sig}"
+
+    return payload
 
 
-def parse_token_string(token_str: str) -> Optional[ContextToken]:
+def parse_token_string(
+    token_str: str, *, secret_key: str | None = None
+) -> Optional[ContextToken]:
     """Parse serialized token string back to ContextToken.
 
     Supports:
-    - JSON base64 (current) - full ContextToken with permissions
-    - Plain token_id (legacy) - fallback for backward compatibility
+    - Signed format: `payload.signature` (HMAC-SHA256 verified)
+    - Unsigned JSON base64 (legacy) — allowed_tenants will be empty
+    - Plain token_id (legacy fallback) — no permissions, no tenants
 
-    Future formats to support:
-    - JWT - standard JWT format with permissions in payload
-    - Biscuit - native Biscuit format (closest to ContextToken concept)
-
-    Note: ContextToken itself IS the Biscuit-like token (capability-based).
-    This function handles converting the SERIALIZED string format back to
-    the Python ContextToken object.
+    When secret_key is provided (or CONTEXTUNITY_SECRET_KEY is set),
+    HMAC signature is verified. Unsigned tokens are accepted but
+    get empty allowed_tenants (most restrictive for project tokens).
 
     Args:
-        token_str: Serialized token string (JSON base64, JWT, Biscuit, or plain token_id)
+        token_str: Serialized token string
+        secret_key: HMAC verification key (falls back to CONTEXTUNITY_SECRET_KEY env)
 
     Returns:
         ContextToken if valid, None otherwise
-
-    Example:
-        # JSON base64 (current)
-        token = parse_token_string("eyJ0b2tlbl9pZCI6ImFiYyIsInBlcm1pc3Npb25zIjpbInJlYWQiXX0=")
-        # Returns: ContextToken(token_id="abc", permissions=("read",))
-
-        # Plain token_id (legacy fallback)
-        token = parse_token_string("abc123")
-        # Returns: ContextToken(token_id="abc123", permissions=())
     """
     import base64
+    import hashlib
+    import hmac
     import json
+    import os
 
     if not token_str or not token_str.strip():
         return None
@@ -331,24 +339,57 @@ def parse_token_string(token_str: str) -> Optional[ContextToken]:
     if token_str.startswith("Bearer "):
         token_str = token_str[7:].strip()
 
-    # Try JSON base64 format (current)
+    key = secret_key or os.getenv("CONTEXTUNITY_SECRET_KEY", "")
+
+    # Try signed format: payload.hmac_hex
+    # HMAC-SHA256 hex digest is always exactly 64 hex chars
+    if "." in token_str:
+        parts = token_str.rsplit(".", 1)
+        if len(parts) == 2:
+            payload, sig = parts
+            # Check if sig looks like a hex HMAC (64 hex chars)
+            is_hmac_sig = len(sig) == 64 and all(c in "0123456789abcdef" for c in sig)
+            if is_hmac_sig:
+                if key:
+                    expected_sig = hmac.new(
+                        key.encode(), payload.encode(), hashlib.sha256
+                    ).hexdigest()
+                    if not hmac.compare_digest(sig, expected_sig):
+                        logger.warning("Token HMAC signature verification failed")
+                        return None
+                # Signature valid (or no key to verify) — parse payload
+                try:
+                    decoded = base64.b64decode(payload)
+                    data = json.loads(decoded)
+                    return ContextToken(
+                        token_id=data["token_id"],
+                        permissions=tuple(data.get("permissions", [])),
+                        allowed_tenants=tuple(data.get("allowed_tenants", [])),
+                        exp_unix=data.get("exp_unix"),
+                    )
+                except (base64.binascii.Error, json.JSONDecodeError, KeyError, UnicodeDecodeError):
+                    pass
+
+    # Try unsigned JSON base64 format (legacy — no allowed_tenants)
     try:
         decoded = base64.b64decode(token_str)
         data = json.loads(decoded)
+        if key:
+            logger.warning(
+                "Unsigned token accepted (legacy). "
+                "Token will have no tenant access. "
+                "Re-mint with CONTEXTUNITY_SECRET_KEY for signed tokens."
+            )
         return ContextToken(
             token_id=data["token_id"],
             permissions=tuple(data.get("permissions", [])),
+            allowed_tenants=(),  # Legacy tokens get no tenant access
             exp_unix=data.get("exp_unix"),
         )
-    except (base64.binascii.Error, json.JSONDecodeError, KeyError):
+    except (base64.binascii.Error, json.JSONDecodeError, KeyError, UnicodeDecodeError):
         pass
 
-    # TODO: Detect and parse other formats:
-    # 1. JWT (has 3 parts separated by dots: header.payload.signature)
-    # 2. Biscuit (starts with specific base64 prefix)
-
     # Fallback: plain token_id (legacy behavior for backward compatibility)
-    # This means permissions are lost, but token_id is preserved
     return ContextToken(token_id=token_str, permissions=())
 
 

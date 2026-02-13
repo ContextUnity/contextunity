@@ -9,12 +9,12 @@ logger = logging.getLogger(__name__)
 
 
 class MultiBrainClient:
-    """Client для роботи з кількома Brain екземплярами.
-    
-    Дозволяє:
-    - Агрегувати дані з кількох Brain
-    - Вибирати конкретний Brain для запитів
-    - Моніторити всі Brain одночасно
+    """Client for working with multiple Brain instances.
+
+    Supports:
+    - Aggregating data from multiple Brain instances
+    - Querying a specific Brain instance
+    - Monitoring all Brain instances in parallel
     """
 
     def __init__(
@@ -28,7 +28,7 @@ class MultiBrainClient:
         
         Args:
             brain_configs: Dict mapping brain name to endpoint
-                Example: {"shared": "localhost:50051", "nszu": "localhost:50053"}
+                Example: {"shared": "localhost:50051", "tenant_b": "localhost:50053"}
             redis_url: Redis connection URL (shared with Brain/Router)
             cache_ttl: Cache TTL in seconds
             key_prefix: Prefix for Redis keys

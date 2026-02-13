@@ -21,9 +21,9 @@ async def sync_to_channel(
     """Sync enriched products to external channel.
 
     Supported channels:
-    - horoshop: Ukrainian e-commerce platform
-    - prom: Prom.ua marketplace (future)
-    - rozetka: Rozetka marketplace (future)
+    - horoshop: built-in adapter
+    - prom: future adapter
+    - rozetka: future adapter
 
     Returns:
         {"synced": N, "errors": [...], "channel": "..."}
