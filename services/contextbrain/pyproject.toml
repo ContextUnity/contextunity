@@ -2,7 +2,7 @@
 name = "contextbrain"
 version = "0.14.0"
 description = "Knowledge storage and RAG service with PostgreSQL, vector search, and gRPC API"
-readme = "readme.md"
+readme = "README.md"
 requires-python = ">=3.13"
 authors = [
     { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
@@ -187,4 +187,4 @@ exclude_lines = [
 ]
 
 [tool.uv.sources]
-contextcore = { path = "../contextcore" }
+contextcore = { workspace = true }

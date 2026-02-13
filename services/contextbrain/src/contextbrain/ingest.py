@@ -19,9 +19,7 @@ class IngestionService:
     4. Store in PostgresKnowledgeStore (pgvector).
     """
 
-    def __init__(
-        self, storage: PostgresKnowledgeStore, project_path: str | None = None
-    ):
+    def __init__(self, storage: PostgresKnowledgeStore, project_path: str | None = None):
         """
         Initialize the modular ingestion pipeline.
         project_path: optional project root for taxonomy; defaults to CONTEXTBRAIN_PROJECT_PATH env.

@@ -132,7 +132,6 @@ class NewsHandlersMixin:
                 provenance=["brain:upsert_news_post:error"],
             )
 
-
     @grpc_error_handler
     async def CheckNewsPostExists(self, request, context):
         """Check if a news post with given URL already exists."""
@@ -161,4 +160,3 @@ class NewsHandlersMixin:
 
 
 __all__ = ["NewsHandlersMixin"]
-

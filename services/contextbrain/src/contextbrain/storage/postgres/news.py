@@ -199,7 +199,6 @@ class NewsStore:
             row = await result.fetchone()
             return row is not None
 
-
     async def upsert_post(
         self,
         *,

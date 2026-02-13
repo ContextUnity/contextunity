@@ -116,7 +116,6 @@ class CheckNewsPostExistsPayload(BaseModel):
     fact_url: str
 
 
-
 # =====================================================
 # Episodic & Entity Memory
 # =====================================================
