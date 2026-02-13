@@ -28,6 +28,8 @@ htmlcov/
 .env
 .env.local
 *.env
+.env.services
+!.env.services.example
 
 # OS
 .DS_Store
