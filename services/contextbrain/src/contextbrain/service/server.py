@@ -12,6 +12,7 @@ from contextcore import (
     register_service,
     setup_logging,
 )
+from contextcore.security import get_security_interceptors, shield_status
 
 from .brain_service import BrainService
 from .commerce_service import HAS_COMMERCE
@@ -27,11 +28,20 @@ logger = get_context_unit_logger(__name__)
 async def serve():
     """Start the gRPC server. Config: .env loaded only via Config.load() (single entry)."""
     from contextbrain.core.config import Config
+
     Config.load()  # Load service .env once; port and rest from env
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextbrain")
 
-    server = grpc.aio.server()
+    server = grpc.aio.server(interceptors=get_security_interceptors())
+
+    # Log security status
+    sec = shield_status()
+    logger.info(
+        "Security: enabled=%s, shield=%s",
+        sec["security_enabled"],
+        "active" if sec["shield_active"] else "not installed",
+    )
 
     brain = BrainService()
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
@@ -71,5 +81,6 @@ async def serve():
 
 if __name__ == "__main__":
     import asyncio
+
     # .env loaded in serve() via Config.load()
     asyncio.run(serve())
