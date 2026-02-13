@@ -25,7 +25,7 @@ class MultiBrainClient:
         key_prefix: str = "contextview:cache:",
     ):
         """Initialize MultiBrainClient.
-        
+
         Args:
             brain_configs: Dict mapping brain name to endpoint
                 Example: {"shared": "localhost:50051", "tenant_b": "localhost:50053"}
@@ -55,7 +55,7 @@ class MultiBrainClient:
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
         """Get episodic events from Brain(s).
-        
+
         Args:
             brain_instance: Specific brain name (None = aggregate from all)
             tenant_id: Filter by tenant
@@ -64,7 +64,7 @@ class MultiBrainClient:
             trace_id: Filter by trace
             hours: Time range in hours
             limit: Max results per brain (if aggregating)
-        
+
         Returns:
             List of events with added "brain_instance" field
         """
@@ -73,7 +73,7 @@ class MultiBrainClient:
             if brain_instance not in self.brain_clients:
                 logger.warning(f"Brain instance '{brain_instance}' not found")
                 return []
-            
+
             client = self.brain_clients[brain_instance]
             events = await client.get_episodic_events(
                 tenant_id=tenant_id,
@@ -106,7 +106,7 @@ class MultiBrainClient:
                     all_events.extend(events)
                 except Exception as e:
                     logger.error(f"Failed to get events from brain '{name}': {e}")
-            
+
             # Sort by timestamp (newest first)
             all_events.sort(
                 key=lambda x: x.get("timestamp", x.get("created_at", 0)),
@@ -148,7 +148,7 @@ class MultiBrainClient:
                     all_executions.extend(executions)
                 except Exception as e:
                     logger.error(f"Failed to get executions from brain '{name}': {e}")
-            
+
             all_executions.sort(
                 key=lambda x: x.get("timestamp", x.get("created_at", 0)),
                 reverse=True,
@@ -189,7 +189,7 @@ class MultiBrainClient:
                     all_traces.extend(traces)
                 except Exception as e:
                     logger.error(f"Failed to get traces from brain '{name}': {e}")
-            
+
             all_traces.sort(
                 key=lambda x: x.get("timestamp", x.get("created_at", 0)),
                 reverse=True,

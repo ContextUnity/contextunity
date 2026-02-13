@@ -11,7 +11,11 @@ urlpatterns = [
     path("agents/", views.agents_list, name="agents_list"),
     path("agents/<int:pk>/", views.agent_detail, name="agent_detail"),
     path("agents/hierarchy/", views.agent_hierarchy, name="agent_hierarchy"),
-    path("agents/hierarchy/<str:trace_id>/", views.agent_hierarchy, name="agent_hierarchy_trace"),
+    path(
+        "agents/hierarchy/<str:trace_id>/",
+        views.agent_hierarchy,
+        name="agent_hierarchy_trace",
+    ),
     path("events/", views.events_search, name="events_search"),
     path("events/<str:event_id>/", views.event_detail, name="event_detail"),
     path("memory/", views.memory_stats, name="memory_stats"),

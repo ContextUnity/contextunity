@@ -2,7 +2,6 @@
 
 from datetime import datetime, timedelta
 
-from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, render
 
 from src.contextunity.models import Trace, AgentExecution, AgentEvent
@@ -14,7 +13,7 @@ def traces_search(request):
     status = request.GET.get("status", "")
     tenant_id = request.GET.get("tenant_id", "")
     session_id = request.GET.get("session_id", "")
-    
+
     # Time range
     time_range = request.GET.get("range", "24h")
     now = datetime.now()
@@ -26,9 +25,9 @@ def traces_search(request):
         time_start = now - timedelta(days=30)
     else:
         time_start = now - timedelta(hours=24)
-    
+
     traces_qs = Trace.objects.filter(started_at__gte=time_start)
-    
+
     if service:
         traces_qs = traces_qs.filter(service=service)
     if status:
@@ -37,9 +36,9 @@ def traces_search(request):
         traces_qs = traces_qs.filter(tenant_id=tenant_id)
     if session_id:
         traces_qs = traces_qs.filter(session_id=session_id)
-    
+
     traces = traces_qs.order_by("-started_at")[:100]
-    
+
     context = {
         "traces": traces,
         "service": service,
@@ -54,24 +53,28 @@ def traces_search(request):
 def trace_detail(request, trace_id):
     """Trace detail view with full execution chain."""
     trace = get_object_or_404(Trace, trace_id=trace_id)
-    
+
     # Get all executions for this trace
     executions = AgentExecution.objects.filter(trace_id=trace_id).order_by("started_at")
-    
+
     # Get all events for these executions
-    events = AgentEvent.objects.filter(
-        execution__trace_id=trace_id
-    ).order_by("created_at")
-    
+    events = AgentEvent.objects.filter(execution__trace_id=trace_id).order_by(
+        "created_at"
+    )
+
     # Build execution tree
     execution_tree = []
     for execution in executions:
-        execution_events = [e for e in events if e.execution_id == execution.execution_id]
-        execution_tree.append({
-            "execution": execution,
-            "events": execution_events,
-        })
-    
+        execution_events = [
+            e for e in events if e.execution_id == execution.execution_id
+        ]
+        execution_tree.append(
+            {
+                "execution": execution,
+                "events": execution_events,
+            }
+        )
+
     context = {
         "trace": trace,
         "executions": executions,

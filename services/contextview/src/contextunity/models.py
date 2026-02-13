@@ -10,7 +10,6 @@ Django DB is used only for:
 """
 
 from django.db import models
-from django.utils import timezone
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -33,8 +32,12 @@ class Agent(models.Model):
 
     agent_id = models.CharField("Agent ID", max_length=255, unique=True, db_index=True)
     agent_name = models.CharField("Agent Name", max_length=255)
-    service = models.CharField("Service", max_length=100)  # router, worker, commerce, etc.
-    agent_type = models.CharField("Type", max_length=100)  # dispatcher, gardener, matcher, etc.
+    service = models.CharField(
+        "Service", max_length=100
+    )  # router, worker, commerce, etc.
+    agent_type = models.CharField(
+        "Type", max_length=100
+    )  # dispatcher, gardener, matcher, etc.
     status = models.CharField(
         "Status",
         max_length=20,
@@ -42,21 +45,27 @@ class Agent(models.Model):
         default=AgentStatus.ACTIVE,
         db_index=True,
     )
-    
+
     # Permissions
-    permissions = models.JSONField("Permissions", default=list)  # ["router:execute", "brain:read"]
-    allowed_tools = models.JSONField("Allowed Tools", default=list)  # ["*"] or specific list
+    permissions = models.JSONField(
+        "Permissions", default=list
+    )  # ["router:execute", "brain:read"]
+    allowed_tools = models.JSONField(
+        "Allowed Tools", default=list
+    )  # ["*"] or specific list
     denied_tools = models.JSONField("Denied Tools", default=list)
-    
+
     # Configuration
-    tenant_id = models.CharField("Tenant ID", max_length=255, null=True, blank=True, db_index=True)
+    tenant_id = models.CharField(
+        "Tenant ID", max_length=255, null=True, blank=True, db_index=True
+    )
     config = models.JSONField("Configuration", default=dict)
-    
+
     # Metadata (updated from Brain data)
     last_activity = models.DateTimeField("Last Activity", null=True, blank=True)
     error_count = models.IntegerField("Error Count", default=0)
     request_count = models.IntegerField("Request Count", default=0)
-    
+
     created_at = models.DateTimeField("Created At", auto_now_add=True)
     updated_at = models.DateTimeField("Updated At", auto_now=True)
 
@@ -86,7 +95,7 @@ class Agent(models.Model):
 # Use BrainDataClient to read this data:
 #
 #   from src.contextunity.data.brain_client import BrainDataClient
-#   
+#
 #   client = BrainDataClient(...)
 #   executions = await client.get_agent_executions(...)
 #   traces = await client.get_traces(...)

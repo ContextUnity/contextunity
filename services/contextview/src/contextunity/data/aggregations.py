@@ -54,13 +54,15 @@ def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any
     """
     from collections import defaultdict
 
-    service_data = defaultdict(lambda: {
-        "total": 0,
-        "completed": 0,
-        "failed": 0,
-        "duration_ms": [],
-        "tokens": [],
-    })
+    service_data = defaultdict(
+        lambda: {
+            "total": 0,
+            "completed": 0,
+            "failed": 0,
+            "duration_ms": [],
+            "tokens": [],
+        }
+    )
 
     for e in executions:
         service = e.get("metadata", {}).get("service", "unknown")
@@ -86,15 +88,22 @@ def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any
         )
         total_tokens = sum(data["tokens"])
 
-        services.append({
-            "service": service,
-            "total": data["total"],
-            "completed": data["completed"],
-            "failed": data["failed"],
-            "success_rate": round((data["completed"] / data["total"] * 100) if data["total"] > 0 else 0, 1),
-            "avg_duration_ms": round(avg_duration),
-            "total_tokens": total_tokens,
-        })
+        services.append(
+            {
+                "service": service,
+                "total": data["total"],
+                "completed": data["completed"],
+                "failed": data["failed"],
+                "success_rate": round(
+                    (data["completed"] / data["total"] * 100)
+                    if data["total"] > 0
+                    else 0,
+                    1,
+                ),
+                "avg_duration_ms": round(avg_duration),
+                "total_tokens": total_tokens,
+            }
+        )
 
     return sorted(services, key=lambda x: x["total"], reverse=True)
 
@@ -110,12 +119,14 @@ def aggregate_by_agent(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     """
     from collections import defaultdict
 
-    agent_data = defaultdict(lambda: {
-        "total": 0,
-        "completed": 0,
-        "failed": 0,
-        "duration_ms": [],
-    })
+    agent_data = defaultdict(
+        lambda: {
+            "total": 0,
+            "completed": 0,
+            "failed": 0,
+            "duration_ms": [],
+        }
+    )
 
     for e in executions:
         agent_id = e.get("agent_id", "unknown")
@@ -138,13 +149,20 @@ def aggregate_by_agent(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]
             else 0
         )
 
-        agents.append({
-            "agent_id": agent_id,
-            "total": data["total"],
-            "completed": data["completed"],
-            "failed": data["failed"],
-            "success_rate": round((data["completed"] / data["total"] * 100) if data["total"] > 0 else 0, 1),
-            "avg_duration_ms": round(avg_duration),
-        })
+        agents.append(
+            {
+                "agent_id": agent_id,
+                "total": data["total"],
+                "completed": data["completed"],
+                "failed": data["failed"],
+                "success_rate": round(
+                    (data["completed"] / data["total"] * 100)
+                    if data["total"] > 0
+                    else 0,
+                    1,
+                ),
+                "avg_duration_ms": round(avg_duration),
+            }
+        )
 
     return sorted(agents, key=lambda x: x["total"], reverse=True)[:10]

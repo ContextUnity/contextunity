@@ -2,7 +2,6 @@
 
 import json
 import logging
-from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 import redis.asyncio as redis
@@ -92,16 +91,22 @@ class BrainDataClient:
 
             events = []
             async for response in self.brain.query_memory(unit):
-                events.append({
-                    "episode_id": str(response.unit_id) if response.unit_id else None,
-                    "content": response.payload.get("content", ""),
-                    "metadata": response.payload.get("metadata", {}),
-                    "created_at": response.payload.get("created_at"),
-                    "user_id": response.payload.get("user_id"),
-                    "session_id": response.payload.get("session_id"),
-                    "trace_id": str(response.trace_id) if response.trace_id else None,
-                    "tenant_id": response.payload.get("tenant_id"),
-                })
+                events.append(
+                    {
+                        "episode_id": str(response.unit_id)
+                        if response.unit_id
+                        else None,
+                        "content": response.payload.get("content", ""),
+                        "metadata": response.payload.get("metadata", {}),
+                        "created_at": response.payload.get("created_at"),
+                        "user_id": response.payload.get("user_id"),
+                        "session_id": response.payload.get("session_id"),
+                        "trace_id": str(response.trace_id)
+                        if response.trace_id
+                        else None,
+                        "tenant_id": response.payload.get("tenant_id"),
+                    }
+                )
 
                 if len(events) >= limit:
                     break
@@ -151,22 +156,25 @@ class BrainDataClient:
             metadata = e.get("metadata", {})
             event_type = metadata.get("event_type")
             if event_type == "agent_execution" or metadata.get("agent_id"):
-                executions.append({
-                    "execution_id": metadata.get("execution_id") or e.get("episode_id"),
-                    "agent_id": metadata.get("agent_id") or e.get("user_id"),
-                    "tenant_id": e.get("tenant_id"),
-                    "session_id": e.get("session_id"),
-                    "trace_id": e.get("trace_id"),
-                    "status": metadata.get("status", "unknown"),
-                    "task": metadata.get("task", {}),
-                    "result": metadata.get("result"),
-                    "error": metadata.get("error"),
-                    "duration_ms": metadata.get("duration_ms"),
-                    "tokens_used": metadata.get("tokens_used"),
-                    "cost_usd": metadata.get("cost_usd"),
-                    "started_at": e.get("created_at"),
-                    "completed_at": metadata.get("completed_at"),
-                })
+                executions.append(
+                    {
+                        "execution_id": metadata.get("execution_id")
+                        or e.get("episode_id"),
+                        "agent_id": metadata.get("agent_id") or e.get("user_id"),
+                        "tenant_id": e.get("tenant_id"),
+                        "session_id": e.get("session_id"),
+                        "trace_id": e.get("trace_id"),
+                        "status": metadata.get("status", "unknown"),
+                        "task": metadata.get("task", {}),
+                        "result": metadata.get("result"),
+                        "error": metadata.get("error"),
+                        "duration_ms": metadata.get("duration_ms"),
+                        "tokens_used": metadata.get("tokens_used"),
+                        "cost_usd": metadata.get("cost_usd"),
+                        "started_at": e.get("created_at"),
+                        "completed_at": metadata.get("completed_at"),
+                    }
+                )
 
                 if len(executions) >= limit:
                     break
@@ -208,21 +216,23 @@ class BrainDataClient:
                 if service and metadata.get("service") != service:
                     continue
 
-                traces.append({
-                    "trace_id": e.get("trace_id") or e.get("episode_id"),
-                    "parent_trace_id": metadata.get("parent_trace_id"),
-                    "tenant_id": e.get("tenant_id"),
-                    "session_id": e.get("session_id"),
-                    "service": metadata.get("service", "unknown"),
-                    "operation": metadata.get("operation", ""),
-                    "status": metadata.get("status", "unknown"),
-                    "provenance": metadata.get("provenance", []),
-                    "duration_ms": metadata.get("duration_ms"),
-                    "tokens_used": metadata.get("tokens_used"),
-                    "cost_usd": metadata.get("cost_usd"),
-                    "started_at": e.get("created_at"),
-                    "completed_at": metadata.get("completed_at"),
-                })
+                traces.append(
+                    {
+                        "trace_id": e.get("trace_id") or e.get("episode_id"),
+                        "parent_trace_id": metadata.get("parent_trace_id"),
+                        "tenant_id": e.get("tenant_id"),
+                        "session_id": e.get("session_id"),
+                        "service": metadata.get("service", "unknown"),
+                        "operation": metadata.get("operation", ""),
+                        "status": metadata.get("status", "unknown"),
+                        "provenance": metadata.get("provenance", []),
+                        "duration_ms": metadata.get("duration_ms"),
+                        "tokens_used": metadata.get("tokens_used"),
+                        "cost_usd": metadata.get("cost_usd"),
+                        "started_at": e.get("created_at"),
+                        "completed_at": metadata.get("completed_at"),
+                    }
+                )
 
                 if len(traces) >= limit:
                     break

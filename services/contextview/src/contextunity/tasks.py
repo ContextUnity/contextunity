@@ -21,7 +21,9 @@ def sync_service_health_to_cache():
 
         async def _sync():
             admin = AdminClient(
-                endpoint=getattr(settings, "CONTEXT_UNITY_URL", "unity.contextunity.ts.net:50056"),
+                endpoint=getattr(
+                    settings, "CONTEXT_UNITY_URL", "unity.contextunity.ts.net:50056"
+                ),
                 mode="grpc",
             )
             response = await admin.get_service_health()
@@ -56,7 +58,9 @@ def sync_memory_stats_to_cache():
 
         async def _sync():
             admin = AdminClient(
-                endpoint=getattr(settings, "CONTEXT_UNITY_URL", "unity.contextunity.ts.net:50056"),
+                endpoint=getattr(
+                    settings, "CONTEXT_UNITY_URL", "unity.contextunity.ts.net:50056"
+                ),
                 mode="grpc",
             )
             response = await admin.get_memory_stats()

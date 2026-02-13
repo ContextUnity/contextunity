@@ -63,10 +63,11 @@ admin_client = AdminClient(
 # Service Health Tools
 # ============================================================================
 
+
 @mcp.tool(tags={"health", "query"})
 async def get_service_health() -> dict:
     """Get health status of all ContextUnity services.
-    
+
     Returns:
         Dictionary with service endpoints as keys and health status as values.
         Each status includes: status (healthy/degraded/unhealthy), latency_ms, version, uptime_seconds.
@@ -78,10 +79,10 @@ async def get_service_health() -> dict:
 @mcp.tool(tags={"health", "query"})
 async def get_service_metrics(service_endpoint: str) -> dict:
     """Get detailed metrics for a specific service.
-    
+
     Args:
         service_endpoint: Service endpoint (e.g., "router.contextunity.ts.net:50051")
-    
+
     Returns:
         Detailed metrics including CPU, memory, request rate, error rate, etc.
     """
@@ -92,10 +93,10 @@ async def get_service_metrics(service_endpoint: str) -> dict:
 @mcp.tool(tags={"health", "query"})
 async def check_service_connectivity(service_endpoint: str) -> dict:
     """Test connectivity to a service.
-    
+
     Args:
         service_endpoint: Service endpoint to test
-    
+
     Returns:
         Connectivity test results including latency, success status, error message if any.
     """
@@ -107,13 +108,14 @@ async def check_service_connectivity(service_endpoint: str) -> dict:
 # Memory Statistics Tools
 # ============================================================================
 
+
 @mcp.tool(tags={"memory", "query"})
 async def get_memory_stats(tenant_id: str | None = None) -> dict:
     """Get statistics for all 5 memory layers.
-    
+
     Args:
         tenant_id: Optional tenant ID to filter by
-    
+
     Returns:
         Statistics for all memory layers: semantic, episodic, entity, procedural, working.
     """
@@ -124,11 +126,11 @@ async def get_memory_stats(tenant_id: str | None = None) -> dict:
 @mcp.tool(tags={"memory", "query"})
 async def get_memory_layer_stats(layer: str, tenant_id: str | None = None) -> dict:
     """Get statistics for a specific memory layer.
-    
+
     Args:
         layer: Memory layer name (semantic, episodic, entity, procedural, working)
         tenant_id: Optional tenant ID to filter by
-    
+
     Returns:
         Detailed statistics for the specified memory layer.
     """
@@ -139,10 +141,10 @@ async def get_memory_layer_stats(layer: str, tenant_id: str | None = None) -> di
 @mcp.tool(tags={"memory", "query"})
 async def get_memory_usage(tenant_id: str | None = None) -> dict:
     """Get memory usage breakdown.
-    
+
     Args:
         tenant_id: Optional tenant ID to filter by
-    
+
     Returns:
         Memory usage breakdown by layer, including sizes, counts, retention policies.
     """
@@ -154,13 +156,14 @@ async def get_memory_usage(tenant_id: str | None = None) -> dict:
 # Agent Management Tools
 # ============================================================================
 
+
 @mcp.tool(tags={"agents", "query"})
 async def list_agents(service: str | None = None) -> dict:
     """List all registered agents with their permissions.
-    
+
     Args:
         service: Optional service name to filter by (router, commerce, worker, brain, etc.)
-    
+
     Returns:
         List of agents with their configurations, permissions, and status.
     """
@@ -171,10 +174,10 @@ async def list_agents(service: str | None = None) -> dict:
 @mcp.tool(tags={"agents", "query"})
 async def get_agent_config(agent_id: str) -> dict:
     """Get configuration for a specific agent.
-    
+
     Args:
         agent_id: Agent identifier
-    
+
     Returns:
         Agent configuration including permissions, allowed/denied tools, role, etc.
     """
@@ -185,11 +188,11 @@ async def get_agent_config(agent_id: str) -> dict:
 @mcp.tool(tags={"agents", "mutate"})
 async def update_agent_permissions(agent_id: str, permissions: list[str]) -> dict:
     """Update permissions for an agent.
-    
+
     Args:
         agent_id: Agent identifier
         permissions: List of permission strings (e.g., ["router:execute", "brain:read"])
-    
+
     Returns:
         Updated agent configuration.
     """
@@ -203,11 +206,11 @@ async def update_agent_permissions(agent_id: str, permissions: list[str]) -> dic
 @mcp.tool(tags={"agents", "query"})
 async def get_agent_activity(agent_id: str, hours: int = 24) -> dict:
     """Get activity log for an agent.
-    
+
     Args:
         agent_id: Agent identifier
         hours: Number of hours to look back (default: 24)
-    
+
     Returns:
         Activity log including requests, errors, performance metrics.
     """
@@ -219,13 +222,14 @@ async def get_agent_activity(agent_id: str, hours: int = 24) -> dict:
 # Trace Management Tools
 # ============================================================================
 
+
 @mcp.tool(tags={"traces", "query"})
 async def get_trace_details(trace_id: str) -> dict:
     """Get full trace details across all services.
-    
+
     Args:
         trace_id: Trace identifier
-    
+
     Returns:
         Complete trace details including units, chain_of_thought, memory_access, etc.
     """
@@ -241,13 +245,13 @@ async def search_traces(
     hours: int = 24,
 ) -> dict:
     """Search traces by criteria.
-    
+
     Args:
         service: Optional service name to filter by
         agent_id: Optional agent ID to filter by
         status: Optional status to filter by (success, error, pending)
         hours: Number of hours to look back (default: 24)
-    
+
     Returns:
         List of matching traces with summary information.
     """
@@ -263,10 +267,10 @@ async def search_traces(
 @mcp.tool(tags={"traces", "query"})
 async def get_trace_chain_of_thought(trace_id: str) -> dict:
     """Get chain of thought for a trace.
-    
+
     Args:
         trace_id: Trace identifier
-    
+
     Returns:
         Chain of thought steps with agent, action, status, timestamp.
     """
@@ -278,13 +282,14 @@ async def get_trace_chain_of_thought(trace_id: str) -> dict:
 # Analytics Tools
 # ============================================================================
 
+
 @mcp.tool(tags={"analytics", "query"})
 async def get_system_analytics(hours: int = 24) -> dict:
     """Get system-wide analytics.
-    
+
     Args:
         hours: Number of hours to analyze (default: 24)
-    
+
     Returns:
         System-wide analytics including request rates, success rates, latency, etc.
     """
@@ -295,10 +300,10 @@ async def get_system_analytics(hours: int = 24) -> dict:
 @mcp.tool(tags={"analytics", "query"})
 async def get_error_analytics(hours: int = 24) -> dict:
     """Get error statistics and trends.
-    
+
     Args:
         hours: Number of hours to analyze (default: 24)
-    
+
     Returns:
         Error statistics including error types, frequencies, trends, affected services.
     """
@@ -309,10 +314,10 @@ async def get_error_analytics(hours: int = 24) -> dict:
 @mcp.tool(tags={"analytics", "query"})
 async def get_performance_analytics(hours: int = 24) -> dict:
     """Get performance metrics.
-    
+
     Args:
         hours: Number of hours to analyze (default: 24)
-    
+
     Returns:
         Performance metrics including latency percentiles, throughput, resource usage.
     """
@@ -324,10 +329,11 @@ async def get_performance_analytics(hours: int = 24) -> dict:
 # Self-Healing Tools
 # ============================================================================
 
+
 @mcp.tool(tags={"healing", "query"})
 async def detect_errors() -> dict:
     """Detect errors across services.
-    
+
     Returns:
         List of detected errors with severity, service, description, and suggested fixes.
     """
@@ -338,11 +344,11 @@ async def detect_errors() -> dict:
 @mcp.tool(tags={"healing", "mutate"})
 async def heal_service(service_endpoint: str, error_type: str | None = None) -> dict:
     """Attempt to heal a service.
-    
+
     Args:
         service_endpoint: Service endpoint to heal
         error_type: Optional specific error type to target
-    
+
     Returns:
         Healing operation result including actions taken, success status, new health status.
     """
@@ -356,10 +362,10 @@ async def heal_service(service_endpoint: str, error_type: str | None = None) -> 
 @mcp.tool(tags={"healing", "query"})
 async def get_healing_status(service_endpoint: str | None = None) -> dict:
     """Get status of healing operations.
-    
+
     Args:
         service_endpoint: Optional service endpoint to filter by
-    
+
     Returns:
         Status of healing operations including recent attempts, success rate, pending operations.
     """
