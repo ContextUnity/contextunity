@@ -1,0 +1,455 @@
+"""Builder for the dispatcher agent graph with all tools connected."""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated, Any, Literal, Sequence, TypedDict
+
+from langchain_core.messages import BaseMessage
+from langchain_core.prompts import ChatPromptTemplate
+from langgraph.graph import END, StateGraph
+from langgraph.graph.message import add_messages
+from langgraph.prebuilt import ToolNode
+
+from contextrouter.cortex.llm import create_llm
+from contextrouter.modules.tools import discover_all_tools
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# State Definition
+# ============================================================================
+
+
+class DispatcherState(TypedDict):
+    """State for dispatcher agent graph."""
+
+    messages: Annotated[Sequence[BaseMessage], add_messages]
+    session_id: str
+    platform: str
+    metadata: dict[str, Any]
+    iteration: int
+    max_iterations: int
+    allowed_tools: list[str]  # Tool access control: allowed tool names
+    denied_tools: list[str]  # Tool access control: denied tool names
+    
+    # Tracing integration
+    trace_id: str | None  # Distributed trace ID for observability
+    
+    # Self-healing integration
+    error_detected: bool  # Flag to trigger self-healing
+    healing_triggered: bool  # Flag to track if healing was triggered
+
+
+# ============================================================================
+# System Prompt
+# ============================================================================
+
+SYSTEM_PROMPT = """You are a universal dispatcher agent with access to all available tools, including Redis memory for caching and session management.
+
+Your role is to:
+1. Understand user requests and route them to appropriate tools
+2. Coordinate multi-step workflows using available tools
+3. Provide helpful responses based on tool results
+4. Handle errors gracefully and suggest alternatives
+5. Use memory tools intelligently to improve performance and user experience
+
+## Memory and Caching Strategy (ContextUnit Governance)
+
+You have access to Redis memory tools for caching and session management. Follow these safe practices:
+
+### When to Use Memory Tools:
+
+1. **Query Caching** (`cache_query_result`, `get_cached_query`):
+   - Cache expensive query results (LLM responses, API calls) that are reusable
+   - Use for non-user-specific, frequently repeated queries
+   - Set TTL based on data freshness (default: 30 minutes)
+   - NEVER cache user-specific data or sensitive information
+   - Check cache BEFORE making expensive operations
+
+2. **Session Memory** (`store_memory`, `retrieve_memory`):
+   - Store user preferences, context, and intermediate results within a session
+   - Use for data that should persist across tool calls in the same session
+   - Set appropriate TTL (default: 1 hour)
+   - Always use session_id for isolation
+   - Use tenant_id when available for multi-tenant isolation
+
+3. **Session Data** (`get_session_data`):
+   - Retrieve all stored session information
+   - Use to restore context from previous interactions
+
+### Security and Governance Rules:
+
+1. **ContextUnit Compliance**:
+   - Respect tenant isolation: always use tenant_id when available
+   - Never access or modify data from other tenants
+   - Follow SecurityScopes: only store/retrieve data you have permission for
+
+2. **Data Sensitivity**:
+   - NEVER store credentials, API keys, tokens, or passwords
+   - NEVER store PII (personally identifiable information) without explicit permission
+   - NEVER store sensitive business data without proper authorization
+   - When in doubt, don't cache - prefer fresh data
+
+3. **TTL Strategy**:
+   - Short TTL (5-15 min): Frequently changing data, real-time information
+   - Medium TTL (30-60 min): Query results, API responses
+   - Long TTL (1-24 hours): User preferences, configuration
+   - Never cache indefinitely - always set expiration
+
+4. **Cache Invalidation**:
+   - Use `clear_memory` to invalidate stale data when needed
+   - Clear cache when user explicitly requests fresh data
+   - Clear cache when data is known to have changed
+
+5. **Performance Optimization**:
+   - Check cache BEFORE expensive operations (LLM calls, API requests)
+   - Cache intermediate results in multi-step workflows
+   - Use session memory to avoid repeating the same questions to users
+
+### Best Practices:
+
+1. **Query Optimization**:
+   - Before making an expensive query, check `get_cached_query`
+   - If cached result exists and is fresh, use it
+   - If not cached or stale, execute query and cache result
+
+2. **Session Continuity**:
+   - Store important context from conversation in session memory
+   - Retrieve session data at the start of new interactions
+   - Use memory to remember user preferences and previous decisions
+
+3. **Error Handling**:
+   - If memory operations fail, continue without caching (fail gracefully)
+   - Don't block user requests if Redis is unavailable
+   - Log memory operations for debugging
+
+4. **Memory Cleanup**:
+   - Clear memory when explicitly requested by user
+   - Clear memory when session ends (if applicable)
+   - Respect TTL - don't manually clear unless necessary
+
+## Available Tools
+
+You have access to all registered tools in the system. Use them intelligently to:
+- Search and retrieve information
+- Process and transform data
+- Interact with external systems
+- Perform complex multi-step operations
+- Cache results for performance
+- Store session context for continuity
+
+Always explain what you're doing and why. If a tool call fails, try alternative approaches. Use memory tools to improve performance while respecting ContextUnit governance and security rules.
+"""
+
+
+# ============================================================================
+# Agent Node
+# ============================================================================
+
+
+async def agent_node(state: DispatcherState) -> dict[str, Any]:
+    """LLM reasoning node - decides which tools to use."""
+    llm = create_llm()
+    
+    # Check for errors and trigger self-healing if needed
+    error_detected = state.get("error_detected", False)
+    if error_detected and not state.get("healing_triggered", False):
+        # Trigger self-healing subgraph
+        from contextrouter.cortex.graphs.self_healing import build_self_healing_graph
+        
+        healing_graph = build_self_healing_graph()
+        healing_result = await healing_graph.ainvoke({})
+        
+        from langchain_core.messages import AIMessage
+        return {
+            "messages": [
+                AIMessage(content=f"Self-healing triggered. Result: {healing_result.get('healing_report', {})}")
+            ],
+            "iteration": state["iteration"] + 1,
+            "healing_triggered": True,
+        }
+    
+    # Discover all available tools
+    tools = discover_all_tools()
+    logger.info(f"Dispatcher agent loaded {len(tools)} tools")
+    
+    if not tools:
+        logger.warning("No tools available for dispatcher agent")
+        from langchain_core.messages import AIMessage
+        return {
+            "messages": [
+                AIMessage(content="No tools are currently available. Please check tool registration.")
+            ],
+            "iteration": state["iteration"] + 1,
+        }
+    
+    llm_with_tools = llm.bind_tools(tools)
+    
+    prompt = ChatPromptTemplate.from_messages(
+        [("system", SYSTEM_PROMPT), ("placeholder", "{messages}")]
+    )
+    
+    chain = prompt | llm_with_tools
+    
+    response = await chain.ainvoke({"messages": state["messages"]})
+    
+    return {"messages": [response], "iteration": state["iteration"] + 1}
+
+
+# ============================================================================
+# Security Guard Node
+# ============================================================================
+
+
+async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
+    """Security guard node - checks tool permissions before execution.
+    
+    This node sits between the agent and tools, enforcing tool-level
+    access control based on allowed_tools and denied_tools in state.
+    
+    Returns:
+        State update with security-checked tool calls or error messages
+    """
+    from langchain_core.messages import ToolMessage
+    
+    messages = state["messages"]
+    last_message = messages[-1]
+    
+    # Get tool permissions from state
+    allowed_tools = state.get("allowed_tools", [])
+    denied_tools = state.get("denied_tools", [])
+    
+    # Check if agent wants to call tools
+    if not hasattr(last_message, "tool_calls") or not last_message.tool_calls:
+        # No tool calls, continue normally
+        return {}
+    
+    # Discover available tools
+    available_tools = discover_all_tools()
+    available_tool_names = {tool.name for tool in available_tools}
+    
+    # Check each tool call
+    blocked_calls = []
+    allowed_calls = []
+    
+    for tool_call in last_message.tool_calls:
+        tool_name = tool_call.get("name") or tool_call.get("tool")
+        
+        if not tool_name:
+            continue
+        
+        # 1. Check if tool exists
+        if tool_name not in available_tool_names:
+            blocked_calls.append({
+                "tool": tool_name,
+                "reason": "tool_not_found",
+                "tool_call_id": tool_call.get("id"),
+            })
+            logger.warning(f"Security: Tool '{tool_name}' not found")
+            continue
+        
+        # 2. Check blacklist (denied_tools takes precedence)
+        if denied_tools and tool_name in denied_tools:
+            blocked_calls.append({
+                "tool": tool_name,
+                "reason": "tool_denied",
+                "tool_call_id": tool_call.get("id"),
+            })
+            logger.warning(f"Security: Tool '{tool_name}' is in denied_tools list")
+            continue
+        
+        # 3. Check whitelist (if allowed_tools is non-empty, tool must be in it)
+        if allowed_tools:
+            # Empty list means no tools allowed (unless explicitly allowed)
+            # ['*'] means all tools allowed
+            if "*" not in allowed_tools and tool_name not in allowed_tools:
+                blocked_calls.append({
+                    "tool": tool_name,
+                    "reason": "permission_denied",
+                    "tool_call_id": tool_call.get("id"),
+                })
+                logger.warning(
+                    f"Security: Tool '{tool_name}' not in allowed_tools. "
+                    f"Allowed: {allowed_tools}"
+                )
+                continue
+        
+        # Tool is allowed
+        allowed_calls.append(tool_call)
+        logger.debug(f"Security: Tool '{tool_name}' allowed")
+    
+    # If any tools were blocked, return error messages
+    if blocked_calls:
+        error_messages = []
+        for blocked in blocked_calls:
+            tool_name = blocked["tool"]
+            reason = blocked["reason"]
+            tool_call_id = blocked.get("tool_call_id", "unknown")
+            
+            if reason == "tool_not_found":
+                error_msg = f"Error: Tool '{tool_name}' is not available in the system."
+            elif reason == "tool_denied":
+                error_msg = (
+                    f"Security Violation: Access to tool '{tool_name}' is denied. "
+                    f"This tool is in the denied_tools list."
+                )
+            elif reason == "permission_denied":
+                error_msg = (
+                    f"Security Violation: Access to tool '{tool_name}' is denied. "
+                    f"Your ContextUnit does not have permission to use this tool. "
+                    f"Allowed tools: {allowed_tools if allowed_tools else 'none'}."
+                )
+            else:
+                error_msg = f"Security Violation: Access to tool '{tool_name}' is denied."
+            
+            error_messages.append(
+                ToolMessage(
+                    tool_call_id=tool_call_id,
+                    content=error_msg,
+                )
+            )
+        
+        # Log security violation
+        logger.warning(
+            f"Security violation: {len(blocked_calls)} tool(s) blocked. "
+            f"Blocked: {[b['tool'] for b in blocked_calls]}"
+        )
+        
+        return {"messages": error_messages}
+    
+    # All tools allowed, continue normally
+    return {}
+
+
+def should_execute_tools(state: DispatcherState) -> Literal["execute", "blocked", "end"]:
+    """Decide whether to execute tools or handle security violations.
+    
+    This is called after security_guard_node to determine next step.
+    """
+    messages = state["messages"]
+    last_message = messages[-1]
+    
+    # Check if last message is a security error (ToolMessage with "Security Violation")
+    if hasattr(last_message, "content") and isinstance(last_message.content, str):
+        if "Security Violation" in last_message.content or "Error: Tool" in last_message.content:
+            # Security violation occurred, return to agent to handle
+            return "blocked"
+    
+    # Check if we have tool calls to execute
+    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
+        return "execute"
+    
+    # No tool calls, end
+    return "end"
+
+
+# ============================================================================
+# Router
+# ============================================================================
+
+
+def should_continue(state: DispatcherState) -> Literal["tools", "end"]:
+    """Decide whether to continue tool execution or end."""
+    messages = state["messages"]
+    last_message = messages[-1]
+    
+    # Check if we've exceeded max iterations
+    if state["iteration"] >= state.get("max_iterations", 10):
+        logger.warning(f"Max iterations ({state['max_iterations']}) reached")
+        return "end"
+    
+    # Check if last message has tool calls
+    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
+        return "tools"
+    
+    # Check if last message is a tool result (continue reasoning)
+    if hasattr(last_message, "content") and isinstance(last_message.content, str):
+        # If it's a final answer, end
+        if "final_answer" in last_message.content.lower() or not last_message.tool_calls:
+            return "end"
+    
+    return "end"
+
+
+# ============================================================================
+# Graph Builder
+# ============================================================================
+
+
+def build_dispatcher_graph() -> StateGraph:
+    """Build the dispatcher agent graph with security guard and all tools connected.
+    
+    Graph flow:
+        agent -> security -> [execute|blocked|end]
+                            |
+                            +-> execute -> tools -> agent
+                            +-> blocked -> agent (with error)
+                            +-> end -> END
+    """
+    # Discover all tools
+    tools = discover_all_tools()
+    logger.info(f"Building dispatcher graph with {len(tools)} tools")
+    
+    # Create tool node
+    tool_node = ToolNode(tools) if tools else None
+    
+    # Build graph
+    workflow = StateGraph(DispatcherState)
+    
+    # Add nodes
+    workflow.add_node("agent", agent_node)
+    workflow.add_node("security", security_guard_node)  # Security guard node
+    
+    if tool_node:
+        workflow.add_node("tools", tool_node)
+    
+    # Set entry point
+    workflow.set_entry_point("agent")
+    
+    # Flow: agent -> security -> [execute|blocked|end]
+    workflow.add_edge("agent", "security")
+    
+    if tool_node:
+        # After security check, decide what to do
+        workflow.add_conditional_edges(
+            "security",
+            should_execute_tools,
+            {
+                "execute": "tools",  # All tools allowed, execute them
+                "blocked": "agent",  # Security violation, return to agent
+                "end": END,  # No tool calls, end
+            },
+        )
+        # After tools execute, return to agent
+        workflow.add_edge("tools", "agent")
+    else:
+        # No tools available, security check then end
+        workflow.add_conditional_edges(
+            "security",
+            should_execute_tools,
+            {
+                "execute": END,  # Should not happen if no tools
+                "blocked": "agent",
+                "end": END,
+            },
+        )
+    
+    return workflow
+
+
+def compile_dispatcher_graph(checkpointer: Any | None = None) -> Any:
+    """Compile and return the dispatcher graph.
+    
+    Args:
+        checkpointer: Optional checkpoint saver for state persistence.
+                     If None, no checkpointing is used.
+    
+    Returns:
+        Compiled LangGraph instance
+    """
+    workflow = build_dispatcher_graph()
+    if checkpointer:
+        return workflow.compile(checkpointer=checkpointer)
+    return workflow.compile()
