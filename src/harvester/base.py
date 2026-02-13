@@ -60,8 +60,14 @@ class BaseTransformer(ABC):
     into normalized Product/Stock/Price structures.
     """
 
-    def __init__(self, context: Optional[TransformerContext] = None):
-        self.context = context
+    def __init__(self, config: Dict[str, Any] = None):
+        self.config = config or {}
+
+        # For backwards compatibility with transformers that use self.context.config
+        class SimpleContext:
+            def __init__(self, config_dict):
+                self.config = config_dict
+        self.context = SimpleContext(self.config)
 
     @abstractmethod
     def transform(self, payload: Any, **kwargs) -> Dict[str, Any]:

@@ -58,8 +58,29 @@ class Command(BaseCommand):
                 sys.path.insert(0, str(harvester_path))
                 self.stdout.write(f"Added to path: {harvester_path}")
 
-        # Run harvest
-        asyncio.run(self._run_harvest(supplier or "all"))
+        if harvest_all:
+            # Get all supplier configs
+            if not project_dir:
+                self.stderr.write(self.style.ERROR("Specify --project directory"))
+                return
+            
+            suppliers_dir = Path(project_dir) / "harvester" / "config" / "suppliers"
+            if not suppliers_dir.exists():
+                self.stderr.write(self.style.ERROR(f"Suppliers dir not found: {suppliers_dir}"))
+                return
+            
+            supplier_codes = [f.stem for f in suppliers_dir.glob("*.toml")]
+            self.stdout.write(self.style.SUCCESS(f"Found {len(supplier_codes)} suppliers."))
+
+            for supplier_code in supplier_codes:
+                self.stdout.write(self.style.SUCCESS(f"--- Running harvest for: {supplier_code} ---"))
+                asyncio.run(self._run_harvest(supplier_code))
+        else:
+            # Run for a single supplier
+            if not supplier:
+                self.stderr.write(self.style.ERROR("Specify --supplier <name>"))
+                return
+            asyncio.run(self._run_harvest(supplier))
 
     async def _run_harvest(self, supplier_code: str):
         """Run harvest using Commerce orchestrator."""

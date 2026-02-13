@@ -2,46 +2,25 @@
 
 This module provides integration with ContextToken from contextcore
 for capability-based access control in Django views and agents.
+
+DEPRECATED: Use contextcore.extract_token_from_http_request() instead.
+This module is kept for backward compatibility.
 """
 
 from typing import Optional
-from contextcore import ContextUnit, ContextToken
+from contextcore import ContextUnit, ContextToken, extract_token_from_http_request
 
 
+# Re-export from contextcore for backward compatibility
 def get_token_from_request(request) -> Optional[ContextToken]:
     """Extract ContextToken from Django request.
-
-    Looks for token in:
-    1. request.META['HTTP_AUTHORIZATION'] (Bearer token)
-    2. request.session.get('context_token')
-    3. request.context_token (if set by middleware)
-
+    
+    DEPRECATED: Use contextcore.extract_token_from_http_request() instead.
+    
     Returns:
         ContextToken if found, None otherwise
     """
-    # Check Authorization header
-    auth_header = request.META.get("HTTP_AUTHORIZATION", "")
-    if auth_header.startswith("Bearer "):
-        token_str = auth_header[7:]
-        # Parse token string to ContextToken (simplified - in production use proper parsing)
-        # For now, create a basic token
-        return ContextToken(token_id=token_str, permissions=())
-
-    # Check session
-    if hasattr(request, "session"):
-        token_data = request.session.get("context_token")
-        if token_data:
-            return ContextToken(
-                token_id=token_data.get("token_id", ""),
-                permissions=tuple(token_data.get("permissions", [])),
-                exp_unix=token_data.get("exp_unix"),
-            )
-
-    # Check request attribute (set by middleware)
-    if hasattr(request, "context_token"):
-        return request.context_token
-
-    return None
+    return extract_token_from_http_request(request)
 
 
 def verify_unit_access(
