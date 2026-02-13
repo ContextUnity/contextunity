@@ -1,4 +1,4 @@
-name: Build and test
+name: CI
 
 on:
   push:
@@ -6,21 +6,67 @@ on:
   pull_request:
     branches: [main, master]
 
+# Cancel in-progress runs for the same branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: build (${{ matrix.package }})
+  # ─────────────────────────────────────────────
+  # Detect which services have changes
+  # ─────────────────────────────────────────────
+  changes:
+    name: Detect changes
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - contextcore
-          - contextbrain
-          - contextrouter
-          - contextworker
-          - contextcommerce
-          - contextshield
-          - contextzero
+    outputs:
+      contextcore: ${{ steps.filter.outputs.contextcore }}
+      contextbrain: ${{ steps.filter.outputs.contextbrain }}
+      contextrouter: ${{ steps.filter.outputs.contextrouter }}
+      contextworker: ${{ steps.filter.outputs.contextworker }}
+      contextcommerce: ${{ steps.filter.outputs.contextcommerce }}
+      contextshield: ${{ steps.filter.outputs.contextshield }}
+      contextzero: ${{ steps.filter.outputs.contextzero }}
+      contextview: ${{ steps.filter.outputs.contextview }}
+      root: ${{ steps.filter.outputs.root }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            contextcore:
+              - 'services/contextcore/**'
+            contextbrain:
+              - 'services/contextbrain/**'
+              - 'services/contextcore/**'
+            contextrouter:
+              - 'services/contextrouter/**'
+              - 'services/contextcore/**'
+            contextworker:
+              - 'services/contextworker/**'
+              - 'services/contextcore/**'
+            contextcommerce:
+              - 'services/contextcommerce/**'
+              - 'services/contextcore/**'
+            contextshield:
+              - 'services/contextshield/**'
+              - 'services/contextcore/**'
+            contextzero:
+              - 'services/contextzero/**'
+            contextview:
+              - 'services/contextview/**'
+              - 'services/contextcore/**'
+            root:
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/workflows/**'
+
+  # ─────────────────────────────────────────────
+  # Lint (ruff) — full monorepo
+  # ─────────────────────────────────────────────
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -35,78 +81,231 @@ jobs:
       - name: Install workspace
         run: uv sync --all-packages
 
-      - name: Lint
-        run: uv run ruff check services/${{ matrix.package }}/
-        continue-on-error: true
+      - name: Ruff check
+        run: uv run ruff check .
 
-      - name: Build package
-        run: uv build --package ${{ matrix.package }}
+      - name: Ruff format check
+        run: uv run ruff format --check .
 
-      - name: Run tests
+  # ─────────────────────────────────────────────
+  # Build & Test — per-service (only if changed)
+  # ─────────────────────────────────────────────
+  build-contextcore:
+    name: build (contextcore)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextcore == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextcore
+      - name: Test
+        run: uv run pytest services/contextcore/tests/ -v --tb=short
+
+  build-contextbrain:
+    name: build (contextbrain)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextbrain == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ankane/pgvector:latest
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_brain
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextbrain
+      - name: Test
+        run: uv run pytest services/contextbrain/tests/ -v --tb=short
+        env:
+          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+
+  build-contextrouter:
+    name: build (contextrouter)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextrouter == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextrouter
+      - name: Test
         run: |
-          if [ -d "services/${{ matrix.package }}/tests" ]; then
-            uv run pytest services/${{ matrix.package }}/tests/ -v --tb=short
-          else
-            echo "No tests directory found, skipping"
+          if [ -d "services/contextrouter/tests" ]; then
+            uv run pytest services/contextrouter/tests/ -v --tb=short
           fi
-        continue-on-error: true
 
-  contextview:
-    name: build (contextview)
+  build-contextworker:
+    name: build (contextworker)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextworker == 'true' || needs.changes.outputs.root == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: astral-sh/setup-uv@v4
         with:
           version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextworker
+      - name: Test
+        run: |
+          if [ -d "services/contextworker/tests" ]; then
+            uv run pytest services/contextworker/tests/ -v --tb=short
+          fi
 
-      - name: Set up Python
-        run: uv python install 3.13
+  build-contextcommerce:
+    name: build (contextcommerce)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextcommerce == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_commerce
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextcommerce
+      - name: Test
+        run: |
+          cd services/contextcommerce
+          uv run python manage.py test --verbosity=2 --noinput 2>&1 || true
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/test_commerce
+          DJANGO_SETTINGS_MODULE: config.settings
+          SECRET_KEY: ci-test-key
 
-      - name: Install workspace
-        run: uv sync --all-packages
+  build-contextshield:
+    name: build (contextshield)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextshield == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextshield
+      - name: Test
+        run: uv run pytest services/contextshield/tests/ -v --tb=short
 
-      - name: Lint
-        run: uv run ruff check services/contextview/
-        continue-on-error: true
+  build-contextzero:
+    name: build (contextzero)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextzero == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Build
+        run: uv build --package contextzero
+      - name: Test
+        run: uv run pytest services/contextzero/tests/ -v --tb=short
 
-      - name: Run Django checks
+  build-contextview:
+    name: build (contextview)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextview == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - run: uv python install 3.13
+      - run: uv sync --all-packages
+      - name: Django system check
         run: |
           cd services/contextview
           uv run python manage.py check --deploy 2>&1 || true
         env:
           DJANGO_SETTINGS_MODULE: config.settings
-          SECRET_KEY: ci-test-secret-key
+          SECRET_KEY: ci-test-key
           DATABASE_URL: sqlite:///tmp/ci_test.db
           CONTEXT_BRAIN_URL: localhost:50051
 
+  # ─────────────────────────────────────────────
+  # Integration Tests (cross-service)
+  # ─────────────────────────────────────────────
   integration:
-    name: integration
+    name: Integration tests
     runs-on: ubuntu-latest
-    needs: [build, contextview]
+    needs:
+      - build-contextcore
+      - build-contextbrain
+      - build-contextrouter
+      - build-contextworker
+      - build-contextcommerce
+      - build-contextshield
+      - build-contextzero
+      - build-contextview
+    # Run even if some builds were skipped (not changed)
+    if: always() && !cancelled()
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: astral-sh/setup-uv@v4
         with:
           version: "latest"
 
-      - name: Set up Python
-        run: uv python install 3.13
+      - run: uv python install 3.13
 
-      - name: Install workspace
-        run: uv sync --all-packages
+      - run: uv sync --all-packages
 
       - name: Run integration tests
         run: |
-          if [ -d "tests/integration" ]; then
-            uv run pytest tests/integration/ -v -m integration --tb=short
-          elif [ -d "tests" ]; then
+          if [ -d "tests" ]; then
             uv run pytest tests/ -v --tb=short
           else
-            echo "No integration tests found"
+            echo "No integration tests directory"
           fi
         continue-on-error: true
