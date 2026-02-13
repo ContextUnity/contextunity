@@ -2,7 +2,7 @@
 name = "contextrouter"
 version = "0.14.0"
 description = "Modular LangGraph-powered agentic brain for multi-source knowledge orchestration and RAG"
-readme = "readme.md"
+readme = "README.md"
 requires-python = ">=3.13"
 authors = [
     { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
@@ -112,7 +112,7 @@ all_experimental = [
 # Ref: https://arxiv.org/abs/2512.24601
 # NOTE: Not yet on PyPI, install from GitHub via `uv add contextrouter[rlm]`
 rlm = [
-    "rlm",
+    "rlms",
 ]
 
 [project.scripts]
@@ -169,5 +169,5 @@ markers = [
 ]
 
 [tool.uv.sources]
-contextcore = { path = "../contextcore" }
-rlm = { git = "https://github.com/alexzhang13/rlm.git" }
+contextcore = { workspace = true }
+rlms = { git = "https://github.com/alexzhang13/rlm.git" }
