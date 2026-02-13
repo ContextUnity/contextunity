@@ -53,6 +53,7 @@ jobs:
               - 'services/contextcore/**'
             contextzero:
               - 'services/contextzero/**'
+              - 'services/contextcore/**'
             contextview:
               - 'services/contextview/**'
               - 'services/contextcore/**'

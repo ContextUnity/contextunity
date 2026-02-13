@@ -9,6 +9,7 @@ description = "Privacy proxy and PII anonymization for ContextUnity ecosystem"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.0",
+    "pydantic-settings>=2.0",
 ]
 
 [project.optional-dependencies]

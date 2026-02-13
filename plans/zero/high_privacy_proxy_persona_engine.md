@@ -18,24 +18,32 @@ Pipeline:
 
 ## technical baseline
 
-- **runtime**: edge proxy (go / workers) or python middleware
-- **pii detection**: regex + presidio/wasm detectors
-- **crypto**: ephemeral aes-256 keys in ram only
-- **audio**: optional dsp pipeline (`ffmpeg`/`sox`)
+- **runtime**: Python middleware (PrivacyMiddleware)
+- **pii detection**: regex-based entity rules (configurable per consumer)
+- **crypto**: ephemeral tokens in RAM-backed SQLite, optional Fernet encryption
+- **config**: pydantic-settings with CONTEXTZERO_ env prefix
+- **audio**: optional dsp pipeline (future — not implemented)
 
 ## current status
 
-- architecture concept exists
-- implementation in ContextUnity codebase is not wired into Router graph yet
-- downstream project graphs do not yet have a standardized ContextZero integration contract
+- ✅ Anonymizer (mask/unmask pipeline) — DONE
+- ✅ PersonaEngine (template management, session binding, prompt injection) — DONE
+- ✅ PrivacyMiddleware (Router integration contract) — DONE
+- ✅ ZeroConfig (pydantic-settings) — DONE
+- ✅ Masking layer (PIIMasker, PIIUnmasker, MappingStore) — DONE (shared with Shield)
+- ✅ 70 tests passing, build passing
+- ⬜ Wired into Router graph (CONTEXTZERO_ENABLED=true)
+- ⬜ ContextUnit.security scopes for anonymize/deanonymize
+- ⬜ Voice morphing (future)
 
 ## integration milestones
 
-1. add ContextZero client/middleware contract in Router outbound LLM path
+1. ~~add ContextZero client/middleware contract in Router outbound LLM path~~ — DONE (PrivacyMiddleware)
 2. define `ContextUnit.security` scopes for anonymize/deanonymize operations
 3. integrate with ContextShield policy outcomes (mask before external calls)
 4. add audit/provenance fields for privacy transformations
-5. add optional voice path for realtime services
+5. wire PrivacyMiddleware into Router graph nodes (CONTEXTZERO_ENABLED=true)
+6. add optional voice path for realtime services
 
 ## done criteria
 

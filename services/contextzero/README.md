@@ -1,267 +1,192 @@
 # ContextZero
 
-**Privacy proxy and persona engine** for anonymizing user requests and providing synthetic identity layers in the ContextUnity ecosystem.
+**Privacy proxy, PII anonymization, and persona engine** for the ContextUnity ecosystem.
 
 ## Overview
 
-ContextZero is a high-performance privacy proxy that ensures absolute anonymity by:
-- **Anonymizing requests** before they reach external LLM providers
-- **Restoring PII** in responses using ephemeral encryption keys
-- **Injecting personas** to provide synthetic identity layers
-- **Morphing voice** in real-time for audio interactions
-
-## Key Features
-
-### 🔒 Privacy & Anonymization
-
-**PII Redaction & Hashing**
-- Automatic detection and redaction of personally identifiable information
-- Uses regex and WASM-based Presidio (or similar) for PII identification
-- Secure hashing of sensitive data with ephemeral keys
-- Zero persistence of sensitive raw data
-
-**Anonymization Proxy**
-- High-performance reverse proxy for anonymizing requests
-- Strips PII and metadata from user inputs
-- Restores original data in responses using encrypted mappings
-- Works seamlessly with ContextRouter for external LLM calls
-
-**Ephemeral Encryption**
-- AES-256 encryption keys stored **only in RAM**
-- Keys never persisted to disk or logs
-- Automatic key rotation and expiration
-- Integration with Google/AWS KMS for enterprise deployments
-
-### 🎭 Persona Engine
-
-**Persona Definition & Injection**
-- Define synthetic identities with custom attributes
-- Inject personas into user interactions
-- Support for multiple persona templates
-- Dynamic persona switching during conversations
-
-**Persona Templates**
-- Pre-built persona templates for common use cases
-- Customizable persona attributes and behaviors
-- Context-aware persona selection
-- Integration with ContextRouter for persona orchestration
-
-**System Prompt Injection**
-- Secure injection of system prompts via personas
-- Protection against prompt injection attacks
-- Context-aware persona selection based on user intent
-
-### 🎤 Voice Morphing
-
-**Real-time DSP Processing**
-- Digital Signal Processing (DSP) filters for voice transformation
-- Real-time voice morphing with low latency (<50ms overhead)
-- Support for multiple voice profiles
-- Integration with STT/TTS pipelines
-
-**Audio Pipeline Integration**
-- ffmpeg/sox integration for audio processing
-- WebSocket support for streaming voice data
-- Real-time audio transformation pipelines
-- Low-latency voice processing optimization
+ContextZero provides a privacy boundary before external LLM calls:
+- **Anonymize** input (PII redaction + hashing with ephemeral tokens)
+- **Inject persona** layer (synthetic identity, system prompts)
+- **Restore** protected values in LLM output
+- Works seamlessly with ContextRouter via `PrivacyMiddleware`
 
 ## Architecture
 
 ```
-User Request → ContextZero (Go Proxy) → Anonymization → Persona Injection
+User Request → ContextZero (PrivacyMiddleware)
                     ↓
-            [PII Detection & Redaction]
-            [Ephemeral Key Generation]
-            [Persona Template Selection]
+            [1. PII Detection & Masking]
+            [2. Persona Injection]
                     ↓
-            [Anonymized Request]
+            [Anonymized + Persona-enriched Request]
                     ↓
         ContextRouter → External LLM
                     ↓
-        [Response with Encrypted PII]
+        [LLM Response with Tokens]
                     ↓
-        ContextZero → Decryption → Restored Response
+        ContextZero → [3. PII Restoration] → Clean Response
 ```
 
-## Technical Details
+## Quick Start
 
-### Stack
-- **Core**: Go for high-performance concurrency and proxy logic
-- **Alternative**: Python middleware for integration flexibility
-- **Infrastructure**: Cloudflare Workers (Global Edge) for SaaS deployment
-- **Crypto**: AES-256 with ephemeral key management
-- **Audio**: ffmpeg/sox for voice processing
+### Full Pipeline (recommended)
 
-### Performance Targets
-- **Proxy Latency**: <50ms overhead per request
-- **Throughput**: High-performance concurrent request handling
-- **Memory**: Ephemeral keys in RAM only, zero disk persistence
-- **Voice Processing**: Real-time transformation with minimal latency
+```python
+from contextzero import PrivacyMiddleware, ZeroConfig
+from contextzero.masking import MaskingConfig, EntityRule
 
-### Security Model
-- **Zero Persistence**: Never save keys or PII to disk
-- **Ephemeral Keys**: Keys exist only in RAM during request processing
-- **Encryption**: AES-256 for all sensitive data
-- **KMS Integration**: Google/AWS KMS for enterprise key management
-
-## Integration with ContextUnity
-
-### ContextRouter
-- **Mandatory Privacy Layer**: All external LLM calls go through ContextZero
-- **Persona Orchestration**: ContextRouter coordinates persona selection
-- **Request Filtering**: Automatic anonymization of all outbound requests
-- **Response Restoration**: Secure restoration of PII in responses
-
-### ContextShield
-- **PII Redaction**: Works together with ContextShield for comprehensive PII protection
-- **Persona Protection**: Protects persona/system prompts from injection attacks
-- **Security Events**: Shares security event data for audit trails
-
-### ContextCommerce
-- **E-commerce Personas**: Specialized personas for e-commerce scenarios
-- **Customer Privacy**: Enhanced privacy for customer interactions
-- **Payment Data Protection**: Additional protection for payment information
-
-### ContextSpatial
-- **Voice Integration**: Real-time voice morphing for audio interactions
-- **STT/TTS Pipelines**: Integration with speech-to-text and text-to-speech
-- **WebSocket Streaming**: Support for real-time voice streaming
-
-## Development Plans
-
-### Privacy & Anonymization
-- 📋 **high_anonymization_proxy.md** - Core proxy architecture
-- 📋 **mid_ephemeral_keys.md** - RAM-based encryption key management
-- 📋 **high_pii_redaction.md** - Automatic PII detection and redaction
-
-### Persona Injection
-- 📋 **high_persona_engine.md** - Persona definition and injection system
-- 📋 **mid_persona_templates.md** - Pre-built persona templates
-- 📋 **high_persona_switching.md** - Dynamic persona changes
-
-### Voice Morphing
-- 📋 **high_dsp_filters.md** - Real-time DSP implementation
-- 📋 **mid_ffmpeg_pipelines.md** - ffmpeg/sox integration
-- 📋 **high_voice_latency_optimization.md** - Low-latency voice processing
-
-### Integration Points
-- 📋 **high_contextrouter_persona.md** - Integration with ContextRouter
-- 📋 **mid_contextcommerce_personas.md** - E-commerce persona use cases
-- 📋 **high_websocket_voice.md** - WebSocket voice streaming
-
-## Usage
-
-### Basic Proxy Usage
-
-```go
-package main
-
-import (
-    "contextzero/proxy"
-    "contextzero/anonymization"
+# Define what PII to detect
+masking_config = MaskingConfig(
+    text_entity_rules=[
+        EntityRule(entity_type="phone", prefix="PHN", pattern=r"\+380\d{9}"),
+        EntityRule(entity_type="email", prefix="EML", pattern=r"[\w.]+@[\w.]+\.\w+"),
+    ]
 )
 
-// Create proxy instance
-proxy := proxy.NewProxy(
-    anonymization.NewPresidioDetector(),
-    anonymization.NewEphemeralKeyManager(),
+# Create middleware
+config = ZeroConfig(enabled=True, persona_enabled=True)
+middleware = PrivacyMiddleware.from_config(masking_config=masking_config, config=config)
+
+# Wrap any async LLM call
+response, ctx = await middleware.process(
+    prompt="Зателефонуйте +380501234567",
+    llm_call=my_llm_function,
+    persona_name="professional",
 )
-
-// Handle request
-anonymized, err := proxy.AnonymizeRequest(userRequest)
-if err != nil {
-    // Handle error
-}
-
-// Forward to ContextRouter
-response := router.Process(anonymized)
-
-// Restore PII in response
-restored := proxy.RestoreResponse(response)
+# response has PII restored
+# ctx has full audit trail
 ```
 
-### Persona Injection
+### Low-Level Anonymizer
 
-```go
-import "contextzero/persona"
+```python
+from contextzero import Anonymizer
+from contextzero.masking import MappingStore, MaskingConfig, EntityRule
 
-// Load persona template
-persona := persona.LoadTemplate("professional_assistant")
+store = MappingStore(session_id="my-session")
+config = MaskingConfig(
+    text_entity_rules=[
+        EntityRule(entity_type="doctor", prefix="DOC", pattern=r"Іваненко|Петренко"),
+    ]
+)
+anon = Anonymizer(store=store, config=config)
 
-// Inject persona into request
-requestWithPersona := persona.Inject(userRequest, persona)
+# Before LLM call
+result = anon.anonymize("Доктор Іваненко призначив лікування")
+# result.text → "Доктор DOC_7f3a призначив лікування"
+# result.entities_masked → 1
 
-// Process with persona context
-response := processWithPersona(requestWithPersona)
+send_to_llm(result.text)
+
+# After LLM response
+restored = anon.deanonymize(llm_response)
+# "Іваненко" is restored
 ```
 
-### Voice Morphing
+### Persona Engine
 
-```go
-import "contextzero/voice"
+```python
+from contextzero import PersonaEngine, PersonaTemplate
 
-// Create voice morphing pipeline
-morpher := voice.NewMorpher("voice_profile_1")
+engine = PersonaEngine()
 
-// Transform audio stream
-transformedAudio := morpher.Morph(audioStream)
+# Use builtin template
+persona = engine.create_persona("professional", session_id="sess-1")
+enriched = persona.inject_into_prompt("What is the best approach?")
+# enriched starts with professional system prompt
 
-// Stream to TTS service
-ttsService.Speak(transformedAudio)
+# Register custom template
+engine.register_template(PersonaTemplate(
+    name="ecommerce",
+    display_name="E-Commerce Assistant",
+    system_prompt="You are a product specialist...",
+    traits={"tone": "friendly", "domain": "retail"},
+    language="uk",
+))
 ```
 
-## Security-by-Design
+## Modules
 
-### Invariants
-- **Zero Persistence**: Keys and PII never saved to disk
-- **Ephemeral Keys**: Keys exist only in RAM during processing
-- **Fail Secure**: System fails closed on errors
-- **Audit Everything**: All anonymization events logged (without PII)
+```
+src/contextzero/
+├── __init__.py       # Public API exports
+├── config.py         # ZeroConfig (pydantic-settings, CONTEXTZERO_ prefix)
+├── anonymizer.py     # Anonymizer — mask/unmask pipeline
+├── persona.py        # PersonaEngine, PersonaTemplate, Persona
+├── middleware.py      # PrivacyMiddleware — Router integration contract
+└── masking/          # Low-level PII masking (shared with ContextShield)
+    ├── config.py     # MaskingConfig, EntityRule
+    ├── masker.py     # PIIMasker — text & DataFrame masking
+    ├── unmasker.py   # PIIUnmasker — token → real value restoration
+    ├── store.py      # MappingStore — encrypted token↔value storage (SQLite)
+    ├── scanner.py    # PostMaskScanner — leak detection
+    ├── encryption.py # FernetBackend / PlaintextBackend
+    └── tokens.py     # TokenGenerator
+```
 
-### Best Practices
-- Never log raw PII or encryption keys
-- Use secure key derivation for each request
-- Implement automatic key rotation and expiration
-- Validate all persona templates before injection
-- Monitor for anomalous anonymization patterns
+## Configuration
 
-## Compliance
+All config via `CONTEXTZERO_` environment prefix:
 
-ContextZero provides support for:
-- **GDPR**: PII redaction and data minimization
-- **HIPAA**: Healthcare data protection and anonymization
-- **PCI DSS**: Payment data protection via encryption
-- **SOC 2**: Audit trails for anonymization operations
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CONTEXTZERO_ENABLED` | `false` | Enable privacy proxy globally |
+| `CONTEXTZERO_ANONYMIZE_OUTBOUND` | `true` | Mask PII before LLM calls |
+| `CONTEXTZERO_RESTORE_INBOUND` | `true` | Unmask PII in LLM responses |
+| `CONTEXTZERO_PERSONA_ENABLED` | `false` | Enable persona injection |
+| `CONTEXTZERO_DEFAULT_PERSONA` | `neutral` | Default persona template |
+| `CONTEXTZERO_TOKEN_TTL_SECONDS` | `3600` | Ephemeral token TTL |
+| `CONTEXTZERO_AUDIT_ENABLED` | `true` | Log anonymization events |
 
-## MCP Servers
+## Built-in Personas
 
-ContextZero provides MCP (Model Context Protocol) servers for integration:
-- **privacy-mcp**: Anonymization logic and PII detection
-- **persona-mcp**: Identity management and persona templates
-- **voice-mcp**: Audio transformations and voice morphing
-- **crypto-mcp**: KMS integration and key management
+| Name | Language | Description |
+|------|----------|-------------|
+| `neutral` | en | Helpful, accurate, concise assistant |
+| `professional` | en | Formal advisor with evidence-based reasoning |
+| `creative` | en | Creative writing assistant |
+| `medical_ua` | uk | Медичний аналітик (no diagnoses) |
 
-## Documentation
+## Integration with ContextRouter
 
-Detailed development plans are located in `/plans/zero/`:
-- [readme.md](../../plans/zero/readme.md) - Plans overview
-- Development plans for each feature area
+ContextZero is designed to sit in the ContextRouter outbound LLM path:
+
+```python
+# In ContextRouter graph node:
+from contextzero import PrivacyMiddleware
+
+middleware = PrivacyMiddleware.from_config()
+
+async def llm_node(state):
+    response, ctx = await middleware.process(
+        prompt=state["user_query"],
+        llm_call=router.generate,
+    )
+    state["response"] = response
+    state["privacy_audit"] = ctx.metadata
+    return state
+```
+
+## Security Model
+
+- **Zero Persistence**: Ephemeral tokens in RAM-backed SQLite (`:memory:`)
+- **Session Isolation**: Each session has its own token namespace
+- **Encrypted Mappings**: Optional Fernet encryption for token↔value storage
+- **Audit Trail**: All anonymization events logged (without PII)
+- **Fail Secure**: If anonymization fails, the request is blocked
+
+## Testing
+
+```bash
+uv run pytest services/contextzero/tests/ -v
+```
 
 ## Dependencies
 
-- **ContextRouter**: For persona orchestration and request routing
-- **Go**: For high-performance proxy implementation
-- **ffmpeg/sox**: For voice processing and audio transformations
-- **Presidio/WASM**: For PII detection
-- **Google/AWS KMS**: For enterprise key management (optional)
-
-## Constraints
-
-- **Zero Persistence**: Never save keys or PII to disk (RAM only)
-- **Latency**: <50ms proxy overhead per request
-- **Compliance**: GDPR and HIPAA strictly followed
-- **Memory**: Ephemeral keys must be cleared after request processing
+- `pydantic` — validation
+- `pydantic-settings` — configuration
+- `cryptography` (optional) — Fernet encryption for production
 
 ---
 
-*ContextZero provides enterprise-grade privacy and persona management for the ContextUnity ecosystem with zero persistence of sensitive data.*
+*ContextZero provides enterprise-grade privacy and persona management for the ContextUnity ecosystem.*
