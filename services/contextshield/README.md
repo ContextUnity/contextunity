@@ -1,234 +1,199 @@
 # ContextShield
 
-**AI Firewall and traffic analyzer** for protecting the ContextUnity ecosystem from prompt injection, PII leakage, and other security threats.
+**AI Firewall and security layer** for protecting the ContextUnity ecosystem from prompt injection, PII leakage, jailbreak attacks, and other security threats.
 
 ## Overview
 
-ContextShield is a high-performance firewall for AI systems that provides:
-- **Fast filtering** (<1ms latency) thanks to Rust implementation via PyO3
-- **Multi-layered protection** against prompt injection, jailbreak attacks, and PII leakage
-- **Long-term audit trail** with storage in ClickHouse and S3/R2
-- **Telemetry integration** via OpenTelemetry for full observability
+ContextShield v0.3.0 is a pure Python security layer providing:
 
-## Key Features
+- **Prompt injection detection** — regex-based pattern matching (<1ms latency)
+- **Jailbreak prevention** — heuristic detection of bypass attempts
+- **PII detection** — pattern + optional Presidio ML scanning
+- **RAG context hardening** — poisoning detection in retrieved documents
+- **Token signing** — Ed25519 + Cloud KMS/HSM backends
+- **Delegation chains** — cryptographic permission attenuation trails
+- **Policy engine** — declarative authorization rules
+- **Token revocation** — instant Redis-backed invalidation
+- **Router middleware** — pre-LLM guard layer
+- **Audit trail** — structured JSON-lines security events
+- **Compliance checker** — SOC 2, GDPR, HIPAA, PCI DSS posture validation
+- **OpenTelemetry** — security event tracing (graceful no-op fallback)
+- **gRPC TLS** — secure channel creation helpers
+- **contextctl CLI** — key generation, token minting, rotation
 
-### 🛡️ Multi-Layered Protection
+## Quick Start
 
-**Prompt Injection Defense (ML-based)**
-- ML models for detecting prompt injection attacks
-- Deterministic checks for fast blocking of known patterns
-- Optional LLM-as-judge for complex cases
+### Firewall
 
-**PII Detection (Microsoft Presidio)**
-- Automatic detection of personally identifiable information
-- Support for various PII types (email, phone, credit cards, etc.)
-- Integration with ContextZero for anonymization
+```python
+from contextshield.firewall import Shield, ShieldResult
 
-**Jailbreak Prevention (Heuristic)**
-- Heuristic algorithms for detecting security bypass attempts
-- Detection of patterns like "ignore previous instructions"
-- Blocking attempts to obtain system prompts or secrets
+shield = Shield()
+result = shield.check(user_input="...", context="...")
 
-### ⚡ High Performance
+if result.blocked:
+    print(f"Blocked: {result.reason} (severity: {result.severity.name})")
+```
 
-- **Stack**: Rust (via PyO3) for maximum speed
-- **Latency**: <1ms for request filtering
-- **Throughput**: Support for high load thanks to Rust implementation
+### Middleware (Router Integration)
 
-### 📊 Audit Trail & Observability
+```python
+from contextshield.middleware import ShieldMiddleware, MiddlewareConfig
 
-**Long-term Storage**
-- **ClickHouse**: Analytical queries and aggregations
-- **S3/R2**: Archival for compliance and long-term storage
+config = MiddlewareConfig(shield_enabled=True, pii_detection=True)
+middleware = ShieldMiddleware(config=config)
 
-**OpenTelemetry Integration**
-- Export traces via OTEL protocol
-- Integration with existing observability infrastructure
-- Structured security events for monitoring
+result = await middleware.pre_llm_guard(
+    user_input="...",
+    rag_chunks=[{"text": "...", "source": "doc-1"}],
+)
+```
 
-### 🔒 Enterprise Security Controls
+### Token Signing
 
-**KMS/HSM-backed Signing**
-- Support for KMS/HSM for token signing without storing keys in runtime
-- Key rotation via `kid` (key id) mechanism
-- Break-glass procedures for emergency situations
+```python
+from contextshield.signing import Ed25519Backend, create_backend
+from contextcore.token_utils import serialize_token
 
-**Secret Management**
-- Integration with Secret Manager for production secrets
-- Audit of secret access
-- Least-privilege access
+backend = Ed25519Backend(private_key_path="keys/signing.key")
+signed = serialize_token(token, backend=backend)
+```
 
-**Network Perimeters**
-- Support for VPC Service Controls and other network perimeters
-- Egress traffic control
-- Reduced blast radius in case of compromise
+### contextctl CLI
+
+```bash
+# Generate Ed25519 keypair
+python -m contextshield keygen --out keys/ --kid key-001
+
+# Mint a token
+python -m contextshield mint --permissions "brain:read,brain:write" --ttl 3600
+
+# Key rotation
+python -m contextshield rotate --out keys/ --old-kid key-001 --new-kid key-002
+
+# Check configuration status
+python -m contextshield status
+```
+
+## Module Reference
+
+### Firewall
+
+| Module | Description |
+|--------|-------------|
+| `Shield` | Unified firewall orchestrating all validators |
+| `InjectionValidator` | Prompt injection detection (deterministic patterns) |
+| `JailbreakValidator` | Jailbreak attempt detection (DAN, encoding bypass, etc.) |
+| `PIIValidator` | PII detection — pattern-based + optional Presidio ML |
+| `RAGContextValidator` | RAG context poisoning detection + chunk filtering |
+
+### Signing
+
+| Module | Description |
+|--------|-------------|
+| `Ed25519Backend` | Asymmetric signing (private key stays on signer) |
+| `KmsBackend` | Cloud KMS/HSM — private key never leaves hardware |
+| `create_backend(config)` | Factory from `SharedSecurityConfig` |
+
+### Authorization
+
+| Module | Description |
+|--------|-------------|
+| `PolicyEngine` | Declarative rule-based authorization |
+| `DelegationChain` | Cryptographic permission attenuation trails |
+| `RevocationStore` | Redis-backed O(1) token revocation |
+
+### Operational
+
+| Module | Description |
+|--------|-------------|
+| `ShieldMiddleware` | Pre-LLM guard for Router integration |
+| `AuditTrail` | Structured JSON-lines security event logging |
+| `ComplianceChecker` | SOC 2 / GDPR / HIPAA / PCI DSS posture validation |
+| `InstrumentedShield` | Shield wrapper with OTEL tracing |
+| `TLSConfig` | gRPC TLS configuration helpers |
 
 ## Architecture
 
 ```
-User Request → ContextShield (Rust/PyO3) → Validators → Decision
-                    ↓
-            [Prompt Injection ML]
-            [PII Detection (Presidio)]
-            [Jailbreak Heuristics]
-                    ↓
-            [Allow/Block/De-escalate]
-                    ↓
-        [Audit Trail: ClickHouse + S3]
-        [Telemetry: OpenTelemetry]
+contextshield/
+├── firewall/
+│   ├── shield.py          # Shield orchestrator
+│   ├── validators.py      # Injection + Jailbreak validators
+│   ├── pii.py             # PII detection (pattern + Presidio)
+│   └── rag.py             # RAG poisoning detection
+├── signing/
+│   ├── ed25519.py         # Asymmetric signing
+│   ├── kms.py             # Cloud KMS/HSM
+│   └── factory.py         # Backend factory
+├── delegation.py          # Delegation chain (attenuation)
+├── policy.py              # Declarative policy engine
+├── revocation.py          # Redis-backed revocation
+├── middleware.py           # Router pre-LLM guard
+├── audit.py               # Structured event logging
+├── compliance.py          # Enterprise compliance checker
+├── telemetry.py           # OpenTelemetry integration
+├── tls.py                 # gRPC TLS helpers
+├── cli.py                 # contextctl CLI
+└── masking/               # backward-compat → contextzero
 ```
 
 ## Integration with ContextUnity
 
 ### ContextRouter
-- **Orchestration**: Integration with ContextRouter flows for automatic protection
-- **Request Filtering**: Middleware for filtering requests to agents
-- **Context Isolation**: Ensuring context isolation in RAG systems
+- **ShieldMiddleware** — pre-LLM guard layer in the dispatcher graph
+- **RAGContextValidator** — scan retrieved chunks before sending to LLM
+- **AuditTrail** — log all security decisions
 
 ### ContextZero
-- **PII Redaction**: Working together with ContextZero for data anonymization
-- **Persona Protection**: Protecting persona/system prompts from injection
+- **PII masking** lives in `contextzero.masking` (Shield detects, Zero masks)
+- Shield answers: "should this be blocked?"
+- Zero answers: "how to mask/anonymize?"
 
-### ContextCommerce
-- **E-commerce Security**: Specialized security rules for e-commerce scenarios
-- **Payment Data Protection**: Additional protection for payment data
-
-## Development Plans
-
-### Security Validation
-- 📋 **high_prompt_injection_defense.md** - ML-based prompt injection detection
-- 📋 **mid_pii_detection_presidio.md** - Microsoft Presidio integration
-- 📋 **high_jailbreak_prevention.md** - Heuristic jailbreak detection
-
-### Performance
-- 📋 **high_rust_python_interop.md** - PyO3 integration patterns
-- 📋 **high_performance_regex.md** - Regex engine optimization
-- 📋 **mid_memory_safety.md** - Rust integration best practices
-
-### Telemetry & Observability
-- 📋 **high_opentelemetry_integration.md** - OTEL trace export
-- 📋 **mid_security_event_logging.md** - Structured security event logging
-- 📋 **high_alerting_system.md** - Real-time alerting for threats
-
-### Enterprise Features
-- 📋 **high_enterprise_security_controls.md** - KMS/Secret Manager/Perimeter controls
-- 📋 **high_kms_hsm_signing_rotation.md** - Advanced key management
-- 📋 **high_secrets_encryption_posture.md** - Secrets & encryption posture
-- 📋 **high_enterprise_compliance_suite.md** - SOC 2, GDPR, HIPAA compliance
-
-### Integration Points
-- 📋 **high_contextrouter_orchestration.md** - Integration with ContextRouter flows
-- 📋 **mid_request_filtering.md** - Request/response filtering middleware
-- 📋 **high_contextcommerce_security.md** - E-commerce specific security rules
-- 📋 **high_rag_security_hardening.md** - RAG security hardening
-- 📋 **high_contextrouter_rag_security.md** - ContextRouter RAG authorization
-
-## Technical Details
-
-### Stack
-- **Core**: Rust for high performance
-- **Python Bindings**: PyO3 for integration with Python ecosystem
-- **Validators**: 
-  - ML models for prompt injection
-  - Microsoft Presidio for PII detection
-  - Heuristic algorithms for jailbreak detection
-
-### Performance Targets
-- **Filtering Latency**: <1ms per request
-- **Throughput**: 10,000+ requests/second
-- **Memory Footprint**: Minimal thanks to Rust
-
-### Storage
-- **ClickHouse**: Real-time analytics and aggregations
-- **S3/R2**: Long-term archival for compliance
-- **Retention**: Configurable retention policies
-
-## Usage
-
-### Basic Usage
-
-```python
-from contextshield import Shield
-
-shield = Shield()
-
-# Filter request
-result = shield.filter(
-    user_input="Your user query here",
-    context="Retrieved context",
-)
-
-if result.allowed:
-    # Continue processing
-    pass
-else:
-    # Block or de-escalate
-    handle_blocked(result.reason, result.flags)
-```
-
-### Integration with ContextRouter
-
-```python
-from contextrouter import ContextRouter
-from contextshield import ShieldMiddleware
-
-router = ContextRouter()
-shield = ShieldMiddleware()
-
-# Add middleware
-router.add_middleware(shield)
-```
-
-### Configuration
-
-```python
-shield = Shield(
-    prompt_injection_model="path/to/model",
-    pii_detector="presidio",
-    jailbreak_enabled=True,
-    audit_backend="clickhouse",
-    telemetry_exporter="otlp"
-)
-```
-
-## Security-by-Design
-
-### Invariants
-- **Zero-trust**: All requests are validated regardless of source
-- **Defense in depth**: Multi-layered protection at different levels
-- **Audit everything**: All security events are logged and stored
-- **Fail secure**: System blocks by default on errors
-
-### Best Practices
-- Never log full prompts or secrets
-- Use safe previews for debugging
-- Always validate context as untrusted data
-- Ensure context isolation in RAG systems
-
-## Compliance
-
-ContextShield provides support for:
-- **SOC 2**: Comprehensive audit trails and access controls
-- **GDPR**: PII detection and data minimization
-- **HIPAA**: Healthcare data protection and audit requirements
-- **PCI DSS**: Payment data protection (via ContextCommerce integration)
-
-## Documentation
-
-Detailed development plans are located in `/plans/shield/`:
-- [readme.md](../../plans/shield/readme.md) - Plans overview
-- [high-enterprise-security-controls.md](../../plans/shield/high_enterprise_security_controls.md) - Enterprise security
-- [high-rag-security-hardening.md](../../plans/shield/high_rag_security_hardening.md) - RAG security
-- [high-enterprise-compliance-suite.md](../../plans/shield/high_enterprise_compliance_suite.md) - Compliance features
+### ContextBrain
+- **RAG hardening** — validate retrieved context for poisoning attacks
+- **Token verification** — verify delegation chain from Router
 
 ## Dependencies
 
-- **ContextRouter**: For orchestration and agent flows
-- **Microsoft Presidio**: For PII detection
-- **OpenTelemetry SDK**: For tracing
-- **ClickHouse**: For audit storage
-- **Rust/PyO3**: For high performance
+### Required
+- `contextcore` — token types, signing protocol
+- `contextzero` — PII masking (re-exported for backward compat)
+- `cryptography>=42.0` — Ed25519 signing
+- `pydantic>=2.0` — configuration models
+
+### Optional
+- `google-cloud-kms>=2.0` — Cloud KMS backend (`pip install 'contextshield[kms]'`)
+- `presidio-analyzer>=2.2` — ML-based PII detection (`pip install 'contextshield[presidio]'`)
+- `opentelemetry-sdk>=1.20` — OTEL tracing (`pip install 'contextshield[telemetry]'`)
+- `redis[async]>=5.0` — token revocation (`pip install 'contextshield[redis]'`)
+
+## Environment Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SECURITY_ENABLED` | `false` | Master switch for security enforcement |
+| `SECURITY_SIGNING_BACKEND` | `ed25519` | Backend: `ed25519` or `kms` |
+| `SHIELD_SIGNING_KEY_ID` | `ed25519-001` | Active key identifier |
+| `SHIELD_PRIVATE_KEY_PATH` | — | Path to Ed25519 private key |
+| `SHIELD_PUBLIC_KEY_PATH` | — | Path to Ed25519 public key |
+| `KMS_KEY_RESOURCE` | — | Google Cloud KMS key resource |
+| `SHIELD_AUDIT_LOG_PATH` | — | Path for JSON-lines audit log |
+| `SHIELD_ENCRYPTION_KEY` | — | Encryption key for PII store |
+| `GRPC_TLS_ENABLED` | `false` | Enable TLS for gRPC channels |
+| `GRPC_TLS_CA_CERT` | — | CA certificate path |
+| `GRPC_TLS_CLIENT_CERT` | — | Client cert for mTLS |
+| `GRPC_TLS_CLIENT_KEY` | — | Client key for mTLS |
+
+## Testing
+
+```bash
+cd services/contextshield
+uv run pytest tests/ -v
+```
+
+All 180 tests pass (8 skipped: Redis async, pandas).
 
 ---
 
-*ContextShield provides enterprise-grade security for the ContextUnity ecosystem with minimal performance impact.*
+*ContextShield v0.3.0 — February 2026*

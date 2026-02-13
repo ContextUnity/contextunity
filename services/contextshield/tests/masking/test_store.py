@@ -3,7 +3,7 @@
 import pytest
 
 from contextshield.masking.store import MappingStore
-from contextshield.masking.encryption import FernetBackend, PlaintextBackend
+from contextshield.masking.encryption import FernetBackend
 
 
 @pytest.fixture
@@ -16,6 +16,7 @@ def store():
 def encrypted_store():
     """In-memory store with Fernet encryption."""
     from cryptography.fernet import Fernet
+
     key = Fernet.generate_key()
     return MappingStore(
         session_id="test-encrypted",
@@ -34,8 +35,7 @@ class TestConsistency:
 
     def test_consistent_across_calls(self, store):
         tokens = [
-            store.get_or_create_token("Smith J.D.", "doctor", "DOC")
-            for _ in range(10)
+            store.get_or_create_token("Smith J.D.", "doctor", "DOC") for _ in range(10)
         ]
         assert len(set(tokens)) == 1
 

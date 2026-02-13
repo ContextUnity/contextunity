@@ -1,18 +1,29 @@
-"""ContextShield Masking — PII masking gateway (business-agnostic).
+"""ContextShield Masking — DEPRECATED. Use contextzero.masking instead.
 
-Core classes:
-    PIIMasker      — mask PII in text and DataFrames
-    PIIUnmasker    — unmask PII tokens back to real values
-    MappingStore   — encrypted storage for PII↔token mappings
-    MaskingConfig  — configuration for masking rules
-    EntityRule     — per-entity-type masking rule
-    PostMaskScanner — validates no PII leaked through (optional)
+This module re-exports from contextzero.masking for backward compatibility.
+All masking functionality has been moved to the ContextZero package.
+
+Migration:
+    # Before (deprecated)
+    from contextshield.masking import PIIMasker, PIIUnmasker, MappingStore
+
+    # After (recommended)
+    from contextzero.masking import PIIMasker, PIIUnmasker, MappingStore
 """
 
-from contextshield.masking.config import EntityRule, MaskingConfig
-from contextshield.masking.masker import PIIMasker
-from contextshield.masking.store import MappingStore
-from contextshield.masking.unmasker import PIIUnmasker
+import warnings
+
+warnings.warn(
+    "contextshield.masking is deprecated — use contextzero.masking instead. "
+    "This re-export will be removed in contextshield 0.4.0.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
+from contextzero.masking.config import EntityRule, MaskingConfig  # noqa: E402
+from contextzero.masking.masker import PIIMasker  # noqa: E402
+from contextzero.masking.store import MappingStore  # noqa: E402
+from contextzero.masking.unmasker import PIIUnmasker  # noqa: E402
 
 __all__ = [
     "PIIMasker",

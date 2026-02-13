@@ -101,12 +101,14 @@ class Shield:
             except Exception as e:
                 logger.error("Validator %s failed: %s", validator.name, e)
                 if self._fail_closed:
-                    result.flags.append(ValidatorResult(
-                        validator=validator.name,
-                        passed=False,
-                        severity=Severity.HIGH,
-                        reason=f"Validator error: {e}",
-                    ))
+                    result.flags.append(
+                        ValidatorResult(
+                            validator=validator.name,
+                            passed=False,
+                            severity=Severity.HIGH,
+                            reason=f"Validator error: {e}",
+                        )
+                    )
 
         # Decision: block if any validator flagged
         if result.flags:

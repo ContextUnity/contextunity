@@ -20,7 +20,11 @@ logger = logging.getLogger(__name__)
 
 # Transforms for special columns
 TRANSFORMS = {
-    "age_bucket": lambda v: f"{(int(v) // 10) * 10}-{(int(v) // 10) * 10 + 9}" if str(v).isdigit() else str(v),
+    "age_bucket": lambda v: (
+        f"{(int(v) // 10) * 10}-{(int(v) // 10) * 10 + 9}"
+        if str(v).isdigit()
+        else str(v)
+    ),
 }
 
 
@@ -60,6 +64,7 @@ class PIIMasker:
 
         masked = text
         for rule, pattern in self._compiled_patterns:
+
             def _replace(match: re.Match, r: EntityRule = rule) -> str:
                 real_value = match.group(0)
                 return self._store.get_or_create_token(
@@ -140,7 +145,9 @@ class PIIMasker:
 
         return result
 
-    def mask_dict(self, data: dict, column_rules: dict[str, EntityRule] | None = None) -> dict:
+    def mask_dict(
+        self, data: dict, column_rules: dict[str, EntityRule] | None = None
+    ) -> dict:
         """Mask PII values in a dict using column_rules.
 
         Args:

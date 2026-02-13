@@ -1,33 +1,119 @@
-"""ContextShield — AI Firewall and PII masking for ContextUnity.
+"""ContextShield — AI Firewall and security layer for ContextUnity (Pro).
 
-PII Masking (Sandwich Architecture):
-    from contextshield.masking import PIIMasker, PIIUnmasker, MappingStore
-    from contextshield.masking import MaskingConfig, EntityRule
+Firewall (Prompt Injection / Jailbreak / PII Detection):
+    from contextshield.firewall import Shield, ShieldResult, PIIValidator
+    from contextshield.firewall import RAGContextValidator
 
-Firewall (Prompt Injection / Jailbreak Detection):
-    from contextshield.firewall import Shield, ShieldResult
+Signing (Ed25519 / KMS):
+    from contextshield.signing import Ed25519Backend, KmsBackend, create_backend
+
+Policy Engine (Declarative Authorization):
+    from contextshield.policy import PolicyEngine, Policy, PolicyResult
+
+Delegation Chain (Cryptographic Attenuation):
+    from contextshield.delegation import DelegationChain, ChainToken
+
+Token Revocation (Instant Invalidation):
+    from contextshield.revocation import RevocationStore
+
+Router Middleware (Pre-LLM Guard):
+    from contextshield.middleware import ShieldMiddleware, MiddlewareConfig
+
+Audit Trail (Structured Security Events):
+    from contextshield.audit import AuditTrail, AuditEvent
+
+Compliance (Enterprise Security Posture):
+    from contextshield.compliance import ComplianceChecker
+
+OpenTelemetry (Security Tracing):
+    from contextshield.telemetry import shield_span, InstrumentedShield
+
+gRPC TLS (Secure Channels):
+    from contextshield.tls import create_secure_channel, TLSConfig
+
+CLI (contextctl):
+    python -m contextshield keygen|mint|verify|rotate|status
+
+PII Masking (provided by ContextZero):
+    from contextzero.masking import PIIMasker, PIIUnmasker, MappingStore
 """
 
-from contextshield.masking import (
-    PIIMasker,
-    PIIUnmasker,
-    MappingStore,
-    MaskingConfig,
-    EntityRule,
-)
 from contextshield.firewall import (
     Shield,
     ShieldResult,
+    ShieldBlockedError,
+    PIIValidator,
+    RAGContextValidator,
+)
+from contextshield.policy import (
+    PolicyEngine,
+    Policy,
+    PolicyResult,
+    PermissionCondition,
+    TenantCondition,
+    OperationCondition,
+    TimeCondition,
+    ContextCondition,
+)
+from contextshield.delegation import (
+    DelegationChain,
+    ChainToken,
+    AttenuationBlock,
+)
+from contextshield.revocation import (
+    RevocationStore,
+)
+from contextshield.audit import (
+    AuditTrail,
+    AuditEvent,
+    AuditEventType,
+)
+from contextshield.middleware import (
+    ShieldMiddleware,
+    MiddlewareConfig,
+    MiddlewareResult,
+)
+from contextshield.compliance import (
+    ComplianceChecker,
+    ComplianceReport,
+)
+from contextshield.tls import (
+    TLSConfig,
 )
 
 __all__ = [
-    # Masking
-    "PIIMasker",
-    "PIIUnmasker",
-    "MappingStore",
-    "MaskingConfig",
-    "EntityRule",
     # Firewall
     "Shield",
     "ShieldResult",
+    "ShieldBlockedError",
+    "PIIValidator",
+    "RAGContextValidator",
+    # Policy engine
+    "PolicyEngine",
+    "Policy",
+    "PolicyResult",
+    "PermissionCondition",
+    "TenantCondition",
+    "OperationCondition",
+    "TimeCondition",
+    "ContextCondition",
+    # Delegation chain
+    "DelegationChain",
+    "ChainToken",
+    "AttenuationBlock",
+    # Revocation
+    "RevocationStore",
+    # Audit
+    "AuditTrail",
+    "AuditEvent",
+    "AuditEventType",
+    # Middleware
+    "ShieldMiddleware",
+    "MiddlewareConfig",
+    "MiddlewareResult",
+    # Compliance
+    "ComplianceChecker",
+    "ComplianceReport",
+    # TLS
+    "TLSConfig",
 ]

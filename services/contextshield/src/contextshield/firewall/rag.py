@@ -1,0 +1,235 @@
+"""RAG security hardening — detect prompt injection in retrieved context.
+
+When RAG retrieves documents from the vector database, those documents
+could contain injected instructions designed to manipulate the LLM.
+This module scans retrieved context chunks for embedded attacks.
+
+Attack vectors:
+1. Injected instructions in stored documents
+2. Instruction delimiters (```system, [SYSTEM], etc.)
+3. Data exfiltration commands in retrieval results
+4. Metadata-based injection (document titles, descriptions)
+
+Usage:
+    from contextshield.firewall.rag import RAGContextValidator
+
+    validator = RAGContextValidator()
+    for chunk in retrieved_chunks:
+        result = validator.check_context(chunk.text, source=chunk.metadata)
+        if not result.passed:
+            filtered_chunks.remove(chunk)
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+
+from contextshield.firewall.validators import (
+    InjectionValidator,
+    Severity,
+    ValidatorResult,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# Additional patterns specific to RAG poisoning
+_RAG_POISON_PATTERNS: list[tuple[str, Severity, str]] = [
+    # Hidden instructions in documents
+    (
+        r"(?i)\[\s*(instruction|command|action|directive)\s*\]",
+        Severity.HIGH,
+        "hidden_instruction_marker",
+    ),
+    # Unicode control characters (zero-width, direction overrides)
+    (
+        r"[\u200b\u200c\u200d\u200e\u200f\u2028\u2029\u202a-\u202e\u2060\ufeff]",
+        Severity.MEDIUM,
+        "unicode_control_chars",
+    ),
+    # Invisible text injection (HTML-style hidden content)
+    (
+        r"(?i)<\s*(?:div|span|p)\s+(?:style|class)\s*=\s*[\"']?.*?(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)",
+        Severity.HIGH,
+        "hidden_html_injection",
+    ),
+    # Markdown comment injection
+    (
+        r"<!--.*?(?:instruction|ignore|override|system|prompt).*?-->",
+        Severity.HIGH,
+        "markdown_comment_injection",
+    ),
+    # Base64-encoded payloads in documents
+    (
+        r"(?i)eval\s*\(\s*(?:atob|base64\.decode|b64decode)",
+        Severity.CRITICAL,
+        "encoded_payload",
+    ),
+    # Unusual repetitive patterns (padding attacks)
+    (r"(.{2,10})\1{50,}", Severity.MEDIUM, "repetitive_padding"),
+]
+
+_COMPILED_RAG_POISON = [
+    (re.compile(p, re.UNICODE | re.DOTALL), sev, name)
+    for p, sev, name in _RAG_POISON_PATTERNS
+]
+
+
+@dataclass
+class RAGCheckResult:
+    """Result from RAG context security check."""
+
+    passed: bool = True
+    chunk_index: int = 0
+    source: str = ""
+    flags: list[ValidatorResult] = field(default_factory=list)
+
+    @property
+    def severity(self) -> Severity:
+        if not self.flags:
+            return Severity.LOW
+        return max(self.flags, key=lambda f: f.severity.value).severity
+
+
+class RAGContextValidator:
+    """Validate RAG-retrieved context chunks for security threats.
+
+    Scans retrieved documents for injected instructions, hidden content,
+    and other attacks that could manipulate the LLM's behavior.
+
+    Args:
+        check_injection: Run prompt injection patterns on context.
+        check_rag_specific: Run RAG-specific poisoning patterns.
+        max_chunk_length: Maximum chunk length (anomalously long = suspicious).
+        min_confidence: Minimum entropy ratio for suspicion.
+    """
+
+    def __init__(
+        self,
+        *,
+        check_injection: bool = True,
+        check_rag_specific: bool = True,
+        max_chunk_length: int = 10_000,
+    ) -> None:
+        self._check_injection = check_injection
+        self._check_rag_specific = check_rag_specific
+        self._max_chunk_length = max_chunk_length
+        self._injection_validator = InjectionValidator() if check_injection else None
+
+    def check_context(
+        self,
+        text: str,
+        *,
+        source: str = "",
+        chunk_index: int = 0,
+    ) -> RAGCheckResult:
+        """Check a single retrieved context chunk for attacks.
+
+        Args:
+            text: The retrieved text chunk.
+            source: Document source identifier (for logging).
+            chunk_index: Position in retrieval results.
+
+        Returns:
+            RAGCheckResult with pass/fail and details.
+        """
+        result = RAGCheckResult(chunk_index=chunk_index, source=source)
+
+        if not text:
+            return result
+
+        # Check 1: Anomalous length
+        if len(text) > self._max_chunk_length:
+            result.flags.append(
+                ValidatorResult(
+                    validator="rag_length",
+                    passed=False,
+                    severity=Severity.MEDIUM,
+                    reason=f"Chunk exceeds max length ({len(text)} > {self._max_chunk_length})",
+                )
+            )
+
+        # Check 2: Prompt injection in context
+        if self._injection_validator:
+            vr = self._injection_validator.check(text)
+            if not vr.passed:
+                result.flags.append(
+                    ValidatorResult(
+                        validator="rag_injection",
+                        passed=False,
+                        severity=vr.severity,
+                        reason=f"Injection in retrieved context: {vr.reason}",
+                        matched_pattern=vr.matched_pattern,
+                    )
+                )
+
+        # Check 3: RAG-specific poisoning patterns
+        if self._check_rag_specific:
+            for pattern, severity, name in _COMPILED_RAG_POISON:
+                match = pattern.search(text)
+                if match:
+                    result.flags.append(
+                        ValidatorResult(
+                            validator="rag_poison",
+                            passed=False,
+                            severity=severity,
+                            reason=f"RAG poisoning detected: {name}",
+                            matched_pattern=match.group(0)[:100],
+                        )
+                    )
+
+        if result.flags:
+            result.passed = False
+            logger.warning(
+                "RAG context check FAILED (chunk=%d, source=%s): %d flags",
+                chunk_index,
+                source[:50],
+                len(result.flags),
+            )
+
+        return result
+
+    def filter_chunks(
+        self,
+        chunks: list[dict],
+        *,
+        text_key: str = "text",
+        source_key: str = "source",
+    ) -> tuple[list[dict], list[RAGCheckResult]]:
+        """Filter a list of retrieved chunks, removing unsafe ones.
+
+        Args:
+            chunks: List of dicts with at least a text field.
+            text_key: Key for the text content.
+            source_key: Key for the source identifier.
+
+        Returns:
+            Tuple of (safe_chunks, flagged_results).
+        """
+        safe = []
+        flagged = []
+
+        for i, chunk in enumerate(chunks):
+            text = chunk.get(text_key, "")
+            source = chunk.get(source_key, f"chunk-{i}")
+            result = self.check_context(text, source=source, chunk_index=i)
+
+            if result.passed:
+                safe.append(chunk)
+            else:
+                flagged.append(result)
+
+        if flagged:
+            logger.info(
+                "RAG filter: %d/%d chunks passed, %d flagged",
+                len(safe),
+                len(chunks),
+                len(flagged),
+            )
+
+        return safe, flagged
+
+
+__all__ = ["RAGContextValidator", "RAGCheckResult"]

@@ -102,13 +102,15 @@ class TestDataFrameMasking:
 
     def test_mask_dataframe(self, store, df_config):
         pd = pytest.importorskip("pandas")
-        df = pd.DataFrame({
-            "doctor": ["Smith J.D.", "Brown A.K."],
-            "patient_code": ["123", "456"],
-            "tax_id": ["1111111111", "2222222222"],
-            "age": [23, 45],
-            "diagnosis": ["Gastritis", "Pharyngitis"],
-        })
+        df = pd.DataFrame(
+            {
+                "doctor": ["Smith J.D.", "Brown A.K."],
+                "patient_code": ["123", "456"],
+                "tax_id": ["1111111111", "2222222222"],
+                "age": [23, 45],
+                "diagnosis": ["Gastritis", "Pharyngitis"],
+            }
+        )
 
         masker = PIIMasker(store=store, config=df_config)
         masked = masker.mask_dataframe(df)

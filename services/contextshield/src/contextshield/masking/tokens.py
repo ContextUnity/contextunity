@@ -19,7 +19,9 @@ from typing import Literal
 class TokenGenerator:
     """Generate PII replacement tokens with configurable style."""
 
-    def __init__(self, style: Literal["random_hex", "uuid", "sequential"] = "random_hex") -> None:
+    def __init__(
+        self, style: Literal["random_hex", "uuid", "sequential"] = "random_hex"
+    ) -> None:
         self._style = style
         self._counters: dict[str, int] = {}
 

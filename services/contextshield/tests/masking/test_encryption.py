@@ -11,6 +11,7 @@ class TestFernetBackend:
     @pytest.fixture
     def backend(self):
         from cryptography.fernet import Fernet
+
         return FernetBackend(Fernet.generate_key())
 
     def test_encrypt_decrypt_roundtrip(self, backend):
@@ -31,6 +32,7 @@ class TestFernetBackend:
 
     def test_string_key(self):
         from cryptography.fernet import Fernet
+
         key = Fernet.generate_key().decode("utf-8")
         backend = FernetBackend(key)  # String key should work
         assert backend.decrypt(backend.encrypt("test")) == "test"
@@ -49,6 +51,7 @@ class TestPlaintextBackend:
 
     def test_roundtrip(self):
         import warnings
+
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             backend = PlaintextBackend()
@@ -56,6 +59,7 @@ class TestPlaintextBackend:
 
     def test_readable(self):
         import warnings
+
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             backend = PlaintextBackend()

@@ -1,9 +1,10 @@
-"""ContextShield Firewall — prompt injection and jailbreak detection.
+"""ContextShield Firewall — prompt injection, jailbreak, and PII detection.
 
 Multi-layered protection:
 1. Deterministic pattern matching (fast, <1ms)
 2. Heuristic jailbreak detection
-3. Optional ML-based classifier (future)
+3. PII detection (pattern + Presidio)
+4. RAG context validation (poisoning detection)
 
 Usage:
     from contextshield.firewall import Shield, ShieldResult
@@ -14,17 +15,25 @@ Usage:
         handle_blocked(result.reason)
 """
 
-from contextshield.firewall.shield import Shield, ShieldResult
+from contextshield.firewall.shield import Shield, ShieldResult, ShieldBlockedError
 from contextshield.firewall.validators import (
     InjectionValidator,
     JailbreakValidator,
+    Severity,
     ValidatorResult,
 )
+from contextshield.firewall.pii import PIIValidator
+from contextshield.firewall.rag import RAGContextValidator, RAGCheckResult
 
 __all__ = [
     "Shield",
     "ShieldResult",
+    "ShieldBlockedError",
     "InjectionValidator",
     "JailbreakValidator",
+    "PIIValidator",
+    "RAGContextValidator",
+    "RAGCheckResult",
+    "Severity",
     "ValidatorResult",
 ]

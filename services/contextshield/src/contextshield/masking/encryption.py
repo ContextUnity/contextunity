@@ -53,8 +53,7 @@ class PlaintextBackend:
 
     def __init__(self) -> None:
         warnings.warn(
-            "PlaintextBackend provides NO encryption. "
-            "Use FernetBackend in production.",
+            "PlaintextBackend provides NO encryption. Use FernetBackend in production.",
             UserWarning,
             stacklevel=2,
         )

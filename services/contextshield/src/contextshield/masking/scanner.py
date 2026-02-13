@@ -54,7 +54,9 @@ class PostMaskScanner:
                 from presidio_analyzer import AnalyzerEngine
 
                 self._presidio = AnalyzerEngine()
-                logger.info("Presidio analyzer initialized for language: %s", presidio_language)
+                logger.info(
+                    "Presidio analyzer initialized for language: %s", presidio_language
+                )
             except ImportError:
                 logger.warning(
                     "presidio-analyzer not installed — ML-based PII detection disabled. "
@@ -78,34 +80,40 @@ class PostMaskScanner:
             words = text.split()
             for i, word in enumerate(words):
                 if self._hash(word) in self._known_hashes:
-                    leaks.append(PIILeak(
-                        column=source,
-                        row=i,
-                        leak_type="known_value",
-                        value_preview=word[:20],
-                    ))
+                    leaks.append(
+                        PIILeak(
+                            column=source,
+                            row=i,
+                            leak_type="known_value",
+                            value_preview=word[:20],
+                        )
+                    )
                 # Also check bigrams (for names like "John D.")
                 if i + 1 < len(words):
                     bigram = f"{word} {words[i + 1]}"
                     if self._hash(bigram) in self._known_hashes:
-                        leaks.append(PIILeak(
-                            column=source,
-                            row=i,
-                            leak_type="known_value",
-                            value_preview=bigram[:20],
-                        ))
+                        leaks.append(
+                            PIILeak(
+                                column=source,
+                                row=i,
+                                leak_type="known_value",
+                                value_preview=bigram[:20],
+                            )
+                        )
 
         # Strategy 2: Presidio (if available)
         if self._presidio:
             try:
                 results = self._presidio.analyze(text, language=self._language)
                 for result in results:
-                    leaks.append(PIILeak(
-                        column=source,
-                        row=0,
-                        leak_type="presidio",
-                        entities=[result.entity_type],
-                    ))
+                    leaks.append(
+                        PIILeak(
+                            column=source,
+                            row=0,
+                            leak_type="presidio",
+                            entities=[result.entity_type],
+                        )
+                    )
             except Exception as e:
                 logger.warning("Presidio analysis failed: %s", e)
 
@@ -130,24 +138,28 @@ class PostMaskScanner:
 
                 # Strategy 1: known value hash match
                 if self._known_hashes and self._hash(value) in self._known_hashes:
-                    leaks.append(PIILeak(
-                        column=col,
-                        row=idx,
-                        leak_type="known_value",
-                        value_preview=value[:20],
-                    ))
+                    leaks.append(
+                        PIILeak(
+                            column=col,
+                            row=idx,
+                            leak_type="known_value",
+                            value_preview=value[:20],
+                        )
+                    )
 
                 # Strategy 2: Presidio
                 if self._presidio:
                     try:
                         results = self._presidio.analyze(value, language=self._language)
                         for result in results:
-                            leaks.append(PIILeak(
-                                column=col,
-                                row=idx,
-                                leak_type="presidio",
-                                entities=[result.entity_type],
-                            ))
+                            leaks.append(
+                                PIILeak(
+                                    column=col,
+                                    row=idx,
+                                    leak_type="presidio",
+                                    entities=[result.entity_type],
+                                )
+                            )
                     except Exception:
                         pass
 
@@ -160,6 +172,6 @@ class PIILeakageError(Exception):
     def __init__(self, leaks: list[PIILeak]) -> None:
         self.leaks = leaks
         details = ", ".join(
-            f"{l.column}[{l.row}]:{l.leak_type}" for l in leaks[:5]
+            f"{leak.column}[{leak.row}]:{leak.leak_type}" for leak in leaks[:5]
         )
         super().__init__(f"PII detected in {len(leaks)} location(s): {details}")
