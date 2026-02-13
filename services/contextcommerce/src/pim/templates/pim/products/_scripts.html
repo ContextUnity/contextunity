@@ -1,0 +1,662 @@
+{# Product detail — All JavaScript (Alpine.js component + AG Grid init) #}
+
+<script>
+    let _productsRef = null;
+
+    function productsPage() {
+        return {
+            modalOpen: false,
+            p: {},
+            tab: 'info',
+            lang: 'uk',
+            expandedVar: null,
+            draggingImageId: null,
+            draggingFromId: null,
+            dragOverTarget: null,
+            lightboxOpen: false,
+            lightboxImages: [],
+            lightboxIndex: 0,
+            lightboxActions: [],
+            lightboxOwnerId: null,
+            editing: false,
+            saving: false,
+            syncing: false,
+            draft: {},
+            options: { brands: [], categories: [], product_classes: [], attributes: [] },
+            optionsLoaded: false,
+            newAttrId: '',
+            newAttrVal: '',
+            ckUk: null,
+            ckEn: null,
+            ckSyncStatus: '',
+            gridApi: null,
+            uploadProgress: null,
+            showUrlUpload: null,
+            galleryOpen: false,
+            galleryImages: [],
+            galleryIndex: 0,
+
+            get variantAttrKeys() {
+                if (!this.p.children) return [];
+                const keys = new Set();
+                this.p.children.forEach(c => Object.keys(c.attributes || {}).forEach(k => keys.add(k)));
+                return [...keys];
+            },
+
+            // ─── Detail & Modal ───
+
+            openDetail(id) {
+                this.modalOpen = true;
+                this.p = {};
+                this.tab = 'info';
+                this.expandedVar = null;
+                this.editing = false;
+                fetch(`/pim/products/api/${id}/`)
+                    .then(r => r.json())
+                    .then(data => {
+                        this.p = data;
+                        this.$nextTick(() => lucide.createIcons());
+                    });
+                // Push product ID to URL for deep linking
+                const url = new URL(window.location);
+                url.searchParams.set('product', id);
+                window.history.pushState({ productId: id }, '', url);
+            },
+
+            /** Reload product data without resetting tab/state (used after image ops). */
+            refreshDetail(id) {
+                const pid = id || this.p.id;
+                if (!pid) return;
+                fetch(`/pim/products/api/${pid}/`)
+                    .then(r => r.json())
+                    .then(data => {
+                        this.p = data;
+                        this.$nextTick(() => lucide.createIcons());
+                    });
+            },
+
+            closeModal() {
+                this.destroyCk();
+                this.modalOpen = false;
+                this.editing = false;
+                // Clear product from URL
+                const url = new URL(window.location);
+                url.searchParams.delete('product');
+                window.history.pushState({}, '', url);
+            },
+
+            // ─── Gallery from product list ───
+
+            async openGallery(productId) {
+                try {
+                    const res = await fetch(`/pim/products/api/${productId}/`);
+                    const data = await res.json();
+                    const imgs = (data.images || []).map(i => i.url);
+                    // Also include child images
+                    (data.children || []).forEach(c => {
+                        (c.images || []).forEach(i => { if (i.url) imgs.push(i.url); });
+                    });
+                    if (!imgs.length) return;
+                    this.galleryImages = imgs;
+                    this.galleryIndex = 0;
+                    this.galleryOpen = true;
+                } catch (e) {
+                    console.error('Gallery load error:', e);
+                }
+            },
+
+            closeGallery() {
+                this.galleryOpen = false;
+                this.galleryImages = [];
+                this.galleryIndex = 0;
+            },
+
+            // ─── Editing ───
+
+            startEdit() {
+                if (!this.optionsLoaded) {
+                    fetch('/pim/products/api/options/')
+                        .then(r => r.json())
+                        .then(data => { this.options = data; this.optionsLoaded = true; });
+                }
+                this.draft = {
+                    title: this.p.title,
+                    title_en: this.p.title_en || '',
+                    upc: this.p.upc || '',
+                    description: this.p.description || '',
+                    description_en: this.p.description_en || '',
+                    brand_id: this.p.brand_id || '',
+                    product_class_id: this.p.product_class_id || '',
+                    is_public: !!this.p.is_public,
+                    category_ids: (this.p.categories || []).map(c => String(c.id)),
+                    attr_values: JSON.parse(JSON.stringify(this.p.attr_values || [])),
+                    deleted_attrs: [],
+                    new_attrs: [],
+                    meta_title: this.p.meta_title || '',
+                    meta_title_en: this.p.meta_title_en || '',
+                    meta_description: this.p.meta_description || '',
+                    meta_description_en: this.p.meta_description_en || '',
+                    slug: this.p.slug || '',
+                };
+                this.editing = true;
+                this.$nextTick(() => {
+                    this.initCk();
+                    lucide.createIcons();
+                });
+            },
+
+            cancelEdit() {
+                this.destroyCk();
+                // Clear pending delete flags
+                if (this.p.children) {
+                    this.p.children.forEach(c => c._pendingDelete = false);
+                }
+                this.editing = false;
+            },
+
+            async saveEdit() {
+                this.saving = true;
+                try {
+                    this.syncCk();
+                    const body = {
+                        title: this.draft.title,
+                        title_en: this.draft.title_en,
+                        upc: this.draft.upc,
+                        description: this.draft.description,
+                        description_en: this.draft.description_en,
+                        brand_id: this.draft.brand_id ? Number(this.draft.brand_id) : null,
+                        product_class_id: this.draft.product_class_id ? Number(this.draft.product_class_id) : null,
+                        is_public: this.draft.is_public,
+                        category_ids: this.draft.category_ids.map(Number),
+                        seo: {
+                            meta_title: this.draft.meta_title || '',
+                            meta_description: this.draft.meta_description || '',
+                            slug: this.draft.slug || '',
+                        },
+                        seo_en: {
+                            meta_title: this.draft.meta_title_en || '',
+                            meta_description: this.draft.meta_description_en || '',
+                        },
+                        attr_updates: [
+                            ...this.draft.attr_values.filter(a => a.id).map(a => ({ action: 'update', id: a.id, value: a.value })),
+                            ...this.draft.deleted_attrs.map(id => ({ action: 'delete', id })),
+                            ...this.draft.new_attrs.map(a => ({ action: 'add', attribute_id: a.attribute_id, value: a.value })),
+                        ],
+                    };
+                    const res = await fetch(`/pim/products/api/${this.p.id}/save/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                    if (res.ok) {
+                        // Delete pending variants
+                        const toDelete = (this.p.children || []).filter(c => c._pendingDelete);
+                        for (const child of toDelete) {
+                            try {
+                                await fetch(`/pim/products/api/${child.id}/variant/delete/`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                });
+                            } catch (e) { console.error('Delete variant failed:', e); }
+                        }
+                        this.destroyCk();
+                        this.editing = false;
+                        this.openDetail(this.p.id);
+                        if (this.gridApi) this.gridApi.purgeInfiniteCache();
+                    } else {
+                        const errText = await res.text();
+                        console.error('Save failed:', res.status, errText);
+                        alert('Save failed: ' + res.status);
+                    }
+                } catch (e) {
+                    console.error('Save error:', e);
+                    alert('Save error: ' + e.message);
+                } finally {
+                    this.saving = false;
+                }
+            },
+
+            // ─── Attributes ───
+
+            addAttr() {
+                if (!this.newAttrId || !this.newAttrVal) return;
+                const attr = this.options.attributes.find(a => a.id == this.newAttrId);
+                if (!attr) return;
+                const isClassAttr = !!(this.draft.product_class_id && attr.product_class_id == this.draft.product_class_id);
+                this.draft.attr_values.push({ id: null, attribute_id: attr.id, name: attr.name, value: this.newAttrVal, type: attr.type, is_class_attr: isClassAttr });
+                this.draft.new_attrs.push({ attribute_id: attr.id, value: this.newAttrVal });
+                this.newAttrId = '';
+                this.newAttrVal = '';
+            },
+
+            onProductClassChange() {
+                const classId = this.draft.product_class_id;
+                if (!classId) return;
+                // Re-flag all existing attr_values based on new class
+                const classAttrIds = this.options.attributes.filter(a => a.product_class_id == classId).map(a => a.id);
+                for (const av of this.draft.attr_values) {
+                    av.is_class_attr = classAttrIds.includes(av.attribute_id);
+                }
+                // Add missing class attrs
+                const classAttrs = this.options.attributes.filter(a => a.product_class_id == classId);
+                for (const attr of classAttrs) {
+                    const exists = this.draft.attr_values.find(av => av.attribute_id == attr.id || av.name == attr.name);
+                    if (!exists) {
+                        this.draft.attr_values.push({
+                            id: null, attribute_id: attr.id, name: attr.name, value: '', type: attr.type, is_class_attr: true
+                        });
+                        this.draft.new_attrs.push({ attribute_id: attr.id, value: '' });
+                    }
+                }
+                this.$nextTick(() => lucide.createIcons());
+            },
+
+            async createNewAttribute(name) {
+                if (!name || !name.trim()) return;
+                try {
+                    const body = {
+                        name: name.trim(),
+                        type: 'text',
+                    };
+                    if (this.draft.product_class_id) {
+                        body.product_class_id = Number(this.draft.product_class_id);
+                    }
+                    const res = await fetch('/pim/products/api/attributes/create/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                    const data = await res.json();
+                    if (data.ok && data.attribute) {
+                        // Add to options cache
+                        this.options.attributes.push(data.attribute);
+                        // Pre-select for value input
+                        this.newAttrId = data.attribute.id;
+                        this.newAttrVal = '';
+                        this.$nextTick(() => {
+                            if (this.$refs.newAttrValInput) this.$refs.newAttrValInput.focus();
+                            lucide.createIcons();
+                        });
+                    } else {
+                        alert('Create attribute failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    console.error('Create attribute failed:', e);
+                    alert('Error creating attribute: ' + e.message);
+                }
+            },
+
+            async assignAttrToClass(attributeId) {
+                if (!this.draft.product_class_id || !attributeId) return;
+                try {
+                    const res = await fetch('/pim/products/api/attributes/assign-class/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            attribute_id: attributeId,
+                            product_class_id: Number(this.draft.product_class_id),
+                        }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                        // Refresh options to get updated product_class_id
+                        const optRes = await fetch('/pim/products/api/options/');
+                        const optData = await optRes.json();
+                        this.options = optData;
+                        this.$nextTick(() => lucide.createIcons());
+                    } else {
+                        alert('Assign failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    console.error('Assign to class failed:', e);
+                }
+            },
+
+            // ─── Images ───
+
+            async uploadFiles(event, productId) {
+                const files = event.target.files;
+                if (!files || !files.length) return;
+                const fd = new FormData();
+                for (const f of files) fd.append('images', f);
+                this.uploadProgress = 0;
+                try {
+                    const xhr = new XMLHttpRequest();
+                    xhr.upload.addEventListener('progress', (e) => {
+                        if (e.lengthComputable) this.uploadProgress = Math.round((e.loaded / e.total) * 100);
+                    });
+                    xhr.onload = () => {
+                        this.uploadProgress = null;
+                        if (xhr.status === 200) this.refreshDetail();
+                    };
+                    xhr.onerror = () => { this.uploadProgress = null; };
+                    xhr.open('POST', `/pim/products/api/${productId}/images/upload/`);
+                    xhr.send(fd);
+                } catch (e) { console.error('Upload failed:', e); this.uploadProgress = null; }
+            },
+
+            handleFileDrop(event, productId) {
+                const files = event.dataTransfer.files;
+                if (!files || !files.length) return;
+                const fakeEvent = { target: { files } };
+                this.uploadFiles(fakeEvent, productId);
+            },
+
+            async uploadImageFromUrl(productId, url) {
+                try {
+                    const res = await fetch(`/pim/products/api/${productId}/images/upload-url/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                        this.refreshDetail();
+                    } else {
+                        alert('URL upload failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) { console.error('URL upload failed:', e); }
+            },
+
+            async deleteImage(productId, imageId) {
+                if (!confirm('Delete this image?')) return;
+                try {
+                    const res = await fetch(`/pim/products/api/${productId}/images/delete/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image_id: imageId }),
+                    });
+                    if (res.ok) this.refreshDetail();
+                } catch (e) { console.error('Delete image failed:', e); }
+            },
+
+            async reorderImages(productId, imageIds) {
+                try {
+                    const res = await fetch(`/pim/products/api/${productId}/images/reorder/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image_ids: imageIds }),
+                    });
+                    if (res.ok) this.refreshDetail();
+                } catch (e) { console.error('Reorder failed:', e); }
+            },
+
+            async moveImage(imageId, targetProductId) {
+                try {
+                    const res = await fetch(`/pim/products/api/${this.p.id}/images/move/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image_id: imageId, target_product_id: targetProductId }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) {
+                        this.refreshDetail();
+                    } else {
+                        alert('Move failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) { console.error('Move image failed:', e); }
+            },
+
+            handleImageDrop(targetProductId) {
+                if (!this.draggingImageId) return;
+                if (this.draggingFromId === targetProductId) return;
+                this.moveImage(this.draggingImageId, targetProductId);
+                this.draggingImageId = null;
+                this.draggingFromId = null;
+                this.dragOverTarget = null;
+            },
+
+            // ─── Lightbox ───
+
+            openLightbox(images, index, ownerId, ownerLabel) {
+                this.lightboxImages = images;
+                this.lightboxIndex = index;
+                this.lightboxOwnerId = ownerId;
+                const actions = [];
+                const self = this;
+                if (ownerId !== this.p.id) {
+                    actions.push({
+                        label: '↑ Move to Parent',
+                        icon: 'arrow-up',
+                        action(img) { self.moveImage(img.id, self.p.id); self.lightboxClose(); }
+                    });
+                }
+                if (this.p.children) {
+                    for (const child of this.p.children) {
+                        if (child.id !== ownerId) {
+                            actions.push({
+                                label: '→ ' + child.title,
+                                icon: 'arrow-right',
+                                action(img) { self.moveImage(img.id, child.id); self.lightboxClose(); }
+                            });
+                        }
+                    }
+                }
+                this.lightboxActions = actions;
+                this.lightboxOpen = true;
+                this.$nextTick(() => lucide.createIcons());
+            },
+
+            lightboxPrev() {
+                if (!this.lightboxImages.length) return;
+                this.lightboxIndex = (this.lightboxIndex - 1 + this.lightboxImages.length) % this.lightboxImages.length;
+            },
+            lightboxNext() {
+                if (!this.lightboxImages.length) return;
+                this.lightboxIndex = (this.lightboxIndex + 1) % this.lightboxImages.length;
+            },
+            lightboxClose() {
+                this.lightboxOpen = false;
+                this.lightboxActions = [];
+            },
+
+            // ─── Variants ───
+
+            async addVariant(opts) {
+                if (typeof opts === 'string') opts = { title: opts };
+                if (!opts) opts = {};
+                let title = opts.title;
+                if (!title) {
+                    title = prompt('Variant title:', `${this.p.title} — variant`);
+                }
+                if (!title) return;
+                try {
+                    const body = { title };
+                    if (opts.upc) body.upc = opts.upc;
+                    if (opts.dealer_product_id) body.dealer_product_id = opts.dealer_product_id;
+                    const res = await fetch(`/pim/products/api/${this.p.id}/variant/add/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                    const data = await res.json();
+                    if (data.ok) { this.openDetail(this.p.id); } else { alert('Failed: ' + (data.error || 'Unknown error')); }
+                } catch (e) { console.error('Add variant failed:', e); }
+            },
+
+            deleteVariant(childId) {
+                const child = this.p.children.find(c => c.id === childId);
+                if (child) {
+                    child._pendingDelete = !child._pendingDelete;
+                }
+            },
+
+            // ─── Sync ───
+
+            async syncWithSite() {
+                this.syncing = true;
+                try {
+                    await new Promise(r => setTimeout(r, 1000));
+                    alert('Sync triggered (integration pending)');
+                } finally { this.syncing = false; }
+            },
+
+            async syncVariant(childId) {
+                const child = this.p.children.find(c => c.id === childId);
+                if (child) child._syncing = true;
+                try {
+                    await new Promise(r => setTimeout(r, 800));
+                } finally { if (child) child._syncing = false; }
+            },
+
+            // ─── Stock Linking ───
+
+            async unlinkStock(productId, dealerProductId) {
+                try {
+                    const res = await fetch(`/pim/products/api/${productId}/stock-link/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ dealer_product_id: dealerProductId, action: 'unlink' }),
+                    });
+                    const data = await res.json();
+                    if (data.ok) { this.openDetail(this.p.id); } else { alert('Unlink failed: ' + (data.error || 'Unknown error')); }
+                } catch (e) { console.error('Unlink stock failed:', e); }
+            },
+
+            // ─── CKEditor ───
+
+            initCk() {
+                const self = this;
+                const ukEl = document.getElementById('ck-description-uk');
+                const enEl = document.getElementById('ck-description-en');
+                if (ukEl && !this.ckUk && typeof ClassicEditor !== 'undefined') {
+                    ClassicEditor.create(ukEl, window.CK_CONFIG || {}).then(ed => {
+                        self.ckUk = ed;
+                        ed.setData(self.draft.description || '');
+                        self.ckSyncStatus = 'synced';
+                    }).catch(() => { });
+                }
+                if (enEl && !this.ckEn && typeof ClassicEditor !== 'undefined') {
+                    ClassicEditor.create(enEl, window.CK_CONFIG || {}).then(ed => {
+                        self.ckEn = ed;
+                        ed.setData(self.draft.description_en || '');
+                    }).catch(() => { });
+                }
+            },
+
+            syncCk() {
+                this.ckSyncStatus = 'syncing';
+                if (this.ckUk) this.draft.description = this.ckUk.getData();
+                if (this.ckEn) this.draft.description_en = this.ckEn.getData();
+                this.ckSyncStatus = 'synced';
+            },
+
+            destroyCk() {
+                if (this.ckUk) { try { this.ckUk.destroy(); } catch (e) { } this.ckUk = null; }
+                if (this.ckEn) { try { this.ckEn.destroy(); } catch (e) { } this.ckEn = null; }
+                this.ckSyncStatus = '';
+            },
+
+            // ─── AG Grid Initialization ───
+
+            init() {
+                const self = this;
+                _productsRef = this;
+
+                function structureRenderer(p) {
+                    if (!p.value) return '';
+                    const colors = { parent: 'background:#6366f1;color:white', standalone: 'background:#10b981;color:white', child: 'background:#94a3b8;color:white' };
+                    const label = p.value === 'parent' ? `P (${p.data.num_children})` : p.value === 'standalone' ? 'S' : 'C';
+                    return `<span style="padding:2px 6px;border-radius:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;${colors[p.value] || ''}">${label}</span>`;
+                }
+                function stockRenderer(p) {
+                    if (p.value === undefined || p.value === null) return '';
+                    return p.value > 0 ? `<span style="color:#10b981;font-weight:600">${p.value}</span>` : `<span style="color:#94a3b8">0</span>`;
+                }
+                function imgRenderer(p) {
+                    if (!p.data) return '';
+                    const hasImg = p.data.has_images;
+                    const id = p.data.id;
+                    if (hasImg) {
+                        return `<span class="gallery-icon" data-product-id="${id}" style="cursor:pointer;color:#6366f1;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:4px;transition:background 0.15s" onmouseover="this.style.background='rgba(99,102,241,0.1)'" onmouseout="this.style.background='transparent'"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></span>`;
+                    }
+                    return `<span style="color:#d1d5db;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></span>`;
+                }
+                function titleRenderer(p) {
+                    if (!p.value) return '';
+                    return `<span style="font-weight:500;cursor:pointer;color:#818cf8" class="product-name-link">${p.value.replace(/</g, '&lt;')}</span>`;
+                }
+
+                function priceRenderer(p) {
+                    if (!p.value) return '<span style="color:#94a3b8">—</span>';
+                    return `<span style="color:#6b7280">₴${p.value}</span>`;
+                }
+
+                const columnDefs = [
+                    { headerName: '', field: 'image', width: 36, cellRenderer: imgRenderer, sortable: false, filter: false },
+                    { headerName: '', field: 'structure', width: 62, cellRenderer: structureRenderer, sortable: true, filter: false },
+                    { headerName: 'Brand', field: 'brand', width: 120 },
+                    { headerName: 'Category', field: 'category', width: 180 },
+                    { headerName: 'Product', field: 'title', flex: 1, minWidth: 220, cellRenderer: titleRenderer, tooltipField: 'title' },
+                    { headerName: 'SKU', field: 'upc', width: 185 },
+                    { headerName: 'Stock', field: 'total_stock', width: 80, cellRenderer: stockRenderer },
+                    { headerName: 'Price', field: 'price', width: 85, cellRenderer: priceRenderer },
+                    { headerName: 'Updated', field: 'date_updated', width: 105, valueFormatter: p => p.value ? new Date(p.value).toLocaleDateString('uk-UA') : '' },
+                ];
+
+                const dataSource = {
+                    getRows(params) {
+                        const search = document.getElementById('search-input').value;
+                        const qp = new URLSearchParams({
+                            startRow: params.startRow, endRow: params.endRow, search,
+                            sortField: params.sortModel.length ? params.sortModel[0].colId : 'title',
+                            sortOrder: params.sortModel.length ? params.sortModel[0].sort : 'asc',
+                        });
+                        fetch(`/pim/products/api/?${qp}`)
+                            .then(r => r.json())
+                            .then(data => params.successCallback(data.rows, data.totalCount))
+                            .catch(() => params.failCallback());
+                    }
+                };
+
+                const gridOptions = {
+                    columnDefs,
+                    defaultColDef: { sortable: true, resizable: true },
+                    rowModelType: 'infinite',
+                    cacheBlockSize: 100,
+                    maxBlocksInCache: 10,
+                    rowHeight: 32,
+                    headerHeight: 34,
+                    animateRows: true,
+                    rowSelection: 'single',
+                    onCellClicked(e) {
+                        if (e.column.colId === 'title' && e.data) _productsRef.openDetail(e.data.id);
+                        if (e.column.colId === 'image' && e.data && e.data.has_images) _productsRef.openGallery(e.data.id);
+                    },
+                    onGridReady(params) {
+                        self.gridApi = params.api;
+                        params.api.setGridOption('datasource', dataSource);
+                    },
+                };
+
+                this.$nextTick(() => {
+                    agGrid.createGrid(document.getElementById('products-grid'), gridOptions);
+                });
+
+                let searchTimeout;
+                document.getElementById('search-input').addEventListener('input', () => {
+                    clearTimeout(searchTimeout);
+                    searchTimeout = setTimeout(() => { if (self.gridApi) self.gridApi.purgeInfiniteCache(); }, 300);
+                });
+
+                // ─── URL Deep Linking ───
+                // Open product from URL ?product=ID on page load
+                const urlParams = new URLSearchParams(window.location.search);
+                const productId = urlParams.get('product');
+                if (productId) {
+                    this.$nextTick(() => this.openDetail(Number(productId)));
+                }
+
+                // Handle browser back/forward
+                window.addEventListener('popstate', (e) => {
+                    if (e.state && e.state.productId) {
+                        this.openDetail(e.state.productId);
+                    } else {
+                        this.modalOpen = false;
+                        this.editing = false;
+                    }
+                });
+            }
+        };
+    }
+</script>

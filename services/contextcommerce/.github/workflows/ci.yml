@@ -1,0 +1,61 @@
+name: CI & Security
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_commerce
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Checkout contextcore
+      uses: actions/checkout@v4
+      with:
+        repository: ContextUnity/contextcore
+        path: contextcore
+
+    - name: Set up Python 3.13
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v3
+      with:
+        version: "latest"
+
+    - name: Install dependencies
+      run: uv sync --dev
+
+    - name: Run ruff linting
+      run: uv run ruff check src/
+
+    - name: Run ruff formatting check
+      run: uv run ruff format --check src/
+
+    - name: Run tests
+      env:
+        SECRET_KEY: test-secret-key-for-ci
+        DATABASE_URL: postgres://test:test@localhost:5432/test_commerce
+      run: uv run pytest -v --tb=short
+

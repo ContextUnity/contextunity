@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="uk" x-data="pimApp()" :class="{ 'dark': darkMode }">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}PIM{% endblock %} | ContextCommerce</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { accent: { 50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe', 300: '#a5b4fc', 400: '#818cf8', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca' } },
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+    <!-- AG Grid -->
+    <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.1/styles/ag-grid.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.1/styles/ag-theme-balham.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.1/dist/ag-grid-community.min.js"></script>
+    <!-- Inter font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* AG Grid dark mode */
+        .dark .ag-theme-balham {
+            --ag-background-color: #1e1e2e !important;
+            --ag-foreground-color: #cdd6f4 !important;
+            --ag-border-color: #313244 !important;
+            --ag-header-background-color: #181825 !important;
+            --ag-header-foreground-color: #cdd6f4 !important;
+            --ag-row-hover-color: rgba(99, 102, 241, 0.1) !important;
+            --ag-selected-row-background-color: rgba(99, 102, 241, 0.18) !important;
+            --ag-odd-row-background-color: rgba(255, 255, 255, 0.02) !important;
+        }
+
+        .ag-theme-balham {
+            --ag-font-family: 'Inter', sans-serif;
+            --ag-font-size: 12px;
+            --ag-row-hover-color: rgba(99, 102, 241, 0.06) !important;
+            --ag-selected-row-background-color: rgba(99, 102, 241, 0.1) !important;
+        }
+
+        /* Alpine.js cloak */
+        [x-cloak] {
+            display: none !important;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 3px;
+        }
+
+        .dark ::-webkit-scrollbar-thumb {
+            background: #45475a;
+        }
+
+            {
+            % block extra_css %
+        }
+
+            {
+            % endblock %
+        }
+    </style>
+</head>
+
+<body
+    class="flex flex-col h-screen overflow-hidden bg-gray-50 dark:bg-[#1e1e2e] text-gray-900 dark:text-gray-200 font-sans">
+
+    <!-- PIM Shared Header -->
+    <header
+        class="flex items-center gap-3 px-4 py-1.5 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-[#181825] shrink-0 z-10">
+        <div class="flex items-center gap-1">
+            <!-- PIM Menu Dropdown -->
+            <div class="relative" x-data="{ menuOpen: false }" @click.away="menuOpen=false">
+                <button @click="menuOpen=!menuOpen"
+                    class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-accent-50 dark:hover:bg-accent-500/10 text-accent-500 transition-colors"
+                    title="PIM Menu">
+                    <i data-lucide="layout-grid" class="w-5 h-5"></i>
+                </button>
+                <div x-show="menuOpen" x-cloak x-transition:enter="transition ease-out duration-100"
+                    x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100"
+                    x-transition:leave="transition ease-in duration-75" x-transition:leave-start="opacity-100 scale-100"
+                    x-transition:leave-end="opacity-0 scale-95"
+                    class="absolute left-0 top-full mt-1 w-48 bg-white dark:bg-[#1e1e2e] rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
+                    <a href="/pim/products/"
+                        class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
+                        <i data-lucide="box" class="w-4 h-4 text-accent-500"></i>Products
+                    </a>
+                    <a href="/pim/categories/"
+                        class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
+                        <i data-lucide="folder-tree" class="w-4 h-4 text-purple-500"></i>Categories
+                    </a>
+                    <a href="/pim/stock/"
+                        class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
+                        <i data-lucide="package" class="w-4 h-4 text-emerald-500"></i>Stock
+                    </a>
+                    <a href="/pim/dealers/"
+                        class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
+                        <i data-lucide="store" class="w-4 h-4 text-amber-500"></i>Dealers
+                    </a>
+                    <div class="border-t border-gray-100 dark:border-gray-700 my-1"></div>
+                    <a href="/django-admin/"
+                        class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                        <i data-lucide="settings" class="w-4 h-4"></i>Django Admin
+                    </a>
+                </div>
+            </div>
+            <nav class="flex gap-0.5">
+                <a href="/pim/products/"
+                    class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'products' %}bg-accent-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">Products</a>
+                <a href="/pim/stock/"
+                    class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'stock' %}bg-accent-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">Stock</a>
+                <a href="/pim/dealers/"
+                    class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'dealers' %}bg-accent-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">Dealers</a>
+            </nav>
+        </div>
+        {% block pim_center %}{% endblock %}
+        <div class="flex items-center gap-2 ml-auto">
+            {% block pim_right %}{% endblock %}
+            <a href="/django-admin/"
+                class="w-7 h-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-accent-400 hover:text-accent-500 transition-colors"
+                title="Django Admin">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+            </a>
+            <button @click="toggleDark()"
+                class="w-7 h-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-accent-400 hover:text-accent-500 transition-colors"
+                title="Toggle dark mode">
+                <i data-lucide="sun" class="w-3.5 h-3.5 hidden dark:block"></i>
+                <i data-lucide="moon" class="w-3.5 h-3.5 block dark:hidden"></i>
+            </button>
+        </div>
+    </header>
+
+    {% block body %}{% endblock %}
+
+    <script>
+        function pimApp() {
+            return {
+                darkMode: localStorage.getItem('pim_dark') === '1' || (!localStorage.getItem('pim_dark') && window.matchMedia('(prefers-color-scheme: dark)').matches),
+                toggleDark() { this.darkMode = !this.darkMode; localStorage.setItem('pim_dark', this.darkMode ? '1' : '0'); },
+            };
+        }
+        function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+    </script>
+    {% block scripts %}{% endblock %}
+    <script>lucide.createIcons();</script>
+</body>
+
+</html>

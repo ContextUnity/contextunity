@@ -1,0 +1,208 @@
+# ContextCommerce Ukrainian translations
+# Copyright (C) 2026 Traverse
+# This file is distributed under the same license as the ContextCommerce package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: ContextCommerce 1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-02-05 09:00+0200\n"
+"PO-Revision-Date: 2026-02-05 09:00+0200\n"
+"Last-Translator: Traverse Team\n"
+"Language-Team: Ukrainian\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=4; plural=(n % 1 == 0 && n % 10 == 1 && n % 100 != 11 ? 0 : n % 1 == 0 && n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : n % 1 == 0 && (n % 10 ==0 || (n % 10 >=5 && n % 10 <=9) || (n % 100 >=11 && n % 100 <=14 )) ? 2: 3);\n"
+
+#: src/wiki/models/snippets.py
+msgid "Name"
+msgstr "Назва"
+
+msgid "Slug"
+msgstr "Слаг"
+
+msgid "External ID"
+msgstr "Зовнішній ID"
+
+msgid "ID from external system (e.g. Horoshop)"
+msgstr "ID із зовнішньої системи (напр. Horoshop)"
+
+msgid "Country of Origin"
+msgstr "Країна походження"
+
+msgid "Official Website"
+msgstr "Офіційний сайт"
+
+msgid "Year Founded"
+msgstr "Рік заснування"
+
+msgid "Year the brand was established"
+msgstr "Рік заснування бренду"
+
+msgid "Description"
+msgstr "Опис"
+
+msgid "Brand description and history"
+msgstr "Опис та історія бренду"
+
+msgid "Translations"
+msgstr "Переклади"
+
+msgid "Identity"
+msgstr "Ідентифікація"
+
+msgid "Metadata"
+msgstr "Метадані"
+
+msgid "Content"
+msgstr "Контент"
+
+msgid "Integration"
+msgstr "Інтеграція"
+
+msgid "Brand"
+msgstr "Бренд"
+
+msgid "Brands"
+msgstr "Бренди"
+
+msgid "Technology"
+msgstr "Технологія"
+
+msgid "Technologies"
+msgstr "Технології"
+
+msgid "Technology Category"
+msgstr "Категорія технологій"
+
+msgid "Technology Categories"
+msgstr "Категорії технологій"
+
+msgid "Parent technology (e.g. Gore-Tex → Gore-Tex Pro)"
+msgstr "Батьківська технологія (напр. Gore-Tex → Gore-Tex Pro)"
+
+msgid "Brand that owns this technology"
+msgstr "Бренд-власник технології"
+
+msgid "Technical Specifications"
+msgstr "Технічні характеристики"
+
+msgid "Similar technologies from other brands"
+msgstr "Схожі технології інших брендів"
+
+msgid "Technology description and features"
+msgstr "Опис технології та її особливості"
+
+#: src/wiki/wagtail_hooks.py
+msgid "Wiki"
+msgstr "Вікі"
+
+msgid "Tech Categories"
+msgstr "Категорії технологій"
+
+#: src/core/models.py
+msgid "Primary Language"
+msgstr "Основна мова"
+
+msgid "Main language for admin interface and canonical content"
+msgstr "Основна мова для інтерфейсу адміністратора та канонічного контенту"
+
+msgid "Additional Languages"
+msgstr "Додаткові мови"
+
+msgid "Select languages available for content translation"
+msgstr "Оберіть мови для перекладу контенту"
+
+msgid "Language Settings"
+msgstr "Налаштування мов"
+
+#: src/catalogue/models.py
+msgid "Category"
+msgstr "Категорія"
+
+msgid "Categories"
+msgstr "Категорії"
+
+msgid "Product"
+msgstr "Товар"
+
+msgid "Products"
+msgstr "Товари"
+
+msgid "Product Class"
+msgstr "Тип товару"
+
+msgid "Product Classes"
+msgstr "Типи товарів"
+
+#: Pages
+msgid "Brand Index"
+msgstr "Каталог брендів"
+
+msgid "Brand Page"
+msgstr "Сторінка бренду"
+
+msgid "Brand Catalog Page"
+msgstr "Каталог бренду"
+
+msgid "Technology Index"
+msgstr "Каталог технологій"
+
+msgid "Technology Category Page"
+msgstr "Сторінка категорії технологій"
+
+msgid "Technology Page"
+msgstr "Сторінка технології"
+
+msgid "Service Page"
+msgstr "Сервісна сторінка"
+
+msgid "Article"
+msgstr "Стаття"
+
+msgid "Introduction"
+msgstr "Вступ"
+
+msgid "Tagline"
+msgstr "Слоган"
+
+msgid "History"
+msgstr "Історія"
+
+msgid "Sizing Guide"
+msgstr "Таблиця розмірів"
+
+msgid "Technologies Used"
+msgstr "Використані технології"
+
+msgid "Sort"
+msgstr "Сортування"
+
+msgid "Manual"
+msgstr "Вручну"
+
+msgid "Price ↑"
+msgstr "Ціна ↑"
+
+msgid "Price ↓"
+msgstr "Ціна ↓"
+
+msgid "Newest"
+msgstr "Новинки"
+
+msgid "How It Works"
+msgstr "Як це працює"
+
+msgid "Excerpt"
+msgstr "Короткий опис"
+
+msgid "Publish Date"
+msgstr "Дата публікації"
+
+msgid "Related"
+msgstr "Пов'язані"
+
+msgid "Icon"
+msgstr "Іконка"

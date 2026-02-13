@@ -1,0 +1,28 @@
+<div id="ag-sidebar" class="fixed right-0 top-0 w-80 h-full bg-gray-900 text-white shadow-xl flex flex-col p-4 z-50 transition-transform duration-300 transform translate-x-0"
+     x-data="{ open: true, messages: [] }">
+    <div class="flex justify-between items-center mb-4 border-b border-gray-700 pb-2">
+        <h2 class="text-xl font-bold">Cognitive Admin</h2>
+        <button @click="open = !open" class="text-gray-400 hover:text-white">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
+    <!-- Chat Messages -->
+    <div id="ag-messages" class="flex-grow overflow-y-auto space-y-4 mb-4 scrollbar-thin">
+        <div class="bg-gray-800 p-3 rounded-lg text-sm">
+            <p class="text-xs text-gray-400 mb-1">System</p>
+            Welcome to Traverse PIM. Overlord Agent is online.
+        </div>
+        <!-- Dynamic Agent Thoughts -->
+        <div hx-get="{% url 'pim:stream_updates' %}" hx-trigger="every 5s"></div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="mt-auto">
+        <form hx-post="{% url 'pim:send_request' %}" hx-target="#ag-messages" hx-swap="beforeend">
+            {% csrf_token %}
+            <input type="text" name="command" placeholder="Ask Overlord..." 
+                   class="w-full bg-gray-800 border border-gray-700 rounded p-2 text-sm focus:outline-none focus:border-blue-500">
+        </form>
+    </div>
+</div>

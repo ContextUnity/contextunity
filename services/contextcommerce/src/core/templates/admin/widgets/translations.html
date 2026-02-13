@@ -1,0 +1,108 @@
+<div class="translations-widget" data-widget-name="{{ widget.name }}">
+  <div class="translations-tabs">
+    {% for tab in widget.tabs %}
+    <button type="button" class="translations-tab {% if forloop.first %}active{% endif %}" data-lang="{{ tab.code }}"
+      onclick="showTranslationTab(this, '{{ widget.name }}', '{{ tab.code }}')">
+      {{ tab.label }}
+    </button>
+    {% endfor %}
+  </div>
+
+  {% for tab in widget.tabs %}
+  <div class="translations-panel" id="panel_{{ widget.name }}_{{ tab.code }}" {% if not forloop.first
+    %}style="display: none;" {% endif %}>
+    {% for field in tab.fields %}
+    <div class="form-row">
+      <label for="{{ field.input_name }}">{{ field.name|title }}</label>
+      {% if field.name == 'description' %}
+      <textarea name="{{ field.input_name }}" id="{{ field.input_name }}" rows="4"
+        class="vLargeTextField">{{ field.value }}</textarea>
+      {% else %}
+      <input type="text" name="{{ field.input_name }}" id="{{ field.input_name }}" value="{{ field.value }}"
+        class="vTextField">
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+<style>
+  .translations-widget {
+    border: 1px solid var(--border-color, #ccc);
+    border-radius: 4px;
+    padding: 0;
+    margin: 10px 0;
+  }
+
+  .translations-tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border-color, #ccc);
+    background: var(--darkened-bg, #f5f5f5);
+  }
+
+  .translations-tab {
+    padding: 10px 20px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    font-size: 14px;
+  }
+
+  .translations-tab:hover {
+    background: var(--selected-bg, #e0e0e0);
+  }
+
+  .translations-tab.active {
+    border-bottom-color: var(--primary, #417690);
+    font-weight: bold;
+  }
+
+  .translations-panel {
+    padding: 15px;
+  }
+
+  .translations-panel .form-row {
+    margin-bottom: 15px;
+  }
+
+  .translations-panel label {
+    display: block;
+    font-weight: bold;
+    margin-bottom: 5px;
+    text-transform: capitalize;
+  }
+
+  .translations-panel input,
+  .translations-panel textarea {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid var(--border-color, #ccc);
+    border-radius: 4px;
+    box-sizing: border-box;
+  }
+
+  .translations-panel input:focus,
+  .translations-panel textarea:focus {
+    outline: none;
+    border-color: var(--primary, #417690);
+  }
+</style>
+
+<script>
+  function showTranslationTab(btn, widgetName, lang) {
+    // Hide all panels for this widget
+    document.querySelectorAll('[id^="panel_' + widgetName + '_"]').forEach(p => {
+      p.style.display = 'none';
+    });
+    // Remove active from all tabs in this widget
+    btn.parentElement.querySelectorAll('.translations-tab').forEach(t => {
+      t.classList.remove('active');
+    });
+    // Show selected panel
+    document.getElementById('panel_' + widgetName + '_' + lang).style.display = 'block';
+    btn.classList.add('active');
+  }
+</script>

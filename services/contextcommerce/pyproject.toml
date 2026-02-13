@@ -1,0 +1,108 @@
+[project]
+name = "contextcommerce"
+version = "0.2.0"
+description = "Headless PIM & Commerce Backend for ContextUnity — product catalog and supplier harvesting"
+readme = "README.md"
+requires-python = ">=3.13"
+authors = [
+    { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
+]
+license = { file = "LICENSE.md" }
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+    "Framework :: Django",
+]
+dependencies = [
+    "django>=5.0.0",
+    "django-oscar>=3.2.0",
+    "wagtail>=7.3,<8.0",
+    "psycopg2-binary>=2.9.0",
+    "django-environ>=0.11.0",
+    "django-htmx>=1.17.0",
+    "grpcio>=1.62.0",
+    "protobuf>=4.25.0",
+    "langgraph>=0.0.10",
+    "langchain>=0.1.0",
+    "contextcore",
+    "contextworker",
+    "contextrouter",
+    "pandas>=2.0.0",
+    "openpyxl>=3.1.0",
+    "xlrd>=2.0.1",
+    "requests>=2.31.0",
+    "lxml>=5.1.0",
+    "boto3>=1.34.0",
+    "pillow>=10.0.0",
+    "asgiref>=3.7.0",
+    "pgvector>=0.3.0",
+    "transliterate>=1.10.2",
+    "django-jsoneditor>=0.2.4",
+    "django-countries>=8.2.0",
+    "django-ckeditor-5>=0.2.15",
+    "wagtail-localize>=1.13",
+    "sorl-thumbnail>=13.0.0",
+    "whoosh>=2.7.4",
+    "wagtail-ai>=3.0.0",
+    "django-jazzmin>=3.0.1",
+    "fastmcp>=2.14.5",
+]
+
+[project.urls]
+Homepage = "https://contextcommerce.dev"
+Documentation = "https://contextcommerce.dev"
+Repository = "https://github.com/ContextUnity/contextcommerce"
+Issues = "https://github.com/ContextUnity/contextcommerce/issues"
+
+[project.optional-dependencies]
+# Worker modules only (NO Django)
+worker = [
+    "temporalio>=1.5.0",
+    "httpx>=0.28.0",
+    "psycopg[binary]>=3.1.0",
+    "pydantic>=2.6.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-django>=4.8.0",
+    "pytest-cov>=4.1.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+    "pytest-django>=4.11.1",
+    "ruff>=0.14.14",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["tests.py", "test_*.py", "*_tests.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--tb=short",
+    "--strict-markers",
+    "--disable-warnings",
+    "--reuse-db",
+]
+testpaths = ["src"]
+
+[tool.uv.sources]
+contextcore = { path = "../contextcore" }
+contextworker = { path = "../contextworker" }
+contextrouter = { path = "../contextrouter" }
+

@@ -1,0 +1,138 @@
+[tools]
+python = "3.13"
+uv = "latest"
+
+[env]
+_.file = { path = ".env", tools = true }
+PYTHON = "$(mise which python)"
+DJANGO_SETTINGS_MODULE = "config.settings"
+
+[tasks.sync]
+description = "Install all dependencies (dev)"
+run = "uv sync --dev"
+
+[tasks.lint]
+description = "Lint + format-check all code (Ruff)"
+run = "uv run ruff check src/ && uv run ruff format --check src/"
+
+[tasks.format]
+description = "Format all code (Ruff)"
+run = "uv run ruff check --fix src/ && uv run ruff format src/"
+
+[tasks.test]
+description = "Run all tests"
+run = "uv run python -m pytest tests/ -v"
+
+[tasks.test-unit]
+description = "Run unit tests only"
+run = "uv run python -m pytest tests/unit/ -v"
+
+[tasks.check]
+description = "Run all checks (lint + test + Django check)"
+run = "mise run lint && uv run python manage.py check && mise run test-unit"
+
+# =============================================================================
+# Django Commands
+# =============================================================================
+
+[tasks.migrate]
+description = "Run Django migrations"
+run = "uv run python manage.py migrate"
+
+[tasks.makemigrations]
+description = "Create Django migrations"
+run = "uv run python manage.py makemigrations"
+
+[tasks.runserver]
+description = "Start Django development server"
+run = "uv run python manage.py runserver"
+
+[tasks.shell]
+description = "Start Django shell"
+run = "uv run python manage.py shell"
+
+[tasks.db_shell]
+description = "Connect to database via Django dbshell"
+run = "uv run python manage.py dbshell"
+
+[tasks.createsuperuser]
+description = "Create Django superuser"
+run = "uv run python manage.py createsuperuser"
+
+# =============================================================================
+# Taxonomy Admin
+# =============================================================================
+
+[tasks.taxonomy_sync]
+description = "Sync taxonomy from metadata"
+run = "uv run python manage.py taxonomy_sync"
+
+[tasks.taxonomy_import]
+description = "Import taxonomy from YAML file"
+run = "uv run python manage.py import_taxonomy_yaml"
+
+# =============================================================================
+# Worker Commands (Temporal)
+# =============================================================================
+
+[tasks.worker]
+description = "Start Temporal worker (all modules)"
+run = "uv run python -m contextworker"
+
+[tasks."worker:harvester"]
+description = "Start Temporal worker (harvester only)"
+run = "uv run python -m contextworker --modules harvester"
+
+[tasks."worker:gardener"]
+description = "Start Temporal worker (gardener only)"
+run = "uv run python -m contextworker --modules gardener"
+
+[tasks."worker:sync"]
+description = "Start Temporal worker (sync only)"
+run = "uv run python -m contextworker --modules sync"
+
+[tasks."schedules:create"]
+description = "Create Temporal schedules"
+run = "uv run python -m contextworker.schedules create --tenant-id ${TENANT_ID:-default}"
+
+[tasks."schedules:list"]
+description = "List Temporal schedules"
+run = "uv run python -m contextworker.schedules list"
+
+[tasks."schedules:pause"]
+description = "Pause a Temporal schedule"
+run = "uv run python -m contextworker.schedules pause $1"
+
+[tasks."schedules:unpause"]
+description = "Unpause a Temporal schedule"
+run = "uv run python -m contextworker.schedules unpause $1"
+
+# =============================================================================
+# MCP Server (Product Catalog for AI assistants)
+# =============================================================================
+
+[tasks.mcp]
+description = "Start MCP server (stdio — for Cursor/Antigravity/Claude)"
+run = "uv run python -m src.mcp.server"
+
+[tasks."mcp:sse"]
+description = "Start MCP server (SSE — for web clients, port 8100)"
+run = "uv run python -m src.mcp.server --sse --port 8100"
+
+# =============================================================================
+# Admin
+# =============================================================================
+
+[tasks.clean]
+description = "Clean cache files and build artifacts"
+run = """
+find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+find . -type f -name "*.pyc" -delete 2>/dev/null || true
+find . -type f -name "*.pyo" -delete 2>/dev/null || true
+find . -type d -name "*.egg-info" -exec rm -rf {} + 2>/dev/null || true
+rm -rf .pytest_cache/ .ruff_cache/ build/ dist/ 2>/dev/null || true
+"""
+
+[tasks.build]
+description = "Build distribution packages"
+run = "uv build"
