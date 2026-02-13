@@ -163,6 +163,7 @@ class ContextUnitMiddlewareTests(TestCase):
         from src.core.middleware import ContextUnitMiddleware
         from django.http import HttpResponse
         from contextcore import TokenBuilder
+        from contextcore.token_utils import serialize_token
 
         token_builder = TokenBuilder()
         token = token_builder.mint_root(
@@ -170,7 +171,7 @@ class ContextUnitMiddlewareTests(TestCase):
             permissions=["catalog:read"],
             ttl_s=3600.0,
         )
-        token_str = token.token_id
+        token_str = serialize_token(token)
 
         request = self.factory.get("/test/")
         request.META["HTTP_AUTHORIZATION"] = f"Bearer {token_str}"
@@ -182,6 +183,7 @@ class ContextUnitMiddlewareTests(TestCase):
         response = middleware(request)
 
         self.assertTrue(hasattr(request, "context_token"))
+        self.assertIsNotNone(request.context_token)
         self.assertIsNotNone(response)
 
     def test_middleware_without_token(self):
@@ -196,6 +198,7 @@ class ContextUnitMiddlewareTests(TestCase):
         middleware = ContextUnitMiddleware(get_response)
         response = middleware(request)
 
-        # Middleware may or may not set context_token attribute if no token
-        # The important thing is that it doesn't crash
+        # context_token should be None when no header present
+        self.assertTrue(hasattr(request, "context_token"))
+        self.assertIsNone(request.context_token)
         self.assertIsNotNone(response)

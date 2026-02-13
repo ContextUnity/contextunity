@@ -1,17 +1,9 @@
-import uuid
 import time
-from dataclasses import dataclass
-from typing import Tuple
+import uuid
+
 from django.utils.deprecation import MiddlewareMixin
 from contextcore import get_context_unit_logger
-
-
-@dataclass
-class ContextToken:
-    """Simple placeholder for context token until contextcore implements it."""
-
-    token_id: str
-    permissions: Tuple[str, ...] = ()
+from contextcore.token_utils import extract_token_from_http_request
 
 
 logger = get_context_unit_logger("contextcommerce.core.middleware")
@@ -21,6 +13,10 @@ class ContextUnitMiddleware(MiddlewareMixin):
     """
     Middleware to handle ContextUnit tracing and ContextToken authorization.
     Extracts trace_id from headers, logs request metrics, and extracts ContextToken.
+
+    Token extraction uses contextcore.extract_token_from_http_request which
+    supports both Authorization: Bearer and X-Context-Token headers.
+    When contextshield is installed, tokens are cryptographically verified.
     """
 
     def process_request(self, request):
@@ -29,14 +25,12 @@ class ContextUnitMiddleware(MiddlewareMixin):
         request.trace_id = trace_id
         request.start_time = time.time()
 
-        # Extract ContextToken from Authorization header if available
-        if ContextToken is not None:
-            auth_header = request.META.get("HTTP_AUTHORIZATION", "")
-            if auth_header.startswith("Bearer "):
-                token_str = auth_header[7:]
-                # In production, parse token string properly
-                # For now, create a basic token
-                request.context_token = ContextToken(token_id=token_str, permissions=())
+        # Extract ContextToken from Authorization / X-Context-Token header
+        token = extract_token_from_http_request(request)
+        if token is not None:
+            request.context_token = token
+        else:
+            request.context_token = None
 
         logger.info(
             f"ContextUnit Request: {request.method} {request.path}",
@@ -65,27 +59,26 @@ class ContextUnitMiddleware(MiddlewareMixin):
 
 class AdminLanguageMiddleware(MiddlewareMixin):
     """Middleware to set admin interface language from LanguageSettings.
-    
+
     For admin paths (/admin/, /django-admin/), uses the primary language
     from LanguageSettings instead of browser Accept-Language.
     """
-    
-    ADMIN_PREFIXES = ('/admin/', '/django-admin/')
-    
+
+    ADMIN_PREFIXES = ("/admin/", "/django-admin/")
+
     def process_request(self, request):
         # Only apply to admin paths
         if any(request.path.startswith(prefix) for prefix in self.ADMIN_PREFIXES):
             try:
                 from django.utils import translation
                 from src.core.models import LanguageSettings
-                
+
                 primary_lang = LanguageSettings.get_primary_language()
-                
+
                 # Activate the language for this request
                 translation.activate(primary_lang)
                 request.LANGUAGE_CODE = primary_lang
-                
+
             except Exception:
                 # Fallback to default
                 pass
-
