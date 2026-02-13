@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "contextzero"
+version = "0.1.0"
+description = "Privacy proxy and PII anonymization for ContextUnity ecosystem"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+encryption = [
+    "cryptography>=42.0",
+]
+presidio = [
+    "presidio-analyzer>=2.2",
+    "presidio-anonymizer>=2.2",
+]
+dev = [
+    "pytest>=8.0",
+    "cryptography>=42.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/contextzero"]

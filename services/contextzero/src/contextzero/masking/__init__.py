@@ -1,0 +1,23 @@
+"""ContextZero Masking — PII masking gateway (business-agnostic).
+
+Core classes:
+    PIIMasker      — mask PII in text and DataFrames
+    PIIUnmasker    — unmask PII tokens back to real values
+    MappingStore   — encrypted storage for PII↔token mappings
+    MaskingConfig  — configuration for masking rules
+    EntityRule     — per-entity-type masking rule
+    PostMaskScanner — validates no PII leaked through (optional)
+"""
+
+from contextzero.masking.config import EntityRule, MaskingConfig
+from contextzero.masking.masker import PIIMasker
+from contextzero.masking.store import MappingStore
+from contextzero.masking.unmasker import PIIUnmasker
+
+__all__ = [
+    "PIIMasker",
+    "PIIUnmasker",
+    "MappingStore",
+    "MaskingConfig",
+    "EntityRule",
+]
