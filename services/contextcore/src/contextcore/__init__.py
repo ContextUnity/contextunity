@@ -7,7 +7,13 @@ from .logging import (
     ContextUnitFormatter,
     ContextUnitLoggerAdapter,
 )
-from .config import load_shared_config_from_env, SharedConfig, LogLevel
+from .config import (
+    load_shared_config_from_env,
+    SharedConfig,
+    SharedSecurityConfig,
+    SigningBackendType,
+    LogLevel,
+)
 from .sdk import (
     ContextUnit,
     BrainClient,
@@ -26,6 +32,13 @@ from .token_utils import (
     TokenMetadataInterceptor,
     serialize_token,
     parse_token_string,
+    reset_default_backend,
+)
+from .signing import (
+    SigningBackend,
+    SignedPayload,
+    UnsignedBackend,
+    get_signing_backend,
 )
 from .discovery import (
     ServiceInfo,
@@ -33,6 +46,16 @@ from .discovery import (
     deregister_service,
     discover_services,
     discover_endpoints,
+)
+from .security import (
+    SecurityConfig,
+    SecurityGuard,
+    GuardResult,
+    get_security_guard,
+    reset_security_guard,
+    TokenValidationInterceptor,
+    get_security_interceptors,
+    shield_status,
 )
 
 # Proto modules (gRPC)
@@ -54,6 +77,8 @@ __all__ = [
     # Config
     "load_shared_config_from_env",
     "SharedConfig",
+    "SharedSecurityConfig",
+    "SigningBackendType",
     "LogLevel",
     # SDK
     "ContextUnit",
@@ -74,12 +99,27 @@ __all__ = [
     "TokenMetadataInterceptor",
     "serialize_token",
     "parse_token_string",
+    "reset_default_backend",
+    # Signing backends
+    "SigningBackend",
+    "SignedPayload",
+    "UnsignedBackend",
+    "get_signing_backend",
     # Service discovery
     "ServiceInfo",
     "register_service",
     "deregister_service",
     "discover_services",
     "discover_endpoints",
+    # Security integration
+    "SecurityConfig",
+    "SecurityGuard",
+    "GuardResult",
+    "get_security_guard",
+    "reset_security_guard",
+    "TokenValidationInterceptor",
+    "get_security_interceptors",
+    "shield_status",
     # Proto modules (gRPC)
     "context_unit_pb2",
     "brain_pb2",
