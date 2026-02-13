@@ -7,6 +7,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 # Mock modules that might not be installed
+_google_auth_mock = MagicMock()
+_google_auth_mock.default = MagicMock(return_value=(MagicMock(), "mock-project"))
+sys.modules.setdefault("google.auth", _google_auth_mock)
+sys.modules.setdefault("google.auth.transport", MagicMock())
+sys.modules.setdefault("google.auth.transport.requests", MagicMock())
 sys.modules["langchain_google_vertexai"] = MagicMock()
 sys.modules["langchain_openai"] = MagicMock()
 sys.modules["transformers"] = MagicMock()
