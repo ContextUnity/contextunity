@@ -3,8 +3,12 @@
 This module provides Pydantic-validated configuration models that unify
 common settings across all context* services (LOG_LEVEL, REDIS_URL, etc.).
 
-All services should use these models as base configuration and extend
-them with service-specific settings.
+All services MUST use these models as base configuration and extend
+them with service-specific settings. Direct os.environ/os.getenv usage
+is FORBIDDEN for any setting defined here (see contextcore-rules.md #4).
+
+Security configuration is unified via SharedSecurityConfig —
+services should NOT duplicate SecurityConfig locally.
 """
 
 from __future__ import annotations
@@ -25,11 +29,110 @@ class LogLevel(str, Enum):
     CRITICAL = "CRITICAL"
 
 
+class SigningBackendType(str, Enum):
+    """Supported signing backends (provided by contextshield).
+
+    - ED25519: Asymmetric local keys (production)
+    - KMS: Cloud KMS/HSM (enterprise)
+    """
+
+    ED25519 = "ed25519"
+    KMS = "kms"
+
+
+class SharedSecurityConfig(BaseModel):
+    """Unified security configuration for ALL ContextUnity services.
+
+    This replaces per-service SecurityConfig duplication.
+    Services extend with service-specific security fields if needed.
+
+    Security flow:
+        Router (Mind)  → SIGNS tokens  (needs private key)
+        Brain (Memory) → VERIFIES only (needs public key)
+        Worker (Hands) → VERIFIES only (needs public key)
+
+    Requires contextshield for Ed25519/KMS backends.
+    Without contextshield, tokens are unsigned (dev mode).
+
+    Environment variables:
+        SECURITY_ENABLED             — enable/disable security enforcement
+        SIGNING_BACKEND              — ed25519 | kms
+        SIGNING_KEY_ID               — active kid for token signing
+        SIGNING_ALLOWED_KIDS         — comma-separated allowlist for rotation
+        SIGNING_PRIVATE_KEY_PATH     — Ed25519 private key (signer only)
+        SIGNING_PUBLIC_KEY_PATH      — Ed25519 public key (verifier)
+        KMS_KEY_RESOURCE             — Cloud KMS key resource name
+        TOKEN_TTL_SECONDS            — default token TTL
+        TOKEN_ISSUER                 — issuer identifier
+    """
+
+    model_config = {"extra": "ignore"}
+
+    enabled: bool = Field(
+        default=False,
+        description="Enable security enforcement. Disabled = all access allowed.",
+    )
+
+    # Signing backend selection
+    signing_backend: SigningBackendType = Field(
+        default=SigningBackendType.ED25519,
+        description="Signing backend type: ed25519 (production), kms (enterprise)",
+    )
+    signing_key_id: str = Field(
+        default="ed25519-001",
+        description="Active key identifier (kid) for token signing",
+    )
+    signing_allowed_kids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Allowed kid values for verification (rotation support). "
+            "Empty = accept any kid."
+        ),
+    )
+
+    # Key material references (NOT raw key values!)
+    private_key_path: str = Field(
+        default="",
+        description="Ed25519 private key file path (signer only)",
+    )
+    public_key_path: str = Field(
+        default="",
+        description="Ed25519 public key file path (Phase 1, verifier)",
+    )
+    kms_key_resource: str = Field(
+        default="",
+        description="Cloud KMS key resource name",
+    )
+
+    # Token defaults
+    token_ttl_seconds: int = Field(
+        default=3600,
+        description="Default token TTL in seconds (1 hour)",
+    )
+    token_issuer: str = Field(
+        default="",
+        description="Token issuer identifier (e.g. 'contextrouter')",
+    )
+
+    # Access policies (defaults, services can override)
+    read_permission: str = Field(
+        default="data:read",
+        description="Default read permission string",
+    )
+    write_permission: str = Field(
+        default="data:write",
+        description="Default write permission string",
+    )
+
+
 class SharedConfig(BaseModel):
     """Shared configuration contract for all ContextUnity services.
 
     This model unifies common settings that are used across multiple services.
     Services should extend this model with their own specific settings.
+
+    RULE: All settings MUST come through this config chain.
+    Direct os.environ/os.getenv is FORBIDDEN (contextcore-rules.md #4).
     """
 
     # Logging
@@ -70,10 +173,10 @@ class SharedConfig(BaseModel):
         description="Default tenant ID for multi-tenant deployments",
     )
 
-    # Security
-    secret_key: str = Field(
-        default="",
-        description="HMAC secret key for token signing/verification (CONTEXTUNITY_SECRET_KEY)",
+    # Security — unified config, replaces per-service SecurityConfig
+    security: SharedSecurityConfig = Field(
+        default_factory=SharedSecurityConfig,
+        description="Unified security configuration",
     )
 
     @field_validator("redis_url")
@@ -112,6 +215,9 @@ class SharedConfig(BaseModel):
 def load_shared_config_from_env() -> SharedConfig:
     """Load shared configuration from environment variables.
 
+    This is the ONLY place where os.getenv is allowed for shared settings.
+    All other code MUST use the config object.
+
     Environment variables:
     - LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
     - REDIS_URL: Redis connection URL
@@ -120,11 +226,37 @@ def load_shared_config_from_env() -> SharedConfig:
     - SERVICE_NAME: Service name for observability
     - SERVICE_VERSION: Service version
     - TENANT_ID: Default tenant ID
+    - SECURITY_ENABLED: Enable security enforcement
+    - SIGNING_BACKEND: hmac | ed25519 | kms
+    - SIGNING_KEY_ID: Active key identifier
+    - SIGNING_ALLOWED_KIDS: Comma-separated kid allowlist
+    - CONTEXTUNITY_SECRET_KEY: HMAC secret
+    - SIGNING_PRIVATE_KEY_PATH: Ed25519 private key path
+    - SIGNING_PUBLIC_KEY_PATH: Ed25519 public key path
+    - KMS_KEY_RESOURCE: Cloud KMS key resource
+    - TOKEN_TTL_SECONDS: Default token TTL
+    - TOKEN_ISSUER: Token issuer
 
     Returns:
         SharedConfig instance with values from environment or defaults.
     """
     import os
+
+    # Parse allowed kids list
+    allowed_kids_raw = os.getenv("SIGNING_ALLOWED_KIDS", "")
+    allowed_kids = [k.strip() for k in allowed_kids_raw.split(",") if k.strip()]
+
+    security = SharedSecurityConfig(
+        enabled=os.getenv("SECURITY_ENABLED", "false").lower() in ("true", "1", "yes"),
+        signing_backend=os.getenv("SIGNING_BACKEND", "ed25519"),
+        signing_key_id=os.getenv("SIGNING_KEY_ID", "ed25519-001"),
+        signing_allowed_kids=allowed_kids,
+        private_key_path=os.getenv("SIGNING_PRIVATE_KEY_PATH", ""),
+        public_key_path=os.getenv("SIGNING_PUBLIC_KEY_PATH", ""),
+        kms_key_resource=os.getenv("KMS_KEY_RESOURCE", ""),
+        token_ttl_seconds=int(os.getenv("TOKEN_TTL_SECONDS", "3600")),
+        token_issuer=os.getenv("TOKEN_ISSUER", ""),
+    )
 
     return SharedConfig(
         log_level=os.getenv("LOG_LEVEL", "INFO"),
@@ -135,8 +267,14 @@ def load_shared_config_from_env() -> SharedConfig:
         service_name=os.getenv("SERVICE_NAME"),
         service_version=os.getenv("SERVICE_VERSION"),
         tenant_id=os.getenv("TENANT_ID"),
-        secret_key=os.getenv("CONTEXTUNITY_SECRET_KEY", ""),
+        security=security,
     )
 
 
-__all__ = ["SharedConfig", "LogLevel", "load_shared_config_from_env"]
+__all__ = [
+    "SharedConfig",
+    "SharedSecurityConfig",
+    "SigningBackendType",
+    "LogLevel",
+    "load_shared_config_from_env",
+]

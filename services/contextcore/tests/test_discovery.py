@@ -54,7 +54,9 @@ class TestServiceInfo:
 
     def test_serves_tenant_shared(self):
         """Shared service (empty tenants) serves all tenants."""
-        info = ServiceInfo(service="brain", instance="shared", endpoint="localhost:50051")
+        info = ServiceInfo(
+            service="brain", instance="shared", endpoint="localhost:50051"
+        )
         assert info.serves_tenant("traverse") is True
         assert info.serves_tenant("nszu") is True
         assert info.serves_tenant("any") is True
@@ -117,18 +119,28 @@ class TestDiscoverServices:
             "contextunity:services:brain:nszu",
         ]
         mock_redis.get.side_effect = [
-            json.dumps({
-                "endpoint": "localhost:50051", "service": "brain",
-                "instance": "shared", "tenants": [],
-            }),
-            json.dumps({
-                "endpoint": "localhost:50053", "service": "brain",
-                "instance": "nszu", "tenants": ["nszu"],
-            }),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50051",
+                    "service": "brain",
+                    "instance": "shared",
+                    "tenants": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50053",
+                    "service": "brain",
+                    "instance": "nszu",
+                    "tenants": ["nszu"],
+                }
+            ),
         ]
 
         with patch("redis.from_url", return_value=mock_redis):
-            result = discover_services(service_type="brain", redis_url="redis://localhost:6379/0")
+            result = discover_services(
+                service_type="brain", redis_url="redis://localhost:6379/0"
+            )
 
         assert len(result) == 2
         assert result[0].service == "brain"
@@ -143,14 +155,22 @@ class TestDiscoverServices:
             "contextunity:services:brain:nszu",
         ]
         mock_redis.get.side_effect = [
-            json.dumps({
-                "endpoint": "localhost:50051", "service": "brain",
-                "instance": "shared", "tenants": [],  # shared → visible to all
-            }),
-            json.dumps({
-                "endpoint": "localhost:50053", "service": "brain",
-                "instance": "nszu", "tenants": ["nszu"],  # scoped → only nszu
-            }),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50051",
+                    "service": "brain",
+                    "instance": "shared",
+                    "tenants": [],  # shared → visible to all
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50053",
+                    "service": "brain",
+                    "instance": "nszu",
+                    "tenants": ["nszu"],  # scoped → only nszu
+                }
+            ),
         ]
 
         with patch("redis.from_url", return_value=mock_redis):
@@ -172,14 +192,22 @@ class TestDiscoverServices:
             "contextunity:services:brain:nszu",
         ]
         mock_redis.get.side_effect = [
-            json.dumps({
-                "endpoint": "localhost:50051", "service": "brain",
-                "instance": "shared", "tenants": [],
-            }),
-            json.dumps({
-                "endpoint": "localhost:50053", "service": "brain",
-                "instance": "nszu", "tenants": ["nszu"],
-            }),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50051",
+                    "service": "brain",
+                    "instance": "shared",
+                    "tenants": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50053",
+                    "service": "brain",
+                    "instance": "nszu",
+                    "tenants": ["nszu"],
+                }
+            ),
         ]
 
         with patch("redis.from_url", return_value=mock_redis):
@@ -200,9 +228,31 @@ class TestDiscoverServices:
             "contextunity:services:worker:default",
         ]
         mock_redis.get.side_effect = [
-            json.dumps({"endpoint": "localhost:50051", "service": "brain", "instance": "shared", "tenants": []}),
-            json.dumps({"endpoint": "localhost:50050", "service": "router", "instance": "default", "tenants": []}),
-            json.dumps({"endpoint": "localhost:7233", "service": "worker", "instance": "default", "tenants": [], "queues": ["harvest"]}),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50051",
+                    "service": "brain",
+                    "instance": "shared",
+                    "tenants": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50050",
+                    "service": "router",
+                    "instance": "default",
+                    "tenants": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:7233",
+                    "service": "worker",
+                    "instance": "default",
+                    "tenants": [],
+                    "queues": ["harvest"],
+                }
+            ),
         ]
 
         with patch("redis.from_url", return_value=mock_redis):
@@ -218,7 +268,9 @@ class TestDiscoverServices:
         mock_redis.get.return_value = "not-json"
 
         with patch("redis.from_url", return_value=mock_redis):
-            result = discover_services(service_type="brain", redis_url="redis://localhost:6379/0")
+            result = discover_services(
+                service_type="brain", redis_url="redis://localhost:6379/0"
+            )
 
         assert len(result) == 0
 
@@ -233,8 +285,22 @@ class TestDiscoverEndpoints:
             "contextunity:services:brain:nszu",
         ]
         mock_redis.get.side_effect = [
-            json.dumps({"endpoint": "localhost:50051", "service": "brain", "instance": "shared", "tenants": []}),
-            json.dumps({"endpoint": "localhost:50053", "service": "brain", "instance": "nszu", "tenants": ["nszu"]}),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50051",
+                    "service": "brain",
+                    "instance": "shared",
+                    "tenants": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50053",
+                    "service": "brain",
+                    "instance": "nszu",
+                    "tenants": ["nszu"],
+                }
+            ),
         ]
 
         with patch("redis.from_url", return_value=mock_redis):
@@ -253,12 +319,28 @@ class TestDiscoverEndpoints:
             "contextunity:services:brain:nszu",
         ]
         mock_redis.get.side_effect = [
-            json.dumps({"endpoint": "localhost:50051", "service": "brain", "instance": "shared", "tenants": []}),
-            json.dumps({"endpoint": "localhost:50053", "service": "brain", "instance": "nszu", "tenants": ["nszu"]}),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50051",
+                    "service": "brain",
+                    "instance": "shared",
+                    "tenants": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "endpoint": "localhost:50053",
+                    "service": "brain",
+                    "instance": "nszu",
+                    "tenants": ["nszu"],
+                }
+            ),
         ]
 
         with patch("redis.from_url", return_value=mock_redis):
-            result = discover_endpoints("brain", tenant_id="traverse", redis_url="redis://localhost:6379/0")
+            result = discover_endpoints(
+                "brain", tenant_id="traverse", redis_url="redis://localhost:6379/0"
+            )
 
         # traverse should see shared but not nszu
         assert result == {"shared": "localhost:50051"}

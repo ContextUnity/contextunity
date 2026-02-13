@@ -36,7 +36,9 @@ class ServiceInfo:
     service: str  # e.g. "brain", "router", "worker"
     instance: str  # e.g. "shared", "nszu", "default"
     endpoint: str  # e.g. "localhost:50051"
-    tenants: list[str] = field(default_factory=list)  # e.g. ["traverse", "pinkpony"] or [] = all
+    tenants: list[str] = field(
+        default_factory=list
+    )  # e.g. ["traverse", "pinkpony"] or [] = all
     metadata: dict = field(default_factory=dict)  # optional extra info
 
     def serves_tenant(self, tenant_id: str) -> bool:
@@ -100,13 +102,15 @@ async def register_service(
         return None
 
     key = _redis_key(service, instance)
-    value = json.dumps({
-        "endpoint": endpoint,
-        "service": service,
-        "instance": instance,
-        "tenants": tenants or [],
-        **(metadata or {}),
-    })
+    value = json.dumps(
+        {
+            "endpoint": endpoint,
+            "service": service,
+            "instance": instance,
+            "tenants": tenants or [],
+            **(metadata or {}),
+        }
+    )
     ttl = _get_ttl()
 
     async def _heartbeat():
@@ -133,7 +137,9 @@ async def register_service(
             await r.aclose()
 
     task = asyncio.create_task(_heartbeat())
-    logger.info(f"Service registered: {service}/{instance} at {endpoint} (tenants={tenants or 'all'})")
+    logger.info(
+        f"Service registered: {service}/{instance} at {endpoint} (tenants={tenants or 'all'})"
+    )
     return task
 
 
@@ -212,8 +218,11 @@ def discover_services(
                     instance=data.get("instance", "unknown"),
                     endpoint=data.get("endpoint", ""),
                     tenants=data.get("tenants", []),
-                    metadata={k: v for k, v in data.items()
-                              if k not in ("service", "instance", "endpoint", "tenants")},
+                    metadata={
+                        k: v
+                        for k, v in data.items()
+                        if k not in ("service", "instance", "endpoint", "tenants")
+                    },
                 )
                 # Apply tenant filter if specified
                 if tenant_id and not info.serves_tenant(tenant_id):

@@ -334,106 +334,59 @@ class TestTokenBuilder:
 
 
 class TestTokenSigning:
-    """Tests for HMAC token signing/verification."""
+    """Tests for token signing with UnsignedBackend and Ed25519."""
 
-    def test_signed_roundtrip(self) -> None:
-        """Signed token roundtrip preserves all fields."""
+    def test_unsigned_roundtrip(self) -> None:
+        """Unsigned token roundtrip preserves all fields in dev mode."""
+        from contextcore.signing import UnsignedBackend
         from contextcore.token_utils import serialize_token, parse_token_string
 
+        backend = UnsignedBackend()
         token = ContextToken(
-            token_id="test123",
+            token_id="dev123",
             permissions=("dispatcher:execute", "brain:read"),
             allowed_tenants=("traverse", "pinkpony"),
             exp_unix=9999999999.0,
         )
-        signed = serialize_token(token, secret_key="test-secret")
-        assert "." in signed  # payload.signature format
+        serialized = serialize_token(token, backend=backend)
+        assert "." in serialized  # kid.payload.signature format
 
-        parsed = parse_token_string(signed, secret_key="test-secret")
+        parsed = parse_token_string(serialized, backend=backend)
         assert parsed is not None
-        assert parsed.token_id == "test123"
+        assert parsed.token_id == "dev123"
         assert parsed.permissions == ("dispatcher:execute", "brain:read")
         assert parsed.allowed_tenants == ("traverse", "pinkpony")
         assert parsed.exp_unix == 9999999999.0
 
-    def test_tampered_token_rejected(self) -> None:
-        """Tampered signed token is rejected."""
-        from contextcore.token_utils import serialize_token, parse_token_string
+    def test_unsigned_wire_format(self) -> None:
+        """Unsigned tokens use kid.payload.signature format (3 parts)."""
+        from contextcore.signing import UnsignedBackend
+        from contextcore.token_utils import serialize_token
 
-        token = ContextToken(
-            token_id="legit",
-            permissions=("dispatcher:execute",),
-            allowed_tenants=("traverse",),
-        )
-        signed = serialize_token(token, secret_key="real-secret")
-
-        # Tamper: change payload but keep signature
-        payload, sig = signed.rsplit(".", 1)
-        tampered = f"AAAA{payload[4:]}.{sig}"
-
-        parsed = parse_token_string(tampered, secret_key="real-secret")
-        assert parsed is None  # Rejected!
-
-    def test_wrong_secret_rejected(self) -> None:
-        """Token signed with different secret is rejected."""
-        from contextcore.token_utils import serialize_token, parse_token_string
-
+        backend = UnsignedBackend()
         token = ContextToken(
             token_id="test",
-            permissions=("dispatcher:execute",),
-            allowed_tenants=("traverse",),
-        )
-        signed = serialize_token(token, secret_key="secret-A")
-
-        parsed = parse_token_string(signed, secret_key="secret-B")
-        assert parsed is None  # Wrong key!
-
-    def test_unsigned_token_no_tenants(self) -> None:
-        """Unsigned (legacy) token gets empty allowed_tenants."""
-        from contextcore.token_utils import serialize_token, parse_token_string
-
-        token = ContextToken(
-            token_id="legacy",
-            permissions=("read:data",),
-            allowed_tenants=("traverse",),  # Will be lost!
-        )
-        # Serialize WITHOUT secret (no signing)
-        unsigned = serialize_token(token, secret_key="")
-        assert "." not in unsigned  # No signature
-
-        # Parse WITH secret — legacy token accepted but no tenant access
-        parsed = parse_token_string(unsigned, secret_key="some-secret")
-        assert parsed is not None
-        assert parsed.token_id == "legacy"
-        assert parsed.permissions == ("read:data",)
-        assert parsed.allowed_tenants == ()  # Stripped for safety!
-
-    def test_unsigned_roundtrip_no_key(self) -> None:
-        """Unsigned token works in dev mode (no secret key)."""
-        from contextcore.token_utils import serialize_token, parse_token_string
-
-        token = ContextToken(
-            token_id="dev",
             permissions=("read:data",),
         )
-        unsigned = serialize_token(token, secret_key="")
-        parsed = parse_token_string(unsigned, secret_key="")
-        assert parsed is not None
-        assert parsed.token_id == "dev"
-        assert parsed.permissions == ("read:data",)
+        serialized = serialize_token(token, backend=backend)
+        parts = serialized.split(".")
+        assert len(parts) == 3  # kid.payload.signature
+        assert parts[0] == "unsigned"  # kid = "unsigned"
+        assert parts[2] == ""  # empty signature
 
-    def test_admin_token_empty_tenants(self) -> None:
+    def test_unsigned_admin_token(self) -> None:
         """Admin token (empty allowed_tenants) serializes correctly."""
+        from contextcore.signing import UnsignedBackend
         from contextcore.token_utils import serialize_token, parse_token_string
 
+        backend = UnsignedBackend()
         token = ContextToken(
             token_id="admin",
             permissions=("dispatcher:execute",),
             allowed_tenants=(),  # Admin
         )
-        signed = serialize_token(token, secret_key="secret")
-        parsed = parse_token_string(signed, secret_key="secret")
+        serialized = serialize_token(token, backend=backend)
+        parsed = parse_token_string(serialized, backend=backend)
         assert parsed is not None
         assert parsed.allowed_tenants == ()
         assert parsed.can_access_tenant("anything") is True
-

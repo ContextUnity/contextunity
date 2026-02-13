@@ -35,6 +35,7 @@ class ContextToken:
     permissions: tuple[str, ...] = ()
     allowed_tenants: tuple[str, ...] = ()  # Empty = admin (all tenants)
     exp_unix: float | None = None
+    revocation_id: str | None = None  # For instant revocation via RevocationStore
 
     def is_expired(self, *, now: float | None = None) -> bool:
         """Check if token has expired."""
@@ -130,12 +131,14 @@ class TokenBuilder:
         """
         _ = user_ctx  # reserved for future datalog facts
         token_id = secrets.token_urlsafe(16)
+        revocation_id = f"rev-{secrets.token_urlsafe(12)}"
         exp_unix = time.time() + float(ttl_s)
         return ContextToken(
             token_id=token_id,
             permissions=tuple(permissions),
             allowed_tenants=tuple(allowed_tenants or ()),
             exp_unix=exp_unix,
+            revocation_id=revocation_id,
         )
 
     def attenuate(
@@ -160,7 +163,11 @@ class TokenBuilder:
             exp_unix = min(exp_unix or (time.time() + ttl_s), time.time() + ttl_s)
         perms = token.permissions if permissions is None else tuple(permissions)
         return ContextToken(
-            token_id=token.token_id, permissions=perms, exp_unix=exp_unix
+            token_id=token.token_id,
+            permissions=perms,
+            allowed_tenants=token.allowed_tenants,
+            exp_unix=exp_unix,
+            revocation_id=token.revocation_id,
         )
 
     def verify(self, token: ContextToken, *, required_permission: str) -> None:

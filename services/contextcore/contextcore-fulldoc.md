@@ -135,7 +135,9 @@ from contextcore import ContextToken, SecurityScopes
 token = ContextToken(
     token_id="token_123",
     permissions=("knowledge:read", "catalog:read"),
-    exp_unix=None  # No expiration
+    allowed_tenants=("traverse",),  # Empty = admin (all tenants)
+    exp_unix=None,                  # No expiration
+    revocation_id="rev-XYZ789",     # For instant invalidation
 )
 
 # Check authorization
@@ -146,6 +148,16 @@ unit = ContextUnit(
 if token.can_read(unit.security):
     print("Access granted!")
 ```
+
+### Token Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `token_id` | str | Unique identifier for audit trails |
+| `permissions` | tuple[str] | Capability strings (e.g., `"brain:read"`) |
+| `allowed_tenants` | tuple[str] | Tenant IDs (empty = admin) |
+| `exp_unix` | float? | Expiration timestamp (None = no expiration) |
+| `revocation_id` | str? | For instant revocation via RevocationStore |
 
 ### Permission Format
 
@@ -158,7 +170,19 @@ Permissions follow the pattern: `{domain}:{action}`
 | `workflow` | trigger, cancel | Worker tasks |
 | `system` | * | Admin access |
 
+### Advanced Token Security (contextshield)
+
+For production deployments, `contextshield` (private Pro package) provides:
+- **DelegationChain** — Cryptographic attenuation trail with signed blocks
+- **PolicyEngine** — Declarative authorization rules (time, tenant, context conditions)
+- **RevocationStore** — Instant token invalidation via Redis (O(1) lookup)
+- **Ed25519 Signing** — Asymmetric signing (private key on Router only)
+- **Cloud KMS** — Google Cloud KMS integration for HIPAA/enterprise
+
+See `docs/security_architecture.md` for full architecture.
+
 ---
+
 
 ## gRPC Contracts
 
@@ -401,4 +425,4 @@ async with BrainClient(host="localhost:50051") as client:
 
 ---
 
-*Last updated: January 2026*
+*Last updated: February 2026*

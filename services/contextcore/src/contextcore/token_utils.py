@@ -5,7 +5,8 @@ This module provides unified token extraction and forwarding for:
 - HTTP services (headers)
 - SDK clients (metadata injection)
 
-All services should use these utilities for consistent token handling.
+Token signing/verification delegates to SigningBackend (see signing.py).
+Security is DISABLED by default. Install contextshield for production signing.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Optional
 
 import grpc
 
+from .signing import SigningBackend, UnsignedBackend, get_signing_backend
 from .tokens import ContextToken
 
 logger = logging.getLogger(__name__)
@@ -255,32 +257,51 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
 
 
 # =========================================
-# Token Parsing (Future: JWT/Biscuit)
+# Token Serialization
 # =========================================
 
 
-def serialize_token(token: ContextToken, *, secret_key: str | None = None) -> str:
+# Module-level backend cache (lazy, created on first use)
+_default_backend: SigningBackend | None = None
+
+
+def _get_default_backend() -> SigningBackend:
+    """Get or create the default signing backend.
+
+    Uses get_signing_backend() which auto-discovers contextshield
+    if installed. Falls back to UnsignedBackend (dev mode).
+    """
+    global _default_backend
+    if _default_backend is None:
+        _default_backend = get_signing_backend()
+    return _default_backend
+
+
+def reset_default_backend() -> None:
+    """Reset the cached default backend (for testing)."""
+    global _default_backend
+    _default_backend = None
+
+
+def serialize_token(
+    token: ContextToken,
+    *,
+    backend: SigningBackend | None = None,
+) -> str:
     """Serialize ContextToken to string for network transmission.
 
-    Uses JSON base64 encoding with optional HMAC-SHA256 signature.
-    When secret_key is provided, the output format is: `payload.signature`
-    where signature = HMAC-SHA256(payload, secret_key).
-
-    If secret_key is not provided, falls back to reading CONTEXTUNITY_SECRET_KEY
-    from environment. If neither available, serializes without signature.
+    Uses the signing backend for Ed25519/KMS signing.
+    When backend is not provided, uses auto-discovered backend
+    (contextshield if installed, otherwise unsigned).
 
     Args:
         token: ContextToken to serialize
-        secret_key: HMAC signing key (falls back to CONTEXTUNITY_SECRET_KEY env)
+        backend: Explicit SigningBackend instance (preferred)
 
     Returns:
-        Signed or unsigned serialized token string
+        Serialized token string (signed if backend supports it)
     """
-    import base64
-    import hashlib
-    import hmac
     import json
-    import os
 
     data = {
         "token_id": token.token_id,
@@ -290,45 +311,40 @@ def serialize_token(token: ContextToken, *, secret_key: str | None = None) -> st
         data["allowed_tenants"] = list(token.allowed_tenants)
     if token.exp_unix is not None:
         data["exp_unix"] = token.exp_unix
+    if token.revocation_id:
+        data["revocation_id"] = token.revocation_id
 
-    json_str = json.dumps(data, sort_keys=True)
-    payload = base64.b64encode(json_str.encode()).decode()
+    payload = json.dumps(data, sort_keys=True).encode()
 
-    # Sign with HMAC if secret is available
-    key = secret_key or os.getenv("CONTEXTUNITY_SECRET_KEY", "")
-    if key:
-        sig = hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
-        return f"{payload}.{sig}"
-
-    return payload
+    signing = backend if backend is not None else _get_default_backend()
+    signed = signing.sign(payload)
+    return signed.serialize()
 
 
 def parse_token_string(
-    token_str: str, *, secret_key: str | None = None
+    token_str: str,
+    *,
+    backend: SigningBackend | None = None,
 ) -> Optional[ContextToken]:
     """Parse serialized token string back to ContextToken.
 
     Supports:
-    - Signed format: `payload.signature` (HMAC-SHA256 verified)
-    - Unsigned JSON base64 (legacy) — allowed_tenants will be empty
+    - Signed format: `kid.payload.signature` (Ed25519/KMS verified)
+    - Unsigned format: `unsigned.payload.` (dev mode)
     - Plain token_id (legacy fallback) — no permissions, no tenants
 
-    When secret_key is provided (or CONTEXTUNITY_SECRET_KEY is set),
-    HMAC signature is verified. Unsigned tokens are accepted but
-    get empty allowed_tenants (most restrictive for project tokens).
+    When a cryptographic backend is configured, tokens with invalid
+    signatures are REJECTED (returns None).
 
     Args:
         token_str: Serialized token string
-        secret_key: HMAC verification key (falls back to CONTEXTUNITY_SECRET_KEY env)
+        backend: Explicit SigningBackend instance (preferred)
 
     Returns:
         ContextToken if valid, None otherwise
     """
     import base64
-    import hashlib
-    import hmac
     import json
-    import os
 
     if not token_str or not token_str.strip():
         return None
@@ -339,54 +355,63 @@ def parse_token_string(
     if token_str.startswith("Bearer "):
         token_str = token_str[7:].strip()
 
-    key = secret_key or os.getenv("CONTEXTUNITY_SECRET_KEY", "")
+    signing = backend if backend is not None else _get_default_backend()
 
-    # Try signed format: payload.hmac_hex
-    # HMAC-SHA256 hex digest is always exactly 64 hex chars
+    # Determine if we have a real (non-unsigned) signing backend
+    is_secure = not isinstance(signing, UnsignedBackend)
+
+    # Try verification through backend
     if "." in token_str:
-        parts = token_str.rsplit(".", 1)
-        if len(parts) == 2:
-            payload, sig = parts
-            # Check if sig looks like a hex HMAC (64 hex chars)
-            is_hmac_sig = len(sig) == 64 and all(c in "0123456789abcdef" for c in sig)
-            if is_hmac_sig:
-                if key:
-                    expected_sig = hmac.new(
-                        key.encode(), payload.encode(), hashlib.sha256
-                    ).hexdigest()
-                    if not hmac.compare_digest(sig, expected_sig):
-                        logger.warning("Token HMAC signature verification failed")
-                        return None
-                # Signature valid (or no key to verify) — parse payload
-                try:
-                    decoded = base64.b64decode(payload)
-                    data = json.loads(decoded)
-                    return ContextToken(
-                        token_id=data["token_id"],
-                        permissions=tuple(data.get("permissions", [])),
-                        allowed_tenants=tuple(data.get("allowed_tenants", [])),
-                        exp_unix=data.get("exp_unix"),
-                    )
-                except (base64.binascii.Error, json.JSONDecodeError, KeyError, UnicodeDecodeError):
-                    pass
+        verified_payload = signing.verify(token_str)
+        if verified_payload is not None:
+            try:
+                data = json.loads(verified_payload)
+                return ContextToken(
+                    token_id=data["token_id"],
+                    permissions=tuple(data.get("permissions", [])),
+                    allowed_tenants=tuple(data.get("allowed_tenants", [])),
+                    exp_unix=data.get("exp_unix"),
+                    revocation_id=data.get("revocation_id"),
+                )
+            except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
+                pass
 
-    # Try unsigned JSON base64 format (legacy — no allowed_tenants)
-    try:
-        decoded = base64.b64decode(token_str)
-        data = json.loads(decoded)
-        if key:
+        # If secure backend is configured and verification failed, reject.
+        # Do NOT fall through to unsigned fallback — that would allow
+        # tampered or wrong-key tokens to bypass verification.
+        if is_secure:
             logger.warning(
-                "Unsigned token accepted (legacy). "
-                "Token will have no tenant access. "
-                "Re-mint with CONTEXTUNITY_SECRET_KEY for signed tokens."
+                "Token signature verification failed with secure backend. "
+                "Rejecting token."
+            )
+            return None
+
+    # Try bare base64 JSON (legacy unsigned)
+    raw_token = token_str.rstrip(".")
+    try:
+        decoded = base64.b64decode(raw_token)
+        data = json.loads(decoded)
+        if is_secure:
+            # Unsigned token with secure backend → accept but strip tenants
+            logger.warning(
+                "Unsigned token accepted in secure mode. "
+                "Token will have no tenant access."
+            )
+            return ContextToken(
+                token_id=data["token_id"],
+                permissions=tuple(data.get("permissions", [])),
+                allowed_tenants=(),  # Stripped for safety
+                exp_unix=data.get("exp_unix"),
+                revocation_id=data.get("revocation_id"),
             )
         return ContextToken(
             token_id=data["token_id"],
             permissions=tuple(data.get("permissions", [])),
-            allowed_tenants=(),  # Legacy tokens get no tenant access
+            allowed_tenants=tuple(data.get("allowed_tenants", [])),
             exp_unix=data.get("exp_unix"),
+            revocation_id=data.get("revocation_id"),
         )
-    except (base64.binascii.Error, json.JSONDecodeError, KeyError, UnicodeDecodeError):
+    except Exception:
         pass
 
     # Fallback: plain token_id (legacy behavior for backward compatibility)
@@ -405,6 +430,8 @@ __all__ = [
     # Serialization
     "serialize_token",
     "parse_token_string",
+    # Backend management
+    "reset_default_backend",
     # Constants
     "GRPC_AUTH_HEADER",
     "GRPC_TOKEN_HEADER",
