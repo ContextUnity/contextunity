@@ -194,6 +194,25 @@ export PERPLEXITY_API_KEY="pplx-..."
 - [Technical Reference](./contextrouter-fulldoc.md) — architecture deep-dive
 - [Contributing Guide](./CONTRIBUTING.md) — Golden Paths for adding functionality
 
+### Dispatcher Agent
+
+- [Quick Start](./docs/DISPATCHER_QUICKSTART.md) — get started in 5 minutes
+- [Dispatcher Agent Guide](./docs/DISPATCHER_AGENT.md) — complete agent documentation
+- [Memory Usage](./docs/DISPATCHER_MEMORY_USAGE.md) — how to use Redis memory tools
+- [gRPC API](./docs/DISPATCHER_GRPC.md) — gRPC API documentation
+- [Caching Strategies](./docs/CACHING_STRATEGIES.md) — advanced caching patterns
+
+## Testing & Implementation Reports
+
+Implementation reports and test results are available in the [tests/](../tests/) directory:
+
+- [Tests Index](../tests/INDEX.md) — complete index of all test reports
+- [Phase 1 Report](../tests/PHASE1_FINAL_REPORT.md) — Tracing, Security, Spawn Tool
+- [Phase 2 Report](../tests/PHASE2_FINAL_REPORT.md) — Prompt Generation, Admin Service
+- [Token & Trace Propagation](../tests/TOKEN_TRACE_PROPAGATION_REPORT.md) — End-to-end token/trace flow
+- [Brain gRPC Migration](../tests/BRAIN_GRPC_MIGRATION_REPORT.md) — Gardener migration to Brain gRPC
+- [Next Phases](../tests/NEXT_PHASES.md) — upcoming phases and priorities
+
 ## Contributing
 
 We welcome contributions! See our [Contributing Guide](./CONTRIBUTING.md) for:

@@ -47,6 +47,14 @@ run = "uv run contextrouter serve"
 description = "Start Router in development mode"
 run = "uv run contextrouter serve --reload"
 
+[tasks.grpc]
+description = "Start Router gRPC service"
+run = "uv run python -m contextrouter.service"
+
+[tasks.grpc-dev]
+description = "Start Router gRPC service in development mode (with auto-reload)"
+run = "uv run python -m contextrouter.service"
+
 # =============================================================================
 # RAG Commands
 # =============================================================================
@@ -120,3 +128,7 @@ rm -rf .pytest_cache/ .ruff_cache/ build/ dist/ 2>/dev/null || true
 [tasks.build]
 description = "Build distribution packages"
 run = "uv build"
+
+[tasks.compile-protos]
+description = "Compile protobuf files (requires contextcore)"
+run = "cd ../contextcore && ./compile_protos.sh"

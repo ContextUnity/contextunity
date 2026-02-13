@@ -305,15 +305,31 @@ class OpenAILLM(BaseModel):
         yield FinalTextEvent(text=full)
 
     def _extract_usage(self, msg: object) -> UsageStats | None:
-        """Extract usage stats from LangChain message metadata."""
+        """Extract usage stats from LangChain message metadata.
+
+        Handles two formats:
+        - Chat Completions API: response_metadata.token_usage.{prompt,completion}_tokens
+        - Responses API (gpt-5/o-series with reasoning): usage_metadata.{input,output}_tokens
+        """
         try:
+            # 1. Chat Completions format (response_metadata.token_usage)
             meta = getattr(msg, "response_metadata", None) or {}
-            u = meta.get("token_usage") if isinstance(meta, dict) else None
-            if isinstance(u, dict):
+            if isinstance(meta, dict):
+                u = meta.get("token_usage")
+                if isinstance(u, dict) and u.get("prompt_tokens") is not None:
+                    return UsageStats(
+                        input_tokens=int(u.get("prompt_tokens") or 0),
+                        output_tokens=int(u.get("completion_tokens") or 0),
+                        total_tokens=int(u.get("total_tokens") or 0),
+                    )
+
+            # 2. LangChain usage_metadata (works for both APIs)
+            um = getattr(msg, "usage_metadata", None)
+            if isinstance(um, dict) and um.get("input_tokens") is not None:
                 return UsageStats(
-                    input_tokens=int(u.get("prompt_tokens") or 0),
-                    output_tokens=int(u.get("completion_tokens") or 0),
-                    total_tokens=int(u.get("total_tokens") or 0),
+                    input_tokens=int(um.get("input_tokens") or 0),
+                    output_tokens=int(um.get("output_tokens") or 0),
+                    total_tokens=int(um.get("total_tokens") or 0),
                 )
         except Exception:
             pass

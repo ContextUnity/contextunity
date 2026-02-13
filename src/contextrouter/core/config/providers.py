@@ -140,6 +140,13 @@ class RedisConfig(BaseModel):
     db: int = 0
     password: str | None = None
 
+    @property
+    def url(self) -> str:
+        """Generate Redis URL from config."""
+        if self.password:
+            return f"redis://:{self.password}@{self.host}:{self.port}/{self.db}"
+        return f"redis://{self.host}:{self.port}/{self.db}"
+
 
 class PluginsConfig(BaseModel):
     """User plugin directories to scan eagerly (explicit opt-in)."""
