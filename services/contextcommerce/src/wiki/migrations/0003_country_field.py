@@ -5,15 +5,16 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('src_wiki', '0002_jsonfield_translations'),
+        ("src_wiki", "0002_jsonfield_translations"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='brand',
-            name='country',
-            field=django_countries.fields.CountryField(blank=True, max_length=2, verbose_name='Country'),
+            model_name="brand",
+            name="country",
+            field=django_countries.fields.CountryField(
+                blank=True, max_length=2, verbose_name="Country"
+            ),
         ),
     ]

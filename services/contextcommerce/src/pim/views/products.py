@@ -915,7 +915,6 @@ def products_attribute_create_api(request):
     ProductClass = apps.get_model("catalogue", "ProductClass")
 
     # Generate code from name
-    import re
     from django.utils.text import slugify
 
     code = slugify(name).replace("-", "_")

@@ -42,7 +42,7 @@ class OpenAILLM(BaseModel):
     """OpenAI LLM provider.
 
     Supports multimodal inputs (text + images) and audio (ASR via Whisper).
-    
+
     Args:
         config: Router configuration
         model_name: OpenAI model name (e.g., "gpt-4o", "gpt-5-mini")
@@ -98,8 +98,7 @@ class OpenAILLM(BaseModel):
             from openai import AsyncOpenAI
         except Exception as e:  # pragma: no cover
             raise ImportError(
-                "OpenAI web search requires `openai>=1.0.0`. "
-                "Install with: pip install openai"
+                "OpenAI web search requires `openai>=1.0.0`. Install with: pip install openai"
             ) from e
 
         if not self._cfg.openai.api_key:
@@ -337,4 +336,3 @@ class OpenAILLM(BaseModel):
 
 
 __all__ = ["OpenAILLM"]
-

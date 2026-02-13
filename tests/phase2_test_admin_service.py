@@ -3,7 +3,7 @@
 import asyncio
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 # Add src directories to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "contextview" / "src"))
@@ -15,12 +15,11 @@ async def test_admin_service_import():
     print("\n=== Test 1: Import ===")
     try:
         # Mock Django
-        sys.modules['django'] = MagicMock()
-        sys.modules['django.conf'] = MagicMock()
-        sys.modules['django.db'] = MagicMock()
-        sys.modules['django.db.models'] = MagicMock()
-        
-        from contextunity.service.admin_service import AdminService
+        sys.modules["django"] = MagicMock()
+        sys.modules["django.conf"] = MagicMock()
+        sys.modules["django.db"] = MagicMock()
+        sys.modules["django.db.models"] = MagicMock()
+
         print("✅ AdminService imported successfully")
         return True
     except Exception as e:
@@ -33,27 +32,33 @@ async def test_admin_service_structure():
     print("\n=== Test 2: Service Structure ===")
     try:
         # Mock dependencies
-        with patch('contextunity.service.admin_service.BrainDataClient'):
-            with patch('contextunity.service.admin_service.Agent'):
+        with patch("contextunity.service.admin_service.BrainDataClient"):
+            with patch("contextunity.service.admin_service.Agent"):
                 from contextunity.service.admin_service import AdminService
-                
+
                 # Check class exists
                 assert AdminService is not None
-                assert hasattr(AdminService, 'ListAgents')
-                assert hasattr(AdminService, 'GetTraceDetails')
-                assert hasattr(AdminService, 'GetAgentConfig')
-                assert hasattr(AdminService, 'GetServiceHealth')
-                assert hasattr(AdminService, 'GetMemoryStats')
-                assert hasattr(AdminService, 'SearchTraces')
-                assert hasattr(AdminService, 'GetAgentActivity')
-                assert hasattr(AdminService, 'UpdateAgentPermissions')
-                assert hasattr(AdminService, 'UpdateAgentTools')
-                
+                assert hasattr(AdminService, "ListAgents")
+                assert hasattr(AdminService, "GetTraceDetails")
+                assert hasattr(AdminService, "GetAgentConfig")
+                assert hasattr(AdminService, "GetServiceHealth")
+                assert hasattr(AdminService, "GetMemoryStats")
+                assert hasattr(AdminService, "SearchTraces")
+                assert hasattr(AdminService, "GetAgentActivity")
+                assert hasattr(AdminService, "UpdateAgentPermissions")
+                assert hasattr(AdminService, "UpdateAgentTools")
+
                 print("✅ AdminService has all required methods")
                 methods = [
-                    'ListAgents', 'GetTraceDetails', 'GetAgentConfig',
-                    'GetServiceHealth', 'GetMemoryStats', 'SearchTraces',
-                    'GetAgentActivity', 'UpdateAgentPermissions', 'UpdateAgentTools'
+                    "ListAgents",
+                    "GetTraceDetails",
+                    "GetAgentConfig",
+                    "GetServiceHealth",
+                    "GetMemoryStats",
+                    "SearchTraces",
+                    "GetAgentActivity",
+                    "UpdateAgentPermissions",
+                    "UpdateAgentTools",
                 ]
                 print(f"   Methods: {', '.join(methods)}")
                 return True
@@ -66,24 +71,40 @@ async def test_admin_proto_exists():
     """Test that admin.proto exists and was compiled."""
     print("\n=== Test 3: Protobuf Files ===")
     try:
-        proto_file = Path(__file__).parent.parent / "contextcore" / "protos" / "admin.proto"
+        proto_file = (
+            Path(__file__).parent.parent / "contextcore" / "protos" / "admin.proto"
+        )
         assert proto_file.exists(), "admin.proto not found"
         print("✅ admin.proto exists")
-        
+
         # Check generated files
-        generated_pb2 = Path(__file__).parent.parent / "contextcore" / "src" / "contextcore" / "generated" / "admin_pb2.py"
-        generated_grpc = Path(__file__).parent.parent / "contextcore" / "src" / "contextcore" / "generated" / "admin_pb2_grpc.py"
-        
+        generated_pb2 = (
+            Path(__file__).parent.parent
+            / "contextcore"
+            / "src"
+            / "contextcore"
+            / "generated"
+            / "admin_pb2.py"
+        )
+        generated_grpc = (
+            Path(__file__).parent.parent
+            / "contextcore"
+            / "src"
+            / "contextcore"
+            / "generated"
+            / "admin_pb2_grpc.py"
+        )
+
         if generated_pb2.exists():
             print("✅ admin_pb2.py generated")
         else:
             print("⚠️  admin_pb2.py not found (may need compilation)")
-        
+
         if generated_grpc.exists():
             print("✅ admin_pb2_grpc.py generated")
         else:
             print("⚠️  admin_pb2_grpc.py not found (may need compilation)")
-        
+
         return True
     except Exception as e:
         print(f"❌ Protobuf test failed: {e}")
@@ -95,30 +116,37 @@ async def test_admin_service_methods_exist():
     print("\n=== Test 4: Method Definitions ===")
     try:
         # Read the service file
-        service_file = Path(__file__).parent.parent / "contextview" / "src" / "contextunity" / "service" / "admin_service.py"
+        service_file = (
+            Path(__file__).parent.parent
+            / "contextview"
+            / "src"
+            / "contextunity"
+            / "service"
+            / "admin_service.py"
+        )
         with open(service_file) as f:
             content = f.read()
-        
+
         methods = [
-            'async def ListAgents',
-            'async def GetTraceDetails',
-            'async def GetAgentConfig',
-            'async def GetServiceHealth',
-            'async def GetMemoryStats',
-            'async def SearchTraces',
-            'async def GetAgentActivity',
-            'async def UpdateAgentPermissions',
-            'async def UpdateAgentTools',
+            "async def ListAgents",
+            "async def GetTraceDetails",
+            "async def GetAgentConfig",
+            "async def GetServiceHealth",
+            "async def GetMemoryStats",
+            "async def SearchTraces",
+            "async def GetAgentActivity",
+            "async def UpdateAgentPermissions",
+            "async def UpdateAgentTools",
         ]
-        
+
         found = []
         for method in methods:
             if method in content:
                 found.append(method.split()[-1])
-        
+
         print(f"✅ Found {len(found)}/{len(methods)} methods")
         print(f"   Methods: {', '.join(found)}")
-        
+
         if len(found) == len(methods):
             return True
         else:
@@ -134,16 +162,23 @@ async def test_server_file_exists():
     """Test that server.py exists."""
     print("\n=== Test 5: Server File ===")
     try:
-        server_file = Path(__file__).parent.parent / "contextview" / "src" / "contextunity" / "service" / "server.py"
+        server_file = (
+            Path(__file__).parent.parent
+            / "contextview"
+            / "src"
+            / "contextunity"
+            / "service"
+            / "server.py"
+        )
         assert server_file.exists(), "server.py not found"
-        
+
         with open(server_file) as f:
             content = f.read()
-        
+
         assert "async def serve" in content
         assert "AdminService" in content
         assert "admin_pb2_grpc" in content
-        
+
         print("✅ server.py exists and has correct structure")
         return True
     except Exception as e:
@@ -156,7 +191,7 @@ async def main():
     print("=" * 60)
     print("Phase 2: Admin gRPC Service Tests")
     print("=" * 60)
-    
+
     tests = [
         test_admin_service_import,
         test_admin_service_structure,
@@ -164,7 +199,7 @@ async def main():
         test_admin_service_methods_exist,
         test_server_file_exists,
     ]
-    
+
     results = []
     for test in tests:
         try:
@@ -173,14 +208,15 @@ async def main():
         except Exception as e:
             print(f"\n❌ Test {test.__name__} crashed: {e}")
             import traceback
+
             traceback.print_exc()
             results.append(False)
-    
+
     print("\n" + "=" * 60)
     passed = sum(results)
     total = len(results)
     print(f"Results: {passed}/{total} tests passed")
-    
+
     if passed == total:
         print("✅ All tests passed!")
         return 0

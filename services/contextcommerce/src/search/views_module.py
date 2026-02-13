@@ -10,7 +10,6 @@ from django.http import JsonResponse
 from django.views import View
 from django.views.generic import ListView
 from django.contrib.postgres.search import TrigramSimilarity
-from django.utils.translation import gettext_lazy as _
 
 from oscar.core.loading import get_model
 

@@ -16,15 +16,15 @@ def upgrade() -> None:
     # Drop the old constraint and add new one with gender
     # Support both singular (category) and plural (categories) forms for compatibility
     op.execute("""
-        ALTER TABLE catalog_taxonomy 
+        ALTER TABLE catalog_taxonomy
         DROP CONSTRAINT IF EXISTS catalog_taxonomy_domain_check;
     """)
     op.execute("""
-        ALTER TABLE catalog_taxonomy 
-        ADD CONSTRAINT catalog_taxonomy_domain_check 
+        ALTER TABLE catalog_taxonomy
+        ADD CONSTRAINT catalog_taxonomy_domain_check
         CHECK (domain IN (
             'category', 'categories',
-            'color', 'colors', 
+            'color', 'colors',
             'size', 'sizes',
             'gender', 'genders'
         ));
@@ -33,15 +33,15 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("""
-        ALTER TABLE catalog_taxonomy 
+        ALTER TABLE catalog_taxonomy
         DROP CONSTRAINT IF EXISTS catalog_taxonomy_domain_check;
     """)
     op.execute("""
-        ALTER TABLE catalog_taxonomy 
-        ADD CONSTRAINT catalog_taxonomy_domain_check 
+        ALTER TABLE catalog_taxonomy
+        ADD CONSTRAINT catalog_taxonomy_domain_check
         CHECK (domain IN (
             'category', 'categories',
-            'color', 'colors', 
+            'color', 'colors',
             'size', 'sizes'
         ));
     """)

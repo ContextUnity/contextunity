@@ -6,7 +6,7 @@ import logging
 import os
 from typing import Optional
 
-from contextcore import WorkerClient, ContextToken
+from contextcore import ContextToken, WorkerClient
 
 logger = logging.getLogger(__name__)
 
@@ -16,15 +16,15 @@ _worker_client: Optional[WorkerClient] = None
 
 async def get_worker_client(token: Optional[ContextToken] = None) -> WorkerClient:
     """Get or create Worker gRPC client.
-    
+
     Args:
         token: Optional ContextToken for authorization
-    
+
     Returns:
         WorkerClient instance
     """
     global _worker_client
-    
+
     if _worker_client is None:
         worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
         _worker_client = WorkerClient(host=worker_url, mode="grpc", token=token)
@@ -32,7 +32,7 @@ async def get_worker_client(token: Optional[ContextToken] = None) -> WorkerClien
         # Update token if different
         worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
         _worker_client = WorkerClient(host=worker_url, mode="grpc", token=token)
-    
+
     return _worker_client
 
 

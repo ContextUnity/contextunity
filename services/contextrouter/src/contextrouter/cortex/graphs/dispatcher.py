@@ -49,8 +49,8 @@ def build_graph(graph_name: str | None = None):
     Returns:
         Uncompiled StateGraph
     """
-    from .rag_retrieval.graph import build_graph as build_rag_graph
     from .commerce import build_commerce_graph
+    from .rag_retrieval.graph import build_graph as build_rag_graph
 
     cfg = get_core_config()
 
@@ -80,7 +80,7 @@ def build_graph(graph_name: str | None = None):
 
     # Built-in graphs
     from .dispatcher_agent import build_dispatcher_graph
-    
+
     builtin_graphs: dict[str, Callable[[], object]] = {
         "rag_retrieval": build_rag_graph,
         "commerce": build_commerce_graph,

@@ -26,50 +26,50 @@ def main():
     print("=" * 70)
     print("Phase 1 Comprehensive Test Suite")
     print("=" * 70)
-    
+
     tests = [
         ("Structure & Syntax", "tests/phase1_test_structure.py"),
         ("Unit Tests", "tests/phase1_test_unit.py"),
     ]
-    
+
     results = {}
-    
+
     for test_name, test_file in tests:
-        print(f"\n{'='*70}")
+        print(f"\n{'=' * 70}")
         print(f"Running: {test_name}")
-        print(f"{'='*70}\n")
-        
+        print(f"{'=' * 70}\n")
+
         if not Path(test_file).exists():
             print(f"❌ Test file not found: {test_file}")
             results[test_name] = (False, "File not found")
             continue
-        
+
         success, output = run_test(test_file)
         results[test_name] = (success, output)
-        
+
         # Print output
         print(output)
-        
+
         if success:
             print(f"\n✅ {test_name}: PASSED")
         else:
             print(f"\n❌ {test_name}: FAILED")
-    
+
     # Summary
     print("\n" + "=" * 70)
     print("Test Summary")
     print("=" * 70)
-    
+
     passed = sum(1 for success, _ in results.values() if success)
     total = len(results)
-    
+
     for test_name, (success, _) in results.items():
         status = "✅ PASSED" if success else "❌ FAILED"
         print(f"{test_name:30} {status}")
-    
+
     print("=" * 70)
     print(f"Total: {passed}/{total} test suites passed")
-    
+
     if passed == total:
         print("\n🎉 All test suites passed!")
         return 0

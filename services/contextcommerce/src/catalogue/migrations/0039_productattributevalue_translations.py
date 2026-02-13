@@ -4,15 +4,16 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('catalogue', '0038_product_sale_price'),
+        ("catalogue", "0038_product_sale_price"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='productattributevalue',
-            name='translations',
-            field=models.JSONField(blank=True, default=dict, verbose_name='Translations'),
+            model_name="productattributevalue",
+            name="translations",
+            field=models.JSONField(
+                blank=True, default=dict, verbose_name="Translations"
+            ),
         ),
     ]

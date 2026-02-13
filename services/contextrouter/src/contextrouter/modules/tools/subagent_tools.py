@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from typing import Any
 
 from langchain_core.tools import tool
 
@@ -34,13 +34,13 @@ async def spawn_subagent(
     session_id: str | None = None,
 ) -> dict[str, Any]:
     """Spawn a sub-agent to handle a specific task.
-    
+
     Use this tool when:
     - A task requires specialized processing that would benefit from isolation
     - A task can be parallelized with other tasks
     - A task needs to run independently from the main agent flow
     - You need to delegate work to a specialized agent type
-    
+
     Args:
         task: Task description and parameters (dict with task details)
         agent_type: Type of agent to spawn (default: "task_executor")
@@ -53,13 +53,13 @@ async def spawn_subagent(
             - "map_reduce": Map tasks, then reduce results
         tenant_id: Tenant ID for multi-tenant isolation (optional)
         session_id: Session ID for session isolation (optional)
-    
+
     Returns:
         Dictionary with:
         - subagent_id: ID of the spawned sub-agent
         - status: "spawned" or "error"
         - message: Status message
-    
+
     Example:
         {
             "task": {
@@ -72,13 +72,13 @@ async def spawn_subagent(
     """
     try:
         spawner = _get_spawner()
-        
+
         # Extract trace_id from current context if available
         # Note: This will be automatically passed from DispatcherState
         # when the tool is called from within the dispatcher graph
         trace_id = None  # Will be set by dispatcher graph integration
         access_token = get_current_access_token()
-        
+
         subagent_id = await spawner.spawn_subagent(
             parent_agent_id="dispatcher",
             task=task,
@@ -89,9 +89,11 @@ async def spawn_subagent(
             config={"strategy": strategy},
             token=access_token,
         )
-        
-        logger.info(f"Spawned sub-agent {subagent_id} for task: {task.get('description', 'unknown')}")
-        
+
+        logger.info(
+            f"Spawned sub-agent {subagent_id} for task: {task.get('description', 'unknown')}"
+        )
+
         return {
             "subagent_id": subagent_id,
             "status": "spawned",
@@ -99,7 +101,7 @@ async def spawn_subagent(
             "agent_type": agent_type,
             "strategy": strategy,
         }
-    
+
     except Exception as e:
         logger.error(f"Failed to spawn sub-agent: {e}", exc_info=True)
         return {

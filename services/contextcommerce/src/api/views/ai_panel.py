@@ -8,12 +8,9 @@ Provides:
 
 import json
 import logging
-import time
 
-from django.conf import settings
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.views import View
-from django.views.decorators.csrf import csrf_protect
 from django.utils.decorators import method_decorator
 from django.contrib.admin.views.decorators import staff_member_required
 from django.utils.html import escape
@@ -258,7 +255,7 @@ class ProductAIChatView(View):
                 yield f"event: token\ndata: • {escape(dp.dealer.code)}: {escape(dp.sku or dp.name[:40])}\n\n"
         else:
             yield "event: token\ndata: \n\n🔗 No dealer products linked yet.\n\n"
-            yield f"event: token\ndata: Go to <a href='/django-admin/harvester/dealerproduct/matching/'>Matching Dashboard</a> to link products.\n\n"
+            yield "event: token\ndata: Go to <a href='/django-admin/harvester/dealerproduct/matching/'>Matching Dashboard</a> to link products.\n\n"
 
         yield "event: done\ndata: {}\n\n"
 

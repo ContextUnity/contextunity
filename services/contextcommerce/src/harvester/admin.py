@@ -291,7 +291,7 @@ class DealerProductAdmin(admin.ModelAdmin):
 
     def matching_view(self, request):
         """Unified matching dashboard: DealerProduct → Oscar Product."""
-        OscarProduct = get_model("catalogue", "Product")
+        get_model("catalogue", "Product")
 
         # Filters
         dealer_id = request.GET.get("dealer")
@@ -527,7 +527,6 @@ class DealerProductAdmin(admin.ModelAdmin):
     def params_display(self, obj):
         if not obj.params:
             return "-"
-        import json
 
         return format_html(
             '<pre style="max-height: 200px; overflow: auto; background: #f5f5f5; padding: 10px;">{}</pre>',
@@ -539,7 +538,6 @@ class DealerProductAdmin(admin.ModelAdmin):
     def metadata_display(self, obj):
         if not obj.metadata:
             return "-"
-        import json
 
         return format_html(
             '<pre style="max-height: 200px; overflow: auto; background: #f5f5f5; padding: 10px;">{}</pre>',
@@ -691,7 +689,6 @@ class ImportRawAdmin(admin.ModelAdmin):
     size_display.short_description = "Size"
 
     def payload_preview(self, obj):
-        import json
 
         if obj.payload and obj.payload.payload:
             preview = json.dumps(obj.payload.payload, indent=2, ensure_ascii=False)

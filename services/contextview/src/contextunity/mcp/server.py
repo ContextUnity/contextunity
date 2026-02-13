@@ -14,6 +14,7 @@ Usage (SSE — for web clients):
 from __future__ import annotations
 
 import sys
+
 from fastmcp import FastMCP
 
 from contextunity.api.admin_client import AdminClient
@@ -70,7 +71,8 @@ async def get_service_health() -> dict:
 
     Returns:
         Dictionary with service endpoints as keys and health status as values.
-        Each status includes: status (healthy/degraded/unhealthy), latency_ms, version, uptime_seconds.
+        Each status includes: status (healthy/degraded/unhealthy),
+        latency_ms, version, uptime_seconds.
     """
     result = await admin_client.get_service_health()
     return result.payload

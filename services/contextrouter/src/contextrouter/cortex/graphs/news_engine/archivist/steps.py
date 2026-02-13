@@ -156,7 +156,7 @@ Source: {item.get("url", "")}"""
 
 async def dedupe_node(state: NewsEngineState) -> Dict[str, Any]:
     """Check for duplicates via semantic similarity (facts-based).
-    
+
     Note: URL-based deduplication was removed because:
     - Perplexity often returns generic homepage URLs
     - One URL can contain multiple different articles
@@ -228,7 +228,6 @@ async def dedupe_node(state: NewsEngineState) -> Dict[str, Any]:
         "raw_items": unique_items,
         "duplicate_count": duplicates,
     }
-
 
 
 async def store_node(state: NewsEngineState) -> Dict[str, Any]:

@@ -6,7 +6,6 @@ import logging
 from typing import List, Optional
 
 import grpc
-
 from contextcore import ContextUnit, admin_pb2_grpc
 
 logger = logging.getLogger(__name__)

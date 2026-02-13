@@ -3,11 +3,11 @@
 import asyncio
 from typing import Any, Dict, List
 
-from django.db.models import Count, Q, Avg
+from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404, render
 
-from src.contextunity.models import Agent, AgentExecution, AgentEvent
 from src.contextunity.data.brain_client import BrainDataClient
+from src.contextunity.models import Agent, AgentEvent, AgentExecution
 
 
 def agents_list(request):
@@ -37,9 +37,7 @@ def agents_list(request):
             {
                 "agent": agent,
                 "stats": stats,
-                "success_rate": round(
-                    (stats["completed"] or 0) / (stats["total"] or 1) * 100, 1
-                )
+                "success_rate": round((stats["completed"] or 0) / (stats["total"] or 1) * 100, 1)
                 if stats["total"]
                 else 0,
             }
@@ -72,9 +70,7 @@ def agent_detail(request, pk):
     )
 
     # Recent events
-    recent_events = AgentEvent.objects.filter(execution__agent=agent).order_by(
-        "-created_at"
-    )[:20]
+    recent_events = AgentEvent.objects.filter(execution__agent=agent).order_by("-created_at")[:20]
 
     # Error events
     error_events = AgentEvent.objects.filter(
@@ -88,9 +84,7 @@ def agent_detail(request, pk):
         "stats": stats,
         "recent_events": recent_events,
         "error_events": error_events,
-        "success_rate": round(
-            (stats["completed"] or 0) / (stats["total"] or 1) * 100, 1
-        )
+        "success_rate": round((stats["completed"] or 0) / (stats["total"] or 1) * 100, 1)
         if stats["total"]
         else 0,
     }

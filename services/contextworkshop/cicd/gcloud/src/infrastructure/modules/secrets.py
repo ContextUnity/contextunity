@@ -1,7 +1,7 @@
 """Secrets module (Secret Manager)."""
 
-from pulumi_gcp import secretmanager
 import pulumi
+from pulumi_gcp import secretmanager
 
 from ..config import Config
 
@@ -113,9 +113,3 @@ class SecretsResources:
             "session_secret_key": self.session_secret_key.secret_id,
             "sentry_dsn": self.sentry_dsn.secret_id,
         }
-
-
-
-
-
-

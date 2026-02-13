@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -16,7 +15,7 @@ from contextcore.security import (
     reset_security_guard,
     shield_status,
 )
-from contextcore.tokens import ContextToken, TokenBuilder
+from contextcore.tokens import ContextToken
 
 
 class TestSecurityConfig:

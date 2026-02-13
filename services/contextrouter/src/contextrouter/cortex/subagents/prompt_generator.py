@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from contextcore import BrainClient, ContextUnit
 
@@ -12,14 +12,14 @@ logger = logging.getLogger(__name__)
 
 class SubAgentPromptGenerator:
     """Generate system prompts for sub-agents using Brain Semantic Memory.
-    
+
     This class queries Brain's Semantic Memory and Procedural Memory to build
     context-aware system prompts for sub-agents based on their task and agent type.
     """
 
     def __init__(self, brain_endpoint: str = "brain.contextunity.ts.net:50051"):
         """Initialize prompt generator.
-        
+
         Args:
             brain_endpoint: Brain gRPC endpoint
         """
@@ -33,13 +33,13 @@ class SubAgentPromptGenerator:
         limit: int = 5,
     ) -> str:
         """Generate sub-agent manifest (system prompt) from Brain knowledge.
-        
+
         Args:
             task: Task description and parameters
             agent_type: Type of agent (task_executor, parallel_worker, etc.)
             tenant_id: Tenant ID for multi-tenant isolation
             limit: Maximum number of knowledge chunks to retrieve
-        
+
         Returns:
             System prompt/manifest string for the sub-agent
         """
@@ -48,7 +48,7 @@ class SubAgentPromptGenerator:
         # Extract task description
         task_description = task.get("description", "")
         task_context = task.get("context", "")
-        
+
         # Build query from task
         query = f"{task_description} {task_context}".strip()
         if not query:
@@ -87,12 +87,12 @@ class SubAgentPromptGenerator:
         limit: int = 5,
     ) -> list[Dict[str, Any]]:
         """Query Semantic Memory for relevant knowledge.
-        
+
         Args:
             query: Search query
             tenant_id: Tenant ID
             limit: Maximum results
-        
+
         Returns:
             List of knowledge chunks
         """
@@ -109,11 +109,13 @@ class SubAgentPromptGenerator:
 
             results = []
             async for response in self.brain.query_memory(unit):
-                results.append({
-                    "content": response.payload.get("content", ""),
-                    "metadata": response.payload.get("metadata", {}),
-                    "score": response.payload.get("score", 0.0),
-                })
+                results.append(
+                    {
+                        "content": response.payload.get("content", ""),
+                        "metadata": response.payload.get("metadata", {}),
+                        "score": response.payload.get("score", 0.0),
+                    }
+                )
 
             logger.debug(f"Retrieved {len(results)} semantic memory chunks")
             return results
@@ -130,20 +132,20 @@ class SubAgentPromptGenerator:
         limit: int = 5,
     ) -> list[Dict[str, Any]]:
         """Query Procedural Memory for relevant tools/examples.
-        
+
         Args:
             agent_type: Type of agent
             task_description: Task description
             tenant_id: Tenant ID
             limit: Maximum results
-        
+
         Returns:
             List of tool examples or procedural knowledge
         """
         try:
             # Query for tools relevant to agent type and task
             query = f"{agent_type} {task_description} tools examples"
-            
+
             unit = ContextUnit(
                 payload={
                     "tenant_id": tenant_id,
@@ -156,11 +158,13 @@ class SubAgentPromptGenerator:
 
             results = []
             async for response in self.brain.query_memory(unit):
-                results.append({
-                    "content": response.payload.get("content", ""),
-                    "metadata": response.payload.get("metadata", {}),
-                    "score": response.payload.get("score", 0.0),
-                })
+                results.append(
+                    {
+                        "content": response.payload.get("content", ""),
+                        "metadata": response.payload.get("metadata", {}),
+                        "score": response.payload.get("score", 0.0),
+                    }
+                )
 
             logger.debug(f"Retrieved {len(results)} procedural memory chunks")
             return results
@@ -177,13 +181,13 @@ class SubAgentPromptGenerator:
         procedural_knowledge: list[Dict[str, Any]],
     ) -> str:
         """Build manifest (system prompt) from knowledge.
-        
+
         Args:
             task: Task description
             agent_type: Type of agent
             semantic_knowledge: Semantic memory results
             procedural_knowledge: Procedural memory results
-        
+
         Returns:
             Complete system prompt/manifest
         """
@@ -195,8 +199,10 @@ class SubAgentPromptGenerator:
             "parallel_worker": "You are a parallel processing worker agent. Your role is to process tasks in parallel with other workers.",
             "specialized_agent": "You are a specialized domain agent. Your role is to handle domain-specific tasks with expertise.",
         }
-        
-        role = role_map.get(agent_type, f"You are a {agent_type} agent. Your role is to execute tasks as specified.")
+
+        role = role_map.get(
+            agent_type, f"You are a {agent_type} agent. Your role is to execute tasks as specified."
+        )
         parts.append(role)
 
         # Task description
@@ -236,10 +242,10 @@ class SubAgentPromptGenerator:
 
     def _format_context(self, context: Dict[str, Any]) -> str:
         """Format context dictionary into readable text.
-        
+
         Args:
             context: Context dictionary
-        
+
         Returns:
             Formatted context string
         """

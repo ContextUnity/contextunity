@@ -5,40 +5,53 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('src_wiki', '0009_technology_pages_content'),
+        ("src_wiki", "0009_technology_pages_content"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='brand',
-            name='description',
-            field=wagtail.fields.RichTextField(blank=True, verbose_name='Description'),
+            model_name="brand",
+            name="description",
+            field=wagtail.fields.RichTextField(blank=True, verbose_name="Description"),
         ),
         migrations.AlterField(
-            model_name='brand',
-            name='external_id',
-            field=models.CharField(blank=True, db_index=True, help_text='ID from external source system', max_length=64, null=True, unique=True, verbose_name='External ID'),
+            model_name="brand",
+            name="external_id",
+            field=models.CharField(
+                blank=True,
+                db_index=True,
+                help_text="ID from external source system",
+                max_length=64,
+                null=True,
+                unique=True,
+                verbose_name="External ID",
+            ),
         ),
         migrations.AlterField(
-            model_name='brand',
-            name='founded_year',
-            field=models.PositiveSmallIntegerField(blank=True, null=True, verbose_name='Year Founded'),
+            model_name="brand",
+            name="founded_year",
+            field=models.PositiveSmallIntegerField(
+                blank=True, null=True, verbose_name="Year Founded"
+            ),
         ),
         migrations.AlterField(
-            model_name='brand',
-            name='name',
-            field=models.CharField(db_index=True, max_length=255, unique=True, verbose_name='Name'),
+            model_name="brand",
+            name="name",
+            field=models.CharField(
+                db_index=True, max_length=255, unique=True, verbose_name="Name"
+            ),
         ),
         migrations.AlterField(
-            model_name='brand',
-            name='slug',
-            field=models.SlugField(max_length=255, unique=True, verbose_name='Slug'),
+            model_name="brand",
+            name="slug",
+            field=models.SlugField(max_length=255, unique=True, verbose_name="Slug"),
         ),
         migrations.AlterField(
-            model_name='brand',
-            name='translations',
-            field=models.JSONField(blank=True, default=dict, verbose_name='Translations'),
+            model_name="brand",
+            name="translations",
+            field=models.JSONField(
+                blank=True, default=dict, verbose_name="Translations"
+            ),
         ),
     ]

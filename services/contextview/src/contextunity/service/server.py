@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import logging
+import os
 
 import grpc
+from contextcore.security import get_security_interceptors, shield_status
 from django.conf import settings
 
-from contextcore.security import get_security_interceptors, shield_status
 from .admin_service import AdminService
 
 logger = logging.getLogger(__name__)
@@ -30,9 +30,7 @@ async def serve():
 
     # Initialize AdminService
     admin_service = AdminService(
-        brain_endpoint=getattr(
-            settings, "CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051"
-        ),
+        brain_endpoint=getattr(settings, "CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051"),
         redis_url=getattr(settings, "REDIS_URL", "redis://localhost:6379/0"),
     )
 
@@ -65,6 +63,7 @@ async def serve():
 
 if __name__ == "__main__":
     import asyncio
+
     import django
 
     # Setup Django

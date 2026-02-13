@@ -62,7 +62,10 @@ class BrainDataClient:
         Returns:
             List of episodic events
         """
-        cache_key = f"{self.key_prefix}brain:episodes:{tenant_id}:{user_id}:{session_id}:{trace_id}:{hours}:{limit}"
+        cache_key = (
+            f"{self.key_prefix}brain:episodes:"
+            f"{tenant_id}:{user_id}:{session_id}:{trace_id}:{hours}:{limit}"
+        )
 
         # Check cache first
         try:
@@ -93,17 +96,13 @@ class BrainDataClient:
             async for response in self.brain.query_memory(unit):
                 events.append(
                     {
-                        "episode_id": str(response.unit_id)
-                        if response.unit_id
-                        else None,
+                        "episode_id": str(response.unit_id) if response.unit_id else None,
                         "content": response.payload.get("content", ""),
                         "metadata": response.payload.get("metadata", {}),
                         "created_at": response.payload.get("created_at"),
                         "user_id": response.payload.get("user_id"),
                         "session_id": response.payload.get("session_id"),
-                        "trace_id": str(response.trace_id)
-                        if response.trace_id
-                        else None,
+                        "trace_id": str(response.trace_id) if response.trace_id else None,
                         "tenant_id": response.payload.get("tenant_id"),
                     }
                 )
@@ -158,8 +157,7 @@ class BrainDataClient:
             if event_type == "agent_execution" or metadata.get("agent_id"):
                 executions.append(
                     {
-                        "execution_id": metadata.get("execution_id")
-                        or e.get("episode_id"),
+                        "execution_id": metadata.get("execution_id") or e.get("episode_id"),
                         "agent_id": metadata.get("agent_id") or e.get("user_id"),
                         "tenant_id": e.get("tenant_id"),
                         "session_id": e.get("session_id"),

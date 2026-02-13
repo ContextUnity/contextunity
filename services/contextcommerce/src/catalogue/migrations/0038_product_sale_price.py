@@ -18,6 +18,7 @@ from django.db import migrations, models
 def migrate_old_price_to_sale_price(apps, schema_editor):
     """Move extra_attrs['old_price'] to the new sale_price column."""
     from django.db import connection
+
     with connection.cursor() as cursor:
         cursor.execute("""
             UPDATE catalogue_product
@@ -28,12 +29,15 @@ def migrate_old_price_to_sale_price(apps, schema_editor):
         count = cursor.rowcount
 
     if count:
-        print(f"  Migrated {count} products: extra_attrs['old_price'] → sale_price column")
+        print(
+            f"  Migrated {count} products: extra_attrs['old_price'] → sale_price column"
+        )
 
 
 def reverse_sale_price_to_old_price(apps, schema_editor):
     """Reverse: move sale_price back to extra_attrs['old_price']."""
     from django.db import connection
+
     with connection.cursor() as cursor:
         cursor.execute("""
             UPDATE catalogue_product
@@ -44,7 +48,6 @@ def reverse_sale_price_to_old_price(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("catalogue", "0037_category_slug_history_image_url"),
     ]

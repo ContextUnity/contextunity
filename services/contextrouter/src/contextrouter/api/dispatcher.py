@@ -26,14 +26,14 @@ router = APIRouter(prefix="/api/dispatcher", tags=["dispatcher"])
 
 class Message(BaseModel):
     """Message model for API requests."""
-    
+
     role: str = Field(..., description="Message role (user, assistant, system)")
     content: str = Field(..., description="Message content")
 
 
 class DispatcherRequest(BaseModel):
     """Request model for dispatcher agent."""
-    
+
     messages: list[Message] = Field(..., description="List of messages")
     session_id: str = Field(default="default", description="Session identifier")
     platform: str = Field(default="api", description="Platform identifier")
@@ -51,7 +51,7 @@ class DispatcherRequest(BaseModel):
 
 class DispatcherResponse(BaseModel):
     """Response model for dispatcher agent."""
-    
+
     result: dict[str, Any] = Field(..., description="Agent execution result")
     session_id: str = Field(..., description="Session identifier")
 
@@ -64,17 +64,17 @@ class DispatcherResponse(BaseModel):
 @router.post("/invoke", response_model=DispatcherResponse)
 async def invoke_dispatcher_endpoint(request: DispatcherRequest) -> DispatcherResponse:
     """Invoke the dispatcher agent (non-streaming).
-    
+
     Args:
         request: Dispatcher request with messages and configuration
-        
+
     Returns:
         Dispatcher response with execution result
     """
     try:
         # Convert messages to dict format
         messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
-        
+
         result = await invoke_dispatcher(
             messages=messages,
             session_id=request.session_id,
@@ -84,7 +84,7 @@ async def invoke_dispatcher_endpoint(request: DispatcherRequest) -> DispatcherRe
             allowed_tools=request.allowed_tools,
             denied_tools=request.denied_tools,
         )
-        
+
         return DispatcherResponse(
             result=result,
             session_id=request.session_id,
@@ -97,21 +97,22 @@ async def invoke_dispatcher_endpoint(request: DispatcherRequest) -> DispatcherRe
 @router.post("/stream")
 async def stream_dispatcher_endpoint(request: DispatcherRequest) -> Any:
     """Stream results from the dispatcher agent.
-    
+
     Args:
         request: Dispatcher request with messages and configuration
-        
+
     Yields:
         Server-Sent Events (SSE) with agent execution events
     """
-    from fastapi.responses import StreamingResponse
     import json
-    
+
+    from fastapi.responses import StreamingResponse
+
     async def event_generator() -> Any:
         try:
             # Convert messages to dict format
             messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
-            
+
             async for event in stream_dispatcher(
                 messages=messages,
                 session_id=request.session_id,
@@ -126,7 +127,7 @@ async def stream_dispatcher_endpoint(request: DispatcherRequest) -> Any:
         except Exception as e:
             logger.error(f"Error streaming dispatcher: {e}", exc_info=True)
             yield f"data: {json.dumps({'error': str(e)})}\n\n"
-    
+
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
@@ -140,17 +141,17 @@ async def stream_dispatcher_endpoint(request: DispatcherRequest) -> Any:
 @router.get("/health")
 async def health_check() -> dict[str, str]:
     """Health check endpoint for dispatcher service.
-    
+
     Returns:
         Health status
     """
     try:
         from contextrouter.cortex.services.dispatcher import get_dispatcher_service
-        
+
         service = get_dispatcher_service()
         # Try to access the graph to ensure it's initialized
         _ = service.graph
-        
+
         return {"status": "healthy", "service": "dispatcher"}
     except Exception as e:
         logger.error(f"Health check failed: {e}", exc_info=True)

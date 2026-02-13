@@ -67,16 +67,12 @@ class InMemoryCache:
 
         return None
 
-    async def set(
-        self, key: str, value: Any, ttl_seconds: int | None = None
-    ) -> None:
+    async def set(self, key: str, value: Any, ttl_seconds: int | None = None) -> None:
         """Set value in cache (memory and Redis)."""
         # Store in memory
         if len(self._cache) >= self._max_size:
             # Evict oldest entry
-            oldest_key = min(
-                self._cache.keys(), key=lambda k: self._cache[k].created_at
-            )
+            oldest_key = min(self._cache.keys(), key=lambda k: self._cache[k].created_at)
             del self._cache[oldest_key]
 
         self._cache[key] = CacheEntry(value, ttl_seconds)
@@ -87,9 +83,7 @@ class InMemoryCache:
                 import json
 
                 data = {"value": value, "ttl_seconds": ttl_seconds}
-                await self._redis.set(
-                    key, json.dumps(data), ex=ttl_seconds
-                )
+                await self._redis.set(key, json.dumps(data), ex=ttl_seconds)
             except Exception as e:
                 logger.debug(f"Redis set failed for {key}: {e}")
 
@@ -108,9 +102,7 @@ class InMemoryCache:
 
     def cleanup_expired(self) -> None:
         """Remove expired entries."""
-        expired_keys = [
-            key for key, entry in self._cache.items() if entry.is_expired()
-        ]
+        expired_keys = [key for key, entry in self._cache.items() if entry.is_expired()]
         for key in expired_keys:
             del self._cache[key]
 
@@ -179,17 +171,13 @@ def make_query_cache_key(query: str, tenant_id: str | None = None) -> str:
     return f"query:{tenant_prefix}{query_hash}"
 
 
-def make_session_cache_key(
-    session_id: str, tenant_id: str | None = None
-) -> str:
+def make_session_cache_key(session_id: str, tenant_id: str | None = None) -> str:
     """Create cache key for session."""
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"session:{tenant_prefix}{session_id}"
 
 
-def make_settings_cache_key(
-    setting_name: str, tenant_id: str | None = None
-) -> str:
+def make_settings_cache_key(setting_name: str, tenant_id: str | None = None) -> str:
     """Create cache key for settings."""
     tenant_prefix = f"{tenant_id}:" if tenant_id else ""
     return f"settings:{tenant_prefix}{setting_name}"

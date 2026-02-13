@@ -32,9 +32,3 @@ def create_project_services(config: Config) -> dict[str, projects.Service]:
         )
 
     return services
-
-
-
-
-
-

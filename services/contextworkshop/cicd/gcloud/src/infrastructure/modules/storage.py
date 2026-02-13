@@ -81,9 +81,3 @@ class StorageResources:
             ttl_config=firestore.FieldTtlConfigArgs(),  # Just providing ttl_config enables TTL
             opts=pulumi.ResourceOptions(depends_on=[self.firestore_database]),
         )
-
-
-
-
-
-

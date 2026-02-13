@@ -15,8 +15,6 @@ Run:
 
 from __future__ import annotations
 
-import ast
-import os
 import re
 from pathlib import Path
 
@@ -54,13 +52,13 @@ FORBIDDEN_GETENV_PATTERNS = [
 CONFIG_ALLOWLIST = {
     "config.py",
     "token_utils.py",  # legacy fallback in _get_default_backend
-    "settings.py",     # Django settings
+    "settings.py",  # Django settings
 }
 
 # Patterns that indicate hardcoded secrets
 SECRET_PATTERNS = [
     r'(?:password|passwd|secret|api_key|apikey|token)\s*=\s*["\'][^"\']{8,}["\']',
-    r'Bearer\s+[A-Za-z0-9\-._~+/]+=*(?:\s|$)',
+    r"Bearer\s+[A-Za-z0-9\-._~+/]+=*(?:\s|$)",
 ]
 
 # Files to exclude from scanning
@@ -70,8 +68,8 @@ EXCLUDE_PATTERNS = {
     "node_modules",
     ".git",
     "migrations",
-    "_pb2.py",      # Generated gRPC code
-    "_pb2_grpc.py", # Generated gRPC code
+    "_pb2.py",  # Generated gRPC code
+    "_pb2_grpc.py",  # Generated gRPC code
 }
 
 
@@ -199,9 +197,7 @@ class TestExplicitExports:
             has_public = False
             for line in content.split("\n"):
                 stripped = line.strip()
-                if stripped.startswith("class ") and not stripped.startswith(
-                    "class _"
-                ):
+                if stripped.startswith("class ") and not stripped.startswith("class _"):
                     has_public = True
                     break
                 if stripped.startswith("def ") and not stripped.startswith("def _"):
@@ -261,7 +257,7 @@ class TestNoHardcodedSecrets:
                             for safe in [
                                 'default=""',
                                 "default=''",
-                                'description=',
+                                "description=",
                                 '""',
                                 "Field(",
                                 "env=",
@@ -269,9 +265,7 @@ class TestNoHardcodedSecrets:
                         ):
                             continue
                         rel = filepath.relative_to(MONOREPO_ROOT)
-                        violations.append(
-                            (str(rel), line_num, stripped[:120])
-                        )
+                        violations.append((str(rel), line_num, stripped[:120]))
 
         if violations:
             msg = "Possible hardcoded secrets found:\n"
@@ -450,9 +444,7 @@ class TestSharedSecurityConfig:
         """SharedConfig.secret_key delegates to security.secret_key."""
         from contextcore.config import SharedConfig, SharedSecurityConfig
 
-        cfg = SharedConfig(
-            security=SharedSecurityConfig(secret_key="my-secret")
-        )
+        cfg = SharedConfig(security=SharedSecurityConfig(secret_key="my-secret"))
         assert cfg.secret_key == "my-secret"
 
     def test_load_from_env(self, monkeypatch):

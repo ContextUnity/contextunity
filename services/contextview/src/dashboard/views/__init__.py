@@ -1,10 +1,10 @@
 """Dashboard views."""
 
-from .index import index
-from .agents import agent_detail, agents_list, agent_hierarchy
-from .events import events_search, event_detail
+from .agents import agent_detail, agent_hierarchy, agents_list
 from .charts import chart_data
-from .memory import memory_stats, memory_events
+from .events import event_detail, events_search
+from .index import index
+from .memory import memory_events, memory_stats
 from .traces import trace_detail, traces_search
 
 __all__ = [

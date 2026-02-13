@@ -35,10 +35,10 @@ class DispatcherState(TypedDict):
     allowed_tools: list[str]  # Tool access control: allowed tool names
     denied_tools: list[str]  # Tool access control: denied tool names
     access_token: Any | None  # ContextToken forwarded from gRPC boundary
-    
+
     # Tracing integration
     trace_id: str | None  # Distributed trace ID for observability
-    
+
     # Self-healing integration
     error_detected: bool  # Flag to trigger self-healing
     healing_triggered: bool  # Flag to track if healing was triggered
@@ -154,49 +154,55 @@ Always explain what you're doing and why. If a tool call fails, try alternative 
 async def agent_node(state: DispatcherState) -> dict[str, Any]:
     """LLM reasoning node - decides which tools to use."""
     llm = create_llm()
-    
+
     # Check for errors and trigger self-healing if needed
     error_detected = state.get("error_detected", False)
     if error_detected and not state.get("healing_triggered", False):
         # Trigger self-healing subgraph
         from contextrouter.cortex.graphs.self_healing import build_self_healing_graph
-        
+
         healing_graph = build_self_healing_graph()
         healing_result = await healing_graph.ainvoke({})
-        
+
         from langchain_core.messages import AIMessage
+
         return {
             "messages": [
-                AIMessage(content=f"Self-healing triggered. Result: {healing_result.get('healing_report', {})}")
+                AIMessage(
+                    content=f"Self-healing triggered. Result: {healing_result.get('healing_report', {})}"
+                )
             ],
             "iteration": state["iteration"] + 1,
             "healing_triggered": True,
         }
-    
+
     # Discover all available tools
     tools = discover_all_tools()
     logger.info(f"Dispatcher agent loaded {len(tools)} tools")
-    
+
     if not tools:
         logger.warning("No tools available for dispatcher agent")
         from langchain_core.messages import AIMessage
+
         return {
             "messages": [
-                AIMessage(content="No tools are currently available. Please check tool registration.")
+                AIMessage(
+                    content="No tools are currently available. Please check tool registration."
+                )
             ],
             "iteration": state["iteration"] + 1,
         }
-    
+
     llm_with_tools = llm.bind_tools(tools)
-    
+
     prompt = ChatPromptTemplate.from_messages(
         [("system", SYSTEM_PROMPT), ("placeholder", "{messages}")]
     )
-    
+
     chain = prompt | llm_with_tools
-    
+
     response = await chain.ainvoke({"messages": state["messages"]})
-    
+
     return {"messages": [response], "iteration": state["iteration"] + 1}
 
 
@@ -207,81 +213,86 @@ async def agent_node(state: DispatcherState) -> dict[str, Any]:
 
 async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     """Security guard node - checks tool permissions before execution.
-    
+
     This node sits between the agent and tools, enforcing tool-level
     access control based on allowed_tools and denied_tools in state.
-    
+
     Returns:
         State update with security-checked tool calls or error messages
     """
     from langchain_core.messages import ToolMessage
-    
+
     messages = state["messages"]
     last_message = messages[-1]
-    
+
     # Get tool permissions from state
     allowed_tools = state.get("allowed_tools", [])
     denied_tools = state.get("denied_tools", [])
-    
+
     # Check if agent wants to call tools
     if not hasattr(last_message, "tool_calls") or not last_message.tool_calls:
         # No tool calls, continue normally
         return {}
-    
+
     # Discover available tools
     available_tools = discover_all_tools()
     available_tool_names = {tool.name for tool in available_tools}
-    
+
     # Check each tool call
     blocked_calls = []
     allowed_calls = []
-    
+
     for tool_call in last_message.tool_calls:
         tool_name = tool_call.get("name") or tool_call.get("tool")
-        
+
         if not tool_name:
             continue
-        
+
         # 1. Check if tool exists
         if tool_name not in available_tool_names:
-            blocked_calls.append({
-                "tool": tool_name,
-                "reason": "tool_not_found",
-                "tool_call_id": tool_call.get("id"),
-            })
+            blocked_calls.append(
+                {
+                    "tool": tool_name,
+                    "reason": "tool_not_found",
+                    "tool_call_id": tool_call.get("id"),
+                }
+            )
             logger.warning(f"Security: Tool '{tool_name}' not found")
             continue
-        
+
         # 2. Check blacklist (denied_tools takes precedence)
         if denied_tools and tool_name in denied_tools:
-            blocked_calls.append({
-                "tool": tool_name,
-                "reason": "tool_denied",
-                "tool_call_id": tool_call.get("id"),
-            })
+            blocked_calls.append(
+                {
+                    "tool": tool_name,
+                    "reason": "tool_denied",
+                    "tool_call_id": tool_call.get("id"),
+                }
+            )
             logger.warning(f"Security: Tool '{tool_name}' is in denied_tools list")
             continue
-        
+
         # 3. Check whitelist (if allowed_tools is non-empty, tool must be in it)
         if allowed_tools:
             # Empty list means no tools allowed (unless explicitly allowed)
             # ['*'] means all tools allowed
             if "*" not in allowed_tools and tool_name not in allowed_tools:
-                blocked_calls.append({
-                    "tool": tool_name,
-                    "reason": "permission_denied",
-                    "tool_call_id": tool_call.get("id"),
-                })
+                blocked_calls.append(
+                    {
+                        "tool": tool_name,
+                        "reason": "permission_denied",
+                        "tool_call_id": tool_call.get("id"),
+                    }
+                )
                 logger.warning(
-                    f"Security: Tool '{tool_name}' not in allowed_tools. "
-                    f"Allowed: {allowed_tools}"
+                    f"Security: Tool '{tool_name}' not in allowed_tools. Allowed: {allowed_tools}"
                 )
                 continue
-        
+
         # Tool is allowed
         allowed_calls.append(tool_call)
         logger.debug(f"Security: Tool '{tool_name}' allowed")
-    
+
     # If any tools were blocked, return error messages
     if blocked_calls:
         error_messages = []
@@ -289,7 +300,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
             tool_name = blocked["tool"]
             reason = blocked["reason"]
             tool_call_id = blocked.get("tool_call_id", "unknown")
-            
+
             if reason == "tool_not_found":
                 error_msg = f"Error: Tool '{tool_name}' is not available in the system."
             elif reason == "tool_denied":
@@ -305,44 +316,44 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                 )
             else:
                 error_msg = f"Security Violation: Access to tool '{tool_name}' is denied."
-            
+
             error_messages.append(
                 ToolMessage(
                     tool_call_id=tool_call_id,
                     content=error_msg,
                 )
             )
-        
+
         # Log security violation
         logger.warning(
             f"Security violation: {len(blocked_calls)} tool(s) blocked. "
             f"Blocked: {[b['tool'] for b in blocked_calls]}"
         )
-        
+
         return {"messages": error_messages}
-    
+
     # All tools allowed, continue normally
     return {}
 
 
 def should_execute_tools(state: DispatcherState) -> Literal["execute", "blocked", "end"]:
     """Decide whether to execute tools or handle security violations.
-    
+
     This is called after security_guard_node to determine next step.
     """
     messages = state["messages"]
     last_message = messages[-1]
-    
+
     # Check if last message is a security error (ToolMessage with "Security Violation")
     if hasattr(last_message, "content") and isinstance(last_message.content, str):
         if "Security Violation" in last_message.content or "Error: Tool" in last_message.content:
             # Security violation occurred, return to agent to handle
             return "blocked"
-    
+
     # Check if we have tool calls to execute
     if hasattr(last_message, "tool_calls") and last_message.tool_calls:
         return "execute"
-    
+
     # No tool calls, end
     return "end"
 
@@ -356,22 +367,22 @@ def should_continue(state: DispatcherState) -> Literal["tools", "end"]:
     """Decide whether to continue tool execution or end."""
     messages = state["messages"]
     last_message = messages[-1]
-    
+
     # Check if we've exceeded max iterations
     if state["iteration"] >= state.get("max_iterations", 10):
         logger.warning(f"Max iterations ({state['max_iterations']}) reached")
         return "end"
-    
+
     # Check if last message has tool calls
     if hasattr(last_message, "tool_calls") and last_message.tool_calls:
         return "tools"
-    
+
     # Check if last message is a tool result (continue reasoning)
     if hasattr(last_message, "content") and isinstance(last_message.content, str):
         # If it's a final answer, end
         if "final_answer" in last_message.content.lower() or not last_message.tool_calls:
             return "end"
-    
+
     return "end"
 
 
@@ -382,7 +393,7 @@ def should_continue(state: DispatcherState) -> Literal["tools", "end"]:
 
 def build_dispatcher_graph() -> StateGraph:
     """Build the dispatcher agent graph with security guard and all tools connected.
-    
+
     Graph flow:
         agent -> security -> [execute|blocked|end]
                             |
@@ -393,26 +404,26 @@ def build_dispatcher_graph() -> StateGraph:
     # Discover all tools
     tools = discover_all_tools()
     logger.info(f"Building dispatcher graph with {len(tools)} tools")
-    
+
     # Create tool node
     tool_node = ToolNode(tools) if tools else None
-    
+
     # Build graph
     workflow = StateGraph(DispatcherState)
-    
+
     # Add nodes
     workflow.add_node("agent", agent_node)
     workflow.add_node("security", security_guard_node)  # Security guard node
-    
+
     if tool_node:
         workflow.add_node("tools", tool_node)
-    
+
     # Set entry point
     workflow.set_entry_point("agent")
-    
+
     # Flow: agent -> security -> [execute|blocked|end]
     workflow.add_edge("agent", "security")
-    
+
     if tool_node:
         # After security check, decide what to do
         workflow.add_conditional_edges(
@@ -437,17 +448,17 @@ def build_dispatcher_graph() -> StateGraph:
                 "end": END,
             },
         )
-    
+
     return workflow
 
 
 def compile_dispatcher_graph(checkpointer: Any | None = None) -> Any:
     """Compile and return the dispatcher graph.
-    
+
     Args:
         checkpointer: Optional checkpoint saver for state persistence.
                      If None, no checkpointing is used.
-    
+
     Returns:
         Compiled LangGraph instance
     """

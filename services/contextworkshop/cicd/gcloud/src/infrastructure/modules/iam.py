@@ -54,9 +54,3 @@ class IAMResources:
             member=self.api_sa.email.apply(lambda email: f"serviceAccount:{email}"),
         )
         # Note: Secret Manager access is granted at secret-level in modules/secrets.py
-
-
-
-
-
-

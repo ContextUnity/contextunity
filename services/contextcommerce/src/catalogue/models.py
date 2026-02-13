@@ -13,16 +13,23 @@ i18n Strategy:
 
 from django.db import models
 from django.utils.translation import gettext_lazy as _
-from oscar.apps.catalogue.abstract_models import AbstractCategory, AbstractProduct
+from oscar.apps.catalogue.abstract_models import (
+    AbstractAttributeOption,
+    AbstractAttributeOptionGroup,
+    AbstractCategory,
+    AbstractProduct,
+    AbstractProductAttribute,
+    AbstractProductAttributeValue,
+    AbstractProductClass,
+)
+
+from src.core.translations import TranslationMixin
 
 
 # Brand and Technology snippets in src_wiki for Product linking
 # Product.brand -> FK(Brand snippet)
 # Product.technologies -> M2M(Technology snippet)
 # Optional wiki Pages extend snippets with rich content
-
-
-from src.core.translations import TranslationMixin
 
 
 class Category(TranslationMixin, AbstractCategory):
@@ -385,7 +392,7 @@ class Product(TranslationMixin, AbstractProduct):
             QuerySet annotated with 'distance' field.
         """
         try:
-            from pgvector.django import CosineDistance
+            from pgvector.django import CosineDistance  # noqa: F401
 
             # Note: Enable when VectorField is added to model
             # return (
@@ -421,10 +428,10 @@ class Product(TranslationMixin, AbstractProduct):
             QuerySet with hybrid_score annotation.
         """
         try:
-            from django.contrib.postgres.search import SearchRank, SearchVector
-            from pgvector.django import CosineDistance
+            from django.contrib.postgres.search import SearchRank, SearchVector  # noqa: F401
+            from pgvector.django import CosineDistance  # noqa: F401
 
-            text_weight = 1 - semantic_weight
+            _text_weight = 1 - semantic_weight  # noqa: F841
 
             # Note: Enable when VectorField is added
             # return (
@@ -460,16 +467,6 @@ class Product(TranslationMixin, AbstractProduct):
 # - No extra tables (unlike django-parler)
 # - Infinitely extensible languages
 # - No migrations needed to add languages
-
-from oscar.apps.catalogue.abstract_models import (
-    AbstractProductClass,
-    AbstractProductAttribute,
-    AbstractProductAttributeValue,
-    AbstractAttributeOptionGroup,
-    AbstractAttributeOption,
-)
-
-from src.core.translations import TranslationMixin
 
 
 class ProductClass(TranslationMixin, AbstractProductClass):

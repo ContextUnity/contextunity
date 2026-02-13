@@ -9,7 +9,6 @@ Provides manual faceting (filters) since Haystack's automatic faceting is gone:
 """
 
 from django.db.models import Count, Min, Max, Q
-from collections import OrderedDict
 
 from oscar.core.loading import get_model
 

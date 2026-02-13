@@ -45,7 +45,10 @@ class AnalyticsAgent:
                 {
                     "type": "error_rate_spike",
                     "severity": "high",
-                    "description": f"Error rate spike: {error_rate.get('current')} vs avg {error_rate.get('average')}",
+                    "description": (
+                        f"Error rate spike: {error_rate.get('current')}"
+                        f" vs avg {error_rate.get('average')}"
+                    ),
                 }
             )
 
@@ -80,12 +83,11 @@ class AnalyticsAgent:
 
         # Anomaly insights
         if anomalies:
-            critical_anomalies = [
-                a for a in anomalies if a.get("severity") == "critical"
-            ]
+            critical_anomalies = [a for a in anomalies if a.get("severity") == "critical"]
             if critical_anomalies:
                 insights.append(
-                    f"{len(critical_anomalies)} critical anomalies detected - immediate attention required"
+                    f"{len(critical_anomalies)} critical anomalies detected"
+                    " - immediate attention required"
                 )
 
         return insights
@@ -112,9 +114,7 @@ class AnalyticsAgent:
             "recommendations": self._generate_recommendations(trends, anomalies),
         }
 
-    def _analyze_request_rate_trend(
-        self, system_analytics: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    def _analyze_request_rate_trend(self, system_analytics: Dict[str, Any]) -> Dict[str, Any]:
         """Analyze request rate trend."""
         # Simplified - in production would compare historical data
         return {
@@ -122,18 +122,14 @@ class AnalyticsAgent:
             "current": system_analytics.get("request_rate", {}).get("current", 0),
         }
 
-    def _analyze_error_rate_trend(
-        self, error_analytics: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    def _analyze_error_rate_trend(self, error_analytics: Dict[str, Any]) -> Dict[str, Any]:
         """Analyze error rate trend."""
         return {
             "trend": "stable",
             "current": error_analytics.get("error_rate", {}).get("current", 0),
         }
 
-    def _analyze_latency_trend(
-        self, performance_analytics: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    def _analyze_latency_trend(self, performance_analytics: Dict[str, Any]) -> Dict[str, Any]:
         """Analyze latency trend."""
         return {
             "trend": "stable",
@@ -149,9 +145,7 @@ class AnalyticsAgent:
         recommendations = []
 
         if anomalies:
-            recommendations.append(
-                "Review detected anomalies and take corrective action"
-            )
+            recommendations.append("Review detected anomalies and take corrective action")
 
         if trends.get("error_rate", {}).get("trend") == "increasing":
             recommendations.append("Investigate root cause of increasing error rate")

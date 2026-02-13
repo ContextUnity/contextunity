@@ -9,13 +9,13 @@ from .modules import iam, network, project, secrets, services, storage
 def main():
     """Main Pulumi program."""
     config = Config()
-    
+
     # Note: Docker images should be built BEFORE running pulumi up
     # Use the deploy.sh script which handles build -> push -> deploy workflow
     # If skip_build is false, the deploy script will build images first
 
     # Enable GCP APIs
-    project_services = project.create_project_services(config)
+    project.create_project_services(config)
 
     # Create network resources
     network_resources = network.NetworkResources(config)
@@ -24,7 +24,7 @@ def main():
     iam_resources = iam.IAMResources(config)
 
     # Create storage resources
-    storage_resources = storage.StorageResources(config)
+    storage.StorageResources(config)
 
     # Create secrets + grant least-privilege access to service accounts
     secrets_resources = secrets.SecretsResources(
@@ -39,11 +39,11 @@ def main():
     target = config.deployment_target
     create_api = target in ["api", "all"]
     create_frontend = target in ["frontend", "all"]
-    
+
     # Frontend always needs API service reference, so create API if frontend is requested
     if create_frontend and not create_api:
         create_api = True  # Frontend needs API URL reference
-    
+
     services_resources = services.ServicesResources(
         config=config,
         api_sa_email=iam_resources.api_sa.email,
@@ -59,7 +59,9 @@ def main():
     pulumi.export("region", config.region)
 
     if services_resources.api_service:
-        pulumi.export("api_url", services_resources.api_service.statuses[0].apply(lambda s: s.url))
+        pulumi.export(
+            "api_url", services_resources.api_service.statuses[0].apply(lambda s: s.url)
+        )
     if services_resources.frontend_service:
         pulumi.export(
             "frontend_url",
@@ -73,9 +75,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-

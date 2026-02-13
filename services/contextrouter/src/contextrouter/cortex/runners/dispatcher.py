@@ -9,8 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Any, AsyncIterator, Sequence
 
-from langchain_core.messages import BaseMessage, HumanMessage
 from contextcore import ContextToken
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from contextrouter.cortex.services.dispatcher import get_dispatcher_service
 
@@ -30,7 +30,7 @@ async def invoke_dispatcher(
     access_token: ContextToken | None = None,
 ) -> dict[str, Any]:
     """Invoke the dispatcher agent (non-streaming).
-    
+
     Args:
         messages: List of messages (LangChain BaseMessage or dict format)
         tenant_id: Tenant identifier for multi-tenant isolation
@@ -38,7 +38,7 @@ async def invoke_dispatcher(
         platform: Platform identifier
         metadata: Additional metadata
         max_iterations: Maximum number of agent iterations
-        
+
     Returns:
         Final state from graph execution
     """
@@ -53,11 +53,12 @@ async def invoke_dispatcher(
                     lc_messages.append(HumanMessage(content=content))
                 else:
                     from langchain_core.messages import AIMessage
+
                     lc_messages.append(AIMessage(content=content))
             else:
                 lc_messages.append(msg)
         messages = lc_messages
-    
+
     service = get_dispatcher_service()
     return await service.invoke(
         messages=list(messages),
@@ -86,7 +87,7 @@ async def stream_dispatcher(
     access_token: ContextToken | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream results from the dispatcher agent.
-    
+
     Args:
         messages: List of messages (LangChain BaseMessage or dict format)
         tenant_id: Tenant identifier for multi-tenant isolation
@@ -94,7 +95,7 @@ async def stream_dispatcher(
         platform: Platform identifier
         metadata: Additional metadata
         max_iterations: Maximum number of agent iterations
-        
+
     Yields:
         Events from graph execution
     """
@@ -109,11 +110,12 @@ async def stream_dispatcher(
                     lc_messages.append(HumanMessage(content=content))
                 else:
                     from langchain_core.messages import AIMessage
+
                     lc_messages.append(AIMessage(content=content))
             else:
                 lc_messages.append(msg)
         messages = lc_messages
-    
+
     service = get_dispatcher_service()
     async for event in service.stream(
         messages=list(messages),

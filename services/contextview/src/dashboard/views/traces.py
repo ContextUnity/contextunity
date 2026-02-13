@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from django.shortcuts import get_object_or_404, render
 
-from src.contextunity.models import Trace, AgentExecution, AgentEvent
+from src.contextunity.models import AgentEvent, AgentExecution, Trace
 
 
 def traces_search(request):
@@ -58,16 +58,12 @@ def trace_detail(request, trace_id):
     executions = AgentExecution.objects.filter(trace_id=trace_id).order_by("started_at")
 
     # Get all events for these executions
-    events = AgentEvent.objects.filter(execution__trace_id=trace_id).order_by(
-        "created_at"
-    )
+    events = AgentEvent.objects.filter(execution__trace_id=trace_id).order_by("created_at")
 
     # Build execution tree
     execution_tree = []
     for execution in executions:
-        execution_events = [
-            e for e in events if e.execution_id == execution.execution_id
-        ]
+        execution_events = [e for e in events if e.execution_id == execution.execution_id]
         execution_tree.append(
             {
                 "execution": execution,

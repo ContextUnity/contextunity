@@ -10,205 +10,633 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
-    replaces = [('src_wiki', '0001_initial'), ('src_wiki', '0002_add_multilingual_fields'), ('src_wiki', '0003_add_technology_name_latin'), ('src_wiki', '0004_unify_i18n_fields')]
+    replaces = [
+        ("src_wiki", "0001_initial"),
+        ("src_wiki", "0002_add_multilingual_fields"),
+        ("src_wiki", "0003_add_technology_name_latin"),
+        ("src_wiki", "0004_unify_i18n_fields"),
+    ]
 
     dependencies = [
-        ('wagtailcore', '0096_referenceindex_referenceindex_source_object_and_more'),
-        ('wagtailimages', '0027_image_description'),
+        ("wagtailcore", "0096_referenceindex_referenceindex_source_object_and_more"),
+        ("wagtailimages", "0027_image_description"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='BrandIndexPage',
+            name="BrandIndexPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('intro', wagtail.fields.RichTextField(blank=True, verbose_name='Introduction')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "intro",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Introduction"
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Brand Index',
+                "verbose_name": "Brand Index",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='ServicePage',
+            name="ServicePage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('body', wagtail.fields.RichTextField(verbose_name='Content')),
-                ('icon', models.CharField(blank=True, max_length=50, verbose_name='Icon')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                ("body", wagtail.fields.RichTextField(verbose_name="Content")),
+                (
+                    "icon",
+                    models.CharField(blank=True, max_length=50, verbose_name="Icon"),
+                ),
             ],
             options={
-                'verbose_name': 'Service Page',
+                "verbose_name": "Service Page",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='TechnologyIndexPage',
+            name="TechnologyIndexPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('intro', wagtail.fields.RichTextField(blank=True, verbose_name='Introduction')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "intro",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Introduction"
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Technology Index',
+                "verbose_name": "Technology Index",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='Brand',
+            name="Brand",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(db_index=True, max_length=255, unique=True, verbose_name='Name')),
-                ('slug', models.SlugField(max_length=255, unique=True, verbose_name='Slug')),
-                ('external_id', models.CharField(blank=True, db_index=True, help_text='ID from external source system', max_length=64, null=True, unique=True, verbose_name='External ID')),
-                ('country', models.CharField(blank=True, max_length=100, verbose_name='Country')),
-                ('website', models.URLField(blank=True, verbose_name='Website')),
-                ('founded_year', models.PositiveIntegerField(blank=True, null=True, verbose_name='Founded')),
-                ('description', wagtail.fields.RichTextField(blank=True, verbose_name='Description')),
-                ('brain_node_id', models.CharField(blank=True, db_index=True, max_length=64)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('logo', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image')),
-                ('description_uk', wagtail.fields.RichTextField(blank=True, verbose_name='Description (UK)')),
-                ('name_uk', models.CharField(blank=True, max_length=255, verbose_name='Name (UK)')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                (
+                    "name",
+                    models.CharField(
+                        db_index=True, max_length=255, unique=True, verbose_name="Name"
+                    ),
+                ),
+                (
+                    "slug",
+                    models.SlugField(max_length=255, unique=True, verbose_name="Slug"),
+                ),
+                (
+                    "external_id",
+                    models.CharField(
+                        blank=True,
+                        db_index=True,
+                        help_text="ID from external source system",
+                        max_length=64,
+                        null=True,
+                        unique=True,
+                        verbose_name="External ID",
+                    ),
+                ),
+                (
+                    "country",
+                    models.CharField(
+                        blank=True, max_length=100, verbose_name="Country"
+                    ),
+                ),
+                ("website", models.URLField(blank=True, verbose_name="Website")),
+                (
+                    "founded_year",
+                    models.PositiveIntegerField(
+                        blank=True, null=True, verbose_name="Founded"
+                    ),
+                ),
+                (
+                    "description",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description"
+                    ),
+                ),
+                (
+                    "brain_node_id",
+                    models.CharField(blank=True, db_index=True, max_length=64),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "logo",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                    ),
+                ),
+                (
+                    "description_uk",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description (UK)"
+                    ),
+                ),
+                (
+                    "name_uk",
+                    models.CharField(
+                        blank=True, max_length=255, verbose_name="Name (UK)"
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Brand',
-                'verbose_name_plural': 'Brands',
-                'db_table': 'wiki_brand',
-                'ordering': ['name'],
+                "verbose_name": "Brand",
+                "verbose_name_plural": "Brands",
+                "db_table": "wiki_brand",
+                "ordering": ["name"],
             },
             bases=(modelsearch.index.Indexed, models.Model),
         ),
         migrations.CreateModel(
-            name='Technology',
+            name="Technology",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(db_index=True, max_length=255, unique=True, verbose_name='Name')),
-                ('slug', models.SlugField(max_length=255, unique=True, verbose_name='Slug')),
-                ('specs', models.JSONField(blank=True, default=dict, help_text="e.g. {'waterproof_mm': 28000, 'breathability_g': 25000}", verbose_name='Specifications')),
-                ('external_id', models.CharField(blank=True, db_index=True, max_length=64, null=True, unique=True, verbose_name='External ID')),
-                ('brain_node_id', models.CharField(blank=True, db_index=True, max_length=64)),
-                ('description', wagtail.fields.RichTextField(blank=True, verbose_name='Description')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('owner_brand', models.ForeignKey(blank=True, help_text='Brand that owns this technology', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='owned_technologies', to='src_wiki.brand')),
-                ('parent', models.ForeignKey(blank=True, help_text='Parent technology (Gore-Tex → Gore-Tex Pro)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='variants', to='src_wiki.technology')),
-                ('related', models.ManyToManyField(blank=True, help_text='Similar technologies from other brands', to='src_wiki.technology')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                (
+                    "name",
+                    models.CharField(
+                        db_index=True, max_length=255, unique=True, verbose_name="Name"
+                    ),
+                ),
+                (
+                    "slug",
+                    models.SlugField(max_length=255, unique=True, verbose_name="Slug"),
+                ),
+                (
+                    "specs",
+                    models.JSONField(
+                        blank=True,
+                        default=dict,
+                        help_text="e.g. {'waterproof_mm': 28000, 'breathability_g': 25000}",
+                        verbose_name="Specifications",
+                    ),
+                ),
+                (
+                    "external_id",
+                    models.CharField(
+                        blank=True,
+                        db_index=True,
+                        max_length=64,
+                        null=True,
+                        unique=True,
+                        verbose_name="External ID",
+                    ),
+                ),
+                (
+                    "brain_node_id",
+                    models.CharField(blank=True, db_index=True, max_length=64),
+                ),
+                (
+                    "description",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description"
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "owner_brand",
+                    models.ForeignKey(
+                        blank=True,
+                        help_text="Brand that owns this technology",
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="owned_technologies",
+                        to="src_wiki.brand",
+                    ),
+                ),
+                (
+                    "parent",
+                    models.ForeignKey(
+                        blank=True,
+                        help_text="Parent technology (Gore-Tex → Gore-Tex Pro)",
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="variants",
+                        to="src_wiki.technology",
+                    ),
+                ),
+                (
+                    "related",
+                    models.ManyToManyField(
+                        blank=True,
+                        help_text="Similar technologies from other brands",
+                        to="src_wiki.technology",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Technology',
-                'verbose_name_plural': 'Technologies',
-                'db_table': 'wiki_technology',
-                'ordering': ['name'],
+                "verbose_name": "Technology",
+                "verbose_name_plural": "Technologies",
+                "db_table": "wiki_technology",
+                "ordering": ["name"],
             },
             bases=(modelsearch.index.Indexed, models.Model),
         ),
         migrations.CreateModel(
-            name='BrandPage',
+            name="BrandPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('tagline', models.CharField(blank=True, max_length=255, verbose_name='Tagline')),
-                ('history', wagtail.fields.RichTextField(blank=True, verbose_name='History')),
-                ('sizing_guide', wagtail.fields.RichTextField(blank=True, verbose_name='Sizing Guide')),
-                ('brand', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, related_name='wiki_page', to='src_wiki.brand')),
-                ('hero_image', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image')),
-                ('uses_technologies', modelcluster.fields.ParentalManyToManyField(blank=True, related_name='used_by_brands', to='src_wiki.technology', verbose_name='Technologies Used')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "tagline",
+                    models.CharField(
+                        blank=True, max_length=255, verbose_name="Tagline"
+                    ),
+                ),
+                (
+                    "history",
+                    wagtail.fields.RichTextField(blank=True, verbose_name="History"),
+                ),
+                (
+                    "sizing_guide",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Sizing Guide"
+                    ),
+                ),
+                (
+                    "brand",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="wiki_page",
+                        to="src_wiki.brand",
+                    ),
+                ),
+                (
+                    "hero_image",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                    ),
+                ),
+                (
+                    "uses_technologies",
+                    modelcluster.fields.ParentalManyToManyField(
+                        blank=True,
+                        related_name="used_by_brands",
+                        to="src_wiki.technology",
+                        verbose_name="Technologies Used",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Brand Page',
+                "verbose_name": "Brand Page",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='BrandCatalogPage',
+            name="BrandCatalogPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('description', wagtail.fields.RichTextField(blank=True, verbose_name='Description')),
-                ('sort_order', models.CharField(choices=[('manual', 'Manual'), ('price_asc', 'Price ↑'), ('price_desc', 'Price ↓'), ('newest', 'Newest'), ('name', 'Name')], default='manual', max_length=20, verbose_name='Sort')),
-                ('brand', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='catalog_pages', to='src_wiki.brand')),
-                ('hero_image', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image')),
-                ('featured_technologies', modelcluster.fields.ParentalManyToManyField(blank=True, related_name='featured_in_catalogs', to='src_wiki.technology')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "description",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description"
+                    ),
+                ),
+                (
+                    "sort_order",
+                    models.CharField(
+                        choices=[
+                            ("manual", "Manual"),
+                            ("price_asc", "Price ↑"),
+                            ("price_desc", "Price ↓"),
+                            ("newest", "Newest"),
+                            ("name", "Name"),
+                        ],
+                        default="manual",
+                        max_length=20,
+                        verbose_name="Sort",
+                    ),
+                ),
+                (
+                    "brand",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="catalog_pages",
+                        to="src_wiki.brand",
+                    ),
+                ),
+                (
+                    "hero_image",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                    ),
+                ),
+                (
+                    "featured_technologies",
+                    modelcluster.fields.ParentalManyToManyField(
+                        blank=True,
+                        related_name="featured_in_catalogs",
+                        to="src_wiki.technology",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Brand Catalog Page',
+                "verbose_name": "Brand Catalog Page",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='ArticlePage',
+            name="ArticlePage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('excerpt', models.TextField(blank=True, max_length=500, verbose_name='Excerpt')),
-                ('body', wagtail.fields.RichTextField(verbose_name='Content')),
-                ('publish_date', models.DateField(blank=True, null=True, verbose_name='Publish Date')),
-                ('featured_image', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image')),
-                ('related_brands', modelcluster.fields.ParentalManyToManyField(blank=True, related_name='articles', to='src_wiki.brand')),
-                ('related_technologies', modelcluster.fields.ParentalManyToManyField(blank=True, related_name='articles', to='src_wiki.technology')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "excerpt",
+                    models.TextField(
+                        blank=True, max_length=500, verbose_name="Excerpt"
+                    ),
+                ),
+                ("body", wagtail.fields.RichTextField(verbose_name="Content")),
+                (
+                    "publish_date",
+                    models.DateField(
+                        blank=True, null=True, verbose_name="Publish Date"
+                    ),
+                ),
+                (
+                    "featured_image",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                    ),
+                ),
+                (
+                    "related_brands",
+                    modelcluster.fields.ParentalManyToManyField(
+                        blank=True, related_name="articles", to="src_wiki.brand"
+                    ),
+                ),
+                (
+                    "related_technologies",
+                    modelcluster.fields.ParentalManyToManyField(
+                        blank=True, related_name="articles", to="src_wiki.technology"
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Article',
-                'ordering': ['-publish_date'],
+                "verbose_name": "Article",
+                "ordering": ["-publish_date"],
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='TechnologyCategory',
+            name="TechnologyCategory",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=100, unique=True, verbose_name='Name')),
-                ('slug', models.SlugField(max_length=100, unique=True, verbose_name='Slug')),
-                ('description', wagtail.fields.RichTextField(blank=True, verbose_name='Description')),
-                ('parent', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='children', to='src_wiki.technologycategory')),
-                ('description_uk', wagtail.fields.RichTextField(blank=True, verbose_name='Description (UK)')),
-                ('name_uk', models.CharField(blank=True, max_length=100, verbose_name='Name (UK)')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                (
+                    "name",
+                    models.CharField(max_length=100, unique=True, verbose_name="Name"),
+                ),
+                (
+                    "slug",
+                    models.SlugField(max_length=100, unique=True, verbose_name="Slug"),
+                ),
+                (
+                    "description",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description"
+                    ),
+                ),
+                (
+                    "parent",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="children",
+                        to="src_wiki.technologycategory",
+                    ),
+                ),
+                (
+                    "description_uk",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description (UK)"
+                    ),
+                ),
+                (
+                    "name_uk",
+                    models.CharField(
+                        blank=True, max_length=100, verbose_name="Name (UK)"
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Technology Category',
-                'verbose_name_plural': 'Technology Categories',
-                'db_table': 'wiki_technology_category',
-                'ordering': ['name'],
+                "verbose_name": "Technology Category",
+                "verbose_name_plural": "Technology Categories",
+                "db_table": "wiki_technology_category",
+                "ordering": ["name"],
             },
             bases=(modelsearch.index.Indexed, models.Model),
         ),
         migrations.AddField(
-            model_name='technology',
-            name='category',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='technologies', to='src_wiki.technologycategory'),
+            model_name="technology",
+            name="category",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="technologies",
+                to="src_wiki.technologycategory",
+            ),
         ),
         migrations.CreateModel(
-            name='TechnologyCategoryPage',
+            name="TechnologyCategoryPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('category', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, related_name='wiki_page', to='src_wiki.technologycategory')),
-                ('hero_image', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "category",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="wiki_page",
+                        to="src_wiki.technologycategory",
+                    ),
+                ),
+                (
+                    "hero_image",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Technology Category Page',
+                "verbose_name": "Technology Category Page",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='TechnologyPage',
+            name="TechnologyPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('tagline', models.CharField(blank=True, max_length=255, verbose_name='Tagline')),
-                ('how_it_works', wagtail.fields.RichTextField(blank=True, verbose_name='How It Works')),
-                ('hero_image', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image')),
-                ('technology', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, related_name='wiki_page', to='src_wiki.technology')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "tagline",
+                    models.CharField(
+                        blank=True, max_length=255, verbose_name="Tagline"
+                    ),
+                ),
+                (
+                    "how_it_works",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="How It Works"
+                    ),
+                ),
+                (
+                    "hero_image",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                    ),
+                ),
+                (
+                    "technology",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="wiki_page",
+                        to="src_wiki.technology",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Technology Page',
+                "verbose_name": "Technology Page",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.AddField(
-            model_name='technology',
-            name='description_uk',
-            field=wagtail.fields.RichTextField(blank=True, verbose_name='Description (UK)'),
+            model_name="technology",
+            name="description_uk",
+            field=wagtail.fields.RichTextField(
+                blank=True, verbose_name="Description (UK)"
+            ),
         ),
         migrations.AddField(
-            model_name='technology',
-            name='name_uk',
-            field=models.CharField(blank=True, max_length=255, verbose_name='Name (UK)'),
+            model_name="technology",
+            name="name_uk",
+            field=models.CharField(
+                blank=True, max_length=255, verbose_name="Name (UK)"
+            ),
         ),
     ]

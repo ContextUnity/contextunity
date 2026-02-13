@@ -22,18 +22,18 @@ import django
 
 django.setup()
 
-from temporalio.client import Client
-from temporalio.worker import Worker
+from temporalio.client import Client  # noqa: E402
+from temporalio.worker import Worker  # noqa: E402
 
-from contextcore import get_context_unit_logger
+from contextcore import get_context_unit_logger  # noqa: E402
 
-from .activities.brain_sync import (
+from .activities.brain_sync import (  # noqa: E402
     fetch_dealer_product,
     fetch_product,
     generate_embedding,
     upsert_to_brain,
 )
-from .workflows.brain_sync import (
+from .workflows.brain_sync import (  # noqa: E402
     SyncDealerProductToBrainWorkflow,
     SyncProductToBrainWorkflow,
 )

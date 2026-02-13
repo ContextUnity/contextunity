@@ -82,9 +82,7 @@ def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any
     services = []
     for service, data in service_data.items():
         avg_duration = (
-            sum(data["duration_ms"]) / len(data["duration_ms"])
-            if data["duration_ms"]
-            else 0
+            sum(data["duration_ms"]) / len(data["duration_ms"]) if data["duration_ms"] else 0
         )
         total_tokens = sum(data["tokens"])
 
@@ -95,9 +93,7 @@ def aggregate_by_service(executions: List[Dict[str, Any]]) -> List[Dict[str, Any
                 "completed": data["completed"],
                 "failed": data["failed"],
                 "success_rate": round(
-                    (data["completed"] / data["total"] * 100)
-                    if data["total"] > 0
-                    else 0,
+                    (data["completed"] / data["total"] * 100) if data["total"] > 0 else 0,
                     1,
                 ),
                 "avg_duration_ms": round(avg_duration),
@@ -144,9 +140,7 @@ def aggregate_by_agent(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     agents = []
     for agent_id, data in agent_data.items():
         avg_duration = (
-            sum(data["duration_ms"]) / len(data["duration_ms"])
-            if data["duration_ms"]
-            else 0
+            sum(data["duration_ms"]) / len(data["duration_ms"]) if data["duration_ms"] else 0
         )
 
         agents.append(
@@ -156,9 +150,7 @@ def aggregate_by_agent(executions: List[Dict[str, Any]]) -> List[Dict[str, Any]]
                 "completed": data["completed"],
                 "failed": data["failed"],
                 "success_rate": round(
-                    (data["completed"] / data["total"] * 100)
-                    if data["total"] > 0
-                    else 0,
+                    (data["completed"] / data["total"] * 100) if data["total"] > 0 else 0,
                     1,
                 ),
                 "avg_duration_ms": round(avg_duration),

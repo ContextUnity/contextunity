@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
-from contextunity.api.admin_client import AdminClient
 from contextrouter.cortex.graphs.self_healing import build_self_healing_graph
+
+from contextunity.api.admin_client import AdminClient
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +55,7 @@ class NotificationHandler:
             "message": f"Unknown notification type: {notification_type}",
         }
 
-    async def _handle_error_notification(
-        self, payload: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    async def _handle_error_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Handle error notification."""
         error = payload.get("error")
         service_endpoint = payload.get("service_endpoint")
@@ -87,9 +86,7 @@ class NotificationHandler:
             "healing_result": result.get("healing_report"),
         }
 
-    async def _handle_health_check_notification(
-        self, payload: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    async def _handle_health_check_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Handle health check notification."""
         service_endpoint = payload.get("service_endpoint")
         status = payload.get("status")
@@ -122,9 +119,7 @@ class NotificationHandler:
             "message": "Service is healthy",
         }
 
-    async def _handle_agent_status_notification(
-        self, payload: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    async def _handle_agent_status_notification(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Handle agent status notification."""
         agent_id = payload.get("agent_id")
         status = payload.get("status")

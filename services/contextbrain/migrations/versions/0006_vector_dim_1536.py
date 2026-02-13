@@ -13,7 +13,6 @@ This migration:
 
 from alembic import op
 
-
 # revision identifiers
 revision = "0006_vector_dim_1536"
 down_revision = "0005_add_search_vector"
@@ -26,7 +25,7 @@ NEW_DIM = 1536
 
 def upgrade():
     """Recreate vector columns with 1536 dimensions."""
-    
+
     # Tables with embedding columns
     tables_with_embedding = [
         ("knowledge_nodes", "knowledge_nodes_embedding_hnsw"),
@@ -35,18 +34,18 @@ def upgrade():
         ("news_facts", "news_facts_embedding_hnsw"),
         ("news_posts", "news_posts_embedding_hnsw"),
     ]
-    
+
     for table, index_name in tables_with_embedding:
         # Drop index first
         op.execute(f"DROP INDEX IF EXISTS {index_name};")
-        
+
         # Alter column type
         op.execute(f"""
-            ALTER TABLE {table} 
-            ALTER COLUMN embedding TYPE VECTOR({NEW_DIM}) 
+            ALTER TABLE {table}
+            ALTER COLUMN embedding TYPE VECTOR({NEW_DIM})
             USING NULL::VECTOR({NEW_DIM});
         """)
-        
+
         # Recreate index
         op.execute(f"""
             CREATE INDEX IF NOT EXISTS {index_name}
@@ -63,12 +62,12 @@ def downgrade():
         ("news_facts", "news_facts_embedding_hnsw"),
         ("news_posts", "news_posts_embedding_hnsw"),
     ]
-    
+
     for table, index_name in tables_with_embedding:
         op.execute(f"DROP INDEX IF EXISTS {index_name};")
         op.execute(f"""
-            ALTER TABLE {table} 
-            ALTER COLUMN embedding TYPE VECTOR({OLD_DIM}) 
+            ALTER TABLE {table}
+            ALTER COLUMN embedding TYPE VECTOR({OLD_DIM})
             USING NULL::VECTOR({OLD_DIM});
         """)
         op.execute(f"""

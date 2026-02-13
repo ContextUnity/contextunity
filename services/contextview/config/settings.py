@@ -4,7 +4,6 @@ ContextUnity — Django settings.
 Long-running Django service for monitoring and managing the ContextUnity ecosystem.
 """
 
-import os
 from pathlib import Path
 
 import environ
@@ -37,9 +36,7 @@ ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 # ── Reverse proxy (Cloudflare Tunnel) ────────────────────────────
 
 CSRF_TRUSTED_ORIGINS = [
-    o.strip()
-    for o in env("CSRF_TRUSTED_ORIGINS", default="").split(",")
-    if o.strip()
+    o.strip() for o in env("CSRF_TRUSTED_ORIGINS", default="").split(",") if o.strip()
 ]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
@@ -215,7 +212,7 @@ JAZZMIN_UI_TWEAKS = {
         "info": "btn-info",
         "warning": "btn-warning",
         "danger": "btn-danger",
-        "success": "btn-success"
+        "success": "btn-success",
     },
 }
 
@@ -277,4 +274,3 @@ def _discover_or_fallback(
 BRAIN_CONFIGS = _discover_or_fallback("brain", "BRAIN_CONFIGS", CONTEXT_BRAIN_URL)
 ROUTER_CONFIGS = _discover_or_fallback("router", "ROUTER_CONFIGS", CONTEXT_ROUTER_URL)
 WORKER_CONFIGS = _discover_or_fallback("worker", "WORKER_CONFIGS", CONTEXT_WORKER_URL)
-

@@ -4,49 +4,63 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('src_wiki', '0001_initial_with_i18n'),
+        ("src_wiki", "0001_initial_with_i18n"),
     ]
 
     operations = [
         migrations.RemoveField(
-            model_name='brand',
-            name='description_uk',
+            model_name="brand",
+            name="description_uk",
         ),
         migrations.RemoveField(
-            model_name='brand',
-            name='name_uk',
+            model_name="brand",
+            name="name_uk",
         ),
         migrations.RemoveField(
-            model_name='technology',
-            name='description_uk',
+            model_name="technology",
+            name="description_uk",
         ),
         migrations.RemoveField(
-            model_name='technology',
-            name='name_uk',
+            model_name="technology",
+            name="name_uk",
         ),
         migrations.RemoveField(
-            model_name='technologycategory',
-            name='description_uk',
+            model_name="technologycategory",
+            name="description_uk",
         ),
         migrations.RemoveField(
-            model_name='technologycategory',
-            name='name_uk',
+            model_name="technologycategory",
+            name="name_uk",
         ),
         migrations.AddField(
-            model_name='brand',
-            name='translations',
-            field=models.JSONField(blank=True, default=dict, help_text='{"en": {"name": "Name", "description": "Description"}}', verbose_name='Translations'),
+            model_name="brand",
+            name="translations",
+            field=models.JSONField(
+                blank=True,
+                default=dict,
+                help_text='{"en": {"name": "Name", "description": "Description"}}',
+                verbose_name="Translations",
+            ),
         ),
         migrations.AddField(
-            model_name='technology',
-            name='translations',
-            field=models.JSONField(blank=True, default=dict, help_text='{"uk": {"name": "...", "description": "..."}}', verbose_name='Translations'),
+            model_name="technology",
+            name="translations",
+            field=models.JSONField(
+                blank=True,
+                default=dict,
+                help_text='{"uk": {"name": "...", "description": "..."}}',
+                verbose_name="Translations",
+            ),
         ),
         migrations.AddField(
-            model_name='technologycategory',
-            name='translations',
-            field=models.JSONField(blank=True, default=dict, help_text='{"uk": {"name": "...", "description": "..."}}', verbose_name='Translations'),
+            model_name="technologycategory",
+            name="translations",
+            field=models.JSONField(
+                blank=True,
+                default=dict,
+                help_text='{"uk": {"name": "...", "description": "..."}}',
+                verbose_name="Translations",
+            ),
         ),
     ]

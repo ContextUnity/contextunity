@@ -1,6 +1,7 @@
 """Services module (Artifact Registry, Cloud Run services, IAM bindings)."""
 
 import os
+
 import pulumi
 from pulumi_gcp import artifactregistry, cloudrun
 
@@ -21,7 +22,7 @@ class ServicesResources:
         create_frontend: bool = True,
     ):
         """Create Cloud Run services and related resources.
-        
+
         Args:
             config: Configuration object
             api_sa_email: API service account email
@@ -50,135 +51,147 @@ class ServicesResources:
         self.api_service = None
         if create_api:
             self.api_service = cloudrun.Service(
-            "api-service",
-            name=config.api_service_name,
-            location=config.region,
-            project=config.project_id,
-            template=cloudrun.ServiceTemplateArgs(
-                spec=cloudrun.ServiceTemplateSpecArgs(
-                    containers=[
-                        cloudrun.ServiceTemplateSpecContainerArgs(
-                            image=pulumi.Output.all(
-                                config.region,
-                                config.project_id,
-                                config.artifact_registry_repo,
-                                config.api_service_name,
-                                config.tag,
-                            ).apply(
-                                lambda args: f"{args[0]}-docker.pkg.dev/{args[1]}/{args[2]}/{args[3]}:{args[4]}"
-                            ),
-                            ports=[cloudrun.ServiceTemplateSpecContainerPortArgs(container_port=8000)],
-                            resources=cloudrun.ServiceTemplateSpecContainerResourcesArgs(
-                                limits={
-                                    "cpu": "2",
-                                    "memory": "2Gi",
-                                }
-                            ),
-                            envs=self._get_api_env_vars(config, secret_ids),
-                        )
-                    ],
-                    service_account_name=api_sa_email,
-                    timeout_seconds=300,
+                "api-service",
+                name=config.api_service_name,
+                location=config.region,
+                project=config.project_id,
+                template=cloudrun.ServiceTemplateArgs(
+                    spec=cloudrun.ServiceTemplateSpecArgs(
+                        containers=[
+                            cloudrun.ServiceTemplateSpecContainerArgs(
+                                image=pulumi.Output.all(
+                                    config.region,
+                                    config.project_id,
+                                    config.artifact_registry_repo,
+                                    config.api_service_name,
+                                    config.tag,
+                                ).apply(
+                                    lambda args: (
+                                        f"{args[0]}-docker.pkg.dev/{args[1]}/{args[2]}/{args[3]}:{args[4]}"
+                                    )
+                                ),
+                                ports=[
+                                    cloudrun.ServiceTemplateSpecContainerPortArgs(
+                                        container_port=8000
+                                    )
+                                ],
+                                resources=cloudrun.ServiceTemplateSpecContainerResourcesArgs(
+                                    limits={
+                                        "cpu": "2",
+                                        "memory": "2Gi",
+                                    }
+                                ),
+                                envs=self._get_api_env_vars(config, secret_ids),
+                            )
+                        ],
+                        service_account_name=api_sa_email,
+                        timeout_seconds=300,
+                    ),
+                    metadata=cloudrun.ServiceTemplateMetadataArgs(
+                        annotations={
+                            "run.googleapis.com/ingress": "all",
+                            "run.googleapis.com/launch-stage": "BETA",
+                            # Wire VPC Access connector (created in modules/network.py).
+                            # Use canonical connector reference to avoid perpetual diffs (Cloud Run may normalize to project number).
+                            "run.googleapis.com/vpc-access-connector": vpc_connector_ref,
+                            "run.googleapis.com/vpc-access-egress": "private-ranges-only",
+                            "autoscaling.knative.dev/minScale": "1",  # Keep at least 1 instance for Telegram polling
+                            "autoscaling.knative.dev/maxScale": "10",
+                        }
+                    ),
                 ),
-                metadata=cloudrun.ServiceTemplateMetadataArgs(
-                    annotations={
-                        "run.googleapis.com/ingress": "all",
-                        "run.googleapis.com/launch-stage": "BETA",
-                        # Wire VPC Access connector (created in modules/network.py).
-                        # Use canonical connector reference to avoid perpetual diffs (Cloud Run may normalize to project number).
-                        "run.googleapis.com/vpc-access-connector": vpc_connector_ref,
-                        "run.googleapis.com/vpc-access-egress": "private-ranges-only",
-                        "autoscaling.knative.dev/minScale": "1",  # Keep at least 1 instance for Telegram polling
-                        "autoscaling.knative.dev/maxScale": "10",
-                    }
+                traffics=[
+                    cloudrun.ServiceTrafficArgs(
+                        percent=100,
+                        latest_revision=True,
+                    )
+                ],
+                opts=pulumi.ResourceOptions(
+                    ignore_changes=[
+                        "metadata",  # Cloud Run adds read-only metadata (effectiveAnnotations, generation, etc.)
+                        # NOTE: We do NOT ignore image - it must be updated when tag changes!
+                        "template.spec.containers[0].liveness_probe",  # Health probes may be auto-configured
+                        "template.spec.containers[0].startup_probe",  # Health probes may be auto-configured
+                    ]
                 ),
-            ),
-            traffics=[
-                cloudrun.ServiceTrafficArgs(
-                    percent=100,
-                    latest_revision=True,
-                )
-            ],
-            opts=pulumi.ResourceOptions(
-                ignore_changes=[
-                    "metadata",  # Cloud Run adds read-only metadata (effectiveAnnotations, generation, etc.)
-                    # NOTE: We do NOT ignore image - it must be updated when tag changes!
-                    "template.spec.containers[0].liveness_probe",  # Health probes may be auto-configured
-                    "template.spec.containers[0].startup_probe",  # Health probes may be auto-configured
-                ]
-            ),
             )
 
         # Frontend Service (conditional)
         self.frontend_service = None
         if create_frontend:
             self.frontend_service = cloudrun.Service(
-            "frontend-service",
-            name=config.frontend_service_name,
-            location=config.region,
-            project=config.project_id,
-            template=cloudrun.ServiceTemplateArgs(
-                spec=cloudrun.ServiceTemplateSpecContainerArgs(
-                    containers=[
-                        cloudrun.ServiceTemplateSpecContainerArgs(
-                            image=pulumi.Output.all(
-                                config.region,
-                                config.project_id,
-                                config.artifact_registry_repo,
-                                config.frontend_service_name,
-                                config.tag,
-                            ).apply(
-                                lambda args: f"{args[0]}-docker.pkg.dev/{args[1]}/{args[2]}/{args[3]}:{args[4]}"
-                            ),
-                            ports=[cloudrun.ServiceTemplateSpecContainerPortArgs(container_port=3000)],
-                            resources=cloudrun.ServiceTemplateSpecContainerResourcesArgs(
-                                limits={
-                                    "cpu": "1",
-                                    "memory": "512Mi",
-                                }
-                            ),
-                            envs=self._get_frontend_env_vars(
-                                config,
-                                secret_ids,
-                                self.api_service.statuses[0].apply(lambda s: s.url)
-                                if self.api_service
-                                else pulumi.Output.from_input(""),
-                            ),
-                        )
-                    ],
-                    service_account_name=frontend_sa_email,
-                    timeout_seconds=60,
+                "frontend-service",
+                name=config.frontend_service_name,
+                location=config.region,
+                project=config.project_id,
+                template=cloudrun.ServiceTemplateArgs(
+                    spec=cloudrun.ServiceTemplateSpecContainerArgs(
+                        containers=[
+                            cloudrun.ServiceTemplateSpecContainerArgs(
+                                image=pulumi.Output.all(
+                                    config.region,
+                                    config.project_id,
+                                    config.artifact_registry_repo,
+                                    config.frontend_service_name,
+                                    config.tag,
+                                ).apply(
+                                    lambda args: (
+                                        f"{args[0]}-docker.pkg.dev/{args[1]}/{args[2]}/{args[3]}:{args[4]}"
+                                    )
+                                ),
+                                ports=[
+                                    cloudrun.ServiceTemplateSpecContainerPortArgs(
+                                        container_port=3000
+                                    )
+                                ],
+                                resources=cloudrun.ServiceTemplateSpecContainerResourcesArgs(
+                                    limits={
+                                        "cpu": "1",
+                                        "memory": "512Mi",
+                                    }
+                                ),
+                                envs=self._get_frontend_env_vars(
+                                    config,
+                                    secret_ids,
+                                    self.api_service.statuses[0].apply(lambda s: s.url)
+                                    if self.api_service
+                                    else pulumi.Output.from_input(""),
+                                ),
+                            )
+                        ],
+                        service_account_name=frontend_sa_email,
+                        timeout_seconds=60,
+                    ),
+                    metadata=cloudrun.ServiceTemplateMetadataArgs(
+                        annotations={
+                            "run.googleapis.com/ingress": "all",
+                            "run.googleapis.com/launch-stage": "BETA",
+                            # Use canonical connector reference to avoid perpetual diffs (Cloud Run may normalize to project number).
+                            "run.googleapis.com/vpc-access-connector": vpc_connector_ref,
+                            "run.googleapis.com/vpc-access-egress": "private-ranges-only",
+                            "autoscaling.knative.dev/minScale": "0",
+                            "autoscaling.knative.dev/maxScale": "5",
+                        }
+                    ),
                 ),
-                metadata=cloudrun.ServiceTemplateMetadataArgs(
-                    annotations={
-                        "run.googleapis.com/ingress": "all",
-                        "run.googleapis.com/launch-stage": "BETA",
-                        # Use canonical connector reference to avoid perpetual diffs (Cloud Run may normalize to project number).
-                        "run.googleapis.com/vpc-access-connector": vpc_connector_ref,
-                        "run.googleapis.com/vpc-access-egress": "private-ranges-only",
-                        "autoscaling.knative.dev/minScale": "0",
-                        "autoscaling.knative.dev/maxScale": "5",
-                    }
+                traffics=[
+                    cloudrun.ServiceTrafficArgs(
+                        percent=100,
+                        latest_revision=True,
+                    )
+                ],
+                opts=pulumi.ResourceOptions(
+                    ignore_changes=[
+                        "metadata",  # Cloud Run adds read-only metadata (effectiveAnnotations, generation, etc.)
+                        # NOTE: We do NOT ignore image - it must be updated when tag changes!
+                    ]
                 ),
-            ),
-            traffics=[
-                cloudrun.ServiceTrafficArgs(
-                    percent=100,
-                    latest_revision=True,
-                )
-            ],
-            opts=pulumi.ResourceOptions(
-                ignore_changes=[
-                    "metadata",  # Cloud Run adds read-only metadata (effectiveAnnotations, generation, etc.)
-                    # NOTE: We do NOT ignore image - it must be updated when tag changes!
-                ]
-            ),
-        )
+            )
 
         # IAM bindings (conditional)
         self.api_invoker_binding = None
         self.frontend_public_binding = None
-        
+
         if create_api and create_frontend:
             # Frontend service account can invoke API
             self.api_invoker_binding = cloudrun.IamMember(
@@ -208,7 +221,9 @@ class ServicesResources:
     ) -> list[cloudrun.ServiceTemplateSpecContainerEnvArgs]:
         """Get environment variables for API service."""
         env_vars = [
-            cloudrun.ServiceTemplateSpecContainerEnvArgs(name="PROJECT_ID", value=config.project_id),
+            cloudrun.ServiceTemplateSpecContainerEnvArgs(
+                name="PROJECT_ID", value=config.project_id
+            ),
             cloudrun.ServiceTemplateSpecContainerEnvArgs(
                 name="CONTEXTROUTER_VERTEX_PROJECT_ID", value=config.project_id
             ),
@@ -231,7 +246,9 @@ class ServicesResources:
             cloudrun.ServiceTemplateSpecContainerEnvArgs(
                 name="GOOGLE_GENAI_USE_VERTEXAI", value="true"
             ),
-            cloudrun.ServiceTemplateSpecContainerEnvArgs(name="DB_TYPE", value="firestore"),
+            cloudrun.ServiceTemplateSpecContainerEnvArgs(
+                name="DB_TYPE", value="firestore"
+            ),
             cloudrun.ServiceTemplateSpecContainerEnvArgs(
                 name="FIRESTORE_DATABASE", value=config.firestore_database_name
             ),
@@ -247,7 +264,9 @@ class ServicesResources:
             cloudrun.ServiceTemplateSpecContainerEnvArgs(
                 name="TELEGRAM_POLLING_ENABLED", value=config.telegram_polling_enabled
             ),
-            cloudrun.ServiceTemplateSpecContainerEnvArgs(name="BRAIN_ENGINE", value="cortex"),
+            cloudrun.ServiceTemplateSpecContainerEnvArgs(
+                name="BRAIN_ENGINE", value="cortex"
+            ),
             cloudrun.ServiceTemplateSpecContainerEnvArgs(
                 name="DEBUG_PIPELINE", value=config.debug_pipeline
             ),
@@ -333,7 +352,10 @@ class ServicesResources:
         return env_vars
 
     def _get_frontend_env_vars(
-        self, config: Config, secret_ids: dict[str, pulumi.Output[str]], api_service_url: pulumi.Output[str]
+        self,
+        config: Config,
+        secret_ids: dict[str, pulumi.Output[str]],
+        api_service_url: pulumi.Output[str],
     ) -> list[cloudrun.ServiceTemplateSpecContainerEnvArgs]:
         """Get environment variables for Frontend service."""
         env_vars = [
@@ -358,7 +380,7 @@ class ServicesResources:
                 ),
             ),
         ]
-        
+
         # Add BUILD_NUMBER if provided (set during deployment via Pulumi config)
         # Check Pulumi config first, then environment variable
         pulumi_config = pulumi.Config("contextrouter-gcloud")
@@ -369,11 +391,5 @@ class ServicesResources:
                     name="NUXT_PUBLIC_BUILD_NUMBER", value=build_number
                 )
             )
-        
+
         return env_vars
-
-
-
-
-
-

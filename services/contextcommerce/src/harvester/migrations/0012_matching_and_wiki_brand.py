@@ -9,39 +9,75 @@ class Migration(migrations.Migration):
     """Add product matching and wiki brand support to DealerProduct."""
 
     dependencies = [
-        ('catalogue', '0001_initial_squashed_0033_brand_category_is_ready_for_site_and_more'),
-        ('harvester', '0011_enrichment_status'),
-        ('src_wiki', '0012_hybrid_snippet_page'),
+        (
+            "catalogue",
+            "0001_initial_squashed_0033_brand_category_is_ready_for_site_and_more",
+        ),
+        ("harvester", "0011_enrichment_status"),
+        ("src_wiki", "0012_hybrid_snippet_page"),
     ]
 
     operations = [
         migrations.RemoveField(
-            model_name='dealerproduct',
-            name='canonical_pk',
+            model_name="dealerproduct",
+            name="canonical_pk",
         ),
         migrations.AddField(
-            model_name='dealerproduct',
-            name='canonical_product',
-            field=models.ForeignKey(blank=True, help_text='Linked Oscar Product (canonical)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='dealer_products', to='catalogue.product'),
+            model_name="dealerproduct",
+            name="canonical_product",
+            field=models.ForeignKey(
+                blank=True,
+                help_text="Linked Oscar Product (canonical)",
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="dealer_products",
+                to="catalogue.product",
+            ),
         ),
         migrations.AddField(
-            model_name='dealerproduct',
-            name='matching_status',
-            field=models.CharField(choices=[('pending', 'Pending Matching'), ('matched', 'Auto-matched'), ('manual', 'Manually Linked'), ('new_product', 'New Product (no match)'), ('conflict', 'Multiple Matches'), ('skipped', 'Skipped')], db_index=True, default='pending', help_text='Matching status: pending → matched/manual/new_product', max_length=20),
+            model_name="dealerproduct",
+            name="matching_status",
+            field=models.CharField(
+                choices=[
+                    ("pending", "Pending Matching"),
+                    ("matched", "Auto-matched"),
+                    ("manual", "Manually Linked"),
+                    ("new_product", "New Product (no match)"),
+                    ("conflict", "Multiple Matches"),
+                    ("skipped", "Skipped"),
+                ],
+                db_index=True,
+                default="pending",
+                help_text="Matching status: pending → matched/manual/new_product",
+                max_length=20,
+            ),
         ),
         migrations.AddField(
-            model_name='dealerproduct',
-            name='matching_confidence',
-            field=models.FloatField(blank=True, help_text='Auto-match confidence score (0.0-1.0)', null=True),
+            model_name="dealerproduct",
+            name="matching_confidence",
+            field=models.FloatField(
+                blank=True, help_text="Auto-match confidence score (0.0-1.0)", null=True
+            ),
         ),
         migrations.AddField(
-            model_name='dealerproduct',
-            name='matching_notes',
-            field=models.TextField(blank=True, help_text='Notes from matching process (e.g., why auto-match failed)'),
+            model_name="dealerproduct",
+            name="matching_notes",
+            field=models.TextField(
+                blank=True,
+                help_text="Notes from matching process (e.g., why auto-match failed)",
+            ),
         ),
         migrations.AddField(
-            model_name='dealerproduct',
-            name='wiki_brand',
-            field=models.ForeignKey(blank=True, help_text='Brand snippet from wiki system (canonical)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='dealer_products', to='src_wiki.brand', verbose_name='Wiki Brand'),
+            model_name="dealerproduct",
+            name="wiki_brand",
+            field=models.ForeignKey(
+                blank=True,
+                help_text="Brand snippet from wiki system (canonical)",
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="dealer_products",
+                to="src_wiki.brand",
+                verbose_name="Wiki Brand",
+            ),
         ),
     ]

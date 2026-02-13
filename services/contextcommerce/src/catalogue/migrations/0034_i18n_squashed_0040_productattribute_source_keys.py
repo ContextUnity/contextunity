@@ -13,6 +13,7 @@ import django.db.models.deletion
 def migrate_old_price_to_sale_price(apps, schema_editor):
     """Move extra_attrs['old_price'] to the new sale_price column."""
     from django.db import connection
+
     with connection.cursor() as cursor:
         cursor.execute("""
             UPDATE catalogue_product
@@ -22,12 +23,15 @@ def migrate_old_price_to_sale_price(apps, schema_editor):
         """)
         count = cursor.rowcount
     if count:
-        print(f"  Migrated {count} products: extra_attrs['old_price'] → sale_price column")
+        print(
+            f"  Migrated {count} products: extra_attrs['old_price'] → sale_price column"
+        )
 
 
 def reverse_sale_price_to_old_price(apps, schema_editor):
     """Reverse: move sale_price back to extra_attrs['old_price']."""
     from django.db import connection
+
     with connection.cursor() as cursor:
         cursor.execute("""
             UPDATE catalogue_product
@@ -38,7 +42,6 @@ def reverse_sale_price_to_old_price(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     replaces = [
         ("catalogue", "0034_i18n_external_ids"),
         ("catalogue", "0035_pg_search_indexes"),
@@ -50,7 +53,10 @@ class Migration(migrations.Migration):
     ]
 
     dependencies = [
-        ("catalogue", "0001_initial_squashed_0033_brand_category_is_ready_for_site_and_more"),
+        (
+            "catalogue",
+            "0001_initial_squashed_0033_brand_category_is_ready_for_site_and_more",
+        ),
         ("src_wiki", "0013_rename_tech_category_to_type"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
@@ -83,7 +89,9 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="attributeoption",
             name="translations",
-            field=models.JSONField(blank=True, default=dict, verbose_name="Translations"),
+            field=models.JSONField(
+                blank=True, default=dict, verbose_name="Translations"
+            ),
         ),
         migrations.AddField(
             model_name="attributeoptiongroup",
@@ -99,7 +107,9 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="attributeoptiongroup",
             name="translations",
-            field=models.JSONField(blank=True, default=dict, verbose_name="Translations"),
+            field=models.JSONField(
+                blank=True, default=dict, verbose_name="Translations"
+            ),
         ),
         migrations.AddField(
             model_name="category",
@@ -151,7 +161,9 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="product",
             name="embedding_model",
-            field=models.CharField(blank=True, default="text-embedding-3-small", max_length=50),
+            field=models.CharField(
+                blank=True, default="text-embedding-3-small", max_length=50
+            ),
         ),
         migrations.AddField(
             model_name="product",
@@ -182,7 +194,9 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="productattribute",
             name="translations",
-            field=models.JSONField(blank=True, default=dict, verbose_name="Translations"),
+            field=models.JSONField(
+                blank=True, default=dict, verbose_name="Translations"
+            ),
         ),
         migrations.AddField(
             model_name="productclass",
@@ -356,12 +370,16 @@ class Migration(migrations.Migration):
                 verbose_name="Sale Price",
             ),
         ),
-        migrations.RunPython(migrate_old_price_to_sale_price, reverse_sale_price_to_old_price),
+        migrations.RunPython(
+            migrate_old_price_to_sale_price, reverse_sale_price_to_old_price
+        ),
         # 0039
         migrations.AddField(
             model_name="productattributevalue",
             name="translations",
-            field=models.JSONField(blank=True, default=dict, verbose_name="Translations"),
+            field=models.JSONField(
+                blank=True, default=dict, verbose_name="Translations"
+            ),
         ),
         # 0040
         migrations.AddField(

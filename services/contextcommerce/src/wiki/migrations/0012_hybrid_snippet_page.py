@@ -7,142 +7,348 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('src_wiki', '0011_alter_brandcatalogpage_brand_and_more'),
-        ('wagtailcore', '0096_referenceindex_referenceindex_source_object_and_more'),
-        ('wagtailimages', '0027_image_description'),
+        ("src_wiki", "0011_alter_brandcatalogpage_brand_and_more"),
+        ("wagtailcore", "0096_referenceindex_referenceindex_source_object_and_more"),
+        ("wagtailimages", "0027_image_description"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='CategoryIndexPage',
+            name="CategoryIndexPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('intro', wagtail.fields.RichTextField(blank=True, verbose_name='Introduction')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "intro",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Introduction"
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Category Index',
+                "verbose_name": "Category Index",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.CreateModel(
-            name='TechnologyCategory',
+            name="TechnologyCategory",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=255, verbose_name='Name')),
-                ('slug', models.SlugField(max_length=255, unique=True, verbose_name='Slug')),
-                ('external_id', models.CharField(blank=True, db_index=True, max_length=64, null=True, unique=True, verbose_name='External ID')),
-                ('description', models.TextField(blank=True, verbose_name='Description')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=255, verbose_name="Name")),
+                (
+                    "slug",
+                    models.SlugField(max_length=255, unique=True, verbose_name="Slug"),
+                ),
+                (
+                    "external_id",
+                    models.CharField(
+                        blank=True,
+                        db_index=True,
+                        max_length=64,
+                        null=True,
+                        unique=True,
+                        verbose_name="External ID",
+                    ),
+                ),
+                (
+                    "description",
+                    models.TextField(blank=True, verbose_name="Description"),
+                ),
             ],
             options={
-                'verbose_name': 'Technology Category',
-                'verbose_name_plural': 'Technology Categories',
-                'ordering': ['name'],
+                "verbose_name": "Technology Category",
+                "verbose_name_plural": "Technology Categories",
+                "ordering": ["name"],
             },
         ),
         migrations.RemoveField(
-            model_name='brandpage',
-            name='external_id',
+            model_name="brandpage",
+            name="external_id",
         ),
         migrations.RemoveField(
-            model_name='technologycategorypage',
-            name='external_id',
+            model_name="technologycategorypage",
+            name="external_id",
         ),
         migrations.RemoveField(
-            model_name='technologypage',
-            name='external_id',
+            model_name="technologypage",
+            name="external_id",
         ),
         migrations.RemoveField(
-            model_name='technologypage',
-            name='owner_brand',
+            model_name="technologypage",
+            name="owner_brand",
         ),
         migrations.CreateModel(
-            name='Brand',
+            name="Brand",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=255, verbose_name='Name')),
-                ('slug', models.SlugField(max_length=255, unique=True, verbose_name='Slug')),
-                ('external_id', models.CharField(blank=True, db_index=True, help_text='ID from external source system', max_length=64, null=True, unique=True, verbose_name='External ID')),
-                ('logo', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image', verbose_name='Logo')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=255, verbose_name="Name")),
+                (
+                    "slug",
+                    models.SlugField(max_length=255, unique=True, verbose_name="Slug"),
+                ),
+                (
+                    "external_id",
+                    models.CharField(
+                        blank=True,
+                        db_index=True,
+                        help_text="ID from external source system",
+                        max_length=64,
+                        null=True,
+                        unique=True,
+                        verbose_name="External ID",
+                    ),
+                ),
+                (
+                    "logo",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                        verbose_name="Logo",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Brand',
-                'verbose_name_plural': 'Brands',
-                'ordering': ['name'],
+                "verbose_name": "Brand",
+                "verbose_name_plural": "Brands",
+                "ordering": ["name"],
             },
         ),
         migrations.AddField(
-            model_name='brandpage',
-            name='brand',
-            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='page', to='src_wiki.brand', verbose_name='Brand'),
+            model_name="brandpage",
+            name="brand",
+            field=models.OneToOneField(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="page",
+                to="src_wiki.brand",
+                verbose_name="Brand",
+            ),
         ),
         migrations.AlterField(
-            model_name='articlepage',
-            name='related_brands',
-            field=modelcluster.fields.ParentalManyToManyField(blank=True, related_name='articles', to='src_wiki.brand'),
+            model_name="articlepage",
+            name="related_brands",
+            field=modelcluster.fields.ParentalManyToManyField(
+                blank=True, related_name="articles", to="src_wiki.brand"
+            ),
         ),
         migrations.AlterField(
-            model_name='brandcatalogpage',
-            name='brand',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='catalog_pages', to='src_wiki.brand'),
+            model_name="brandcatalogpage",
+            name="brand",
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="catalog_pages",
+                to="src_wiki.brand",
+            ),
         ),
         migrations.CreateModel(
-            name='Technology',
+            name="Technology",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=255, verbose_name='Name')),
-                ('slug', models.SlugField(max_length=255, unique=True, verbose_name='Slug')),
-                ('external_id', models.CharField(blank=True, db_index=True, max_length=64, null=True, unique=True, verbose_name='External ID')),
-                ('owner_brand', models.ForeignKey(blank=True, help_text='Brand that owns this technology (e.g., Gore for Gore-Tex)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='owned_technologies', to='src_wiki.brand', verbose_name='Owner Brand')),
-                ('parent', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='variants', to='src_wiki.technology', verbose_name='Parent Technology')),
-                ('category', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='technologies', to='src_wiki.technologycategory', verbose_name='Category')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=255, verbose_name="Name")),
+                (
+                    "slug",
+                    models.SlugField(max_length=255, unique=True, verbose_name="Slug"),
+                ),
+                (
+                    "external_id",
+                    models.CharField(
+                        blank=True,
+                        db_index=True,
+                        max_length=64,
+                        null=True,
+                        unique=True,
+                        verbose_name="External ID",
+                    ),
+                ),
+                (
+                    "owner_brand",
+                    models.ForeignKey(
+                        blank=True,
+                        help_text="Brand that owns this technology (e.g., Gore for Gore-Tex)",
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="owned_technologies",
+                        to="src_wiki.brand",
+                        verbose_name="Owner Brand",
+                    ),
+                ),
+                (
+                    "parent",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="variants",
+                        to="src_wiki.technology",
+                        verbose_name="Parent Technology",
+                    ),
+                ),
+                (
+                    "category",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="technologies",
+                        to="src_wiki.technologycategory",
+                        verbose_name="Category",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Technology',
-                'verbose_name_plural': 'Technologies',
-                'ordering': ['name'],
+                "verbose_name": "Technology",
+                "verbose_name_plural": "Technologies",
+                "ordering": ["name"],
             },
         ),
         migrations.CreateModel(
-            name='CategoryPage',
+            name="CategoryPage",
             fields=[
-                ('page_ptr', models.OneToOneField(auto_created=True, on_delete=django.db.models.deletion.CASCADE, parent_link=True, primary_key=True, serialize=False, to='wagtailcore.page')),
-                ('description', wagtail.fields.RichTextField(blank=True, verbose_name='Description')),
-                ('buying_guide', wagtail.fields.RichTextField(blank=True, verbose_name='Buying Guide')),
+                (
+                    "page_ptr",
+                    models.OneToOneField(
+                        auto_created=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                        to="wagtailcore.page",
+                    ),
+                ),
+                (
+                    "description",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Description"
+                    ),
+                ),
+                (
+                    "buying_guide",
+                    wagtail.fields.RichTextField(
+                        blank=True, verbose_name="Buying Guide"
+                    ),
+                ),
                 # Note: 'category' FK to catalogue.Category is added in catalogue migration
-                ('featured_brands', modelcluster.fields.ParentalManyToManyField(blank=True, related_name='featured_in_categories', to='src_wiki.brand', verbose_name='Featured Brands')),
-                ('hero_image', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailimages.image', verbose_name='Hero Image')),
-                ('featured_technologies', modelcluster.fields.ParentalManyToManyField(blank=True, related_name='featured_in_category_pages', to='src_wiki.technology', verbose_name='Featured Technologies')),
+                (
+                    "featured_brands",
+                    modelcluster.fields.ParentalManyToManyField(
+                        blank=True,
+                        related_name="featured_in_categories",
+                        to="src_wiki.brand",
+                        verbose_name="Featured Brands",
+                    ),
+                ),
+                (
+                    "hero_image",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="wagtailimages.image",
+                        verbose_name="Hero Image",
+                    ),
+                ),
+                (
+                    "featured_technologies",
+                    modelcluster.fields.ParentalManyToManyField(
+                        blank=True,
+                        related_name="featured_in_category_pages",
+                        to="src_wiki.technology",
+                        verbose_name="Featured Technologies",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'Category Page',
+                "verbose_name": "Category Page",
             },
-            bases=('wagtailcore.page',),
+            bases=("wagtailcore.page",),
         ),
         migrations.AddField(
-            model_name='technologypage',
-            name='technology',
-            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='page', to='src_wiki.technology', verbose_name='Technology'),
+            model_name="technologypage",
+            name="technology",
+            field=models.OneToOneField(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="page",
+                to="src_wiki.technology",
+                verbose_name="Technology",
+            ),
         ),
         migrations.AlterField(
-            model_name='articlepage',
-            name='related_technologies',
-            field=modelcluster.fields.ParentalManyToManyField(blank=True, related_name='articles', to='src_wiki.technology'),
+            model_name="articlepage",
+            name="related_technologies",
+            field=modelcluster.fields.ParentalManyToManyField(
+                blank=True, related_name="articles", to="src_wiki.technology"
+            ),
         ),
         migrations.AlterField(
-            model_name='brandcatalogpage',
-            name='featured_technologies',
-            field=modelcluster.fields.ParentalManyToManyField(blank=True, related_name='featured_in_catalogs', to='src_wiki.technology'),
+            model_name="brandcatalogpage",
+            name="featured_technologies",
+            field=modelcluster.fields.ParentalManyToManyField(
+                blank=True,
+                related_name="featured_in_catalogs",
+                to="src_wiki.technology",
+            ),
         ),
         migrations.AlterField(
-            model_name='brandpage',
-            name='uses_technologies',
-            field=modelcluster.fields.ParentalManyToManyField(blank=True, related_name='used_by_brand_pages', to='src_wiki.technology', verbose_name='Technologies Used'),
+            model_name="brandpage",
+            name="uses_technologies",
+            field=modelcluster.fields.ParentalManyToManyField(
+                blank=True,
+                related_name="used_by_brand_pages",
+                to="src_wiki.technology",
+                verbose_name="Technologies Used",
+            ),
         ),
         migrations.AddField(
-            model_name='technologycategorypage',
-            name='category',
-            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='page', to='src_wiki.technologycategory', verbose_name='Category'),
+            model_name="technologycategorypage",
+            name="category",
+            field=models.OneToOneField(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="page",
+                to="src_wiki.technologycategory",
+                verbose_name="Category",
+            ),
         ),
     ]

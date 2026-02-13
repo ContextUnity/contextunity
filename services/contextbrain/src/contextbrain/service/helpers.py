@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from typing import Optional
+from uuid import UUID
 
 import grpc
 from contextcore import (
@@ -12,6 +13,7 @@ from contextcore import (
     context_unit_pb2,
     extract_token_from_grpc_metadata,
 )
+
 from contextbrain.core.tokens import AccessManager
 
 

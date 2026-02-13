@@ -42,9 +42,3 @@ class NetworkResources:
             max_instances=config.vpc_connector_max_instances,
             machine_type=config.vpc_connector_machine_type,
         )
-
-
-
-
-
-

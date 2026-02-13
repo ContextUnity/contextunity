@@ -7,7 +7,6 @@ Simple inline language toggle per field:
 """
 
 from django import forms
-from django.contrib import admin
 
 
 class InlineTranslationWidget(forms.TextInput):

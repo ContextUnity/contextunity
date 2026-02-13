@@ -11,14 +11,16 @@ from contextcore import ContextToken, ContextUnit
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_token_propagation_router_to_worker(test_token: ContextToken, test_trace_id: str):
+async def test_token_propagation_router_to_worker(
+    test_token: ContextToken, test_trace_id: str
+):
     """Test that token is correctly propagated from Router to Worker."""
     from contextcore import WorkerClient
 
     worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
     client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
 
-    unit = ContextUnit(
+    ContextUnit(
         payload={
             "workflow_type": "test",
             "tenant_id": "test-tenant",
@@ -34,14 +36,16 @@ async def test_token_propagation_router_to_worker(test_token: ContextToken, test
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_token_propagation_worker_to_brain(test_token: ContextToken, test_trace_id: str):
+async def test_token_propagation_worker_to_brain(
+    test_token: ContextToken, test_trace_id: str
+):
     """Test that token is correctly propagated from Worker to Brain."""
     from contextcore import BrainClient
 
     brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
-    unit = ContextUnit(
+    ContextUnit(
         payload={
             "user_id": "test-user",
             "tenant_id": "test-tenant",
@@ -120,5 +124,8 @@ async def test_token_validation_in_worker(test_token: ContextToken):
 async def test_token_validation_in_brain(test_token: ContextToken):
     """Test that Brain validates token correctly."""
     assert test_token is not None
-    assert "brain:read" in test_token.permissions or "brain:write" in test_token.permissions
+    assert (
+        "brain:read" in test_token.permissions
+        or "brain:write" in test_token.permissions
+    )
     assert not test_token.is_expired()

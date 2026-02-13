@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import uuid
-from typing import Any
 
 import pytest
 
@@ -41,11 +39,11 @@ async def test_router_to_worker_to_brain_flow(
 ):
     """Test complete flow: Router → Worker → Brain."""
     from contextcore import WorkerClient, BrainClient
-    
+
     # Step 1: Router spawns sub-agent via Worker
     worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
     worker_client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
-    
+
     router_unit = ContextUnit(
         payload={
             "workflow_type": "subagent",
@@ -57,15 +55,15 @@ async def test_router_to_worker_to_brain_flow(
         trace_id=test_trace_id,
         provenance=["router:spawn_subagent"],
     )
-    
+
     # Verify token is in metadata
     worker_metadata = worker_client._get_metadata()
     assert len(worker_metadata) > 0
-    
+
     # Step 2: Worker records step in Brain
     brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
     brain_client = BrainClient(host=brain_url, mode="grpc", token=test_token)
-    
+
     worker_unit = ContextUnit(
         payload={
             "user_id": "test-subagent",
@@ -80,19 +78,19 @@ async def test_router_to_worker_to_brain_flow(
         trace_id=router_unit.trace_id,  # Inherit trace_id
         provenance=list(router_unit.provenance) + ["worker:record_step"],
     )
-    
+
     # Verify token is in metadata
     brain_metadata = brain_client._get_metadata()
     assert len(brain_metadata) > 0
-    
+
     # Verify trace_id propagation
     assert str(worker_unit.trace_id) == test_trace_id
     assert str(router_unit.trace_id) == test_trace_id
-    
+
     # Verify provenance chain
     assert "router:spawn_subagent" in worker_unit.provenance
     assert "worker:record_step" in worker_unit.provenance
-    
+
     # Note: Actual gRPC calls would require running services
     # This test verifies the structure and token/trace propagation
 
@@ -104,10 +102,10 @@ async def test_gardener_flow_with_trace(
 ):
     """Test Gardener flow: Router → Brain (get products) → Brain (update enrichment)."""
     from contextcore import BrainClient
-    
+
     brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
-    
+
     # Step 1: Get products
     get_products_unit = ContextUnit(
         payload={
@@ -117,11 +115,11 @@ async def test_gardener_flow_with_trace(
         trace_id=test_trace_id,
         provenance=["router:gardener:fetch_pending"],
     )
-    
+
     # Verify token is in metadata
     metadata = client._get_metadata()
     assert len(metadata) > 0
-    
+
     # Step 2: Update enrichment
     update_unit = ContextUnit(
         payload={
@@ -131,12 +129,13 @@ async def test_gardener_flow_with_trace(
             "status": "enriched",
         },
         trace_id=get_products_unit.trace_id,  # Same trace_id
-        provenance=list(get_products_unit.provenance) + ["router:gardener:write_results"],
+        provenance=list(get_products_unit.provenance)
+        + ["router:gardener:write_results"],
     )
-    
+
     # Verify trace_id is preserved
     assert str(update_unit.trace_id) == test_trace_id
-    
+
     # Verify provenance chain
     assert "router:gardener:fetch_pending" in update_unit.provenance
     assert "router:gardener:write_results" in update_unit.provenance
@@ -149,10 +148,10 @@ async def test_subagent_step_recording(
 ):
     """Test that sub-agent steps are recorded with correct trace_id."""
     from contextcore import BrainClient
-    
+
     brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
-    
+
     # Simulate sub-agent step recording
     step_unit = ContextUnit(
         payload={
@@ -169,11 +168,11 @@ async def test_subagent_step_recording(
         trace_id=test_trace_id,
         provenance=["subagent:test-123:step:start"],
     )
-    
+
     # Verify trace_id is in metadata (will be stored in Brain)
     assert str(step_unit.trace_id) == test_trace_id
     assert step_unit.payload["metadata"]["subagent_id"] == "subagent:test-123"
-    
+
     # Verify token is in metadata
     metadata = client._get_metadata()
     assert len(metadata) > 0
@@ -186,7 +185,7 @@ async def test_error_propagation_with_trace(
 ):
     """Test that errors preserve trace_id for debugging."""
     from contextcore import ContextUnit
-    
+
     # Simulate error in Worker
     error_unit = ContextUnit(
         payload={
@@ -196,7 +195,7 @@ async def test_error_propagation_with_trace(
         trace_id=test_trace_id,
         provenance=["router:spawn_subagent", "worker:error"],
     )
-    
+
     # Verify trace_id is preserved even in error
     assert str(error_unit.trace_id) == test_trace_id
     assert "worker:error" in error_unit.provenance

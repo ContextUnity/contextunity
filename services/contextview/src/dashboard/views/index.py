@@ -1,31 +1,29 @@
 """Dashboard index — KPI overview with service breakdown (Brain + Redis)."""
 
-import json
 import asyncio
+import json
 
-from django.shortcuts import render
 from django.conf import settings
+from django.shortcuts import render
 
-from src.contextunity.models import Agent
+from src.contextunity.data.aggregations import (
+    aggregate_by_agent,
+    aggregate_by_service,
+    aggregate_executions,
+)
 from src.contextunity.data.brain_client import BrainDataClient
 from src.contextunity.data.multi_brain_client import MultiBrainClient
-from src.contextunity.data.aggregations import (
-    aggregate_executions,
-    aggregate_by_service,
-    aggregate_by_agent,
-)
+from src.contextunity.models import Agent
 from src.contextunity.tasks import (
-    get_service_health_from_cache,
     get_memory_stats_from_cache,
+    get_service_health_from_cache,
 )
 
 
 def index(request):
     """Dashboard overview page with KPIs and service breakdown."""
     time_range = request.GET.get("range", "24h")  # 24h, 7d, 30d
-    brain_instance = request.GET.get(
-        "brain", "all"
-    )  # "all", "shared", "tenant_b", etc.
+    brain_instance = request.GET.get("brain", "all")  # "all", "shared", "tenant_b", etc.
 
     # Calculate hours
     if time_range == "24h":
@@ -71,9 +69,7 @@ def index(request):
                 limit=1000,
             )
         else:
-            executions = await brain_client.get_agent_executions(
-                hours=hours, limit=1000
-            )
+            executions = await brain_client.get_agent_executions(hours=hours, limit=1000)
         health = await get_service_health_from_cache()
         memory_stats = await get_memory_stats_from_cache()
         return executions, health, memory_stats
@@ -86,9 +82,7 @@ def index(request):
     agents = aggregate_by_agent(executions)
 
     total = totals["total"] or 1
-    success_rate = (
-        round((totals["completed"] or 0) / total * 100, 1) if total > 0 else 0
-    )
+    success_rate = round((totals["completed"] or 0) / total * 100, 1) if total > 0 else 0
     failure_rate = round((totals["failed"] or 0) / total * 100, 1) if total > 0 else 0
 
     # Agent counts (from Django DB - only config)
@@ -97,9 +91,7 @@ def index(request):
     error_agents = Agent.objects.filter(status="error").count()
 
     # Service health (from cache)
-    services_healthy = sum(
-        1 for s in health.get("services", []) if s.get("status") == "healthy"
-    )
+    services_healthy = sum(1 for s in health.get("services", []) if s.get("status") == "healthy")
     services_total = len(health.get("services", []))
 
     # Memory statistics (from cache)
@@ -137,9 +129,7 @@ def index(request):
         "chart_labels": chart_labels,
         "chart_completed": chart_completed,
         "chart_failed": chart_failed,
-        "avg_duration_ms": round(
-            totals["total_duration_ms"] / total if total > 0 else 0
-        ),
+        "avg_duration_ms": round(totals["total_duration_ms"] / total if total > 0 else 0),
         "total_tokens": totals["total_tokens"] or 0,
         "total_cost": totals["total_cost"] or 0,
     }

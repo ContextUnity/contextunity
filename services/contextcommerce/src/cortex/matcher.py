@@ -120,7 +120,7 @@ def score_candidates_node(state: MatcherState) -> dict:
 
     input_unit = state["input_unit"]
     input_sku = input_unit.payload.get("sku", "")
-    input_name = input_unit.payload.get("name", "").lower()
+    input_unit.payload.get("name", "").lower()
     input_brand = input_unit.payload.get("brand", "").lower()
 
     scored = []
@@ -160,7 +160,7 @@ def enrich_taxonomy_node(state: MatcherState) -> dict:
     from ..core.clients import BrainClient
 
     async def _enrich():
-        client = BrainClient()
+        BrainClient()
         try:
             # Get taxonomy for the matched product
             # This would use Brain's taxonomy lookup API

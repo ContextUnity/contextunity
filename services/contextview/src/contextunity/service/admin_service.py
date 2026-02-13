@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-
 from contextcore import ContextUnit
 from contextcore.security import get_security_guard
 

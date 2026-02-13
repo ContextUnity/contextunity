@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import inspect
 import logging
 import os
-from typing import Any
 
-from langchain_core.tools import BaseTool, StructuredTool, tool
+from langchain_core.tools import BaseTool, tool
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +17,10 @@ _tool_registry: dict[str, BaseTool] = {}
 
 def _index_tool_in_brain(tool_instance: BaseTool) -> None:
     """Index tool in Brain Procedural Memory for semantic search.
-    
+
     This is called automatically when a tool is registered.
     The indexing happens asynchronously and does not block tool registration.
-    
+
     Args:
         tool_instance: Tool instance to index
     """
@@ -31,7 +29,7 @@ def _index_tool_in_brain(tool_instance: BaseTool) -> None:
         if not os.getenv("CONTEXT_BRAIN_INDEX_TOOLS", "true").lower() == "true":
             logger.debug(f"Brain tool indexing disabled, skipping {tool_instance.name}")
             return
-        
+
         # Run async indexing in background
         asyncio.create_task(_async_index_tool(tool_instance))
     except Exception as e:
@@ -41,21 +39,22 @@ def _index_tool_in_brain(tool_instance: BaseTool) -> None:
 
 async def _async_index_tool(tool_instance: BaseTool) -> None:
     """Asynchronously index tool in Brain Procedural Memory.
-    
+
     Args:
         tool_instance: Tool instance to index
     """
     try:
-        from contextcore import BrainClient
         import time
-        
+
+        from contextcore import BrainClient
+
         brain_endpoint = os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
         brain = BrainClient(host=brain_endpoint, mode="grpc")
-        
+
         # Extract tool information
         tool_name = tool_instance.name
         tool_description = tool_instance.description or ""
-        
+
         # Get tool schema/parameters if available
         tool_schema = {}
         if hasattr(tool_instance, "args_schema"):
@@ -65,13 +64,13 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
                     tool_schema = schema.schema() if hasattr(schema, "schema") else {}
             except Exception:
                 pass
-        
+
         # Build content for indexing
         content_parts = [
             f"Tool: {tool_name}",
             f"Description: {tool_description}",
         ]
-        
+
         if tool_schema:
             properties = tool_schema.get("properties", {})
             if properties:
@@ -80,9 +79,9 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
                     param_type = param_info.get("type", "unknown")
                     param_desc = param_info.get("description", "")
                     content_parts.append(f"  - {param_name} ({param_type}): {param_desc}")
-        
+
         content = "\n".join(content_parts)
-        
+
         # Create metadata
         metadata = {
             "tool_name": tool_name,
@@ -90,10 +89,10 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
             "source_type": "procedural",
             "indexed_at": str(time.time()),
         }
-        
+
         if tool_schema:
             metadata["tool_schema"] = tool_schema
-        
+
         # Index in Brain Procedural Memory
         item_id = await brain.upsert(
             tenant_id="default",  # Tools are global, but can be tenant-specific
@@ -102,16 +101,16 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
             metadata=metadata,
         )
         logger.info(f"Indexed tool {tool_name} in Brain Procedural Memory (id: {item_id})")
-        
+
     except Exception as e:
         logger.warning(f"Failed to index tool {tool_instance.name} in Brain: {e}", exc_info=True)
 
 
 def register_tool(tool_instance: BaseTool) -> None:
     """Register a tool instance in the global registry.
-    
+
     Automatically indexes the tool in Brain Procedural Memory for semantic search.
-    
+
     Args:
         tool_instance: Tool instance to register
     """
@@ -120,32 +119,32 @@ def register_tool(tool_instance: BaseTool) -> None:
         logger.warning(f"Tool '{name}' already registered, overwriting")
     _tool_registry[name] = tool_instance
     logger.debug(f"Registered tool: {name}")
-    
+
     # Index tool in Brain Procedural Memory (async, non-blocking)
     _index_tool_in_brain(tool_instance)
 
 
 def discover_all_tools() -> list[BaseTool]:
     """Discover all available tools from various sources.
-    
+
     Sources:
     1. Registered tools in _tool_registry
     2. Tools from connector modules
     3. Tools from commerce modules
     4. Tools from other registered modules
-    
+
     Returns:
         List of all available tool instances
     """
     tools: list[BaseTool] = []
-    
+
     # Add registered tools
     tools.extend(_tool_registry.values())
-    
+
     # Discover tools from connector modules
     try:
         from contextrouter.modules.connectors import api, file, rss, web
-        
+
         # Check each connector module for tools
         for module in [api, file, rss, web]:
             for name in dir(module):
@@ -158,11 +157,11 @@ def discover_all_tools() -> list[BaseTool]:
                         logger.debug(f"Could not instantiate tool {name}: {e}")
     except ImportError as e:
         logger.debug(f"Could not import connector modules: {e}")
-    
+
     # Discover tools from commerce modules
     try:
         from contextrouter.cortex.graphs.commerce import tools as commerce_tools
-        
+
         # Look for @tool decorated functions
         for name in dir(commerce_tools):
             obj = getattr(commerce_tools, name)
@@ -172,41 +171,41 @@ def discover_all_tools() -> list[BaseTool]:
                     tools.append(obj)
     except ImportError:
         pass
-    
+
     # Discover tools from news_engine
     try:
         from contextrouter.cortex.graphs.news_engine.agents import language_tool
-        
+
         if hasattr(language_tool, "apply_language_tool"):
             # Create a tool wrapper for language tool
             @tool
             async def language_correction(text: str, auto_correct: bool = True) -> str:
                 """Correct and improve text using language tool.
-                
+
                 Args:
                     text: Text to correct
                     auto_correct: Whether to auto-correct errors
-                    
+
                 Returns:
                     Corrected text
                 """
                 return await language_tool.apply_language_tool(text, auto_correct)
-            
+
             tools.append(language_correction)
     except ImportError:
         pass
-    
+
     # Discover sub-agent tools
     try:
         from contextrouter.modules.tools import subagent_tools
-        
+
         # Tools are auto-registered when module is imported
         # Just ensure the module is loaded
         if hasattr(subagent_tools, "spawn_subagent"):
             logger.debug("Sub-agent tools module loaded")
     except ImportError:
         pass
-    
+
     # Discover Redis memory tools
     try:
         from contextrouter.modules.tools.redis_memory import (
@@ -217,36 +216,39 @@ def discover_all_tools() -> list[BaseTool]:
             retrieve_memory,
             store_memory,
         )
-        
-        tools.extend([
-            store_memory,
-            retrieve_memory,
-            cache_query_result,
-            get_cached_query,
-            get_session_data,
-            clear_memory,
-        ])
+
+        tools.extend(
+            [
+                store_memory,
+                retrieve_memory,
+                cache_query_result,
+                get_cached_query,
+                get_session_data,
+                clear_memory,
+            ]
+        )
     except ImportError as e:
         logger.debug(f"Could not import Redis memory tools: {e}")
-    
+
     # Discover SQL tools (if configured)
     try:
-        from contextrouter.modules.tools.sql import create_sql_tools, SQLToolConfig
+        from contextrouter.modules.tools.sql import SQLToolConfig, create_sql_tools  # noqa: F401
+
         # SQL tools require project-specific config, so only add if registered
         # Projects register their SQL tools via register_tool()
     except ImportError as e:
         logger.debug(f"Could not import SQL tools: {e}")
-    
+
     logger.info(f"Discovered {len(tools)} tools total")
     return tools
 
 
 def get_tool(name: str) -> BaseTool | None:
     """Get a tool by name.
-    
+
     Args:
         name: Tool name
-        
+
     Returns:
         Tool instance or None if not found
     """
@@ -255,7 +257,7 @@ def get_tool(name: str) -> BaseTool | None:
 
 def list_tools() -> list[str]:
     """List all registered tool names.
-    
+
     Returns:
         List of tool names
     """

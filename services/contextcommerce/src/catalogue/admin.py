@@ -652,7 +652,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
 
         return format_html(
             '<div class="flex flex-wrap gap-1">{}</div>',
-            format_html("".join(str(l) for l in lines)),
+            format_html("".join(str(line) for line in lines)),
         )
 
     @admin.display(description="Brand (Wiki)")
@@ -686,7 +686,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
                     t.name,
                 )
             )
-        return format_html("".join(str(l) for l in links))
+        return format_html("".join(str(link) for link in links))
 
     @admin.display(description="Linked Dealer Products")
     def dealer_products_link(self, obj):

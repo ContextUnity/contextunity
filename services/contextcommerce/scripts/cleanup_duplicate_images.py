@@ -22,8 +22,8 @@ import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
 
-from oscar.apps.catalogue.models import ProductImage
-from django.conf import settings
+from oscar.apps.catalogue.models import ProductImage  # noqa: E402
+from django.conf import settings  # noqa: E402
 
 
 def classify_image(fname):

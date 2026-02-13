@@ -5,30 +5,42 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('src_wiki', '0004_wiki_cleanup'),
+        ("src_wiki", "0004_wiki_cleanup"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='brand',
-            name='description',
-            field=wagtail.fields.RichTextField(blank=True, help_text='Brand description and history', verbose_name='Description'),
+            model_name="brand",
+            name="description",
+            field=wagtail.fields.RichTextField(
+                blank=True,
+                help_text="Brand description and history",
+                verbose_name="Description",
+            ),
         ),
         migrations.AlterField(
-            model_name='brand',
-            name='translations',
-            field=models.JSONField(blank=True, default=dict, help_text='{"uk": {"name": "...", "description": "..."}}', verbose_name='Translations'),
+            model_name="brand",
+            name="translations",
+            field=models.JSONField(
+                blank=True,
+                default=dict,
+                help_text='{"uk": {"name": "...", "description": "..."}}',
+                verbose_name="Translations",
+            ),
         ),
         migrations.AlterField(
-            model_name='technology',
-            name='description',
-            field=wagtail.fields.RichTextField(blank=True, help_text='Technology description and features', verbose_name='Description'),
+            model_name="technology",
+            name="description",
+            field=wagtail.fields.RichTextField(
+                blank=True,
+                help_text="Technology description and features",
+                verbose_name="Description",
+            ),
         ),
         migrations.AlterField(
-            model_name='technologycategory',
-            name='description',
-            field=wagtail.fields.RichTextField(blank=True, verbose_name='Description'),
+            model_name="technologycategory",
+            name="description",
+            field=wagtail.fields.RichTextField(blank=True, verbose_name="Description"),
         ),
     ]

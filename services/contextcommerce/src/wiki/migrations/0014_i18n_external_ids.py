@@ -5,30 +5,54 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('catalogue', '0034_i18n_external_ids'),
-        ('src_wiki', '0013_rename_tech_category_to_type'),
+        ("catalogue", "0034_i18n_external_ids"),
+        ("src_wiki", "0013_rename_tech_category_to_type"),
     ]
 
     operations = [
         migrations.AlterModelOptions(
-            name='technologytype',
-            options={'ordering': ['name'], 'verbose_name': 'Technology Type', 'verbose_name_plural': 'Technology Types'},
+            name="technologytype",
+            options={
+                "ordering": ["name"],
+                "verbose_name": "Technology Type",
+                "verbose_name_plural": "Technology Types",
+            },
         ),
         migrations.AddField(
-            model_name='categorypage',
-            name='category',
-            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='wiki_page', to='catalogue.category', verbose_name='Category'),
+            model_name="categorypage",
+            name="category",
+            field=models.OneToOneField(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="wiki_page",
+                to="catalogue.category",
+                verbose_name="Category",
+            ),
         ),
         migrations.AlterField(
-            model_name='technology',
-            name='type',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='technologies', to='src_wiki.technologytype', verbose_name='Type'),
+            model_name="technology",
+            name="type",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="technologies",
+                to="src_wiki.technologytype",
+                verbose_name="Type",
+            ),
         ),
         migrations.AlterField(
-            model_name='technologytypepage',
-            name='tech_type',
-            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='page', to='src_wiki.technologytype', verbose_name='Type'),
+            model_name="technologytypepage",
+            name="tech_type",
+            field=models.OneToOneField(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.PROTECT,
+                related_name="page",
+                to="src_wiki.technologytype",
+                verbose_name="Type",
+            ),
         ),
     ]

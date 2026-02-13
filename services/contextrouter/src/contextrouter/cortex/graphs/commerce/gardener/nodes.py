@@ -94,14 +94,14 @@ async def fetch_pending_node(state: GardenerState) -> dict:
     brain_url = state.get("brain_url") or state.get("db_url", "localhost:50051")
     token = state.get("access_token")  # Get token from state
     client = BrainClient(host=brain_url, mode="grpc", token=token)
-    
+
     products_data = await client.get_products(
         tenant_id=state["tenant_id"],
         product_ids=product_ids,
         trace_id=state["trace_id"],
         parent_provenance=["router:gardener:fetch_pending"],
     )
-    
+
     products = [
         Product(
             id=p.get("id", 0),

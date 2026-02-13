@@ -35,9 +35,7 @@ class ServiceHealer:
         actions_taken = []
 
         # Check connectivity first
-        connectivity = await self.admin_client.check_service_connectivity(
-            service_endpoint
-        )
+        connectivity = await self.admin_client.check_service_connectivity(service_endpoint)
         if not connectivity.payload.get("success"):
             # Service is unreachable - try to restart (if we have that capability)
             actions_taken.append(
@@ -126,9 +124,7 @@ class ServiceHealer:
             "message": "Service restart initiated (requires k8s API)",
         }
 
-    async def scale_service(
-        self, service_endpoint: str, replicas: str
-    ) -> Dict[str, Any]:
+    async def scale_service(self, service_endpoint: str, replicas: str) -> Dict[str, Any]:
         """Scale a service."""
         logger.info(f"Scaling service {service_endpoint} to {replicas} replicas")
 

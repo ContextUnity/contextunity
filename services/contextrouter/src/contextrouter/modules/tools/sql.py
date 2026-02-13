@@ -21,9 +21,9 @@ Usage in a graph:
 
 from __future__ import annotations
 
+import logging
 import re
 import time
-import logging
 from typing import Any, Callable
 
 from pydantic import BaseModel, Field
@@ -230,8 +230,7 @@ def humanize_columns(
     ]
     visible_keys = {col["key"] for col in columns}
     rows = [
-        {k: v for k, v in row.items() if k in visible_keys}
-        for row in query_result.get("rows", [])
+        {k: v for k, v in row.items() if k in visible_keys} for row in query_result.get("rows", [])
     ]
 
     return {
