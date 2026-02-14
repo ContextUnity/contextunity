@@ -26,6 +26,7 @@ Track alignment for each service across:
 | contextshield | planned | minimal | updated | planned | early stage |
 | contextzero | planned | minimal | updated | planned | early stage |
 | contextspatial | planned | minimal | updated | planned | early stage |
+| unity (cross-cutting) | N/A | N/A | N/A | N/A | health checks, K8s readiness, graceful shutdown |
 | contextworkshop | planned/partial | partial | updated | partial | workshop/studio naming alignment pending |
 
 ## acceptance

@@ -15,7 +15,7 @@ This file defines repository-level planning rules for ContextUnity.
 - `plans/<service>/readme.md`: service plan index
 - `plans/<service>/*.md`: active service-agnostic plans
 - `plans/<service>/done/*.md`: completed plans
-- `plans/archive/*.md`: historical plans
+- `plans/unity/*.md`: cross-cutting plans
 
 ## separation of concerns
 
@@ -34,6 +34,5 @@ Service plans may not define:
 
 ## governance
 
-- `plans/execution_master_plan.md` is the canonical execution tracker.
 - Each service `readme.md` must reflect active and done state.
 - Cross-service documents must link to service plans, not project plans.

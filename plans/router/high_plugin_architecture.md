@@ -1,204 +1,221 @@
 # Plugin Architecture
 
+> **Status**: PLAN (partially implemented)
+> **Updated**: 2026-02-14
+
 ## Overview
-Unified plugin architecture for ContextRouter that packages graphs, agents, tools, connectors, and providers as a single extensible unit. Each plugin is self-contained with a YAML description that serves as the core plugin architecture definition.
 
-## Core Components
+Extensibility architecture for ContextRouter. Plugins allow external code to register graphs, tools, connectors, and providers without modifying the core.
 
-### A. Plugin YAML Schema & Validation
-**Location**: `packages/contextrouter-plugin-import/`
+## Current State (What Already Exists)
 
-**Purpose**: Standardized YAML schema for plugin definitions that serves as the core plugin architecture. Used by both ContextRouter (for loading/validation) and API layer (for event mapping).
+### ✅ Implemented — Plugin Scanning
 
-**Schema Features**:
-- Plugin metadata (name, version, description)
-- Event definitions with payload schemas
-- Tool requirements and capabilities
-- Graph definitions (nodes, edges, routing)
-- Dependencies and compatibility
+`core/registry.py` → `scan(plugin_dir)` — imports all `.py` files from a directory:
 
-**Implementation Status**: ❌ Not implemented
-**Priority**: High (enables plugin ecosystem)
-
-### B. Plugin Event Mapping System
-**Location**: `packages/contextrouter-plugin-import/src/contextrouter_plugin_import/mapper.py`
-
-**Purpose**: Event-to-plugin mapping system that determines which plugin should handle incoming events. Used by the API layer to route events to appropriate ContextRouter plugins.
-
-**Features**:
-- Dynamic plugin discovery
-- Event validation against schemas
-- Plugin capability matching
-- Fallback and error handling
-- Performance optimization
-
-**Implementation Status**: ❌ Not implemented
-**Priority**: High (core routing logic)
-
-### C. Plugin Registry & Loading
-**Location**: `packages/contextrouter/src/contextrouter/core/plugin_registry.py`
-
-**Purpose**: Registry system for loading, validating, and managing plugins within ContextRouter.
-
-**Features**:
-- Plugin discovery and loading
-- Dependency resolution
-- Version compatibility checking
-- Plugin lifecycle management
-- Hot reload capabilities (future)
-
-**Implementation Status**: ❌ Not implemented
-**Priority**: Medium (follows YAML schema)
-
-## Weakness Analysis Addressed
-
-### Plugin Registration Concerns
-- **Clear registration mechanism**: YAML-based discovery with explicit paths
-- **Validation at load time**: Schema validation prevents invalid plugins
-- **Dependency management**: Explicit dependency declarations
-- **Version compatibility**: Semantic versioning for compatibility
-
-### Dynamic Selection Issues
-- **Explicit event mapping**: Clear plugin-to-event relationships
-- **Capability-based routing**: Match events to plugin capabilities
-- **Fallback strategies**: Default behaviors when no plugin matches
-- **Performance considerations**: Efficient lookup and caching
-
-### State Management Problems
-- **Plugin isolation**: Each plugin has its own state storage
-- **State persistence**: Database-backed state with user isolation
-- **State migration**: Version-aware state handling
-- **Cleanup policies**: Automatic cleanup of old/stale state
-
-### Security & Sandboxing
-- **Input validation**: Strict schema validation for all inputs
-- **Capability restrictions**: Limited plugin permissions
-- **Resource limits**: CPU, memory, and execution time limits
-- **Audit logging**: Track plugin execution and errors
-
-## Security-by-Design Invariants (MANDATORY)
-
-- **Signed plugins only (production)**: plugins must be verified (signature + checksum). Unsigned plugins are rejected by default.
-- **Allowlist sources**: plugins can be loaded only from an explicit allowlist (paths / registries).
-- **No ambient capabilities**: plugins start with **zero** permissions; capabilities must be granted explicitly (network, filesystem, secrets, DB).
-- **Secret isolation**: plugins never receive raw secrets; access is mediated via the host (token exchange / scoped secret handles).
-- **Sandbox execution**: run plugins in a constrained environment (subprocess/container/wasm or restricted python) with CPU/memory/time limits.
-- **Deterministic validation**: YAML/schema validation happens before import/execution; reject unknown fields and incompatible versions.
-- **Auditability**: every plugin action is attributable (plugin id/version, user id, trace id) and logged with redaction.
-
-## Architecture Flow
-
-```
-Plugin YAML Schema → Validation → Plugin Registry → Event Mapping → Execution
-     ↓                                                            ↓
-API Layer EventBus → Plugin Selection → ContextRouter → Agent Execution
-     ↓                                                            ↓
-State Storage ←→ Database ←→ User Sessions ←→ Results
+```python
+# core/registry.py
+def scan(plugin_dir: Path) -> None:
+    """Scan a directory for Python plugins and import them."""
+    for plugin_file in plugin_dir.glob("*.py"):
+        spec = importlib.util.spec_from_file_location(module_name, plugin_file)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
 ```
 
-## Implementation Strategy
+Called from CLI startup:
 
-### Phase 1: Foundation (Week 1-2)
-- [ ] Define complete YAML schema with JSON Schema validation
-- [ ] Create plugin-import library structure
-- [ ] Implement basic plugin loading and validation
-- [ ] Setup plugin directory structure and discovery
-
-### Phase 2: Core Mapping (Week 3-4)
-- [ ] Build event-to-plugin mapping system
-- [ ] Implement dynamic plugin selection logic
-- [ ] Add state storage utilities
-- [ ] Create plugin registry in ContextRouter
-
-### Phase 3: Integration (Week 5-6)
-- [ ] Integrate with API EventBus
-- [ ] Add comprehensive error handling
-- [ ] Implement testing and validation
-- [ ] Create documentation and examples
-
-### Phase 4: Advanced Features (Week 7-8)
-- [ ] Hot reload capabilities
-- [ ] Performance optimization
-- [ ] Monitoring and metrics
-- [ ] Enterprise features (signature validation, sandboxing)
-
-## Repository Structure
-
-```
-contextrouter-plugin-import/          # Standalone library
-├── src/contextrouter_plugin_import/
-│   ├── schemas/plugin_schema.json    # JSON Schema validation
-│   ├── models.py                     # Pydantic models
-│   ├── loader.py                     # YAML loading & validation
-│   ├── mapper.py                     # Event mapping logic
-│   └── state_storage.py              # State management utilities
-
-contextrouter-plugins-library/        # Plugin collection
-├── plugins/
-│   ├── email_processor/
-│   │   ├── plugin.yaml               # Plugin definition
-│   │   └── plugin.py                 # Implementation
-│   └── web_scraper/
-│       ├── plugin.yaml
-│       └── plugin.py
-
-packages/contextrouter/               # Core integration
-├── src/contextrouter/core/
-│   └── plugin_registry.py            # Registry integration
+```python
+# cli/app.py
+for plugin_path in cfg.plugins.paths or []:
+    scan(Path(plugin_path))
 ```
 
-## Plugin Development Workflow
+### ✅ Implemented — Plugin Config
 
-### For Plugin Authors
-1. **Create plugin.yaml** with event definitions and capabilities
-2. **Implement plugin.py** with graph and agent logic
-3. **Test locally** with plugin-import library
-4. **Submit to plugins-library** repository
-5. **Automatic validation** on CI/CD
+```python
+# core/config/providers.py
+class PluginsConfig(BaseModel):
+    """User plugin directories to scan eagerly (explicit opt-in)."""
+    paths: list[str] = Field(default_factory=list)
+```
 
-### For ContextRouter Users
-1. **Install plugins** from plugins-library
-2. **Configure event routing** (automatic via YAML)
-3. **Monitor plugin performance** via metrics
-4. **Update plugins** via version management
+### ✅ Implemented — Tool Discovery (De-facto Plugin System)
 
-## Risk Assessment
+`modules/tools/__init__.py` → `discover_all_tools()` — automatic discovery from multiple sources:
 
-### Technical Complexity
-- **YAML schema design**: Getting the schema right is crucial
-- **Event mapping logic**: Complex routing decisions
-- **State management**: Plugin state isolation and persistence
-- **Performance impact**: Plugin loading and validation overhead
+| Source | Module | Type |
+|--------|--------|------|
+| Connectors | `tools/connectors.py` | BaseTool wrappers for Google, SMTP, etc. |
+| Commerce | `tools/sql.py`, `tools/cognee.py` | DB query + Cognee KG tools |
+| Brain Memory | `tools/brain_memory_tools.py` | remember_fact, recall_facts, etc. |
+| Security | `tools/security_tools.py` | Shield/Zero tools |
+| Privacy | `tools/privacy_tools.py` | PII detection tools |
+| Redis Memory | `tools/redis_memory.py` | Working memory tools |
+| Subagent | `tools/subagent_tools.py` | Sub-agent delegation |
 
-### Maintenance Burden
-- **Plugin ecosystem**: Supporting third-party plugins
-- **Version compatibility**: Managing breaking changes
-- **Security surface**: Each plugin increases attack surface
-- **Testing complexity**: Testing plugin interactions
+**Pattern**: each tool module exposes `discover_*_tools() -> list[BaseTool]`, auto-called by `discover_all_tools()`.
 
-### Adoption Challenges
-- **Learning curve**: Plugin development requires understanding
-- **Documentation**: Complex system needs extensive docs
-- **Community building**: Attracting plugin developers
-- **Quality control**: Ensuring plugin quality and security
+### ✅ Implemented — Graph Registry
+
+`cortex/graphs/` — modular graph packages:
+
+```
+cortex/graphs/
+├── commerce/          # Commerce domain graphs
+│   ├── gardener/      # Taxonomy enrichment (batch + agentic)
+│   ├── matcher/       # Product matching (RLM)
+│   ├── chat/          # Commerce chat
+│   ├── lexicon/       # Terminology
+│   ├── ontology/      # Ontology management
+│   └── queue/         # Queue processing
+├── news_engine/       # News pipeline graphs
+│   ├── harvest/       # News harvesting
+│   ├── showrunner/    # News generation
+│   ├── archivist/     # News archival
+│   └── agents/        # News agents
+├── rag_retrieval/     # RAG graph
+├── analytics/         # Analytics graph
+├── self_healing/      # Self-healing graph
+└── dispatcher_agent/  # Meta-agent dispatcher
+```
+
+### ✅ Implemented — RAG Plugin System (Brain)
+
+`contextbrain/ingestion/rag/plugins/` — source-type plugins for ingestion:
+
+| Plugin | Source Type | Purpose |
+|--------|-----------|---------|
+| `book/plugin.py` | PDF/EPUB | Book chunking + metadata |
+| `qa/plugin.py` | Q&A pairs | Question-answer extraction |
+
+**Pattern**: `get_all_plugins()` returns all registered plugin classes.
+
+### ✅ Implemented — Brain Procedural Memory Indexing
+
+Tools auto-index in Brain's procedural memory for semantic search:
+
+```python
+# tools/__init__.py
+def register_tool(tool_instance: BaseTool):
+    _tool_registry[tool_instance.name] = tool_instance
+    _index_tool_in_brain(tool_instance)  # Async index for semantic search
+```
+
+## What's Missing (Delta)
+
+### ❌ 1. Plugin Manifest (YAML Schema)
+
+**Current**: plugins are just `.py` files — no metadata, no versioning, no capability declarations.
+
+**Needed**: a `plugin.yaml` manifest per plugin:
+
+```yaml
+name: my-plugin
+version: 1.0.0
+description: Custom enrichment tools
+requires:
+  contextrouter: ">=0.9.0"
+capabilities:
+  - tools        # Can register tools
+  - graphs       # Can register graphs
+entry_point: plugin.py
+```
+
+**Why**: enables validation at load time, dependency checking, capability restrictions.
+
+**Implementation**:
+1. Define Pydantic model for `PluginManifest` in `core/plugin_manifest.py`
+2. Update `scan()` to look for `plugin.yaml` alongside `.py` files
+3. Validate manifest before importing module
+
+### ❌ 2. Plugin Isolation & Security
+
+**Current**: plugins run in the same process with full access.
+
+**Needed**:
+- Capability-based restrictions (plugin declares what it needs)
+- No ambient access to secrets, DB, or network
+- Resource limits (timeout on tool execution)
+
+**Implementation**:
+1. Add `PluginContext` that mediates access to services
+2. Plugin receives `PluginContext` instead of raw imports
+3. `PluginContext` enforces declared capabilities
+
+```python
+class PluginContext:
+    """Mediated access to ContextRouter services."""
+    
+    def __init__(self, manifest: PluginManifest):
+        self._capabilities = set(manifest.capabilities)
+    
+    def register_tool(self, tool: BaseTool) -> None:
+        if "tools" not in self._capabilities:
+            raise PermissionError("Plugin lacks 'tools' capability")
+        register_tool(tool)
+    
+    def register_graph(self, name: str, graph: StateGraph) -> None:
+        if "graphs" not in self._capabilities:
+            raise PermissionError("Plugin lacks 'graphs' capability")
+        # Register in graph registry
+```
+
+### ❌ 3. Plugin Lifecycle
+
+**Current**: load-once at startup. No unload, no reload.
+
+**Needed** (future):
+- Plugin enable/disable at runtime
+- Hot reload for development
+- Graceful shutdown (cleanup resources)
+
+**Implementation**: Add `on_load()`, `on_unload()` hooks to plugin interface.
+
+### ❌ 4. Plugin Distribution
+
+**Current**: local directories only.
+
+**Needed** (future):
+- PyPI-based distribution (plugins as pip packages)
+- Plugin marketplace / registry service
+- Signature verification for production
+
+## Implementation Plan
+
+### Phase 1: Plugin Manifest (Priority: Medium)
+- [ ] Create `PluginManifest` Pydantic model
+- [ ] Update `scan()` to parse `plugin.yaml`
+- [ ] Validate version compatibility
+- [ ] Add tests
+
+### Phase 2: Plugin Context (Priority: Medium)
+- [ ] Create `PluginContext` with capability mediation
+- [ ] Update `scan()` to pass context to plugins
+- [ ] Add `on_load(ctx: PluginContext)` convention
+- [ ] Add tests
+
+### Phase 3: Lifecycle (Priority: Low — Future)
+- [ ] `on_unload()` hook
+- [ ] Hot reload for dev mode
+- [ ] Admin API for plugin management
+
+### Phase 4: Distribution (Priority: Low — Future)
+- [ ] PyPI distribution guide
+- [ ] Signature verification
+- [ ] Plugin registry service
 
 ## Success Criteria
 
-- [ ] Clean YAML schema that covers all use cases
-- [ ] Reliable plugin loading and validation
-- [ ] Efficient event-to-plugin mapping
-- [ ] Secure plugin execution environment
-- [ ] Good developer experience for plugin authors
-- [ ] Comprehensive testing and documentation
+- [ ] Plugins declare capabilities in YAML manifest
+- [ ] `scan()` validates manifest before import
+- [ ] Plugins cannot access services outside declared capabilities
+- [ ] Existing tool/graph discovery continues to work (backward compatible)
+- [ ] All existing tests pass
 
-## Recommendation
+## Notes
 
-**Proceed with plugin architecture** but **start small**:
-
-1. **Begin with YAML schema** and basic loading
-2. **Implement core plugins internally** first
-3. **Validate approach** before opening to community
-4. **Focus on security** from day one
-5. **Keep it optional** - ContextRouter works without plugins
-
-The plugin system adds tremendous value for extensibility, but should be implemented carefully to avoid over-engineering.
+- The **de-facto plugin system already works well** for internal use (tool modules, graph packages, RAG plugins)
+- The formal plugin architecture is primarily for **external/third-party** extensibility
+- **Start small**: manifest + validation first, sandboxing later
+- Keep it **optional** — ContextRouter works perfectly without formal plugins

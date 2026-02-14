@@ -13,15 +13,16 @@ We need a **repeatable evaluation framework** that:
 ## Current State (Repo Reality)
 
 - RAG runtime settings are centralized and enforce bounded ranges:
-  - `packages/contextrouter/src/contextrouter/config.py` (`RAGConfig`, `use_runtime_settings(...)`)
-  - `packages/contextrouter/src/contextrouter/types.py` (`RuntimeRagSettings`)
+  - `services/contextrouter/src/contextrouter/modules/retrieval/rag/settings.py` (`RagRetrievalSettings`, `use_runtime_settings(...)`)
+  - `services/contextrouter/src/contextrouter/modules/retrieval/rag/types.py` (`RuntimeRagSettings`)
+  - `services/contextrouter/src/contextrouter/modules/retrieval/rag/runtime.py` (ContextVar-based runtime override)
 - Retrieval behavior depends on settings:
   - `general_retrieval_enabled`, `general_retrieval_initial_count`, `general_retrieval_final_count`
   - per-source caps: `max_books`, `max_videos`, `max_qa`, `max_knowledge` (note: `max_knowledge` is config/env today, not in `RuntimeRagSettings`)
   - generation settings: `model_name`, `temperature`, `max_output_tokens`
 - Retrieval orchestration and reranking live in:
-  - `packages/contextrouter/src/contextrouter/brain/retrieval/pipeline.py`
-  - `packages/contextrouter/src/contextrouter/ranking.py`
+  - `services/contextrouter/src/contextrouter/modules/retrieval/`
+  - Chat runner: `services/contextrouter/src/contextrouter/cortex/runners/chat.py`
 
 ## Security-by-Design Invariants (MANDATORY)
 
@@ -111,7 +112,7 @@ Additional knobs (later):
 
 ### Proposed Locations (Minimal Coupling)
 
-- New module: `packages/contextrouter/src/contextrouter/evals/`
+- New module: `services/contextrouter/src/contextrouter/evals/`
   - `cases/` (eval sets)
   - `variants.py` (generation + validation)
   - `runner.py` (exec + caching)
@@ -149,13 +150,13 @@ To support the queries above and integrate results into sweep reports, implement
 - Writing/updating prompts in Langfuse (MCP already covers that scope).
 
 **Proposed locations**:
-- `packages/contextrouter/src/contextrouter/tools/langfuse_query/`
+- `services/contextrouter/src/contextrouter/modules/tools/langfuse_query/`
   - `cli.py` (argparse/typer)
   - `client.py` (Langfuse API wrapper; pagination + retries)
   - `query.py` (query schema + validation)
   - `aggregate.py` (grouping + bucketing)
   - `render.py` (markdown/json outputs)
-- `packages/contextrouter/tests/unit/test_langfuse_query_*.py`
+- `services/contextrouter/tests/unit/test_langfuse_query_*.py`
 
 **Conventions**:
 - Tags (stable, low-cardinality):
@@ -264,7 +265,7 @@ To support the queries above and integrate results into sweep reports, implement
   - stable variant ordering + seeded random generation
   - cached runs and explicit run metadata (git SHA, model versions, timestamps)
 - **Contract-driven settings**: variants must be validated against `RuntimeRagSettings` and config bounds (no ad-hoc keys).
-- **Separation of concerns**: framework lives in `packages/contextrouter` and does not import `apps/api`.
+- **Separation of concerns**: framework lives in `services/contextrouter` and does not import `apps/api`.
  - **Langfuse access**: use API/SDK for trace analytics; MCP is prompt-management-only for now.
 
 ## Testing Strategy

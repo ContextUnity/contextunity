@@ -8,11 +8,14 @@ Project-specific planning (tenant names, channel mappings, catalog business rule
 
 ## active
 
-- `service_agnostic_roadmap.md` — baseline roadmap for generic commerce capabilities
+- no active plans
 
 ## done
 
-- no service-agnostic completed plans tracked in this folder yet
+- `done/service_agnostic_roadmap.md` — baseline roadmap for generic commerce
+- `done/frontend_client_agents.md` — frontend agent architecture
+- `done/full_dealer_management.md` — dealer CRUD management
+- `done/product_class.md` — product classification model
 
 ## policy
 

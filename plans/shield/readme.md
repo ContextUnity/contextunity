@@ -11,12 +11,9 @@
 - `done/high_enterprise_security_controls.md` — KMS/HSM signing, policy engine, delegation chain
 - `done/high_kms_hsm_signing_rotation.md` — KMS backend + contextctl keygen/rotate
 - `done/high_rag_chatbot_security_hardening.md` — guard node patterns, context isolation, PII detection
+- `done/high_rag_security_hardening.md` — RAG security hardening
 - `done/high_secrets_encryption_posture.md` — encryption backends (Fernet/KMS), secret patterns
-
-Previously done (in root `plans/archive/`):
-- `high_pii_masking_gateway.md` — PII masking migrated to contextzero
-- `mid_grpc_tls_security.md` — TLS config helpers
-- `shield_proto_and_router_tools.md` — gRPC proto (8 RPCs), Router security tools
+- `done/mid_grpc_tls_security.md` — TLS config helpers
 
 ## notes
 
