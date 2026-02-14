@@ -217,6 +217,47 @@ class AdminClient:
         response = await self._stub.GetTraceChainOfThought(unit.to_protobuf())
         return ContextUnit.from_protobuf(response)
 
+    async def get_trace_langfuse(self, trace_id: str) -> ContextUnit:
+        """Get Langfuse cross-reference URL for a trace."""
+        await self._ensure_connected()
+
+        unit = ContextUnit(
+            payload={"trace_id": trace_id},
+            provenance=["unity:admin"],
+        )
+
+        response = await self._stub.GetTraceLangfuse(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+
+    async def browse_memory(
+        self,
+        user_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        memory_type: str = "episodic",
+        hours: int = 24,
+        limit: int = 50,
+    ) -> ContextUnit:
+        """Browse memory contents for a user or agent."""
+        await self._ensure_connected()
+
+        payload = {
+            "memory_type": memory_type,
+            "hours": hours,
+            "limit": limit,
+        }
+        if user_id:
+            payload["user_id"] = user_id
+        if tenant_id:
+            payload["tenant_id"] = tenant_id
+
+        unit = ContextUnit(
+            payload=payload,
+            provenance=["unity:admin"],
+        )
+
+        response = await self._stub.BrowseMemory(unit.to_protobuf())
+        return ContextUnit.from_protobuf(response)
+
     async def get_system_analytics(self, hours: int = 24) -> ContextUnit:
         """Get system analytics."""
         await self._ensure_connected()

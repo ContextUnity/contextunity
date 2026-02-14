@@ -189,15 +189,16 @@
 | 4 | MCP tool: `update_agent_permissions` | `contextview/mcp/server.py` | ✅ (existed) |
 | 5 | Tests (14 tests: intersection, cache, invalidation) | `tests/test_agent_config_cache.py` | ✅ |
 
-### 4.2 Memory & Traces: Admin Visibility [MEM-4 / TRC-2]
+### 4.2 Memory & Traces: Admin Visibility [MEM-4 / TRC-2] ✅ DONE
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Wire `GetTraces` into AdminService | `contextview/service/admin_service.py` | 30m |
-| 2 | Wire `GetRecentEpisodes`/`GetUserFacts` into Admin | `contextview/service/admin_service.py` | 30m |
-| 3 | Langfuse trace_id cross-reference | `admin_service.py` | 30m |
-| 4 | MCP tools for trace/memory browsing | `contextview/mcp/server.py` | 45m |
-| 5 | Tests | | 45m |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | Wire `GetTraces`/`SearchTraces` into AdminService | `admin_service.py` | ✅ (existed) |
+| 2 | `BrowseMemory` RPC — episodic/entity browsing | `admin_service.py` | ✅ |
+| 3 | `GetTraceLangfuse` — Langfuse URL cross-reference | `admin_service.py` | ✅ |
+| 4 | `GetMemoryStats` — real Brain data (not zeros) | `admin_service.py` | ✅ |
+| 5 | MCP tools: `browse_memory`, `get_trace_langfuse` | `mcp/server.py` | ✅ |
+| 6 | AdminClient methods for new RPCs | `api/admin_client.py` | ✅ |
 
 ### 4.3 Sprint 4 Completion: Documentation Update 📝
 

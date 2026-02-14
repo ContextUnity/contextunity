@@ -32,7 +32,8 @@ mcp = FastMCP(
         "### Memory Statistics (tag: memory)\n"
         "- `get_memory_stats` — Get statistics for all 5 memory layers\n"
         "- `get_memory_layer_stats` — Get statistics for a specific memory layer\n"
-        "- `get_memory_usage` — Get memory usage breakdown\n\n"
+        "- `get_memory_usage` — Get memory usage breakdown\n"
+        "- `browse_memory` — Browse memory contents for a user or agent\n\n"
         "### Agent Management (tag: agents)\n"
         "- `list_agents` — List all registered agents with their permissions\n"
         "- `get_agent_config` — Get configuration for a specific agent\n"
@@ -41,7 +42,8 @@ mcp = FastMCP(
         "### Trace Management (tag: traces)\n"
         "- `get_trace_details` — Get full trace details across all services\n"
         "- `search_traces` — Search traces by criteria\n"
-        "- `get_trace_chain_of_thought` — Get chain of thought for a trace\n\n"
+        "- `get_trace_chain_of_thought` — Get chain of thought for a trace\n"
+        "- `get_trace_langfuse` — Get Langfuse cross-reference URL for a trace\n\n"
         "### Analytics (tag: analytics)\n"
         "- `get_system_analytics` — Get system-wide analytics\n"
         "- `get_error_analytics` — Get error statistics and trends\n"
@@ -277,6 +279,50 @@ async def get_trace_chain_of_thought(trace_id: str) -> dict:
         Chain of thought steps with agent, action, status, timestamp.
     """
     result = await admin_client.get_trace_chain_of_thought(trace_id=trace_id)
+    return result.payload
+
+
+@mcp.tool(tags={"traces", "query"})
+async def get_trace_langfuse(trace_id: str) -> dict:
+    """Get Langfuse cross-reference URL for a trace.
+
+    Args:
+        trace_id: Internal trace identifier
+
+    Returns:
+        Langfuse URL, trace ID, and host information for opening in Langfuse UI.
+    """
+    result = await admin_client.get_trace_langfuse(trace_id=trace_id)
+    return result.payload
+
+
+@mcp.tool(tags={"memory", "query"})
+async def browse_memory(
+    user_id: str | None = None,
+    tenant_id: str | None = None,
+    memory_type: str = "episodic",
+    hours: int = 24,
+    limit: int = 50,
+) -> dict:
+    """Browse memory contents for a user or agent.
+
+    Args:
+        user_id: User or agent ID to browse memories for
+        tenant_id: Optional tenant ID to filter by
+        memory_type: Memory type: "episodic" or "entity" (default: "episodic")
+        hours: Hours to look back (default: 24)
+        limit: Maximum results to return (default: 50)
+
+    Returns:
+        List of memory entries with content, metadata, and timestamps.
+    """
+    result = await admin_client.browse_memory(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        memory_type=memory_type,
+        hours=hours,
+        limit=limit,
+    )
     return result.payload
 
 

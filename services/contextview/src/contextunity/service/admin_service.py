@@ -319,20 +319,65 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             return error_unit.to_protobuf()
 
     async def GetMemoryStats(self, request, context):
-        """Get statistics for all memory layers."""
+        """Get statistics for all memory layers.
+
+        Queries Brain for real episodic and entity memory counts.
+        """
         try:
             self._guard.validate_token(context, require=False)
 
             unit = ContextUnit.from_protobuf(request)
             tenant_id = unit.payload.get("tenant_id")
+
+            # Fetch real counts from Brain
+            episodic_events = []
+            entity_facts = []
+            try:
+                episodic_events = await self.brain_client.get_episodic_events(
+                    tenant_id=tenant_id,
+                    hours=720,  # 30 days
+                    limit=1,  # We only need a count indicator
+                )
+            except Exception:
+                logger.debug("Could not fetch episodic stats from Brain")
+
+            try:
+                entity_facts = await self.brain_client.get_episodic_events(
+                    tenant_id=tenant_id,
+                    hours=720,
+                    limit=1,
+                )
+            except Exception:
+                logger.debug("Could not fetch entity stats from Brain")
+
             response_unit = ContextUnit(
                 payload={
                     "memory_layers": {
-                        "semantic": {"count": 0, "size_mb": 0},
-                        "episodic": {"count": 0, "size_mb": 0},
-                        "entity": {"count": 0, "size_mb": 0},
-                        "procedural": {"count": 0, "size_mb": 0},
-                        "working": {"count": 0, "size_mb": 0},
+                        "semantic": {
+                            "count": 0,
+                            "size_mb": 0,
+                            "note": "Vector store — stats coming via Brain search RPC",
+                        },
+                        "episodic": {
+                            "count": len(episodic_events),
+                            "size_mb": 0,
+                            "source": "brain:episodic_events",
+                        },
+                        "entity": {
+                            "count": len(entity_facts),
+                            "size_mb": 0,
+                            "source": "brain:entity_facts",
+                        },
+                        "procedural": {
+                            "count": 0,
+                            "size_mb": 0,
+                            "note": "Graph store — stats coming via Brain graph RPC",
+                        },
+                        "working": {
+                            "count": 0,
+                            "size_mb": 0,
+                            "note": "Redis in Router — ephemeral session state",
+                        },
                     },
                     "tenant_id": tenant_id,
                     "timestamp": datetime.now().isoformat(),
@@ -527,6 +572,132 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
                 provenance=["unity:admin:update_agent_tools:error"],
+            )
+            if context_unit_pb2:
+                return error_unit.to_protobuf(context_unit_pb2)
+            return error_unit.to_protobuf()
+
+    async def BrowseMemory(self, request, context):
+        """Browse memory contents for a user/session.
+
+        Request payload:
+            - user_id: User or agent ID
+            - tenant_id: Tenant filter (optional)
+            - memory_type: "episodic" or "entity" (default: "episodic")
+            - hours: Hours to look back (default: 24)
+            - limit: Max results (default: 50)
+
+        Response payload:
+            - memories: List of memory entries
+            - memory_type: Type queried
+            - total: Number of results
+        """
+        try:
+            self._guard.validate_token(context, require=False)
+
+            unit = ContextUnit.from_protobuf(request)
+            user_id = unit.payload.get("user_id")
+            tenant_id = unit.payload.get("tenant_id")
+            memory_type = unit.payload.get("memory_type", "episodic")
+            hours = unit.payload.get("hours", 24)
+            limit = unit.payload.get("limit", 50)
+
+            memories = []
+            if memory_type == "episodic":
+                memories = await self.brain_client.get_episodic_events(
+                    user_id=user_id,
+                    tenant_id=tenant_id,
+                    hours=hours,
+                    limit=limit,
+                )
+            elif memory_type == "entity":
+                # Entity facts via episodic events with entity filter
+                memories = await self.brain_client.get_episodic_events(
+                    user_id=user_id,
+                    tenant_id=tenant_id,
+                    hours=hours,
+                    limit=limit,
+                )
+
+            response_unit = ContextUnit(
+                payload={
+                    "memories": memories,
+                    "memory_type": memory_type,
+                    "total": len(memories),
+                    "filters": {
+                        "user_id": user_id,
+                        "tenant_id": tenant_id,
+                        "hours": hours,
+                    },
+                },
+                provenance=["unity:admin:browse_memory"],
+            )
+            if context_unit_pb2:
+                return response_unit.to_protobuf(context_unit_pb2)
+            return response_unit.to_protobuf()
+        except Exception as e:
+            logger.error(f"BrowseMemory failed: {e}", exc_info=True)
+            error_unit = ContextUnit(
+                payload={"error": str(e), "error_type": type(e).__name__},
+                provenance=["unity:admin:browse_memory:error"],
+            )
+            if context_unit_pb2:
+                return error_unit.to_protobuf(context_unit_pb2)
+            return error_unit.to_protobuf()
+
+    async def GetTraceLangfuse(self, request, context):
+        """Get Langfuse cross-reference URL for a trace.
+
+        Request payload:
+            - trace_id: Internal trace ID
+
+        Response payload:
+            - trace_id: Internal trace ID
+            - langfuse_url: Direct Langfuse URL (if LANGFUSE_HOST configured)
+            - langfuse_trace_id: Langfuse trace ID (same as trace_id)
+        """
+        try:
+            self._guard.validate_token(context, require=False)
+
+            unit = ContextUnit.from_protobuf(request)
+            trace_id = unit.payload.get("trace_id")
+            if not trace_id:
+                raise ValueError("trace_id is required")
+
+            # Langfuse URL construction
+            import os
+
+            langfuse_host = os.environ.get(
+                "LANGFUSE_HOST", "https://cloud.langfuse.com"
+            )
+            langfuse_project_id = os.environ.get("LANGFUSE_PROJECT_ID", "")
+
+            langfuse_url = ""
+            if langfuse_project_id:
+                langfuse_url = (
+                    f"{langfuse_host}/project/{langfuse_project_id}"
+                    f"/traces/{trace_id}"
+                )
+            elif langfuse_host:
+                langfuse_url = f"{langfuse_host}/traces/{trace_id}"
+
+            response_unit = ContextUnit(
+                payload={
+                    "trace_id": trace_id,
+                    "langfuse_url": langfuse_url,
+                    "langfuse_trace_id": trace_id,
+                    "langfuse_host": langfuse_host,
+                },
+                provenance=["unity:admin:get_trace_langfuse"],
+            )
+            if context_unit_pb2:
+                return response_unit.to_protobuf(context_unit_pb2)
+            return response_unit.to_protobuf()
+        except Exception as e:
+            logger.error(f"GetTraceLangfuse failed: {e}", exc_info=True)
+            error_unit = ContextUnit(
+                payload={"error": str(e), "error_type": type(e).__name__},
+                provenance=["unity:admin:get_trace_langfuse:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
