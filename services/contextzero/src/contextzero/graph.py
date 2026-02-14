@@ -213,7 +213,11 @@ async def deanonymize_node(state: ZeroState) -> dict[str, Any]:
 
 
 async def audit_node(state: ZeroState) -> dict[str, Any]:
-    """Generate audit trail for the privacy pipeline."""
+    """Generate audit trail for the privacy pipeline.
+
+    Also logs a trace to Brain (if available) for observability.
+    Trace metadata contains only counts and entity types — never raw PII.
+    """
     audit = {
         "session_id": state["session_id"],
         "tenant_id": state.get("tenant_id", "default"),
@@ -236,6 +240,28 @@ async def audit_node(state: ZeroState) -> dict[str, Any]:
             audit["entities_masked"],
             audit["latency_ms"],
         )
+
+    # Log trace to Brain (best-effort — never block the pipeline)
+    try:
+        from contextcore import BrainClient
+
+        brain = BrainClient()
+        await brain.log_trace(
+            tenant_id=audit["tenant_id"],
+            trace_type="privacy_audit",
+            metadata={
+                "session_id": audit["session_id"],
+                "entities_masked": audit["entities_masked"],
+                "entity_types": audit["entity_types"],
+                "pii_leaked": audit["pii_leaked"],
+                "persona_injected": audit["persona_injected"],
+                "latency_ms": audit["latency_ms"],
+                "has_error": bool(audit["error"]),
+            },
+        )
+    except Exception as e:
+        # Brain unavailable — non-fatal, trace is optional
+        logger.debug("Could not log privacy trace to Brain: %s", e)
 
     return {"audit": audit}
 

@@ -2,7 +2,7 @@
 
 ## active
 
-- `permission_scopes_shield_integration.md` — remaining: permission enforcement, Shield integration, audit traces, voice (future)
+- `permission_scopes_audit.md` — remaining: permission enforcement, audit traces, voice (future)
 
 ## done
 

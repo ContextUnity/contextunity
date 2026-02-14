@@ -36,6 +36,7 @@ class ZeroConfig(BaseSettings):
     default_persona: str = Field(default="neutral", description="Default persona template name")
     token_ttl_seconds: int = Field(default=3600, description="Ephemeral token TTL")
     audit_enabled: bool = Field(default=True, description="Log anonymization events")
+    security_enabled: bool = Field(default=False, description="Enforce gRPC token permissions")
 
 
 _config: ZeroConfig | None = None

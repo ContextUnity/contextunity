@@ -262,9 +262,15 @@ async def serve(
         config: ZeroConfig (default: from environment).
         max_workers: Max concurrent request handlers.
     """
-    server = grpc.aio.server()
+    from contextzero.service.interceptors import ZeroPermissionInterceptor
 
-    servicer = ZeroServicer(config=config)
+    cfg = config or get_config()
+    interceptor = ZeroPermissionInterceptor(
+        security_enabled=cfg.security_enabled,
+    )
+    server = grpc.aio.server(interceptors=[interceptor])
+
+    servicer = ZeroServicer(config=cfg)
     zero_pb2_grpc.add_ZeroServiceServicer_to_server(servicer, server)
 
     bind_addr = f"[::]:{port}"

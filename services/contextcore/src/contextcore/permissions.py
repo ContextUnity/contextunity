@@ -37,6 +37,9 @@ class Permissions:
     BRAIN_WRITE = "brain:write"
     SHIELD_CHECK = "shield:check"
     ZERO_ANONYMIZE = "zero:anonymize"
+    ZERO_DEANONYMIZE = "zero:deanonymize"
+    ZERO_CHECK_PII = "zero:check_pii"
+    ZERO_AUDIT = "zero:audit"
     WORKER_SCHEDULE = "worker:schedule"
 
     # ── Graph Access ────────────────────────────────────
@@ -278,6 +281,10 @@ PERMISSION_INHERITANCE: dict[str, tuple[str, ...]] = {
     Permissions.MEMORY_WRITE: (Permissions.MEMORY_READ,),
     Permissions.BRAIN_WRITE: (Permissions.BRAIN_READ,),
     Permissions.ADMIN_TRACE: (Permissions.TRACE_READ,),
+    Permissions.ZERO_ANONYMIZE: (
+        Permissions.ZERO_DEANONYMIZE,
+        Permissions.ZERO_CHECK_PII,
+    ),
 }
 
 
@@ -335,6 +342,7 @@ NAMESPACE_PROFILES: dict[str, tuple[str, ...]] = {
         Permissions.TRACE_WRITE,
         Permissions.TOOL_WEB_SEARCH,
         Permissions.TOOL_MEMORY,
+        Permissions.ZERO_ANONYMIZE,
     ),
     UserNamespace.ADMIN: (Permissions.ADMIN_ALL,),
     UserNamespace.SYSTEM: (
@@ -343,6 +351,8 @@ NAMESPACE_PROFILES: dict[str, tuple[str, ...]] = {
         Permissions.MEMORY_WRITE,
         Permissions.TRACE_WRITE,
         Permissions.WORKER_SCHEDULE,
+        Permissions.ZERO_ANONYMIZE,
+        Permissions.ZERO_AUDIT,
     ),
 }
 
@@ -374,6 +384,7 @@ PROJECT_PROFILES: dict[str, tuple[str, ...]] = {
         Permissions.MEMORY_WRITE,
         Permissions.TRACE_WRITE,
         Permissions.ZERO_ANONYMIZE,
+        Permissions.ZERO_AUDIT,
     ),
     "admin": (Permissions.ADMIN_ALL,),
 }
