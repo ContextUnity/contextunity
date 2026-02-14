@@ -1,7 +1,5 @@
 """Tests for agent config cache and permission intersection."""
 
-import asyncio
-
 import pytest
 
 from contextrouter.core.agent_config_cache import (
@@ -76,9 +74,7 @@ class TestAgentConfigCache:
         """Without admin_endpoint, cache returns default permissions."""
         cache = AgentConfigCache(admin_endpoint="")
         default_perms = ("brain:read", "graph:rag")
-        profile = await cache.get_agent_permissions(
-            "test-agent", default_permissions=default_perms
-        )
+        profile = await cache.get_agent_permissions("test-agent", default_permissions=default_perms)
         assert profile.agent_id == "test-agent"
         # expand_permissions may add inherited perms
         assert "brain:read" in profile.permissions
@@ -90,12 +86,8 @@ class TestAgentConfigCache:
         cache = AgentConfigCache(admin_endpoint="", ttl_seconds=60.0)
         default_perms = ("brain:read",)
 
-        profile1 = await cache.get_agent_permissions(
-            "agent-a", default_permissions=default_perms
-        )
-        profile2 = await cache.get_agent_permissions(
-            "agent-a", default_permissions=default_perms
-        )
+        profile1 = await cache.get_agent_permissions("agent-a", default_permissions=default_perms)
+        profile2 = await cache.get_agent_permissions("agent-a", default_permissions=default_perms)
         # Same object (frozen dataclass, same fetched_at)
         assert profile1.fetched_at == profile2.fetched_at
 
@@ -105,13 +97,9 @@ class TestAgentConfigCache:
         cache = AgentConfigCache(admin_endpoint="", ttl_seconds=60.0)
         default_perms = ("brain:read",)
 
-        profile1 = await cache.get_agent_permissions(
-            "agent-b", default_permissions=default_perms
-        )
+        profile1 = await cache.get_agent_permissions("agent-b", default_permissions=default_perms)
         cache.invalidate("agent-b")
-        profile2 = await cache.get_agent_permissions(
-            "agent-b", default_permissions=default_perms
-        )
+        profile2 = await cache.get_agent_permissions("agent-b", default_permissions=default_perms)
         # Different fetch timestamps
         assert profile2.fetched_at >= profile1.fetched_at
 

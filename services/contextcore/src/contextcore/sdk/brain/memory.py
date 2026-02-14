@@ -127,9 +127,7 @@ class MemoryMixin:
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             episodes = []
-            async for response_pb in self._stub.GetRecentEpisodes(
-                req, metadata=grpc_metadata
-            ):
+            async for response_pb in self._stub.GetRecentEpisodes(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
                 episodes.append(result.payload)
                 if len(episodes) >= limit:
@@ -262,9 +260,7 @@ class MemoryMixin:
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             facts = {}
-            async for response_pb in self._stub.GetUserFacts(
-                req, metadata=grpc_metadata
-            ):
+            async for response_pb in self._stub.GetUserFacts(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
                 fact_key = result.payload.get("fact_key", "")
                 fact_value = result.payload.get("fact_value", "")
@@ -323,9 +319,7 @@ class MemoryMixin:
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
-            response_pb = await self._stub.RetentionCleanup(
-                req, metadata=grpc_metadata
-            )
+            response_pb = await self._stub.RetentionCleanup(req, metadata=grpc_metadata)
             result = ContextUnit.from_protobuf(response_pb)
             return result.payload.get("deleted_count", 0)
         else:
@@ -392,9 +386,7 @@ class MemoryMixin:
             pb2 = get_context_unit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
-            response_pb = await self._stub.GetEpisodeStats(
-                req, metadata=grpc_metadata
-            )
+            response_pb = await self._stub.GetEpisodeStats(req, metadata=grpc_metadata)
             result = ContextUnit.from_protobuf(response_pb)
             return result.payload
         else:

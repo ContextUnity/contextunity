@@ -21,8 +21,6 @@ from __future__ import annotations
 
 import inspect
 import time
-import uuid
-from datetime import datetime, timezone
 
 import pytest
 
@@ -54,10 +52,19 @@ class TestProtoCompilationAll:
 
         servicer = brain_pb2_grpc.BrainServiceServicer()
         expected = [
-            "Search", "GraphSearch", "CreateKGRelation", "Upsert", "QueryMemory",
-            "UpsertNewsItem", "GetNewsItems", "UpsertNewsPost", "CheckNewsPostExists",
-            "AddEpisode", "UpsertFact",
-            "UpsertTaxonomy", "GetTaxonomy",
+            "Search",
+            "GraphSearch",
+            "CreateKGRelation",
+            "Upsert",
+            "QueryMemory",
+            "UpsertNewsItem",
+            "GetNewsItems",
+            "UpsertNewsPost",
+            "CheckNewsPostExists",
+            "AddEpisode",
+            "UpsertFact",
+            "UpsertTaxonomy",
+            "GetTaxonomy",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"BrainService missing RPC: {rpc}"
@@ -77,9 +84,14 @@ class TestProtoCompilationAll:
 
         servicer = commerce_pb2_grpc.CommerceServiceServicer()
         expected = [
-            "GetProduct", "UpdateProduct", "GetProducts",
-            "UpsertDealerProduct", "UpdateEnrichment",
-            "TriggerHarvest", "GetPendingVerifications", "SubmitVerification",
+            "GetProduct",
+            "UpdateProduct",
+            "GetProducts",
+            "UpsertDealerProduct",
+            "UpdateEnrichment",
+            "TriggerHarvest",
+            "GetPendingVerifications",
+            "SubmitVerification",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"CommerceService missing RPC: {rpc}"
@@ -99,8 +111,14 @@ class TestProtoCompilationAll:
 
         servicer = shield_pb2_grpc.ShieldServiceServicer()
         expected = [
-            "Scan", "EvaluatePolicy", "CheckCompliance", "RecordAudit",
-            "MintToken", "VerifyToken", "RevokeToken", "GetStats",
+            "Scan",
+            "EvaluatePolicy",
+            "CheckCompliance",
+            "RecordAudit",
+            "MintToken",
+            "VerifyToken",
+            "RevokeToken",
+            "GetStats",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"ShieldService missing RPC: {rpc}"
@@ -110,7 +128,14 @@ class TestProtoCompilationAll:
         from contextcore import zero_pb2_grpc
 
         servicer = zero_pb2_grpc.ZeroServiceServicer()
-        expected = ["Anonymize", "Deanonymize", "ScanPII", "ProcessPrompt", "DestroySession", "GetStats"]
+        expected = [
+            "Anonymize",
+            "Deanonymize",
+            "ScanPII",
+            "ProcessPrompt",
+            "DestroySession",
+            "GetStats",
+        ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"ZeroService missing RPC: {rpc}"
 
@@ -120,13 +145,24 @@ class TestProtoCompilationAll:
 
         servicer = admin_pb2_grpc.AdminServiceServicer()
         expected = [
-            "GetServiceHealth", "GetServiceMetrics", "CheckServiceConnectivity",
-            "GetMemoryStats", "GetMemoryLayerStats",
-            "ListAgents", "GetAgentConfig", "UpdateAgentPermissions",
-            "UpdateAgentTools", "GetAgentActivity",
-            "GetTraceDetails", "SearchTraces", "GetTraceChainOfThought",
-            "GetSystemAnalytics", "GetErrorAnalytics",
-            "DetectSystemErrors", "TriggerSelfHealing", "GetHealingStatus",
+            "GetServiceHealth",
+            "GetServiceMetrics",
+            "CheckServiceConnectivity",
+            "GetMemoryStats",
+            "GetMemoryLayerStats",
+            "ListAgents",
+            "GetAgentConfig",
+            "UpdateAgentPermissions",
+            "UpdateAgentTools",
+            "GetAgentActivity",
+            "GetTraceDetails",
+            "SearchTraces",
+            "GetTraceChainOfThought",
+            "GetSystemAnalytics",
+            "GetErrorAnalytics",
+            "DetectSystemErrors",
+            "TriggerSelfHealing",
+            "GetHealingStatus",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"AdminService missing RPC: {rpc}"
@@ -249,6 +285,7 @@ class TestShieldAPIContract:
     def test_shield_has_check_method(self):
         """Shield.check() is the correct API — NOT .scan()."""
         from contextshield import Shield
+
         shield = Shield()
         assert hasattr(shield, "check"), "Shield must have .check() method"
         assert not hasattr(shield, "scan"), "Shield must NOT have .scan() — use .check()"
@@ -256,6 +293,7 @@ class TestShieldAPIContract:
     def test_shield_check_signature(self):
         """Shield.check() must accept user_input and context params."""
         from contextshield import Shield
+
         sig = inspect.signature(Shield.check)
         params = list(sig.parameters.keys())
         assert "user_input" in params, "Shield.check must accept user_input"
@@ -264,6 +302,7 @@ class TestShieldAPIContract:
     def test_shield_check_returns_shield_result(self):
         """Shield.check() must return a ShieldResult."""
         from contextshield import Shield, ShieldResult
+
         shield = Shield()
         result = shield.check(user_input="Hello")
         assert isinstance(result, ShieldResult)
@@ -271,6 +310,7 @@ class TestShieldAPIContract:
     def test_shield_result_has_correct_attributes(self):
         """ShieldResult must have allowed, blocked, reason, flags, latency_ms, severity."""
         from contextshield import Shield
+
         shield = Shield()
         result = shield.check(user_input="test")
         assert hasattr(result, "allowed")
@@ -283,6 +323,7 @@ class TestShieldAPIContract:
     def test_shield_result_blocked_is_inverse_of_allowed(self):
         """ShieldResult.blocked must be the inverse of .allowed."""
         from contextshield import Shield
+
         shield = Shield()
         result = shield.check(user_input="Safe query")
         assert result.blocked == (not result.allowed)
@@ -290,11 +331,13 @@ class TestShieldAPIContract:
     def test_shield_filter_or_raise_exists(self):
         """Shield.filter_or_raise() must exist as a convenience method."""
         from contextshield import Shield
+
         assert hasattr(Shield, "filter_or_raise")
 
     def test_shield_blocked_error_type(self):
         """ShieldBlockedError must be importable and be an Exception."""
         from contextshield import ShieldBlockedError
+
         assert issubclass(ShieldBlockedError, Exception)
 
 
@@ -309,6 +352,7 @@ class TestSecurityGuardContract:
     def test_guard_check_input_signature(self):
         """SecurityGuard.check_input() must accept user_input and related params."""
         from contextcore.security import SecurityGuard
+
         sig = inspect.signature(SecurityGuard.check_input)
         params = list(sig.parameters.keys())
         assert "user_input" in params
@@ -318,6 +362,7 @@ class TestSecurityGuardContract:
     def test_guard_result_has_allowed_and_blocked(self):
         """GuardResult must have .allowed and .blocked properties."""
         from contextcore.security import GuardResult
+
         r = GuardResult(allowed=True)
         assert r.allowed is True
         assert r.blocked is False
@@ -329,6 +374,7 @@ class TestSecurityGuardContract:
     def test_guard_validate_token_signature(self):
         """SecurityGuard.validate_token() must accept context and require params."""
         from contextcore.security import SecurityGuard
+
         sig = inspect.signature(SecurityGuard.validate_token)
         params = list(sig.parameters.keys())
         assert "context" in params
@@ -337,6 +383,7 @@ class TestSecurityGuardContract:
     def test_security_config_defaults(self):
         """SecurityConfig defaults: security OFF, shield ON, fail_open OFF."""
         from contextcore.security import SecurityConfig
+
         cfg = SecurityConfig()
         assert cfg.security_enabled is False
         assert cfg.shield_enabled is True
@@ -345,6 +392,7 @@ class TestSecurityGuardContract:
     def test_shield_status_returns_dict(self):
         """shield_status() must return a dict with shield_installed key."""
         from contextcore.security import shield_status
+
         status = shield_status()
         assert isinstance(status, dict)
         assert "shield_installed" in status
@@ -363,6 +411,7 @@ class TestTokenLifecycle:
     def test_mint_token_has_all_fields(self):
         """Minted token must have token_id, permissions, allowed_tenants, exp_unix, revocation_id."""
         from contextcore.tokens import TokenBuilder
+
         builder = TokenBuilder()
         token = builder.mint_root(
             user_ctx={"user_id": "u1"},
@@ -380,8 +429,12 @@ class TestTokenLifecycle:
 
     def test_serialize_and_parse_roundtrip(self):
         """serialize_token → parse_token_string must produce equivalent token."""
+        from contextcore.token_utils import (
+            parse_token_string,
+            reset_default_backend,
+            serialize_token,
+        )
         from contextcore.tokens import TokenBuilder
-        from contextcore.token_utils import serialize_token, parse_token_string, reset_default_backend
 
         reset_default_backend()
 
@@ -405,8 +458,8 @@ class TestTokenLifecycle:
 
     def test_serialize_wire_format_3_parts(self):
         """Wire format must be kid.payload.signature (3 dot-separated parts)."""
+        from contextcore.token_utils import reset_default_backend, serialize_token
         from contextcore.tokens import TokenBuilder
-        from contextcore.token_utils import serialize_token, reset_default_backend
 
         reset_default_backend()
         builder = TokenBuilder()
@@ -418,6 +471,7 @@ class TestTokenLifecycle:
     def test_verify_valid_token(self):
         """TokenBuilder.verify() must pass for valid, non-expired token with correct permission."""
         from contextcore.tokens import TokenBuilder
+
         builder = TokenBuilder()
         token = builder.mint_root(user_ctx={}, permissions=["catalog:read"], ttl_s=3600)
         # Should not raise
@@ -426,6 +480,7 @@ class TestTokenLifecycle:
     def test_verify_rejects_wrong_permission(self):
         """TokenBuilder.verify() must raise PermissionError for wrong permission."""
         from contextcore.tokens import TokenBuilder
+
         builder = TokenBuilder()
         token = builder.mint_root(user_ctx={}, permissions=["catalog:read"], ttl_s=3600)
         with pytest.raises(PermissionError, match="Missing permission"):
@@ -434,6 +489,7 @@ class TestTokenLifecycle:
     def test_verify_rejects_expired_token(self):
         """TokenBuilder.verify() must raise PermissionError for expired token."""
         from contextcore.tokens import ContextToken, TokenBuilder
+
         builder = TokenBuilder()
         expired = ContextToken(token_id="exp", permissions=("test",), exp_unix=0.0)
         with pytest.raises(PermissionError, match="expired"):
@@ -442,6 +498,7 @@ class TestTokenLifecycle:
     def test_attenuation_preserves_token_id(self):
         """Attenuated token keeps the same token_id for audit trail continuity."""
         from contextcore.tokens import TokenBuilder
+
         builder = TokenBuilder()
         root = builder.mint_root(user_ctx={}, permissions=["a", "b", "c"], ttl_s=3600)
         child = builder.attenuate(root, permissions=["a"])
@@ -452,6 +509,7 @@ class TestTokenLifecycle:
     def test_attenuation_cannot_escalate_ttl(self):
         """Attenuated token can't have a longer TTL than the parent."""
         from contextcore.tokens import TokenBuilder
+
         builder = TokenBuilder()
         root = builder.mint_root(user_ctx={}, permissions=["a"], ttl_s=60)
         child = builder.attenuate(root, ttl_s=9999)
@@ -471,13 +529,15 @@ class TestSigningBackendProtocol:
 
     def test_unsigned_backend_satisfies_protocol(self):
         """UnsignedBackend must implement the SigningBackend protocol."""
-        from contextcore.signing import UnsignedBackend, SigningBackend
+        from contextcore.signing import SigningBackend, UnsignedBackend
+
         backend = UnsignedBackend()
         assert isinstance(backend, SigningBackend)
 
     def test_unsigned_backend_properties(self):
         """UnsignedBackend must have algorithm='none' and active_kid='unsigned'."""
         from contextcore.signing import UnsignedBackend
+
         backend = UnsignedBackend()
         assert backend.algorithm == "none"
         assert backend.active_kid == "unsigned"
@@ -485,6 +545,7 @@ class TestSigningBackendProtocol:
     def test_unsigned_sign_and_verify(self):
         """UnsignedBackend sign → verify must return original payload."""
         from contextcore.signing import UnsignedBackend
+
         backend = UnsignedBackend()
         payload = b'{"token_id":"test","permissions":["a"]}'
         signed = backend.sign(payload)
@@ -498,13 +559,15 @@ class TestSigningBackendProtocol:
     def test_signed_payload_wire_format(self):
         """SignedPayload.serialize() must produce kid.payload.signature format."""
         from contextcore.signing import SignedPayload
+
         sp = SignedPayload(payload="abc", signature="xyz", kid="key1", algorithm="test")
         wire = sp.serialize()
         assert wire == "key1.abc.xyz"
 
     def test_get_signing_backend_without_config_returns_unsigned(self):
         """get_signing_backend(None) must return UnsignedBackend."""
-        from contextcore.signing import get_signing_backend, UnsignedBackend
+        from contextcore.signing import UnsignedBackend, get_signing_backend
+
         backend = get_signing_backend(None)
         assert isinstance(backend, UnsignedBackend)
 
@@ -518,61 +581,69 @@ class TestPolicyEngineConditionContracts:
     """Verify every condition type evaluates correctly against ContextToken."""
 
     def test_permission_condition_exact_match(self):
-        from contextshield.policy import PermissionCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import PermissionCondition
+
         cond = PermissionCondition("catalog:read")
         token = ContextToken(token_id="t1", permissions=("catalog:read",))
         assert cond.evaluate(token, {})
 
     def test_permission_condition_wildcard(self):
-        from contextshield.policy import PermissionCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import PermissionCondition
+
         cond = PermissionCondition("admin:*")
         token = ContextToken(token_id="t1", permissions=("admin:users", "admin:config"))
         assert cond.evaluate(token, {})
 
     def test_permission_condition_no_match(self):
-        from contextshield.policy import PermissionCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import PermissionCondition
+
         cond = PermissionCondition("catalog:write")
         token = ContextToken(token_id="t1", permissions=("catalog:read",))
         assert not cond.evaluate(token, {})
 
     def test_tenant_condition_literal(self):
-        from contextshield.policy import TenantCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import TenantCondition
+
         cond = TenantCondition("nszu")
         token = ContextToken(token_id="t1", allowed_tenants=("nszu",))
         assert cond.evaluate(token, {})
 
     def test_tenant_condition_context_reference(self):
         """TenantCondition('context.tenant_id') resolves from context dict."""
-        from contextshield.policy import TenantCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import TenantCondition
+
         cond = TenantCondition("context.tenant_id")
         token = ContextToken(token_id="t1", allowed_tenants=("nszu",))
         assert cond.evaluate(token, {"tenant_id": "nszu"})
         assert not cond.evaluate(token, {"tenant_id": "other"})
 
     def test_operation_condition(self):
-        from contextshield.policy import OperationCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import OperationCondition
+
         cond = OperationCondition("read")
         token = ContextToken(token_id="t1")
         assert cond.evaluate(token, {"operation": "read"})
         assert not cond.evaluate(token, {"operation": "write"})
 
     def test_context_condition_equals(self):
-        from contextshield.policy import ContextCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import ContextCondition
+
         cond = ContextCondition(field="source", equals="api")
         token = ContextToken(token_id="t1")
         assert cond.evaluate(token, {"source": "api"})
         assert not cond.evaluate(token, {"source": "web"})
 
     def test_context_condition_in_list(self):
-        from contextshield.policy import ContextCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import ContextCondition
+
         cond = ContextCondition(field="env", in_list=("prod", "staging"))
         token = ContextToken(token_id="t1")
         assert cond.evaluate(token, {"env": "prod"})
@@ -580,8 +651,9 @@ class TestPolicyEngineConditionContracts:
 
     def test_policy_engine_default_deny(self):
         """With no matching policies, default_effect='deny' must deny."""
-        from contextshield.policy import PolicyEngine, Policy, PermissionCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import PolicyEngine
+
         engine = PolicyEngine([], default_effect="deny")
         token = ContextToken(token_id="t1", permissions=("test",))
         result = engine.evaluate(token)
@@ -590,8 +662,9 @@ class TestPolicyEngineConditionContracts:
 
     def test_policy_engine_default_allow(self):
         """With no matching policies, default_effect='allow' must allow."""
-        from contextshield.policy import PolicyEngine
         from contextcore.tokens import ContextToken
+        from contextshield.policy import PolicyEngine
+
         engine = PolicyEngine([], default_effect="allow")
         token = ContextToken(token_id="t1")
         result = engine.evaluate(token)
@@ -599,15 +672,25 @@ class TestPolicyEngineConditionContracts:
 
     def test_policy_engine_priority_ordering(self):
         """Higher priority policies should be evaluated first."""
-        from contextshield.policy import PolicyEngine, Policy, PermissionCondition
         from contextcore.tokens import ContextToken
+        from contextshield.policy import PermissionCondition, Policy, PolicyEngine
 
-        engine = PolicyEngine([
-            Policy(name="low-priority-deny", effect="deny",
-                   conditions=(PermissionCondition("test"),), priority=1),
-            Policy(name="high-priority-allow", effect="allow",
-                   conditions=(PermissionCondition("test"),), priority=10),
-        ])
+        engine = PolicyEngine(
+            [
+                Policy(
+                    name="low-priority-deny",
+                    effect="deny",
+                    conditions=(PermissionCondition("test"),),
+                    priority=1,
+                ),
+                Policy(
+                    name="high-priority-allow",
+                    effect="allow",
+                    conditions=(PermissionCondition("test"),),
+                    priority=10,
+                ),
+            ]
+        )
         token = ContextToken(token_id="t1", permissions=("test",))
         result = engine.evaluate(token)
         assert result.allowed
@@ -625,14 +708,24 @@ class TestProxyServiceContract:
     def test_proxy_service_has_all_methods(self):
         """ProxyService must have anonymize, deanonymize, destroy_session, get_stats, cleanup_expired_sessions."""
         from contextzero import ProxyService
-        required_methods = ["anonymize", "deanonymize", "destroy_session", "get_stats", "cleanup_expired_sessions"]
+
+        required_methods = [
+            "anonymize",
+            "deanonymize",
+            "destroy_session",
+            "get_stats",
+            "cleanup_expired_sessions",
+        ]
         for method in required_methods:
             assert hasattr(ProxyService, method), f"ProxyService missing method: {method}"
 
     def test_proxy_request_fields(self):
         """ProxyRequest must have prompt, session_id, persona_name, metadata."""
         from contextzero import ProxyRequest
-        req = ProxyRequest(prompt="test", session_id="s1", persona_name="analyst", metadata={"key": "val"})
+
+        req = ProxyRequest(
+            prompt="test", session_id="s1", persona_name="analyst", metadata={"key": "val"}
+        )
         assert req.prompt == "test"
         assert req.session_id == "s1"
         assert req.persona_name == "analyst"
@@ -641,6 +734,7 @@ class TestProxyServiceContract:
     def test_proxy_response_fields(self):
         """ProxyResponse must have anonymized_prompt, persona_injected, entities_masked, entity_types, session_id."""
         from contextzero import ProxyResponse
+
         resp = ProxyResponse(anonymized_prompt="test", entities_masked=3, entity_types=["phone"])
         assert resp.anonymized_prompt == "test"
         assert resp.entities_masked == 3
@@ -649,8 +743,9 @@ class TestProxyServiceContract:
 
     def test_anonymize_returns_proxy_response(self):
         """ProxyService.anonymize() must return a ProxyResponse."""
-        from contextzero import ProxyService, ProxyRequest, ProxyResponse
+        from contextzero import ProxyRequest, ProxyResponse, ProxyService
         from contextzero.masking import MaskingConfig
+
         svc = ProxyService.create(masking_config=MaskingConfig())
         resp = svc.anonymize(ProxyRequest(prompt="test text"))
         assert isinstance(resp, ProxyResponse)
@@ -658,11 +753,14 @@ class TestProxyServiceContract:
 
     def test_deanonymize_roundtrip(self):
         """anonymize → deanonymize must restore original text when no PII."""
-        from contextzero import ProxyService, ProxyRequest, DeanonymizeRequest
+        from contextzero import DeanonymizeRequest, ProxyRequest, ProxyService
         from contextzero.masking import MaskingConfig
+
         svc = ProxyService.create(masking_config=MaskingConfig())
         resp = svc.anonymize(ProxyRequest(prompt="no pii here", session_id="test-rt"))
-        restored = svc.deanonymize(DeanonymizeRequest(text=resp.anonymized_prompt, session_id="test-rt"))
+        restored = svc.deanonymize(
+            DeanonymizeRequest(text=resp.anonymized_prompt, session_id="test-rt")
+        )
         assert "no pii here" in restored
 
 
@@ -677,21 +775,33 @@ class TestAuditEventContract:
     def test_all_event_types_exist(self):
         """AuditEventType must cover shield, token, policy, delegation, key, and pii events."""
         from contextshield.audit import AuditEventType
+
         required = [
-            "SHIELD_CHECK", "SHIELD_BLOCK",
-            "TOKEN_MINT", "TOKEN_VERIFY", "TOKEN_VERIFY_FAIL", "TOKEN_REVOKE",
-            "POLICY_EVALUATE", "POLICY_DENY",
-            "DELEGATION_CREATE", "DELEGATION_ATTENUATE",
-            "KEY_ROTATE", "KEY_GENERATE",
-            "PII_MASK", "PII_UNMASK", "PII_LEAK_DETECTED",
+            "SHIELD_CHECK",
+            "SHIELD_BLOCK",
+            "TOKEN_MINT",
+            "TOKEN_VERIFY",
+            "TOKEN_VERIFY_FAIL",
+            "TOKEN_REVOKE",
+            "POLICY_EVALUATE",
+            "POLICY_DENY",
+            "DELEGATION_CREATE",
+            "DELEGATION_ATTENUATE",
+            "KEY_ROTATE",
+            "KEY_GENERATE",
+            "PII_MASK",
+            "PII_UNMASK",
+            "PII_LEAK_DETECTED",
         ]
         for name in required:
             assert hasattr(AuditEventType, name), f"Missing AuditEventType: {name}"
 
     def test_event_serialization_round_trip(self):
         """AuditEvent.to_dict() must include event_type as string value."""
-        from contextshield.audit import AuditEvent, AuditEventType
         import json
+
+        from contextshield.audit import AuditEvent, AuditEventType
+
         event = AuditEvent(
             event_type=AuditEventType.TOKEN_MINT,
             actor="admin",
@@ -709,6 +819,7 @@ class TestAuditEventContract:
     def test_audit_trail_log_shield_check(self):
         """AuditTrail.log_shield_check() must accept all documented params."""
         from contextshield.audit import AuditTrail
+
         trail = AuditTrail(enabled=True)
         # Should not raise
         trail.log_shield_check(
@@ -724,6 +835,7 @@ class TestAuditEventContract:
     def test_audit_trail_log_token_operation(self):
         """AuditTrail.log_token_operation() must accept operation, token_id, actor, etc."""
         from contextshield.audit import AuditTrail
+
         trail = AuditTrail(enabled=True)
         trail.log_token_operation(
             "mint",
@@ -736,6 +848,7 @@ class TestAuditEventContract:
     def test_audit_trail_log_policy_decision(self):
         """AuditTrail.log_policy_decision() must accept effect, policy_name, permissions."""
         from contextshield.audit import AuditTrail
+
         trail = AuditTrail(enabled=True)
         trail.log_policy_decision(
             effect="deny",
@@ -757,6 +870,7 @@ class TestServiceDiscoveryContract:
     def test_service_info_fields(self):
         """ServiceInfo must have service, instance, endpoint, tenants, metadata."""
         from contextcore.discovery import ServiceInfo
+
         info = ServiceInfo(
             service="brain",
             instance="shared",
@@ -772,6 +886,7 @@ class TestServiceDiscoveryContract:
     def test_serves_tenant_shared(self):
         """Empty tenants list = shared service that serves all tenants."""
         from contextcore.discovery import ServiceInfo
+
         info = ServiceInfo(service="brain", instance="shared", endpoint="x", tenants=[])
         assert info.serves_tenant("nszu")
         assert info.serves_tenant("any-tenant")
@@ -779,6 +894,7 @@ class TestServiceDiscoveryContract:
     def test_serves_tenant_scoped(self):
         """Scoped service only serves listed tenants."""
         from contextcore.discovery import ServiceInfo
+
         info = ServiceInfo(service="brain", instance="nszu", endpoint="x", tenants=["nszu"])
         assert info.serves_tenant("nszu")
         assert not info.serves_tenant("traverse")
@@ -786,12 +902,12 @@ class TestServiceDiscoveryContract:
     def test_discovery_functions_exist(self):
         """All discovery functions must be importable from contextcore."""
         from contextcore import (
-            ServiceInfo,
-            register_service,
             deregister_service,
-            discover_services,
             discover_endpoints,
+            discover_services,
+            register_service,
         )
+
         assert callable(register_service)
         assert callable(deregister_service)
         assert callable(discover_services)
@@ -809,6 +925,7 @@ class TestRouterPayloadContract:
     def test_execute_dispatcher_payload_fields(self):
         """ExecuteDispatcherPayload must have all documented fields."""
         from contextrouter.service.payloads import ExecuteDispatcherPayload
+
         payload = ExecuteDispatcherPayload(
             tenant_id="nszu",
             messages=[{"role": "user", "content": "hello"}],
@@ -823,15 +940,19 @@ class TestRouterPayloadContract:
 
     def test_execute_dispatcher_validates_tenant_id(self):
         """tenant_id must be non-empty (min_length=1)."""
-        from contextrouter.service.payloads import ExecuteDispatcherPayload
         from pydantic import ValidationError
+
+        from contextrouter.service.payloads import ExecuteDispatcherPayload
+
         with pytest.raises(ValidationError):
             ExecuteDispatcherPayload(tenant_id="", messages=[])
 
     def test_execute_dispatcher_validates_max_iterations(self):
         """max_iterations must be 1-50."""
-        from contextrouter.service.payloads import ExecuteDispatcherPayload
         from pydantic import ValidationError
+
+        from contextrouter.service.payloads import ExecuteDispatcherPayload
+
         with pytest.raises(ValidationError):
             ExecuteDispatcherPayload(tenant_id="t", messages=[], max_iterations=0)
         with pytest.raises(ValidationError):
@@ -840,6 +961,7 @@ class TestRouterPayloadContract:
     def test_dispatcher_response_payload(self):
         """DispatcherResponsePayload must have messages, session_id, metadata."""
         from contextrouter.service.payloads import DispatcherResponsePayload
+
         resp = DispatcherResponsePayload(
             messages=[{"role": "assistant", "content": "hi"}],
             session_id="s1",
@@ -850,6 +972,7 @@ class TestRouterPayloadContract:
     def test_stream_event_payload(self):
         """StreamDispatcherEventPayload must have event_type, data, timestamp."""
         from contextrouter.service.payloads import StreamDispatcherEventPayload
+
         event = StreamDispatcherEventPayload(
             event_type="agent_start",
             data={"agent": "dispatcher"},
@@ -869,20 +992,29 @@ class TestExportConsistency:
     def test_contextcore_exports(self):
         """Every item in contextcore.__all__ must be importable."""
         import contextcore
+
         for name in contextcore.__all__:
-            assert hasattr(contextcore, name), f"contextcore.__all__ lists '{name}' but it's not importable"
+            assert hasattr(contextcore, name), (
+                f"contextcore.__all__ lists '{name}' but it's not importable"
+            )
 
     def test_contextshield_exports(self):
         """Every item in contextshield.__all__ must be importable."""
         import contextshield
+
         for name in contextshield.__all__:
-            assert hasattr(contextshield, name), f"contextshield.__all__ lists '{name}' but it's not importable"
+            assert hasattr(contextshield, name), (
+                f"contextshield.__all__ lists '{name}' but it's not importable"
+            )
 
     def test_contextzero_exports(self):
         """Every item in contextzero.__all__ must be importable."""
         import contextzero
+
         for name in contextzero.__all__:
-            assert hasattr(contextzero, name), f"contextzero.__all__ lists '{name}' but it's not importable"
+            assert hasattr(contextzero, name), (
+                f"contextzero.__all__ lists '{name}' but it's not importable"
+            )
 
     def test_contextrouter_exports(self):
         """contextrouter.__all__ must list all expected exports.
@@ -892,21 +1024,30 @@ class TestExportConsistency:
         and that non-lazy exports are accessible.
         """
         import contextrouter
+
         assert hasattr(contextrouter, "__all__")
         assert "__version__" in contextrouter.__all__
         # __version__ is always available (not lazy)
         assert contextrouter.__version__
 
         # Verify lazy exports are defined but may fail in test env
-        lazy_exports = {"stream_agent", "invoke_agent", "invoke_dispatcher",
-                        "stream_dispatcher", "get_dispatcher_service",
-                        "get_langfuse_callbacks", "trace_context", "langfuse_flush"}
+        lazy_exports = {
+            "stream_agent",
+            "invoke_agent",
+            "invoke_dispatcher",
+            "stream_dispatcher",
+            "get_dispatcher_service",
+            "get_langfuse_callbacks",
+            "trace_context",
+            "langfuse_flush",
+        }
         for name in lazy_exports:
             assert name in contextrouter.__all__, f"'{name}' should be in contextrouter.__all__"
 
     def test_router_tools_exports(self):
         """Every item in contextrouter.modules.tools.__all__ must be importable."""
         from contextrouter.modules import tools
+
         for name in tools.__all__:
             assert hasattr(tools, name), f"tools.__all__ lists '{name}' but it's not importable"
 
@@ -924,6 +1065,7 @@ class TestCrossServiceTypeConsistency:
         from contextcore import ContextUnit as CU1
         from contextcore.sdk import ContextUnit as CU2
         from contextcore.sdk.context_unit import ContextUnit as CU3
+
         assert CU1 is CU2
         assert CU2 is CU3
 
@@ -931,28 +1073,33 @@ class TestCrossServiceTypeConsistency:
         """ContextToken imported from contextcore must be same class as tokens module."""
         from contextcore import ContextToken as CT1
         from contextcore.tokens import ContextToken as CT2
+
         assert CT1 is CT2
 
     def test_security_scopes_is_same_class(self):
         """SecurityScopes imported from contextcore must be same class as models."""
         from contextcore import SecurityScopes as SS1
         from contextcore.sdk.models import SecurityScopes as SS2
+
         assert SS1 is SS2
 
     def test_shield_policy_uses_contextcore_token(self):
         """Shield's PolicyEngine must use the same ContextToken from contextcore."""
         from contextcore.tokens import ContextToken
-        from contextshield.policy import PolicyEngine, Policy, PermissionCondition
+        from contextshield.policy import PermissionCondition, Policy, PolicyEngine
 
         # Create a token from contextcore
         token = ContextToken(token_id="cross-svc", permissions=("test",))
-        engine = PolicyEngine([
-            Policy(name="test", effect="allow",
-                   conditions=(PermissionCondition("test"),)),
-        ])
+        engine = PolicyEngine(
+            [
+                Policy(name="test", effect="allow", conditions=(PermissionCondition("test"),)),
+            ]
+        )
         # Must work — proves same class
         result = engine.evaluate(token)
         assert result.allowed
+
+
 """
     __import__("contextshield.policy").policy.PermissionCondition uses contextcore.tokens.ContextToken
     This test verifies the cross-service contract is intact.
