@@ -2,6 +2,12 @@
 
 ## active
 
+- no active net plans.
+
+## archived (not executed)
+
+All 10 previous net stubs were objective-only placeholders (10-15 lines, no implementation). Archived to `plans/archive/net/`:
+
 - `implementation_priority_analysis.md`
 - `infrastructure_architecture.md`
 - `commerce_service_architecture.md`
@@ -13,10 +19,7 @@
 - `mcp_self_healing_analytics.md`
 - `tailscale_cloudflare_integration.md`
 
-## done
-
-- no completed net plans moved yet.
-
 ## notes
 
-- net plans remain cross-cutting and depend on router/worker runtime maturity.
+- These were never implemented — they are planning stubs that may be revisited when concrete needs arise.
+- Recreate as focused plans in `plans/net/` when the scope becomes concrete.

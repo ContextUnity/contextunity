@@ -1,7 +1,7 @@
 # ContextUnity Plans — Active Inventory
 
-> **Updated**: 2026-02-13  
-> **Total active plans**: 31 (reduced from 71 after consolidation + archival)
+> **Updated**: 2026-02-14  
+> **Total active plans**: 15 (reduced from 31 after DOD completion + archival)
 
 ---
 
@@ -11,53 +11,46 @@
 
 | File | Lines | Summary |
 |------|-------|---------|
-| **`brain/agent_memory_system.md`** | 810 | **Master plan.** Consolidated from 6 prior plans. Covers 5-layer memory architecture (Semantic/Episodic/Entity/Procedural/Working), BrainClient SDK gaps, schema fixes (`user_facts.tenant_id`), Redis migration to Brain, `agent_traces` table, memory tools for agents, Cognee KG role, reranking architecture, retention/distillation. |
+| **`brain/agent_memory_system.md`** | 810 | **Master plan.** 5-layer memory, BrainClient SDK, retention pipeline, Cognee KG, reranking. Sprint 5.1 retention done. LLM distillation deferred. |
 
-**Archived**: `grpc_integration_fixes.md`, `implementation_order.md`, `knowledge_architecture.md` — all superseded by working code + memory system plan.
-
-### 🔀 Router (9 active plans)
+### 🔀 Router (6 active plans)
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `router/retrieval_architecture.md` | 49 | RAG pipeline overview: Brain backend, graph expansion, reranking, tool system |
-| `router/gardener_architecture.md` | 216 | Gardener enrichment: hybrid LLM+deterministic taxonomy enrichment |
-| `router/high_plugin_architecture.md` | 204 | Plugin system: YAML-described bundles of graphs+agents+tools+connectors |
-| `router/high_observability_provenance_tracing.md` | 101 | End-to-end tracing contract: trace_id propagation, Langfuse+OTel, redaction |
-| `router/high_rag_settings_evaluation_framework.md` | 295 | Config sweep + LLM judging for RAG settings optimization |
-| `router/cli_backends_integration.md` | 1718 | CLI agents (codex-cli, openagent) as Dispatcher tools |
-| `router/high_google_voice_personal_assistant.md` | 109 | Voice engine + Personal RAG from Postgres KG |
-| `router/mid_multi_instance_scaling.md` | 397 | Horizontal scaling: stateless Router + shared state strategies |
-| `router/secure_dispatcher_analysis.md` | 373 | Security analysis: Dispatcher hardening recommendations |
-| `router/implementation_order.md` | 69 | Phase tracker for Router milestones |
+| `router/gardener_architecture.md` | 216 | Gardener enrichment: hybrid LLM+deterministic taxonomy |
+| `router/high_plugin_architecture.md` | 204 | Plugin system: YAML-described bundles |
+| `router/high_google_voice_personal_assistant.md` | 109 | Voice engine + Personal RAG |
+| `router/high_rag_settings_evaluation_framework.md` | 295 | Config sweep + LLM judging for RAG |
+| `router/mid_multi_instance_scaling.md` | 397 | Horizontal scaling strategies |
+| `router/cli_backends_integration.md` | 1718 | CLI agents as Dispatcher tools |
 
-### 🛡️ Shield (6 active plans)
+**Done** (moved to `router/done/`): implementation_order, secure_dispatcher_analysis, trace_handling_architecture, retrieval_architecture, high_observability_provenance_tracing
+
+### 🛡️ Shield (1 active plan)
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `shield/core_shield_split.md` | 131 | Public Core vs Pro Shield security tier separation |
-| `shield/high_enterprise_compliance_suite.md` | 264 | SOC2/HIPAA/GDPR compliance framework |
-| `shield/high_enterprise_security_controls.md` | 76 | KMS, Secret Manager, network perimeters |
-| `shield/high_kms_hsm_signing_rotation.md` | 98 | HSM-backed signing + key rotation |
-| `shield/high_rag_chatbot_security_hardening.md` | 267 | Prompt injection, RAG isolation, monitoring |
 | `shield/high_rust_pyo3_performance_core.md` | 174 | Rust/PyO3 for performance-critical Shield ops |
-| `shield/high_secrets_encryption_posture.md` | 102 | Secrets management + encryption at rest |
 
-### 📦 Core (2 active plans)
+**Done** (moved to `shield/done/`): core_shield_split, compliance_suite, enterprise_security, kms_hsm, rag_chatbot_hardening, secrets_encryption
+
+### 📦 Core (1 active plan)
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `core/implementation.md` | 24 | ContextCore shared infrastructure overview |
 | `core/mid_health_checks_kubernetes.md` | 17 | K8s health check gRPC endpoints |
+
+**Done** (moved to `core/done/`): access_control_architecture (DOD 30/30), implementation
 
 ### 🛒 Commerce (1 active plan)
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `commerce/service_agnostic_roadmap.md` | 35 | Project-agnostic Commerce service roadmap |
+| `commerce/service_agnostic_roadmap.md` | 35 | Project-agnostic Commerce roadmap |
 
-### 🌐 Net (empty — all archived)
+### 🌐 Net (0 active plans)
 
-All 9 `net/` stub plans (15-18 lines each, objectives-only) archived.
+All 10 net stubs were archived as unexecuted placeholders to `plans/archive/net/`.
 
 ### 📊 Studio (1 active plan)
 
@@ -76,18 +69,15 @@ All 9 `net/` stub plans (15-18 lines each, objectives-only) archived.
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `zero/high_privacy_proxy_persona_engine.md` | 64 | Privacy proxy + persona engine |
+| `zero/high_privacy_proxy_persona_engine.md` | 65 | Privacy proxy (95% — remaining: deanonymize scope, voice) |
 
-### 📋 Cross-cutting (6 active plans)
+### 📋 Cross-cutting (1 active plan)
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `execution_master_plan.md` | 64 | Overall execution timeline |
-| `context_unity.md` | 39 | Planning principles |
-| `integration/contract_audit_report.md` | 110 | Cross-service contract audit |
-| `migration_parity_audit.md` | 49 | cu→contextunity migration parity |
-| `migration_source_target_mapping.md` | 60 | Migration source→target file map |
 | `documentation_alignment_matrix.md` | 36 | Doc sites alignment tracker |
+
+**Done** (moved to `done/`): execution_master_plan, implementation_roadmap, contract_audit_report
 
 ---
 
@@ -125,21 +115,12 @@ All 9 `net/` stub plans (15-18 lines each, objectives-only) archived.
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### Key Architecture Decisions (from plans)
-
-1. **Reranking**: Router-side pipeline step, NOT a tool or Brain operation. Brain returns raw candidates → Router applies MMR + cross-encoder rerank → trims to `final_k`. Config: `RERANKING_ENABLED`.
-
-2. **Cognee**: Brain-owned KG extraction at ingestion time. Populates `knowledge_edges`. Router queries the graph at retrieval time via `Brain.graph_search()`. Not exposed as agent tool.
-
-3. **Dispatcher Agent**: Universal always-active agent with tool access. Routes user intent to specialized graphs (RAG, Commerce, PinkPony). Memory tools auto-discovered via `discover_all_tools()`.
-
-4. **Custom Graphs**: Each project defines its own graphs in `cu-projects/{name}/`. Graphs use `BrainClient` SDK for domain data. Memory tools are graph-agnostic — any graph gets them.
-
-5. **Redis**: Currently orphaned in Router. Plan: migrate to Brain as cache tier. Keys namespaced by `{layer}:{tenant}:{scope}:{key}`.
-
 ---
 
 ## Archive
 
 `plans/archive/` contains 30+ historical plans that have been completed, superseded, or consolidated.
+`plans/archive/net/` contains 10 unexecuted networking stubs (objectives-only, never implemented).
+`plans/<service>/done/` contains completed plans per service.
+`plans/done/` contains completed cross-cutting plans.
 These are preserved as architectural reference but should NOT be used for implementation.

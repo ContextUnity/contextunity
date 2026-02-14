@@ -2,15 +2,14 @@
 
 ## active
 
-- `implementation_order.md` — canonical implementation order
-- `knowledge_architecture.md` — storage and retrieval architecture baseline
-- `grpc_integration_fixes.md` — integration hardening status and remaining checks
+- `agent_memory_system.md` — master memory plan (5-layer architecture, retention, distillation)
 
 ## done
 
-- no completed plans moved yet; keep this section updated when plans are closed.
+- all previous plans (implementation_order, grpc_integration_fixes, knowledge_architecture) superseded by `agent_memory_system.md`
 
 ## notes
 
 - brain plans must match actual handler-level token enforcement in `services/contextbrain/`.
-- if a plan says "complete" but still has required staging/prod validation, keep it in active.
+- memory retention pipeline implemented (Sprint 5.1) — daily cleanup + heuristic fact extraction.
+- LLM-based fact distillation deferred to future sprint.

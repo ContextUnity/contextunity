@@ -2,12 +2,13 @@
 
 ## active
 
-- `implementation.md` — shared contracts and infrastructure status
 - `mid_health_checks_kubernetes.md` — health check and k8s readiness plan
 
 ## done
 
 - `done/contextunit_unification.md`
+- `done/access_control_architecture.md` — unified permission model (all phases complete, DOD 30/30)
+- `done/implementation.md` — shared infrastructure and contracts
 
 ## notes
 
