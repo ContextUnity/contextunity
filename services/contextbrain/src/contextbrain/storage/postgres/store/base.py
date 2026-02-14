@@ -83,15 +83,11 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         pool = await self._get_pool()
         async with pool.connection() as conn:
             # 1. Ensure schema namespace exists
-            await conn.execute(
-                f"CREATE SCHEMA IF NOT EXISTS {self._schema}"
-            )
+            await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {self._schema}")
             logger.info(f"Ensured schema: {self._schema}")
 
             # 2. Set search_path for this session
-            await conn.execute(
-                f"SET search_path TO {self._schema}, public"
-            )
+            await conn.execute(f"SET search_path TO {self._schema}, public")
 
             # 3. Run all DDL statements (all use IF NOT EXISTS)
             statements = build_schema_sql(
@@ -117,4 +113,3 @@ class PostgresStoreBase(KnowledgeStoreInterface):
     def schema(self) -> str:
         """Current schema name."""
         return self._schema
-

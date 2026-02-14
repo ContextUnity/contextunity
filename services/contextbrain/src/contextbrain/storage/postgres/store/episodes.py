@@ -111,4 +111,3 @@ class EpisodesMixin:
             """,
                 {"user_id": user_id},
             )
-
