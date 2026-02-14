@@ -11,5 +11,5 @@ Domain layer: Django PIM, harvester, wiki, catalogue, and commerce workflows.
   - plans: `plans/commerce/`
   - when functionality changes: update `contextcommerce-fulldoc.md`
 - **Trackers**:
-  - execution: `plans/execution_master_plan.md`
-  - doc sync: `docs/documentation_alignment.md`
+  - plans: `plans/readme.md`
+  - doc sync: `plans/documentation_alignment_matrix.md`

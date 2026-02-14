@@ -5,11 +5,48 @@ description: Manage ContextRouter agents (LangGraph) and RAG pipeline.
 
 # Router Operations Skill
 
-Use this skill to manage Reasoning Agents and Retrieval logic.
+Use this skill to manage reasoning agents, LLM routing, RAG pipeline, and plugin system.
 
-## Model Registry (MANDATORY in cortex/graphs/)
+## Architecture
 
-All LLM usage in agents must go through `model_registry`:
+```
+services/contextrouter/src/contextrouter/
+├── cortex/
+│   ├── graphs/
+│   │   ├── dispatcher.py          # Central graph router
+│   │   ├── rag_retrieval/         # RAG pipeline (3 modules)
+│   │   ├── commerce/
+│   │   │   ├── gardener/          # Taxonomy classification
+│   │   │   └── matcher/           # Product linking (RLM)
+│   │   └── news_engine/           # Multi-stage news curation
+│   │       ├── harvest/           # Discovery (Perplexity Sonar)
+│   │       ├── archivist/         # Content validation
+│   │       ├── showrunner/        # Editorial planning
+│   │       └── agents/            # Generation (parallel)
+│   ├── runners/                   # Graph entry points
+│   └── services/graph/            # GraphService (modular)
+├── modules/
+│   ├── models/                    # LLM registry + providers
+│   │   ├── registry.py            # model_registry (MANDATORY)
+│   │   └── llm/                   # OpenAI, Anthropic, Vertex, Perplexity, Groq, RLM
+│   ├── retrieval/rag/             # RAG pipeline (3 modules)
+│   ├── providers/storage/         # BrainProvider
+│   └── tools/                     # Tool registry
+│       ├── security_tools.py      # 6 Shield tools (auto-discovered)
+│       ├── privacy_tools.py       # 6 Zero tools (auto-discovered)
+│       └── brain_memory_tools.py  # 4 Brain memory tools
+├── service/
+│   ├── server.py                  # gRPC server
+│   └── dispatcher_service.py      # Dispatcher with Shield pre-LLM guard
+└── core/
+    ├── config/                    # RouterConfig
+    ├── plugins.py                 # Plugin manifest, context, loading
+    └── agent_config_cache.py      # AgentConfigCache (from ContextView)
+```
+
+## Model Registry (MANDATORY)
+
+All LLM usage in `cortex/graphs/` MUST go through `model_registry`:
 
 ```python
 from contextrouter.modules.models import model_registry
@@ -17,10 +54,10 @@ from contextrouter.core import get_core_config
 
 config = get_core_config()
 
-# General LLM (configuration-driven)
+# Configuration-driven (preferred)
 model = model_registry.get_llm_with_fallback(
-    key=config.models.default_llm,  # From CONTEXTROUTER_DEFAULT_LLM
-    fallback_keys=[],
+    key=config.models.default_llm,
+    fallback_keys=config.models.fallback_llms,
     strategy="fallback",
     config=config,
 )
@@ -30,27 +67,54 @@ model = model_registry.create_llm("perplexity/sonar", config=config)
 ```
 
 **FORBIDDEN in cortex/graphs/**:
-- `from contextrouter.modules.models.llm.openai import OpenAILLM`
-- `if not config.openai.api_key:` checks
-- Direct model instantiation (e.g., `OpenAILLM(...)`)
+- Direct model instantiation (`OpenAILLM(...)`)
+- Provider-specific imports (`from ...llm.openai import OpenAILLM`)
+- Hardcoded API key checks
 
-**Enforcement**: `scripts/check_architecture.py` runs in pre-commit and CI.
+## Plugin System
 
-## Tools
-- `langgraph`: Inspect graph definitions in `contextrouter/cortex/graphs/`.
+Manifest-based plugin system in `core/plugins.py`:
 
-## Common Tasks
-
-### 1. Execute Agent (CLI)
-```bash
-# Assuming a CLI wrapper exists or python script
-python -m contextrouter.cli execute gardener --input "..."
+```
+plugins/my-plugin/
+├── plugin.yaml    # Manifest (name, version, capabilities)
+└── plugin.py      # Entry point: on_load(ctx: PluginContext)
 ```
 
-### 2. Review Retrieval Config
-Check `contextrouter/modules/retrieval/rag/settings.py` for RAG parameters.
+Capabilities: `tools`, `graphs`, `connectors`, `providers`, `transformers`.
 
-### 3. Check Architecture Compliance
+## Security & Privacy Integration
+
+- **Shield pre-LLM guard**: `dispatcher_service.py` calls `self._guard.check_input()` before every LLM call
+- **Shield tools**: `shield_scan`, `policy_check`, `compliance_check`, `audit_log` (auto-registered if contextshield installed)
+- **Zero tools**: `anonymize_text`, `deanonymize_text`, `check_pii`, `apply_persona` (auto-registered if contextzero installed)
+- **Dual-mode**: local (package import) or gRPC (`CONTEXTSHIELD_GRPC_HOST` / `CONTEXTZERO_GRPC_HOST`)
+
+## Running Router
+
 ```bash
-cd contextrouter && python scripts/check_architecture.py
+cd services/contextrouter
+
+# Run as API server
+uv run contextrouter serve --host 0.0.0.0 --port 8000
+
+# Run tests
+uv run --package contextrouter pytest
+
+# Check architecture compliance (no direct model usage in graphs)
+uv run pytest tests/ -k "architecture"
 ```
+
+## Key Config
+
+```bash
+CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.0-flash"
+BRAIN_MODE="grpc"
+BRAIN_GRPC_HOST="localhost:50051"
+```
+
+## Proto Reference
+
+Router RPCs defined in `services/contextcore/protos/router.proto`.
+Key methods: ExecuteDispatcher, StreamDispatcher, InvokeAgent, QueryMemory.

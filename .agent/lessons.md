@@ -1,0 +1,56 @@
+# 📝 Lessons Learned
+
+Categorized learnings from development sessions. Review at the start of each session.
+
+Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROCESS]` Process | `[SECURITY]` Security | `[PERF]` Performance
+
+---
+
+### [ARCH] Proto fields are append-only
+- **Date**: 2026-01-28
+- **Context**: Modifying proto fields broke downstream services
+- **Root Cause**: Proto serialization depends on field numbers
+- **Rule**: NEVER remove or renumber proto fields. Add new fields as `optional`
+- **Affected**: `services/contextcore/protos/`
+
+### [SYNTAX] gRPC generated imports need relative fix
+- **Date**: 2026-01-29
+- **Context**: Generated `_pb2_grpc.py` had absolute imports that failed in package context
+- **Root Cause**: `grpc_tools.protoc` generates absolute imports by default
+- **Rule**: Run `sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/contextcore/*_pb2_grpc.py` after `compile_protos.sh`
+- **Affected**: `services/contextcore/src/contextcore/*_pb2_grpc.py`
+
+### [LOGIC] Temporal Schedule ≠ Worker
+- **Date**: 2026-01-28
+- **Context**: Started worker, expected scheduled runs — nothing happened
+- **Root Cause**: Worker only executes tasks; Schedule creates them on a cron
+- **Rule**: Must create schedule separately after starting worker
+- **Affected**: All Temporal-based projects
+
+### [LOGIC] ContextUnit uses `payload`, not `metadata`
+- **Date**: 2026-01-29
+- **Context**: Passed data in `unit.metadata`, server couldn't find it
+- **Root Cause**: `metadata` is for tracing/headers, `payload` is for business data
+- **Rule**: Data always goes in `unit.payload`
+- **Affected**: All gRPC calls
+
+### [PROCESS] Always check existing tests before refactoring
+- **Date**: 2026-02-14
+- **Context**: Refactored module without checking — broke existing tests
+- **Root Cause**: Didn't scan for test files before modifying code
+- **Rule**: Run `grep` or `find` for test files referencing the module before touching it
+- **Affected**: All refactoring tasks
+
+### [ARCH] 400-Line Code Scale
+- **Date**: 2026-01-30
+- **Context**: Single 800-line file became unmaintainable
+- **Root Cause**: No split discipline for growing files
+- **Rule**: Any file > 400 lines MUST be split into a subpackage with focused modules
+- **Affected**: All services
+
+### [SECURITY] No os.getenv for managed settings
+- **Date**: 2026-01-28
+- **Context**: Scattered `os.getenv()` calls led to inconsistent defaults and missing validation
+- **Root Cause**: No centralized config enforcement
+- **Rule**: Use `SharedConfig` / `SharedSecurityConfig` from contextcore. Direct `os.getenv()` is forbidden for managed settings
+- **Affected**: All services

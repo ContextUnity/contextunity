@@ -1,7 +1,7 @@
 [project]
 name = "contextrouter"
-version = "0.14.0"
-description = "Modular LangGraph-powered agentic brain for multi-source knowledge orchestration and RAG"
+version = "0.15.1"
+description = "The Mind of ContextUnity — modular LangGraph agent orchestration, plugin architecture, multi-model routing, and RAG pipeline coordination"
 readme = "README.md"
 requires-python = ">=3.13"
 authors = [

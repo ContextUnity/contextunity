@@ -1,8 +1,6 @@
 # ContextZero — Full Documentation
 
-**Privacy Proxy and PII Anonymization for ContextUnity**
-
-ContextZero provides a privacy boundary before external LLM calls. It anonymizes PII, injects personas, and restores protected values in outputs.
+**Privacy Proxy for ContextUnity** — PII detection, data anonymization, persona engine, and privacy-preserving AI pipelines.
 
 ---
 

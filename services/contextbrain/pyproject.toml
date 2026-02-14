@@ -1,7 +1,7 @@
 [project]
 name = "contextbrain"
-version = "0.14.0"
-description = "Knowledge storage and RAG service with PostgreSQL, vector search, and gRPC API"
+version = "0.15.1"
+description = "Semantic Memory service for ContextUnity — knowledge storage, vector search, RAG retrieval, and gRPC-native API with PostgreSQL + pgvector"
 readme = "README.md"
 requires-python = ">=3.13"
 authors = [

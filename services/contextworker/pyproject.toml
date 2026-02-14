@@ -1,7 +1,7 @@
 [project]
 name = "contextworker"
-version = "0.3.0"
-description = "Temporal Worker Infrastructure for ContextUnity — durable workflows and background jobs"
+version = "0.4.1"
+description = "The Hands of ContextUnity — Temporal-based durable workflow execution, background jobs, and scheduled task infrastructure"
 readme = "readme.md"
 requires-python = ">=3.13"
 authors = [

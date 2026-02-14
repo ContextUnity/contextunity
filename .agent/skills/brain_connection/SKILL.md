@@ -138,13 +138,9 @@ products = await client.get_products(tenant_id, [product_id])
 
 ## Regenerating Protos
 
-After modifying `brain.proto`, regenerate Python files:
+After modifying any `.proto` file, regenerate Python stubs:
 
 ```bash
-cd contextcore
-python -m grpc_tools.protoc \
-    -I protos \
-    --python_out=src/contextcore \
-    --grpc_python_out=src/contextcore \
-    protos/brain.proto
+cd services/contextcore
+./compile_protos.sh
 ```

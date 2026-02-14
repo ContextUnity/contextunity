@@ -9,6 +9,8 @@ from django.utils.translation import gettext_lazy as _
 from oscar.core.application import OscarConfig
 from oscar.core.loading import get_class
 
+__all__ = ["SearchConfig"]
+
 
 class SearchConfig(OscarConfig):
     """

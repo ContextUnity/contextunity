@@ -1,0 +1,129 @@
+# Infrastructure — Deploy and run scripts for the ContextUnity monorepo
+# Docker Compose, service orchestration, build/publish scripts
+
+[env]
+CU_ROOT = "{{ config_root }}/.."
+PROJECTS_ROOT = "{{ env.PROJECTS_ROOT | default(value='~/Projects/cu-projects') }}"
+
+# =============================================================================
+# Service Orchestration
+# =============================================================================
+
+[tasks.services]
+description = "Start shared services (Brain, Router, Worker)"
+run = "./scripts/start_contextunity_services.sh services"
+
+[tasks.infra]
+description = "Start infrastructure for a project (default: traverse)"
+run = "./scripts/start_contextunity_services.sh infrastructure ${1:-traverse}"
+
+[tasks.all]
+description = "Start services + infrastructure for a project (default: traverse)"
+run = "./scripts/start_contextunity_services.sh all ${1:-traverse}"
+
+[tasks.view]
+description = "Start ContextView dashboard"
+run = "./scripts/start_contextunity_services.sh view"
+
+[tasks.status]
+description = "Check status of all services"
+run = "./scripts/start_contextunity_services.sh status"
+
+[tasks."all:view"]
+description = "Start everything including ContextView dashboard"
+run = "START_VIEW=1 ./scripts/start_contextunity_services.sh all ${1:-traverse}"
+
+# =============================================================================
+# Docker
+# =============================================================================
+
+[tasks.docker-up]
+description = "Start Docker infrastructure (PostgreSQL, Redis, Temporal)"
+run = "docker compose -f deploy/docker-compose.yml up -d"
+
+[tasks.docker-down]
+description = "Stop Docker infrastructure"
+run = "docker compose -f deploy/docker-compose.yml down"
+
+[tasks.docker-ps]
+description = "Show running Docker containers"
+run = "docker compose -f deploy/docker-compose.yml ps"
+
+[tasks.docker-logs]
+description = "Show Docker container logs"
+run = "docker compose -f deploy/docker-compose.yml logs -f"
+
+# =============================================================================
+# Build & Publish (monorepo-wide)
+# =============================================================================
+
+[tasks.build]
+description = "Build wheels for all services"
+run = "./scripts/build-wheel.sh"
+
+[tasks."build:service"]
+description = "Build wheel for one service (e.g., mise run build:service contextcore)"
+run = "./scripts/build-wheel.sh"
+
+[tasks.publish]
+description = "Publish a service to PyPI (e.g., mise run publish contextrouter)"
+run = "./scripts/publish-pypi.sh"
+
+[tasks."publish:test"]
+description = "Publish a service to Test PyPI (e.g., mise run publish:test contextcore)"
+run = "./scripts/publish-pypi.sh $1 --test"
+
+# =============================================================================
+# Monorepo-Wide Quality
+# =============================================================================
+
+[tasks.lint-all]
+description = "Lint all services"
+run = """
+cd $CU_ROOT
+for svc in services/contextcore services/contextrouter services/contextbrain services/contextworker services/contextcommerce services/contextshield services/contextzero; do
+  if [ -f "$svc/.mise.toml" ]; then
+    echo "=== Linting $svc ==="
+    (cd "$svc" && mise run lint) || true
+  fi
+done
+"""
+
+[tasks.test-all]
+description = "Test all services"
+run = """
+cd $CU_ROOT
+for svc in services/contextcore services/contextrouter services/contextbrain services/contextworker services/contextshield services/contextzero; do
+  if [ -f "$svc/.mise.toml" ]; then
+    echo "=== Testing $svc ==="
+    (cd "$svc" && mise run test) || true
+  fi
+done
+"""
+
+[tasks.compile-protos]
+description = "Compile all Protocol Buffer files"
+run = "cd $CU_ROOT/services/contextcore && ./compile_protos.sh"
+
+# =============================================================================
+# Stop Commands
+# =============================================================================
+
+[tasks.stop-services]
+description = "Stop all running ContextUnity services"
+run = """
+for pidfile in /tmp/brain.pid /tmp/brain-nszu.pid /tmp/router.pid /tmp/worker.pid /tmp/contextview.pid; do
+  if [ -f "$pidfile" ]; then
+    pid=$(cat "$pidfile")
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid"
+      echo "Stopped $(basename $pidfile .pid) (PID: $pid)"
+    fi
+    rm -f "$pidfile"
+  fi
+done
+"""
+
+[tasks.stop-all]
+description = "Stop all services and Docker infrastructure"
+run = "mise run stop-services && mise run docker-down"

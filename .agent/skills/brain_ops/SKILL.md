@@ -1,29 +1,99 @@
 ---
 name: Brain Operations
-description: Manage ContextBrain knowledge store, vectors, and graph.
+description: Manage ContextBrain knowledge store, vectors, graph, and gRPC service.
 ---
 
 # Brain Operations Skill
 
-Use this skill to inspect and manage the Knowledge Store.
+Use this skill to inspect, debug, and manage ContextBrain.
 
-## Tools
-- `psql` (built-in): Use to query `knowledge_nodes` and `knowledge_edges`.
-- `brain_proto`: Reference `contextcore/protos/brain.proto` for RPC contracts.
+## Architecture
 
-## Common Tasks
+Brain uses a **modular mixin-based** storage pattern and handler-based gRPC service:
 
-### 1. Check Pending Verifications
-```sql
-SELECT count(*) FROM gardener_pending WHERE status = 'pending';
+```
+services/contextbrain/src/contextbrain/
+├── service/
+│   ├── server.py              # gRPC server with interceptor stack
+│   ├── brain_service.py       # Main BrainService (mixin composition)
+│   ├── interceptors.py        # BrainPermissionInterceptor
+│   ├── helpers.py             # Token/tenant validation
+│   ├── payloads.py            # Pydantic validation for gRPC
+│   └── handlers/              # Domain-specific handlers
+│       ├── knowledge.py       # Search, upsert, graph
+│       ├── memory.py          # Episodic/entity memory
+│       ├── traces.py          # Agent execution traces
+│       ├── taxonomy.py        # Taxonomy CRUD
+│       ├── commerce.py        # Commerce/verification
+│       └── news.py            # News engine
+├── storage/postgres/
+│   ├── store/                 # Mixin pattern
+│   │   ├── base.py            # Connection management
+│   │   ├── search.py          # Vector search (pgvector)
+│   │   ├── graph.py           # Knowledge graph CRUD
+│   │   ├── episodes.py        # Memory
+│   │   └── taxonomy.py        # Categories (ltree)
+│   ├── news.py                # News post storage
+│   └── schema.py              # DDL definitions
+└── core/
+    ├── config/                # BrainConfig
+    ├── tokens.py              # AccessManager
+    └── exceptions.py          # ContextbrainError (thin wrapper → contextcore.exceptions)
 ```
 
-### 2. Inspect Knowledge Graph
-```sql
-SELECT * FROM knowledge_edges LIMIT 10;
+## Running Brain
+
+```bash
+# Start service
+cd services/contextbrain
+uv run python -m contextbrain
+
+# Run tests
+uv run --package contextbrain pytest
+
+# Init/migrate database
+uv run alembic upgrade head
 ```
 
-### 3. Check Vector Index Status
+## Common SQL Queries
+
+### Check knowledge store
 ```sql
-SELECT * FROM pg_stat_user_indexes WHERE relname = 'knowledge_nodes_embedding_hnsw';
+SELECT count(*) FROM knowledge_nodes;
+SELECT source_type, count(*) FROM knowledge_nodes GROUP BY source_type;
+```
+
+### Inspect graph edges
+```sql
+SELECT relation_type, count(*) FROM knowledge_edges GROUP BY relation_type;
+```
+
+### Check vector index status
+```sql
+SELECT * FROM pg_stat_user_indexes WHERE relname LIKE '%embedding%';
+```
+
+### Taxonomy inspection
+```sql
+SELECT domain, count(*) FROM taxonomy_nodes GROUP BY domain;
+```
+
+### News posts
+```sql
+SELECT count(*) FROM news_posts;
+SELECT status, count(*) FROM news_posts GROUP BY status;
+```
+
+## Proto Reference
+
+All Brain RPCs defined in `services/contextcore/protos/brain.proto`.
+Key methods: Search, Upsert, GraphSearch, GetTaxonomy, SyncTaxonomy, AddEpisode, GetRecentEpisodes, UpsertFact, LogTrace, GetTraces.
+
+## Key Config
+
+```bash
+BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"
+BRAIN_GRPC_PORT=50051
+BRAIN_EMBEDDER="vertex-ai"
+BRAIN_VECTOR_DIMENSION=768
 ```

@@ -1,3 +1,7 @@
+# ContextCommerce — Product Intelligence for ContextUnity
+# Headless PIM, multi-supplier harvesting, AI-powered catalog management
+# Django Oscar + Wagtail
+
 [tools]
 python = "3.13"
 uv = "latest"
@@ -9,7 +13,7 @@ DJANGO_SETTINGS_MODULE = "config.settings"
 
 [tasks.sync]
 description = "Install all dependencies (dev)"
-run = "uv sync --dev"
+run = "uv sync --group dev"
 
 [tasks.lint]
 description = "Lint + format-check all code (Ruff)"
@@ -21,19 +25,23 @@ run = "uv run ruff check --fix src/ && uv run ruff format src/"
 
 [tasks.test]
 description = "Run all tests"
-run = "uv run python -m pytest tests/ -v"
+run = "uv run pytest src/ -v"
 
 [tasks.test-unit]
 description = "Run unit tests only"
-run = "uv run python -m pytest tests/unit/ -v"
+run = "uv run pytest src/ -v -k 'not integration'"
 
 [tasks.check]
-description = "Run all checks (lint + test + Django check)"
-run = "mise run lint && uv run python manage.py check && mise run test-unit"
+description = "Run all checks (lint + Django check + test)"
+run = "mise run lint && uv run python manage.py check && mise run test"
 
 # =============================================================================
 # Django Commands
 # =============================================================================
+
+[tasks.runserver]
+description = "Start Django development server"
+run = "uv run python manage.py runserver"
 
 [tasks.migrate]
 description = "Run Django migrations"
@@ -43,15 +51,11 @@ run = "uv run python manage.py migrate"
 description = "Create Django migrations"
 run = "uv run python manage.py makemigrations"
 
-[tasks.runserver]
-description = "Start Django development server"
-run = "uv run python manage.py runserver"
-
 [tasks.shell]
 description = "Start Django shell"
 run = "uv run python manage.py shell"
 
-[tasks.db_shell]
+[tasks.db-shell]
 description = "Connect to database via Django dbshell"
 run = "uv run python manage.py dbshell"
 
@@ -59,20 +63,36 @@ run = "uv run python manage.py dbshell"
 description = "Create Django superuser"
 run = "uv run python manage.py createsuperuser"
 
+[tasks.collectstatic]
+description = "Collect static files"
+run = "uv run python manage.py collectstatic --noinput"
+
 # =============================================================================
-# Taxonomy Admin
+# Harvester Commands
 # =============================================================================
 
-[tasks.taxonomy_sync]
+[tasks.harvest]
+description = "Run harvester (all suppliers)"
+run = "uv run python manage.py harvest --all"
+
+[tasks."harvest:supplier"]
+description = "Run harvester for a specific supplier (e.g., mise run harvest:supplier abris)"
+run = "uv run python manage.py harvest --supplier"
+
+# =============================================================================
+# Taxonomy Commands
+# =============================================================================
+
+[tasks.taxonomy-sync]
 description = "Sync taxonomy from metadata"
 run = "uv run python manage.py taxonomy_sync"
 
-[tasks.taxonomy_import]
+[tasks.taxonomy-import]
 description = "Import taxonomy from YAML file"
 run = "uv run python manage.py import_taxonomy_yaml"
 
 # =============================================================================
-# Worker Commands (Temporal)
+# Worker Commands (Temporal — runs inside Commerce context)
 # =============================================================================
 
 [tasks.worker]
@@ -87,10 +107,6 @@ run = "uv run python -m contextworker --modules harvester"
 description = "Start Temporal worker (gardener only)"
 run = "uv run python -m contextworker --modules gardener"
 
-[tasks."worker:sync"]
-description = "Start Temporal worker (sync only)"
-run = "uv run python -m contextworker --modules sync"
-
 [tasks."schedules:create"]
 description = "Create Temporal schedules"
 run = "uv run python -m contextworker.schedules create --tenant-id ${TENANT_ID:-default}"
@@ -98,14 +114,6 @@ run = "uv run python -m contextworker.schedules create --tenant-id ${TENANT_ID:-
 [tasks."schedules:list"]
 description = "List Temporal schedules"
 run = "uv run python -m contextworker.schedules list"
-
-[tasks."schedules:pause"]
-description = "Pause a Temporal schedule"
-run = "uv run python -m contextworker.schedules pause $1"
-
-[tasks."schedules:unpause"]
-description = "Unpause a Temporal schedule"
-run = "uv run python -m contextworker.schedules unpause $1"
 
 # =============================================================================
 # MCP Server (Product Catalog for AI assistants)
@@ -120,7 +128,7 @@ description = "Start MCP server (SSE — for web clients, port 8100)"
 run = "uv run python -m src.mcp.server --sse --port 8100"
 
 # =============================================================================
-# Admin
+# Utility
 # =============================================================================
 
 [tasks.clean]

@@ -3,8 +3,6 @@
 Provides consistent masking within a session: same real value always
 maps to the same token. Different sessions are isolated.
 
-Phase 1: SQLite backend (local, single-process)
-Phase 3: PostgreSQL backend with RLS (multi-tenant)
 """
 
 from __future__ import annotations
@@ -15,7 +13,11 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from contextzero.masking.encryption import EncryptionBackend, PlaintextBackend
+from contextzero.masking.encryption import (
+    EncryptionBackend,
+    EphemeralAES256Backend,
+    PlaintextBackend,
+)
 from contextzero.masking.tokens import TokenGenerator
 
 logger = logging.getLogger(__name__)
@@ -45,10 +47,22 @@ class MappingStore:
     ) -> None:
         self.session_id = session_id
         self._db_path = str(db_path)
-        self._enc = encryption or PlaintextBackend()
+        self._enc = encryption or self._default_encryption()
         self._token_gen = TokenGenerator(style=token_style)  # type: ignore[arg-type]
         self._conn = self._connect()
         self._ensure_schema()
+
+    @staticmethod
+    def _default_encryption() -> EncryptionBackend:
+        """Create the best available encryption backend.
+
+        Uses EphemeralAES256Backend (real encryption) when `cryptography`
+        is installed, otherwise falls back to PlaintextBackend with a warning.
+        """
+        try:
+            return EphemeralAES256Backend()
+        except ImportError:
+            return PlaintextBackend()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, check_same_thread=False)

@@ -215,7 +215,7 @@ start_brain() {
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
     
     # Start in background
-    uv run python -m contextbrain.service > "$log_file" 2>&1 &
+    uv run python -m contextbrain > "$log_file" 2>&1 &
     BRAIN_PID=$!
     echo $BRAIN_PID > "$pid_file"
     echo -e "${GREEN}✅ Brain started (PID: $BRAIN_PID, Port: $brain_port)${NC}"
@@ -241,7 +241,7 @@ start_router() {
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
     
     # Start in background
-    uv run contextrouter serve > /tmp/router.log 2>&1 &
+    uv run python -m contextrouter > /tmp/router.log 2>&1 &
     ROUTER_PID=$!
     echo $ROUTER_PID > /tmp/router.pid
     echo -e "${GREEN}✅ Router started (PID: $ROUTER_PID)${NC}"
@@ -267,7 +267,7 @@ start_worker() {
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
     
     # Start gRPC server
-    uv run python -m contextworker.service > /tmp/worker.log 2>&1 &
+    uv run python -m contextworker > /tmp/worker.log 2>&1 &
     WORKER_PID=$!
     echo $WORKER_PID > /tmp/worker.pid
     echo -e "${GREEN}✅ Worker gRPC started (PID: $WORKER_PID)${NC}"

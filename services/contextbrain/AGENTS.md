@@ -10,5 +10,5 @@ Knowledge layer: vector store, graph/memory handlers, Brain and Commerce gRPC se
   - ecosystem docs/plans: `docs/`, `plans/`
   - when functionality changes: update `contextbrain-fulldoc.md`
 - **Trackers**:
-  - execution: `plans/execution_master_plan.md`
-  - doc sync: `docs/documentation_alignment.md`
+  - plans: `plans/readme.md`
+  - doc sync: `plans/documentation_alignment_matrix.md`

@@ -1,8 +1,6 @@
 # ContextWorker — Full Documentation
 
-**The Execution Layer of ContextUnity**
-
-ContextWorker is the Temporal-based workflow engine. It provides infrastructure for background jobs, scheduled tasks, and durable workflow execution using the ContextUnit protocol.
+**The Hands of ContextUnity** — Temporal-based durable workflow execution, background jobs, and scheduled task infrastructure.
 
 ---
 
@@ -408,4 +406,4 @@ async def test_harvest_workflow():
 
 ---
 
-*Last updated: January 2026*
+*Last updated: February 2026*

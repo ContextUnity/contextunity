@@ -1,35 +1,85 @@
-# contextunity deployment
+# ContextUnity Deployment
 
-updated: 2026-02-13
+updated: 2026-02-14
 status: active
 
-## recommended startup path
+## Quick Start
 
-Use infrastructure scripts from:
+Use the unified infrastructure startup script:
 
-- `infrastructure/scripts/start_contextunity_services.sh`
+```bash
+# Start all shared services (Brain, Router, Worker)
+./infrastructure/scripts/start_contextunity_services.sh services
 
-Common commands:
+# Start infrastructure + project-specific services
+./infrastructure/scripts/start_contextunity_services.sh infrastructure <project>
 
-- `./infrastructure/scripts/start_contextunity_services.sh services`
-- `./infrastructure/scripts/start_contextunity_services.sh infrastructure <project>`
-- `./infrastructure/scripts/start_contextunity_services.sh all <project>`
-- `./infrastructure/scripts/start_contextunity_services.sh status`
+# Start everything
+./infrastructure/scripts/start_contextunity_services.sh all <project>
 
-## standard local endpoints
+# Check status
+./infrastructure/scripts/start_contextunity_services.sh status
+```
 
-- `CONTEXT_BRAIN_URL=localhost:50051`
-- `CONTEXT_ROUTER_URL=localhost:50050`
-- `CONTEXT_WORKER_URL=localhost:50052`
+## Standard Local Endpoints
 
-## notes
+| Service | Endpoint | Protocol |
+|---------|----------|----------|
+| Brain | `localhost:50051` | gRPC |
+| Router | `localhost:50050` | gRPC |
+| Worker | `localhost:50052` | gRPC |
+| Commerce | `localhost:8000` | HTTP (Django) |
+| View | `localhost:8080` | HTTP (Django) |
+| Temporal UI | `localhost:8233` | HTTP |
 
-- services must read env/config through their own config entrypoints
-- project `.env` is sourced by infrastructure scripts, not by service modules directly
+## Service Dependencies
+
+```
+PostgreSQL ──── Brain ──── Router ──── Worker
+     │                        │
+     │                        ├── Shield (optional)
+     │                        └── Zero (optional)
+     │
+Redis ──── Worker / Router / Commerce
+     │
+Temporal ──── Worker / Commerce
+```
+
+**Minimum viable stack:** PostgreSQL + Brain + Router
+
+## Environment Configuration
+
+Each service reads its own `.env` via its config module (pydantic-settings or `load_dotenv`).  
+Project `.env` is sourced by infrastructure scripts, not by service modules directly.
+
+See `services/<name>/.env.example` for available variables:
+- `services/contextbrain/.env.example`
+- `services/contextrouter/.env.example`
+- `services/contextworker/.env.example`
+- `services/contextcommerce/.env.example`
+- `services/contextshield/.env.example`
+- `services/contextzero/.env.example`
+
+## Infrastructure Directory
+
+```
+infrastructure/
+├── scripts/
+│   └── start_contextunity_services.sh   # Unified service starter
+├── docker/                               # Dockerfiles per service
+└── .env.example                          # Infrastructure-level env vars
+```
+
+## Production Notes
+
+- Services must read config through their own config entrypoints (no raw `os.environ`)
 - ContextView is optional and runs separately
+- Shield/Zero are optional — services degrade gracefully without them
+- Temporal server is required only for Worker and Commerce workflows
 
-## references
+## References
 
-- architecture: `docs/architecture.md`
-- projects configuration: `docs/projects.md`
-- execution plan: `plans/execution_master_plan.md`
+- Architecture: `docs/architecture.md`
+- Projects: `docs/projects.md`
+- Security: `docs/security_architecture.md`
+- Plans: `plans/readme.md`

@@ -16,6 +16,8 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from contextcore.exceptions import SecurityError
+
 from contextshield.firewall.validators import (
     InjectionValidator,
     JailbreakValidator,
@@ -144,9 +146,15 @@ class Shield:
         return result
 
 
-class ShieldBlockedError(Exception):
-    """Raised when Shield blocks a request."""
+class ShieldBlockedError(SecurityError):
+    """Raised when Shield blocks a request.
+
+    Inherits from contextcore.exceptions.SecurityError so that gRPC error
+    handlers map this to PERMISSION_DENIED automatically.
+    """
+
+    code: str = "SHIELD_BLOCKED"
 
     def __init__(self, result: ShieldResult) -> None:
         self.result = result
-        super().__init__(f"Request blocked: {result.reason}")
+        super().__init__(message=f"Request blocked: {result.reason}")

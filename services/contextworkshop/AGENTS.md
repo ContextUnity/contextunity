@@ -1,11 +1,12 @@
 # ContextWorkshop — Agent instructions
 
-IDE: visual agent builder, CICD (e.g. GCP Pulumi). Partial implementation.
+DevOps toolkit: CI/CD pipelines, deployment automation, infrastructure scripts.
 
-- **Entry**: `services/contextworkshop/`; CICD under `cicd/`
+- **Entry**: `services/contextworkshop/`; infrastructure scripts in `infrastructure/`
+- **Status**: Scaffold — package structure created, CI/CD tooling planned.
 - **Docs**:
-  - plans: `plans/studio/`
-  - service reference target: `services/contextworkshop/contextworkshop-fulldoc.md` (create/update when service scope expands)
+  - plans: `plans/unity/` (deployment and CI/CD plans live here)
+  - service reference: `services/contextworkshop/contextworkshop-fulldoc.md` (create when implementation starts)
 - **Trackers**:
-  - execution: `plans/execution_master_plan.md`
-  - doc sync: `docs/documentation_alignment.md`
+  - plans: `plans/readme.md`
+  - doc sync: `plans/documentation_alignment_matrix.md`

@@ -1,7 +1,7 @@
 [project]
 name = "contextcommerce"
-version = "0.3.0"
-description = "Headless PIM & Commerce Backend for ContextUnity — product catalog and supplier harvesting"
+version = "0.3.2"
+description = "Product Intelligence for ContextUnity — headless PIM, multi-supplier harvesting, AI-powered catalog management with Django Oscar + Wagtail"
 readme = "README.md"
 requires-python = ">=3.13"
 authors = [

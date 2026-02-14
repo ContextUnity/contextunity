@@ -230,13 +230,16 @@ uv run pytest tests/ -v
 
 ## ContextUnity Ecosystem
 
-ContextBrain is part of the [ContextUnity](https://github.com/ContextUnity) platform:
+ContextBrain is the semantic memory layer of the [ContextUnity](https://contextunity.dev) service mesh:
 
 | Service | Role | Documentation |
-|---------|------|---------------|
-| **ContextCore** | Shared types and gRPC contracts | [contextcore.dev](https://contextcore.dev) |
-| **ContextRouter** | AI agent orchestration | [contextrouter.dev](https://contextrouter.dev) |
-| **ContextWorker** | Background task execution | [contextworker.dev](https://contextworker.dev) |
+|---|---|---|
+| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts | [contextcore.dev](https://contextcore.dev) |
+| **ContextBrain** | Semantic memory — knowledge & vector storage | *you are here* |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
+| ContextZero | Privacy proxy — PII anonymization | — |
+| ContextView | Observability dashboard — admin UI, MCP | — |
 
 ## License
 

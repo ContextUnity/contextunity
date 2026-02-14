@@ -1,8 +1,6 @@
 # ContextView — Full Documentation
 
-**Control Plane and Dashboard Layer of ContextUnity**
-
-ContextView provides operator-facing admin UI, MCP tools, and gRPC services for ContextUnity. It aggregates service health, agent management, memory browsing, and trace observability through stable service contracts.
+**Observability Dashboard for ContextUnity** — admin UI, memory inspection, agent traces, and Langfuse cross-referencing.
 
 ---
 

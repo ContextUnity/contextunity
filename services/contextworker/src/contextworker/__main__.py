@@ -1,18 +1,13 @@
-"""
-ContextWorker - Temporal Worker for ContextUnity.
+"""ContextWorker — unified entry point.
 
-Entry point for running Temporal workers.
-Modules are discovered from installed packages or registered manually.
-
-Usage:
-    # Run all discovered modules
+Start the gRPC service (default):
     python -m contextworker
 
-    # Run specific modules
-    python -m contextworker --modules harvest gardener
+Start Temporal worker (all modules):
+    python -m contextworker --temporal
 
-    # With custom Temporal host
-    python -m contextworker --temporal-host temporal.example.com:7233
+Start Temporal worker (specific modules):
+    python -m contextworker --temporal --modules harvest gardener
 """
 
 from __future__ import annotations
@@ -34,12 +29,17 @@ def setup_logging(level: str = "INFO"):
 
 def main():
     """CLI entry point."""
-    parser = argparse.ArgumentParser(description="ContextWorker - Temporal worker for ContextUnity")
+    parser = argparse.ArgumentParser(description="ContextWorker — The Hands of ContextUnity")
+    parser.add_argument(
+        "--temporal",
+        action="store_true",
+        help="Start Temporal worker instead of gRPC service",
+    )
     parser.add_argument(
         "--modules",
         "-m",
         nargs="*",
-        help="Modules to run (default: all discovered)",
+        help="Temporal modules to run (default: all discovered). Only with --temporal",
     )
     parser.add_argument(
         "--temporal-host",
@@ -54,44 +54,48 @@ def main():
     )
 
     args = parser.parse_args()
-
-    setup_logging(args.log_level)
     logger = logging.getLogger(__name__)
 
-    # Discover modules from installed packages
-    from .core.registry import get_registry
+    if args.temporal:
+        # --- Temporal worker mode ---
+        setup_logging(args.log_level)
 
-    registry = get_registry()
-    registry.discover_plugins()
+        from .core.registry import get_registry
 
-    # Show registered modules
-    modules = registry.get_all_modules()
-    if modules:
-        logger.info("Registered modules:")
-        for module in modules:
-            status = "✓" if module.enabled else "✗"
-            logger.info(f"  [{status}] {module.name} -> {module.queue}")
-    else:
-        logger.warning("No modules discovered. Register modules before running.")
-        logger.info("Example:")
-        logger.info("  from contextworker import get_registry")
-        logger.info("  registry = get_registry()")
-        logger.info("  registry.register('mymodule', 'my-queue', [Workflow], [activity])")
-        sys.exit(1)
+        registry = get_registry()
+        registry.discover_plugins()
 
-    # Run workers
-    from .core.worker import run_workers
+        modules = registry.get_all_modules()
+        if modules:
+            logger.info("Registered modules:")
+            for module in modules:
+                status = "✓" if module.enabled else "✗"
+                logger.info(f"  [{status}] {module.name} -> {module.queue}")
+        else:
+            logger.warning("No modules discovered. Register modules before running.")
+            logger.info("Example:")
+            logger.info("  from contextworker import get_registry")
+            logger.info("  registry = get_registry()")
+            logger.info("  registry.register('mymodule', 'my-queue', [Workflow], [activity])")
+            sys.exit(1)
 
-    try:
-        asyncio.run(
-            run_workers(
-                modules=args.modules,
-                temporal_host=args.temporal_host,
+        from .core.worker import run_workers
+
+        try:
+            asyncio.run(
+                run_workers(
+                    modules=args.modules,
+                    temporal_host=args.temporal_host,
+                )
             )
-        )
-    except KeyboardInterrupt:
-        logger.info("Shutting down...")
-        sys.exit(0)
+        except KeyboardInterrupt:
+            logger.info("Shutting down...")
+            sys.exit(0)
+    else:
+        # --- gRPC service mode (default) ---
+        from .service import serve
+
+        asyncio.run(serve())
 
 
 if __name__ == "__main__":

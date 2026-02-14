@@ -1,52 +1,100 @@
-# contextunity architecture
+# ContextUnity Architecture
 
-updated: 2026-02-13
+updated: 2026-02-14
 status: active
 
-## core model
+## Core Model
 
-ContextUnity is a multi-service platform where shared runtime services are:
+ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands** metaphor:
 
-- `contextbrain` (memory/knowledge, gRPC)
-- `contextrouter` (orchestration/dispatcher, gRPC)
-- `contextworker` (execution/workflows, gRPC)
+| Metaphor | Service | Responsibility |
+|----------|---------|----------------|
+| **Kernel** | `contextcore` | Shared types, ContextUnit protocol, gRPC contracts, token primitives |
+| **Mind** | `contextrouter` | AI Gateway — LangGraph agent orchestration, multi-model routing, plugin system |
+| **Memory** | `contextbrain` | Semantic memory — vector storage, knowledge graph, taxonomy, gRPC service |
+| **Hands** | `contextworker` | Durable execution — Temporal workflows, schedules, agent registry |
+| **Platform** | `contextcommerce` | Product intelligence — Django Oscar PIM, harvester, catalog management |
+| **Security** | `contextshield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
+| **Privacy** | `contextzero` | PII anonymization, persona engine, privacy proxy |
+| **Dashboard** | `contextview` | Admin UI, MCP server (20+ tools), agent config, observability |
+| **Geo** | `contextspatial` | Geospatial intelligence (planned) |
+| **DevOps** | `contextworkshop` | CI/CD pipelines, deployment automation (planned) |
 
-All inter-service contracts use `ContextUnit` with capability checks via `ContextToken`.
+## Communication
 
-## boundaries and principles
+All inter-service communication uses **gRPC** with the **ContextUnit** protocol.  
+Capability-based access control via **ContextToken** (see `docs/security_architecture.md`).
 
-- shared services are started once and reused by multiple projects
-- tenant isolation is enforced by tenant-aware data access
-- security checks must happen at service boundaries (router/brain/worker)
-- project repositories integrate via gRPC SDK endpoints (`CONTEXT_*_URL`)
+```
+┌──────────────┐    gRPC     ┌──────────────┐    gRPC     ┌──────────────┐
+│  Router      │────────────▶│    Brain     │────────────▶│   Worker     │
+│  (Mind)      │◀────────────│  (Memory)    │◀────────────│  (Hands)     │
+└──────────────┘ ContextUnit └──────────────┘ ContextUnit └──────────────┘
+       │                            │                            │
+       ▼                            ▼                            ▼
+ ┌───────────┐              ┌───────────┐              ┌───────────┐
+ │  Shield   │              │ Commerce  │              │   View    │
+ │(Security) │              │(Platform) │              │(Dashboard)│
+ └───────────┘              └───────────┘              └───────────┘
+```
 
-## current architecture priority
+## Boundaries and Principles
 
-1. enforce token validation consistently at runtime boundaries
-2. keep sub-agent execution path fully operational
-3. align docs/plans with implemented behavior
+- **Shared services** (Brain, Router, Worker) start once and serve multiple projects
+- **Tenant isolation** enforced by tenant-aware data access (schema or RLS)
+- **Security checks** happen at service boundaries via ContextToken
+- **Projects** integrate via gRPC SDK endpoints (`CONTEXT_BRAIN_URL`, `CONTEXT_ROUTER_URL`, etc.)
+- **Configuration** flows through Pydantic settings — no direct `os.environ` (enforced by contextcore-rules)
+- **400-Line Code Scale** — modules exceeding 400 lines must be refactored into subpackages
 
-## repositories (overview)
+## Key Protocols
 
-| Repository      | Type    | Role                          | License      |
-|----------------|---------|--------------------------------|--------------|
-| contextcore    | Lib     | Kernel, Protos, Telemetry     | MIT          |
-| contextrouter  | Service | AI Gateway, A2A, Payments       | Apache 2.0   |
-| contextworker  | Service | Compute, Temporal Workflows   | MIT          |
-| contextcommerce| Platform| Django, Agents, Oscar/Wagtail | MIT          |
-| contextbrain   | Service | RAG, SmartMemory               | Open Core    |
-| contextshield  | Service | Security (Rust), Audit         | Source Avail.|
-| contextspatial  | Service | Audio, VR, AR Engine          | MIT          |
-| contextzero    | Service | Privacy, Voice Morphing       | MIT          |
-| contextworkshop| App     | IDE, Debugger                  | Proprietary  |
-| contextview    | Lib     | Nuxt SDK, AG-UI                | MIT          |
+### ContextUnit
 
-Source: `docs/unity/repositories.md`. Vision, ecosystem narrative, and audit: `docs/unity/ecosystem.md`, `docs/unity/audit_report.md`.
+Universal data envelope for all inter-service communication:
 
-## references
+```protobuf
+message ContextUnit {
+  string content = 1;
+  map<string, string> metadata = 2;
+  string media_type = 3;
+  repeated string tags = 4;
+}
+```
 
-- execution plan: `plans/execution_master_plan.md`
-- roadmap: `docs/roadmap.md`
-- deployment: `docs/deployment.md`
-- projects config: `docs/projects.md`
-- landing and ecosystem docs: `docs/unity/`
+### ContextToken
+
+Capability-based access token with signing, delegation chains, and instant revocation.  
+Full specification: `docs/security_architecture.md`.
+
+## Configuration Stack
+
+```
+Environment Variables (highest priority)
+    ↓
+.env file (service root)
+    ↓
+TOML config (settings.toml)
+    ↓
+Pydantic model defaults (lowest priority)
+```
+
+Each service defines its own config model extending `SharedConfig` from contextcore.
+
+## Licensing
+
+| Component | License |
+|-----------|---------|
+| contextcore, contextrouter, contextbrain, contextworker | Apache 2.0 |
+| contextcommerce, contextzero, contextview | Apache 2.0 |
+| contextshield | Commercial |
+
+## References
+
+- Plans & roadmap: `plans/readme.md`
+- Deployment: `docs/deployment.md`
+- Projects: `docs/projects.md`
+- Security: `docs/security_architecture.md`
+- Service reference: `services/<name>/<name>-fulldoc.md`
+- Vision & ecosystem: `docs/unity/ecosystem.md`
+- Repositories: `docs/unity/repositories.md`

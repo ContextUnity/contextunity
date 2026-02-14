@@ -124,11 +124,42 @@ Every module MUST export all public API in `__all__`.
 Every public import MUST be listed in the parent `__init__.py`.
 This is enforced by the contextcore-rules.md user rule.
 
+### 7. Exception Hierarchy Contract
+
+All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`:
+
+```python
+from contextcore.exceptions import ContextUnityError
+
+# ✅ Service-specific base:
+class ContextbrainError(ContextUnityError): pass
+
+# ✅ gRPC handlers from contextcore:
+from contextcore.exceptions import grpc_error_handler
+
+# ❌ NEVER: bare Exception, copy-paste of ErrorRegistry or gRPC handlers
+```
+
+Exception codes map to gRPC status codes via `get_grpc_status_code()` in `contextcore.exceptions`.
+
+| Error Code | gRPC Status |
+|------------|-------------|
+| `SECURITY_ERROR` | `PERMISSION_DENIED` |
+| `CONFIGURATION_ERROR` | `FAILED_PRECONDITION` |
+| `RETRIEVAL_ERROR` | `NOT_FOUND` |
+| `STORAGE_ERROR` / `DB_CONNECTION_ERROR` | `UNAVAILABLE` |
+| `MODEL_ERROR` | `INTERNAL` |
+| `INGESTION_ERROR` / `TRANSFORMER_ERROR` | `INVALID_ARGUMENT` |
+
 ## How to Run Contract Tests
 
 ```bash
 # From workspace root:
 uv run --project services/contextrouter pytest services/contextrouter/tests/unit/test_service_contracts.py -v
+
+# Exception contract tests:
+uv run --project services/contextbrain pytest services/contextbrain/tests/unit/test_exceptions_contract.py -v
+uv run --project services/contextrouter pytest services/contextrouter/tests/unit/test_exceptions_contract.py -v
 
 # Individual service tests:
 uv run --project services/contextzero pytest services/contextzero/tests/ -v
@@ -144,3 +175,6 @@ uv run --project services/contextcore pytest services/contextcore/tests/ -v
 4. **Token tenant check**: Empty `allowed_tenants` means admin (all tenants), NOT blocked
 5. **SecurityScopes empty**: Empty read/write scope means unrestricted, NOT denied
 6. **ContextUnit.from_protobuf** vs direct pb2 access: Always use SDK models when possible
+7. **Bare Exception subclass**: Service errors MUST inherit `ContextUnityError`, not `Exception`
+8. **Copy-pasted gRPC handlers**: Import `grpc_error_handler` from `contextcore.exceptions`
+

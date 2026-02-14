@@ -2,15 +2,40 @@
 
 > Unified security, signing, and secrets management strategy.
 
+updated: 2026-02-14
+status: active
+
 ## Overview
 
 ContextUnity uses a **capability-based access control** model via the **ContextUnit Protocol** (ContextToken + ContextUnit). Security is split between three packages:
 
 | Layer | Package | Visibility | Purpose |
 |-------|---------|------------|---------|
-| **Protocol** | `contextcore` | Public (MIT) | Token types, signing interfaces, UnsignedBackend |
-| **Privacy** | `contextzero` | Private | PII masking, anonymization, mapping store |
-| **Enforcement** | `contextshield` | Private (Pro) | Ed25519, KMS, DelegationChain, PolicyEngine, Revocation, AI Firewall |
+| **Protocol** | `contextcore` | Public (Apache 2.0) | Token types, signing interfaces, UnsignedBackend, token_utils |
+| **Privacy** | `contextzero` | Public (Apache 2.0) | PII masking, anonymization, persona engine, mapping store |
+| **Enforcement** | `contextshield` | Private (Commercial) | Ed25519, KMS, DelegationChain, PolicyEngine, Revocation, AI Firewall |
+
+### Package Boundaries
+
+```
+contextcore (PUBLIC)                 contextzero (PUBLIC)            contextshield (COMMERCIAL)
+────────────────────────────         ────────────────────────        ────────────────────────────
+SigningBackend Protocol              ZeroConfig (pydantic-settings)  Ed25519Backend (signing)
+SignedPayload (wire format)          anonymizer (pattern scanner)    KmsBackend (Cloud KMS)
+UnsignedBackend (dev mode)           masking/ (masker, unmasker,     DelegationChain (attenuation)
+ContextToken + TokenBuilder            scanner, store, tokens,       PolicyEngine (authorization)
+token_utils (serialize/parse,          encryption, config)           RevocationStore (async Redis)
+  gRPC/HTTP extract/create)          middleware (Router integration)  AI Firewall (Shield)
+SharedSecurityConfig                 persona (template injection)      InjectionValidator
+get_signing_backend() factory        proxy (anonymize/deanonymize)     JailbreakValidator
+permissions (defaults)               graph (LangGraph subgraph)        RAGContextValidator
+                                     qa (quality checks)               PIIValidator
+                                     service/ (gRPC interceptors)    ShieldMiddleware
+                                                                     AuditTrail
+                                                                     ComplianceChecker
+                                                                     TLS utilities
+                                                                     contextctl CLI
+```
 
 ---
 
@@ -35,10 +60,32 @@ token = builder.mint_root(
     user_ctx={"user_id": "u-001"},
     permissions=["brain:read", "brain:write", "commerce:read"],
     ttl_s=3600,
-    allowed_tenants=["traverse"],
+    allowed_tenants=["commerce"],       # Tenant isolation (empty = admin, all tenants)
+    user_id="u-001",                    # Human user identity (source of truth)
+    agent_id="rag-agent",               # Executing agent identity
+    user_namespace="pro",               # Access tier: "free", "pro", "admin", "system"
 )
-# token.revocation_id = "rev-XYZ789"  # Auto-generated
+
+# Auto-generated fields:
+# token.token_id      = "abc123..."      # Unique ID (secrets.token_urlsafe)
+# token.revocation_id = "rev-XYZ789"     # For instant revocation via RevocationStore
+# token.exp_unix      = 1739523600.0     # time.time() + ttl_s
 ```
+
+**ContextToken fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `token_id` | `str` | Unique identifier (auto-generated) |
+| `permissions` | `tuple[str, ...]` | Capability strings (e.g., `"brain:read"`, `"product:write"`) |
+| `allowed_tenants` | `tuple[str, ...]` | Tenant IDs this token can access. Empty = admin (all) |
+| `exp_unix` | `float \| None` | Expiration timestamp. `None` = no expiration |
+| `revocation_id` | `str \| None` | For instant revocation via `RevocationStore` |
+| `user_id` | `str \| None` | Human user identity. Agents cannot override |
+| `agent_id` | `str \| None` | Executing agent identity. Changed during delegation |
+| `user_namespace` | `str` | Access tier: `"default"`, `"free"`, `"pro"`, `"admin"`, `"system"` |
+
+**Key methods:** `is_expired()`, `has_permission(perm)`, `can_access_tenant(tenant_id)`, `can_read(scopes)`, `can_write(scopes)`
 
 #### Agent-Aware Minting (Router)
 
@@ -67,6 +114,8 @@ signed_str = serialize_token(token, backend=backend)
 # "ed25519-001.eyJ0b2tlbl9pZ...==.SIG=="
 ```
 
+Auto-discovery: if `contextshield` is installed and `SECURITY_ENABLED=true`, `get_signing_backend()` automatically creates the appropriate backend. If `contextshield` is not installed, falls back to `UnsignedBackend` with a warning.
+
 ### 3. Delegation Chain
 
 Cryptographic attenuation trail — each hop adds a signed restriction block:
@@ -94,10 +143,11 @@ assert chain.verify(worker_token, verifier=Ed25519Backend(public_key_path="keys/
 ```
 
 **Properties:**
-- Each block can ONLY restrict (never expand) the previous block
+- Each `AttenuationBlock` can ONLY restrict (never expand) the previous block
 - Signatures are chained — removing or reordering blocks invalidates the chain
 - No private key needed to verify — only the public key
 - Full audit trail: who delegated what, to whom, when
+- Effective permissions = intersection of ALL blocks in the chain
 
 ### 4. Verification
 
@@ -108,6 +158,9 @@ verifier = Ed25519Backend(public_key_path="keys/signing.pub")
 token = parse_token_string(signed_str, backend=verifier)
 # Returns ContextToken or None
 ```
+
+Wire format: `kid.payload_b64.signature_b64` (always 3 parts).
+Also supports legacy 2-part format for backward compatibility.
 
 ### 5. Instant Revocation
 
@@ -125,7 +178,12 @@ if await store.is_revoked(token.revocation_id):
 
 # Batch revoke (e.g., all tokens for a compromised user)
 await store.revoke_batch(["rev-001", "rev-002", "rev-003"], ttl=3600)
+
+# Audit: retrieve reason
+reason = await store.get_reason("rev-001")
 ```
+
+> Note: all RevocationStore methods are `async` (requires `redis[async]`).
 
 ---
 
@@ -172,35 +230,42 @@ result = engine.evaluate(token, context={
 | `TenantCondition` | Token can access tenant (supports context refs: `context.tenant_id`) |
 | `OperationCondition` | Request operation matches (read, write, etc.) |
 | `TimeCondition` | Current time within window (wraps midnight) |
-| `ContextCondition` | Custom context field equals/in_list check |
+| `ContextCondition` | Custom context field equals/in_list check (supports `token.*` refs) |
 
 **Evaluation Rules:**
-- Policies evaluated in priority order (higher first), then insertion order
+- Policies sorted by priority (descending), then insertion order
 - First matching policy wins
-- Default: **DENY** (secure by default)
+- Default: **DENY** (secure by default, configurable via `default_effect`)
 - `deny` always overrides `allow` at same priority
 
 ---
 
 ## AI Firewall
 
-Multi-layered prompt security with <1ms latency (Python), planned Rust/PyO3 acceleration:
+Multi-layered prompt security:
 
 ```python
-from contextshield.firewall import Shield, PIIValidator, RAGContextValidator
+from contextshield.firewall import Shield
 
 # Basic firewall check
-shield = Shield()
+shield = Shield(injection_enabled=True, jailbreak_enabled=True, fail_closed=True)
 result = shield.check(user_input="...", context="...")
 
-# PII detection (pattern-based + optional Presidio ML)
-pii = PIIValidator(strategy="pattern")
-pii_result = pii.check("Phone: +380501234567")
+if result.blocked:
+    print(result.reason)     # Human-readable reason
+    print(result.severity)   # LOW, MEDIUM, HIGH, CRITICAL
+    print(result.latency_ms) # Processing time
+    print(result.flags)      # List of ValidatorResult
 
-# RAG context validation (poisoning detection)
-rag = RAGContextValidator()
-safe_chunks, flagged = rag.filter_chunks(retrieved_chunks)
+# Convenience: raises ShieldBlockedError if blocked
+result = shield.filter_or_raise(user_input="...", context="...")
 ```
+
+**Validators:**
+- `InjectionValidator` — prompt injection detection (pattern-based)
+- `JailbreakValidator` — jailbreak attempt detection
+- `PIIValidator` — PII detection (pattern-based + optional Presidio ML)
+- `RAGContextValidator` — RAG context poisoning detection
 
 ### Router Middleware
 
@@ -218,6 +283,52 @@ result = await middleware.pre_llm_guard(
 
 ---
 
+## ContextZero — Privacy Layer
+
+PII anonymization with reversible masking per session:
+
+```python
+from contextzero.config import get_config
+from contextzero.masking.config import MaskingConfig
+from contextzero.proxy import ProxyService, ProxyRequest, DeanonymizeRequest
+
+config = get_config()  # ZeroConfig from env (CONTEXTZERO_* prefix)
+masking_config = MaskingConfig()  # Masking pipeline settings
+
+# Create proxy (each session gets ephemeral AES-256 keys)
+proxy = ProxyService.create(masking_config=masking_config, config=config)
+
+# Anonymize before LLM
+response = proxy.anonymize(ProxyRequest(
+    prompt="My phone is +380501234567",
+    session_id="sess-001",
+))
+# response.anonymized_prompt = "My phone is [PHONE_1]"
+# response.entities_masked = 1
+
+# Deanonymize after LLM response
+restored = proxy.deanonymize(DeanonymizeRequest(
+    text=llm_response,
+    session_id="sess-001",
+))
+
+# Destroy session — wipes keys from RAM, data is unrecoverable
+proxy.destroy_session("sess-001")
+```
+
+**Masking pipeline:**
+- `scanner` — detect PII entities (phone, email, IBAN, etc.)
+- `masker` — replace PII with placeholder tokens (reversible)
+- `unmasker` — restore original values from tokens
+- `store` — encrypted mapping store for token↔value pairs
+- `encryption` — Fernet-based (configurable) encrypted storage
+
+**Persona engine:** inject custom personality into prompts without exposing user identity.
+
+**LangGraph integration:** `contextzero.graph` provides subgraph nodes for automatic anonymization in agent pipelines.
+
+---
+
 ## Audit Trail
 
 Structured JSON-lines security event logging:
@@ -232,7 +343,7 @@ trail.log_token_operation("mint", token_id="tok-xyz", actor="admin")
 trail.log_policy_decision(effect="deny", policy_name="admin-only")
 ```
 
-**Event Types:** `shield.check`, `shield.block`, `token.mint`, `token.verify`, `token.revoke`, `policy.allow`, `policy.deny`
+**Event Types:** `shield.check`, `shield.block`, `token.mint`, `token.verify`, `token.verify_fail`, `token.revoke`, `policy.evaluate`, `policy.deny`, `delegation.create`, `delegation.attenuate`, `key.rotate`, `key.generate`, `pii.mask`, `pii.unmask`, `pii.leak_detected`
 
 ---
 
@@ -251,6 +362,8 @@ print(report.summary())
 # Score: 80% (8/10 checks passed)
 # Critical: 0, Warnings: 2
 ```
+
+Checks include: encryption key presence, signing backend configuration, audit log path, key permissions, TLS status, and more.
 
 ---
 
@@ -280,7 +393,7 @@ backend = KmsBackend(
 
 ### UnsignedBackend (Development)
 
-Default when `SECURITY_ENABLED=false`. Tokens are not signed.
+Default when `SECURITY_ENABLED=false` or `contextshield` not installed. Tokens are base64-encoded but NOT cryptographically signed.
 
 ---
 
@@ -315,10 +428,9 @@ python -m contextshield rotate --out keys/ --old-kid key-001 --new-kid key-002
 ### Rotation
 
 1. Generate new keypair with new kid (e.g., `ed25519-002`)
-2. Add new kid to `SIGNING_ALLOWED_KIDS=ed25519-001,ed25519-002`
-3. Deploy public key to all verifiers
-4. Switch signer to new kid: `SIGNING_KEY_ID=ed25519-002`
-5. After all tokens signed with old kid expire, remove old kid from allowlist
+2. Deploy new public key to all verifiers first
+3. Switch signer to new kid: `SIGNING_KEY_ID=ed25519-002`
+4. After all tokens signed with old kid expire, remove old key
 
 ### Storage
 
@@ -330,46 +442,80 @@ python -m contextshield rotate --out keys/ --old-kid key-001 --new-kid key-002
 
 ---
 
-## Architecture Summary
-
-```
-contextcore (PUBLIC)                 contextzero (PRIVATE)          contextshield (PRIVATE Pro)
-────────────────────────────         ────────────────────────       ────────────────────────────
-SigningBackend Protocol              PIIMasker (tokenize/mask)      Ed25519Backend (signing)
-UnsignedBackend (dev mode)           PIIUnmasker (restore)          KmsBackend (Cloud KMS)
-ContextToken + TokenBuilder          MappingStore (encrypted)       DelegationChain (attenuation)
-token_utils (serialize/parse)        FernetBackend (AES)            PolicyEngine (authorization)
-SharedSecurityConfig                                                RevocationStore (Redis)
-                                                                    AI Firewall (Shield)
-                                                                    PIIValidator (detect/block)
-                                                                    RAGContextValidator
-                                                                    ShieldMiddleware
-                                                                    AuditTrail
-                                                                    ComplianceChecker
-                                                                    contextctl CLI
-```
-
----
-
 ## Environment Variables
+
+### Core Security (SharedSecurityConfig)
+
+These env vars are read by `contextcore.config.load_shared_config_from_env()` and used by ALL services:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SECURITY_ENABLED` | `false` | Master switch for security enforcement |
-| `SECURITY_SIGNING_BACKEND` | `ed25519` | Backend: `ed25519` or `kms` |
-| `SHIELD_SIGNING_KEY_ID` | `ed25519-001` | Active key identifier |
-| `SHIELD_PRIVATE_KEY_PATH` | — | Path to Ed25519 private key (signer only) |
-| `SHIELD_PUBLIC_KEY_PATH` | — | Path to Ed25519 public key (verifier) |
+| `SECURITY_ENABLED` | `false` | Master switch — enable security enforcement |
+| `SIGNING_BACKEND` | `ed25519` | Backend: `ed25519` or `kms` |
+| `SIGNING_KEY_ID` | `ed25519-001` | Active key identifier (kid) |
+| `SIGNING_ALLOWED_KIDS` | — | Comma-separated kid allowlist (rotation support) |
+| `SIGNING_PRIVATE_KEY_PATH` | — | Ed25519 private key path (signer only) |
+| `SIGNING_PUBLIC_KEY_PATH` | — | Ed25519 public key path (verifier) |
 | `KMS_KEY_RESOURCE` | — | Google Cloud KMS key resource name |
-| `REVOCATION_KEY_PREFIX` | `contextunity:revoked` | Redis key prefix for revoked tokens |
-| `SHIELD_AUDIT_LOG_PATH` | — | Path for audit log file (JSON-lines) |
-| `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store |
+| `TOKEN_TTL_SECONDS` | `3600` | Default token TTL in seconds |
+| `TOKEN_ISSUER` | — | Token issuer identifier |
+
+### ContextShield-Specific
+
+Used by Shield CLI (`contextctl`) and compliance checker:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SHIELD_PRIVATE_KEY_PATH` | — | Alias for key path (used by CLI output) |
+| `SHIELD_PUBLIC_KEY_PATH` | — | Alias for key path (used by CLI output) |
+| `SHIELD_SIGNING_KEY_ID` | — | Alias for kid (used by CLI and rotation) |
+| `SHIELD_AUDIT_LOG_PATH` | — | Audit log file path (JSON-lines) |
+| `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store encryption |
+| `CONTEXTSHIELD_ENABLED` | `true` | Middleware master toggle |
+
+### gRPC TLS
+
+| Variable | Default | Description |
+|----------|---------|-------------|
 | `GRPC_TLS_ENABLED` | `false` | Enable TLS for gRPC channels |
 | `GRPC_TLS_CA_CERT` | — | CA certificate path |
 | `GRPC_TLS_CLIENT_CERT` | — | Client certificate for mTLS |
 | `GRPC_TLS_CLIENT_KEY` | — | Client private key for mTLS |
-| `CONTEXTSHIELD_ENABLED` | `true` | Middleware master toggle |
+| `GRPC_TLS_SERVER_CERT` | — | Server certificate path |
+| `GRPC_TLS_SERVER_KEY` | — | Server private key path |
+
+### ContextZero
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CONTEXTZERO_ENABLED` | `false` | Enable privacy proxy |
+| `CONTEXTZERO_ANONYMIZE_OUTBOUND` | `true` | Mask PII before LLM calls |
+| `CONTEXTZERO_RESTORE_INBOUND` | `true` | Unmask PII in LLM responses |
+| `CONTEXTZERO_PERSONA_ENABLED` | `false` | Enable persona injection |
+| `CONTEXTZERO_DEFAULT_PERSONA` | `neutral` | Default persona template |
+| `CONTEXTZERO_TOKEN_TTL_SECONDS` | `3600` | Ephemeral masking token TTL |
+| `CONTEXTZERO_SECURITY_ENABLED` | `false` | Enforce gRPC token permissions |
+| `CONTEXTZERO_AUDIT_ENABLED` | `true` | Log anonymization events |
+
+### Per-Service Overrides
+
+Services can override core security vars with prefixed versions:
+
+| Variable | Used by | Description |
+|----------|---------|-------------|
+| `CONTEXTROUTER_SECURITY_ENABLED` | Router | Token enforcement override (default: `true`) |
+| `CONTEXTROUTER_PRIVATE_KEY_PATH` | Router | Private key for signing (overrides `SIGNING_PRIVATE_KEY_PATH`) |
+| `CONTEXTBRAIN_SECURITY_ENABLED` | Brain | Token verification override |
+| `CONTEXTBRAIN_PRIVATE_KEY_PATH` | Brain | Key path for verifying (overrides `SIGNING_*_KEY_PATH`) |
 
 ---
+
+## References
+
+- Architecture: `docs/architecture.md`
+- Deployment: `docs/deployment.md`
+- Shield .env: `services/contextshield/.env.example`
+- Zero .env: `services/contextzero/.env.example`
+- Plans: `plans/readme.md`
 
 *Last updated: February 2026*

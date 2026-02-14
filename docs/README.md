@@ -13,14 +13,11 @@
 ## Canonical Status Tracking
 
 - Plans overview: `plans/readme.md`
-- Documentation alignment tracker: `docs/documentation_alignment.md`
-- Shield/Zero integration status: `docs/shield_zero_integration_status.md`
 - Consolidated architecture docs:
-  - `docs/architecture.md`
-  - `docs/deployment.md`
-  - `docs/projects.md`
-  - `docs/roadmap.md`
-  - `docs/traceability.md`
+  - `docs/architecture.md` — service mesh, protocols, design principles
+  - `docs/deployment.md` — local startup, endpoints, infrastructure
+  - `docs/projects.md` — project integration, SDK usage, conventions
+  - `docs/security_architecture.md` — token lifecycle, signing, policy engine, privacy
 
 ## Documentation Sites
 
@@ -42,12 +39,9 @@ docs/
 ├── router/        # ContextRouter documentation (contextrouter.dev)
 ├── brain/         # ContextBrain documentation (contextbrain.dev)
 ├── commerce/      # ContextCommerce documentation (contextcommerce.dev)
-├── shield/        # ContextShield documentation (contextshield.dev) - Coming soon
-├── zero/          # ContextZero documentation (contextzero.dev) - Coming soon
 ├── worker/        # ContextWorker documentation (contextworker.dev)
-├── spatial/       # ContextSpatial documentation (contextspatial.dev) - Coming soon
-├── view/          # ContextView documentation (contextview.dev) - Coming soon
-└── workshop/      # ContextWorkshop documentation (contextworkshop.dev) - Coming soon
+├── view/          # ContextView documentation — coming soon
+└── spatial/       # ContextSpatial documentation — coming soon
 ```
 
 ## Technology Stack

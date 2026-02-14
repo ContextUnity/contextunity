@@ -187,6 +187,16 @@ uv run pytest services/contextzero/tests/ -v
 - `pydantic-settings` — configuration
 - `cryptography` (optional) — Fernet encryption for production
 
----
+## ContextUnity Ecosystem
 
-*ContextZero provides enterprise-grade privacy and persona management for the ContextUnity ecosystem.*
+| Service | Role | Documentation |
+|---|---|---|
+| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts | [contextcore.dev](https://contextcore.dev) |
+| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage | [contextbrain.dev](https://contextbrain.dev) |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
+| **ContextZero** | Privacy proxy — PII anonymization | *you are here* |
+
+## License
+
+This project is licensed under the terms specified in [LICENSE.md](LICENSE.md).

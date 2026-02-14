@@ -1,8 +1,8 @@
 # documentation alignment matrix
 
-updated: 2026-02-13
+updated: 2026-02-14
 status: in progress
-canonical execution plan: `plans/execution_master_plan.md`
+canonical plans overview: `plans/readme.md`
 
 ## scope
 

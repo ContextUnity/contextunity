@@ -17,9 +17,11 @@ members = [
     "contextcore",
     "contextrouter",
     "contextshield",
+    "contextspatial",
     "contextunity",
     "contextview",
     "contextworker",
+    "contextworkshop",
     "contextzero",
 ]
 
@@ -741,7 +743,7 @@ wheels = [
 
 [[package]]
 name = "contextbrain"
-version = "0.14.0"
+version = "0.15.1"
 source = { editable = "services/contextbrain" }
 dependencies = [
     { name = "click" },
@@ -961,7 +963,7 @@ dev = [
 
 [[package]]
 name = "contextcommerce"
-version = "0.3.0"
+version = "0.3.2"
 source = { editable = "services/contextcommerce" }
 dependencies = [
     { name = "asgiref" },
@@ -1077,7 +1079,7 @@ dev = [
 
 [[package]]
 name = "contextcore"
-version = "0.3.1"
+version = "0.4.1"
 source = { editable = "services/contextcore" }
 dependencies = [
     { name = "grpcio" },
@@ -1125,7 +1127,7 @@ dev = [
 
 [[package]]
 name = "contextrouter"
-version = "0.14.0"
+version = "0.15.1"
 source = { editable = "services/contextrouter" }
 dependencies = [
     { name = "click" },
@@ -1327,7 +1329,7 @@ dev = [
 
 [[package]]
 name = "contextshield"
-version = "0.3.1"
+version = "0.4.1"
 source = { editable = "services/contextshield" }
 dependencies = [
     { name = "contextcore" },
@@ -1374,8 +1376,37 @@ requires-dist = [
 provides-extras = ["kms", "presidio", "telemetry", "redis", "dev"]
 
 [[package]]
+name = "contextspatial"
+version = "0.1.0"
+source = { editable = "services/contextspatial" }
+dependencies = [
+    { name = "contextcore" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "contextcore", editable = "services/contextcore" },
+    { name = "pydantic", specifier = ">=2.6.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "pytest-asyncio", specifier = ">=0.21.0" },
+    { name = "ruff", specifier = ">=0.14.0" },
+]
+
+[[package]]
 name = "contextunity"
-version = "0.2.0"
+version = "0.3.1"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -1396,7 +1427,7 @@ dev = [
 
 [[package]]
 name = "contextview"
-version = "0.2.0"
+version = "0.3.1"
 source = { editable = "services/contextview" }
 dependencies = [
     { name = "celery" },
@@ -1435,7 +1466,7 @@ dev = [
 
 [[package]]
 name = "contextworker"
-version = "0.3.0"
+version = "0.4.1"
 source = { editable = "services/contextworker" }
 dependencies = [
     { name = "grpcio" },
@@ -1473,8 +1504,27 @@ dev = [
 ]
 
 [[package]]
+name = "contextworkshop"
+version = "0.1.0"
+source = { editable = "services/contextworkshop" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "ruff", specifier = ">=0.14.0" },
+]
+
+[[package]]
 name = "contextzero"
-version = "0.1.1"
+version = "0.2.1"
 source = { editable = "services/contextzero" }
 dependencies = [
     { name = "pydantic" },

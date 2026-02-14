@@ -177,3 +177,26 @@ Every ContextUnity project follows this pattern:
 2. **Brain** = All data storage (vectors, facts, posts)
 3. **Temporal** = All workflow orchestration (not manual scheduling)
 4. **Your Project** = Activities, UI, and project-specific config
+
+### 9. Error Handling (Centralized)
+
+All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`.
+
+```python
+# ✅ CORRECT: Service-specific error inherits from core hierarchy
+from contextcore.exceptions import ContextUnityError
+class ContextbrainError(ContextUnityError): pass
+
+# ✅ CORRECT: Use gRPC error handler from contextcore
+from contextcore.exceptions import grpc_error_handler
+
+@grpc_error_handler
+async def MyMethod(self, request, context):
+    raise StorageError("DB failed")  # Auto-mapped to UNAVAILABLE
+
+# ❌ FORBIDDEN: Bare Exception subclass
+class MyError(Exception): pass  # WILL NOT be caught by gRPC handler!
+
+# ❌ FORBIDDEN: Copy-pasting ErrorRegistry or gRPC handler code
+```
+

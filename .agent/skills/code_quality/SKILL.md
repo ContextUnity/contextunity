@@ -61,11 +61,11 @@ All projects follow the same pattern:
 
 | Project | Directory | Test Command |
 |---------|-----------|--------------|
-| contextcore | `cu/contextcore` | `uv run pytest tests/ -v` |
-| contextbrain | `cu/contextbrain` | `uv run pytest tests/ -v` |
-| contextrouter | `cu/contextrouter` | `uv run pytest tests/ -v` |
-| contextworker | `cu/contextworker` | `uv run pytest tests/ -v` |
-| contextcommerce | `cu/contextcommerce` | `uv run python manage.py test` |
+| contextcore | `services/contextcore` | `uv run --package contextcore pytest` |
+| contextbrain | `services/contextbrain` | `uv run --package contextbrain pytest` |
+| contextrouter | `services/contextrouter` | `uv run --package contextrouter pytest` |
+| contextworker | `services/contextworker` | `uv run --package contextworker pytest` |
+| contextcommerce | `services/contextcommerce` | `uv run --package contextcommerce pytest` |
 
 ## CI Integration
 

@@ -15,6 +15,8 @@ import hashlib
 import logging
 from dataclasses import dataclass, field
 
+from contextcore.exceptions import SecurityError
+
 logger = logging.getLogger(__name__)
 
 
@@ -164,10 +166,16 @@ class PostMaskScanner:
         return leaks
 
 
-class PIILeakageError(Exception):
-    """Raised when PII is detected in masked data."""
+class PIILeakageError(SecurityError):
+    """Raised when PII is detected in masked data.
+
+    Inherits from contextcore.exceptions.SecurityError so that gRPC error
+    handlers map this to PERMISSION_DENIED automatically.
+    """
+
+    code: str = "PII_LEAKAGE"
 
     def __init__(self, leaks: list[PIILeak]) -> None:
         self.leaks = leaks
         details = ", ".join(f"{leak.column}[{leak.row}]:{leak.leak_type}" for leak in leaks[:5])
-        super().__init__(f"PII detected in {len(leaks)} location(s): {details}")
+        super().__init__(message=f"PII detected in {len(leaks)} location(s): {details}")

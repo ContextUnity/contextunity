@@ -1,11 +1,22 @@
 # ContextZero — Agent instructions
 
-Privacy: anonymization, personas. Stub or early implementation.
+Privacy layer: PII anonymization, persona engine, proxy service, LangGraph privacy subgraph.
 
 - **Entry**: `services/contextzero/`
+- **Key modules**:
+  - `proxy.py` — ProxyService (anonymize/deanonymize lifecycle)
+  - `anonymizer.py` — Core anonymization engine
+  - `masking/` — MaskingConfig, Masker, Unmasker
+  - `persona.py` — PersonaEngine (built-in personas)
+  - `graph.py` — LangGraph privacy subgraph (registered in Router dispatcher)
+  - `middleware.py` — Request/response middleware
+  - `qa.py` — Quality assurance for anonymization
+  - `service/` — gRPC ZeroServicer
+  - `config.py` — ZeroConfig
+- **Tests**: `uv run --package contextzero pytest`
 - **Docs**:
   - plans: `plans/zero/`
-  - service reference target: `services/contextzero/contextzero-fulldoc.md` (create/update when service scope expands)
+  - service reference: `services/contextzero/contextzero-fulldoc.md`
 - **Trackers**:
-  - execution: `plans/execution_master_plan.md`
-  - doc sync: `docs/documentation_alignment.md`
+  - plans: `plans/readme.md`
+  - doc sync: `plans/documentation_alignment_matrix.md`

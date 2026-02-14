@@ -1,56 +1,68 @@
-"""
-Tests for WorkerConfig.
+"""Tests for WorkerConfig."""
 
-NOTE: GardenerConfig, service_name, from_env() etc. were part of a design spec
-that has not been implemented yet. Those tests are kept as a reminder but skipped.
-"""
+from __future__ import annotations
 
-import pytest
-from contextworker.config import WorkerConfig
+from contextworker.config import WorkerConfig, get_config
 
 
 class TestWorkerConfig:
     """Test WorkerConfig defaults and environment loading."""
 
     def test_default_values(self):
-        """Test WorkerConfig has correct defaults."""
         config = WorkerConfig()
 
         assert config.log_level == "INFO"
         assert config.temporal_host == "localhost:7233"
         assert config.temporal_namespace == "default"
+        assert config.worker_port == 50052
 
     def test_brain_endpoint_default(self):
-        """Test brain endpoint default."""
         config = WorkerConfig()
-
         assert config.brain_endpoint == "localhost:50051"
 
     def test_custom_env_values(self, monkeypatch):
-        """Test WorkerConfig loads from environment."""
+        """WorkerConfig reads from environment variables."""
         monkeypatch.setenv("TEMPORAL_HOST", "temporal.prod:7233")
         monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+        monkeypatch.setenv("WORKER_PORT", "50099")
 
-        # Reset singleton
+        # Reset singleton so fresh config is created
         import contextworker.config as cfg
 
-        cfg._config = None
+        monkeypatch.setattr(cfg, "_config", None)
 
         config = WorkerConfig()
 
         assert config.temporal_host == "temporal.prod:7233"
         assert config.log_level == "DEBUG"
+        assert config.worker_port == 50099
 
-        # Restore singleton
-        cfg._config = None
+    def test_brain_endpoint_from_env(self, monkeypatch):
+        """CONTEXT_BRAIN_URL env var maps to brain_endpoint."""
+        monkeypatch.setenv("CONTEXT_BRAIN_URL", "brain.remote:50051")
+
+        config = WorkerConfig()
+        assert config.brain_endpoint == "brain.remote:50051"
 
 
-@pytest.mark.skip(reason="GardenerConfig not yet implemented — design spec only")
-class TestGardenerConfig:
-    """Test GardenerConfig defaults and validation (design spec)."""
+class TestGetConfig:
+    """Test get_config() singleton."""
 
-    def test_default_values(self):
-        pass
+    def test_returns_singleton(self, monkeypatch):
+        import contextworker.config as cfg
 
-    def test_custom_values(self):
-        pass
+        monkeypatch.setattr(cfg, "_config", None)
+
+        c1 = get_config()
+        c2 = get_config()
+        assert c1 is c2
+
+    def test_reset_creates_new(self, monkeypatch):
+        import contextworker.config as cfg
+
+        monkeypatch.setattr(cfg, "_config", None)
+
+        c1 = get_config()
+        monkeypatch.setattr(cfg, "_config", None)
+        c2 = get_config()
+        assert c1 is not c2

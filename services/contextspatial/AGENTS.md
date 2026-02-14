@@ -1,11 +1,12 @@
 # ContextSpatial — Agent instructions
 
-Immersive: VR/AR, spatial data, audio pipeline. Stub or early implementation.
+Geospatial intelligence layer: location indexing, spatial search, geographic data processing (planned).
 
 - **Entry**: `services/contextspatial/`
+- **Status**: Scaffold — package structure created, implementation planned.
 - **Docs**:
   - plans: `plans/spatial/`
-  - service reference target: `services/contextspatial/contextspatial-fulldoc.md` (create/update when service scope expands)
+  - service reference: `services/contextspatial/contextspatial-fulldoc.md` (create when implementation starts)
 - **Trackers**:
-  - execution: `plans/execution_master_plan.md`
-  - doc sync: `docs/documentation_alignment.md`
+  - plans: `plans/readme.md`
+  - doc sync: `plans/documentation_alignment_matrix.md`

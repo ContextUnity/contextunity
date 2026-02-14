@@ -10,5 +10,5 @@ Frontend/control-plane layer: dashboard UI, admin gRPC service, analytics views.
   - plans: `plans/view/`
   - when functionality changes: update `contextview-fulldoc.md`
 - **Trackers**:
-  - execution: `plans/execution_master_plan.md`
-  - doc sync: `docs/documentation_alignment.md`
+  - plans: `plans/readme.md`
+  - doc sync: `plans/documentation_alignment_matrix.md`

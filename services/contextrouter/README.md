@@ -206,7 +206,6 @@ export PERPLEXITY_API_KEY="pplx-..."
 
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
 - [Security guide](https://contextrouter.dev/guides/security/) — includes Dispatcher REST API `allowed_tools` / `denied_tools`
-- [Roadmap](../../docs/roadmap.md) — current priorities and execution direction
 
 ## Contributing
 

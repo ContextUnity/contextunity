@@ -4,7 +4,17 @@ Guidance for AI agents and contributors working in the ContextUnity monorepo.
 
 ## Repo layout
 
-- **services/** — Core packages: contextcore, contextbrain, contextrouter, contextworker, contextcommerce, contextview, contextshield, contextspatial, contextworkshop, contextzero
+- **services/** — All platform services:
+  - `contextcore` — Kernel: shared types, ContextUnit protocol, gRPC contracts, signing, **centralized exceptions**
+  - `contextbrain` — Memory: vector storage, knowledge graph, taxonomy, gRPC service
+  - `contextrouter` — Gateway: LangGraph agents, LLM routing, RAG, plugin system
+  - `contextworker` — Executor: Temporal workflows, schedules, agent registry
+  - `contextcommerce` — Platform: Django Oscar PIM, harvester, product matching
+  - `contextshield` — Security: AI Firewall, policy engine, compliance, audit, signing backends
+  - `contextzero` — Privacy: PII anonymization, persona engine, proxy service
+  - `contextview` — Dashboard: admin UI, MCP server, observability
+  - `contextspatial` — Geo: geospatial intelligence (planned)
+  - `contextworkshop` — DevOps: CI/CD pipelines, deployment automation (planned)
 - **docs/** — Doc sites (Astro) per component + root-level .md (architecture, deployment). Service-specific reference stays in **services/\<name\>/\<name\>-fulldoc.md** (do not move to root).
 - **plans/** — All implementation plans (by theme); single source of truth. No plans live under services/. See plans/readme.md.
 - **tests/** — Root-level tests; **tests/integration/** — cross-service integration tests; unit tests stay in **services/\<svc\>/tests/**
@@ -16,14 +26,51 @@ Guidance for AI agents and contributors working in the ContextUnity monorepo.
 - **Run services**: `./infrastructure/scripts/start_contextunity_services.sh services` (Brain, Router, Worker). Set `PROJECTS_ROOT` if projects live in another repo (e.g. cu-projects).
 - **PyPI**: Build and publish per-service via `uv build` in each `services/<name>/`; see `infrastructure/` for deploy/publish scripts.
 
-## Skills and conventions
+## Agent governance
 
-- **.agent/** — Shared skills and workflow descriptions for agents
+### Rules (always loaded — `rules/`)
+Rules are **mandatory constraints** injected into every agent session via `<MEMORY>`. They define what MUST and MUST NOT be done.
+
+| Rule File | Scope |
+|-----------|-------|
+| `global-rules.md` | ContextUnit protocol, type safety, git, async-first |
+| `service-integration-rules.md` | gRPC patterns, Temporal, Brain storage, embeddings |
+| `agent-workflow-rules.md` | Planning mode, sub-agent delegation, verification, regression analysis |
+| `agent-quality-rules.md` | Code review standards, tech debt management, lessons loop, SOLID/DRY |
+| `no-business-logic-in-packages.md` | Project isolation, no hardcoded tenant/names in packages |
+| `context*-rules.md` | Per-service specific constraints |
+
+### Skills (on-demand — `.agent/skills/`)
+Skills are **operational procedures** — "how to do X". Agent sees the list, reads SKILL.md when relevant.
+
+| Skill | Purpose |
+|-------|---------|
+| `planning` | Enter planning mode, write `.agent/todo.md`, manage execution |
+| `lessons` | Self-improvement loop, categorized learnings in `.agent/lessons.md` |
+| `brain_ops` | Manage Brain: storage, vectors, graph, gRPC |
+| `router_ops` | Manage Router: agents, RAG, plugins |
+| `worker_ops` | Manage Worker: Temporal workflows, schedules, registry |
+| `commerce_ops` | Manage Commerce: PIM, harvester, taxonomy |
+| `view_ops` | Manage View: dashboard, MCP server, observability |
+| `contextcore` | Kernel: type system, ContextUnit protocol, contracts |
+| `brain_connection` | How to connect to Brain via gRPC |
+| `service_contracts` | Cross-service API contract verification |
+| `new_project` | Scaffold a new ContextUnity project |
+| `code_quality` | Run ruff, pytest, formatting checks |
+
+### Agent runtime files (`.agent/`)
+| File | Purpose |
+|------|---------|
+| `.agent/todo.md` | Active task plans with checkboxes (created per-task) |
+| `.agent/backlog.md` | Tech debt discovered during work — never fix inline |
+| `.agent/lessons.md` | Categorized learnings: `[ARCH]` `[SYNTAX]` `[LOGIC]` `[PROCESS]` `[SECURITY]` `[PERF]` |
+
+### Conventions
 - **Per-service AGENTS.md** — In each `services/<name>/AGENTS.md` (if present) for service-specific context, main entry points, and test commands
 - Prefer editing code and docs in the appropriate service directory; keep cross-cutting docs in **docs/** and **plans/**.
 - Canonical execution and alignment trackers:
-  - `plans/execution_master_plan.md`
-  - `docs/documentation_alignment.md`
+  - `plans/readme.md`
+  - `plans/documentation_alignment_matrix.md`
 
 ## Configuration (STRICT — single entry, no project .env outside config)
 
@@ -51,6 +98,15 @@ Guidance for AI agents and contributors working in the ContextUnity monorepo.
 - ContextUnity **does not** import or reference application project code directly. Project-specific paths (harvester config, sync_products, Brain taxonomy) are driven by **env**: `PROJECTS_ROOT`, `HARVESTER_CONFIG_DIR`, `CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH`, `CONTEXTBRAIN_PROJECT_PATH`, etc.
 - Application projects (e.g. in cu-projects) talk to Brain/Router/Worker via **gRPC** only, using **contextcore** SDK and `CONTEXT_BRAIN_URL`, `CONTEXT_ROUTER_URL`, `CONTEXT_WORKER_URL`.
 
+## Error handling (STRICT — centralized hierarchy)
+
+- **All service exceptions** MUST inherit from `contextcore.exceptions.ContextUnityError`. Never subclass bare `Exception`.
+- **gRPC error handlers** (`grpc_error_handler`, `grpc_stream_error_handler`) are in `contextcore.exceptions` — never copy-paste them.
+- **Service-specific bases**: `ContextbrainError(ContextUnityError)`, `ContextrouterError(ContextUnityError)` — thin, no logic.
+- **Security subclasses**: `ShieldBlockedError → SecurityError`, `PIILeakageError → SecurityError`.
+- **ErrorRegistry** maps error codes to exception classes — one global instance in `contextcore.exceptions`.
+
 ## Communication
 
 - All services use **gRPC** and the **ContextUnit** protocol; protos in `services/contextcore/protos/`.
+

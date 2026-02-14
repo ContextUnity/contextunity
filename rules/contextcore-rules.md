@@ -95,12 +95,69 @@ ContextToken validates against `ContextUnit.security` (SecurityScopes) for acces
 - NEVER write inline HMAC/crypto code in services
 - ALWAYS pass `backend=` or `secret_key=` explicitly, avoid env fallbacks
 
+## Centralized Exception Hierarchy (`contextcore.exceptions`)
+
+All services MUST use the unified exception hierarchy from `contextcore.exceptions`.
+
+### Base Class
+```python
+from contextcore.exceptions import ContextUnityError  # Base for ALL service errors
+```
+
+### Hierarchy
+```
+ContextUnityError           ← base for everything
+├── ConfigurationError      ← CONFIGURATION_ERROR
+├── SecurityError           ← SECURITY_ERROR
+│   ├── ShieldBlockedError  ← (contextshield)
+│   └── PIILeakageError     ← (contextzero)
+├── ProviderError           ← PROVIDER_ERROR
+│   └── StorageError        ← STORAGE_ERROR
+│       └── DatabaseConnectionError
+├── RetrievalError          ← RETRIEVAL_ERROR
+├── ModelError              ← MODEL_ERROR
+├── IngestionError          ← INGESTION_ERROR
+├── ConnectorError          ← CONNECTOR_ERROR
+├── TransformerError        ← TRANSFORMER_ERROR
+├── GraphBuilderError       ← GRAPH_BUILDER_ERROR
+└── IntentDetectionError    ← INTENT_ERROR
+```
+
+### Service-specific subclasses
+Services define ONLY their base class — no re-exports of shared exceptions:
+```python
+# contextbrain/core/exceptions.py — ENTIRE file:
+from contextcore.exceptions import ContextUnityError
+class ContextbrainError(ContextUnityError): pass
+
+# All other exceptions import from contextcore directly:
+from contextcore.exceptions import StorageError, grpc_error_handler
+```
+
+### gRPC Error Handlers (from contextcore)
+```python
+from contextcore.exceptions import grpc_error_handler, grpc_stream_error_handler
+
+@grpc_error_handler        # For unary RPCs
+async def MyMethod(self, request, context): ...
+
+@grpc_stream_error_handler  # For streaming RPCs
+async def MyStream(self, request, context): yield ...
+```
+
+### 🚫 FORBIDDEN
+- Defining exceptions that inherit from bare `Exception` — ALWAYS use `ContextUnityError`
+- Copy-pasting ErrorRegistry or gRPC handlers — import from `contextcore.exceptions`
+- Re-exporting shared exceptions from service modules — ONE import path only (`contextcore.exceptions`)
+- Defining `get_grpc_status_code()` locally — it lives in `contextcore.exceptions`
+
 ## Technical Standards
 1. **Pydantic Validation**: All payload validation via Pydantic models
 2. **SDK Wrapper**: All common operations exposed via `BrainClient`/`WorkerClient`
 3. **gRPC Contracts**: `.proto` files define service boundaries (ContextUnit only)
 4. **SharedConfig + SharedSecurityConfig**: Pydantic settings for cross-service configuration
 5. **SigningBackend**: Token signing/verification in `contextcore.signing`
+6. **Exception Hierarchy**: All errors inherit from `ContextUnityError` in `contextcore.exceptions`
 
 ## 🚫 Configuration Rules (STRICT)
 1. **No direct `os.getenv()`** for managed settings — use config objects
