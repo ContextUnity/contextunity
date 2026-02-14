@@ -77,23 +77,19 @@ class ContextUnit(BaseModel):
             )
             cot_steps.append(cot_pb)
 
-        # Convert metrics to protobuf
-        metrics_pb = None
-        if self.metrics:
-            metrics_pb = pb_module.UnitMetrics(
-                latency_ms=self.metrics.latency_ms,
-                cost_usd=self.metrics.cost_usd,
-                tokens_used=self.metrics.tokens_used,
-                cost_limit_usd=self.metrics.cost_limit_usd,
-            )
+        # Convert metrics to protobuf — always create (Pydantic provides defaults)
+        metrics_pb = pb_module.UnitMetrics(
+            latency_ms=self.metrics.latency_ms if self.metrics else 0,
+            cost_usd=self.metrics.cost_usd if self.metrics else 0.0,
+            tokens_used=self.metrics.tokens_used if self.metrics else 0,
+            cost_limit_usd=self.metrics.cost_limit_usd if self.metrics else 0.0,
+        )
 
-        # Convert security scopes to protobuf
-        security_pb = None
-        if self.security:
-            security_pb = pb_module.SecurityScopes(
-                read=list(self.security.read),
-                write=list(self.security.write),
-            )
+        # Convert security scopes to protobuf — always create
+        security_pb = pb_module.SecurityScopes(
+            read=list(self.security.read) if self.security else [],
+            write=list(self.security.write) if self.security else [],
+        )
 
         unit_pb = pb_module.ContextUnit(
             unit_id=str(self.unit_id),
@@ -142,11 +138,17 @@ class ContextUnit(BaseModel):
                 write=list(unit_pb.security.write),
             )
 
+        from google.protobuf.json_format import MessageToDict
+
+        # MessageToDict does deep conversion (nested Struct/ListValue → dict/list)
+        # plain dict() only converts top level, leaving nested protobuf objects
+        payload = MessageToDict(unit_pb.payload) if unit_pb.payload else {}
+
         return cls(
             unit_id=UUID(unit_pb.unit_id) if unit_pb.unit_id else uuid4(),
             trace_id=UUID(unit_pb.trace_id) if unit_pb.trace_id else uuid4(),
             parent_unit_id=UUID(unit_pb.parent_unit_id) if unit_pb.parent_unit_id else None,
-            payload=dict(unit_pb.payload),
+            payload=payload,
             provenance=list(unit_pb.provenance),
             chain_of_thought=cot_steps,
             metrics=metrics,
