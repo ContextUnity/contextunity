@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% load brain_filters %}
+
+{% block title %}Trace {{ trace_id|truncatechars:12 }} — ContextUnity{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+    <a href="{% url 'dashboard:traces_search' %}" class="text-[var(--cm-muted)] text-xs no-underline hover:underline">← Back to Traces</a>
+    <h1 class="text-2xl font-bold mt-1 mb-1">📊 Trace Detail</h1>
+    <p class="text-sm text-[var(--cm-muted)] font-mono">{{ trace_id }}</p>
+</div>
+
+{% if trace %}
+
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-5 mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">Overview</h2>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 text-sm">
+        <div><strong class="text-[var(--cm-muted)]">Tenant:</strong> <span class="font-mono">{{ trace.tenant_id }}</span></div>
+        <div><strong class="text-[var(--cm-muted)]">Agent:</strong> <span class="font-mono">{{ trace.agent_id }}</span></div>
+        <div><strong class="text-[var(--cm-muted)]">Graph:</strong> <span class="font-mono">{{ trace.graph_name|default:"—" }}</span></div>
+        <div><strong class="text-[var(--cm-muted)]">Session:</strong> <span class="font-mono">{{ trace.session_id|default:"—" }}</span></div>
+        <div><strong class="text-[var(--cm-muted)]">User:</strong> <span class="font-mono">{{ trace.user_id|default:"anonymous" }}</span></div>
+        <div><strong class="text-[var(--cm-muted)]">Duration:</strong>
+            {% if trace.timing_ms %}<span class="{{ trace.duration_class }} font-semibold">{{ trace.timing_ms }}ms</span>{% else %}<span class="text-[var(--cm-muted)]">—</span>{% endif %}
+        </div>
+        <div><strong class="text-[var(--cm-muted)]">Created:</strong> {{ trace.created_at }}</div>
+    </div>
+</div>
+
+{% with tu=trace.token_usage %}
+{% if tu %}
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-5 mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">🔤 Token Usage</h2>
+    <div class="flex gap-6 text-sm">
+        <div class="flex flex-col items-center p-3 bg-[var(--cm-surface-elevated)] rounded-lg min-w-[100px]">
+            <span class="text-2xl font-bold text-indigo-400">{{ tu.input_tokens|default:0 }}</span>
+            <span class="text-[var(--cm-muted)] text-xs mt-1">Input</span>
+        </div>
+        <div class="flex flex-col items-center p-3 bg-[var(--cm-surface-elevated)] rounded-lg min-w-[100px]">
+            <span class="text-2xl font-bold text-violet-400">{{ tu.output_tokens|default:0 }}</span>
+            <span class="text-[var(--cm-muted)] text-xs mt-1">Output</span>
+        </div>
+        <div class="flex flex-col items-center p-3 bg-[var(--cm-surface-elevated)] rounded-lg min-w-[100px]">
+            <span class="text-2xl font-bold text-sky-400">{{ tu.total_tokens }}</span>
+            <span class="text-[var(--cm-muted)] text-xs mt-1">Total</span>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endwith %}
+
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-5 mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">🔧 Tool Calls ({{ trace.tool_calls|length }})</h2>
+    {% for tc in trace.tool_calls %}
+    <div class="px-4 py-3 mb-2 bg-[var(--cm-surface-elevated)] rounded-lg text-sm flex items-start gap-3">
+        <div class="flex-1">
+            <div class="flex items-center gap-2 mb-1">
+                <strong class="font-mono">{{ tc.tool }}</strong>
+                {% if tc.status == 'ok' %}<span class="text-emerald-400 text-xs px-2 py-0.5 bg-emerald-400/10 rounded-full">✓ ok</span>{% elif tc.status == 'error' %}<span class="text-red-400 text-xs px-2 py-0.5 bg-red-400/10 rounded-full">✗ error</span>{% endif %}
+                {% if tc.elapsed_ms %}<span class="text-[var(--cm-muted)] text-xs">{{ tc.elapsed_ms }}ms</span>{% endif %}
+            </div>
+            {% if tc.args %}
+            <div class="text-xs text-[var(--cm-muted)] mt-1 font-mono break-all">
+                {% for key, val in tc.args.items %}<span class="text-indigo-400">{{ key }}</span>=<span>{{ val|truncatechars:150 }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+            </div>
+            {% endif %}
+            {% if tc.sql %}
+            <div class="text-xs text-[var(--cm-muted)] mt-1 font-mono break-all">SQL: {{ tc.sql|truncatechars:300 }}</div>
+            {% endif %}
+            {% if tc.input_tokens or tc.output_tokens %}
+            <div class="text-xs text-[var(--cm-muted)] mt-1">tokens: {{ tc.input_tokens|default:0 }} in / {{ tc.output_tokens|default:0 }} out{% if tc.model %} · {{ tc.model }}{% endif %}</div>
+            {% endif %}
+            {% if tc.row_count %}
+            <div class="text-xs text-[var(--cm-muted)] mt-1">{{ tc.row_count }} rows returned</div>
+            {% endif %}
+        </div>
+    </div>
+    {% empty %}
+    <p class="text-[var(--cm-muted)] text-sm">No tool calls recorded</p>
+    {% endfor %}
+</div>
+
+{% with sf=trace.security_flags %}
+{% if sf %}
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-5 mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">🔐 Security Context</h2>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 text-sm">
+        {% if sf.token_id %}<div><strong class="text-[var(--cm-muted)]">Token ID:</strong> <span class="font-mono text-xs">{{ sf.token_id }}</span></div>{% endif %}
+        {% if sf.user_namespace %}<div><strong class="text-[var(--cm-muted)]">Namespace:</strong> {{ sf.user_namespace }}</div>{% endif %}
+        {% if sf.agent_id %}<div><strong class="text-[var(--cm-muted)]">Agent ID:</strong> <span class="font-mono">{{ sf.agent_id }}</span></div>{% endif %}
+        {% if sf.shield_enabled %}<div><strong class="text-[var(--cm-muted)]">Shield:</strong> <span class="text-emerald-400">enabled</span></div>{% endif %}
+    </div>
+    {% if sf.permissions %}
+    <div class="mt-3">
+        <strong class="text-[var(--cm-muted)] text-xs">Permissions:</strong>
+        <div class="flex flex-wrap gap-1 mt-1">
+            {% for perm in sf.permissions %}<span class="text-xs font-mono px-2 py-0.5 bg-indigo-500/10 text-indigo-400 rounded">{{ perm }}</span>{% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% if sf.allowed_tenants %}
+    <div class="mt-3">
+        <strong class="text-[var(--cm-muted)] text-xs">Allowed Tenants:</strong>
+        <div class="flex flex-wrap gap-1 mt-1">
+            {% for t in sf.allowed_tenants %}<span class="text-xs font-mono px-2 py-0.5 bg-violet-500/10 text-violet-400 rounded">{{ t }}</span>{% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% if sf.events %}
+    <div class="mt-3">
+        <strong class="text-[var(--cm-muted)] text-xs">Security Events:</strong>
+        {% for evt in sf.events %}<div class="text-xs font-mono mt-1 px-2 py-1 bg-amber-500/10 text-amber-400 rounded">{{ evt }}</div>{% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+{% endwith %}
+
+{% with md=trace.metadata %}
+{% if md %}
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-5 mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">📋 Metadata</h2>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 text-sm">
+        {% for key, val in md.items %}
+        <div><strong class="text-[var(--cm-muted)]">{{ key }}:</strong> <span class="font-mono text-xs break-all">{{ val|truncatechars:200 }}</span></div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endwith %}
+
+{% else %}
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-8 text-center text-[var(--cm-muted)]">
+    Trace not found or Brain is not connected.
+</div>
+{% endif %}
+{% endblock %}
