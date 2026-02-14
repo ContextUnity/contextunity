@@ -31,6 +31,9 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "GetRecentEpisodes": Permissions.MEMORY_READ,
     "UpsertFact": Permissions.MEMORY_WRITE,
     "GetUserFacts": Permissions.MEMORY_READ,
+    # Working Memory (Redis-backed)
+    "SetWorkingMemory": Permissions.MEMORY_WRITE,
+    "GetWorkingMemory": Permissions.MEMORY_READ,
     # Traces
     "LogTrace": Permissions.TRACE_WRITE,
     "GetTraces": Permissions.TRACE_READ,

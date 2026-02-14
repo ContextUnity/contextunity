@@ -6,6 +6,7 @@ from .memory import MemoryHandlersMixin
 from .news import NewsHandlersMixin
 from .taxonomy import TaxonomyHandlersMixin
 from .traces import TraceHandlersMixin
+from .working_memory import WorkingMemoryHandlersMixin
 
 __all__ = [
     "KnowledgeHandlersMixin",
@@ -14,4 +15,5 @@ __all__ = [
     "TaxonomyHandlersMixin",
     "NewsHandlersMixin",
     "CommerceHandlersMixin",
+    "WorkingMemoryHandlersMixin",
 ]
