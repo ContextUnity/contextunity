@@ -280,6 +280,14 @@ def discover_all_tools() -> list[BaseTool]:
     except ImportError:
         logger.debug("ContextShield not installed — security tools unavailable")
 
+    # Discover GCS storage tools (optional — requires google-cloud-storage)
+    try:
+        from contextrouter.modules.tools import gcs_tools  # noqa: F401
+
+        logger.debug("GCS storage tools loaded")
+    except ImportError:
+        logger.debug("GCS storage tools unavailable (google-cloud-storage not installed)")
+
     logger.info(f"Discovered {len(tools)} tools total")
     return tools
 

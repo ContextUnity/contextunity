@@ -76,16 +76,6 @@ class TaxonomyData:
 
 
 @dataclass
-class KnowledgeEdge:
-    """Single knowledge graph edge."""
-
-    source_id: str
-    relation: str
-    target_id: str
-    weight: float = 1.0
-
-
-@dataclass
 class KnowledgeGraphData:
     """Knowledge Graph data for RLM matching.
 

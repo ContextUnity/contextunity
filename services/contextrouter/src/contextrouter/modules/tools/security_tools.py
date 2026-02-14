@@ -85,7 +85,9 @@ def _use_rpc() -> bool:
 
 
 @tool
-async def shield_scan(text: str, context: str = "", validators: list[str] | None = None) -> dict[str, Any]:
+async def shield_scan(
+    text: str, context: str = "", validators: list[str] | None = None
+) -> dict[str, Any]:
     """Scan text for prompt injection, jailbreak attempts, and PII leaks.
 
     Use this tool BEFORE sending any user input to an external LLM.
@@ -110,11 +112,14 @@ async def shield_scan(text: str, context: str = "", validators: list[str] | None
         - latency_ms: Processing time
     """
     if _use_rpc():
-        return _grpc_call("Scan", {
-            "text": text,
-            "context": context,
-            "validators": validators or [],
-        })
+        return _grpc_call(
+            "Scan",
+            {
+                "text": text,
+                "context": context,
+                "validators": validators or [],
+            },
+        )
 
     # Local mode — direct package call
     from contextshield import Shield
@@ -125,9 +130,11 @@ async def shield_scan(text: str, context: str = "", validators: list[str] | None
     if validators:
         if "pii" in validators:
             from contextshield import PIIValidator
+
             shield._validators.append(PIIValidator())
         if "rag_context" in validators:
             from contextshield import RAGContextValidator
+
             shield._validators.append(RAGContextValidator())
 
     result = shield.check(user_input=text, context=context)
@@ -186,17 +193,20 @@ async def check_policy(
         - evaluation_ms: How long evaluation took
     """
     if _use_rpc():
-        return _grpc_call("EvaluatePolicy", {
-            "token_id": token_id or "",
-            "permissions": permissions or [],
-            "tenant_id": tenant_id,
-            "operation": action,
-            "resource": resource,
-        })
+        return _grpc_call(
+            "EvaluatePolicy",
+            {
+                "token_id": token_id or "",
+                "permissions": permissions or [],
+                "tenant_id": tenant_id,
+                "operation": action,
+                "resource": resource,
+            },
+        )
 
     # Local mode — construct ContextToken and evaluate
     from contextcore.tokens import ContextToken
-    from contextshield import PolicyEngine, Policy, PermissionCondition, TenantCondition, OperationCondition
+    from contextshield import PermissionCondition, Policy, PolicyEngine
 
     token = ContextToken(
         token_id=token_id or f"tool-{uuid.uuid4().hex[:8]}",
@@ -265,9 +275,12 @@ async def check_compliance(
         - summary: Human-readable summary
     """
     if _use_rpc():
-        return _grpc_call("CheckCompliance", {
-            "standards": standards or [],
-        })
+        return _grpc_call(
+            "CheckCompliance",
+            {
+                "standards": standards or [],
+            },
+        )
 
     # Local mode
     from contextshield import ComplianceChecker
@@ -326,13 +339,16 @@ async def audit_event(
         Confirmation message with event details.
     """
     if _use_rpc():
-        result = _grpc_call("RecordAudit", {
-            "event_type": event_type,
-            "description": description,
-            "tenant_id": tenant_id,
-            "actor": actor,
-            "metadata": metadata or {},
-        })
+        _grpc_call(
+            "RecordAudit",
+            {
+                "event_type": event_type,
+                "description": description,
+                "tenant_id": tenant_id,
+                "actor": actor,
+                "metadata": metadata or {},
+            },
+        )
         return f"Audit event recorded via gRPC: {event_type}"
 
     # Local mode
