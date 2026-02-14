@@ -667,17 +667,12 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             # Langfuse URL construction
             import os
 
-            langfuse_host = os.environ.get(
-                "LANGFUSE_HOST", "https://cloud.langfuse.com"
-            )
+            langfuse_host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
             langfuse_project_id = os.environ.get("LANGFUSE_PROJECT_ID", "")
 
             langfuse_url = ""
             if langfuse_project_id:
-                langfuse_url = (
-                    f"{langfuse_host}/project/{langfuse_project_id}"
-                    f"/traces/{trace_id}"
-                )
+                langfuse_url = f"{langfuse_host}/project/{langfuse_project_id}/traces/{trace_id}"
             elif langfuse_host:
                 langfuse_url = f"{langfuse_host}/traces/{trace_id}"
 

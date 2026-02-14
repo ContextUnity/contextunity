@@ -335,9 +335,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                         "reason": "requires human confirmation",
                     }
                 )
-                security_flags.append(
-                    {"event": "hitl_confirm_required", "tool": tool_name}
-                )
+                security_flags.append({"event": "hitl_confirm_required", "tool": tool_name})
                 logger.info("Security: Tool '%s' requires HITL confirmation", tool_name)
         except (ImportError, TypeError):
             pass  # check_tool_scope not available or no policy for this tool

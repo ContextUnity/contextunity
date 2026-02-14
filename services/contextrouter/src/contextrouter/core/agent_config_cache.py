@@ -81,9 +81,7 @@ class AgentConfigCache:
             if cached and (now - cached.fetched_at) < self.ttl_seconds:
                 return cached
 
-            profile = await self._fetch_agent_profile(
-                agent_id, default_permissions
-            )
+            profile = await self._fetch_agent_profile(agent_id, default_permissions)
             self._cache[agent_id] = profile
             return profile
 
@@ -100,8 +98,7 @@ class AgentConfigCache:
 
         if not self.admin_endpoint:
             logger.debug(
-                "No admin_endpoint configured, using default permissions "
-                "for agent=%s",
+                "No admin_endpoint configured, using default permissions for agent=%s",
                 agent_id,
             )
             return AgentPermissionProfile(
@@ -113,9 +110,7 @@ class AgentConfigCache:
         try:
             from contextunity.api.admin_client import AdminClient
 
-            client = AdminClient(
-                endpoint=self.admin_endpoint, mode="grpc"
-            )
+            client = AdminClient(endpoint=self.admin_endpoint, mode="grpc")
             result = await client.get_agent_config(agent_id=agent_id)
 
             if not result or "error" in result:
@@ -132,9 +127,7 @@ class AgentConfigCache:
             # Agent found — extract permissions
             agent_data = result.get("agent", result)
             raw_perms = tuple(agent_data.get("permissions", []))
-            profile_name = agent_data.get("config", {}).get(
-                "profile", ""
-            )
+            profile_name = agent_data.get("config", {}).get("profile", "")
 
             # If agent has a named profile, use it as base
             if profile_name and profile_name in PROJECT_PROFILES:

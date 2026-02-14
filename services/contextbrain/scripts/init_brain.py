@@ -36,7 +36,7 @@ async def init_brain(
 
     store = PostgresKnowledgeStore(dsn=dsn)
 
-    print(f"🧠 Initializing Brain schema...")
+    print("🧠 Initializing Brain schema...")
     print(f"   DSN: {dsn.split('@')[-1] if '@' in dsn else '***'}")
     print(f"   Schema: {store.schema}")
     print(f"   Vector dim: {os.getenv('PGVECTOR_DIM', '1536')}")

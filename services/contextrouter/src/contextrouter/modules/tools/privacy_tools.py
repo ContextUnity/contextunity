@@ -138,11 +138,14 @@ async def anonymize_text(
         - session_id: Session used (keep for deanonymization)
     """
     if _use_rpc():
-        return _grpc_call("Anonymize", {
-            "prompt": text,
-            "session_id": session_id,
-            "persona_name": persona_name or "",
-        })
+        return _grpc_call(
+            "Anonymize",
+            {
+                "prompt": text,
+                "session_id": session_id,
+                "persona_name": persona_name or "",
+            },
+        )
 
     # Local mode
     from contextzero import ProxyRequest
@@ -188,10 +191,13 @@ async def deanonymize_text(text: str, session_id: str) -> str:
         Text with PII restored to original values.
     """
     if _use_rpc():
-        result = _grpc_call("Deanonymize", {
-            "text": text,
-            "session_id": session_id,
-        })
+        result = _grpc_call(
+            "Deanonymize",
+            {
+                "text": text,
+                "session_id": session_id,
+            },
+        )
         return result.get("restored_text", text)
 
     # Local mode
@@ -270,9 +276,7 @@ async def apply_persona(prompt: str, persona_name: str, session_id: str = "") ->
     from contextzero import PersonaEngine
 
     engine = PersonaEngine()
-    persona = engine.create_persona(
-        persona_name, session_id=session_id or "tool-session"
-    )
+    persona = engine.create_persona(persona_name, session_id=session_id or "tool-session")
     return persona.inject_into_prompt(prompt)
 
 

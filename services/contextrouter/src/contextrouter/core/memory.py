@@ -73,9 +73,7 @@ class MemoryManager:
                     if content:
                         episode_lines.append(f"- [{ts}] {content}")
                 if episode_lines:
-                    context_parts.append(
-                        "### Recent History\n" + "\n".join(episode_lines)
-                    )
+                    context_parts.append("### Recent History\n" + "\n".join(episode_lines))
         except Exception as e:
             logger.error(f"Failed to fetch episodic memory: {e}")
 
@@ -87,9 +85,7 @@ class MemoryManager:
             )
             if facts:
                 fact_lines = [f"- {k}: {v}" for k, v in facts.items()]
-                context_parts.append(
-                    "### User Facts\n" + "\n".join(fact_lines)
-                )
+                context_parts.append("### User Facts\n" + "\n".join(fact_lines))
         except Exception as e:
             logger.error(f"Failed to fetch entity memory: {e}")
 
@@ -157,4 +153,3 @@ class MemoryManager:
             logger.info(f"Upserted fact {key}={value} for user {user_id}")
         except Exception as e:
             logger.error(f"Failed to upsert fact: {e}")
-

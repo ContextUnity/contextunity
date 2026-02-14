@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from typing import Annotated, Any, Sequence, TypedDict
+from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
@@ -71,9 +71,6 @@ class ZeroState(TypedDict):
 
 async def session_init_node(state: ZeroState) -> dict[str, Any]:
     """Initialize privacy session with ephemeral AES-256 encryption."""
-    from contextzero import ProxyService
-    from contextzero.config import get_config
-    from contextzero.masking import MaskingConfig
 
     session_id = state.get("session_id") or f"zero-{uuid.uuid4().hex[:12]}"
     tenant_id = state.get("tenant_id", "default")
@@ -153,9 +150,7 @@ async def persona_inject_node(state: ZeroState) -> dict[str, Any]:
             from contextzero import PersonaEngine
 
             engine = PersonaEngine()
-            persona = engine.create_persona(
-                persona_name, session_id=state["session_id"]
-            )
+            persona = engine.create_persona(persona_name, session_id=state["session_id"])
             prompt = persona.inject_into_prompt(prompt)
             return {
                 "final_prompt": prompt,

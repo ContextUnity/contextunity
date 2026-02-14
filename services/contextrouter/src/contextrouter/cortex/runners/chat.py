@@ -142,9 +142,7 @@ async def _mint_access_token(
     # Agent-aware: intersect with agent's max permissions
     if agent_id:
         cache = get_agent_config_cache()
-        profile = await cache.get_agent_permissions(
-            agent_id, default_permissions=default_perms
-        )
+        profile = await cache.get_agent_permissions(agent_id, default_permissions=default_perms)
         effective_perms = intersect_permissions(
             agent_max=profile.permissions,
             request_permissions=default_perms,
@@ -158,9 +156,7 @@ async def _mint_access_token(
     else:
         effective_perms = default_perms
 
-    builder = TokenBuilder(
-        enabled=True, private_key_path=core_cfg.security.private_key_path
-    )
+    builder = TokenBuilder(enabled=True, private_key_path=core_cfg.security.private_key_path)
     token = builder.mint_root(
         user_ctx=user_ctx or {},
         permissions=effective_perms,
@@ -178,8 +174,7 @@ async def _mint_access_token(
 
         if not has_graph_access(token.permissions, "rag"):
             raise PermissionError(
-                "Token does not grant access to graph:rag. "
-                f"Permissions: {list(token.permissions)}"
+                f"Token does not grant access to graph:rag. Permissions: {list(token.permissions)}"
             )
     except ImportError:
         pass

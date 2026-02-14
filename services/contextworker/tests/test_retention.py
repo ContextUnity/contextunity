@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from contextworker.jobs.retention import _extract_facts_simple
 
 

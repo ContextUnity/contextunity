@@ -109,9 +109,7 @@ class ZeroPermissionInterceptor(grpc.aio.ServerInterceptor):
 
         # Extract token from metadata
         metadata = dict(handler_call_details.invocation_metadata or [])
-        token_data = metadata.get("x-context-token") or metadata.get(
-            "authorization", ""
-        )
+        token_data = metadata.get("x-context-token") or metadata.get("authorization", "")
 
         if not token_data:
             logger.warning(

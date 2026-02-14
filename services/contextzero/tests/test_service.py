@@ -1,7 +1,6 @@
 """Tests for ContextZero gRPC service."""
 
 import pytest
-
 from contextcore import context_unit_pb2
 from contextzero.masking import MaskingConfig
 from contextzero.proxy import ProxyService
@@ -32,6 +31,7 @@ def _make_request(payload: dict) -> context_unit_pb2.ContextUnit:
 def _parse_response(unit: context_unit_pb2.ContextUnit) -> dict:
     """Extract payload from a ContextUnit response."""
     from google.protobuf.json_format import MessageToDict
+
     if unit.HasField("payload"):
         return MessageToDict(unit.payload)
     return {}
@@ -83,10 +83,12 @@ class TestDeanonymize:
         # Then deanonymize
         ctx2 = FakeContext()
         anon_text = anon_data.get("anonymized_prompt", "")
-        req2 = _make_request({
-            "text": anon_text,
-            "session_id": "rt-test",
-        })
+        req2 = _make_request(
+            {
+                "text": anon_text,
+                "session_id": "rt-test",
+            }
+        )
         resp2 = servicer.Deanonymize(req2, ctx2)
         deanon_data = _parse_response(resp2)
 
@@ -120,15 +122,11 @@ class TestDestroySession:
     def test_destroy(self, servicer):
         # Create a session first
         ctx = FakeContext()
-        servicer.Anonymize(
-            _make_request({"prompt": "test", "session_id": "to-destroy"}), ctx
-        )
+        servicer.Anonymize(_make_request({"prompt": "test", "session_id": "to-destroy"}), ctx)
 
         # Destroy it
         ctx2 = FakeContext()
-        resp = servicer.DestroySession(
-            _make_request({"session_id": "to-destroy"}), ctx2
-        )
+        resp = servicer.DestroySession(_make_request({"session_id": "to-destroy"}), ctx2)
         data = _parse_response(resp)
 
         assert data.get("destroyed") is True

@@ -185,9 +185,7 @@ async def _distill_episodes(
                 )
                 fact_count += 1
             except Exception as e:
-                logger.warning(
-                    "Failed to upsert fact %s for %s: %s", fact_key, user_id, e
-                )
+                logger.warning("Failed to upsert fact %s for %s: %s", fact_key, user_id, e)
 
     return fact_count
 
@@ -229,12 +227,8 @@ async def _cli_main():
     parser.add_argument("--tenant", default="default", help="Tenant ID")
     parser.add_argument("--days", type=int, default=30, help="Retention days")
     parser.add_argument("--batch", type=int, default=100, help="Batch size")
-    parser.add_argument(
-        "--distill", action="store_true", help="Distill facts before deleting"
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Report only, no deletions"
-    )
+    parser.add_argument("--distill", action="store_true", help="Distill facts before deleting")
+    parser.add_argument("--dry-run", action="store_true", help="Report only, no deletions")
     parser.add_argument(
         "--brain",
         default="brain.contextunity.ts.net:50051",

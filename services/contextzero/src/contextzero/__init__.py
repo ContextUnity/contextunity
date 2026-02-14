@@ -81,11 +81,13 @@ __all__ = [
     "get_config",
 ]
 
+
 # Lazy-load graph module to avoid requiring langgraph when not needed
 def __getattr__(name: str):
     """Lazy-load graph components."""
     _graph_exports = {"ZeroState", "build_zero_graph", "compile_zero_graph"}
     if name in _graph_exports:
         from contextzero import graph as _graph_mod
+
         return getattr(_graph_mod, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import pytest
 from contextcore.permissions import (
+    NAMESPACE_PROFILES,
     Permissions,
     expand_permissions,
-    NAMESPACE_PROFILES,
-    PERMISSION_INHERITANCE,
 )
 from contextzero.service.interceptors import (
-    ZeroPermissionInterceptor,
     RPC_PERMISSION_MAP,
-    check_zero_permission,
+    ZeroPermissionInterceptor,
     _extract_rpc_name,
+    check_zero_permission,
 )
-
 
 # ── Permission Constants ────────────────────────────────────────
 
@@ -113,8 +110,12 @@ class TestRPCPermissionMap:
     def test_all_rpcs_covered(self):
         """Every Zero RPC must be in the map."""
         expected_rpcs = {
-            "Anonymize", "Deanonymize", "ScanPII",
-            "ProcessPrompt", "DestroySession", "GetStats",
+            "Anonymize",
+            "Deanonymize",
+            "ScanPII",
+            "ProcessPrompt",
+            "DestroySession",
+            "GetStats",
         }
         assert set(RPC_PERMISSION_MAP.keys()) == expected_rpcs
 
