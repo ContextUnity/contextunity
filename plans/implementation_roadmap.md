@@ -140,31 +140,34 @@
 
 ## Sprint 3 — Enforcement (Day 5-6)
 
-### 3.1 Access Control: Brain Enforcement [AC-C]
+### 3.1 Access Control: Brain Enforcement [AC-C] ✅ DONE
 
 > **Ref**: `plans/core/access_control_architecture.md` Section 5, Phase C
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Add gRPC interceptor for token validation | `contextbrain/service/interceptors.py` | 1.5h |
-| 2 | Define RPC → required permission mapping | `contextbrain/service/interceptors.py` | 30m |
-| 3 | Validate `can_access_tenant()` per request | (same) | (included) |
-| 4 | Unsigned mode: skip checks, log warning | (same) | 15m |
-| 5 | Tests: permission denied, tenant mismatch | `contextbrain/tests/` | 1h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | Add gRPC interceptor for token validation | `contextbrain/service/interceptors.py` | ✅ |
+| 2 | Define RPC → required permission mapping | `contextbrain/service/interceptors.py` | ✅ |
+| 3 | Validate `can_access_tenant()` per request | `handlers/memory.py`, `handlers/traces.py` | ✅ |
+| 4 | Unsigned mode: skip checks, log warning | `interceptors.py`, `helpers.py` | ✅ |
+| 5 | Domain-specific permissions (memory:write, trace:read, etc.) | All handlers | ✅ |
+| 6 | Tests: permission denied, tenant mismatch, RPC mapping | `tests/test_interceptors.py` (22 tests) | ✅ |
 
-### 3.2 Memory: Redis → Brain [MEM-3]
+### 3.2 Brain Working Memory + Agent Memory Migration [MEM-3] ✅ DONE
 
-> **Ref**: `plans/brain/agent_memory_system.md` Section 10, Phase 3
+> **Ref**: `plans/brain/agent_memory_system.md` Section 8 (revised) + Section 10, Phase 3
+> **Note**: Redis stays in Router for compute state (checkpoints, rate-limiting, cache).
+> Only persistent agent memory migrates to Brain gRPC.
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Add Redis connection pool to Brain (`BRAIN_REDIS_URL`) | `contextbrain/config.py` | 30m |
-| 2 | Implement `SetWorkingMemory`/`GetWorkingMemory` RPCs | `contextbrain/service/` | 1h |
-| 3 | Create `BrainRedisCheckpointer` for LangGraph | `contextbrain/storage/redis_checkpoint.py` | 1.5h |
-| 4 | Deprecate `redis_memory.py` tools in Router | `contextrouter/modules/tools/redis_memory.py` | 20m |
-| 5 | Add working memory proto RPCs | `protos/brain.proto` | 15m |
-| 6 | Apply cache key design (tenant isolation) | Per Section 8 of memory plan | 30m |
-| 7 | Tests | | 1h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | Add Redis connection pool to Brain (`BRAIN_REDIS_URL`) | `contextbrain/core/config/redis.py` | ✅ |
+| 2 | Implement `SetWorkingMemory`/`GetWorkingMemory` RPCs | `service/handlers/working_memory.py` | ✅ |
+| 3 | Redis store with tenant-isolated cache keys | `storage/redis_store.py` | ✅ |
+| 4 | Deprecate `redis_memory.py` tools in Router | `contextrouter/modules/tools/redis_memory.py` | ✅ |
+| 5 | Working memory payloads | `payloads.py` | ✅ |
+| 6 | Apply cache key design (tenant isolation) | `wm:{tenant}:{session}:{key}` | ✅ |
+| 7 | Wire into BrainService + interceptor map | `brain_service.py`, `interceptors.py` | ✅ |
 
 ### 3.3 Sprint 3 Completion: Documentation Update 📝
 

@@ -753,42 +753,60 @@ class BrainClient(KnowledgeMixin, NewsMixin, CommerceMixin, MemoryMixin, TraceMi
 
 ---
 
-## 8. Redis Migration Path
+## 8. Redis Architecture (Revised Feb 2026)
 
-### Cache Key Design (from `high_memory_cache_transition.md`)
+### Decision: Redis Stays in Router
 
-All Redis keys MUST include tenant isolation. Brain enforces this at the gRPC layer.
+After architectural review, Redis is **not** migrating from Router to Brain.
+Redis in Router serves **compute state** concerns, not storage:
+
+| Use Case | Service | Rationale |
+|----------|---------|-----------|
+| **LangGraph Checkpoints** | Router ⚡ | Compute state — graph execution continuity |
+| **Rate Limiting** | Router ⚡ | Gateway concern — API edge protection |
+| **Settings/Session/Query Cache** | Router ⚡ | Local performance — InMemoryCache + Redis backing |
+| **Persistent Agent Memory** | Brain 🧠 | Storage — user facts, episodes, working memory |
+
+**Rule**: Redis in Router = operational compute state (like RAM for CPU).
+Brain owns persistent memory via gRPC RPCs, not direct Redis.
+
+### Router Redis Keys (unchanged, Router-owned)
 
 ```
-# Working Memory (hot state per session)
+# LangGraph Checkpoints (Router compute state)
+checkpoint:dispatcher:{thread_id}                TTL: 24hr
+
+# Rate Limiting (Router gateway)
+rl:{identifier}                                   TTL: window_seconds
+
+# Cache (Router performance)
+query:{tenant_id}:{hash}                          TTL: configurable
+session:{tenant_id}:{session_id}                  TTL: configurable
+settings:{tenant_id}:{name}                       TTL: configurable
+```
+
+### Brain Working Memory Keys (Brain-owned, via gRPC)
+
+```
+# Working Memory (persistent hot state per session)
 wm:{tenant_id}:{session_id}:{key}               TTL: 1hr (configurable)
 
-# Semantic Cache (retrieval results)
-sc:retrieval:{tenant_id}:{index_version}:{hash}  TTL: 30s–5min
-sc:context:{tenant_id}:{user_id}:{hash}           TTL: 10s–60s
-sc:embed:{tenant_id}:{model}:{hash}               TTL: 5min–60min
-sc:neg:{tenant_id}:{index_version}:{hash}         TTL: 10s–60s
-
-# LangGraph Checkpoints
-lg:{tenant_id}:{thread_id}:checkpoint              TTL: 24hr
-lg:{tenant_id}:{thread_id}:messages                TTL: 24hr
+# LangGraph Checkpoints (Brain-managed, future)
+lg:{tenant_id}:{thread_id}:checkpoint            TTL: 24hr
+lg:{tenant_id}:{thread_id}:messages              TTL: 24hr
 ```
 
-### Phase 1: Keep Router Redis (now)
-- `discover_all_tools()` still returns `redis_memory` tools
-- Mark `redis_memory.py` tools as **deprecated** in v0.5
-- New `brain_memory_tools.py` added alongside
+### Migration: Agent Memory Tools Only
 
-### Phase 2: Brain Owns Redis (next)
-- Brain adds Redis connection pool (`BRAIN_REDIS_URL` env var)
-- Brain implements `SetWorkingMemory`/`GetWorkingMemory` RPCs
-- Brain provides `BrainRedisCheckpointer` for LangGraph
-- Semantic cache ops proxied through Brain gRPC (optional fast path: direct Redis with Brain-issued short-lived credential)
+The only migration is Router's `redis_memory.py` tools → Brain SDK:
 
-### Phase 3: Remove Router Redis (final)
-- Remove `contextrouter.modules.providers.redis`
-- Remove `redis_memory.py` tools
-- All session/cache/checkpoint flows go through Brain
+| Before (deprecated) | After |
+|---------------------|-------|
+| `store_memory()` tool → direct Router Redis | `BrainClient.set_working_memory()` → Brain gRPC → Brain Redis |
+| `retrieve_memory()` tool → direct Router Redis | `BrainClient.get_working_memory()` → Brain gRPC → Brain Redis |
+
+Router's `RedisProvider`, `RedisCheckpointSaver`, `RateLimiter`, and `InMemoryCache`
+remain in Router — they are compute concerns, not storage.
 
 ---
 
@@ -847,13 +865,13 @@ agent_traces.id (UUID) == langfuse trace_id
 - [ ] Add `LogTrace` and `GetTraces` RPCs
 - [ ] Wire trace logging into chat runners
 
-### Phase 3: Redis → Brain (Day 3)
-- [ ] Add Redis connection to Brain service (`BRAIN_REDIS_URL`)
-- [ ] Implement `SetWorkingMemory`/`GetWorkingMemory` RPCs
-- [ ] Create `BrainRedisCheckpointer` for LangGraph
-- [ ] Deprecate `redis_memory.py` tools in Router
-- [ ] Add working memory proto RPCs
-- [ ] Apply cache key design (Section 8)
+### Phase 3: Agent Memory Tools → Brain SDK (Day 3)
+- [ ] Add Redis connection to Brain service (`BRAIN_REDIS_URL`) ✅ Done
+- [ ] Implement `SetWorkingMemory`/`GetWorkingMemory` RPCs ✅ Done
+- [ ] Create `brain_memory_tools.py` in Router that calls BrainClient SDK
+- [ ] Deprecate `redis_memory.py` tools in Router ✅ Done
+- [ ] Remove `store_memory`/`retrieve_memory` direct Redis calls
+- [ ] Router Redis stays for: checkpoints, rate-limiting, cache (see Section 8)
 
 ### Phase 4: Admin Visibility (Day 4)
 - [ ] Wire `GetTraces` into AdminService
