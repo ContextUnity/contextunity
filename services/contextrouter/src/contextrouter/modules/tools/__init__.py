@@ -24,17 +24,20 @@ def _index_tool_in_brain(tool_instance: BaseTool) -> None:
     Args:
         tool_instance: Tool instance to index
     """
-    try:
-        # Check if Brain indexing is enabled
-        if not os.getenv("CONTEXT_BRAIN_INDEX_TOOLS", "true").lower() == "true":
-            logger.debug(f"Brain tool indexing disabled, skipping {tool_instance.name}")
-            return
+    # Check if Brain indexing is enabled
+    if not os.getenv("CONTEXT_BRAIN_INDEX_TOOLS", "true").lower() == "true":
+        logger.debug(f"Brain tool indexing disabled, skipping {tool_instance.name}")
+        return
 
-        # Run async indexing in background
-        asyncio.create_task(_async_index_tool(tool_instance))
-    except Exception as e:
-        # Don't fail tool registration if indexing fails
-        logger.warning(f"Failed to index tool {tool_instance.name} in Brain: {e}")
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        # No running event loop (e.g., during tests) — skip async indexing
+        logger.debug(f"No event loop, skipping Brain indexing for {tool_instance.name}")
+        return
+
+    # Run async indexing in background (coroutine created inside create_task)
+    loop.create_task(_async_index_tool(tool_instance))
 
 
 async def _async_index_tool(tool_instance: BaseTool) -> None:
@@ -230,6 +233,26 @@ def discover_all_tools() -> list[BaseTool]:
     except ImportError as e:
         logger.debug(f"Could not import Redis memory tools: {e}")
 
+    # Discover Brain memory tools (persistent episodic + entity memory)
+    try:
+        from contextrouter.modules.tools.brain_memory_tools import (
+            learn_user_fact,
+            recall_episodes,
+            recall_user_facts,
+            remember_episode,
+        )
+
+        tools.extend(
+            [
+                remember_episode,
+                recall_episodes,
+                learn_user_fact,
+                recall_user_facts,
+            ]
+        )
+    except ImportError as e:
+        logger.debug(f"Could not import Brain memory tools: {e}")
+
     # Discover SQL tools (if configured)
     try:
         from contextrouter.modules.tools.sql import SQLToolConfig, create_sql_tools  # noqa: F401
@@ -238,6 +261,24 @@ def discover_all_tools() -> list[BaseTool]:
         # Projects register their SQL tools via register_tool()
     except ImportError as e:
         logger.debug(f"Could not import SQL tools: {e}")
+
+    # Discover ContextZero privacy tools (optional — requires contextzero package)
+    try:
+        from contextrouter.modules.tools import privacy_tools  # noqa: F401
+
+        # Tools are auto-registered when module is imported
+        logger.debug("ContextZero privacy tools loaded")
+    except ImportError:
+        logger.debug("ContextZero not installed — privacy tools unavailable")
+
+    # Discover ContextShield security tools (optional — requires contextshield package)
+    try:
+        from contextrouter.modules.tools import security_tools  # noqa: F401
+
+        # Tools are auto-registered when module is imported
+        logger.debug("ContextShield security tools loaded")
+    except ImportError:
+        logger.debug("ContextShield not installed — security tools unavailable")
 
     logger.info(f"Discovered {len(tools)} tools total")
     return tools

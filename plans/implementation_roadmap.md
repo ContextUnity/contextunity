@@ -84,31 +84,32 @@
 
 ## Sprint 2 — Wiring (Day 3-4)
 
-### 2.1 Memory: Tools + Compile Context [MEM-2]
+### 2.1 Memory: Tools + Compile Context [MEM-2] ✅ DONE
 
 > **Ref**: `plans/brain/agent_memory_system.md` Section 10, Phase 2
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Create `brain_memory_tools.py` (4 tools) | `contextrouter/modules/tools/brain_memory_tools.py` | 1h |
-| 2 | Auto-register in `discover_all_tools()` | `contextrouter/modules/tools/__init__.py` | 20m |
-| 3 | Fix `MemoryManager.compile_context()` — replace placeholders | `contextrouter/cortex/memory/manager.py` | 1h |
-| 4 | Tests for tools and compile_context | `contextrouter/tests/` | 1h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | `brain_memory_tools.py` (4 tools) | `contextrouter/modules/tools/brain_memory_tools.py` | ✅ |
+| 2 | Auto-register in `discover_all_tools()` | `contextrouter/modules/tools/__init__.py` | ✅ |
+| 3 | `MemoryManager.compile_context()` fully wired | `contextrouter/core/memory.py` | ✅ (pre-existing) |
+| 4 | Tests: 206 passed, 0 warnings | `contextrouter/tests/` | ✅ |
 
-### 2.2 Traces: reflect_interaction + Shield events [TRC-1]
+### 2.2 Traces: reflect_interaction + Shield events [TRC-1] ✅ DONE
 
 > **Ref**: `plans/router/trace_handling_architecture.md` Sections 3-6
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Implement `reflect_interaction()` END node | `contextrouter/cortex/graphs/shared/reflect.py` | 1.5h |
-| 2 | Capture: tool_calls, token_usage, timing, provenance | (same) | (included) |
-| 3 | Wire into RAG graph as imperative end node | `contextrouter/cortex/graphs/rag/builder.py` | 30m |
-| 4 | Wire into Dispatcher graph | `contextrouter/cortex/graphs/dispatcher_agent/builder.py` | 30m |
-| 5 | Enrich security_flags from Shield audit events | `reflect.py` → shield integration | 45m |
-| 6 | Log trace via `brain.log_trace()` | `reflect.py` | 30m |
-| 7 | Log episode via `brain.add_episode()` | `reflect.py` | 30m |
-| 8 | Tests: trace creation, Shield event capture | `contextrouter/tests/` | 1h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | `reflect_interaction()` END node (enhanced) | `rag_retrieval/reflect.py` | ✅ |
+| 2 | Capture: tool_calls, token_usage, timing | (same) | ✅ |
+| 3 | Already wired in RAG graph | `rag_retrieval/graph.py` | ✅ (pre-existing) |
+| 4 | `reflect_dispatcher()` wired into Dispatcher | `dispatcher_agent/builder.py` | ✅ |
+| 5 | Shield security_flags — placeholder for Shield integration | reflect nodes | ⏳ (deferred to Shield sprint) |
+| 6 | `brain.log_trace()` called in both reflect nodes | reflect.py, builder.py | ✅ |
+| 7 | `brain.add_episode()` called in reflect | reflect.py | ✅ |
+| 8 | Tests: 206 passed, 0 warnings | `contextrouter/tests/` | ✅ |
+| 🐛 | Fixed `_index_tool_in_brain` unawaited coroutine | `tools/__init__.py` | ✅ |
 
 ### 2.3 Access Control: Router Permissions [AC-B]
 

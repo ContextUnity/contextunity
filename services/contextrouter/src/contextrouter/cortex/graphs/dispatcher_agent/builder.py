@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import time
 from typing import Annotated, Any, Literal, Sequence, TypedDict
 
 from langchain_core.messages import BaseMessage
@@ -387,6 +389,79 @@ def should_continue(state: DispatcherState) -> Literal["tools", "end"]:
 
 
 # ============================================================================
+# Trace Reflection Node
+# ============================================================================
+
+
+async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
+    """Log an execution trace at the end of the dispatcher flow."""
+    start_ts = time.monotonic()
+    tenant_id = state.get("tenant_id", "default")
+    session_id = state.get("session_id", "")
+    user_id = state.get("metadata", {}).get("user_id", "anonymous")
+    platform = state.get("platform", "")
+
+    # Extract tool calls from message history
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    tool_calls = []
+    token_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
+
+    for msg in state.get("messages", []):
+        if isinstance(msg, AIMessage):
+            if msg.tool_calls:
+                for tc in msg.tool_calls:
+                    tool_calls.append(
+                        {
+                            "tool": tc.get("name", ""),
+                            "args": {k: str(v)[:200] for k, v in tc.get("args", {}).items()},
+                        }
+                    )
+            meta = getattr(msg, "response_metadata", None) or {}
+            tu = meta.get("token_usage") or meta.get("usage") or {}
+            if tu:
+                token_usage["input_tokens"] += tu.get("prompt_tokens", tu.get("input_tokens", 0))
+                token_usage["output_tokens"] += tu.get(
+                    "completion_tokens", tu.get("output_tokens", 0)
+                )
+        elif isinstance(msg, ToolMessage):
+            tool_calls.append(
+                {
+                    "tool": msg.name or "",
+                    "status": "ok" if not msg.additional_kwargs.get("error") else "error",
+                }
+            )
+
+    timing_ms = int((time.monotonic() - start_ts) * 1000)
+
+    try:
+        from contextcore.sdk import BrainClient
+
+        brain_host = os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
+        brain = BrainClient(host=brain_host)
+        await brain.log_trace(
+            tenant_id=tenant_id,
+            agent_id="router:dispatcher",
+            session_id=session_id,
+            user_id=user_id,
+            graph_name="dispatcher",
+            tool_calls=tool_calls,
+            token_usage=token_usage,
+            timing_ms=timing_ms,
+            metadata={
+                "platform": platform,
+                "iterations": state.get("iteration", 0),
+                "message_count": len(state.get("messages", [])),
+            },
+        )
+        logger.info("Logged dispatcher trace for session %s", session_id)
+    except Exception as e:
+        logger.error("Failed to log dispatcher trace: %s", e)
+
+    return {}
+
+
+# ============================================================================
 # Graph Builder
 # ============================================================================
 
@@ -414,6 +489,7 @@ def build_dispatcher_graph() -> StateGraph:
     # Add nodes
     workflow.add_node("agent", agent_node)
     workflow.add_node("security", security_guard_node)  # Security guard node
+    workflow.add_node("reflect", reflect_dispatcher)  # Trace logging
 
     if tool_node:
         workflow.add_node("tools", tool_node)
@@ -432,7 +508,7 @@ def build_dispatcher_graph() -> StateGraph:
             {
                 "execute": "tools",  # All tools allowed, execute them
                 "blocked": "agent",  # Security violation, return to agent
-                "end": END,  # No tool calls, end
+                "end": "reflect",  # No tool calls, reflect then end
             },
         )
         # After tools execute, return to agent
@@ -443,11 +519,14 @@ def build_dispatcher_graph() -> StateGraph:
             "security",
             should_execute_tools,
             {
-                "execute": END,  # Should not happen if no tools
+                "execute": "reflect",  # Should not happen if no tools
                 "blocked": "agent",
-                "end": END,
+                "end": "reflect",
             },
         )
+
+    # Reflect is the final step before END
+    workflow.add_edge("reflect", END)
 
     return workflow
 
