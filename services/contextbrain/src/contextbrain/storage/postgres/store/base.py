@@ -8,6 +8,7 @@ import os
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
+from ..schema import build_schema_sql
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
     Environment:
         BRAIN_SCHEMA: Schema name (default: 'brain')
+        PGVECTOR_DIM: Embedding dimension (default: 1536)
     """
 
     def __init__(
@@ -60,6 +62,52 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         await conn.execute(f"SET search_path TO {self._schema}, public")
         logger.debug(f"Connection configured with schema: {self._schema}")
 
+    async def ensure_schema(
+        self,
+        *,
+        include_commerce: bool = False,
+        include_news_engine: bool = False,
+    ) -> None:
+        """Ensure database schema and tables exist.
+
+        Idempotent — safe to call on every startup. Uses IF NOT EXISTS
+        for all DDL. For existing databases, Alembic migrations handle
+        incremental changes; this method handles fresh installs.
+
+        Args:
+            include_commerce: Create commerce/taxonomy tables
+            include_news_engine: Create news pipeline tables
+        """
+        vector_dim = int(os.getenv("PGVECTOR_DIM", "1536"))
+
+        pool = await self._get_pool()
+        async with pool.connection() as conn:
+            # 1. Ensure schema namespace exists
+            await conn.execute(
+                f"CREATE SCHEMA IF NOT EXISTS {self._schema}"
+            )
+            logger.info(f"Ensured schema: {self._schema}")
+
+            # 2. Set search_path for this session
+            await conn.execute(
+                f"SET search_path TO {self._schema}, public"
+            )
+
+            # 3. Run all DDL statements (all use IF NOT EXISTS)
+            statements = build_schema_sql(
+                vector_dim=vector_dim,
+                include_commerce=include_commerce,
+                include_news_engine=include_news_engine,
+            )
+            for stmt in statements:
+                await conn.execute(stmt)
+
+            logger.info(
+                "Schema ensured: core=yes, commerce=%s, news=%s",
+                include_commerce,
+                include_news_engine,
+            )
+
     async def close(self) -> None:
         """Close the connection pool."""
         if self._pool and not self._pool.closed:
@@ -69,3 +117,4 @@ class PostgresStoreBase(KnowledgeStoreInterface):
     def schema(self) -> str:
         """Current schema name."""
         return self._schema
+

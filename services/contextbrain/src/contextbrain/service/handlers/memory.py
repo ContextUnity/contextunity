@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from contextcore import get_context_unit_logger
 
-from ...core.exceptions import grpc_error_handler
-from ...payloads import AddEpisodePayload, UpsertFactPayload
+from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from ...payloads import (
+    AddEpisodePayload,
+    GetRecentEpisodesPayload,
+    GetUserFactsPayload,
+    UpsertFactPayload,
+)
 from ..helpers import (
     extract_token_from_context,
     make_response,
     parse_unit,
+    validate_token_for_read,
     validate_token_for_write,
 )
 
@@ -44,9 +50,35 @@ class MemoryHandlersMixin:
         )
         return make_response(
             payload={"success": True},
-            parent_unit=unit,  # Inherit trace_id and extend provenance
+            parent_unit=unit,
             provenance=["brain:add_episode"],
         )
+
+    @grpc_stream_error_handler
+    async def GetRecentEpisodes(self, request, context):
+        """Get recent episodes for a user."""
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context)
+        params = GetRecentEpisodesPayload(**unit.payload)
+
+        rows = await self.storage.get_recent_episodes(
+            user_id=params.user_id,
+            tenant_id=params.tenant_id,
+            limit=params.limit,
+        )
+
+        for row in rows:
+            yield make_response(
+                payload={
+                    "id": str(row.get("id", "")),
+                    "content": row.get("content", ""),
+                    "metadata": {k: str(v) for k, v in (row.get("metadata") or {}).items()},
+                    "created_at": str(row.get("created_at", "")),
+                },
+                parent_unit=unit,
+                provenance=["brain:get_recent_episodes"],
+            )
 
     @grpc_error_handler
     async def UpsertFact(self, request, context):
@@ -58,6 +90,7 @@ class MemoryHandlersMixin:
 
         await self.storage.upsert_fact(
             user_id=params.user_id,
+            tenant_id=params.tenant_id,
             key=params.key,
             value=params.value,
             confidence=params.confidence,
@@ -65,9 +98,35 @@ class MemoryHandlersMixin:
         )
         return make_response(
             payload={"success": True},
-            parent_unit=unit,  # Inherit trace_id and extend provenance
+            parent_unit=unit,
             provenance=["brain:upsert_fact"],
         )
 
+    @grpc_stream_error_handler
+    async def GetUserFacts(self, request, context):
+        """Get all known facts about a user."""
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context)
+        params = GetUserFactsPayload(**unit.payload)
+
+        rows = await self.storage.get_user_facts(
+            user_id=params.user_id,
+            tenant_id=params.tenant_id,
+        )
+
+        for row in rows:
+            yield make_response(
+                payload={
+                    "fact_key": row.get("fact_key", ""),
+                    "fact_value": row.get("fact_value", ""),
+                    "confidence": float(row.get("confidence", 1.0)),
+                    "updated_at": str(row.get("updated_at", "")),
+                },
+                parent_unit=unit,
+                provenance=["brain:get_user_facts"],
+            )
+
 
 __all__ = ["MemoryHandlersMixin"]
+

@@ -44,6 +44,15 @@ async def serve():
     )
 
     brain = BrainService()
+
+    # Ensure schema exists on startup (idempotent — uses IF NOT EXISTS)
+    include_commerce = HAS_COMMERCE
+    include_news = bool(os.getenv("BRAIN_NEWS_ENGINE", ""))
+    await brain.storage.ensure_schema(
+        include_commerce=include_commerce,
+        include_news_engine=include_news,
+    )
+
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
 
     if HAS_COMMERCE:

@@ -61,6 +61,7 @@ class EpisodesMixin:
         self,
         *,
         user_id: str,
+        tenant_id: str = "default",
         key: str,
         value: Any,
         confidence: float = 1.0,
@@ -72,13 +73,14 @@ class EpisodesMixin:
             await execute(
                 conn,
                 """
-                INSERT INTO user_facts (user_id, fact_key, fact_value, confidence, source_id, updated_at)
-                VALUES (%(user_id)s, %(key)s, %(value)s, %(confidence)s, %(source_id)s, now())
-                ON CONFLICT (user_id, fact_key) DO UPDATE SET
+                INSERT INTO user_facts (tenant_id, user_id, fact_key, fact_value, confidence, source_id, updated_at)
+                VALUES (%(tenant_id)s, %(user_id)s, %(key)s, %(value)s, %(confidence)s, %(source_id)s, now())
+                ON CONFLICT (tenant_id, user_id, fact_key) DO UPDATE SET
                     fact_value = EXCLUDED.fact_value, confidence = EXCLUDED.confidence,
                     source_id = EXCLUDED.source_id, updated_at = now()
             """,
                 {
+                    "tenant_id": tenant_id,
                     "user_id": user_id,
                     "key": key,
                     "value": value,
@@ -86,3 +88,27 @@ class EpisodesMixin:
                     "source_id": source_id,
                 },
             )
+
+    async def get_user_facts(
+        self,
+        *,
+        user_id: str,
+        tenant_id: str = "default",
+    ) -> List[dict]:
+        """Get all facts for a user.
+
+        Returns list of dicts with: fact_key, fact_value, confidence, updated_at.
+        """
+        pool = await self._get_pool()
+        async with pool.connection() as conn:
+            return await fetch_all(
+                conn,
+                """
+                SELECT fact_key, fact_value, confidence, updated_at
+                FROM user_facts
+                WHERE user_id = %(user_id)s
+                ORDER BY updated_at DESC
+            """,
+                {"user_id": user_id},
+            )
+
