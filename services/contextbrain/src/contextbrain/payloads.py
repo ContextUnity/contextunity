@@ -32,12 +32,17 @@ class SearchPayload(BaseModel):
 
 
 class GraphSearchPayload(BaseModel):
-    """Payload for GraphSearch RPC."""
+    """Payload for GraphSearch RPC.
+
+    Structural graph traversal starting from known entity IDs,
+    walking edges up to max_hops.
+    """
 
     tenant_id: str
     entrypoint_ids: list[str]
-    max_hops: int = 2
+    max_hops: int = Field(default=2, ge=1, le=10)
     allowed_relations: list[str] = Field(default_factory=list)
+    max_results: int = Field(default=200, ge=1, le=1000)
 
 
 class CreateKGRelationPayload(BaseModel):

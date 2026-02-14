@@ -5,11 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Iterable, List
 
+from contextcore.exceptions import StorageError
 from psycopg import errors as pg_errors
 from psycopg import sql
 from psycopg.rows import dict_row
-
-from contextbrain.core.exceptions import StorageError
 
 from ..models import GraphNode, SearchResult, TaxonomyPath
 from .helpers import vec

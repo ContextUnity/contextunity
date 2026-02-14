@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from contextcore import get_context_unit_logger
+from contextcore.exceptions import grpc_error_handler, grpc_stream_error_handler
 from contextcore.permissions import Permissions
 
-from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ...payloads import (
     CreateKGRelationPayload,
+    GraphSearchPayload,
     QueryMemoryPayload,
     SearchPayload,
     UpsertPayload,
@@ -63,13 +64,39 @@ class KnowledgeHandlersMixin:
 
     @grpc_error_handler
     async def GraphSearch(self, request, context):
-        """Graph traversal search."""
+        """Graph traversal search.
+
+        Walks knowledge_edges from entrypoint_ids up to max_hops.
+        Returns discovered nodes with attributes and edges with weights.
+        """
         unit = parse_unit(request)
         token = extract_token_from_context(context)
         validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
+        params = GraphSearchPayload(**unit.payload)
+
+        result = await self.storage.graph_search(
+            tenant_id=params.tenant_id,
+            entrypoint_ids=params.entrypoint_ids,
+            max_hops=params.max_hops,
+            allowed_relations=params.allowed_relations or None,
+            max_results=params.max_results,
+        )
+
+        logger.info(
+            "GraphSearch: tenant=%s entrypoints=%d hops=%d -> nodes=%d edges=%d",
+            params.tenant_id,
+            len(params.entrypoint_ids),
+            params.max_hops,
+            len(result.get("nodes", [])),
+            len(result.get("edges", [])),
+        )
+
         return make_response(
-            payload={"nodes": [], "edges": []},
-            parent_unit=unit,  # Inherit trace_id and extend provenance
+            payload={
+                "nodes": result.get("nodes", []),
+                "edges": result.get("edges", []),
+            },
+            parent_unit=unit,
             provenance=["brain:graph_search"],
         )
 

@@ -11,12 +11,22 @@ from __future__ import annotations
 from typing import List, Sequence
 
 
+def _extension_statements() -> List[str]:
+    """Extensions required by Brain — need superuser privileges.
+
+    These are separated from table DDL because they may require
+    elevated privileges. If they fail, ensure_schema logs a clear
+    message instead of aborting all table creation.
+    """
+    return [
+        "CREATE EXTENSION IF NOT EXISTS vector;",
+        "CREATE EXTENSION IF NOT EXISTS ltree;",
+    ]
+
+
 def _core_schema(vector_dim: int) -> List[str]:
     """Core Brain tables - always required."""
     return [
-        # Extensions
-        "CREATE EXTENSION IF NOT EXISTS vector;",
-        "CREATE EXTENSION IF NOT EXISTS ltree;",
         # Nodes table
         """
         CREATE TABLE IF NOT EXISTS knowledge_nodes (
@@ -276,6 +286,11 @@ def _news_engine_schema(vector_dim: int) -> List[str]:
     ]
 
 
+def build_extension_sql() -> Sequence[str]:
+    """Return CREATE EXTENSION statements (require superuser)."""
+    return _extension_statements()
+
+
 def build_schema_sql(
     *,
     vector_dim: int,
@@ -309,4 +324,4 @@ def build_schema_sql(
     return statements
 
 
-__all__ = ["build_schema_sql"]
+__all__ = ["build_extension_sql", "build_schema_sql"]

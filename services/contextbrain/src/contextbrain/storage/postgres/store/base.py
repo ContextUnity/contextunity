@@ -5,12 +5,17 @@ from __future__ import annotations
 import logging
 import os
 
+from contextcore import get_context_unit_logger
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
-from ..schema import build_schema_sql
+from ..schema import build_extension_sql, build_schema_sql
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
+
+# psycopg.pool emits WARNING per pool-worker on every connection issue;
+# one error-level message is enough — suppress repetitive warnings.
+logging.getLogger("psycopg.pool").setLevel(logging.ERROR)
 
 
 class PostgresStoreBase(KnowledgeStoreInterface):
@@ -58,9 +63,15 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
         Sets the search_path to use Brain schema + public (for extensions).
         This ensures schema isolation in unified database deployments.
+
+        NOTE: psycopg3 defaults to autocommit=False, so any SQL here opens
+        an implicit transaction. The pool expects idle connections after
+        configure — use autocommit to avoid INTRANS state.
         """
+        await conn.set_autocommit(True)
         await conn.execute(f"SET search_path TO {self._schema}, public")
-        logger.debug(f"Connection configured with schema: {self._schema}")
+        await conn.set_autocommit(False)
+        logger.debug("Connection configured with schema: %s", self._schema)
 
     async def ensure_schema(
         self,
@@ -82,27 +93,47 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
         pool = await self._get_pool()
         async with pool.connection() as conn:
-            # 1. Ensure schema namespace exists
-            await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {self._schema}")
-            logger.info(f"Ensured schema: {self._schema}")
+            # DDL requires autocommit — otherwise psycopg3 wraps
+            # everything in a transaction and rollbacks on any error.
+            await conn.set_autocommit(True)
+            try:
+                # 1. Ensure schema namespace exists
+                await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {self._schema}")
 
-            # 2. Set search_path for this session
-            await conn.execute(f"SET search_path TO {self._schema}, public")
+                # 2. Extensions (require superuser — graceful if pre-provisioned)
+                for ext_stmt in build_extension_sql():
+                    try:
+                        await conn.execute(ext_stmt)
+                    except Exception as ext_err:
+                        logger.warning(
+                            "Cannot create extension (needs superuser): %s — "
+                            "ensure extensions are pre-provisioned",
+                            ext_err,
+                        )
 
-            # 3. Run all DDL statements (all use IF NOT EXISTS)
-            statements = build_schema_sql(
-                vector_dim=vector_dim,
-                include_commerce=include_commerce,
-                include_news_engine=include_news_engine,
-            )
-            for stmt in statements:
-                await conn.execute(stmt)
+                # 3. Set search_path for this session
+                await conn.execute(f"SET search_path TO {self._schema}, public")
 
-            logger.info(
-                "Schema ensured: core=yes, commerce=%s, news=%s",
-                include_commerce,
-                include_news_engine,
-            )
+                # 4. Run all DDL statements (all use IF NOT EXISTS)
+                statements = build_schema_sql(
+                    vector_dim=vector_dim,
+                    include_commerce=include_commerce,
+                    include_news_engine=include_news_engine,
+                )
+                for stmt in statements:
+                    await conn.execute(stmt)
+
+                logger.info(
+                    "Schema ensured: %s (core=yes, commerce=%s, news=%s)",
+                    self._schema,
+                    include_commerce,
+                    include_news_engine,
+                )
+            except Exception:
+                logger.error("Failed to ensure schema '%s'", self._schema, exc_info=True)
+                raise
+            finally:
+                await conn.set_autocommit(False)
 
     async def close(self) -> None:
         """Close the connection pool."""
