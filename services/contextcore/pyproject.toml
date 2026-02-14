@@ -1,6 +1,6 @@
 [project]
 name = "contextcore"
-version = "0.3.0"
+version = "0.3.1"
 description = "The Kernel of ContextUnity — shared types, gRPC contracts, and security tokens"
 readme = "readme.md"
 requires-python = ">=3.13"

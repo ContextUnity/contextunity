@@ -1,7 +1,7 @@
 """Tests for ContextUnit protobuf conversion.
 
 These tests verify the ContextUnit ↔ protobuf round-trip contract.
-The proto module is at `contextcore.context_unit_pb2` (NOT `contextcore.generated`).
+All proto stubs live at `contextcore.*_pb2` (e.g. contextcore.context_unit_pb2).
 """
 
 from __future__ import annotations

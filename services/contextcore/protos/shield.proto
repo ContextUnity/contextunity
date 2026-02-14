@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package contextshield;
+
+import "context_unit.proto";
+
+// =====================================================
+// ContextShield Service - AI Firewall
+// =====================================================
+// Security scanning, policy evaluation, compliance,
+// audit, and delegation chain management.
+// All endpoints use ContextUnit as the transport envelope.
+// =====================================================
+
+service ShieldService {
+    // Scan text for prompt injection, jailbreak, PII leaks
+    // Request payload: {text, context?, validators?: ["pii","rag_context"]}
+    // Response payload: {allowed, blocked, threats: [...], risk_score, severity, latency_ms}
+    rpc Scan(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Evaluate policy engine for authorization decision
+    // Request payload: {token_id, permissions, tenant_id, operation, resource, context?: {...}}
+    // Response payload: {allowed, reason, matched_policy, evaluation_ms}
+    rpc EvaluatePolicy(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Run compliance posture check
+    // Request payload: {standards?: ["soc2","gdpr","hipaa","pci_dss"]}
+    // Response payload: {passed, score, findings: [...], summary}
+    rpc CheckCompliance(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Record a security audit event
+    // Request payload: {event_type, description, actor?, tenant?, metadata?: {...}}
+    // Response payload: {recorded: true, event_id}
+    rpc RecordAudit(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Mint a new ContextToken
+    // Request payload: {permissions: [...], tenant_ids?: [...], ttl_s, user_ctx?: {...}}
+    // Response payload: {token_id, permissions, allowed_tenants, exp_unix, revocation_id}
+    rpc MintToken(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Verify a ContextToken has the required permission
+    // Request payload: {token_id, required_permission, tenant_id?}
+    // Response payload: {valid, reason?}
+    rpc VerifyToken(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Revoke a token immediately
+    // Request payload: {revocation_id}
+    // Response payload: {revoked: true}
+    rpc RevokeToken(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // Get service health and statistics
+    // Request payload: {}
+    // Response payload: {active_tokens, policies_loaded, audit_events_total, ...}
+    rpc GetStats(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+}
