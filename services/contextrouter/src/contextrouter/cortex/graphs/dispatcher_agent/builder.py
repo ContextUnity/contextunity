@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from typing import Annotated, Any, Literal, Sequence, TypedDict
 
 from langchain_core.messages import BaseMessage
-from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -40,6 +38,7 @@ class DispatcherState(TypedDict):
 
     # Tracing integration
     trace_id: str | None  # Distributed trace ID for observability
+    _start_ts: float  # Pipeline start time (monotonic) for duration measurement
 
     # Security events (populated by security_guard_node)
     security_flags: list[dict[str, Any]]  # Blocked tool events, HITL events
@@ -159,7 +158,15 @@ Always explain what you're doing and why. If a tool call fails, try alternative 
 
 async def agent_node(state: DispatcherState) -> dict[str, Any]:
     """LLM reasoning node - decides which tools to use."""
-    llm = model_registry.get_llm_with_fallback()
+    # Record pipeline start time on first iteration for accurate duration
+    updates: dict[str, Any] = {}
+    if not state.get("_start_ts"):
+        updates["_start_ts"] = time.monotonic()
+
+    # Allow project to specify model via metadata (e.g. from graph config)
+    meta = state.get("metadata") or {}
+    model_key = meta.get("model_key")  # e.g. "openai/gpt-5-mini"
+    llm = model_registry.get_llm_with_fallback(key=model_key)
 
     # Check for errors and trigger self-healing if needed
     error_detected = state.get("error_detected", False)
@@ -184,13 +191,23 @@ async def agent_node(state: DispatcherState) -> dict[str, Any]:
 
     # Discover all available tools
     tools = discover_all_tools()
-    logger.info(f"Dispatcher agent loaded {len(tools)} tools")
+
+    # Filter by allowed_tools if specified (so LLM only sees relevant tools)
+    allowed = state.get("allowed_tools", [])
+    if allowed and "*" not in allowed:
+        allowed_set = set(allowed)
+        tools = [t for t in tools if t.name in allowed_set]
+
+    logger.info(
+        f"Dispatcher agent loaded {len(tools)} tools (allowed_filter={len(allowed)} entries)"
+    )
 
     if not tools:
         logger.warning("No tools available for dispatcher agent")
         from langchain_core.messages import AIMessage
 
         return {
+            **updates,
             "messages": [
                 AIMessage(
                     content="No tools are currently available. Please check tool registration."
@@ -201,15 +218,17 @@ async def agent_node(state: DispatcherState) -> dict[str, Any]:
 
     llm_with_tools = llm.bind_tools(tools)
 
-    prompt = ChatPromptTemplate.from_messages(
-        [("system", SYSTEM_PROMPT), ("placeholder", "{messages}")]
-    )
+    # Use project-specific prompt if available (injected from graph config)
+    # Build messages directly (not via ChatPromptTemplate) because project
+    # prompts may contain literal {braces} in JSON/SQL schema examples.
+    from langchain_core.messages import SystemMessage
 
-    chain = prompt | llm_with_tools
+    system_prompt = meta.get("system_prompt") or SYSTEM_PROMPT
+    full_messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
 
-    response = await chain.ainvoke({"messages": state["messages"]})
+    response = await llm_with_tools.ainvoke(full_messages)
 
-    return {"messages": [response], "iteration": state["iteration"] + 1}
+    return {**updates, "messages": [response], "iteration": state["iteration"] + 1}
 
 
 # ============================================================================
@@ -453,7 +472,8 @@ def should_continue(state: DispatcherState) -> Literal["tools", "end"]:
 
 async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
     """Log an execution trace at the end of the dispatcher flow."""
-    start_ts = time.monotonic()
+    # Use pipeline start time from state (set in agent_node) for accurate duration
+    pipeline_start = state.get("_start_ts") or time.monotonic()
     tenant_id = state.get("tenant_id", "default")
     session_id = state.get("session_id", "")
     user_id = state.get("metadata", {}).get("user_id", "anonymous")
@@ -490,35 +510,89 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
                 }
             )
 
-    timing_ms = int((time.monotonic() - start_ts) * 1000)
+    timing_ms = int((time.monotonic() - pipeline_start) * 1000)
 
     # Collect security events from state
     security_flags = list(state.get("security_flags", []))
 
+    # Extract identity + security context from ContextToken
+    access_token = state.get("access_token")
+    token_info: dict[str, Any] = {}
+    if access_token is not None:
+        token_info = {
+            "token_id": getattr(access_token, "token_id", ""),
+            "user_id": getattr(access_token, "user_id", None),
+            "agent_id": getattr(access_token, "agent_id", None),
+            "user_namespace": getattr(access_token, "user_namespace", "default"),
+            "permissions": list(getattr(access_token, "permissions", ())),
+            "allowed_tenants": list(getattr(access_token, "allowed_tenants", ())),
+        }
+        # Prefer user_id from token over metadata
+        if token_info.get("user_id"):
+            user_id = token_info["user_id"]
+
+    meta = state.get("metadata") or {}
+    model_key = meta.get("model_key", "")
+
     try:
         from contextcore.sdk import BrainClient
 
-        brain_host = os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
+        from contextrouter.core import get_core_config
+
+        brain_host = get_core_config().brain.grpc_endpoint
         brain = BrainClient(host=brain_host)
+
+        # 1. Log detailed trace with full token context
         await brain.log_trace(
             tenant_id=tenant_id,
-            agent_id="router:dispatcher",
+            agent_id=token_info.get("agent_id") or "router:dispatcher",
             session_id=session_id,
             user_id=user_id,
-            graph_name="dispatcher",
+            graph_name=meta.get("graph_name", "dispatcher"),
             tool_calls=tool_calls,
             token_usage=token_usage,
             timing_ms=timing_ms,
+            security_flags={"events": security_flags, **token_info},
             metadata={
                 "platform": platform,
+                "model_key": model_key,
                 "iterations": state.get("iteration", 0),
                 "message_count": len(state.get("messages", [])),
-                "security_flags": security_flags,
+                "allowed_tools": list(state.get("allowed_tools", [])),
+                "denied_tools": list(state.get("denied_tools", [])),
             },
         )
         logger.info("Logged dispatcher trace for session %s", session_id)
+
+        # 2. Record episodic event (for ContextView dashboard)
+        tools_used = ", ".join(tc.get("tool", "") for tc in tool_calls if tc.get("tool"))
+        total_tokens = token_usage.get("input_tokens", 0) + token_usage.get("output_tokens", 0)
+        episode_content = (
+            f"Dispatcher execution: {len(tool_calls)} tool calls "
+            f"({tools_used or 'none'}), "
+            f"{total_tokens} tokens, {timing_ms}ms"
+        )
+        await brain.add_episode(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            content=episode_content,
+            session_id=session_id,
+            metadata={
+                "event_type": "agent_execution",
+                "agent_id": "router:dispatcher",
+                "status": "completed",
+                "tool_calls": tool_calls,
+                "token_usage": token_usage,
+                "duration_ms": timing_ms,
+                "tokens_used": total_tokens,
+                "platform": platform,
+                "iterations": state.get("iteration", 0),
+            },
+        )
+        logger.info("Recorded dispatcher episode for session %s", session_id)
+
     except Exception as e:
-        logger.error("Failed to log dispatcher trace: %s", e)
+        logger.error("Failed to log dispatcher trace/episode: %s", e)
 
     return {}
 
