@@ -161,19 +161,27 @@ async def invoke_agent(
         builder = TokenBuilder(enabled=True, private_key_path=core_cfg.security.private_key_path)
         token = builder.mint_root(
             user_ctx=user_ctx or {},
-            permissions=(
-                core_cfg.security.policies.read_permission,
-                core_cfg.security.policies.write_permission,
-            ),
+            permissions=core_cfg.security.policies.default_permissions,
             ttl_s=300.0,
         )
         input_state["access_token"] = token
         logger.debug(
-            "Security enabled: minted access_token token_id=%s perms=%s ttl_s=%s",
+            "Security enabled: minted access_token token_id=%s perms=%s",
             getattr(token, "token_id", None),
             list(getattr(token, "permissions", ()) or ()),
-            300.0,
         )
+
+        # ── Graph-level permission check ──
+        try:
+            from contextcore.permissions import has_graph_access
+
+            if not has_graph_access(token.permissions, "rag"):
+                raise PermissionError(
+                    "Token does not grant access to graph:rag. "
+                    f"Permissions: {list(token.permissions)}"
+                )
+        except ImportError:
+            pass  # contextcore.permissions not available
     else:
         logger.debug("Security disabled: providers will run without token verification")
 
@@ -258,19 +266,27 @@ async def stream_agent(
         builder = TokenBuilder(enabled=True, private_key_path=core_cfg.security.private_key_path)
         token = builder.mint_root(
             user_ctx=user_ctx or {},
-            permissions=(
-                core_cfg.security.policies.read_permission,
-                core_cfg.security.policies.write_permission,
-            ),
+            permissions=core_cfg.security.policies.default_permissions,
             ttl_s=300.0,
         )
         input_state["access_token"] = token
         logger.debug(
-            "Security enabled: minted access_token token_id=%s perms=%s ttl_s=%s",
+            "Security enabled: minted access_token token_id=%s perms=%s",
             getattr(token, "token_id", None),
             list(getattr(token, "permissions", ()) or ()),
-            300.0,
         )
+
+        # ── Graph-level permission check ──
+        try:
+            from contextcore.permissions import has_graph_access
+
+            if not has_graph_access(token.permissions, "rag"):
+                raise PermissionError(
+                    "Token does not grant access to graph:rag. "
+                    f"Permissions: {list(token.permissions)}"
+                )
+        except ImportError:
+            pass
     else:
         logger.debug("Security disabled: providers will run without token verification")
 

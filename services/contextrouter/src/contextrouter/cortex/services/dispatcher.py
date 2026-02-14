@@ -118,7 +118,7 @@ class DispatcherService:
             "metadata": metadata or {},
             "iteration": 0,
             "max_iterations": max_iterations,
-            "allowed_tools": allowed_tools or [],
+            "allowed_tools": self._resolve_allowed_tools(allowed_tools, access_token),
             "denied_tools": denied_tools or [],
             "trace_id": trace_id,
             "access_token": access_token,
@@ -174,7 +174,7 @@ class DispatcherService:
             "metadata": metadata or {},
             "iteration": 0,
             "max_iterations": max_iterations,
-            "allowed_tools": allowed_tools or [],
+            "allowed_tools": self._resolve_allowed_tools(allowed_tools, access_token),
             "denied_tools": denied_tools or [],
             "trace_id": trace_id,
             "access_token": access_token,
@@ -185,6 +185,27 @@ class DispatcherService:
 
         async for event in self._graph.astream(state, config=config):
             yield event
+
+    @staticmethod
+    def _resolve_allowed_tools(
+        explicit: list[str] | None,
+        token: ContextToken | None,
+    ) -> list[str]:
+        """Merge explicit allowed_tools with token permissions.
+
+        Priority: explicit list > token permissions > empty (all allowed).
+        """
+        if explicit:
+            return explicit
+        if token is not None and hasattr(token, "permissions") and token.permissions:
+            try:
+                from contextcore.permissions import extract_tool_names
+
+                names = extract_tool_names(token.permissions)
+                return sorted(names)  # deterministic ordering
+            except ImportError:
+                pass
+        return []
 
     def reset(self) -> None:
         """Reset the graph (useful for testing or config reload)."""

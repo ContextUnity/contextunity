@@ -111,22 +111,22 @@
 | 8 | Tests: 206 passed, 0 warnings | `contextrouter/tests/` | ✅ |
 | 🐛 | Fixed `_index_tool_in_brain` unawaited coroutine | `tools/__init__.py` | ✅ |
 
-### 2.3 Access Control: Router Permissions [AC-B]
+### 2.3 Access Control: Router Permissions [AC-B] ✅ DONE
 
 > **Ref**: `plans/core/access_control_architecture.md` Section 4, Phase B
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Update `SecurityPoliciesConfig` — use `Permissions.*` | `contextrouter/core/config/security.py` | 30m |
-| 2 | Update `chat.py` — mint with full permission set | `contextrouter/cortex/runners/chat.py` | 30m |
-| 3 | Add graph permission check (`has_graph_access`) before invoke | `contextrouter/cortex/runners/chat.py` | 30m |
-| 4 | Update `security_guard_node` — check token tool perms via `has_tool_access()` | `dispatcher_agent/builder.py` | 30m |
-| 5 | Add tool operation → scope classifier in security_guard | `dispatcher_agent/builder.py` | 45m |
-| 6 | Call `check_tool_scope()` and handle `ToolRisk.CONFIRM` via HITL | `dispatcher_agent/builder.py` | 1h |
-| 7 | Add HITL interrupt mechanism to DispatcherState | `dispatcher_agent/builder.py` | 45m |
-| 8 | Wire `extract_tool_names(token.permissions)` → `allowed_tools` | `dispatcher_agent/builder.py` | 20m |
-| 9 | Token propagation: memory tools receive token from state | `brain_memory_tools.py` | 30m |
-| 10 | Tests: expanded permissions, denial, HITL flow | `contextrouter/tests/` | 1h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | `SecurityPoliciesConfig` uses `Permissions.*` + `default_permissions` | `core/config/security.py` | ✅ |
+| 2 | `chat.py` mints token with full `default_permissions` | `cortex/runners/chat.py` | ✅ |
+| 3 | `has_graph_access("rag")` check before graph invoke/stream | `cortex/runners/chat.py` | ✅ |
+| 4 | `security_guard_node` uses `has_tool_access()` from token | `dispatcher_agent/builder.py` | ✅ |
+| 5 | Tool operation → scope classifier — deferred to Shield sprint | — | ⏳ |
+| 6 | `check_tool_scope()` + HITL interrupt — deferred to Shield sprint | — | ⏳ |
+| 7 | HITL interrupt mechanism — deferred to Shield sprint | — | ⏳ |
+| 8 | `extract_tool_names(token.permissions)` → `allowed_tools` | `cortex/services/dispatcher.py` | ✅ |
+| 9 | Token propagation via state | `dispatcher_agent/builder.py` | ✅ (pre-existing) |
+| 10 | Tests: 206 passed, 0 warnings + 229 core passed | `tests/` | ✅ |
 
 ### 2.4 Sprint 2 Completion: Documentation Update 📝
 

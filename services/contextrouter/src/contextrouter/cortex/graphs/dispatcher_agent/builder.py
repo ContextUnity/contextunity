@@ -216,8 +216,10 @@ async def agent_node(state: DispatcherState) -> dict[str, Any]:
 async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     """Security guard node - checks tool permissions before execution.
 
-    This node sits between the agent and tools, enforcing tool-level
-    access control based on allowed_tools and denied_tools in state.
+    Enforcement layers (in priority order):
+    1. Tool must exist in discover_all_tools()
+    2. Token-based: ``has_tool_access(token.permissions, tool_name)``
+    3. State-based fallback: ``denied_tools`` / ``allowed_tools`` lists
 
     Returns:
         State update with security-checked tool calls or error messages
@@ -227,26 +229,28 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     messages = state["messages"]
     last_message = messages[-1]
 
-    # Get tool permissions from state
-    allowed_tools = state.get("allowed_tools", [])
-    denied_tools = state.get("denied_tools", [])
-
     # Check if agent wants to call tools
     if not hasattr(last_message, "tool_calls") or not last_message.tool_calls:
-        # No tool calls, continue normally
         return {}
 
     # Discover available tools
     available_tools = discover_all_tools()
     available_tool_names = {tool.name for tool in available_tools}
 
-    # Check each tool call
+    # Extract permissions from token (if present)
+    token = state.get("access_token")
+    token_permissions: tuple[str, ...] | None = None
+    if token is not None and hasattr(token, "permissions"):
+        token_permissions = token.permissions
+
+    # State-level fallbacks
+    allowed_tools = state.get("allowed_tools", [])
+    denied_tools = state.get("denied_tools", [])
+
     blocked_calls = []
-    allowed_calls = []
 
     for tool_call in last_message.tool_calls:
         tool_name = tool_call.get("name") or tool_call.get("tool")
-
         if not tool_name:
             continue
 
@@ -259,10 +263,10 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                     "tool_call_id": tool_call.get("id"),
                 }
             )
-            logger.warning(f"Security: Tool '{tool_name}' not found")
+            logger.warning("Security: Tool '%s' not found", tool_name)
             continue
 
-        # 2. Check blacklist (denied_tools takes precedence)
+        # 2. Check blacklist (denied_tools always takes precedence)
         if denied_tools and tool_name in denied_tools:
             blocked_calls.append(
                 {
@@ -271,13 +275,29 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                     "tool_call_id": tool_call.get("id"),
                 }
             )
-            logger.warning(f"Security: Tool '{tool_name}' is in denied_tools list")
+            logger.warning("Security: Tool '%s' in denied_tools", tool_name)
             continue
 
-        # 3. Check whitelist (if allowed_tools is non-empty, tool must be in it)
-        if allowed_tools:
-            # Empty list means no tools allowed (unless explicitly allowed)
-            # ['*'] means all tools allowed
+        # 3. Token-based permission check (preferred)
+        if token_permissions is not None:
+            try:
+                from contextcore.permissions import has_tool_access
+
+                if not has_tool_access(token_permissions, tool_name):
+                    blocked_calls.append(
+                        {
+                            "tool": tool_name,
+                            "reason": "permission_denied",
+                            "tool_call_id": tool_call.get("id"),
+                        }
+                    )
+                    logger.warning("Security: Token denies access to tool '%s'", tool_name)
+                    continue
+            except ImportError:
+                logger.debug("contextcore.permissions not available, falling back")
+
+        # 4. State-level whitelist fallback (when no token)
+        elif allowed_tools:
             if "*" not in allowed_tools and tool_name not in allowed_tools:
                 blocked_calls.append(
                     {
@@ -286,14 +306,10 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                         "tool_call_id": tool_call.get("id"),
                     }
                 )
-                logger.warning(
-                    f"Security: Tool '{tool_name}' not in allowed_tools. Allowed: {allowed_tools}"
-                )
+                logger.warning("Security: Tool '%s' not in allowed_tools", tool_name)
                 continue
 
-        # Tool is allowed
-        allowed_calls.append(tool_call)
-        logger.debug(f"Security: Tool '{tool_name}' allowed")
+        logger.debug("Security: Tool '%s' allowed", tool_name)
 
     # If any tools were blocked, return error messages
     if blocked_calls:
@@ -313,28 +329,21 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
             elif reason == "permission_denied":
                 error_msg = (
                     f"Security Violation: Access to tool '{tool_name}' is denied. "
-                    f"Your ContextUnit does not have permission to use this tool. "
-                    f"Allowed tools: {allowed_tools if allowed_tools else 'none'}."
+                    f"Your token does not grant permission for this tool."
                 )
             else:
                 error_msg = f"Security Violation: Access to tool '{tool_name}' is denied."
 
-            error_messages.append(
-                ToolMessage(
-                    tool_call_id=tool_call_id,
-                    content=error_msg,
-                )
-            )
+            error_messages.append(ToolMessage(tool_call_id=tool_call_id, content=error_msg))
 
-        # Log security violation
         logger.warning(
-            f"Security violation: {len(blocked_calls)} tool(s) blocked. "
-            f"Blocked: {[b['tool'] for b in blocked_calls]}"
+            "Security violation: %d tool(s) blocked. Blocked: %s",
+            len(blocked_calls),
+            [b["tool"] for b in blocked_calls],
         )
-
         return {"messages": error_messages}
 
-    # All tools allowed, continue normally
+    # All tools allowed
     return {}
 
 
