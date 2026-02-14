@@ -1077,7 +1077,7 @@ dev = [
 
 [[package]]
 name = "contextcore"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/contextcore" }
 dependencies = [
     { name = "grpcio" },
@@ -1143,6 +1143,8 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
+    { name = "contextshield" },
+    { name = "contextzero" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
@@ -1157,6 +1159,8 @@ all = [
     { name = "python-telegram-bot" },
 ]
 all-experimental = [
+    { name = "contextshield" },
+    { name = "contextzero" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
@@ -1210,8 +1214,14 @@ observability = [
     { name = "langfuse" },
     { name = "opentelemetry-instrumentation-threading" },
 ]
+privacy = [
+    { name = "contextzero" },
+]
 rlm = [
     { name = "rlms" },
+]
+security = [
+    { name = "contextshield" },
 ]
 storage = [
     { name = "google-cloud-firestore" },
@@ -1234,6 +1244,8 @@ dev = [
     { name = "alembic" },
     { name = "bandit" },
     { name = "contextcore" },
+    { name = "contextshield" },
+    { name = "contextzero" },
     { name = "joblib" },
     { name = "pre-commit" },
     { name = "psycopg", extra = ["binary"] },
@@ -1251,7 +1263,9 @@ requires-dist = [
     { name = "click", specifier = ">=8.0.0" },
     { name = "contextrouter", extras = ["all"], marker = "extra == 'all-experimental'" },
     { name = "contextrouter", extras = ["models-openai", "models-anthropic", "models-hf-hub"], marker = "extra == 'models'" },
-    { name = "contextrouter", extras = ["vertex", "integrations", "observability"], marker = "extra == 'all'" },
+    { name = "contextrouter", extras = ["vertex", "integrations", "observability", "privacy", "security"], marker = "extra == 'all'" },
+    { name = "contextshield", marker = "extra == 'security'", editable = "services/contextshield" },
+    { name = "contextzero", marker = "extra == 'privacy'", editable = "services/contextzero" },
     { name = "google-api-python-client", marker = "extra == 'integrations'", specifier = ">=2.100.0,<3.0.0" },
     { name = "google-auth", marker = "extra == 'integrations'", specifier = ">=2.25.0,<3.0.0" },
     { name = "google-auth-oauthlib", marker = "extra == 'integrations'", specifier = ">=1.2.0,<2.0.0" },
@@ -1292,13 +1306,15 @@ requires-dist = [
     { name = "twine", marker = "extra == 'dev'", specifier = ">=5.0.0" },
     { name = "typer", specifier = ">=0.12.0" },
 ]
-provides-extras = ["dev", "vertex", "storage", "integrations", "observability", "models-openai", "models-anthropic", "models-hf-hub", "models", "hf-transformers", "hf-embeddings", "all", "all-experimental", "rlm"]
+provides-extras = ["dev", "vertex", "storage", "integrations", "observability", "models-openai", "models-anthropic", "models-hf-hub", "models", "hf-transformers", "hf-embeddings", "privacy", "security", "all", "all-experimental", "rlm"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "alembic", specifier = ">=1.13.0" },
     { name = "bandit", specifier = ">=1.9.2" },
     { name = "contextcore", editable = "services/contextcore" },
+    { name = "contextshield", editable = "services/contextshield" },
+    { name = "contextzero", editable = "services/contextzero" },
     { name = "joblib", specifier = ">=1.4.0" },
     { name = "pre-commit", specifier = ">=4.5.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.1.0" },
@@ -1311,7 +1327,7 @@ dev = [
 
 [[package]]
 name = "contextshield"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/contextshield" }
 dependencies = [
     { name = "contextcore" },
@@ -1458,7 +1474,7 @@ dev = [
 
 [[package]]
 name = "contextzero"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "services/contextzero" }
 dependencies = [
     { name = "pydantic" },
@@ -1467,28 +1483,52 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
+    { name = "contextcore" },
     { name = "cryptography" },
+    { name = "grpcio" },
+    { name = "langgraph" },
     { name = "pytest" },
+    { name = "pytest-asyncio" },
 ]
 encryption = [
     { name = "cryptography" },
+]
+graph = [
+    { name = "langgraph" },
+]
+grpc = [
+    { name = "contextcore" },
+    { name = "grpcio" },
 ]
 presidio = [
     { name = "presidio-analyzer" },
     { name = "presidio-anonymizer" },
 ]
+server = [
+    { name = "contextcore" },
+    { name = "cryptography" },
+    { name = "grpcio" },
+]
 
 [package.metadata]
 requires-dist = [
+    { name = "contextcore", marker = "extra == 'dev'", editable = "services/contextcore" },
+    { name = "contextcore", marker = "extra == 'grpc'", editable = "services/contextcore" },
+    { name = "contextzero", extras = ["grpc", "encryption"], marker = "extra == 'server'" },
     { name = "cryptography", marker = "extra == 'dev'", specifier = ">=42.0" },
     { name = "cryptography", marker = "extra == 'encryption'", specifier = ">=42.0" },
+    { name = "grpcio", marker = "extra == 'dev'", specifier = ">=1.60.0" },
+    { name = "grpcio", marker = "extra == 'grpc'", specifier = ">=1.60.0" },
+    { name = "langgraph", marker = "extra == 'dev'", specifier = ">=0.2.0" },
+    { name = "langgraph", marker = "extra == 'graph'", specifier = ">=0.2.0" },
     { name = "presidio-analyzer", marker = "extra == 'presidio'", specifier = ">=2.2" },
     { name = "presidio-anonymizer", marker = "extra == 'presidio'", specifier = ">=2.2" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
 ]
-provides-extras = ["encryption", "presidio", "dev"]
+provides-extras = ["encryption", "presidio", "graph", "grpc", "server", "dev"]
 
 [[package]]
 name = "courlan"
