@@ -1,8 +1,6 @@
 # ContextCore — Full Documentation
 
-**The Kernel of ContextUnity**
-
-ContextCore is the shared infrastructure layer. It defines the ContextUnit protocol, gRPC contracts, security tokens, and common utilities used by all ContextUnity services.
+**The Kernel of ContextUnity** — shared type system, gRPC contracts, ContextUnit protocol, and security tokens for the entire service mesh.
 
 ---
 
@@ -27,7 +25,7 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│                              ContextCore                                    │
+│                              ContextCore                                   │
 ├────────────────────────────────────────────────────────────────────────────┤
 │                                                                            │
 │  src/contextcore/                                                          │
@@ -45,9 +43,9 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 │  │       └── traces.py      ← Agent execution trace logging                │
 │  │                                                                         │
 │  ├── tokens.py              ← ContextToken, TokenBuilder                   │
-│  ├── permissions.py         ← Permissions, ToolPolicy, access helpers       │
+│  ├── permissions.py         ← Permissions, ToolPolicy, access helpers      │
 │  ├── config.py              ← SharedConfig, LogLevel                       │
-│  ├── logging.py             ← setup_logging, safe_log_value                │
+│  ├── logging.py             ← setup_logging, get_context_unit_logger       │
 │  ├── interfaces.py          ← IRead, IWrite base interfaces                │
 │  │                                                                         │
 │  ├── brain_pb2.py           ← Generated: BrainService                      │
@@ -296,6 +294,7 @@ config = SharedConfig(
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `LOG_LEVEL` | str | INFO | Logging level |
+| `LOG_JSON` | bool | false | Use JSON log format (default: plain text) |
 | `SERVICE_NAME` | str | required | Service identifier |
 | `SERVICE_VERSION` | str | 0.0.0 | Semantic version |
 | `REDIS_URL` | str | - | Redis connection URL |
@@ -307,15 +306,31 @@ config = SharedConfig(
 ## Centralized Logging
 
 Structured logging with automatic secret redaction.
+All services MUST use `setup_logging` + `get_context_unit_logger` from ContextCore.
+
+### Log Format
+
+**Plain text** (default, `LOG_JSON=false`):
+```
+2026-02-14 10:13:58,100 [INFO] contextbrain.service.server: Brain gRPC server starting
+2026-02-14 10:13:58,200 [WARNING] contextbrain.service.server: Security: enabled=False, shield=active
+```
+
+**JSON** (`LOG_JSON=true`):
+```json
+{"timestamp": "2026-02-14 10:13:58,100", "level": "INFO", "logger": "contextbrain.service.server", "message": "Brain gRPC server starting"}
+```
+
+### Usage
 
 ```python
-from contextcore import setup_logging, get_context_unit_logger, SharedConfig
+from contextcore import setup_logging, get_context_unit_logger, load_shared_config_from_env
 
-# Setup at application start
-config = SharedConfig(log_level="INFO")
-setup_logging(config=config)
+# Setup at application start (reads LOG_LEVEL, LOG_JSON from env)
+config = load_shared_config_from_env()
+setup_logging(config=config, service_name="myservice")
 
-# Get logger with ContextUnit support
+# Get logger with ContextUnit support (trace_id propagation)
 logger = get_context_unit_logger(__name__)
 
 # Log with unit (trace_id auto-included)
@@ -323,7 +338,7 @@ logger.info("Processing request", unit=context_unit)
 
 # Safe logging of sensitive data
 from contextcore import safe_log_value
-logger.info(f"User data: {safe_log_value(user_data)}")
+logger.info("User data: %s", safe_log_value(user_data))
 ```
 
 ### Secret Redaction

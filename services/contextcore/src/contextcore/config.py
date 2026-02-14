@@ -137,6 +137,10 @@ class SharedConfig(BaseModel):
         default=LogLevel.INFO,
         description="Logging level for the service",
     )
+    log_json: bool = Field(
+        default=False,
+        description="Use JSON log format (default: plain text)",
+    )
 
     # Redis (for shared memory, caching, etc.)
     redis_url: Optional[str] = Field(
@@ -213,6 +217,7 @@ def load_shared_config_from_env() -> SharedConfig:
 
     Environment variables:
     - LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+    - LOG_JSON: Use JSON log format (true/false, default: false)
     - REDIS_URL: Redis connection URL
     - OTEL_ENABLED: Enable OpenTelemetry (true/false)
     - OTEL_ENDPOINT: OpenTelemetry collector endpoint
@@ -220,11 +225,10 @@ def load_shared_config_from_env() -> SharedConfig:
     - SERVICE_VERSION: Service version
     - TENANT_ID: Default tenant ID
     - SECURITY_ENABLED: Enable security enforcement
-    - SIGNING_BACKEND: hmac | ed25519 | kms
+    - SIGNING_BACKEND: ed25519 | kms
     - SIGNING_KEY_ID: Active key identifier
     - SIGNING_ALLOWED_KIDS: Comma-separated kid allowlist
-    - CONTEXTUNITY_SECRET_KEY: HMAC secret
-    - SIGNING_PRIVATE_KEY_PATH: Ed25519 private key path
+    - SIGNING_PRIVATE_KEY_PATH: Ed25519 private key path (signer only)
     - SIGNING_PUBLIC_KEY_PATH: Ed25519 public key path
     - KMS_KEY_RESOURCE: Cloud KMS key resource
     - TOKEN_TTL_SECONDS: Default token TTL
@@ -253,6 +257,7 @@ def load_shared_config_from_env() -> SharedConfig:
 
     return SharedConfig(
         log_level=os.getenv("LOG_LEVEL", "INFO"),
+        log_json=os.getenv("LOG_JSON", "false").lower() in ("true", "1", "yes"),
         redis_url=os.getenv("REDIS_URL"),
         otel_enabled=os.getenv("OTEL_ENABLED", "false").lower() in ("true", "1", "yes", "on"),
         otel_endpoint=os.getenv("OTEL_ENDPOINT"),

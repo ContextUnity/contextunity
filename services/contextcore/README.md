@@ -132,6 +132,7 @@ uv add contextcore
 ```bash
 # Logging
 export LOG_LEVEL=INFO
+export LOG_JSON=false          # plain text (default) or true for JSON
 export SERVICE_NAME=my-service
 
 # Redis (optional)
@@ -181,13 +182,16 @@ uv run pytest tests/ -v
 
 ## ContextUnity Ecosystem
 
-ContextCore is part of the [ContextUnity](https://github.com/ContextUnity) platform:
+ContextCore is the kernel of the [ContextUnity](https://contextunity.dev) service mesh:
 
 | Service | Role | Documentation |
-|---------|------|---------------|
-| **ContextBrain** | Knowledge storage and RAG | [contextbrain.dev](https://contextbrain.dev) |
-| **ContextRouter** | AI agent orchestration | [contextrouter.dev](https://contextrouter.dev) |
-| **ContextWorker** | Background task execution | [contextworker.dev](https://contextworker.dev) |
+|---|---|---|
+| **ContextCore** | Shared kernel — types, protocols, contracts | *you are here* |
+| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage | [contextbrain.dev](https://contextbrain.dev) |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
+| ContextZero | Privacy proxy — PII anonymization | — |
+| ContextView | Observability dashboard — admin UI, MCP | — |
 
 ## License
 
