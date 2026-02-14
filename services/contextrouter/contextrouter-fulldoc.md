@@ -325,6 +325,55 @@ uv run pytest --cov=contextrouter
 | `modules/retrieval/rag/pipeline_retrieval.py` | Retrieval logic |
 | `modules/providers/storage/brain.py` | Brain integration |
 | `core/config/main.py` | Configuration management |
+| `core/config/security.py` | Security policies, default permissions |
+| `core/agent_config_cache.py` | Agent permission cache (TTL, ContextView) |
+| `cortex/runners/chat.py` | RAG entry points (invoke/stream) |
+
+---
+
+## Security & Token Minting
+
+### Agent-Aware Token Minting
+
+When security is enabled, Router mints a `ContextToken` for each request. The token's permissions are determined by:
+
+1. **Default permissions** from `SecurityPoliciesConfig` (config-driven)
+2. **Agent max permissions** from ContextView (cached in `AgentConfigCache`, TTL 5 min)
+3. **Effective = intersection** — `intersect_permissions(agent_max, default)`
+
+```python
+# In chat runners (invoke_agent / stream_agent):
+token = await _mint_access_token(user_ctx, agent_id="rag-agent")
+
+# Without agent_id — uses default permissions from config
+token = await _mint_access_token(user_ctx)
+```
+
+### AgentConfigCache
+
+Fetches agent permission profiles from ContextView's `AdminService.GetAgentConfig` and caches them in-memory:
+
+```python
+from contextrouter.core.agent_config_cache import get_agent_config_cache
+
+cache = get_agent_config_cache()
+profile = await cache.get_agent_permissions("my-agent", default_permissions=(...))
+# profile.permissions — expanded tuple
+# profile.allowed_tools, profile.denied_tools — tool whitelists
+# profile.profile_name — e.g. "rag_full", "commerce"
+```
+
+### Permission Profiles (from ContextCore)
+
+Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
+
+| Profile | Permissions |
+|---------|-------------|
+| `rag_readonly` | `graph:rag`, `brain:read`, `memory:read` |
+| `rag_full` | + `memory:write`, `trace:write` |
+| `commerce` | `graph:commerce`, `brain:read`, `brain:write` |
+| `medical` | `graph:medical`, + memory, + `zero:anonymize` |
+| `admin` | `admin:all` (superadmin) |
 
 ---
 

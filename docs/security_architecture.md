@@ -40,6 +40,22 @@ token = builder.mint_root(
 # token.revocation_id = "rev-XYZ789"  # Auto-generated
 ```
 
+#### Agent-Aware Minting (Router)
+
+When an `agent_id` is known, Router intersects the agent's max permissions (from ContextView) with default permissions:
+
+```python
+from contextrouter.core.agent_config_cache import get_agent_config_cache, intersect_permissions
+
+cache = get_agent_config_cache()
+profile = await cache.get_agent_permissions("rag-agent", default_permissions=defaults)
+effective = intersect_permissions(agent_max=profile.permissions, request_permissions=defaults)
+# effective = only permissions present in BOTH sets
+token = builder.mint_root(user_ctx=ctx, permissions=effective, ttl_s=300)
+```
+
+This ensures no agent can exceed its configured permission ceiling, even if default permissions are broader.
+
 ### 2. Signing (contextshield)
 
 ```python

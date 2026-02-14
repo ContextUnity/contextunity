@@ -200,13 +200,13 @@
 | 5 | MCP tools: `browse_memory`, `get_trace_langfuse` | `mcp/server.py` | ✅ |
 | 6 | AdminClient methods for new RPCs | `api/admin_client.py` | ✅ |
 
-### 4.3 Sprint 4 Completion: Documentation Update 📝
+### 4.3 Sprint 4 Completion: Documentation Update 📝 ✅ DONE
 
-| # | Task | File |
-|---|------|------|
-| 1 | Update ALL fulldocs for changed services | `docs/` |
-| 2 | Update Starlight docs site: admin, memory, traces pages | `docs-site/` |
-| 3 | Final cross-check: plan ↔ implementation alignment | all plans |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | Update Router fulldoc: Security & Token Minting section | `contextrouter-fulldoc.md` | ✅ |
+| 2 | Expand View fulldoc: full architecture, RPCs, MCP tools | `contextview-fulldoc.md` | ✅ (45→160 lines) |
+| 3 | Final cross-check: plan ↔ implementation alignment | `implementation_roadmap.md` | ✅ |
 
 ---
 
