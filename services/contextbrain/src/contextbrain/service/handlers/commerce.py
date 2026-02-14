@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 
 from contextcore import get_context_unit_logger
+from contextcore.exceptions import grpc_error_handler, grpc_stream_error_handler
 
-from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ...payloads import GetPendingPayload, SubmitVerificationPayload
 from ..helpers import (
     extract_token_from_context,

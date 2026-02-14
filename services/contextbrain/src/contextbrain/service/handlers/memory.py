@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from contextcore import get_context_unit_logger
+from contextcore.exceptions import grpc_error_handler, grpc_stream_error_handler
 from contextcore.permissions import Permissions
 
-from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ...payloads import (
     AddEpisodePayload,
     GetRecentEpisodesPayload,
@@ -153,7 +153,9 @@ class MemoryHandlersMixin:
         )
         logger.info(
             "RetentionCleanup: deleted %d episodes (tenant=%s, days=%d)",
-            deleted, params.tenant_id, params.older_than_days,
+            deleted,
+            params.tenant_id,
+            params.older_than_days,
         )
         return make_response(
             payload={"deleted_count": deleted, "tenant_id": params.tenant_id},

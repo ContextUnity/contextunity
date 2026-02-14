@@ -5,6 +5,8 @@ from typing import List
 import duckdb
 from pydantic import BaseModel, Field
 
+__all__ = ["ReflectionEntry", "Journal"]
+
 
 class ReflectionEntry(BaseModel):
     """

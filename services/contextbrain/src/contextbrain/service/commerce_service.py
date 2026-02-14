@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import grpc
 from contextcore import get_context_unit_logger
+from contextcore.exceptions import grpc_error_handler, grpc_stream_error_handler
 
-from ..core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ..payloads import (
     GetProductsPayload,
     UpdateEnrichmentPayload,
