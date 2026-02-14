@@ -153,21 +153,19 @@
 | 5 | Domain-specific permissions (memory:write, trace:read, etc.) | All handlers | ✅ |
 | 6 | Tests: permission denied, tenant mismatch, RPC mapping | `tests/test_interceptors.py` (22 tests) | ✅ |
 
-### 3.2 Brain Working Memory + Agent Memory Migration [MEM-3] ✅ DONE
+### 3.2 Redis Architecture Decision ✅ DECIDED
 
-> **Ref**: `plans/brain/agent_memory_system.md` Section 8 (revised) + Section 10, Phase 3
-> **Note**: Redis stays in Router for compute state (checkpoints, rate-limiting, cache).
-> Only persistent agent memory migrates to Brain gRPC.
+> **Ref**: `plans/brain/agent_memory_system.md` Section 8 (final)
 
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Add Redis connection pool to Brain (`BRAIN_REDIS_URL`) | `contextbrain/core/config/redis.py` | ✅ |
-| 2 | Implement `SetWorkingMemory`/`GetWorkingMemory` RPCs | `service/handlers/working_memory.py` | ✅ |
-| 3 | Redis store with tenant-isolated cache keys | `storage/redis_store.py` | ✅ |
-| 4 | Deprecate `redis_memory.py` tools in Router | `contextrouter/modules/tools/redis_memory.py` | ✅ |
-| 5 | Working memory payloads | `payloads.py` | ✅ |
-| 6 | Apply cache key design (tenant isolation) | `wm:{tenant}:{session}:{key}` | ✅ |
-| 7 | Wire into BrainService + interceptor map | `brain_service.py`, `interceptors.py` | ✅ |
+**Decision**: ALL Redis stays in Router. Brain has no Redis — only Postgres.
+
+| Use Case | Service | Rationale |
+|----------|---------|-----------|
+| LangGraph Checkpoints | Router Redis | < 5ms critical path |
+| Working Memory (KV) | Router Redis | Session-scoped, TTL 1h, ephemeral |
+| Query Cache | Router Redis | Hot path performance |
+| Rate Limiting | Router Redis | Gateway concern |
+| Episodic/Entity Memory | Brain Postgres | Persistent, queryable |
 
 ### 3.3 Sprint 3 Completion: Documentation Update 📝
 

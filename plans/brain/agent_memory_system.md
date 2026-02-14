@@ -753,60 +753,48 @@ class BrainClient(KnowledgeMixin, NewsMixin, CommerceMixin, MemoryMixin, TraceMi
 
 ---
 
-## 8. Redis Architecture (Revised Feb 2026)
+## 8. Redis Architecture (Final Decision, Feb 2026)
 
-### Decision: Redis Stays in Router
+### Decision: ALL Redis Stays in Router. Brain Has No Redis.
 
-After architectural review, Redis is **not** migrating from Router to Brain.
-Redis in Router serves **compute state** concerns, not storage:
+| Use Case | Service | Backend | Rationale |
+|----------|---------|---------|-----------|
+| **LangGraph Checkpoints** | Router ⚡ | Redis | < 5ms on critical path, gRPC hop unacceptable |
+| **Working Memory (KV tools)** | Router ⚡ | Redis | Session-scoped, TTL 1h, ephemeral — no persistence needed |
+| **Query Cache** | Router ⚡ | Redis (L2) + InMemory (L1) | Hot path performance |
+| **Rate Limiting** | Router ⚡ | Redis | Gateway concern — API edge protection |
+| **Episodic Memory** | Brain 🧠 | Postgres | Persistent, queryable, needs semantic search |
+| **Entity Memory (facts)** | Brain 🧠 | Postgres | Persistent facts, cross-session |
 
-| Use Case | Service | Rationale |
-|----------|---------|-----------|
-| **LangGraph Checkpoints** | Router ⚡ | Compute state — graph execution continuity |
-| **Rate Limiting** | Router ⚡ | Gateway concern — API edge protection |
-| **Settings/Session/Query Cache** | Router ⚡ | Local performance — InMemoryCache + Redis backing |
-| **Persistent Agent Memory** | Brain 🧠 | Storage — user facts, episodes, working memory |
+**Rule**: Redis = compute state (like RAM for CPU). Postgres = storage (like disk).
+Brain only uses Postgres. Router owns all Redis.
 
-**Rule**: Redis in Router = operational compute state (like RAM for CPU).
-Brain owns persistent memory via gRPC RPCs, not direct Redis.
-
-### Router Redis Keys (unchanged, Router-owned)
+### Router Redis Key Conventions (tenant-isolated)
 
 ```
-# LangGraph Checkpoints (Router compute state)
+# LangGraph Checkpoints
 checkpoint:dispatcher:{thread_id}                TTL: 24hr
 
-# Rate Limiting (Router gateway)
+# Working Memory (session-scoped KV)
+memory:{tenant_id}:{session_id}:{key}            TTL: 1hr
+
+# Rate Limiting
 rl:{identifier}                                   TTL: window_seconds
 
-# Cache (Router performance)
+# Cache
 query:{tenant_id}:{hash}                          TTL: configurable
 session:{tenant_id}:{session_id}                  TTL: configurable
 settings:{tenant_id}:{name}                       TTL: configurable
 ```
 
-### Brain Working Memory Keys (Brain-owned, via gRPC)
+### Brain Has No Redis
 
-```
-# Working Memory (persistent hot state per session)
-wm:{tenant_id}:{session_id}:{key}               TTL: 1hr (configurable)
-
-# LangGraph Checkpoints (Brain-managed, future)
-lg:{tenant_id}:{thread_id}:checkpoint            TTL: 24hr
-lg:{tenant_id}:{thread_id}:messages              TTL: 24hr
-```
-
-### Migration: Agent Memory Tools Only
-
-The only migration is Router's `redis_memory.py` tools → Brain SDK:
-
-| Before (deprecated) | After |
-|---------------------|-------|
-| `store_memory()` tool → direct Router Redis | `BrainClient.set_working_memory()` → Brain gRPC → Brain Redis |
-| `retrieve_memory()` tool → direct Router Redis | `BrainClient.get_working_memory()` → Brain gRPC → Brain Redis |
-
-Router's `RedisProvider`, `RedisCheckpointSaver`, `RateLimiter`, and `InMemoryCache`
-remain in Router — they are compute concerns, not storage.
+Brain stores everything via Postgres:
+- Episodic memory → `conversation_episodes` table
+- Entity memory → `user_facts` table
+- Knowledge → `documents` + pgvector
+- Traces → `agent_traces` table
+- News → `news_items`, `news_posts` tables
 
 ---
 
@@ -865,13 +853,11 @@ agent_traces.id (UUID) == langfuse trace_id
 - [ ] Add `LogTrace` and `GetTraces` RPCs
 - [ ] Wire trace logging into chat runners
 
-### Phase 3: Agent Memory Tools → Brain SDK (Day 3)
-- [ ] Add Redis connection to Brain service (`BRAIN_REDIS_URL`) ✅ Done
-- [ ] Implement `SetWorkingMemory`/`GetWorkingMemory` RPCs ✅ Done
-- [ ] Create `brain_memory_tools.py` in Router that calls BrainClient SDK
-- [ ] Deprecate `redis_memory.py` tools in Router ✅ Done
-- [ ] Remove `store_memory`/`retrieve_memory` direct Redis calls
-- [ ] Router Redis stays for: checkpoints, rate-limiting, cache (see Section 8)
+### Phase 3: Working Memory stays in Router (Day 3) ✅ DECIDED
+- [x] Working Memory (KV tools) stays in Router Redis (session-scoped, TTL 1h)
+- [x] Brain has no Redis — only Postgres
+- [x] Router's `redis_memory.py`, `RedisCheckpointSaver`, `RateLimiter` unchanged
+- [ ] Ensure `redis_memory.py` key patterns include `tenant_id` (see Section 8)
 
 ### Phase 4: Admin Visibility (Day 4)
 - [ ] Wire `GetTraces` into AdminService
