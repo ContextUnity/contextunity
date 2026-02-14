@@ -179,15 +179,15 @@
 
 ## Sprint 4 — Admin & Polish (Day 7-8)
 
-### 4.1 Access Control: Admin Integration [AC-D]
+### 4.1 Access Control: Admin Integration [AC-D] ✅ DONE
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | ContextView: Agent permission profiles (dropdown) | `contextview/admin/` | 1h |
-| 2 | Agent permissions → cached in Router | `contextrouter/core/agent_config_cache.py` | 1h |
-| 3 | `mint_root()` reads agent max perms, intersects | `chat.py` | 30m |
-| 4 | MCP tool: `update_agent_permissions(profile="rag_full")` | `contextview/mcp/server.py` | 30m |
-| 5 | Tests | | 1h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | ContextView: Agent permission profiles (model + RPC) | `contextview/models.py`, `admin_service.py` | ✅ (existed) |
+| 2 | Agent permissions → cached in Router | `contextrouter/core/agent_config_cache.py` | ✅ |
+| 3 | `_mint_access_token()` reads agent max perms, intersects | `cortex/runners/chat.py` | ✅ |
+| 4 | MCP tool: `update_agent_permissions` | `contextview/mcp/server.py` | ✅ (existed) |
+| 5 | Tests (14 tests: intersection, cache, invalidation) | `tests/test_agent_config_cache.py` | ✅ |
 
 ### 4.2 Memory & Traces: Admin Visibility [MEM-4 / TRC-2]
 
