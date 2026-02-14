@@ -389,3 +389,64 @@ class TestTokenSigning:
         assert parsed is not None
         assert parsed.allowed_tenants == ()
         assert parsed.can_access_tenant("anything") is True
+
+
+class TestTokenEdgeCases:
+    """Edge-case tests for tokens (moved from test_error_handling.py)."""
+
+    def test_token_expired_at_exact_boundary(self) -> None:
+        """Token expiring at exactly time.time() should be expired."""
+        import time
+
+        token = ContextToken(
+            token_id="boundary",
+            permissions=(),
+            exp_unix=time.time(),
+        )
+        assert token.is_expired()
+
+    def test_mint_root_with_empty_permissions(self) -> None:
+        """Minting with empty permissions should succeed."""
+        builder = TokenBuilder()
+        token = builder.mint_root(user_ctx={}, permissions=[], ttl_s=3600)
+        assert len(token.permissions) == 0
+
+    def test_mint_root_with_negative_ttl(self) -> None:
+        """Negative TTL should produce an immediately-expired token."""
+        builder = TokenBuilder()
+        token = builder.mint_root(user_ctx={}, permissions=["read:data"], ttl_s=-100)
+        assert token.exp_unix is not None
+        assert token.is_expired()
+
+    def test_verify_with_empty_permission_string(self) -> None:
+        """Verifying with empty required_permission should raise."""
+        builder = TokenBuilder()
+        token = builder.mint_root(user_ctx={}, permissions=["read:data"], ttl_s=3600)
+        with pytest.raises(PermissionError):
+            builder.verify(token, required_permission="")
+
+    def test_verify_unit_access_invalid_operation(self) -> None:
+        """Invalid operation should raise ValueError."""
+        builder = TokenBuilder()
+        token = builder.mint_root(user_ctx={}, permissions=["read:data"], ttl_s=3600)
+        from contextcore import ContextUnit, SecurityScopes
+
+        unit = ContextUnit(security=SecurityScopes(read=["read:data"]))
+        with pytest.raises(ValueError, match="Invalid operation"):
+            builder.verify_unit_access(token, unit, operation="invalid")
+
+    def test_can_read_with_no_permissions(self) -> None:
+        """Token with no permissions cannot satisfy non-empty read scopes."""
+        from contextcore import SecurityScopes
+
+        token = ContextToken(token_id="empty", permissions=())
+        scopes = SecurityScopes(read=["read:data"])
+        assert not token.can_read(scopes)
+
+    def test_can_write_with_no_permissions(self) -> None:
+        """Token with no permissions cannot satisfy non-empty write scopes."""
+        from contextcore import SecurityScopes
+
+        token = ContextToken(token_id="empty", permissions=())
+        scopes = SecurityScopes(write=["write:data"])
+        assert not token.can_write(scopes)
