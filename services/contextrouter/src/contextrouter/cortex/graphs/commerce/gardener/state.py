@@ -44,7 +44,6 @@ class GardenerState(TypedDict):
 
     # Config (passed from CommerceState)
     batch_size: int
-    db_url: str  # DEPRECATED - use brain_url instead
     brain_url: str  # Brain gRPC endpoint (e.g., "brain.contextunity.ts.net:50051")
     tenant_id: str
     prompts_dir: str

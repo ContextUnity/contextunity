@@ -16,11 +16,6 @@ from .state import EnrichmentResult, GardenerState, Product
 logger = logging.getLogger(__name__)
 
 
-# --- Database Client ---
-# DEPRECATED: DBClient is replaced by BrainClient for security and architecture compliance.
-# This class is kept for backward compatibility but should not be used in new code.
-# Use BrainClient from contextcore instead.
-
 
 # --- Helpers ---
 
@@ -91,7 +86,7 @@ async def fetch_pending_node(state: GardenerState) -> dict:
     # Use BrainClient instead of direct DB access for security
     from contextcore import BrainClient
 
-    brain_url = state.get("brain_url") or state.get("db_url", "localhost:50051")
+    brain_url = state["brain_url"]
     token = state.get("access_token")  # Get token from state
     client = BrainClient(host=brain_url, mode="grpc", token=token)
 
@@ -267,7 +262,7 @@ async def update_kg_node(state: GardenerState) -> dict:
     # Use BrainClient instead of direct DB access for security
     from contextcore import BrainClient
 
-    brain_url = state.get("brain_url") or state.get("db_url", "localhost:50051")
+    brain_url = state["brain_url"]
     token = state.get("access_token")  # Get token from state
     client = BrainClient(host=brain_url, mode="grpc", token=token)
     tenant_id = state["tenant_id"]
@@ -341,7 +336,7 @@ async def write_results_node(state: GardenerState) -> dict:
     # Use BrainClient instead of direct DB access for security
     from contextcore import BrainClient
 
-    brain_url = state.get("brain_url") or state.get("db_url", "localhost:50051")
+    brain_url = state["brain_url"]
     token = state.get("access_token")  # Get token from state
     client = BrainClient(host=brain_url, mode="grpc", token=token)
     products_updated = 0

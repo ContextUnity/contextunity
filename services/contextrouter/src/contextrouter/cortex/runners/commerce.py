@@ -43,7 +43,6 @@ async def run_gardener_batch(
     batch_size: int = 50,
     trace_id: str | None = None,
     *,
-    db_url: str | None = None,
     brain_url: str | None = None,
     fallback_to_agentic: bool = True,
     confidence_threshold: float = CONFIDENCE_THRESHOLD,
@@ -54,7 +53,6 @@ async def run_gardener_batch(
         tenant_id: Tenant identifier.
         batch_size: Number of products to process.
         trace_id: Trace ID for observability.
-        db_url: Override database URL (deprecated, use brain_url).
         brain_url: Brain gRPC URL.
         fallback_to_agentic: If True, queue low-confidence products for agentic processing.
         confidence_threshold: Minimum confidence to accept (default 0.7).
@@ -86,7 +84,6 @@ async def run_gardener_batch(
         "tenant_id": tenant_id,
         "batch_size": batch_size,
         "trace_id": trace_id or f"gardener-{tenant_id}",
-        "db_url": db_url or config.database.url,
         "brain_url": brain_url or config.brain.url,
         "products": [],
         "product_ids": product_ids,

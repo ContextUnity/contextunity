@@ -98,9 +98,17 @@ hf-transformers = [
 hf-embeddings = [
     "sentence-transformers>=3.0.0",
 ]
+# Privacy proxy (ContextZero)
+privacy = [
+    "contextzero",
+]
+# Security framework (ContextShield)
+security = [
+    "contextshield",
+]
 # Everything (for development/testing)
 all = [
-    "contextrouter[vertex,integrations,observability]"
+    "contextrouter[vertex,integrations,observability,privacy,security]"
 ]
 
 # Experimental / optional bundle (may be unsatisfiable depending on resolver + platform)
@@ -150,6 +158,8 @@ dev = [
     "psycopg[binary]>=3.1.0",
     "psycopg-pool>=3.2.0",
     "contextcore",
+    "contextzero",
+    "contextshield",
 ]
 
 [tool.pytest.ini_options]
@@ -170,4 +180,6 @@ markers = [
 
 [tool.uv.sources]
 contextcore = { workspace = true }
+contextzero = { workspace = true }
+contextshield = { workspace = true }
 rlms = { git = "https://github.com/alexzhang13/rlm.git" }
