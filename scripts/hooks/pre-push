@@ -41,40 +41,41 @@ fi
 
 echo -e "${CYAN}🧪 Pre-push: running tests for changed services...${NC}"
 
-# Map changed paths to service test directories
-declare -A SERVICES_TO_TEST
+# Map changed paths to service names
+SERVICE_LIST=""
+HAS_CORE=0
 
 for file in $CHANGED; do
     case "$file" in
-        services/contextcore/*)   SERVICES_TO_TEST["contextcore"]="services/contextcore/tests/" ;;
-        services/contextbrain/*)  SERVICES_TO_TEST["contextbrain"]="services/contextbrain/tests/" ;;
-        services/contextrouter/*) SERVICES_TO_TEST["contextrouter"]="services/contextrouter/tests/" ;;
-        services/contextworker/*) SERVICES_TO_TEST["contextworker"]="services/contextworker/tests/" ;;
-        services/contextshield/*) SERVICES_TO_TEST["contextshield"]="services/contextshield/tests/" ;;
-        services/contextzero/*)   SERVICES_TO_TEST["contextzero"]="services/contextzero/tests/" ;;
-        services/contextview/*)   SERVICES_TO_TEST["contextview"]="services/contextview/tests/" ;;
+        services/contextcore/*)   SERVICE_LIST="$SERVICE_LIST contextcore"; HAS_CORE=1 ;;
+        services/contextbrain/*)  SERVICE_LIST="$SERVICE_LIST contextbrain" ;;
+        services/contextrouter/*) SERVICE_LIST="$SERVICE_LIST contextrouter" ;;
+        services/contextworker/*) SERVICE_LIST="$SERVICE_LIST contextworker" ;;
+        services/contextshield/*) SERVICE_LIST="$SERVICE_LIST contextshield" ;;
+        services/contextzero/*)   SERVICE_LIST="$SERVICE_LIST contextzero" ;;
+        services/contextview/*)   SERVICE_LIST="$SERVICE_LIST contextview" ;;
     esac
 done
 
 # contextcore changes affect everything — add all services
-if [[ -v SERVICES_TO_TEST["contextcore"] ]]; then
+if [ "$HAS_CORE" -eq 1 ]; then
     for svc in contextbrain contextrouter contextworker contextshield contextzero; do
-        test_dir="services/$svc/tests/"
-        if [ -d "$test_dir" ]; then
-            SERVICES_TO_TEST["$svc"]="$test_dir"
-        fi
+        SERVICE_LIST="$SERVICE_LIST $svc"
     done
 fi
 
-if [ ${#SERVICES_TO_TEST[@]} -eq 0 ]; then
+# Deduplicate
+SERVICE_LIST=$(echo "$SERVICE_LIST" | tr ' ' '\n' | sort -u | tr '\n' ' ')
+
+if [ -z "$(echo "$SERVICE_LIST" | tr -d ' ')" ]; then
     echo -e "${GREEN}No service changes detected, skipping tests${NC}"
     exit 0
 fi
 
 FAILED=0
 
-for svc in "${!SERVICES_TO_TEST[@]}"; do
-    test_dir="${SERVICES_TO_TEST[$svc]}"
+for svc in $SERVICE_LIST; do
+    test_dir="services/$svc/tests/"
     if [ ! -d "$test_dir" ]; then
         continue
     fi

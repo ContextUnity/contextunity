@@ -30,6 +30,8 @@ jobs:
       root: ${{ steps.filter.outputs.root }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # paths-filter needs ≥2 commits to diff
       - uses: dorny/paths-filter@v3
         id: filter
         with:
