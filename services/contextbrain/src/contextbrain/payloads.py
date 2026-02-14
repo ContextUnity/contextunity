@@ -157,6 +157,14 @@ class GetUserFactsPayload(BaseModel):
     user_id: str
 
 
+class RetentionCleanupPayload(BaseModel):
+    """Payload for RetentionCleanup RPC."""
+
+    tenant_id: str = "default"
+    older_than_days: int = 30
+    episode_ids: list[str] | None = None
+
+
 # =====================================================
 # Agent Traces
 # =====================================================

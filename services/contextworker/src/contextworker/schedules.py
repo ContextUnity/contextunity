@@ -68,6 +68,14 @@ DEFAULT_SCHEDULES: List[ScheduleConfig] = [
         cron="*/5 * * * *",
         description="Product enrichment every 5 minutes",
     ),
+    ScheduleConfig(
+        schedule_id="retention-daily",
+        workflow_name="RetentionWorkflow",
+        workflow_class=None,
+        task_queue="retention-tasks",
+        cron="0 3 * * *",
+        description="Daily episodic memory retention cleanup at 03:00 UTC",
+    ),
 ]
 
 

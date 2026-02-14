@@ -212,11 +212,19 @@
 
 ## Sprint 5 — Future (Deferred)
 
-### 5.1 Memory: Retention & Distillation [MEM-5]
+### 5.1 Memory: Retention & Distillation [MEM-5] ✅ DONE
 
-- Worker schedule: daily episodic cleanup (30-day window)
-- LLM-based fact distillation from old episodes
-- Semantic cache warm-up
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | Brain storage: `get_old_episodes`, `delete_old_episodes`, `count_episodes` | `store/episodes.py` | ✅ |
+| 2 | Brain handlers: `RetentionCleanup`, `GetEpisodeStats` RPCs | `handlers/memory.py` | ✅ |
+| 3 | `RetentionCleanupPayload` Pydantic model | `payloads.py` | ✅ |
+| 4 | RPC→Permission mapping for new RPCs | `interceptors.py` | ✅ |
+| 5 | Core SDK: `retention_cleanup`, `get_old_episodes`, `get_episode_stats` | `sdk/brain/memory.py` | ✅ |
+| 6 | Worker job: `run_retention()` with distill + dry-run | `jobs/retention.py` | ✅ |
+| 7 | Temporal schedule: `retention-daily` (03:00 UTC) | `schedules.py` | ✅ |
+| 8 | Tests (7): fact extraction, schedule | `test_retention.py` | ✅ |
+| 9 | LLM-based fact distillation | — | 🔮 deferred (heuristic in place) |
 
 ### 5.2 Access Control: Advanced (Shield-backed)
 

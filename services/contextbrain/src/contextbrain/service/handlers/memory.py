@@ -10,6 +10,7 @@ from ...payloads import (
     AddEpisodePayload,
     GetRecentEpisodesPayload,
     GetUserFactsPayload,
+    RetentionCleanupPayload,
     UpsertFactPayload,
 )
 from ..helpers import (
@@ -132,6 +133,54 @@ class MemoryHandlersMixin:
                 parent_unit=unit,
                 provenance=["brain:get_user_facts"],
             )
+
+    @grpc_error_handler
+    async def RetentionCleanup(self, request, context):
+        """Delete old episodic events (for retention policy).
+
+        Requires MEMORY_WRITE permission.
+        """
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.MEMORY_WRITE)
+        params = RetentionCleanupPayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
+
+        deleted = await self.storage.delete_old_episodes(
+            tenant_id=params.tenant_id,
+            older_than_days=params.older_than_days,
+            episode_ids=params.episode_ids,
+        )
+        logger.info(
+            "RetentionCleanup: deleted %d episodes (tenant=%s, days=%d)",
+            deleted, params.tenant_id, params.older_than_days,
+        )
+        return make_response(
+            payload={"deleted_count": deleted, "tenant_id": params.tenant_id},
+            parent_unit=unit,
+            provenance=["brain:retention_cleanup"],
+        )
+
+    @grpc_error_handler
+    async def GetEpisodeStats(self, request, context):
+        """Get episode count and date range for a tenant."""
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.MEMORY_READ)
+        tenant_id = unit.payload.get("tenant_id", "default")
+        validate_tenant_access(token, tenant_id, context)
+
+        stats = await self.storage.count_episodes(tenant_id=tenant_id)
+        return make_response(
+            payload={
+                "total": stats.get("total", 0),
+                "oldest": str(stats.get("oldest", "")),
+                "newest": str(stats.get("newest", "")),
+                "tenant_id": tenant_id,
+            },
+            parent_unit=unit,
+            provenance=["brain:get_episode_stats"],
+        )
 
 
 __all__ = ["MemoryHandlersMixin"]

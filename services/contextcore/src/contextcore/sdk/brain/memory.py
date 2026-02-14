@@ -289,5 +289,118 @@ class MemoryMixin:
         )
         return {row["fact_key"]: row["fact_value"] for row in rows}
 
+    # =========================================
+    # Retention & Distillation
+    # =========================================
+
+    async def retention_cleanup(
+        self: BrainClientBase,
+        *,
+        tenant_id: str = "default",
+        older_than_days: int = 30,
+        episode_ids: list[str] | None = None,
+    ) -> int:
+        """Delete old episodic events (retention policy).
+
+        Args:
+            tenant_id: Tenant identifier.
+            older_than_days: Delete episodes older than this many days.
+            episode_ids: Optional specific episode IDs to delete.
+
+        Returns:
+            Number of deleted episodes.
+        """
+        unit = ContextUnit(
+            payload={
+                "tenant_id": tenant_id,
+                "older_than_days": older_than_days,
+                "episode_ids": episode_ids,
+            },
+            provenance=["sdk:brain_client:retention_cleanup"],
+        )
+
+        if self.mode == "grpc":
+            pb2 = get_context_unit_pb2()
+            req = unit.to_protobuf(pb2)
+            grpc_metadata = self._get_metadata()
+            response_pb = await self._stub.RetentionCleanup(
+                req, metadata=grpc_metadata
+            )
+            result = ContextUnit.from_protobuf(response_pb)
+            return result.payload.get("deleted_count", 0)
+        else:
+            return await self._service.storage.delete_old_episodes(
+                tenant_id=tenant_id,
+                older_than_days=older_than_days,
+                episode_ids=episode_ids,
+            )
+
+    async def get_old_episodes(
+        self: BrainClientBase,
+        *,
+        tenant_id: str = "default",
+        older_than_days: int = 30,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Get episodes older than N days (for distillation).
+
+        Args:
+            tenant_id: Tenant identifier.
+            older_than_days: Threshold in days.
+            limit: Maximum batch size.
+
+        Returns:
+            List of episode dicts with id, user_id, content, metadata, created_at.
+        """
+        if self.mode == "local":
+            rows = await self._service.storage.get_old_episodes(
+                tenant_id=tenant_id,
+                older_than_days=older_than_days,
+                limit=limit,
+            )
+            return [
+                {
+                    "id": str(row.get("id", "")),
+                    "user_id": row.get("user_id", ""),
+                    "content": row.get("content", ""),
+                    "metadata": row.get("metadata", {}),
+                    "created_at": str(row.get("created_at", "")),
+                }
+                for row in rows
+            ]
+        # gRPC — use GetRecentEpisodes with older_than filter
+        # (for now, not yet a dedicated streaming RPC)
+        logger.warning("get_old_episodes via gRPC not yet implemented, returning empty")
+        return []
+
+    async def get_episode_stats(
+        self: BrainClientBase,
+        *,
+        tenant_id: str = "default",
+    ) -> dict:
+        """Get episode count and date range for a tenant.
+
+        Returns:
+            Dict with total, oldest, newest, tenant_id.
+        """
+        unit = ContextUnit(
+            payload={"tenant_id": tenant_id},
+            provenance=["sdk:brain_client:get_episode_stats"],
+        )
+
+        if self.mode == "grpc":
+            pb2 = get_context_unit_pb2()
+            req = unit.to_protobuf(pb2)
+            grpc_metadata = self._get_metadata()
+            response_pb = await self._stub.GetEpisodeStats(
+                req, metadata=grpc_metadata
+            )
+            result = ContextUnit.from_protobuf(response_pb)
+            return result.payload
+        else:
+            return await self._service.storage.count_episodes(
+                tenant_id=tenant_id,
+            )
+
 
 __all__ = ["MemoryMixin"]
