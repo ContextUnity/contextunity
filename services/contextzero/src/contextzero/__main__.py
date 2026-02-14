@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import logging
-import sys
 
 
 def main():
@@ -20,10 +18,10 @@ def main():
     parser.add_argument("--log-level", default="INFO", help="Log level (default: INFO)")
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=getattr(logging, args.log_level.upper(), logging.INFO),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    from contextcore import load_shared_config_from_env, setup_logging
+
+    config = load_shared_config_from_env()
+    setup_logging(config=config, service_name="contextzero")
 
     from contextzero.service import serve
 

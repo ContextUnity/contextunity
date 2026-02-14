@@ -14,19 +14,17 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any
 
 import grpc
-from google.protobuf import struct_pb2
+from contextcore import context_unit_pb2, get_context_unit_logger, zero_pb2_grpc
 
-from contextcore import context_unit_pb2, zero_pb2_grpc
 from contextzero.config import ZeroConfig, get_config
 from contextzero.masking import MaskingConfig
 from contextzero.proxy import DeanonymizeRequest, ProxyRequest, ProxyService
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
@@ -55,6 +53,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         """Extract payload dict from ContextUnit's Struct field."""
         if unit.HasField("payload"):
             from google.protobuf.json_format import MessageToDict
+
             return MessageToDict(unit.payload)
         return {}
 
@@ -92,14 +91,16 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                 )
             )
 
-            return self._build_response({
-                "anonymized_prompt": resp.anonymized_prompt,
-                "entities_masked": resp.entities_masked,
-                "entity_types": resp.entity_types,
-                "session_id": resp.session_id,
-                "persona_injected": resp.persona_injected,
-                "latency_ms": resp.latency_ms,
-            })
+            return self._build_response(
+                {
+                    "anonymized_prompt": resp.anonymized_prompt,
+                    "entities_masked": resp.entities_masked,
+                    "entity_types": resp.entity_types,
+                    "session_id": resp.session_id,
+                    "persona_injected": resp.persona_injected,
+                    "latency_ms": resp.latency_ms,
+                }
+            )
 
         except Exception as e:
             logger.error("Anonymize failed: %s", e, exc_info=True)
@@ -119,13 +120,13 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                 context.set_details("Missing 'text' or 'session_id' in payload")
                 return context_unit_pb2.ContextUnit()
 
-            restored = self._proxy.deanonymize(
-                DeanonymizeRequest(text=text, session_id=session_id)
-            )
+            restored = self._proxy.deanonymize(DeanonymizeRequest(text=text, session_id=session_id))
 
-            return self._build_response({
-                "restored_text": restored,
-            })
+            return self._build_response(
+                {
+                    "restored_text": restored,
+                }
+            )
 
         except KeyError:
             context.set_code(grpc.StatusCode.NOT_FOUND)
@@ -150,16 +151,16 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
 
             # Use temporary session for scan
             scan_session = f"scan-{uuid.uuid4().hex[:8]}"
-            resp = self._proxy.anonymize(
-                ProxyRequest(prompt=text, session_id=scan_session)
-            )
+            resp = self._proxy.anonymize(ProxyRequest(prompt=text, session_id=scan_session))
             self._proxy.destroy_session(scan_session)
 
-            return self._build_response({
-                "contains_pii": resp.entities_masked > 0,
-                "entities_found": resp.entities_masked,
-                "entity_types": resp.entity_types,
-            })
+            return self._build_response(
+                {
+                    "contains_pii": resp.entities_masked > 0,
+                    "entities_found": resp.entities_masked,
+                    "entity_types": resp.entity_types,
+                }
+            )
 
         except Exception as e:
             logger.error("ScanPII failed: %s", e, exc_info=True)
@@ -192,14 +193,16 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                 )
             )
 
-            return self._build_response({
-                "anonymized_prompt": resp.anonymized_prompt,
-                "session_id": resp.session_id,
-                "entities_masked": resp.entities_masked,
-                "entity_types": resp.entity_types,
-                "persona_injected": resp.persona_injected,
-                "latency_ms": resp.latency_ms,
-            })
+            return self._build_response(
+                {
+                    "anonymized_prompt": resp.anonymized_prompt,
+                    "session_id": resp.session_id,
+                    "entities_masked": resp.entities_masked,
+                    "entity_types": resp.entity_types,
+                    "persona_injected": resp.persona_injected,
+                    "latency_ms": resp.latency_ms,
+                }
+            )
 
         except Exception as e:
             logger.error("ProcessPrompt failed: %s", e, exc_info=True)
@@ -220,10 +223,12 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
 
             self._proxy.destroy_session(session_id)
 
-            return self._build_response({
-                "destroyed": True,
-                "session_id": session_id,
-            })
+            return self._build_response(
+                {
+                    "destroyed": True,
+                    "session_id": session_id,
+                }
+            )
 
         except Exception as e:
             logger.error("DestroySession failed: %s", e, exc_info=True)

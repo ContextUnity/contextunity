@@ -45,7 +45,7 @@ def cli(ctx, verbose, config_path):
         config.log_level = LogLevel.DEBUG
 
     # Use plain text format for CLI (more readable than JSON)
-    setup_logging(config=config, json_format=False, service_name="contextrouter")
+    setup_logging(config=config, service_name="contextrouter")
 
     # Keep CLI output readable: suppress noisy LangChain deprecation warnings by default.
     # This is CLI-only; library/runtime users still get full warnings by default.

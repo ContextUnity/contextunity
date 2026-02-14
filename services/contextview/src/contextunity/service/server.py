@@ -22,7 +22,8 @@ async def serve():
 
     # Log security status
     status = shield_status()
-    logger.info(
+    sec_log = logger.info if status["security_enabled"] else logger.warning
+    sec_log(
         "Security: enabled=%s, shield=%s",
         status["security_enabled"],
         "active" if status["shield_active"] else "not installed",

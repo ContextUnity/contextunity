@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import logging
-
 import grpc
-from contextcore import ContextUnit, extract_token_from_grpc_metadata
+from contextcore import ContextUnit, extract_token_from_grpc_metadata, get_context_unit_logger
 
 # Import generated protobuf stubs
 try:
@@ -21,7 +19,7 @@ from .config import get_config
 from .subagents.executor import SubAgentExecutor
 from .subagents.isolation import IsolationContext
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def parse_unit(request) -> ContextUnit:
@@ -411,7 +409,8 @@ async def serve():
 
     # Log security status
     sec = shield_status()
-    svc_logger.info(
+    sec_log = svc_logger.info if sec["security_enabled"] else svc_logger.warning
+    sec_log(
         "Security: enabled=%s, shield=%s",
         sec["security_enabled"],
         "active" if sec["shield_active"] else "not installed",
