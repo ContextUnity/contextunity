@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import signal
 
 import grpc
 from contextcore import (
@@ -93,11 +95,23 @@ async def serve():
         metadata={"port": int(port)},
     )
 
-    try:
-        await server.wait_for_termination()
-    finally:
-        if heartbeat_task:
-            heartbeat_task.cancel()
+    # Graceful shutdown on SIGINT/SIGTERM
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+
+    def _shutdown_handler():
+        logger.info("Shutdown signal received, stopping Brain...")
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, _shutdown_handler)
+
+    await stop_event.wait()
+    logger.info("Stopping gRPC server (5s grace)...")
+    await server.stop(grace=5)
+    if heartbeat_task:
+        heartbeat_task.cancel()
+    logger.info("Brain server stopped.")
 
 
 if __name__ == "__main__":

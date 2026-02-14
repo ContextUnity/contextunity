@@ -14,6 +14,8 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
+import signal
 import uuid
 from typing import Any
 
@@ -285,11 +287,21 @@ async def serve(
     await server.start()
     logger.info("ContextZero gRPC server running on %s", bind_addr)
 
-    try:
-        await server.wait_for_termination()
-    except KeyboardInterrupt:
-        logger.info("ContextZero server shutting down...")
-        await server.stop(grace=5)
+    # Graceful shutdown on SIGINT/SIGTERM
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+
+    def _shutdown_handler():
+        logger.info("Shutdown signal received, stopping ContextZero...")
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, _shutdown_handler)
+
+    await stop_event.wait()
+    logger.info("Stopping gRPC server (5s grace)...")
+    await server.stop(grace=5)
+    logger.info("ContextZero server stopped.")
 
 
 __all__ = ["ZeroServicer", "serve"]

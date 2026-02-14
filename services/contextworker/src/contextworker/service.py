@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import signal
+
 import grpc
 from contextcore import ContextUnit, extract_token_from_grpc_metadata, get_context_unit_logger
 
@@ -426,7 +429,22 @@ async def serve():
 
     svc_logger.info(f"Worker Service starting on :{port} (ContextUnit Protocol)")
     await server.start()
-    await server.wait_for_termination()
+
+    # Graceful shutdown on SIGINT/SIGTERM
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+
+    def _shutdown_handler():
+        svc_logger.info("Shutdown signal received, stopping Worker...")
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, _shutdown_handler)
+
+    await stop_event.wait()
+    svc_logger.info("Stopping gRPC server (5s grace)...")
+    await server.stop(grace=5)
+    svc_logger.info("Worker server stopped.")
 
 
 if __name__ == "__main__":
