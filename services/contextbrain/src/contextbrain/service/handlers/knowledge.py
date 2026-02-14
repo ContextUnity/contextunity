@@ -141,7 +141,7 @@ class KnowledgeHandlersMixin:
         validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
         params = UpsertPayload(**unit.payload)
 
-        from ..ingest import IngestionService
+        from contextbrain.ingest import IngestionService
 
         service = IngestionService(self.storage)
         doc_id = await service.ingest_document(

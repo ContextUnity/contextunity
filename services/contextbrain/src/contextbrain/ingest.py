@@ -104,7 +104,8 @@ class IngestionService:
         )
 
         # 1. Resolve Category (via Taxonomy Manager inside Intel)
-        if not enriched.get("category"):
+        # Skip taxonomy matching for procedural content (tool definitions, etc.)
+        if not enriched.get("category") and enriched.get("source_type") != "procedural":
             matched_cat = self.intel.taxonomy.match_category(content)
             if matched_cat:
                 enriched["category"] = matched_cat
