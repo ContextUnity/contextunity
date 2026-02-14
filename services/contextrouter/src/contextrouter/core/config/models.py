@@ -92,6 +92,18 @@ class RouterConfig(BaseModel):
     # - "direct": function-based nodes (simple flows, no agent instantiation)
     mode: Literal["agent", "direct"] = "agent"
 
+    # ── Server settings ───────────────────────────────────────────
+    port: str = "50050"
+    instance_name: str = "default"
+    tenants: list[str] = Field(default_factory=list)
+
+    # ── External service endpoints ────────────────────────────────
+    worker_grpc_endpoint: str = "localhost:50052"
+    contextzero_grpc_host: str = ""
+    contextshield_grpc_host: str = ""
+    gcs_default_bucket: str = ""
+    brain_index_tools: bool = False
+
 
 class GardenerConfig(BaseModel):
     """Configuration for Gardener enrichment agent.

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import os
 
 from langchain_core.tools import BaseTool, tool
 
@@ -24,8 +23,12 @@ def _index_tool_in_brain(tool_instance: BaseTool) -> None:
     Args:
         tool_instance: Tool instance to index
     """
-    # Check if Brain indexing is enabled
-    if not os.getenv("CONTEXT_BRAIN_INDEX_TOOLS", "true").lower() == "true":
+    # Brain indexing disabled by default — current implementation triggers
+    # full ingestion pipeline (taxonomy, NER, graph) for a placeholder result.
+    # Enable via CONTEXT_BRAIN_INDEX_TOOLS=true when PromptGenerator is ready.
+    from contextrouter.core import get_core_config
+
+    if not get_core_config().router.brain_index_tools:
         logger.debug(f"Brain tool indexing disabled, skipping {tool_instance.name}")
         return
 
@@ -51,7 +54,9 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
 
         from contextcore import BrainClient
 
-        brain_endpoint = os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
+        from contextrouter.core import get_core_config
+
+        brain_endpoint = get_core_config().brain.grpc_endpoint
         brain = BrainClient(host=brain_endpoint, mode="grpc")
 
         # Extract tool information

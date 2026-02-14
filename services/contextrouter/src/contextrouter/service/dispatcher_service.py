@@ -21,12 +21,15 @@ from contextrouter.cortex.runtime_context import (
     reset_current_access_token,
     set_current_access_token,
 )
-from contextrouter.service.helpers import make_response, parse_unit
+from contextrouter.service.helpers import check_security_scopes, make_response, parse_unit
 from contextrouter.service.payloads import (
+    DeregisterToolsPayload,
     DispatcherResponsePayload,
     ExecuteDispatcherPayload,
+    RegisterToolsPayload,
     StreamDispatcherEventPayload,
 )
+from contextrouter.service.tool_factory import create_tool_from_config
 
 logger = get_context_unit_logger(__name__)
 
@@ -99,12 +102,13 @@ def grpc_error_handler(func):
                 security=unit.security,
             )
         except Exception as e:
-            logger.error(f"Unexpected error in {func.__name__}: {e}", exc_info=True)
+            err_msg = str(e) or repr(e)
+            logger.error(f"Unexpected error in {func.__name__}: {err_msg}", exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(f"Internal error: {str(e)}")
+            context.set_details(f"Internal error: {err_msg}")
             unit = parse_unit(request)
             return make_response(
-                payload={"error": str(e), "error_type": "internal"},
+                payload={"error": err_msg, "error_type": type(e).__name__},
                 trace_id=str(unit.trace_id),
                 provenance=list(unit.provenance) + [f"router:{func.__name__}:error"],
                 security=unit.security,
@@ -143,12 +147,13 @@ def grpc_stream_error_handler(func):
                 security=unit.security,
             )
         except Exception as e:
-            logger.error(f"Unexpected error in {func.__name__}: {e}", exc_info=True)
+            err_msg = str(e) or repr(e)
+            logger.error(f"Unexpected error in {func.__name__}: {err_msg}", exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(f"Internal error: {str(e)}")
+            context.set_details(f"Internal error: {err_msg}")
             unit = parse_unit(request)
             yield make_response(
-                payload={"error": str(e), "error_type": "internal"},
+                payload={"error": err_msg, "error_type": type(e).__name__},
                 trace_id=str(unit.trace_id),
                 provenance=list(unit.provenance) + [f"router:{func.__name__}:error"],
                 security=unit.security,
@@ -162,6 +167,10 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
 
     def __init__(self) -> None:
         self._guard = get_security_guard()
+        # Track registered tools per project for cleanup
+        self._project_tools: dict[str, list[str]] = {}
+        self._project_graphs: dict[str, str] = {}
+        self._project_configs: dict[str, dict] = {}  # project_id -> graph config
 
     @grpc_error_handler
     async def ExecuteDispatcher(self, request, context):
@@ -206,6 +215,16 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
                 raise PermissionError(f"Shield blocked: {guard_result.reason}")
 
         # Invoke dispatcher with tool permissions
+        # Inject model_key and project prompt into metadata
+        dispatch_metadata = dict(params.metadata)
+        if params.model_key:
+            dispatch_metadata["model_key"] = params.model_key
+
+        # Inject project-specific system prompt from graph config
+        project_config = self._project_configs.get(params.tenant_id, {})
+        if project_config.get("planner_prompt"):
+            dispatch_metadata["system_prompt"] = project_config["planner_prompt"]
+
         token_ref = set_current_access_token(token)
         try:
             result = await invoke_dispatcher(
@@ -213,7 +232,7 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
                 tenant_id=params.tenant_id,
                 session_id=params.session_id,
                 platform=params.platform,
-                metadata=params.metadata,
+                metadata=dispatch_metadata,
                 max_iterations=params.max_iterations,
                 allowed_tools=params.allowed_tools,
                 denied_tools=params.denied_tools,
@@ -322,6 +341,220 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
                 )
         finally:
             reset_current_access_token(token_ref)
+
+    # ================================================================
+    # Project Tool & Graph Registration
+    # ================================================================
+
+    @grpc_error_handler
+    async def RegisterTools(self, request, context):
+        """Register project tools and graph in Router.
+
+        Creates real BaseTool instances in Router's process.
+        DB URLs are stored securely in closure scope.
+
+        Security: Requires 'tools:register' write scope.
+        """
+        unit = parse_unit(request)
+
+        # Security check
+        if not check_security_scopes(unit, required_write=["tools:register"]):
+            config = get_core_config()
+            if config.security.enabled:
+                raise PermissionError("Missing 'tools:register' write scope")
+
+        # Parse payload
+        try:
+            params = RegisterToolsPayload(**unit.payload)
+        except Exception as e:
+            raise ValueError(f"Invalid RegisterTools payload: {e}") from e
+
+        # Deregister previous tools for this project (idempotent re-registration)
+        if params.project_id in self._project_tools:
+            self._deregister_project(params.project_id)
+
+        registered_tools: list[str] = []
+
+        # Create and register tools
+        for tool_def in params.tools:
+            try:
+                tools = create_tool_from_config(
+                    name=tool_def.name,
+                    tool_type=tool_def.type,
+                    description=tool_def.description,
+                    config=tool_def.config,
+                )
+                from contextrouter.modules.tools import register_tool
+
+                for tool_instance in tools:
+                    register_tool(tool_instance)
+                    registered_tools.append(tool_instance.name)
+                    logger.info(
+                        "Registered tool '%s' for project '%s'",
+                        tool_instance.name,
+                        params.project_id,
+                    )
+            except Exception as e:
+                logger.error(
+                    "Failed to create tool '%s' for project '%s': %s",
+                    tool_def.name,
+                    params.project_id,
+                    e,
+                )
+                raise ValueError(f"Failed to create tool '{tool_def.name}': {e}") from e
+
+        # Track tools for this project
+        self._project_tools[params.project_id] = registered_tools
+
+        # Register graph (if provided)
+        graph_name = None
+        if params.graph:
+            graph_name = self._register_graph(params.project_id, params.graph)
+
+        logger.info(
+            "Project '%s' registered: %d tools, graph=%s",
+            params.project_id,
+            len(registered_tools),
+            graph_name or "none",
+        )
+
+        return make_response(
+            payload={
+                "registered_tools": registered_tools,
+                "graph": graph_name,
+                "status": "ok",
+            },
+            trace_id=str(unit.trace_id),
+            provenance=list(unit.provenance) + ["router:register_tools"],
+            security=unit.security,
+        )
+
+    @grpc_error_handler
+    async def DeregisterTools(self, request, context):
+        """Deregister project tools and graph."""
+        unit = parse_unit(request)
+
+        if not check_security_scopes(unit, required_write=["tools:register"]):
+            config = get_core_config()
+            if config.security.enabled:
+                raise PermissionError("Missing 'tools:register' write scope")
+
+        try:
+            params = DeregisterToolsPayload(**unit.payload)
+        except Exception as e:
+            raise ValueError(f"Invalid DeregisterTools payload: {e}") from e
+
+        deregistered = self._deregister_project(params.project_id)
+
+        return make_response(
+            payload={
+                "deregistered": deregistered,
+                "status": "ok",
+            },
+            trace_id=str(unit.trace_id),
+            provenance=list(unit.provenance) + ["router:deregister_tools"],
+            security=unit.security,
+        )
+
+    def _register_graph(self, project_id: str, graph_config: object) -> str:
+        """Register a graph from config.
+
+        Currently supports template-based graphs (Option A).
+        Declarative graphs (Option B) are a future extension.
+        """
+        from contextrouter.core.registry import graph_registry
+
+        name = graph_config.name
+
+        if graph_config.template:
+            # Option A: Built-in template with project config
+            template = graph_config.template
+            config = graph_config.config
+
+            if template == "sql_analytics":
+                builder = self._build_sql_analytics_graph_factory(config)
+            elif template == "dispatcher":
+                from contextrouter.cortex.graphs.dispatcher_agent import (
+                    build_dispatcher_graph,
+                )
+
+                builder = build_dispatcher_graph
+            elif template == "rag_retrieval":
+                from contextrouter.cortex.graphs.rag_retrieval.graph import (
+                    build_graph as build_rag_graph,
+                )
+
+                builder = build_rag_graph
+            else:
+                raise ValueError(
+                    f"Unknown graph template: {template}. "
+                    f"Available: sql_analytics, dispatcher, rag_retrieval"
+                )
+
+            graph_registry.register(name, builder, overwrite=True)
+            self._project_graphs[project_id] = name
+            # Store graph config for prompt injection during dispatch
+            if isinstance(config, dict):
+                self._project_configs[project_id] = config
+            logger.info(
+                "Registered graph '%s' (template=%s) for project '%s'",
+                name,
+                template,
+                project_id,
+            )
+            return name
+
+        elif graph_config.nodes and graph_config.edges:
+            # Option B: Declarative — future extension
+            raise ValueError(
+                "Declarative graph registration is not yet implemented. "
+                "Use template-based registration (Option A)."
+            )
+        else:
+            raise ValueError("Graph config must have either 'template' or 'nodes'+'edges'")
+
+    def _build_sql_analytics_graph_factory(self, config: dict):
+        """Create a graph builder function for sql_analytics template.
+
+        The builder captures template config (prompts, tool_bindings)
+        and returns a configured StateGraph when called.
+        """
+
+        def builder():
+            from contextrouter.cortex.graphs.dispatcher_agent.builder import (
+                build_dispatcher_graph,
+            )
+
+            # For now, use dispatcher graph as base.
+            # TODO: Create dedicated sql_analytics graph template
+            # with configurable planner/verifier/visualizer prompts.
+            return build_dispatcher_graph()
+
+        return builder
+
+    def _deregister_project(self, project_id: str) -> list[str]:
+        """Remove all tools and graph for a project."""
+        from contextrouter.modules.tools import _tool_registry
+
+        deregistered: list[str] = []
+
+        # Remove tools
+        tool_names = self._project_tools.pop(project_id, [])
+        for name in tool_names:
+            if name in _tool_registry:
+                del _tool_registry[name]
+                deregistered.append(name)
+                logger.info("Deregistered tool '%s' (project '%s')", name, project_id)
+
+        # Remove graph
+        graph_name = self._project_graphs.pop(project_id, None)
+        if graph_name:
+            # Registry doesn't have a remove method, but we can overwrite
+            # with a no-op or just leave it. For now, log it.
+            logger.info("Deregistered graph '%s' (project '%s')", graph_name, project_id)
+            deregistered.append(f"graph:{graph_name}")
+
+        return deregistered
 
 
 __all__ = ["DispatcherService"]

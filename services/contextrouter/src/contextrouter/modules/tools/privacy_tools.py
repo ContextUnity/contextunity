@@ -21,7 +21,6 @@ Tools:
 from __future__ import annotations
 
 import logging
-import os
 import uuid
 from typing import Any
 
@@ -43,7 +42,9 @@ def _get_grpc_stub():
     if _grpc_stub is not None:
         return _grpc_stub
 
-    host = os.environ.get("CONTEXTZERO_GRPC_HOST", "")
+    from contextrouter.core import get_core_config
+
+    host = get_core_config().router.contextzero_grpc_host
     if not host:
         return None
 
@@ -78,7 +79,9 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
 
 def _use_rpc() -> bool:
     """Whether to use gRPC mode (remote Zero service)."""
-    return bool(os.environ.get("CONTEXTZERO_GRPC_HOST"))
+    from contextrouter.core import get_core_config
+
+    return bool(get_core_config().router.contextzero_grpc_host)
 
 
 def _get_proxy_service() -> Any:

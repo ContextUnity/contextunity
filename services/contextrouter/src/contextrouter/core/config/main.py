@@ -261,6 +261,24 @@ class Config(BaseModel):
         if v := get_env("BRAIN_GRPC_ENDPOINT"):
             self.brain.grpc_endpoint = v
 
+        # Router server & external services
+        if v := get_env("ROUTER_PORT"):
+            self.router.port = v
+        if v := get_env("ROUTER_INSTANCE_NAME"):
+            self.router.instance_name = v
+        if v := get_env("ROUTER_TENANTS"):
+            self.router.tenants = [t.strip() for t in v.split(",") if t.strip()]
+        if v := get_env("CONTEXT_WORKER_URL"):
+            self.router.worker_grpc_endpoint = v
+        if v := get_env("CONTEXTZERO_GRPC_HOST"):
+            self.router.contextzero_grpc_host = v
+        if v := get_env("CONTEXTSHIELD_GRPC_HOST"):
+            self.router.contextshield_grpc_host = v
+        if v := get_env("GCS_DEFAULT_BUCKET"):
+            self.router.gcs_default_bucket = v
+        if brain_idx := get_bool_env("CONTEXT_BRAIN_INDEX_TOOLS"):
+            self.router.brain_index_tools = brain_idx
+
         # OpenAI configuration
         if openai_key := get_env("OPENAI_API_KEY"):
             self.openai.api_key = openai_key

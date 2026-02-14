@@ -47,6 +47,10 @@ class ExecuteDispatcherPayload(BaseModel):
         default_factory=list,
         description="List of denied tool names (blacklist). Takes precedence over allowed_tools.",
     )
+    model_key: str | None = Field(
+        default=None,
+        description="LLM model key (e.g. 'openai/gpt-5-mini'). Uses Router default if not set.",
+    )
 
 
 class DispatcherResponsePayload(BaseModel):
@@ -85,9 +89,67 @@ class StreamDispatcherEventPayload(BaseModel):
     timestamp: str | None = Field(None, description="Event timestamp")
 
 
+class ToolConfig(BaseModel):
+    """Configuration for a project tool to register in Router.
+
+    The ``config`` dict carries type-specific settings.
+    For ``type="sql"``, expected keys:
+        database_url, schema_description, read_only, max_rows, statement_timeout_ms
+    """
+
+    name: str = Field(..., min_length=1, description="Unique tool name")
+    type: str = Field(..., description="Tool type: sql, search, custom")
+    description: str = Field(default="", description="Human-readable tool description")
+    config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
+
+
+class GraphConfig(BaseModel):
+    """Graph configuration for a project.
+
+    Option A (template): provide ``template`` + ``config`` to use a built-in template.
+    Option B (declarative): provide ``nodes`` + ``edges`` for a custom graph.
+    """
+
+    name: str = Field(..., min_length=1, description="Graph name (used as registry key)")
+    template: str | None = Field(
+        None, description="Built-in template: sql_analytics, rag_retrieval, dispatcher"
+    )
+    config: dict[str, Any] = Field(
+        default_factory=dict, description="Template config (prompts, tool_bindings, etc.)"
+    )
+    nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
+    edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
+
+
+class RegisterToolsPayload(BaseModel):
+    """Payload for RegisterTools RPC.
+
+    Request payload structure:
+    {
+        "project_id": "contextmed",
+        "tools": [{name, type, description, config}],
+        "graph": {name, template, config}
+    }
+    """
+
+    project_id: str = Field(..., min_length=1, description="Unique project identifier")
+    tools: list[ToolConfig] = Field(default_factory=list, description="Tools to register")
+    graph: GraphConfig | None = Field(None, description="Optional graph to register")
+
+
+class DeregisterToolsPayload(BaseModel):
+    """Payload for DeregisterTools RPC."""
+
+    project_id: str = Field(..., min_length=1, description="Project to deregister")
+
+
 __all__ = [
     "MessagePayload",
     "ExecuteDispatcherPayload",
     "DispatcherResponsePayload",
     "StreamDispatcherEventPayload",
+    "ToolConfig",
+    "GraphConfig",
+    "RegisterToolsPayload",
+    "DeregisterToolsPayload",
 ]

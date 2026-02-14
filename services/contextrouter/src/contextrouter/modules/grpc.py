@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Optional
 
 from contextcore import ContextToken, WorkerClient
@@ -25,12 +24,14 @@ async def get_worker_client(token: Optional[ContextToken] = None) -> WorkerClien
     """
     global _worker_client
 
+    from contextrouter.core import get_core_config
+
+    worker_url = get_core_config().router.worker_grpc_endpoint
+
     if _worker_client is None:
-        worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
         _worker_client = WorkerClient(host=worker_url, mode="grpc", token=token)
     elif token and _worker_client.token != token:
         # Update token if different
-        worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
         _worker_client = WorkerClient(host=worker_url, mode="grpc", token=token)
 
     return _worker_client

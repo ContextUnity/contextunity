@@ -20,7 +20,6 @@ Tools:
 from __future__ import annotations
 
 import logging
-import os
 import uuid
 from typing import Any
 
@@ -41,7 +40,9 @@ def _get_grpc_stub():
     if _grpc_stub is not None:
         return _grpc_stub
 
-    host = os.environ.get("CONTEXTSHIELD_GRPC_HOST", "")
+    from contextrouter.core import get_core_config
+
+    host = get_core_config().router.contextshield_grpc_host
     if not host:
         return None
 
@@ -76,7 +77,9 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
 
 def _use_rpc() -> bool:
     """Whether to use gRPC mode (remote Shield service)."""
-    return bool(os.environ.get("CONTEXTSHIELD_GRPC_HOST"))
+    from contextrouter.core import get_core_config
+
+    return bool(get_core_config().router.contextshield_grpc_host)
 
 
 # ============================================================================

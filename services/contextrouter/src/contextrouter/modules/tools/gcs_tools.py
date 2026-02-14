@@ -12,7 +12,6 @@ Tools:
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 from langchain_core.tools import tool
@@ -24,7 +23,9 @@ logger = logging.getLogger(__name__)
 
 def _get_default_bucket() -> str:
     """Get default GCS bucket from config."""
-    return os.environ.get("GCS_DEFAULT_BUCKET", "")
+    from contextrouter.core import get_core_config
+
+    return get_core_config().router.gcs_default_bucket
 
 
 @tool

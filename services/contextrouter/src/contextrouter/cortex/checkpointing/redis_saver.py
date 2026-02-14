@@ -1,15 +1,23 @@
 """Redis-based checkpoint saver for LangGraph.
 
 Provides persistent state storage for dispatcher agent using Redis.
+Implements the current LangGraph checkpoint API (aget_tuple/aput/alist/aput_writes).
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, AsyncIterator, Sequence
 
-from langgraph.checkpoint.base import BaseCheckpointSaver, Checkpoint, CheckpointMetadata
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import (
+    BaseCheckpointSaver,
+    ChannelVersions,
+    Checkpoint,
+    CheckpointMetadata,
+    CheckpointTuple,
+)
 
 from contextrouter.core import get_core_config
 from contextrouter.modules.providers.redis import RedisProvider
@@ -30,13 +38,7 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         key_prefix: str = "checkpoint:dispatcher:",
         default_ttl: int = 86400,  # 24 hours
     ):
-        """Initialize Redis checkpoint saver.
-
-        Args:
-            redis: Redis provider instance (creates new if None)
-            key_prefix: Prefix for Redis keys
-            default_ttl: Default TTL in seconds for checkpoints
-        """
+        super().__init__()
         if redis is None:
             config = get_core_config()
             redis = RedisProvider(
@@ -50,120 +52,168 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         self.key_prefix = key_prefix
         self.default_ttl = default_ttl
 
-    def _make_key(self, thread_id: str) -> str:
+    # ── key helpers ──────────────────────────────────────────
+
+    def _make_key(self, thread_id: str, checkpoint_ns: str = "") -> str:
         """Create Redis key for checkpoint."""
-        return f"{self.key_prefix}{thread_id}"
+        ns = checkpoint_ns or "default"
+        return f"{self.key_prefix}{thread_id}:{ns}"
 
-    async def put(
-        self,
-        config: dict[str, Any],
-        checkpoint: Checkpoint,
-        metadata: CheckpointMetadata,
-        new_versions: dict[str, Any] | None = None,
-    ) -> None:
-        """Save checkpoint to Redis.
+    def _writes_key(self, thread_id: str, checkpoint_ns: str, checkpoint_id: str) -> str:
+        ns = checkpoint_ns or "default"
+        return f"{self.key_prefix}{thread_id}:{ns}:writes:{checkpoint_id}"
 
-        Args:
-            config: LangGraph config with thread_id
-            checkpoint: Checkpoint state to save
-            metadata: Checkpoint metadata
-            new_versions: Optional version information
-        """
-        thread_id = config.get("configurable", {}).get("thread_id")
-        if not thread_id:
-            logger.warning("No thread_id in config, skipping checkpoint save")
-            return
+    @staticmethod
+    def _thread_id(config: RunnableConfig) -> str:
+        return config.get("configurable", {}).get("thread_id", "")
 
-        key = self._make_key(thread_id)
+    @staticmethod
+    def _checkpoint_ns(config: RunnableConfig) -> str:
+        return config.get("configurable", {}).get("checkpoint_ns", "")
 
-        # Serialize checkpoint
-        checkpoint_data = {
-            "checkpoint": checkpoint,
-            "metadata": metadata,
-            "new_versions": new_versions,
-        }
+    @staticmethod
+    def _checkpoint_id(config: RunnableConfig) -> str | None:
+        return config.get("configurable", {}).get("checkpoint_id")
 
-        try:
-            data_str = json.dumps(checkpoint_data, default=str)
-            await self.redis.set(key, data_str, ex=self.default_ttl)
-            logger.debug(f"Saved checkpoint for thread_id: {thread_id}")
-        except Exception as e:
-            logger.error(f"Failed to save checkpoint for {thread_id}: {e}")
-            # Don't raise - checkpointing is best-effort
+    # ── required async API ──────────────────────────────────
 
-    async def get(
-        self,
-        config: dict[str, Any],
-    ) -> Checkpoint | None:
-        """Get checkpoint from Redis.
-
-        Args:
-            config: LangGraph config with thread_id
-
-        Returns:
-            Checkpoint if found, None otherwise
-        """
-        thread_id = config.get("configurable", {}).get("thread_id")
+    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
+        """Fetch a checkpoint tuple from Redis."""
+        thread_id = self._thread_id(config)
         if not thread_id:
             return None
 
-        key = self._make_key(thread_id)
+        checkpoint_ns = self._checkpoint_ns(config)
+        key = self._make_key(thread_id, checkpoint_ns)
 
         try:
             data_str = await self.redis.get(key)
             if not data_str:
                 return None
 
-            checkpoint_data = json.loads(data_str)
-            logger.debug(f"Retrieved checkpoint for thread_id: {thread_id}")
-            return checkpoint_data.get("checkpoint")
+            data = json.loads(data_str)
+            checkpoint = data["checkpoint"]
+            metadata = data.get("metadata", {})
+            parent_config = data.get("parent_config")
+
+            # Reconstruct the config that produced this checkpoint
+            stored_config: RunnableConfig = {
+                "configurable": {
+                    "thread_id": thread_id,
+                    "checkpoint_ns": checkpoint_ns,
+                    "checkpoint_id": checkpoint.get("id", ""),
+                }
+            }
+
+            # Load pending writes
+            pending_writes = None
+            checkpoint_id = checkpoint.get("id", "")
+            if checkpoint_id:
+                writes_key = self._writes_key(thread_id, checkpoint_ns, checkpoint_id)
+                writes_str = await self.redis.get(writes_key)
+                if writes_str:
+                    pending_writes = json.loads(writes_str)
+
+            return CheckpointTuple(
+                config=stored_config,
+                checkpoint=checkpoint,
+                metadata=metadata,
+                parent_config=parent_config,
+                pending_writes=pending_writes,
+            )
         except Exception as e:
-            logger.error(f"Failed to get checkpoint for {thread_id}: {e}")
+            logger.error("Failed to get checkpoint for %s: %s", thread_id, e)
             return None
 
-    async def list(
+    async def aput(
         self,
-        config: dict[str, Any],
-        filter: dict[str, Any] | None = None,
-        before: str | None = None,
-        limit: int | None = None,
-    ) -> list[Checkpoint]:
-        """List checkpoints (not fully implemented for Redis).
-
-        Note: Redis doesn't have native list operations for this pattern.
-        This would require scanning keys, which is expensive.
-
-        Args:
-            config: LangGraph config
-            filter: Optional filter criteria
-            before: Optional timestamp filter
-            limit: Optional limit
-
-        Returns:
-            List of checkpoints (empty for now)
-        """
-        # Redis doesn't support efficient listing of checkpoints
-        # Would require SCAN operation which is expensive
-        logger.debug("List checkpoints not fully implemented for Redis")
-        return []
-
-    async def delete(self, config: dict[str, Any]) -> None:
-        """Delete checkpoint from Redis.
-
-        Args:
-            config: LangGraph config with thread_id
-        """
-        thread_id = config.get("configurable", {}).get("thread_id")
+        config: RunnableConfig,
+        checkpoint: Checkpoint,
+        metadata: CheckpointMetadata,
+        new_versions: ChannelVersions,
+    ) -> RunnableConfig:
+        """Store a checkpoint in Redis."""
+        thread_id = self._thread_id(config)
         if not thread_id:
-            return
+            logger.warning("No thread_id in config, skipping checkpoint save")
+            return config
 
-        key = self._make_key(thread_id)
+        checkpoint_ns = self._checkpoint_ns(config)
+        key = self._make_key(thread_id, checkpoint_ns)
+
+        checkpoint_data = {
+            "checkpoint": checkpoint,
+            "metadata": metadata,
+            "parent_config": {
+                "configurable": {
+                    "thread_id": thread_id,
+                    "checkpoint_ns": checkpoint_ns,
+                    "checkpoint_id": self._checkpoint_id(config),
+                }
+            },
+        }
 
         try:
-            await self.redis.delete(key)
-            logger.debug(f"Deleted checkpoint for thread_id: {thread_id}")
+            data_str = json.dumps(checkpoint_data, default=str)
+            await self.redis.set(key, data_str, ex=self.default_ttl)
+            logger.debug("Saved checkpoint for thread_id: %s", thread_id)
         except Exception as e:
-            logger.error(f"Failed to delete checkpoint for {thread_id}: {e}")
+            logger.error("Failed to save checkpoint for %s: %s", thread_id, e)
+
+        # Return updated config pointing to the new checkpoint
+        return {
+            "configurable": {
+                "thread_id": thread_id,
+                "checkpoint_ns": checkpoint_ns,
+                "checkpoint_id": checkpoint.get("id", ""),
+            }
+        }
+
+    async def aput_writes(
+        self,
+        config: RunnableConfig,
+        writes: Sequence[tuple[str, Any]],
+        task_id: str,
+        task_path: str = "",
+    ) -> None:
+        """Store intermediate writes linked to a checkpoint."""
+        thread_id = self._thread_id(config)
+        checkpoint_id = self._checkpoint_id(config) or ""
+        checkpoint_ns = self._checkpoint_ns(config)
+
+        if not thread_id or not checkpoint_id:
+            return
+
+        key = self._writes_key(thread_id, checkpoint_ns, checkpoint_id)
+
+        try:
+            # Append writes (load existing + extend)
+            existing_str = await self.redis.get(key)
+            existing: list = json.loads(existing_str) if existing_str else []
+
+            for channel, value in writes:
+                existing.append((task_id, channel, value))
+
+            data_str = json.dumps(existing, default=str)
+            await self.redis.set(key, data_str, ex=self.default_ttl)
+        except Exception as e:
+            logger.error("Failed to save writes for %s: %s", thread_id, e)
+
+    async def alist(
+        self,
+        config: RunnableConfig | None,
+        *,
+        filter: dict[str, Any] | None = None,
+        before: RunnableConfig | None = None,
+        limit: int | None = None,
+    ) -> AsyncIterator[CheckpointTuple]:
+        """List checkpoints. Minimal implementation — returns current only."""
+        if config is None:
+            return
+
+        result = await self.aget_tuple(config)
+        if result is not None:
+            yield result
 
 
 __all__ = ["RedisCheckpointSaver"]

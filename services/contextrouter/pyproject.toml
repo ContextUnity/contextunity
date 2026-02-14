@@ -20,6 +20,8 @@ dependencies = [
     "langgraph>=0.2.0",
     "langchain-core>=0.3.0",
     "langchain-community>=0.3.0",
+    "langchain-openai>=0.1.0",
+    "langchain-anthropic>=0.1.0",
     "pydantic>=2.0.0",
     "click>=8.0.0",
     "typer>=0.12.0",
@@ -75,19 +77,12 @@ observability = [
     "langfuse>=2.0.0",
     "opentelemetry-instrumentation-threading>=0.48b0",
 ]
-# Alternative LLM providers
-models-openai = [
-    "langchain-openai>=0.1.0",
-]
-models-anthropic = [
-    "langchain-anthropic>=0.1.0",
-]
+# Additional LLM providers
 models-hf-hub = [
     "huggingface-hub>=0.20.0",
 ]
-# Convenience bundle (all non-Vertex LLM providers we ship today)
 models = [
-    "contextrouter[models-openai,models-anthropic,models-hf-hub]",
+    "contextrouter[models-hf-hub]",
 ]
 # CPU-only local inference (heavy dependencies, development only)
 hf-transformers = [

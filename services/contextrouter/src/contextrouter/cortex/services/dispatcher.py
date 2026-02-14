@@ -13,7 +13,7 @@ from contextrouter.cortex.graphs.dispatcher_agent import compile_dispatcher_grap
 
 logger = logging.getLogger(__name__)
 
-# Try to import checkpointing (optional)
+# Try to import checkpointing (optional — requires Redis)
 try:
     from contextrouter.cortex.checkpointing.redis_saver import RedisCheckpointSaver
 
@@ -21,6 +21,7 @@ try:
 except ImportError:
     CHECKPOINTING_AVAILABLE = False
     logger.debug("Checkpointing not available")
+
 
 # Global dispatcher instance
 _dispatcher_instance: "DispatcherService | None" = None
@@ -51,14 +52,13 @@ class DispatcherService:
 
             logger.info("Initializing dispatcher agent graph...")
 
-            # Try to enable checkpointing if available
+            # Enable checkpointing for session persistence
             checkpointer = None
             if CHECKPOINTING_AVAILABLE:
                 try:
                     config = get_core_config()
                     if config.redis.host:
-                        redis = RedisCheckpointSaver()
-                        checkpointer = redis
+                        checkpointer = RedisCheckpointSaver()
                         logger.info("Checkpointing enabled with Redis")
                 except Exception as e:
                     logger.warning(f"Failed to initialize checkpointing: {e}")

@@ -486,6 +486,44 @@ class FallbackModel(BaseModel):
         _, first_model = candidates[0]
         return first_model.get_token_count(text)
 
+    def bind_tools(self, tools, **kwargs):
+        """Bind tools to all candidate LangChain models with fallback chain.
+
+        Finds the underlying LangChain model from each candidate,
+        calls bind_tools on each, then chains them with with_fallbacks()
+        so ainvoke retries with the next model on failure.
+        """
+        bound_models = []
+        for key, model in self._get_candidates():
+            lc_model = getattr(model, "_langchain_model", None) or getattr(model, "_model", None)
+            if lc_model is not None and hasattr(lc_model, "bind_tools"):
+                try:
+                    bound = lc_model.bind_tools(tools, **kwargs)
+                    bound_models.append((key, bound))
+                except Exception as e:
+                    logger.warning(f"Failed to bind tools for {key}: {e}")
+                    continue
+
+        if not bound_models:
+            raise AttributeError(
+                "No candidate model supports bind_tools. "
+                "Ensure at least one LLM provider with LangChain integration is configured."
+            )
+
+        primary_key, primary = bound_models[0]
+        if len(bound_models) == 1:
+            logger.info(f"FallbackModel.bind_tools using single model: {primary_key}")
+            return primary
+
+        # Chain with LangChain's built-in fallback mechanism
+        fallbacks = [m for _, m in bound_models[1:]]
+        logger.info(
+            "FallbackModel.bind_tools: primary=%s, fallbacks=%s",
+            primary_key,
+            [k for k, _ in bound_models[1:]],
+        )
+        return primary.with_fallbacks(fallbacks)
+
 
 model_registry = ModelRegistry()
 

@@ -7,7 +7,6 @@ These tools expose episodic memory and entity (fact) storage to LLM agents.
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 from langchain_core.tools import tool
@@ -24,7 +23,9 @@ def _get_brain_client():
     if _brain_client is None:
         from contextcore.sdk import BrainClient
 
-        brain_host = os.getenv("CONTEXT_BRAIN_URL", "brain.contextunity.ts.net:50051")
+        from contextrouter.core import get_core_config
+
+        brain_host = get_core_config().brain.grpc_endpoint
         _brain_client = BrainClient(host=brain_host, mode="grpc")
     return _brain_client
 

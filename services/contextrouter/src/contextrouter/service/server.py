@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import os
+import signal
 
 import grpc
 from contextcore import (
@@ -22,9 +22,12 @@ logger = get_context_unit_logger(__name__)
 
 async def serve():
     """Start the gRPC server for Router Service. Config: .env loaded only via Config.load() (single entry)."""
+    from contextrouter.core import set_core_config
     from contextrouter.core.config import Config
 
-    Config.load()  # Load service .env once
+    cfg = Config.load()  # Load service .env once
+    set_core_config(cfg)
+
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextrouter")
 
@@ -44,16 +47,15 @@ async def serve():
     router_pb2_grpc.add_RouterServiceServicer_to_server(dispatcher, server)
     logger.info("Dispatcher Service registered")
 
-    port = os.getenv("ROUTER_PORT", "50050")
-    instance_name = os.getenv("ROUTER_INSTANCE_NAME", "default")
+    port = cfg.router.port
+    instance_name = cfg.router.instance_name
     server.add_insecure_port(f"[::]:{port}")
 
     logger.info(f"Router Service starting on :{port} (instance={instance_name})")
     await server.start()
 
     # Register in Redis for service discovery
-    tenants_raw = os.getenv("ROUTER_TENANTS", "")
-    tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
+    tenants = cfg.router.tenants
 
     heartbeat_task = await register_service(
         service="router",
@@ -63,11 +65,23 @@ async def serve():
         metadata={"port": int(port)},
     )
 
-    try:
-        await server.wait_for_termination()
-    finally:
-        if heartbeat_task:
-            heartbeat_task.cancel()
+    # Graceful shutdown on SIGINT/SIGTERM
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+
+    def _shutdown_handler():
+        logger.info("Shutdown signal received, stopping Router...")
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, _shutdown_handler)
+
+    await stop_event.wait()
+    logger.info("Stopping gRPC server (5s grace)...")
+    await server.stop(grace=5)
+    if heartbeat_task:
+        heartbeat_task.cancel()
+    logger.info("Router server stopped.")
 
 
 if __name__ == "__main__":
