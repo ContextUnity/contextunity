@@ -1,6 +1,6 @@
 # Implementation Roadmap — Memory, Traces, Access Control
 
-> **Status**: IN PROGRESS (Sprint 1.1 ✅ DONE)
+> **Status**: IN PROGRESS (Sprint 1 ✅ DONE)
 > **Updated**: 2026-02-14
 > **Scope**: All services
 > **Master Plan**: This document defines the execution ORDER across three streams.
@@ -56,27 +56,27 @@
 
 **Deliverable**: `Permissions.tool("sql", "read")`, `check_tool_scope()`, `has_tool_scope_access()` — full AC primitives available.
 
-### 1.2 Memory: SDK Gap Fix + Schema Fix [MEM-1]
+### 1.2 Memory: SDK Gap Fix + Schema Fix [MEM-1] ✅ DONE
 
 > **Ref**: `plans/brain/agent_memory_system.md` Section 10, Phase 1
 
-| # | Task | File | Est |
-|---|------|------|-----|
-| 1 | Add `GetRecentEpisodes`, `GetUserFacts` RPCs to `brain.proto` | `protos/brain.proto` | 20m |
-| 2 | Add `LogTrace`, `GetTraces` RPCs to `brain.proto` | `protos/brain.proto` | 15m |
-| 3 | Compile protos | `./compile_protos.sh` | 5m |
-| 4 | Migration `0007a`: `agent_traces` table | `contextbrain/migrations/` | 30m |
-| 5 | Migration `0007b`: `tenant_id` on `user_facts` | `contextbrain/migrations/` | 30m |
-| 6 | Create `MemoryMixin` in BrainClient SDK | `contextcore/sdk/brain/memory.py` | 1h |
-| 7 | Add methods: `add_episode`, `get_recent_episodes`, `upsert_fact`, `get_user_facts` | `contextcore/sdk/brain/memory.py` | 1.5h |
-| 8 | Create `TraceMixin` in BrainClient SDK | `contextcore/sdk/brain/traces.py` | 45m |
-| 9 | Add methods: `log_trace`, `get_traces` | `contextcore/sdk/brain/traces.py` | 45m |
-| 10 | Update `BrainClient` composition | `contextcore/sdk/brain/client.py` | 15m |
-| 11 | Brain handlers: `GetRecentEpisodes`, `GetUserFacts` | `contextbrain/service/` | 1h |
-| 12 | Brain handlers: `LogTrace`, `GetTraces` | `contextbrain/service/` | 1h |
-| 13 | Brain storage: `TracesMixin` (postgres ops) | `contextbrain/storage/` | 45m |
-| 14 | Fix `upsert_fact()` to require `tenant_id` | `contextbrain/storage/episodes.py` | 20m |
-| 15 | Tests for all new SDK methods | `contextcore/tests/` | 1.5h |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | `GetRecentEpisodes`, `GetUserFacts` RPCs in `brain.proto` | `protos/brain.proto` | ✅ (pre-existing) |
+| 2 | `LogTrace`, `GetTraces` RPCs in `brain.proto` | `protos/brain.proto` | ✅ |
+| 3 | Compile protos | `./compile_protos.sh` | ✅ |
+| 4 | Migration `0008`: `agent_traces` table | `contextbrain/migrations/` | ✅ |
+| 5 | Migration `0007`: `tenant_id` on `user_facts` | `contextbrain/migrations/` | ✅ (pre-existing) |
+| 6 | `MemoryMixin` in BrainClient SDK | `contextcore/sdk/brain/memory.py` | ✅ (pre-existing) |
+| 7 | `add_episode`, `get_recent_episodes`, `upsert_fact`, `get_user_facts` | `contextcore/sdk/brain/memory.py` | ✅ (pre-existing) |
+| 8 | `TraceMixin` in BrainClient SDK | `contextcore/sdk/brain/traces.py` | ✅ |
+| 9 | `log_trace`, `get_traces` methods | `contextcore/sdk/brain/traces.py` | ✅ |
+| 10 | `BrainClient` composition updated | `contextcore/sdk/brain/__init__.py` | ✅ |
+| 11 | Brain handlers: `MemoryHandlersMixin` | `contextbrain/service/handlers/memory.py` | ✅ (pre-existing) |
+| 12 | Brain handlers: `TraceHandlersMixin` | `contextbrain/service/handlers/traces.py` | ✅ |
+| 13 | Brain storage: `TracesMixin` (postgres ops) | `contextbrain/storage/postgres/store/traces.py` | ✅ |
+| 14 | `upsert_fact()` requires `tenant_id` | `contextbrain/storage/episodes.py` | ✅ (pre-existing) |
+| 15 | Tests: 229 core + 86 brain passed | various | ✅ |
 
 **Deliverable**: `brain.add_episode()`, `brain.get_user_facts()`, `brain.log_trace()` work end-to-end.
 

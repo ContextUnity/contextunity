@@ -18,6 +18,7 @@ from .handlers import (
     MemoryHandlersMixin,
     NewsHandlersMixin,
     TaxonomyHandlersMixin,
+    TraceHandlersMixin,
 )
 
 logger = get_context_unit_logger(__name__)
@@ -26,6 +27,7 @@ logger = get_context_unit_logger(__name__)
 class BrainService(
     KnowledgeHandlersMixin,
     MemoryHandlersMixin,
+    TraceHandlersMixin,
     TaxonomyHandlersMixin,
     NewsHandlersMixin,
     CommerceHandlersMixin,
@@ -36,6 +38,7 @@ class BrainService(
     Composed of modular handler mixins:
     - KnowledgeHandlersMixin: search, upsert, KG operations
     - MemoryHandlersMixin: episodes, facts
+    - TraceHandlersMixin: agent execution traces
     - TaxonomyHandlersMixin: taxonomy CRUD
     - NewsHandlersMixin: news items and posts
     - CommerceHandlersMixin: verifications

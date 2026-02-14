@@ -135,10 +135,56 @@ class UpsertFactPayload(BaseModel):
     """Payload for UpsertFact RPC."""
 
     user_id: str
+    tenant_id: str = "default"
     key: str
     value: Any
     confidence: float = 1.0
     source_id: Optional[str] = None
+
+
+class GetRecentEpisodesPayload(BaseModel):
+    """Payload for GetRecentEpisodes RPC."""
+
+    tenant_id: str = "default"
+    user_id: str
+    limit: int = 5
+
+
+class GetUserFactsPayload(BaseModel):
+    """Payload for GetUserFacts RPC."""
+
+    tenant_id: str = "default"
+    user_id: str
+
+
+# =====================================================
+# Agent Traces
+# =====================================================
+
+
+class LogTracePayload(BaseModel):
+    """Payload for LogTrace RPC."""
+
+    tenant_id: str
+    agent_id: str
+    session_id: Optional[str] = None
+    user_id: Optional[str] = None
+    graph_name: Optional[str] = None
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    token_usage: dict[str, Any] = Field(default_factory=dict)
+    timing_ms: Optional[int] = None
+    security_flags: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class GetTracesPayload(BaseModel):
+    """Payload for GetTraces RPC."""
+
+    tenant_id: str
+    agent_id: Optional[str] = None
+    session_id: Optional[str] = None
+    limit: int = 20
+    since: Optional[str] = None  # ISO datetime
 
 
 # =====================================================

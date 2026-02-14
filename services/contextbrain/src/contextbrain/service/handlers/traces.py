@@ -1,0 +1,98 @@
+"""Trace handlers - agent execution traces."""
+
+from __future__ import annotations
+
+from contextcore import get_context_unit_logger
+
+from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from ...payloads import GetTracesPayload, LogTracePayload
+from ..helpers import (
+    extract_token_from_context,
+    make_response,
+    parse_unit,
+    validate_token_for_read,
+    validate_token_for_write,
+)
+
+logger = get_context_unit_logger(__name__)
+
+
+class TraceHandlersMixin:
+    """Mixin for agent trace handlers."""
+
+    @grpc_error_handler
+    async def LogTrace(self, request, context):
+        """Log an agent execution trace."""
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context)
+        params = LogTracePayload(**unit.payload)
+
+        # Extract user_id from token if available, fallback to payload
+        user_id = params.user_id
+        if hasattr(token, "user_id") and token is not None:
+            user_id = getattr(token, "user_id", user_id)
+
+        trace_id = await self.storage.log_trace(
+            tenant_id=params.tenant_id,
+            agent_id=params.agent_id,
+            session_id=params.session_id,
+            user_id=user_id,
+            graph_name=params.graph_name,
+            tool_calls=params.tool_calls,
+            token_usage=params.token_usage,
+            timing_ms=params.timing_ms,
+            security_flags=params.security_flags,
+            metadata=params.metadata,
+        )
+
+        logger.info(
+            "Trace logged: %s agent=%s graph=%s",
+            trace_id,
+            params.agent_id,
+            params.graph_name,
+        )
+
+        return make_response(
+            payload={"id": trace_id, "success": True},
+            parent_unit=unit,
+            provenance=["brain:log_trace"],
+        )
+
+    @grpc_stream_error_handler
+    async def GetTraces(self, request, context):
+        """Get agent traces with optional filters."""
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context)
+        params = GetTracesPayload(**unit.payload)
+
+        rows = await self.storage.get_traces(
+            tenant_id=params.tenant_id,
+            agent_id=params.agent_id,
+            session_id=params.session_id,
+            limit=params.limit,
+            since=params.since,
+        )
+
+        for row in rows:
+            yield make_response(
+                payload={
+                    "id": str(row.get("id", "")),
+                    "agent_id": row.get("agent_id", ""),
+                    "session_id": row.get("session_id", ""),
+                    "user_id": row.get("user_id", ""),
+                    "graph_name": row.get("graph_name", ""),
+                    "tool_calls": row.get("tool_calls", []),
+                    "token_usage": row.get("token_usage", {}),
+                    "timing_ms": row.get("timing_ms"),
+                    "security_flags": row.get("security_flags", {}),
+                    "metadata": row.get("metadata", {}),
+                    "created_at": str(row.get("created_at", "")),
+                },
+                parent_unit=unit,
+                provenance=["brain:get_traces"],
+            )
+
+
+__all__ = ["TraceHandlersMixin"]

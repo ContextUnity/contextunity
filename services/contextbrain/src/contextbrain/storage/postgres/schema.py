@@ -118,6 +118,7 @@ def _core_schema(vector_dim: int) -> List[str]:
         % int(vector_dim),
         "CREATE INDEX IF NOT EXISTS episodic_events_user_idx ON episodic_events (user_id);",
         "CREATE INDEX IF NOT EXISTS episodic_events_session_idx ON episodic_events (session_id);",
+        "CREATE INDEX IF NOT EXISTS episodic_events_tenant_idx ON episodic_events (tenant_id);",
         """
         CREATE INDEX IF NOT EXISTS episodic_events_embedding_hnsw
           ON episodic_events USING hnsw (embedding vector_cosine_ops);
@@ -125,16 +126,40 @@ def _core_schema(vector_dim: int) -> List[str]:
         # Entity Memory (User Facts / Profile)
         """
         CREATE TABLE IF NOT EXISTS user_facts (
+            tenant_id   TEXT NOT NULL DEFAULT 'default',
             user_id     TEXT NOT NULL,
             fact_key    TEXT NOT NULL,
             fact_value  JSONB NOT NULL,
             confidence  DOUBLE PRECISION NOT NULL DEFAULT 1.0,
             source_id   UUID NULL REFERENCES episodic_events(id) ON DELETE SET NULL,
             updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-            PRIMARY KEY (user_id, fact_key)
+            PRIMARY KEY (tenant_id, user_id, fact_key)
         );
         """,
         "CREATE INDEX IF NOT EXISTS user_facts_user_idx ON user_facts (user_id);",
+        "CREATE INDEX IF NOT EXISTS user_facts_tenant_idx ON user_facts (tenant_id);",
+        # Agent Traces (Observability)
+        """
+        CREATE TABLE IF NOT EXISTS agent_traces (
+            id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id       TEXT NOT NULL,
+            agent_id        TEXT NOT NULL,
+            session_id      TEXT NULL,
+            user_id         TEXT NULL,
+            graph_name      TEXT NULL,
+            tool_calls      JSONB NOT NULL DEFAULT '[]'::jsonb,
+            token_usage     JSONB NOT NULL DEFAULT '{}'::jsonb,
+            timing_ms       INTEGER NULL,
+            security_flags  JSONB NOT NULL DEFAULT '{}'::jsonb,
+            metadata        JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS agent_traces_tenant_idx ON agent_traces (tenant_id);",
+        "CREATE INDEX IF NOT EXISTS agent_traces_agent_idx ON agent_traces (agent_id);",
+        "CREATE INDEX IF NOT EXISTS agent_traces_session_idx ON agent_traces (session_id);",
+        "CREATE INDEX IF NOT EXISTS agent_traces_created_idx ON agent_traces (created_at DESC);",
+        "CREATE INDEX IF NOT EXISTS agent_traces_tenant_created_idx ON agent_traces (tenant_id, created_at DESC);",
     ]
 
 
