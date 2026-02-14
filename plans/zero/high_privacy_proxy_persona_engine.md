@@ -20,8 +20,10 @@ Pipeline:
 
 - **runtime**: Python middleware (PrivacyMiddleware)
 - **pii detection**: regex-based entity rules (configurable per consumer)
-- **crypto**: ephemeral tokens in RAM-backed SQLite, optional Fernet encryption
+- **crypto**: ephemeral AES-256 in RAM, optional Fernet encryption
 - **config**: pydantic-settings with CONTEXTZERO_ env prefix
+- **grpc**: ZeroService proto (6 RPCs) with ContextUnit envelope
+- **graph**: LangGraph 8-node pipeline (anonymize→check→forward→deanonymize)
 - **audio**: optional dsp pipeline (future — not implemented)
 
 ## current status
@@ -31,19 +33,29 @@ Pipeline:
 - ✅ PrivacyMiddleware (Router integration contract) — DONE
 - ✅ ZeroConfig (pydantic-settings) — DONE
 - ✅ Masking layer (PIIMasker, PIIUnmasker, MappingStore) — DONE (shared with Shield)
-- ✅ 70 tests passing, build passing
-- ⬜ Wired into Router graph (CONTEXTZERO_ENABLED=true)
+- ✅ LangGraph privacy pipeline (8-node graph) — DONE
+- ✅ gRPC service (ZeroServicer + serve entrypoint) — DONE
+- ✅ Router tools (anonymize/deanonymize/check_pii/persona/destroy) — DONE
+- ✅ Dual-mode tools (local + RPC auto-discovery) — DONE
+- ✅ Registered as Router builtin graph (privacy_proxy) — DONE
+- ✅ 108 tests passing, build passing — DONE
+- ✅ fulldoc documentation — DONE
 - ⬜ ContextUnit.security scopes for anonymize/deanonymize
 - ⬜ Voice morphing (future)
 
 ## integration milestones
 
 1. ~~add ContextZero client/middleware contract in Router outbound LLM path~~ — DONE (PrivacyMiddleware)
-2. define `ContextUnit.security` scopes for anonymize/deanonymize operations
-3. integrate with ContextShield policy outcomes (mask before external calls)
-4. add audit/provenance fields for privacy transformations
-5. wire PrivacyMiddleware into Router graph nodes (CONTEXTZERO_ENABLED=true)
-6. add optional voice path for realtime services
+2. ~~define gRPC service proto (ZeroService, 6 RPCs)~~ — DONE (zero.proto)
+3. ~~implement gRPC server (ZeroServicer)~~ — DONE (service/__init__.py)
+4. ~~create LangGraph privacy pipeline~~ — DONE (graph.py)
+5. ~~register as Router dispatcher tools with dual-mode~~ — DONE
+6. ~~register as Router builtin graph (privacy_proxy)~~ — DONE
+7. define `ContextUnit.security` scopes for anonymize/deanonymize operations
+8. integrate with ContextShield policy outcomes (mask before external calls)
+9. add audit/provenance fields for privacy transformations
+10. wire PrivacyMiddleware into Router graph nodes (CONTEXTZERO_ENABLED=true)
+11. add optional voice path for realtime services
 
 ## done criteria
 
