@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block title %}{{ agent.agent_name|default:agent.agent_id }} — ContextUnity{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+    <a href="{% url 'dashboard:agents_list' %}" class="text-[var(--cm-muted)] text-xs no-underline hover:underline">←
+        Back to Agents</a>
+    <h1 class="text-2xl font-bold mt-1 mb-1">🤖 {{ agent.agent_name|default:agent.agent_id }}</h1>
+    <p class="text-sm text-[var(--cm-muted)]">
+        {{ agent.service }} · {{ agent.agent_type|default:"agent" }} ·
+        {% if agent.status == "active" %}<span class="text-emerald-500">● active</span>
+        {% elif agent.status == "error" %}<span class="text-red-500">● error</span>
+        {% else %}<span>{{ agent.status }}</span>{% endif %}
+    </p>
+</div>
+
+<!-- KPIs -->
+<div class="flex gap-3 flex-wrap mb-4">
+    <div
+        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-indigo-500">
+        <span class="text-xl font-extrabold block">{{ stats.total }}</span>
+        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Total</span>
+    </div>
+    <div
+        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-emerald-500">
+        <span class="text-xl font-extrabold block">{{ stats.completed }}</span>
+        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Completed</span>
+    </div>
+    <div
+        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-red-500">
+        <span class="text-xl font-extrabold block">{{ stats.failed }}</span>
+        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Failed</span>
+    </div>
+    <div
+        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-amber-500">
+        <span class="text-xl font-extrabold block">{{ stats.total_tokens }}</span>
+        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Tokens</span>
+    </div>
+</div>
+
+<!-- Configuration -->
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-4 mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">⚙️ Configuration</h2>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2 text-sm">
+        <div><strong>Agent ID:</strong> {{ agent.agent_id }}</div>
+        <div><strong>Service:</strong> {{ agent.service }}</div>
+        <div><strong>Type:</strong> {{ agent.agent_type|default:"—" }}</div>
+        <div><strong>Tenant:</strong> {{ agent.tenant_id|default:"default" }}</div>
+    </div>
+</div>
+
+<!-- Recent Executions -->
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl overflow-hidden mb-4">
+    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] px-4 pt-4 pb-2">📋 Recent Executions</h2>
+    <table class="w-full border-collapse">
+        <thead>
+            <tr class="bg-[var(--cm-surface-elevated)] border-b border-[var(--cm-border)]">
+                <th class="text-left px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">ID</th>
+                <th class="text-left px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Status</th>
+                <th class="text-right px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Duration</th>
+                <th class="text-right px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Tokens</th>
+                <th class="text-left px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Time</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for exec in executions %}
+            <tr class="border-b border-[var(--cm-border)]">
+                <td class="px-4 py-2 text-xs font-mono">{{ exec.execution_id|truncatechars:12 }}</td>
+                <td class="px-4 py-2 text-xs">{{ exec.status }}</td>
+                <td class="px-4 py-2 text-xs text-right">{{ exec.duration_ms }}ms</td>
+                <td class="px-4 py-2 text-xs text-right">{{ exec.tokens_used }}</td>
+                <td class="px-4 py-2 text-xs">{{ exec.started_at }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="5" class="px-4 py-8 text-center text-[var(--cm-muted)]">No executions yet. Brain
+                    integration pending.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

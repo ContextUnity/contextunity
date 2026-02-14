@@ -1,136 +1,71 @@
-"""Dashboard index — KPI overview with service breakdown (Brain + Redis)."""
+"""Dashboard index — KPI overview with service breakdown.
 
-import asyncio
-import json
+Reads data directly from Brain's PostgreSQL schema.
+"""
 
-from django.conf import settings
+import logging
+
 from django.shortcuts import render
 
-from src.contextunity.data.aggregations import (
-    aggregate_by_agent,
-    aggregate_by_service,
-    aggregate_executions,
-)
-from src.contextunity.data.brain_client import BrainDataClient
-from src.contextunity.data.multi_brain_client import MultiBrainClient
+from src.contextunity.data import brain_db
 from src.contextunity.models import Agent
-from src.contextunity.tasks import (
-    get_memory_stats_from_cache,
-    get_service_health_from_cache,
-)
+
+logger = logging.getLogger(__name__)
 
 
 def index(request):
     """Dashboard overview page with KPIs and service breakdown."""
-    time_range = request.GET.get("range", "24h")  # 24h, 7d, 30d
-    brain_instance = request.GET.get("brain", "all")  # "all", "shared", "tenant_b", etc.
+    time_range = request.GET.get("range", "24h")
 
-    # Calculate hours
-    if time_range == "24h":
-        hours = 24
-    elif time_range == "7d":
-        hours = 168
-    elif time_range == "30d":
-        hours = 720
-    else:
-        hours = 24
-
-    # Initialize Brain client(s) (uses shared Redis with Brain/Router)
-    redis_url = getattr(settings, "REDIS_URL", settings.CELERY_BROKER_URL)
-
-    # Use MultiBrainClient if multiple brains configured, otherwise single BrainDataClient
-    if len(getattr(settings, "BRAIN_CONFIGS", {})) > 1:
-        brain_client = MultiBrainClient(
-            brain_configs=settings.BRAIN_CONFIGS,
-            redis_url=redis_url,
-            key_prefix="contextview:cache:",
-        )
-        brain_instance_param = None if brain_instance == "all" else brain_instance
-    else:
-        # Single brain - use BrainDataClient for backward compatibility
-        brain_endpoint = (
-            list(settings.BRAIN_CONFIGS.values())[0]
-            if settings.BRAIN_CONFIGS
-            else settings.CONTEXT_BRAIN_URL
-        )
-        brain_client = BrainDataClient(
-            brain_endpoint=brain_endpoint,
-            redis_url=redis_url,
-            key_prefix="contextview:cache:",
-        )
-        brain_instance_param = None
-
-    # Get data from Brain (async)
-    async def get_data():
-        if isinstance(brain_client, MultiBrainClient):
-            executions = await brain_client.get_agent_executions(
-                brain_instance=brain_instance_param,
-                hours=hours,
-                limit=1000,
-            )
-        else:
-            executions = await brain_client.get_agent_executions(hours=hours, limit=1000)
-        health = await get_service_health_from_cache()
-        memory_stats = await get_memory_stats_from_cache()
-        return executions, health, memory_stats
-
-    executions, health, memory_stats = asyncio.run(get_data())
-
-    # Aggregate executions
-    totals = aggregate_executions(executions)
-    services = aggregate_by_service(executions)
-    agents = aggregate_by_agent(executions)
-
-    total = totals["total"] or 1
-    success_rate = round((totals["completed"] or 0) / total * 100, 1) if total > 0 else 0
-    failure_rate = round((totals["failed"] or 0) / total * 100, 1) if total > 0 else 0
-
-    # Agent counts (from Django DB - only config)
+    # Agent counts (from Django DB — synced from Brain traces)
     total_agents = Agent.objects.count()
     active_agents = Agent.objects.filter(status="active").count()
-    error_agents = Agent.objects.filter(status="error").count()
 
-    # Service health (from cache)
-    services_healthy = sum(1 for s in health.get("services", []) if s.get("status") == "healthy")
-    services_total = len(health.get("services", []))
+    # Brain data stats (direct from brain schema)
+    trace_stats = brain_db.get_trace_stats()
+    episode_stats = brain_db.get_episode_stats()
+    knowledge_stats = brain_db.get_knowledge_stats()
 
-    # Memory statistics (from cache)
-    total_memory_items = sum(
-        layer.get("total_items", 0) for layer in memory_stats.get("layers", {}).values()
-    )
+    # Auto-sync agents from traces on dashboard load
+    if total_agents == 0:
+        synced = brain_db.sync_agents_from_traces()
+        if synced > 0:
+            total_agents = Agent.objects.count()
+            active_agents = Agent.objects.filter(status="active").count()
+            logger.info("Auto-synced %d agents from Brain traces", synced)
 
-    # Chart data
-    chart_labels = json.dumps([s["service"] for s in services])
-    chart_completed = json.dumps([s["completed"] for s in services])
-    chart_failed = json.dumps([s["failed"] for s in services])
+    # Service breakdown
+    services = {}
+    agents_by_service = Agent.objects.values("service").distinct()
+    for svc in agents_by_service:
+        svc_name = svc["service"]
+        svc_agents = Agent.objects.filter(service=svc_name)
+        services[svc_name] = {
+            "total_agents": svc_agents.count(),
+            "active_agents": svc_agents.filter(status="active").count(),
+            "total_requests": sum(a.request_count for a in svc_agents),
+            "total_errors": sum(a.error_count for a in svc_agents),
+        }
 
-    # Get available brain instances for filter
-    available_brains = (
-        list(settings.BRAIN_CONFIGS.keys())
-        if hasattr(settings, "BRAIN_CONFIGS") and settings.BRAIN_CONFIGS
-        else ["default"]
-    )
+    # Build per-agent trace breakdown
+    agent_trace_breakdown = trace_stats.get("by_agent", {})
 
     context = {
-        "totals": totals,
-        "success_rate": success_rate,
-        "failure_rate": failure_rate,
+        "time_range": time_range,
+        # KPIs
         "total_agents": total_agents,
         "active_agents": active_agents,
-        "error_agents": error_agents,
-        "services_healthy": services_healthy,
-        "services_total": services_total,
-        "total_memory_items": total_memory_items,
+        "total_traces": trace_stats.get("total", 0),
+        "total_episodes": episode_stats.get("total", 0),
+        "total_knowledge_nodes": knowledge_stats.get("total", 0),
+        # Breakdowns
         "services": services,
-        "agents": agents,
-        "time_range": time_range,
-        "brain_instance": brain_instance,
-        "available_brains": available_brains,
-        "chart_labels": chart_labels,
-        "chart_completed": chart_completed,
-        "chart_failed": chart_failed,
-        "avg_duration_ms": round(totals["total_duration_ms"] / total if total > 0 else 0),
-        "total_tokens": totals["total_tokens"] or 0,
-        "total_cost": totals["total_cost"] or 0,
+        "trace_by_agent": agent_trace_breakdown,
+        "trace_by_graph": trace_stats.get("by_graph", {}),
+        "knowledge_by_kind": knowledge_stats.get("by_kind", {}),
+        "knowledge_by_source": knowledge_stats.get("by_source", {}),
+        # Timestamps
+        "episode_oldest": episode_stats.get("oldest"),
+        "episode_newest": episode_stats.get("newest"),
     }
     return render(request, "dashboard/index.html", context)

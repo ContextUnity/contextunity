@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Agents — ContextUnity{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold mb-1">🤖 Agents</h1>
+  <p class="text-sm text-[var(--cm-muted)]">Registered agents and their execution stats</p>
+</div>
+
+<!-- Filters -->
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-4 mb-4">
+  <form method="get" class="flex gap-4 items-end flex-wrap">
+    <div class="flex-1 min-w-[150px]">
+      <label class="block text-xs text-[var(--cm-muted)] mb-1">Service</label>
+      <select name="service"
+        class="w-full px-3 py-1.5 border border-[var(--cm-border)] rounded-lg bg-[var(--cm-surface)] text-[var(--cm-text)] text-sm">
+        <option value="">All services</option>
+        {% for s in services %}
+        <option value="{{ s }}" {% if s == service_filter %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex-1 min-w-[150px]">
+      <label class="block text-xs text-[var(--cm-muted)] mb-1">Status</label>
+      <select name="status"
+        class="w-full px-3 py-1.5 border border-[var(--cm-border)] rounded-lg bg-[var(--cm-surface)] text-[var(--cm-text)] text-sm">
+        <option value="">All statuses</option>
+        <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
+        <option value="inactive" {% if status_filter == "inactive" %}selected{% endif %}>Inactive</option>
+        <option value="error" {% if status_filter == "error" %}selected{% endif %}>Error</option>
+      </select>
+    </div>
+    <button type="submit"
+      class="px-4 py-1.5 bg-indigo-500 text-white rounded-lg text-sm hover:bg-indigo-600 transition-colors cursor-pointer">
+      Filter
+    </button>
+  </form>
+</div>
+
+<!-- Agent table -->
+<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl overflow-hidden">
+  <table class="w-full border-collapse">
+    <thead>
+      <tr class="bg-[var(--cm-surface-elevated)] border-b border-[var(--cm-border)]">
+        <th class="text-left px-4 py-2.5 text-xs text-[var(--cm-muted)] uppercase tracking-wide">Agent</th>
+        <th class="text-left px-4 py-2.5 text-xs text-[var(--cm-muted)] uppercase tracking-wide">Service</th>
+        <th class="text-left px-4 py-2.5 text-xs text-[var(--cm-muted)] uppercase tracking-wide">Status</th>
+        <th class="text-right px-4 py-2.5 text-xs text-[var(--cm-muted)] uppercase tracking-wide">Requests</th>
+        <th class="text-right px-4 py-2.5 text-xs text-[var(--cm-muted)] uppercase tracking-wide">Errors</th>
+        <th class="text-right px-4 py-2.5 text-xs text-[var(--cm-muted)] uppercase tracking-wide">Success %</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in agents %}
+      <tr class="border-b border-[var(--cm-border)] hover:bg-[var(--cm-surface-elevated)] transition-colors">
+        <td class="px-4 py-2.5 text-sm font-semibold">
+          <a href="{% url 'dashboard:agent_detail' item.agent.pk %}"
+            class="text-indigo-500 hover:text-indigo-400 no-underline">
+            {{ item.agent.agent_name|default:item.agent.agent_id }}
+          </a>
+        </td>
+        <td class="px-4 py-2.5 text-sm">{{ item.agent.service }}</td>
+        <td class="px-4 py-2.5 text-sm">
+          {% if item.agent.status  == "active" %}
+          <span class="text-emerald-500">● active</span>
+          {% elif item.agent.status == "error" %}
+          <span class="text-red-500">● error</span>
+          {% else %}
+          <span class="text-[var(--cm-muted)]">● {{ item.agent.status }}</span>
+          {% endif %}
+        </td>
+        <td class="px-4 py-2.5 text-sm text-right tabular-nums">{{ item.stats.total }}</td>
+        <td class="px-4 py-2.5 text-sm text-right tabular-nums text-red-500">{{ item.stats.failed }}</td>
+        <td class="px-4 py-2.5 text-sm text-right tabular-nums">{{ item.success_rate }}%</td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="6" class="px-4 py-8 text-center text-[var(--cm-muted)]">No agents found</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

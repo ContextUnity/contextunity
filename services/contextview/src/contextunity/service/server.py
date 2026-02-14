@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import signal
 
 import grpc
 from contextcore.security import get_security_interceptors, shield_status
@@ -47,7 +49,22 @@ async def serve():
 
     logger.info(f"ContextUnity Admin Service starting on :{port}")
     await server.start()
-    await server.wait_for_termination()
+
+    # Graceful shutdown on SIGINT/SIGTERM
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+
+    def _shutdown_handler():
+        logger.info("Shutdown signal received, stopping Admin Service...")
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, _shutdown_handler)
+
+    await stop_event.wait()
+    logger.info("Stopping gRPC server (5s grace)...")
+    await server.stop(grace=5)
+    logger.info("Admin Service stopped.")
 
 
 if __name__ == "__main__":

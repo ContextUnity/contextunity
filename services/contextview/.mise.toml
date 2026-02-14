@@ -35,7 +35,7 @@ run = "mise run lint && uv run python manage.py check && mise run test"
 # Django Commands
 # =============================================================================
 
-[tasks.runserver]
+[tasks.serve]
 description = "Start ContextView dashboard (port 8300)"
 run = "uv run python manage.py runserver 0.0.0.0:8300"
 

@@ -17,15 +17,15 @@ env = environ.Env(
     DEBUG=(bool, True),
     SECRET_KEY=(str, "dev-insecure-key-change-in-production"),
     ALLOWED_HOSTS=(list, ["*"]),
-    DATABASE_URL=(str, "postgres://contextunity:contextunity@localhost:5432/contextunity"),
+    DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
     CONTEXT_BRAIN_URL=(str, "localhost:50051"),
     CONTEXT_ROUTER_URL=(str, "localhost:50050"),
     CONTEXT_WORKER_URL=(str, "localhost:50052"),
     REDIS_URL=(str, "redis://localhost:6379/0"),
     ADMIN_PORT=(int, 50056),
 )
-# Single entry: only this file loads .env for ContextView (service's own .env under BASE_DIR).
-environ.Env.read_env(BASE_DIR / ".env")
+# .env is optional — defaults above work for local development
+environ.Env.read_env(BASE_DIR / ".env", overwrite=True)
 
 # ── Core ──────────────────────────────────────────────────────────
 
@@ -102,9 +102,12 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 # ── Database ──────────────────────────────────────────────────────
+# ContextView shares Brain's PostgreSQL database (read-only for observability).
+# Priority: BRAIN_DATABASE_URL → DATABASE_URL → SQLite fallback.
 
+_db_url = env("BRAIN_DATABASE_URL", default="") or env("DATABASE_URL")
 DATABASES = {
-    "default": env.db(),
+    "default": env.db_url_config(_db_url),
 }
 
 # ── Internationalization ─────────────────────────────────────────
@@ -138,7 +141,7 @@ JAZZMIN_SETTINGS = {
     "site_icon": None,
     "welcome_sign": "Welcome to ContextUnity Admin",
     "copyright": "ContextUnity",
-    "search_model": ["src.contextunity.Agent", "src.contextunity.AgentExecution"],
+    "search_model": ["contextunity.Agent"],
     "user_avatar": None,
     "topmenu_links": [
         {"name": "Dashboard", "url": "dashboard:index", "permissions": ["auth.view_user"]},
@@ -150,9 +153,9 @@ JAZZMIN_SETTINGS = {
     "navigation_expanded": True,
     "hide_apps": [],
     "hide_models": [],
-    "order_with_respect_to": ["src.contextunity", "src.dashboard"],
+    "order_with_respect_to": ["contextunity"],
     "custom_links": {
-        "src.contextunity": [
+        "contextunity": [
             {
                 "name": "Dashboard",
                 "url": "dashboard:index",
@@ -162,13 +165,7 @@ JAZZMIN_SETTINGS = {
         ]
     },
     "icons": {
-        "src.contextunity.Agent": "fas fa-robot",
-        "src.contextunity.AgentExecution": "fas fa-play-circle",
-        "src.contextunity.AgentEvent": "fas fa-list",
-        "src.contextunity.MemoryEvent": "fas fa-brain",
-        "src.contextunity.Trace": "fas fa-project-diagram",
-        "src.contextunity.ServiceHealth": "fas fa-heartbeat",
-        "src.contextunity.MemoryStats": "fas fa-chart-bar",
+        "contextunity.Agent": "fas fa-robot",
     },
     "default_icon_parents": "fas fa-circle",
     "default_icon_children": "fas fa-circle",
@@ -179,8 +176,7 @@ JAZZMIN_SETTINGS = {
     "show_ui_builder": False,
     "changeform_format": "horizontal_tabs",
     "changeform_format_overrides": {
-        "src.contextunity.agent": "collapsible",
-        "src.contextunity.agentexecution": "collapsible",
+        "contextunity.agent": "collapsible",
     },
 }
 
