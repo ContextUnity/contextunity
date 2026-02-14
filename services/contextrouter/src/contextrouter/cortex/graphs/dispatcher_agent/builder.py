@@ -41,6 +41,10 @@ class DispatcherState(TypedDict):
     # Tracing integration
     trace_id: str | None  # Distributed trace ID for observability
 
+    # Security events (populated by security_guard_node)
+    security_flags: list[dict[str, Any]]  # Blocked tool events, HITL events
+    hitl_approved: bool  # Set to True after human approves CONFIRM-risk tools
+
     # Self-healing integration
     error_detected: bool  # Flag to trigger self-healing
     healing_triggered: bool  # Flag to track if healing was triggered
@@ -248,6 +252,8 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     denied_tools = state.get("denied_tools", [])
 
     blocked_calls = []
+    security_flags: list[dict[str, Any]] = list(state.get("security_flags", []))
+    confirm_required: list[dict[str, Any]] = []
 
     for tool_call in last_message.tool_calls:
         tool_name = tool_call.get("name") or tool_call.get("tool")
@@ -263,6 +269,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                     "tool_call_id": tool_call.get("id"),
                 }
             )
+            security_flags.append({"event": "tool_not_found", "tool": tool_name})
             logger.warning("Security: Tool '%s' not found", tool_name)
             continue
 
@@ -275,6 +282,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                     "tool_call_id": tool_call.get("id"),
                 }
             )
+            security_flags.append({"event": "tool_denied", "tool": tool_name})
             logger.warning("Security: Tool '%s' in denied_tools", tool_name)
             continue
 
@@ -291,6 +299,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                             "tool_call_id": tool_call.get("id"),
                         }
                     )
+                    security_flags.append({"event": "permission_denied", "tool": tool_name})
                     logger.warning("Security: Token denies access to tool '%s'", tool_name)
                     continue
             except ImportError:
@@ -306,10 +315,52 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                         "tool_call_id": tool_call.get("id"),
                     }
                 )
+                security_flags.append({"event": "permission_denied", "tool": tool_name})
                 logger.warning("Security: Tool '%s' not in allowed_tools", tool_name)
                 continue
 
+        # 5. Tool scope / risk check (HITL for CONFIRM-risk tools)
+        try:
+            from contextcore.permissions import ToolRisk, check_tool_scope
+
+            # Use token permissions if available, otherwise assume full access
+            perms = token_permissions or ("*",)
+            risk = check_tool_scope(perms, tool_name, "execute")
+            if risk == ToolRisk.CONFIRM:
+                confirm_required.append(
+                    {
+                        "tool": tool_name,
+                        "tool_call_id": tool_call.get("id"),
+                        "risk": "CONFIRM",
+                        "reason": "requires human confirmation",
+                    }
+                )
+                security_flags.append(
+                    {"event": "hitl_confirm_required", "tool": tool_name}
+                )
+                logger.info("Security: Tool '%s' requires HITL confirmation", tool_name)
+        except (ImportError, TypeError):
+            pass  # check_tool_scope not available or no policy for this tool
+
         logger.debug("Security: Tool '%s' allowed", tool_name)
+
+    # HITL interrupt: pause graph for human confirmation
+    if confirm_required and not state.get("hitl_approved"):
+        try:
+            from langgraph.types import interrupt
+
+            interrupt(
+                {
+                    "type": "tool_confirmation",
+                    "tools": confirm_required,
+                    "message": (
+                        f"The following tools require human approval before execution: "
+                        f"{[c['tool'] for c in confirm_required]}"
+                    ),
+                }
+            )
+        except ImportError:
+            logger.warning("langgraph.types.interrupt not available — skipping HITL")
 
     # If any tools were blocked, return error messages
     if blocked_calls:
@@ -341,10 +392,10 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
             len(blocked_calls),
             [b["tool"] for b in blocked_calls],
         )
-        return {"messages": error_messages}
+        return {"messages": error_messages, "security_flags": security_flags}
 
-    # All tools allowed
-    return {}
+    # All tools allowed — persist security flags (may be empty)
+    return {"security_flags": security_flags} if security_flags else {}
 
 
 def should_execute_tools(state: DispatcherState) -> Literal["execute", "blocked", "end"]:
@@ -443,6 +494,9 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
 
     timing_ms = int((time.monotonic() - start_ts) * 1000)
 
+    # Collect security events from state
+    security_flags = list(state.get("security_flags", []))
+
     try:
         from contextcore.sdk import BrainClient
 
@@ -461,6 +515,7 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
                 "platform": platform,
                 "iterations": state.get("iteration", 0),
                 "message_count": len(state.get("messages", [])),
+                "security_flags": security_flags,
             },
         )
         logger.info("Logged dispatcher trace for session %s", session_id)

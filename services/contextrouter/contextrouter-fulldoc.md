@@ -385,7 +385,10 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - Tool-level allow/deny lists are enforced by a graph-level guard prior to tool execution.
 - The `security_guard_node` uses `has_tool_access()` from `contextcore.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
 - `extract_tool_names(token.permissions)` pre-populates `allowed_tools` from the token at state initialization.
-- Security violation events should be observable and auditable.
+- `check_tool_scope()` classifies tool risk: `SAFE` → auto-execute, `CONFIRM` → HITL interrupt, `DENY` → block.
+- HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `security_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
+- All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
+- Security violation events are observable and auditable.
 
 ### Graph Access Control
 
@@ -415,6 +418,7 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - Both RAG and Dispatcher graphs have `reflect` END nodes that log execution traces.
 - `reflect_interaction` (RAG) captures tool_calls, token_usage, timing, and records episodes via `brain.add_episode()` and `brain.log_trace()`.
 - `reflect_dispatcher` (Dispatcher) captures similar data with dispatcher-specific metadata (iterations, message count).
+- Both reflect nodes enrich traces with `security_flags` from state — blocked tools, HITL events, and permission denials are visible in trace metadata.
 - Reflection nodes never block — errors are caught and logged.
 
 ### Brain Memory Tools

@@ -146,6 +146,7 @@ async def reflect_interaction(state: AgentState) -> dict:
                 "platform": platform,
                 "user_query": last_user_msg[:200] if last_user_msg else "",
                 "message_count": len(state.get("messages", [])),
+                "security_flags": list(state.get("security_flags", [])),
             },
         )
         logger.info("Logged trace for session %s", session_id)
