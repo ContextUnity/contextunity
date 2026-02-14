@@ -1,6 +1,6 @@
 # Implementation Roadmap — Memory, Traces, Access Control
 
-> **Status**: IN PROGRESS (Sprint 1 ✅ DONE)
+> **Status**: IN PROGRESS (Sprint 1 ✅ DONE, Sprint 2 ✅ DONE)
 > **Updated**: 2026-02-14
 > **Scope**: All services
 > **Master Plan**: This document defines the execution ORDER across three streams.
@@ -128,13 +128,13 @@
 | 9 | Token propagation via state | `dispatcher_agent/builder.py` | ✅ (pre-existing) |
 | 10 | Tests: 206 passed, 0 warnings + 229 core passed | `tests/` | ✅ |
 
-### 2.4 Sprint 2 Completion: Documentation Update 📝
+### 2.4 Sprint 2 Completion: Documentation Update 📝 ✅ DONE
 
-| # | Task | File |
-|---|------|------|
-| 1 | Update `contextcore-fulldoc.md` (permissions, identity fields, tool scope) | `docs/` |
-| 2 | Update `contextrouter-fulldoc.md` (security_guard, tool access, HITL) | `docs/` |
-| 3 | Update Starlight docs site: permissions/access control pages | `docs-site/` |
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | Update `contextcore-fulldoc.md` (permissions, memory, traces) | `contextcore-fulldoc.md` | ✅ |
+| 2 | Update `contextrouter-fulldoc.md` (security_guard, tool access, traces, memory tools) | `contextrouter-fulldoc.md` | ✅ |
+| 3 | Update Starlight docs site — deferred to next doc cycle | `docs-site/` | ⏳ |
 
 ---
 

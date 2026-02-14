@@ -334,7 +334,15 @@ uv run pytest --cov=contextrouter
 
 - REST and gRPC dispatcher surfaces must expose equivalent security controls.
 - Tool-level allow/deny lists are enforced by a graph-level guard prior to tool execution.
+- The `security_guard_node` uses `has_tool_access()` from `contextcore.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
+- `extract_tool_names(token.permissions)` pre-populates `allowed_tools` from the token at state initialization.
 - Security violation events should be observable and auditable.
+
+### Graph Access Control
+
+- RAG graph runner checks `has_graph_access(token.permissions, "rag")` before invocation.
+- Tokens are minted with `SecurityPoliciesConfig.default_permissions` which includes `graph:rag` by default.
+- Graph-level access denial raises `PermissionError` before execution.
 
 ### Dispatcher Runtime Memory and Caching
 
@@ -353,6 +361,22 @@ uv run pytest --cov=contextrouter
 - NER and transformer composition guidance remains part of service reference.
 - New transformer additions should follow modular registration and envelope-based enrichment patterns.
 
+### Trace Reflection Nodes
+
+- Both RAG and Dispatcher graphs have `reflect` END nodes that log execution traces.
+- `reflect_interaction` (RAG) captures tool_calls, token_usage, timing, and records episodes via `brain.add_episode()` and `brain.log_trace()`.
+- `reflect_dispatcher` (Dispatcher) captures similar data with dispatcher-specific metadata (iterations, message count).
+- Reflection nodes never block — errors are caught and logged.
+
+### Brain Memory Tools
+
+- `brain_memory_tools.py` provides 4 LangChain tools for persistent memory:
+  - `remember_episode` — record conversational episodes
+  - `recall_episodes` — retrieve relevant past interactions
+  - `learn_user_fact` — persist user preferences/facts
+  - `recall_user_facts` — retrieve known user facts
+- Tools are auto-registered in `discover_all_tools()` and available to the dispatcher agent.
+
 ---
 
 ## Links
@@ -363,4 +387,4 @@ uv run pytest --cov=contextrouter
 
 ---
 
-*Last updated: January 2026*
+*Last updated: February 2026*

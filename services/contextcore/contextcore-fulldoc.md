@@ -40,9 +40,12 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 │  │       ├── base.py        ← Base client class                            │
 │  │       ├── knowledge.py   ← Knowledge operations                         │
 │  │       ├── commerce.py    ← Commerce operations                          │
-│  │       └── news.py        ← News operations                              │
+│  │       ├── news.py        ← News operations                              │
+│  │       ├── memory.py      ← Episodic + entity memory operations          │
+│  │       └── traces.py      ← Agent execution trace logging                │
 │  │                                                                         │
 │  ├── tokens.py              ← ContextToken, TokenBuilder                   │
+│  ├── permissions.py         ← Permissions, ToolPolicy, access helpers       │
 │  ├── config.py              ← SharedConfig, LogLevel                       │
 │  ├── logging.py             ← setup_logging, safe_log_value                │
 │  ├── interfaces.py          ← IRead, IWrite base interfaces                │
@@ -161,14 +164,48 @@ if token.can_read(unit.security):
 
 ### Permission Format
 
-Permissions follow the pattern: `{domain}:{action}`
+Permissions follow the canonical pattern: `{domain}:{action}`
 
-| Domain | Actions | Description |
-|--------|---------|-------------|
-| `knowledge` | read, write, admin | Brain operations |
-| `catalog` | read, write | Commerce products |
-| `workflow` | trigger, cancel | Worker tasks |
-| `system` | * | Admin access |
+Defined in `contextcore.permissions.Permissions`:
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `BRAIN_READ` | `brain:read` | Read from knowledge store |
+| `BRAIN_WRITE` | `brain:write` | Write to knowledge store |
+| `MEMORY_READ` | `memory:read` | Read episodic/entity memory |
+| `MEMORY_WRITE` | `memory:write` | Write episodic/entity memory |
+| `TRACE_READ` | `trace:read` | Read agent traces |
+| `TRACE_WRITE` | `trace:write` | Log agent traces |
+| `GRAPH_RAG` | `graph:rag` | Access RAG retrieval graph |
+| `GRAPH_DISPATCHER` | `graph:dispatcher` | Access dispatcher graph |
+| `GRAPH_ALL` | `graph:*` | Access all graphs |
+| `TOOL_ALL` | `tool:*` | Access all tools |
+| `ADMIN_ALL` | `admin:all` | Superadmin (inherits everything) |
+
+#### Dynamic Builders
+
+```python
+from contextcore.permissions import Permissions
+
+Permissions.tool("sql")            # "tool:sql"
+Permissions.tool("sql", "read")    # "tool:sql:read"
+Permissions.graph("rag_retrieval") # "graph:rag_retrieval"
+Permissions.service("brain", "read") # "brain:read"
+```
+
+#### Access Checking Helpers
+
+```python
+from contextcore.permissions import (
+    has_tool_access, has_graph_access,
+    extract_tool_names, check_tool_scope,
+)
+
+has_tool_access(token.permissions, "brain_search")  # bool
+has_graph_access(token.permissions, "rag")          # bool
+extract_tool_names(token.permissions)               # frozenset[str]
+check_tool_scope(perms, "sql", "write")             # "safe" | "confirm" | "deny"
+```
 
 ### Advanced Token Security (contextshield)
 
@@ -196,6 +233,14 @@ service BrainService {
     rpc GraphSearch(GraphSearchRequest) returns (stream GraphSearchResult);
     rpc GetTaxonomy(TaxonomyRequest) returns (TaxonomyResponse);
     rpc IngestDocument(IngestRequest) returns (IngestResult);
+    // Memory
+    rpc AddEpisode(AddEpisodeRequest) returns (AddEpisodeResponse);
+    rpc GetEpisodes(GetEpisodesRequest) returns (GetEpisodesResponse);
+    rpc UpsertUserFact(UpsertUserFactRequest) returns (UpsertUserFactResponse);
+    rpc GetUserFacts(GetUserFactsRequest) returns (GetUserFactsResponse);
+    // Traces
+    rpc LogTrace(LogTraceRequest) returns (LogTraceResponse);
+    rpc GetTraces(GetTracesRequest) returns (GetTracesResponse);
 }
 ```
 
@@ -339,7 +384,10 @@ contextcore/
 │   │       ├── base.py        # Base client class
 │   │       ├── knowledge.py   # Knowledge operations
 │   │       ├── commerce.py    # Commerce operations
-│   │       └── news.py        # News operations
+│   │       ├── news.py        # News operations
+│   │       ├── memory.py      # Episodic + entity memory
+│   │       └── traces.py      # Agent execution traces
+│   ├── permissions.py    # Canonical permission registry
 │   ├── config.py         # Shared configuration
 │   ├── tokens.py         # ContextToken implementation
 │   ├── logging.py        # Centralized logging
