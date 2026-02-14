@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contextshield"
-version = "0.3.0"
+version = "0.3.1"
 description = "AI Firewall and security layer for ContextUnity ecosystem"
 requires-python = ">=3.11"
 dependencies = [

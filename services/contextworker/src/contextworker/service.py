@@ -9,7 +9,7 @@ from contextcore import ContextUnit, extract_token_from_grpc_metadata
 
 # Import generated protobuf stubs
 try:
-    from contextcore.generated import context_unit_pb2, worker_pb2_grpc
+    from contextcore import context_unit_pb2, worker_pb2_grpc
 except ImportError:
     try:
         from contextcore import context_unit_pb2, worker_pb2_grpc

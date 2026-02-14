@@ -1,10 +1,10 @@
 """Tests for PIIUnmasker — token → real value restoration."""
 
 import pytest
-from contextshield.masking.config import EntityRule, MaskingConfig
-from contextshield.masking.masker import PIIMasker
-from contextshield.masking.store import MappingStore
-from contextshield.masking.unmasker import PIIUnmasker
+from contextzero.masking.config import EntityRule, MaskingConfig
+from contextzero.masking.masker import PIIMasker
+from contextzero.masking.store import MappingStore
+from contextzero.masking.unmasker import PIIUnmasker
 
 
 @pytest.fixture

@@ -1,9 +1,9 @@
 """Tests for PIIMasker — text and DataFrame masking."""
 
 import pytest
-from contextshield.masking.config import EntityRule, MaskingConfig
-from contextshield.masking.masker import PIIMasker
-from contextshield.masking.store import MappingStore
+from contextzero.masking.config import EntityRule, MaskingConfig
+from contextzero.masking.masker import PIIMasker
+from contextzero.masking.store import MappingStore
 
 
 @pytest.fixture

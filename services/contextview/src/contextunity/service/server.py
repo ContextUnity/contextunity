@@ -35,22 +35,10 @@ async def serve():
     )
 
     # Register service
-    try:
-        from contextcore.generated import admin_pb2_grpc
+    from contextcore import admin_pb2_grpc
 
-        admin_pb2_grpc.add_AdminServiceServicer_to_server(admin_service, server)
-        logger.info("AdminService registered")
-    except ImportError:
-        try:
-            from contextcore import admin_pb2_grpc
-
-            admin_pb2_grpc.add_AdminServiceServicer_to_server(admin_service, server)
-            logger.info("AdminService registered (using root import)")
-        except ImportError:
-            logger.error(
-                "admin_pb2_grpc not found. Run compile_protos.sh in contextcore to generate."
-            )
-            raise
+    admin_pb2_grpc.add_AdminServiceServicer_to_server(admin_service, server)
+    logger.info("AdminService registered")
 
     # Start server (port from config.settings only)
     port = settings.ADMIN_PORT

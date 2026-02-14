@@ -1,4 +1,4 @@
-"""Catalogue signals - DEPRECATED.
+"""Catalogue signals - removed by design.
 
 This module previously contained per-save Product signals that fired Temporal
 workflows for Brain sync. This was an anti-pattern because:

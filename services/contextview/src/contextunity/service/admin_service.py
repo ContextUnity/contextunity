@@ -11,18 +11,12 @@ from contextcore.security import get_security_guard
 logger = logging.getLogger(__name__)
 
 # Import generated protobuf stubs
-# Note: These will be available after running compile_protos.sh
 try:
-    from contextcore.generated import admin_pb2_grpc, context_unit_pb2
+    from contextcore import admin_pb2_grpc, context_unit_pb2
 except ImportError:
-    # Fallback: use direct import if generated files are in contextcore root
-    try:
-        from contextcore import admin_pb2_grpc, context_unit_pb2
-    except ImportError:
-        # If protos not generated yet, we'll handle it gracefully
-        admin_pb2_grpc = None
-        context_unit_pb2 = None
-        logger.warning("admin_pb2_grpc not found. Run compile_protos.sh to generate.")
+    admin_pb2_grpc = None
+    context_unit_pb2 = None
+    logger.warning("admin_pb2_grpc not found. Run compile_protos.sh to generate.")
 
 from ..data.brain_client import BrainDataClient  # noqa: E402
 from ..models import Agent  # noqa: E402

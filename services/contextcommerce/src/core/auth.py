@@ -1,10 +1,6 @@
 """Authorization utilities for ContextCommerce using ContextToken.
 
-This module provides integration with ContextToken from contextcore
-for capability-based access control in Django views and agents.
-
-DEPRECATED: Use contextcore.extract_token_from_http_request() instead.
-This module is kept for backward compatibility.
+Provides capability-based access control in Django views and agents.
 """
 
 from typing import Optional
@@ -12,11 +8,8 @@ from typing import Optional
 from contextcore import ContextToken, ContextUnit, extract_token_from_http_request
 
 
-# Re-export from contextcore for backward compatibility
 def get_token_from_request(request) -> Optional[ContextToken]:
     """Extract ContextToken from Django request.
-
-    DEPRECATED: Use contextcore.extract_token_from_http_request() instead.
 
     Returns:
         ContextToken if found, None otherwise

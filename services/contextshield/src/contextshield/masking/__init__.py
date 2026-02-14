@@ -1,29 +1,22 @@
-"""ContextShield Masking — DEPRECATED. Use contextzero.masking instead.
+"""Re-export masking from contextzero.
 
-This module re-exports from contextzero.masking for backward compatibility.
-All masking functionality has been moved to the ContextZero package.
+All masking functionality lives in contextzero.masking.
+This module provides backward-compatible imports.
 
-Migration:
-    # Before (deprecated)
-    from contextshield.masking import PIIMasker, PIIUnmasker, MappingStore
-
-    # After (recommended)
-    from contextzero.masking import PIIMasker, PIIUnmasker, MappingStore
+    from contextshield.masking import PIIMasker  # works
+    from contextzero.masking import PIIMasker     # preferred
 """
 
-import warnings
-
-warnings.warn(
-    "contextshield.masking is deprecated — use contextzero.masking instead. "
-    "This re-export will be removed in contextshield 0.4.0.",
-    DeprecationWarning,
-    stacklevel=2,
+from contextzero.masking.config import EntityRule, MaskingConfig
+from contextzero.masking.encryption import (
+    EncryptionBackend,
+    FernetBackend,
+    PlaintextBackend,
 )
-
-from contextzero.masking.config import EntityRule, MaskingConfig  # noqa: E402
-from contextzero.masking.masker import PIIMasker  # noqa: E402
-from contextzero.masking.store import MappingStore  # noqa: E402
-from contextzero.masking.unmasker import PIIUnmasker  # noqa: E402
+from contextzero.masking.masker import PIIMasker
+from contextzero.masking.store import TOKEN_PATTERN, MappingStore
+from contextzero.masking.tokens import TokenGenerator
+from contextzero.masking.unmasker import PIIUnmasker
 
 __all__ = [
     "PIIMasker",
@@ -31,4 +24,9 @@ __all__ = [
     "MappingStore",
     "MaskingConfig",
     "EntityRule",
+    "EncryptionBackend",
+    "FernetBackend",
+    "PlaintextBackend",
+    "TokenGenerator",
+    "TOKEN_PATTERN",
 ]
