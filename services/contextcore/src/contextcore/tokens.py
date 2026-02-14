@@ -26,6 +26,9 @@ class ContextToken:
     - permissions: List of capability strings (e.g., "catalog:read", "product:write")
     - allowed_tenants: Tenant IDs this token can access. Empty = admin (all tenants).
     - exp_unix: Expiration timestamp (None = no expiration)
+    - user_id: Identity of the human user (None = system/anonymous)
+    - agent_id: Identity of the executing agent (None = unspecified)
+    - user_namespace: Access tier within tenant ("free", "pro", "admin", "system")
 
     The token's permissions are validated against ContextUnit.security.scopes
     to enforce capability-based access control.
@@ -36,6 +39,11 @@ class ContextToken:
     allowed_tenants: tuple[str, ...] = ()  # Empty = admin (all tenants)
     exp_unix: float | None = None
     revocation_id: str | None = None  # For instant revocation via RevocationStore
+
+    # Identity scoping — who is making the request
+    user_id: str | None = None  # Human user identity (None = system/anonymous)
+    agent_id: str | None = None  # Executing agent identity (None = unspecified)
+    user_namespace: str = "default"  # Access tier: free, pro, admin, system
 
     def is_expired(self, *, now: float | None = None) -> bool:
         """Check if token has expired."""
@@ -113,6 +121,9 @@ class TokenBuilder:
         permissions: Iterable[str],
         ttl_s: float,
         allowed_tenants: Iterable[str] | None = None,
+        user_id: str | None = None,
+        agent_id: str | None = None,
+        user_namespace: str = "default",
     ) -> ContextToken:
         """Create a new root token with specified permissions.
 
@@ -123,6 +134,10 @@ class TokenBuilder:
             allowed_tenants: Tenant IDs this token can access.
                              None or empty = admin (all tenants).
                              Example: ["traverse", "pinkpony"]
+            user_id: Identity of the human user making the request.
+                     This is the source of truth — agents cannot override it.
+            agent_id: Identity of the agent executing the request.
+            user_namespace: Access tier within tenant ("free", "pro", "admin", "system").
 
         Returns:
             New ContextToken instance
@@ -137,6 +152,9 @@ class TokenBuilder:
             allowed_tenants=tuple(allowed_tenants or ()),
             exp_unix=exp_unix,
             revocation_id=revocation_id,
+            user_id=user_id,
+            agent_id=agent_id,
+            user_namespace=user_namespace,
         )
 
     def attenuate(
@@ -145,13 +163,20 @@ class TokenBuilder:
         *,
         permissions: Iterable[str] | None = None,
         ttl_s: float | None = None,
+        agent_id: str | None = None,
     ) -> ContextToken:
         """Create a new token with reduced permissions (attenuation).
+
+        identity fields (user_id, user_namespace, allowed_tenants) are
+        inherited from the parent token and cannot be expanded.
+        agent_id CAN be changed — this is the normal delegation pattern
+        (dispatcher → rag_agent → tool_agent).
 
         Args:
             token: Original token to attenuate
             permissions: New permission set (None = keep original)
             ttl_s: New TTL (None = keep original)
+            agent_id: Override agent_id for the child (None = keep original)
 
         Returns:
             New ContextToken with attenuated permissions
@@ -166,6 +191,9 @@ class TokenBuilder:
             allowed_tenants=token.allowed_tenants,
             exp_unix=exp_unix,
             revocation_id=token.revocation_id,
+            user_id=token.user_id,
+            agent_id=agent_id if agent_id is not None else token.agent_id,
+            user_namespace=token.user_namespace,
         )
 
     def verify(self, token: ContextToken, *, required_permission: str) -> None:

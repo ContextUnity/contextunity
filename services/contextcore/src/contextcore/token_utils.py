@@ -311,6 +311,12 @@ def serialize_token(
         data["exp_unix"] = token.exp_unix
     if token.revocation_id:
         data["revocation_id"] = token.revocation_id
+    if token.user_id:
+        data["user_id"] = token.user_id
+    if token.agent_id:
+        data["agent_id"] = token.agent_id
+    if token.user_namespace != "default":
+        data["user_namespace"] = token.user_namespace
 
     payload = json.dumps(data, sort_keys=True).encode()
 
@@ -370,6 +376,9 @@ def parse_token_string(
                     allowed_tenants=tuple(data.get("allowed_tenants", [])),
                     exp_unix=data.get("exp_unix"),
                     revocation_id=data.get("revocation_id"),
+                    user_id=data.get("user_id"),
+                    agent_id=data.get("agent_id"),
+                    user_namespace=data.get("user_namespace", "default"),
                 )
             except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
                 pass
@@ -395,6 +404,9 @@ def parse_token_string(
                 allowed_tenants=(),  # Stripped for safety
                 exp_unix=data.get("exp_unix"),
                 revocation_id=data.get("revocation_id"),
+                user_id=data.get("user_id"),
+                agent_id=data.get("agent_id"),
+                user_namespace=data.get("user_namespace", "default"),
             )
         return ContextToken(
             token_id=data["token_id"],
@@ -402,6 +414,9 @@ def parse_token_string(
             allowed_tenants=tuple(data.get("allowed_tenants", [])),
             exp_unix=data.get("exp_unix"),
             revocation_id=data.get("revocation_id"),
+            user_id=data.get("user_id"),
+            agent_id=data.get("agent_id"),
+            user_namespace=data.get("user_namespace", "default"),
         )
     except Exception:
         pass

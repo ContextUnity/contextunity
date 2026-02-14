@@ -6,14 +6,20 @@ from google.protobuf import struct_pb2 as _struct_pb2  # isort:skip  # noqa: F40
 from google.protobuf import timestamp_pb2 as _timestamp_pb2  # isort:skip  # noqa: F401
 from . import context_unit_pb2  # isort:skip  # noqa: F401
 from . import (  # isort:skip
+    admin_pb2,
+    admin_pb2_grpc,
     brain_pb2,
     brain_pb2_grpc,
     commerce_pb2,
     commerce_pb2_grpc,
     router_pb2,
     router_pb2_grpc,
+    shield_pb2,
+    shield_pb2_grpc,
     worker_pb2,
     worker_pb2_grpc,
+    zero_pb2,
+    zero_pb2_grpc,
 )
 from .config import (
     LogLevel,
@@ -40,6 +46,23 @@ from .logging import (
     safe_log_value,
     safe_preview,
     setup_logging,
+)
+from .permissions import (
+    DEFAULT_TOOL_POLICIES,
+    NAMESPACE_PROFILES,
+    PERMISSION_INHERITANCE,
+    PROJECT_PROFILES,
+    Permissions,
+    ToolPolicy,
+    ToolRisk,
+    ToolScope,
+    UserNamespace,
+    check_tool_scope,
+    expand_permissions,
+    extract_tool_names,
+    has_graph_access,
+    has_tool_access,
+    has_tool_scope_access,
 )
 from .sdk import (
     BrainClient,
@@ -104,6 +127,22 @@ __all__ = [
     # Tokens
     "ContextToken",
     "TokenBuilder",
+    # Permissions
+    "Permissions",
+    "UserNamespace",
+    "ToolScope",
+    "ToolRisk",
+    "ToolPolicy",
+    "PERMISSION_INHERITANCE",
+    "NAMESPACE_PROFILES",
+    "PROJECT_PROFILES",
+    "DEFAULT_TOOL_POLICIES",
+    "expand_permissions",
+    "has_tool_access",
+    "has_graph_access",
+    "extract_tool_names",
+    "has_tool_scope_access",
+    "check_tool_scope",
     # Token utilities
     "extract_token_from_grpc_metadata",
     "create_grpc_metadata_with_token",
@@ -133,16 +172,22 @@ __all__ = [
     "TokenValidationInterceptor",
     "get_security_interceptors",
     "shield_status",
-    # Proto modules (gRPC)
+    # Proto modules (gRPC) — all 8 services
     "context_unit_pb2",
+    "admin_pb2",
+    "admin_pb2_grpc",
     "brain_pb2",
     "brain_pb2_grpc",
     "commerce_pb2",
     "commerce_pb2_grpc",
-    "worker_pb2",
-    "worker_pb2_grpc",
     "router_pb2",
     "router_pb2_grpc",
+    "shield_pb2",
+    "shield_pb2_grpc",
+    "worker_pb2",
+    "worker_pb2_grpc",
+    "zero_pb2",
+    "zero_pb2_grpc",
     # Proto enums
     "Modality",
 ]
