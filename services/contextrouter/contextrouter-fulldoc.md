@@ -256,6 +256,77 @@ config = RouterConfig.from_env()
 
 ---
 
+## Plugin Architecture
+
+ContextRouter supports a manifest-based plugin system for extending functionality without modifying core code.
+
+### Plugin Structure
+
+Each plugin is a directory containing:
+
+```
+plugins/
+└── my-plugin/
+    ├── plugin.yaml    # Manifest (required)
+    └── plugin.py      # Entry point (default)
+```
+
+### Plugin Manifest (`plugin.yaml`)
+
+```yaml
+name: my-enrichment-plugin
+version: 1.0.0
+description: Custom enrichment tools for product data
+author: Acme Corp
+requires:
+  contextrouter: ">=0.9.0"
+capabilities:
+  - tools
+  - graphs
+entry_point: plugin.py
+```
+
+**Capabilities** restrict what a plugin can register:
+
+| Capability | Allows |
+|------------|--------|
+| `tools` | `ctx.register_tool()` |
+| `graphs` | `ctx.register_graph()` |
+| `connectors` | `ctx.register_connector()` |
+| `providers` | `ctx.register_provider()` |
+| `transformers` | `ctx.register_transformer()` |
+
+### Entry Point
+
+The entry point module must export an `on_load(ctx: PluginContext)` function:
+
+```python
+# plugin.py
+from langchain_core.tools import tool
+
+def on_load(ctx):
+    @tool
+    def product_enrichment(query: str) -> str:
+        """Enrich product data with external sources."""
+        return f"Enriched: {query}"
+
+    ctx.register_tool(product_enrichment)
+```
+
+### Plugin Loading
+
+Plugins are loaded at CLI startup from paths in config:
+
+```toml
+# settings.toml
+[plugins]
+paths = ["/path/to/plugins"]
+```
+
+The `scan()` function iterates plugin subdirectories, validates manifests, checks version compatibility, and calls `on_load(ctx)`. Attempting to register without the required capability raises `PermissionError`.
+
+---
+
 ## Adding New Functionality
 
 See `CONTRIBUTING.md` for complete Golden Paths:
@@ -264,6 +335,7 @@ See `CONTRIBUTING.md` for complete Golden Paths:
 2. **Adding Config Section** — Pydantic BaseSettings with env aliases
 3. **Adding Cortex Graph** — StateGraph + state TypedDict + dispatcher registration
 4. **Adding Tool** — `@tool_registry.register` decorator
+5. **Adding Plugin** — Create subdirectory with `plugin.yaml` + `on_load(ctx)` entry point
 
 ---
 
@@ -324,6 +396,7 @@ uv run pytest --cov=contextrouter
 | `modules/retrieval/rag/pipeline_helpers.py` | Pipeline helper functions |
 | `modules/retrieval/rag/pipeline_retrieval.py` | Retrieval logic |
 | `modules/providers/storage/brain.py` | Brain integration |
+| `core/plugins.py` | Plugin manifest, context, loading |
 | `core/config/main.py` | Configuration management |
 | `core/config/security.py` | Security policies, default permissions |
 | `core/agent_config_cache.py` | Agent permission cache (TTL, ContextView) |
@@ -377,7 +450,7 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 
 ---
 
-## Migrated Service Notes (from retired `services/contextrouter/docs/`)
+## Service Notes
 
 ### Dispatcher Security and API Parity
 

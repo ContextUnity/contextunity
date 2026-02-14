@@ -12,7 +12,7 @@
 
 ## Canonical Status Tracking
 
-- Master execution plan: `plans/execution_master_plan.md`
+- Plans overview: `plans/readme.md`
 - Documentation alignment tracker: `docs/documentation_alignment.md`
 - Shield/Zero integration status: `docs/shield_zero_integration_status.md`
 - Consolidated architecture docs:
