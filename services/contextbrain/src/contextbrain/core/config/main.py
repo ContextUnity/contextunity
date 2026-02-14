@@ -26,7 +26,6 @@ from .providers import (
     RunPodConfig,
     VertexConfig,
 )
-from .redis import RedisConfig
 from .security import SecurityConfig
 
 
@@ -82,7 +81,6 @@ class Config(BaseModel):
     rag: RAGConfig = Field(default_factory=RAGConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
-    redis: RedisConfig = Field(default_factory=RedisConfig)
     ingestion: RAGConfig = Field(default_factory=RAGConfig)
 
     # Provider configurations
@@ -309,13 +307,6 @@ class Config(BaseModel):
             self.debug = debug_val
         if log_level := get_env("CONTEXTBRAIN_LOG_LEVEL"):
             self.log_level = log_level
-
-        # Redis configuration
-        if redis_url := get_env("BRAIN_REDIS_URL"):
-            self.redis.url = redis_url
-            self.redis.enabled = True
-        if redis_enabled := get_bool_env("BRAIN_REDIS_ENABLED"):
-            self.redis.enabled = redis_enabled
 
 
 # ---- Global config management ----

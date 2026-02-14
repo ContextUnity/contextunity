@@ -267,26 +267,3 @@ class SubmitVerificationPayload(BaseModel):
 
     id: str
     enrichment_json: str
-
-
-# =====================================================
-# Working Memory (Redis-backed)
-# =====================================================
-
-
-class SetWorkingMemoryPayload(BaseModel):
-    """Payload for SetWorkingMemory RPC."""
-
-    tenant_id: str
-    session_id: str
-    key: str
-    value: Any
-    ttl_seconds: int | None = None  # Defaults to config.redis.working_memory_ttl
-
-
-class GetWorkingMemoryPayload(BaseModel):
-    """Payload for GetWorkingMemory RPC."""
-
-    tenant_id: str
-    session_id: str
-    key: str

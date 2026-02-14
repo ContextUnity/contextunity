@@ -1,10 +1,5 @@
 """Redis Memory Tool for Dispatcher Agent.
 
-.. deprecated:: v0.5
-    This module is deprecated. Redis memory is migrating to Brain (Phase 3).
-    Use ``BrainClient.set_working_memory()`` / ``BrainClient.get_working_memory()``
-    via gRPC instead. See ``plans/brain/agent_memory_system.md`` Section 8.
-
 Provides memory operations with ContextUnit governance and safe caching strategies.
 """
 
