@@ -8,80 +8,198 @@ status: active
 ContextUnity separates **shared services** (the platform) from **projects** (domain applications).
 
 - Shared services (Brain, Router, Worker, Commerce) provide the common AI runtime
-- Projects live in `cu-projects/` outside the monorepo
-- Projects integrate via gRPC SDK endpoints — never import service internals directly
-- Each project can use shared or dedicated infrastructure (e.g., isolated Brain for medical data)
+- Projects live in `~/Projects/cu-projects/` **outside** the monorepo
+- Projects integrate via gRPC + `contextcore` SDK — never import service internals
+- Each project has an `ai` optional dependency on `contextcore` — works without AI too
 
-## Project Integration
+## Quick Start
 
-### Environment Variables
+### 1. Scaffold a New Project
 
 ```bash
-# Standard endpoints (set in project .env)
-CONTEXT_BRAIN_URL=localhost:50051
-CONTEXT_ROUTER_URL=localhost:50050
-CONTEXT_WORKER_URL=localhost:50052
+# From monorepo root
+.agent/skills/new_project/scripts/scaffold.sh my_project my_tenant
+cd ~/Projects/cu-projects/my_project
+uv sync --extra ai
+mise run migrate
+mise run serve
 ```
 
-### SDK Client (Recommended)
+### 2. Or Connect Manually
 
-```python
-from contextcore.sdk import BrainClient
+```bash
+# pyproject.toml
+[project.optional-dependencies]
+ai = ["contextcore"]
 
-async with BrainClient() as client:
-    results = await client.search_memory("query", limit=5)
+[tool.uv.sources]
+contextcore = { path = "../../contextunity/services/contextcore", editable = true }
 ```
 
-### Direct gRPC (Advanced)
-
-```python
-import grpc
-from contextcore import brain_pb2, brain_pb2_grpc
-
-channel = grpc.aio.insecure_channel("localhost:50051")
-stub = brain_pb2_grpc.BrainServiceStub(channel)
+```bash
+uv sync --extra ai
 ```
 
 ## Standard Service Ports
 
-| Service | Port | Protocol |
-|---------|------|----------|
-| Brain | 50051 | gRPC |
-| Router | 50050 | gRPC |
-| Worker | 50052 | gRPC |
+| Service | Port | Protocol | Env Variable |
+|---------|------|----------|-------------|
+| Router  | 50050 | gRPC | `CONTEXTROUTER_URL` |
+| Brain   | 50051 | gRPC | `CONTEXT_BRAIN_URL` |
+| Worker  | 50052 | gRPC | `CONTEXT_WORKER_URL` |
+
+## Integration Patterns
+
+### Pattern A: Router Dispatch (AI + Tools)
+
+Register tools at startup, dispatch messages for AI execution:
+
+```python
+# Registration (apps.py or startup hook)
+import grpc
+from contextcore import context_unit_pb2, router_pb2_grpc
+from contextcore.tokens import ContextToken
+from contextcore.token_utils import create_grpc_metadata_with_token
+
+token = ContextToken(
+    token_id="myproject-service",
+    permissions=("tools:register",),
+    allowed_tenants=("my_tenant",),
+)
+metadata = create_grpc_metadata_with_token(token)
+
+payload = {
+    "project_id": "my_tenant",
+    "tools": [{
+        "name": "execute_my_sql",
+        "type": "sql",
+        "config": {"database_url": DATABASE_URL, "read_only": True},
+    }],
+    "graph": {
+        "name": "my_tenant",
+        "template": "sql_analytics",
+        "config": {"planner_prompt": SYSTEM_PROMPT},
+    },
+}
+
+stub = router_pb2_grpc.RouterServiceStub(grpc.insecure_channel(ROUTER_URL))
+```
+
+```python
+# Dispatch (views.py)
+from google.protobuf.json_format import MessageToDict
+
+token = ContextToken(
+    token_id="myproject-service",
+    permissions=("dispatcher:execute", "tool:*", "brain:read", "brain:write"),
+    allowed_tenants=("my_tenant",),
+)
+
+unit = context_unit_pb2.ContextUnit()
+unit.payload.update({
+    "tenant_id": "my_tenant",
+    "messages": [{"role": "user", "content": "Show orders this week"}],
+    "allowed_tools": ["execute_my_sql"],
+    "model_key": "openai/gpt-5-mini",     # Model ID, NOT API key
+})
+
+response = stub.ExecuteDispatcher(unit, metadata=metadata, timeout=180)
+result = MessageToDict(response.payload)  # MUST use MessageToDict, not dict()
+```
+
+### Pattern B: Brain SDK (Knowledge Store)
+
+```python
+from contextcore import BrainClient
+
+brain = BrainClient(host="localhost:50051")
+
+# Search
+results = await brain.search(tenant_id="my_tenant", query_text="...", limit=10)
+
+# Upsert
+item_id = await brain.upsert(tenant_id="my_tenant", content="...", source_type="document")
+```
+
+### Pattern C: Direct gRPC (Advanced)
+
+```python
+import grpc
+from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
+
+channel = grpc.aio.insecure_channel("localhost:50051")
+stub = brain_pb2_grpc.BrainServiceStub(channel)
+
+unit = ContextUnit(
+    payload={"tenant_id": "default", "query_text": "test", "limit": 10},
+    provenance=["my_project:search"],
+)
+
+async for resp_pb in stub.Search(unit.to_protobuf(context_unit_pb2)):
+    result = ContextUnit.from_protobuf(resp_pb)
+    print(result.payload)
+
+await channel.close()
+```
+
+## Token Permissions Reference
+
+| Operation | Required Permissions |
+|---|---|
+| Register tools | `tools:register` |
+| Dispatch (AI execution) | `dispatcher:execute`, `tool:*`, `brain:read`, `brain:write` |
+| Brain search | `brain:read` |
+| Brain write | `brain:read`, `brain:write` |
 
 ## Active Projects
 
-| Project | Location | Description |
-|---------|----------|-------------|
-| Traverse | `cu-projects/traverse/` | E-commerce platform with AI-powered harvester |
-| NSZU | `cu-projects/nszu/` | Medical report analysis (strict PII isolation) |
-| Pink Pony | `cu-projects/pinkpony/` | AI news agency |
+| Project | Location | Description | Status |
+|---------|----------|-------------|--------|
+| **NSZU** (ContextMed) | `cu-projects/nszu/` | Hospital report analyst with SQL chat | ✅ Production |
+| **Traverse** | `cu-projects/traverse/` | E-commerce with AI harvester | ✅ Production |
+| **Pink Pony** | `cu-projects/pinkpony/` | AI news agency | ✅ Production |
 
 ## Project Structure Convention
 
 ```
 cu-projects/<name>/
-├── AGENTS.md          # Agent guidelines
-├── .agent/skills/     # Project-specific skills
-├── src/               # Application code
-├── docs/              # Project documentation
-├── deploy/            # Deployment configs
-├── .env               # Environment (gitignored)
-├── example.env        # Template
-└── pyproject.toml     # Dependencies (contextcore as dep)
+├── src/                  # Application code
+│   ├── <project>/        # Django project (settings, urls, wsgi)
+│   ├── chat/             # AI chat app (apps.py, views.py, prompts.py)
+│   └── manage.py
+├── AGENTS.md             # Agent guidelines
+├── .agent/skills/        # Project-specific skills
+├── pyproject.toml        # Dependencies (contextcore as optional ai extra)
+├── example.env           # Template (safe to commit)
+├── .env                  # Active config (gitignored)
+├── mise.toml             # Task runner (serve, migrate, lint, test)
+├── docker-compose.yml    # Local services (PostgreSQL, Redis)
+└── deploy/               # Production deployment configs
 ```
+
+## Common Mistakes
+
+| Mistake | Fix |
+|---------|-----|
+| `OPENAI_API_KEY` in project `.env` | API keys live in **Router's** `.env` |
+| `dict(response.payload)` | Use `MessageToDict(response.payload)` |
+| `from contextcore.sdk import BrainClient` | Use `from contextcore import BrainClient` |
+| `timeout=60` for dispatch | Use **120–180s** for multi-iteration ReAct agents |
+| Missing `tool:*` in dispatch token | Security guard blocks all tool calls silently |
+| `contextcore` as main dep | Use optional `ai` extra — project works without AI |
+| Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused |
 
 ## Special Deployments
 
-- **Data-sensitive projects** (e.g., medical/NSZU) may run isolated Brain instances
-  with separate databases to enforce PII boundaries
-- **Multi-tenant projects** use `TENANT_ID` for data isolation within shared services
-- **Project-specific Temporal workflows** are registered via Worker's agent registry
+- **PII-sensitive projects** (e.g., NSZU) use two-database architecture:
+  clean DB (real data, LLM-forbidden) + anonymized DB (LLM-accessible)
+- **Multi-tenant projects** use `tenant_id` for data isolation in shared services
+- **Project-specific Temporal workflows** register via Worker agent registry
 
 ## References
 
 - Architecture: `docs/architecture.md`
 - Deployment: `docs/deployment.md`
 - New project guide: `.agent/skills/new_project/SKILL.md`
+- Scaffold script: `.agent/skills/new_project/scripts/scaffold.sh`
 - Plans: `plans/readme.md`

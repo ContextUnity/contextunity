@@ -5,325 +5,473 @@ description: How to create a new project that uses ContextUnity services correct
 
 # Creating a New ContextUnity Project
 
-This skill guides you through creating a new project that correctly integrates with ContextUnity services.
+This skill guides you through creating a project that integrates with ContextUnity services (Router, Brain, Worker).
 
-## Prerequisites
+> **Golden reference**: `cu-projects/nszu` — a production Django app using Router dispatch with SQL tools. Study it for real-world patterns.
 
-Before starting, ensure you understand:
-- ContextUnit protocol (the atomic data unit)
-- Service roles: Router (AI), Brain (Data), Temporal (Orchestration)
-- Proto-first development pattern
-
-## Step-by-Step Process
-
-### 1. Create Project Structure
+## Architecture Overview
 
 ```
-projects/my_project/
-├── src/my_project/
-│   ├── __init__.py
-│   ├── __main__.py          # CLI entry point
-│   ├── config.py             # Pydantic settings
-│   ├── core/
-│   │   └── router.py         # Router client wrapper
-│   └── workflows/
-│       ├── __init__.py
-│       ├── main.py           # Main Temporal workflow
-│       └── activities/       # Temporal activities
-│           ├── __init__.py
-│           └── my_activity.py
+┌──────────────────┐     gRPC :50050     ┌────────────────┐
+│  Your Project    │────────────────────→│ ContextRouter   │ (AI dispatch)
+│  (Django / CLI)  │                     │ - tool calling  │
+│                  │     gRPC :50051     │ - LLM routing   │
+│  contextcore SDK │────────────────────→│ ContextBrain    │ (knowledge store)
+└──────────────────┘                     └────────────────┘
+```
+
+Projects are **consumers** — they use Router for AI and Brain for data via gRPC.
+They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
+
+## Project Types
+
+### Type A: Django Web App (like NSZU)
+
+```
+cu-projects/my_project/
+├── src/
+│   ├── my_project/           # Django project package
+│   │   ├── settings.py
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   ├── chat/                 # App with AI chat
+│   │   ├── apps.py           # Router registration on startup
+│   │   ├── views.py          # Dispatch endpoint
+│   │   ├── prompts.py        # DB schema + system prompt
+│   │   ├── urls.py
+│   │   └── templates/chat/
+│   ├── core/                 # Business logic app
+│   └── manage.py
 ├── pyproject.toml
-├── .env.example
-└── docker-compose.yml
+├── example.env
+├── mise.toml
+├── docker-compose.yml
+└── uv.lock
 ```
 
-### 2. Configure Dependencies (pyproject.toml)
+### Type B: Standalone Agent (CLI / Temporal worker)
+
+```
+cu-projects/my_agent/
+├── src/my_agent/
+│   ├── __init__.py
+│   ├── __main__.py           # CLI entry point (Typer)
+│   ├── config.py             # Pydantic settings
+│   ├── brain.py              # BrainClient wrapper
+│   └── workflows/            # Temporal workflows (if needed)
+│       ├── __init__.py
+│       ├── main.py
+│       └── activities.py
+├── pyproject.toml
+├── example.env
+└── mise.toml
+```
+
+---
+
+## Step 1: pyproject.toml
 
 ```toml
 [project]
 name = "my_project"
 version = "0.1.0"
+description = "My Project — <one-line description>"
 requires-python = ">=3.13"
 dependencies = [
-    "temporalio>=1.10.0",
-    "aiogram>=3.0.0",        # If using Telegram
-    "pydantic>=2.0.0",
-    "python-dotenv>=1.0.0",
-    "contextcore",            # ContextUnity kernel
+    # Your framework deps
+    "django>=5.1",
+    "psycopg[binary]>=3.2.0",
+    "pydantic>=2.6.0",
+    "pydantic-settings>=2.12.0",
+    # ... your other deps
 ]
 
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.4.0",
+    "pytest>=9.0.0",
+]
+ai = [
+    "contextcore",    # ContextUnity kernel — provides gRPC stubs + SDK
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# CRITICAL: path to contextcore in the monorepo
 [tool.uv.sources]
-contextcore = { path = "../../contextcore" }
+contextcore = { path = "../../contextunity/services/contextcore", editable = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
 ```
 
-### 3. Create Settings (config.py)
+**Key points:**
+- `contextcore` is an **optional dependency** (`ai` extra) — the project works without AI features
+- Path `../../contextunity/services/contextcore` assumes `cu-projects/my_project/` layout
+- Install with `uv sync --extra ai` to get gRPC stubs and SDK
 
-```python
-from pydantic_settings import BaseSettings
+---
 
-class Settings(BaseSettings):
-    # External APIs
-    openai_api_key: str = ""
-    
-    # Embeddings
-    embedder_type: str = "openai"
-    openai_embedding_model: str = "text-embedding-3-small"
-    
-    # ContextUnity Services
-    context_brain_url: str = "localhost:50051"
-    context_router_url: str = "localhost:50053"
-    temporal_host: str = "localhost:7233"
-    
-    # App-specific
-    tenant_id: str = "my_project"
-    
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+## Step 2: example.env
 
-settings = Settings()
+```bash
+# ── Database ──────────────────────────────────────────────────────
+DATABASE_URL=postgres://user:password@localhost:5432/mydb
+
+# ── Django ────────────────────────────────────────────────────────
+SECRET_KEY=dev-insecure-key-change-in-production
+DEBUG=True
+ALLOWED_HOSTS=localhost,127.0.0.1
+
+# ── AI / Chat ────────────────────────────────────────────────────
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=openai/gpt-5-mini
+
+# ── ContextUnity Services ────────────────────────────────────────
+CONTEXTROUTER_URL=localhost:50050
+CONTEXT_BRAIN_URL=localhost:50051
 ```
 
-### 4. Create CLI Entry Point (__main__.py)
+> **Important:** `OPENAI_API_KEY` lives in **Router's** `.env`, not yours.
+> Your project only needs `OPENAI_MODEL` (model identifier, not API key).
+
+---
+
+## Step 3: Router Registration (apps.py)
+
+Register your tools and graph on Django startup:
 
 ```python
-import asyncio
-import click
-from temporalio.client import Client
-from temporalio.worker import Worker
+import logging
+import os
+import threading
 
-from .config import settings
-from .workflows.main import MainWorkflow
-from .workflows.activities import my_activity
+from django.apps import AppConfig
 
-TASK_QUEUE = "my-project-queue"
+logger = logging.getLogger(__name__)
 
-@click.group()
-def cli():
-    pass
 
-@cli.command()
-def worker():
-    """Run the Temporal worker."""
-    asyncio.run(run_worker())
+class ChatConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "chat"
 
-@cli.command()
-def schedule():
-    """Create Temporal schedule."""
-    asyncio.run(create_schedule())
+    def ready(self):
+        """Register tools with ContextRouter on startup."""
+        # Only in Django's main process (not autoreload child)
+        if os.environ.get("RUN_MAIN") != "true":
+            return
 
-@cli.command()
-def run():
-    """Trigger workflow manually."""
-    asyncio.run(trigger_run())
+        router_url = os.environ.get("CONTEXTROUTER_URL", "")
+        if not router_url:
+            logger.info("CONTEXTROUTER_URL not set — skipping registration")
+            return
 
-async def run_worker():
-    client = await Client.connect(settings.temporal_host)
-    worker = Worker(
-        client,
-        task_queue=TASK_QUEUE,
-        workflows=[MainWorkflow],
-        activities=[my_activity],
-    )
-    await worker.run()
+        # Background thread so Django startup isn't blocked
+        thread = threading.Thread(target=self._register, daemon=True)
+        thread.start()
 
-async def create_schedule():
-    from temporalio.client import Schedule, ScheduleActionStartWorkflow, ScheduleSpec
-    
-    client = await Client.connect(settings.temporal_host)
-    await client.create_schedule(
-        "my-project-schedule",
-        Schedule(
-            action=ScheduleActionStartWorkflow(
-                MainWorkflow.run,
-                args=[settings.tenant_id],
-                id="main-workflow",
-                task_queue=TASK_QUEUE,
-            ),
-            spec=ScheduleSpec(cron_expressions=["0 9 * * *"]),
+    def _register(self):
+        import uuid
+
+        router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
+        database_url = os.environ.get("DATABASE_URL", "")
+
+        try:
+            import grpc
+            from contextcore import context_unit_pb2, router_pb2_grpc
+            from contextcore.tokens import ContextToken
+            from contextcore.token_utils import create_grpc_metadata_with_token
+        except ImportError:
+            logger.warning("contextcore not installed — run: uv sync --extra ai")
+            return
+
+        from .prompts import DB_SCHEMA, SYSTEM_PROMPT
+
+        # Auth token — only needs tools:register permission
+        token = ContextToken(
+            token_id="myproject-service",
+            permissions=("tools:register",),
+            allowed_tenants=("my_tenant",),
+        )
+        metadata = create_grpc_metadata_with_token(token)
+
+        payload = {
+            "project_id": "my_tenant",
+            "tools": [
+                {
+                    "name": "execute_my_sql",
+                    "type": "sql",
+                    "description": "Execute read-only SQL against project database.",
+                    "config": {
+                        "database_url": database_url,   # Stays in Router closure, never to LLM
+                        "schema_description": DB_SCHEMA,
+                        "read_only": True,
+                        "max_rows": 500,
+                        "statement_timeout_ms": 5000,
+                    },
+                }
+            ],
+            "graph": {
+                "name": "my_tenant",
+                "template": "sql_analytics",
+                "config": {
+                    "planner_prompt": SYSTEM_PROMPT,
+                    "tool_bindings": ["execute_my_sql"],
+                    "max_retries": 2,
+                },
+            },
+        }
+
+        try:
+            channel = grpc.insecure_channel(router_url)
+            grpc.channel_ready_future(channel).result(timeout=10)
+            stub = router_pb2_grpc.RouterServiceStub(channel)
+
+            unit = context_unit_pb2.ContextUnit()
+            unit.unit_id = uuid.uuid4().hex
+            unit.payload.update(payload)
+            unit.security.write.append("tools:register")
+
+            response = stub.RegisterTools(unit, metadata=metadata)
+            logger.info("✅ Registered with Router: %s", dict(response.payload))
+            channel.close()
+        except Exception as e:
+            logger.warning("Router registration failed: %s", e)
+```
+
+---
+
+## Step 4: Dispatch User Messages (views.py)
+
+```python
+import json
+import logging
+import os
+import uuid
+
+from django.http import JsonResponse
+from django.views.decorators.http import require_http_methods
+
+logger = logging.getLogger(__name__)
+
+
+@require_http_methods(["POST"])
+def chat_send(request):
+    body = json.loads(request.body)
+    message = body.get("message", "").strip()
+    history = body.get("history", [])
+
+    # Sanitize history — last 10 messages, role + content only
+    messages = []
+    for h in history[-10:]:
+        if isinstance(h, dict) and "role" in h and "content" in h:
+            messages.append({"role": h["role"], "content": h["content"][:5000]})
+    messages.append({"role": "user", "content": message})
+
+    try:
+        response_text = _call_router(messages)
+    except Exception:
+        logger.exception("Router call failed")
+        response_text = "⚠️ Помилка з'єднання з Router"
+
+    return JsonResponse({"response": response_text})
+
+
+def _call_router(messages: list[dict]) -> str:
+    """Call ContextRouter ExecuteDispatcher via gRPC."""
+    import grpc
+    from contextcore import context_unit_pb2, router_pb2_grpc
+    from contextcore.tokens import ContextToken
+    from contextcore.token_utils import create_grpc_metadata_with_token
+    from google.protobuf.json_format import MessageToDict
+
+    router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
+    channel = grpc.insecure_channel(router_url)
+    stub = router_pb2_grpc.RouterServiceStub(channel)
+
+    # Token needs dispatcher:execute + tool:* + brain:read/write
+    token = ContextToken(
+        token_id="myproject-service",
+        permissions=(
+            "dispatcher:execute",
+            "tool:*",          # Security guard checks per-tool
+            "brain:read",
+            "brain:write",
         ),
+        allowed_tenants=("my_tenant",),
     )
-    print("Schedule created!")
+    metadata = create_grpc_metadata_with_token(token)
 
-if __name__ == "__main__":
-    cli()
+    unit = context_unit_pb2.ContextUnit()
+    unit.unit_id = uuid.uuid4().hex
+    unit.payload.update({
+        "tenant_id": "my_tenant",
+        "messages": messages,
+        "allowed_tools": ["execute_my_sql", "execute_my_sql_validate"],
+        "model_key": os.environ.get("OPENAI_MODEL", "openai/gpt-5-mini"),
+    })
+    unit.security.read.append("dispatcher:execute")
+
+    try:
+        # 180s timeout — ReAct agent may need multiple LLM+tool iterations
+        response = stub.ExecuteDispatcher(unit, metadata=metadata, timeout=180)
+
+        # CRITICAL: Use MessageToDict for nested protobuf Struct conversion
+        result = MessageToDict(response.payload)
+
+        resp_messages = result.get("messages", [])
+        if resp_messages:
+            return resp_messages[-1].get("content", "No response")
+        return "No response"
+    finally:
+        channel.close()
 ```
 
-### 5. Interact with Brain (core/brain.py)
+---
 
-#### Option A: SDK Client (Recommended)
+## Step 5: Prompts File (prompts.py)
 
-The SDK handles connection management, provenance, and type conversion automatically.
+```python
+DB_SCHEMA = """
+## Tables
+- users (id, name, email, created_at)
+- orders (id, user_id → users.id, total, status, created_at)
+"""
 
-**Location**: `contextcore/src/contextcore/sdk.py` → `BrainClient`
+SYSTEM_PROMPT = f"""You are a data analyst assistant.
+You have access to a PostgreSQL database.
+
+{DB_SCHEMA}
+
+Rules:
+1. Use execute_my_sql tool to run queries — NEVER output SQL as text
+2. Always validate queries first with execute_my_sql_validate
+3. Return results in a clear, user-friendly format
+"""
+```
+
+> **Note:** The system prompt is injected as a `SystemMessage`, not a template.
+> Literal `{braces}` in JSON/SQL examples work without escaping.
+
+---
+
+## Step 6: Brain SDK Integration (brain.py)
+
+For direct knowledge store access (search, upsert):
 
 ```python
 from contextcore import BrainClient
 
-from ..config import settings
-
-# Initialize client (reuse across requests)
-brain_client = BrainClient(host=settings.context_brain_url)
+# Initialize once, reuse across requests
+brain = BrainClient(host="localhost:50051")
 
 
-async def search_brain(tenant_id: str, query_text: str, limit: int = 10):
-    """Search Brain using SDK (recommended)."""
-    results = await brain_client.search(
+async def search(tenant_id: str, query: str, limit: int = 10):
+    """Semantic search across Brain knowledge."""
+    return await brain.search(
         tenant_id=tenant_id,
-        query_text=query_text,
+        query_text=query,
         limit=limit,
-        source_types=["news_fact", "document"],  # Optional filter
     )
-    # Returns List[SearchResult] with id, content, score, source_type, metadata
-    return results
 
 
-async def upsert_to_brain(tenant_id: str, content: str, source_type: str):
-    """Upsert content to Brain using SDK."""
-    item_id = await brain_client.upsert(
+async def save(tenant_id: str, content: str, source_type: str):
+    """Upsert content to Brain."""
+    return await brain.upsert(
         tenant_id=tenant_id,
         content=content,
         source_type=source_type,
         metadata={"source": "my_project"},
     )
-    return item_id
 ```
 
-**Benefits**:
-- ✅ 3 lines vs 15+ lines
-- ✅ Automatic provenance (`sdk:brain_client:search`)
-- ✅ Connection reuse (no manual channel.close())
-- ✅ Typed responses (`SearchResult` instead of `dict`)
-- ✅ Mode switching (`grpc` ↔ `local`)
+---
 
-#### Option B: Direct gRPC (Advanced)
+## Step 7: mise.toml (Task Runner)
 
-Use when you need full control or for operations not in SDK.
+```toml
+[tools]
+python = "3.13"
+uv = "latest"
 
-```python
-from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
-import grpc
+[env]
+DJANGO_SETTINGS_MODULE = "my_project.settings"
 
-from ..config import settings
+[tasks.up]
+description = "Start DB + Django dev server"
+run = """
+docker compose up -d
+echo "⏳ Waiting for PostgreSQL..."
+until docker compose exec db pg_isready 2>/dev/null; do sleep 1; done
+echo "✅ PostgreSQL ready"
+cd src && uv run python manage.py runserver 0.0.0.0:8000
+"""
 
+[tasks.serve]
+description = "Django dev server only"
+run = "cd src && uv run python manage.py runserver 0.0.0.0:8000"
 
-async def search_brain_direct(tenant_id: str, query_text: str, limit: int = 10):
-    """Search Brain using direct gRPC (advanced)."""
-    channel = grpc.aio.insecure_channel(settings.context_brain_url)
-    stub = brain_pb2_grpc.BrainServiceStub(channel)
-    
-    unit = ContextUnit(
-        payload={
-            "tenant_id": tenant_id,
-            "query_text": query_text,
-            "limit": limit,
-            "source_types": [],
-        },
-        provenance=["my_project:search"],  # Manual provenance
-    )
-    
-    results = []
-    async for response_pb in stub.Search(unit.to_protobuf(context_unit_pb2)):
-        result = ContextUnit.from_protobuf(response_pb)
-        results.append(result.payload)
-    
-    await channel.close()  # Don't forget!
-    return results
+[tasks.migrate]
+description = "Run Django migrations"
+run = "cd src && uv run python manage.py migrate"
+
+[tasks.lint]
+description = "Run linter"
+run = "uv run ruff check src/"
+
+[tasks.format]
+description = "Format code"
+run = "uv run ruff format src/"
+
+[tasks.test]
+description = "Run tests"
+run = "uv run pytest"
 ```
 
-**When to use**:
-- Custom streaming logic
-- Operations not in SDK
-- Debugging wire-level issues
+---
 
-### 6. Create Main Workflow
+## Token Permissions Reference
 
-```python
-from datetime import timedelta
-from temporalio import workflow
+| Operation | Required Permissions | When |
+|---|---|---|
+| Register tools | `tools:register` | Django startup (apps.py) |
+| Dispatch (execute AI) | `dispatcher:execute`, `tool:*`, `brain:read`, `brain:write` | Per-request (views.py) |
+| Brain search only | `brain:read` | Direct SDK calls |
+| Brain write | `brain:read`, `brain:write` | Direct SDK calls |
 
-with workflow.unsafe.imports_passed_through():
-    from ..workflows.activities import my_activity
+---
 
-@workflow.defn
-class MainWorkflow:
-    @workflow.run
-    async def run(self, tenant_id: str) -> dict:
-        workflow.logger.info(f"[{tenant_id}] Starting workflow")
-        
-        # Step 1: Call activity
-        result = await workflow.execute_activity(
-            my_activity,
-            args=[tenant_id],
-            start_to_close_timeout=timedelta(minutes=5),
-        )
-        
-        return {"status": "completed", "result": result}
-```
+## Common Mistakes
 
-### 7. Create .env.example
+| Mistake | Fix |
+|---------|-----|
+| `OPENAI_API_KEY` in your `.env` | API keys live in **Router's** `.env` only |
+| `dict(response.payload)` | Use `MessageToDict(response.payload)` for nested protobuf |
+| `timeout=60` for dispatch | ReAct agents need **120–180s** for multi-iteration flows |
+| Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused — filter to yours |
+| `ChatPromptTemplate` with `{braces}` | Router uses `SystemMessage` directly — safe for JSON/SQL |
+| Missing `tool:*` in dispatch token | Security guard blocks all tool calls silently |
+| `contextcore` as main dependency | Make it optional (`ai` extra) — project should work without AI |
+| `from contextcore.sdk import ...` | Use `from contextcore import BrainClient` (top-level re-export) |
+| Creating local `init.sql` | Use Brain schema modules for knowledge storage |
 
-```bash
-# External APIs
-OPENAI_API_KEY=sk-xxx
-
-# Embeddings (no GPU needed)
-EMBEDDER_TYPE=openai
-OPENAI_EMBEDDING_MODEL=text-embedding-3-small
-
-# ContextUnity Services
-CONTEXT_BRAIN_URL=localhost:50051
-CONTEXT_ROUTER_URL=localhost:50053
-TEMPORAL_HOST=localhost:7233
-
-# App Settings
-TENANT_ID=my_project
-```
-
-## Schema Setup
-
-If your project needs custom tables in Brain:
-
-### Option A: Use Existing Modules
-
-```python
-from contextbrain.storage.postgres.schema import build_schema_sql
-
-# PinkPony style (news)
-statements = build_schema_sql(
-    vector_dim=1536,
-    include_news_engine=True,
-)
-
-# Traverse style (commerce)
-statements = build_schema_sql(
-    vector_dim=1536,
-    include_commerce=True,
-)
-```
-
-### Option B: Extend Brain Schema
-
-1. Add new schema function in `contextbrain/storage/postgres/schema.py`
-2. Add new flag to `build_schema_sql(include_my_module=False)`
-3. Create Alembic migration
-
-## Common Mistakes to Avoid
-
-| Mistake | Solution |
-|---------|----------|
-| Creating local `init.sql` | Use Brain schema modules |
-| Using `unit.metadata` | Use `unit.payload` |
-| Starting worker without schedule | Run both `worker` AND `schedule` commands |
-| Assuming SDK methods exist | Check `.proto` files first |
-| Hardcoding workflow delays | Use `workflow.sleep()` |
-| Storing state locally | Use Temporal for workflow state, Brain for data |
+---
 
 ## Testing Checklist
 
-- [ ] Proto methods verified against `.proto` files
-- [ ] `tenant_id` passed to all Brain operations
-- [ ] Temporal worker starts without errors
-- [ ] Temporal schedule appears in UI
-- [ ] Manual run triggers workflow
-- [ ] Data appears in Brain tables
+- [ ] `uv sync --extra ai` installs contextcore without errors
+- [ ] Router registration logs `✅ Registered with Router` on startup
+- [ ] Dispatch returns tool-executed results (not raw SQL text)
+- [ ] `model_key` appears in Router logs (not API key)
+- [ ] `MessageToDict` used for response parsing
+- [ ] Token permissions match required operations
+- [ ] `CONTEXTROUTER_URL` and `CONTEXT_BRAIN_URL` in example.env
