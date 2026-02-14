@@ -33,7 +33,18 @@ async def serve():
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextbrain")
 
-    server = grpc.aio.server(interceptors=get_security_interceptors())
+    # Load Brain-specific config for security settings
+    from contextbrain.core import get_core_config
+
+    brain_config = get_core_config()
+
+    # Build interceptor list: security + domain permission checks
+    from .interceptors import BrainPermissionInterceptor
+
+    interceptors = list(get_security_interceptors())
+    interceptors.append(BrainPermissionInterceptor(security_enabled=brain_config.security.enabled))
+
+    server = grpc.aio.server(interceptors=interceptors)
 
     # Log security status
     sec = shield_status()

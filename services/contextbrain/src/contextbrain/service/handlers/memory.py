@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextcore import get_context_unit_logger
+from contextcore.permissions import Permissions
 
 from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ...payloads import (
@@ -15,6 +16,7 @@ from ..helpers import (
     extract_token_from_context,
     make_response,
     parse_unit,
+    validate_tenant_access,
     validate_token_for_read,
     validate_token_for_write,
 )
@@ -30,8 +32,9 @@ class MemoryHandlersMixin:
         """Persist a conversation turn into Episodic memory."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_write(unit, token, context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.MEMORY_WRITE)
         params = AddEpisodePayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
         # Ensure trace_id is stored in metadata for traceability
         metadata = params.metadata.copy() if params.metadata else {}
@@ -59,8 +62,9 @@ class MemoryHandlersMixin:
         """Get recent episodes for a user."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.MEMORY_READ)
         params = GetRecentEpisodesPayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
         rows = await self.storage.get_recent_episodes(
             user_id=params.user_id,
@@ -85,8 +89,9 @@ class MemoryHandlersMixin:
         """Update Entity memory with persistent user facts."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_write(unit, token, context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.MEMORY_WRITE)
         params = UpsertFactPayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
         await self.storage.upsert_fact(
             user_id=params.user_id,
@@ -107,8 +112,9 @@ class MemoryHandlersMixin:
         """Get all known facts about a user."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.MEMORY_READ)
         params = GetUserFactsPayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
         rows = await self.storage.get_user_facts(
             user_id=params.user_id,
@@ -129,4 +135,3 @@ class MemoryHandlersMixin:
 
 
 __all__ = ["MemoryHandlersMixin"]
-

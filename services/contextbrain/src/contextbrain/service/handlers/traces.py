@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextcore import get_context_unit_logger
+from contextcore.permissions import Permissions
 
 from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ...payloads import GetTracesPayload, LogTracePayload
@@ -10,6 +11,7 @@ from ..helpers import (
     extract_token_from_context,
     make_response,
     parse_unit,
+    validate_tenant_access,
     validate_token_for_read,
     validate_token_for_write,
 )
@@ -25,8 +27,9 @@ class TraceHandlersMixin:
         """Log an agent execution trace."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_write(unit, token, context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.TRACE_WRITE)
         params = LogTracePayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
         # Extract user_id from token if available, fallback to payload
         user_id = params.user_id
@@ -64,8 +67,9 @@ class TraceHandlersMixin:
         """Get agent traces with optional filters."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.TRACE_READ)
         params = GetTracesPayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
         rows = await self.storage.get_traces(
             tenant_id=params.tenant_id,

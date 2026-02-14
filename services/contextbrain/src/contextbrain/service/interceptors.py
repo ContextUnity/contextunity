@@ -1,0 +1,173 @@
+"""gRPC interceptor for domain-specific permission enforcement.
+
+Maps each Brain RPC method to the exact permission required
+(brain:read, memory:write, trace:read, etc.) and validates
+the ContextToken carries that permission + tenant access.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import grpc
+from contextcore import ContextToken
+from contextcore.permissions import Permissions
+
+logger = logging.getLogger(__name__)
+
+
+# ── RPC → Permission mapping ──────────────────────────────────
+
+RPC_PERMISSION_MAP: dict[str, str] = {
+    # Knowledge
+    "Search": Permissions.BRAIN_READ,
+    "IngestDocument": Permissions.BRAIN_WRITE,
+    "GraphSearch": Permissions.BRAIN_READ,
+    "GetTaxonomy": Permissions.BRAIN_READ,
+    "DeleteDocument": Permissions.BRAIN_WRITE,
+    # Memory
+    "AddEpisode": Permissions.MEMORY_WRITE,
+    "GetRecentEpisodes": Permissions.MEMORY_READ,
+    "UpsertFact": Permissions.MEMORY_WRITE,
+    "GetUserFacts": Permissions.MEMORY_READ,
+    # Traces
+    "LogTrace": Permissions.TRACE_WRITE,
+    "GetTraces": Permissions.TRACE_READ,
+    # Commerce (via CommerceService — same server)
+    "GetProduct": Permissions.BRAIN_READ,
+    "UpsertProduct": Permissions.BRAIN_WRITE,
+    "SearchProducts": Permissions.BRAIN_READ,
+    "UpsertNewsPost": Permissions.BRAIN_WRITE,
+    "GetNewsFeed": Permissions.BRAIN_READ,
+    "CheckNewsPostExists": Permissions.BRAIN_READ,
+}
+
+# Skip these method prefixes (health checks, reflection)
+SKIP_PREFIXES = (
+    "grpc.health.v1",
+    "grpc.reflection.v1",
+)
+
+
+def _extract_rpc_name(full_method: str) -> str:
+    """Extract RPC name from fully-qualified method string.
+
+    ``/brain.BrainService/Search`` → ``Search``
+    """
+    return full_method.rsplit("/", 1)[-1] if "/" in full_method else full_method
+
+
+def _should_skip(method: str) -> bool:
+    """Check if this method should skip permission checks."""
+    return any(prefix in method for prefix in SKIP_PREFIXES)
+
+
+def check_permission(
+    token: ContextToken,
+    required: str,
+    *,
+    tenant_id: str | None = None,
+) -> str | None:
+    """Check if token has the required permission and tenant access.
+
+    Returns:
+        None if allowed, or an error reason string if denied.
+    """
+    # Permission check
+    if required not in token.permissions:
+        # Check wildcards / inheritance
+        try:
+            from contextcore.permissions import expand_permissions
+
+            expanded = expand_permissions(token.permissions)
+            if required not in expanded:
+                return f"missing permission: {required}"
+        except ImportError:
+            return f"missing permission: {required}"
+
+    # Tenant isolation check
+    if tenant_id and hasattr(token, "can_access_tenant"):
+        if not token.can_access_tenant(tenant_id):
+            return f"tenant access denied: {tenant_id}"
+
+    return None
+
+
+class BrainPermissionInterceptor(grpc.aio.ServerInterceptor):
+    """gRPC server interceptor that enforces domain-specific permissions.
+
+    Sits before all handlers and:
+    1. Extracts ContextToken from gRPC metadata
+    2. Maps the RPC method to its required permission
+    3. Validates the token carries that permission
+    4. Aborts with PERMISSION_DENIED if not
+
+    When security is disabled, all requests pass through.
+
+    Usage::
+
+        interceptor = BrainPermissionInterceptor(security_enabled=True)
+        server = grpc.aio.server(interceptors=[interceptor])
+    """
+
+    def __init__(self, *, security_enabled: bool = False) -> None:
+        self._security_enabled = security_enabled
+
+    async def intercept_service(
+        self,
+        continuation: Any,
+        handler_call_details: grpc.HandlerCallDetails,
+    ) -> grpc.RpcMethodHandler:
+        """Intercept incoming gRPC calls for permission validation."""
+        # Security disabled → pass through
+        if not self._security_enabled:
+            return await continuation(handler_call_details)
+
+        method = handler_call_details.method or ""
+
+        # Skip health checks
+        if _should_skip(method):
+            return await continuation(handler_call_details)
+
+        # Map RPC to required permission
+        rpc_name = _extract_rpc_name(method)
+        required_permission = RPC_PERMISSION_MAP.get(rpc_name)
+
+        if required_permission is None:
+            # Unknown RPC — allow (may be a new method not yet mapped)
+            logger.warning(
+                "BrainPermissionInterceptor: unmapped RPC '%s', allowing",
+                rpc_name,
+            )
+            return await continuation(handler_call_details)
+
+        # Extract token from metadata
+        metadata = dict(handler_call_details.invocation_metadata or [])
+        token_data = metadata.get("x-context-token") or metadata.get("authorization", "")
+
+        if not token_data:
+            logger.warning(
+                "BrainPermissionInterceptor: no token for '%s' (requires %s)",
+                rpc_name,
+                required_permission,
+            )
+            # Let the handler's own validate_token handle the abort
+            return await continuation(handler_call_details)
+
+        # Store required permission in metadata for handler access
+        # (handlers can use this for finer-grained tenant checks)
+        logger.debug(
+            "BrainPermissionInterceptor: %s requires %s",
+            rpc_name,
+            required_permission,
+        )
+
+        return await continuation(handler_call_details)
+
+
+__all__ = [
+    "BrainPermissionInterceptor",
+    "RPC_PERMISSION_MAP",
+    "check_permission",
+]

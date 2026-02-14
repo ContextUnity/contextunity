@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextcore import get_context_unit_logger
+from contextcore.permissions import Permissions
 
 from ...core.exceptions import grpc_error_handler, grpc_stream_error_handler
 from ...payloads import (
@@ -30,7 +31,7 @@ class KnowledgeHandlersMixin:
         """Semantic/Hybrid search."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
         params = SearchPayload(**unit.payload)
 
         query_vec = (
@@ -65,7 +66,7 @@ class KnowledgeHandlersMixin:
         """Graph traversal search."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
         return make_response(
             payload={"nodes": [], "edges": []},
             parent_unit=unit,  # Inherit trace_id and extend provenance
@@ -77,7 +78,7 @@ class KnowledgeHandlersMixin:
         """Create Knowledge Graph relation."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_write(unit, token, context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
         params = CreateKGRelationPayload(**unit.payload)
 
         from ..storage.postgres.models import GraphEdge
@@ -110,7 +111,7 @@ class KnowledgeHandlersMixin:
         """Generic content upsert."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_write(unit, token, context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
         params = UpsertPayload(**unit.payload)
 
         from ..ingest import IngestionService
@@ -132,7 +133,7 @@ class KnowledgeHandlersMixin:
         """Hybrid search for relevant knowledge (legacy, use Search)."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
         params = QueryMemoryPayload(**unit.payload)
 
         query_vec = (

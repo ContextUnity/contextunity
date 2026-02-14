@@ -27,9 +27,20 @@ extract_token_from_context = extract_token_from_grpc_metadata
 
 
 def validate_token_for_read(
-    unit: ContextUnit, token: Optional[ContextToken], context: grpc.ServicerContext
+    unit: ContextUnit,
+    token: Optional[ContextToken],
+    context: grpc.ServicerContext,
+    *,
+    required_permission: str | None = None,
 ) -> None:
     """Validate ContextToken for read operations.
+
+    Args:
+        unit: The ContextUnit being read.
+        token: The ContextToken to validate.
+        context: gRPC servicer context.
+        required_permission: Specific permission to check (e.g. ``memory:read``).
+            Falls back to ``config.security.policies.read_permission``.
 
     Raises:
         grpc.RpcError if token is invalid or missing required permissions
@@ -51,14 +62,28 @@ def validate_token_for_read(
     access = AccessManager.from_core_config()
     try:
         access.verify_unit_read(unit, token)
+        # Domain-specific permission check
+        if required_permission:
+            access.verify_read(token, permission=required_permission)
     except PermissionError as e:
         context.abort(grpc.StatusCode.PERMISSION_DENIED, str(e))
 
 
 def validate_token_for_write(
-    unit: ContextUnit, token: Optional[ContextToken], context: grpc.ServicerContext
+    unit: ContextUnit,
+    token: Optional[ContextToken],
+    context: grpc.ServicerContext,
+    *,
+    required_permission: str | None = None,
 ) -> None:
     """Validate ContextToken for write operations.
+
+    Args:
+        unit: The ContextUnit being written.
+        token: The ContextToken to validate.
+        context: gRPC servicer context.
+        required_permission: Specific permission to check (e.g. ``memory:write``).
+            Falls back to ``config.security.policies.write_permission``.
 
     Raises:
         grpc.RpcError if token is invalid or missing required permissions
@@ -80,8 +105,42 @@ def validate_token_for_write(
     access = AccessManager.from_core_config()
     try:
         access.verify_unit_write(unit, token)
+        # Domain-specific permission check
+        if required_permission:
+            access.verify_write(token, permission=required_permission)
     except PermissionError as e:
         context.abort(grpc.StatusCode.PERMISSION_DENIED, str(e))
+
+
+def validate_tenant_access(
+    token: Optional[ContextToken],
+    tenant_id: str,
+    context: grpc.ServicerContext,
+) -> None:
+    """Validate the token grants access to the specified tenant.
+
+    Args:
+        token: The ContextToken to validate.
+        tenant_id: Tenant identifier from the request payload.
+        context: gRPC servicer context.
+
+    Raises:
+        grpc.RpcError with PERMISSION_DENIED if tenant access denied.
+    """
+    from contextbrain.core import get_core_config
+
+    config = get_core_config()
+    if not config.security.enabled:
+        return
+
+    if token is None:
+        return  # No token → handled by validate_token_for_*
+
+    if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
+        context.abort(
+            grpc.StatusCode.PERMISSION_DENIED,
+            f"Tenant access denied: {tenant_id}",
+        )
 
 
 def make_response(
