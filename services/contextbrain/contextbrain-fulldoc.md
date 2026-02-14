@@ -30,22 +30,24 @@ ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It s
 │  service/                        storage/postgres/                         │
 │  ├── server.py        ────────▶  ├── store/           (mixin pattern)     │
 │  ├── brain_service.py            │   ├── base.py      (connection)        │
-│  ├── commerce_service.py         │   ├── search.py    (vector search)     │
+│  ├── interceptors.py  (security) │   ├── search.py    (vector search)     │
 │  ├── embedders.py                │   ├── graph.py     (CRUD)              │
 │  └── handlers/                   │   ├── episodes.py  (memory)            │
 │      ├── knowledge.py            │   └── taxonomy.py  (categories)        │
 │      ├── memory.py               ├── news.py          (news posts)        │
-│      ├── taxonomy.py             └── schema.py                            │
-│      ├── commerce.py                                                       │
-│      └── news.py                 ingestion/                                │
-│                                  ├── pipeline.py                          │
-│  payloads.py                     ├── transformers/                        │
-│  (Pydantic validation)           └── loaders/                             │
-│                                                                            │
-│  core/                                                                     │
-│  ├── config.py                                                            │
-│  ├── types.py                                                             │
-│  └── exceptions.py                                                        │
+│      ├── traces.py               └── schema.py                            │
+│      ├── taxonomy.py                                                       │
+│      ├── commerce.py             ingestion/                                │
+│      └── news.py                 ├── pipeline.py                          │
+│                                  ├── transformers/                        │
+│  payloads.py                     └── loaders/                             │
+│  (Pydantic validation)                                                     │
+│                                  core/                                     │
+│  helpers.py                      ├── config/                              │
+│  (token/tenant validation)       │   ├── main.py                          │
+│                                  │   └── security.py                      │
+│                                  ├── tokens.py  (AccessManager)           │
+│                                  └── exceptions.py                        │
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -210,6 +212,89 @@ async def StreamSearch(self, request, context):
 
 ---
 
+## Security & Access Control
+
+### Permission Interceptor
+
+Brain uses a gRPC server interceptor (`BrainPermissionInterceptor`) that maps every RPC method to a required permission:
+
+```python
+RPC_PERMISSION_MAP = {
+    # Knowledge
+    "Search": Permissions.BRAIN_READ,
+    "Upsert": Permissions.BRAIN_WRITE,
+    # Memory
+    "AddEpisode": Permissions.MEMORY_WRITE,
+    "GetRecentEpisodes": Permissions.MEMORY_READ,
+    "UpsertFact": Permissions.MEMORY_WRITE,
+    "GetUserFacts": Permissions.MEMORY_READ,
+    # Traces
+    "LogTrace": Permissions.TRACE_WRITE,
+    "GetTraces": Permissions.TRACE_READ,
+    # ...
+}
+```
+
+The interceptor validates the `ContextToken` permission against the map. Unmapped RPCs log a warning.
+
+### Tenant Isolation
+
+All handlers enforce tenant isolation via `validate_tenant_access()`:
+
+```python
+# In every handler that accesses tenant-scoped data:
+validate_tenant_access(token, params.tenant_id, context)
+```
+
+This calls `token.can_access_tenant(tenant_id)` and aborts with `PERMISSION_DENIED` if access is denied.
+
+### Domain-Specific Permissions
+
+| Domain | Read | Write |
+|--------|------|-------|
+| Knowledge | `brain:read` | `brain:write` |
+| Memory | `memory:read` | `memory:write` |
+| Traces | `trace:read` | `trace:write` |
+| Commerce | `brain:read` | `brain:write` |
+| News | `brain:read` | `brain:write` |
+
+### Interceptor Stack (server.py)
+
+```python
+interceptors = [
+    TokenValidationInterceptor(security_config),  # Extract & validate token
+    BrainPermissionInterceptor(security_config),   # Check RPC permissions
+]
+```
+
+---
+
+## Memory Architecture
+
+### Brain Memory (Postgres — persistent)
+
+| Type | Table | Description |
+|------|-------|-------------|
+| Episodic | `conversation_episodes` | Session summaries, queryable |
+| Entity | `user_facts` | Persistent user facts across sessions |
+
+All persistent memory is in Brain's Postgres.
+
+### Router Memory (Redis — ephemeral)
+
+Redis stays entirely in Router for compute state:
+
+| Type | Redis Key Pattern | TTL |
+|------|-------------------|-----|
+| LangGraph Checkpoints | `checkpoint:dispatcher:{thread_id}` | 24hr |
+| Working Memory (KV) | `memory:{tenant}:{session}:{key}` | 1hr |
+| Query Cache | `query:{tenant}:{hash}` | configurable |
+| Rate Limiting | `rl:{identifier}` | window |
+
+**Brain has no Redis.** All Brain storage uses Postgres.
+
+---
+
 ## Ingestion Pipeline
 
 ### Supported Sources
@@ -367,18 +452,25 @@ uv run pytest --cov=contextbrain
 
 | File | Purpose |
 |------|---------|
-| `service/server.py` | gRPC server setup |
-| `service/brain_service.py` | Main BrainService class |
-| `service/handlers/knowledge.py` | Knowledge management handlers |
+| `service/server.py` | gRPC server setup with interceptor stack |
+| `service/brain_service.py` | Main BrainService (mixin composition) |
+| `service/interceptors.py` | `BrainPermissionInterceptor` — RPC→permission mapping |
+| `service/helpers.py` | Token validation, tenant access helpers |
+| `service/handlers/knowledge.py` | Search, upsert, graph handlers |
+| `service/handlers/memory.py` | Episodic/entity memory handlers |
+| `service/handlers/traces.py` | Agent execution trace handlers |
+| `service/handlers/taxonomy.py` | Taxonomy CRUD handlers |
 | `service/handlers/news.py` | News engine handlers |
+| `service/handlers/commerce.py` | Commerce/verification handlers |
 | `storage/postgres/store/` | Modular store (mixin pattern) |
 | `storage/postgres/store/search.py` | Vector search operations |
 | `storage/postgres/store/graph.py` | Graph CRUD operations |
 | `storage/postgres/news.py` | News post storage |
 | `storage/postgres/schema.py` | Database table definitions |
 | `payloads.py` | Pydantic validation models |
-| `ingestion/pipeline.py` | ETL orchestration |
-| `core/config.py` | Configuration management |
+| `core/config/main.py` | Configuration management |
+| `core/config/security.py` | Security policies (permissions) |
+| `core/tokens.py` | AccessManager for permission verification |
 
 ---
 
@@ -420,4 +512,4 @@ from contextcommerce.management.commands import taxonomy_sync
 
 ---
 
-*Last updated: January 2026*
+*Last updated: February 2026*
