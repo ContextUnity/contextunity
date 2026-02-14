@@ -226,12 +226,16 @@
 | 8 | Tests (7): fact extraction, schedule | `test_retention.py` | ✅ |
 | 9 | LLM-based fact distillation | — | 🔮 deferred (heuristic in place) |
 
-### 5.2 Access Control: Advanced (Shield-backed)
+### 5.2 Access Control: Advanced (Shield-backed) ✅ DONE
 
-- DelegationChain (multi-block attenuation)
-- PolicyEngine (rule-based authorization in Shield)
-- RevocationStore (Redis-backed instant revocation)
-- KMS/HSM signing backends
+| # | Task | File | Status |
+|---|------|------|--------|
+| 1 | `DelegationChain`: mint_root, attenuate, verify (crypto chain) | `contextshield/delegation.py` (379 lines) | ✅ |
+| 2 | `PolicyEngine`: declarative rules, 5 condition types | `contextshield/policy.py` (273 lines) | ✅ |
+| 3 | `RevocationStore`: Redis-backed O(1) revocation + batch | `contextshield/revocation.py` (148 lines) | ✅ |
+| 4 | `KmsBackend`: Google Cloud KMS/HSM signing | `contextshield/signing/kms.py` | ✅ |
+| 5 | Tests: 14 delegation + 24 policy + 9 revocation = 47 | `tests/test_delegation.py` etc. | ✅ |
+| 6 | Full Shield suite: 180 tests pass | — | ✅ |
 
 ---
 
@@ -251,21 +255,22 @@
 ## Definition of Done (All Streams)
 
 ### Memory ✓
-- [ ] `brain.add_episode()` works in gRPC and local mode
-- [ ] `brain.get_recent_episodes()` returns real data
-- [ ] `brain.upsert_fact()` persists with tenant isolation
-- [ ] `brain.get_user_facts()` returns real data
-- [ ] `MemoryManager.compile_context()` includes real data
-- [ ] `brain_memory_tools.py` in `discover_all_tools()`
-- [ ] Redis managed by Brain (Phase 3+)
+- [x] `brain.add_episode()` works in gRPC and local mode
+- [x] `brain.get_recent_episodes()` returns real data
+- [x] `brain.upsert_fact()` persists with tenant isolation
+- [x] `brain.get_user_facts()` returns real data
+- [ ] `MemoryManager.compile_context()` includes real Brain data (uses local placeholder)
+- [x] `brain_memory_tools.py` in `discover_all_tools()`
+- [x] Redis stays in Router (architectural decision — not Brain)
+- [x] Retention job: daily cleanup + fact distillation (Sprint 5.1)
 
 ### Traces ✓
-- [ ] `agent_traces` table created and migrated
-- [ ] `reflect_interaction()` persists traces + episodes
+- [x] `agent_traces` table created and migrated
+- [x] `reflect_interaction()` persists traces + episodes
 - [ ] Shield security events enriched into traces
-- [ ] At least 1 graph (RAG) produces traces end-to-end
-- [ ] Admin can read traces via gRPC
-- [ ] Langfuse cross-reference works
+- [ ] At least 1 graph (RAG) produces traces end-to-end (reflect node exists, needs integration test)
+- [x] Admin can read traces via gRPC (`GetTraceDetails`, `SearchTraces`)
+- [x] Langfuse cross-reference works (`GetTraceLangfuse`)
 
 ### Access Control ✓
 - [x] `Permissions` class defines all permission strings (25+)
@@ -273,15 +278,15 @@
 - [x] Tool scope system: `ToolScope`, `ToolRisk`, `ToolPolicy`, `check_tool_scope()`
 - [x] Token identity: `user_id`, `agent_id`, `user_namespace`
 - [x] 229 tests pass
-- [ ] Token minting uses full permission set
-- [ ] Brain validates permissions via interceptor
-- [ ] Brain validates tenant isolation
-- [ ] Graph invocation requires `graph:{name}` permission
-- [ ] Tool permissions enforced via token (not just state)
-- [ ] Tool scope enforcement in security_guard_node
-- [ ] HITL mechanism for `ToolRisk.CONFIRM`
-- [ ] Agent.permissions from ContextView → runtime token
-- [ ] Unsigned mode works (all perms granted)
-- [ ] All existing tests pass
-- [ ] 📝 All fulldocs updated for changed services
-- [ ] 📝 Starlight docs site updated
+- [x] Token minting uses full permission set (`_mint_access_token`)
+- [x] Brain validates permissions via interceptor (`BrainPermissionInterceptor`)
+- [x] Brain validates tenant isolation (`validate_tenant_access`)
+- [x] Graph invocation requires `graph:{name}` permission (`has_graph_access` in chat.py)
+- [ ] Tool permissions enforced via token (not just state) — needs dispatcher integration
+- [x] Tool scope enforcement in `security_guard_node` (exists in dispatcher)
+- [ ] HITL mechanism for `ToolRisk.CONFIRM` — deferred to Shield
+- [x] Agent.permissions from ContextView → runtime token (`AgentConfigCache`)
+- [x] Unsigned mode works (all perms granted when `enabled=False`)
+- [x] All existing tests pass (229 Core + 108 Brain + 220 Router + 30 Worker)
+- [x] 📝 All fulldocs updated for changed services
+- [ ] 📝 Starlight docs site updated — deferred
