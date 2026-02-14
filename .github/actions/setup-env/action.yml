@@ -1,0 +1,26 @@
+name: "Setup UV Environment"
+description: "Install uv, Python 3.13, and sync workspace with caching"
+
+inputs:
+  python-version:
+    description: "Python version to install"
+    required: false
+    default: "3.13"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install uv
+      uses: astral-sh/setup-uv@v4
+      with:
+        version: "latest"
+        enable-cache: true
+        cache-dependency-glob: "**/pyproject.toml"
+
+    - name: Set up Python
+      shell: bash
+      run: uv python install ${{ inputs.python-version }}
+
+    - name: Install workspace
+      shell: bash
+      run: uv sync --all-packages

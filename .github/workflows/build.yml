@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2   # paths-filter needs ≥2 commits to diff
+          fetch-depth: 2
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -72,17 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-
-      - name: Set up Python
-        run: uv python install 3.13
-
-      - name: Install workspace
-        run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
 
       - name: Ruff check
         run: uv run ruff check .
@@ -100,11 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextcore
       - name: Test
@@ -131,11 +117,7 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextbrain
       - name: Test
@@ -150,11 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextrouter
       - name: Test
@@ -170,11 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextworker
       - name: Test
@@ -204,11 +178,7 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextcommerce
       - name: Test
@@ -227,11 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextshield
       - name: Test
@@ -244,11 +210,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Build
         run: uv build --package contextzero
       - name: Test
@@ -261,11 +223,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - run: uv python install 3.13
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
       - name: Django system check
         run: |
           cd services/contextview
@@ -295,14 +253,7 @@ jobs:
     if: always() && !cancelled()
     steps:
       - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-
-      - run: uv python install 3.13
-
-      - run: uv sync --all-packages
+      - uses: ./.github/actions/setup-env
 
       - name: Run integration tests
         run: |
