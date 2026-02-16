@@ -1,6 +1,0 @@
----
-- name: restart router
-  systemd:
-    name: contextrouter
-    state: restarted
-    daemon_reload: true

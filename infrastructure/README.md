@@ -1,3 +1,4 @@
+---
 # Infrastructure
 
 Deploy and run scripts for the ContextUnity monorepo. Replaces the previous top-level `deploy/` and `scripts/` (breaking change).
@@ -8,6 +9,17 @@ Deploy and run scripts for the ContextUnity monorepo. Replaces the previous top-
 - **ansible/** — Configuration management & service deployment. See [ansible/README.md](ansible/README.md)
 - **scripts/** — Utility scripts: cert generation, local service startup, wheel builds
 - **deploy/** — Docker Compose (legacy local dev)
+
+## Ansible Ops
+
+### Set Root Password
+
+To interactively set the `root` password for all hosts (securely prompts for input):
+
+```bash
+cd infrastructure/ansible
+uv run ansible-playbook -i inventory/hosts.yml playbooks/set_root_password.yml
+```
 
 ## How infrastructure is started
 

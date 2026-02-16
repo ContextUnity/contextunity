@@ -1,6 +1,0 @@
----
-- name: restart zero
-  systemd:
-    name: contextzero
-    state: restarted
-    daemon_reload: true

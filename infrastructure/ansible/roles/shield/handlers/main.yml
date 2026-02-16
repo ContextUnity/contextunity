@@ -1,6 +1,0 @@
----
-- name: restart shield
-  systemd:
-    name: contextshield
-    state: restarted
-    daemon_reload: true

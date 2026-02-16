@@ -814,7 +814,11 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
                         graph_name or "none",
                     )
                 except Exception as e:
-                    logger.error("Failed to restore project '%s': %s", project_id, e)
+                    logger.warning(
+                        "Skipped restoring project '%s' (secrets may not be available yet): %s",
+                        project_id,
+                        e,
+                    )
         except Exception as e:
             logger.error("Failed to scan Redis for registrations: %s", e)
         finally:

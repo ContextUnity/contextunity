@@ -1,0 +1,30 @@
+---
+# TLS certificate deployment for a service (called from deploy_one.yml)
+# Certs stored at /opt/context<svc>/certs/
+
+- name: "{{ svc }} - Create TLS directory"
+  file:
+    path: "{{ svc_install_dir }}/certs"
+    state: directory
+    owner: contextunity
+    group: contextunity
+    mode: "0750"
+  tags: [tls]
+
+- name: "{{ svc }} - Deploy TLS files"
+  copy:
+    src: "{{ tls_cert_source_dir | default('certs') }}/{{ item.src }}"
+    dest: "{{ svc_install_dir }}/certs/{{ item.dest }}"
+    owner: contextunity
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "ca.crt",          dest: "ca.crt",          mode: "0644" }
+    - { src: "{{ svc }}.crt",   dest: "{{ svc }}.crt",   mode: "0644" }
+    - { src: "{{ svc }}.key",   dest: "{{ svc }}.key",   mode: "0600" }
+    - { src: "client.crt",      dest: "client.crt",      mode: "0644" }
+    - { src: "client.key",      dest: "client.key",      mode: "0600" }
+  loop_control:
+    label: "{{ item.dest }}"
+  no_log: "{{ item.mode == '0600' }}"
+  notify: "restart {{ svc }}"
+  tags: [tls]

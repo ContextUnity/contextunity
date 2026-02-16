@@ -1,10 +1,10 @@
 ---
-# status.yml — Check status of all ContextUnity services
+# status.yml -- Check status of all ContextUnity services
 #
 # Usage:
 #   ansible-playbook playbooks/status.yml
 
-- name: ContextUnity — Service Status
+- name: ContextUnity -- Service Status
   hosts: all
   become: true
   gather_facts: false

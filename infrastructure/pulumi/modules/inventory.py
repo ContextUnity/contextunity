@@ -13,7 +13,6 @@ import yaml
 
 from .config import InfraConfig
 
-
 # Map service names to Ansible roles
 _DATA_SERVICES = {"postgresql", "redis", "temporal"}
 _APP_SERVICES = {"brain", "router", "worker", "view", "zero", "workshop", "shield"}
@@ -112,9 +111,6 @@ def _build_inventory(config: InfraConfig) -> dict:
                 "ansible_user": "root",
                 "ansible_ssh_private_key_file": "~/.ssh/keys/contextunity",
                 "ansible_python_interpreter": "/usr/bin/python3",
-                "cu_install_dir": "/opt/contextunity",
-                "cu_repo_url": "git@github.com:contextunity/contextunity.git",
-                "cu_version": "main",
             },
             "hosts": hosts,
             "children": {},
@@ -122,17 +118,11 @@ def _build_inventory(config: InfraConfig) -> dict:
     }
 
     if data_hosts:
-        inventory["all"]["children"]["cu_data"] = {
-            "hosts": {h: {} for h in data_hosts}
-        }
+        inventory["all"]["children"]["cu_data"] = {"hosts": {h: {} for h in data_hosts}}
     if app_hosts:
-        inventory["all"]["children"]["cu_app"] = {
-            "hosts": {h: {} for h in app_hosts}
-        }
+        inventory["all"]["children"]["cu_app"] = {"hosts": {h: {} for h in app_hosts}}
     if all_in_one:
-        inventory["all"]["children"]["cu_all_in_one"] = {
-            "hosts": {h: {} for h in all_in_one}
-        }
+        inventory["all"]["children"]["cu_all_in_one"] = {"hosts": {h: {} for h in all_in_one}}
 
     return inventory
 

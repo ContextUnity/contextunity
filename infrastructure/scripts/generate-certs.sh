@@ -53,12 +53,32 @@ echo "   ✅ CA certificate generated"
 
 # ── 2. Generate service certificates ──────────────────────────────
 
-SERVICES=("brain" "router" "shield" "worker" "view" "zero" "workshop" "client")
+SERVICES=("brain" "router" "shield" "worker" "view" "zero" "workshop" "nszu" "client")
+
+# Map services to their host IPs for SAN
+declare -A SERVICE_IPS=(
+    [brain]="192.168.77.123"
+    [router]="192.168.77.124"
+    [shield]="192.168.77.122"
+    [worker]="192.168.77.125"
+    [view]="192.168.77.126"
+    [zero]="192.168.77.127"
+    [workshop]="192.168.77.127"
+    [nszu]="192.168.77.128"
+    [client]=""
+)
 
 for SVC in "${SERVICES[@]}"; do
     echo "🔑 Generating $SVC certificate..."
 
     openssl genrsa -out "$CERT_DIR/$SVC.key" 2048 2>/dev/null
+
+    # Build SAN IP list
+    SAN_IPS="IP.1 = 127.0.0.1"
+    if [[ -n "${SERVICE_IPS[$SVC]:-}" ]]; then
+        SAN_IPS="${SAN_IPS}
+IP.2 = ${SERVICE_IPS[$SVC]}"
+    fi
 
     # Create CSR config with SANs
     cat > "$CERT_DIR/_$SVC.cnf" <<EOF
@@ -84,7 +104,7 @@ DNS.1 = ${SVC}
 DNS.2 = context${SVC}
 DNS.3 = localhost
 DNS.4 = ${SVC}.contextunity.ts.net
-IP.1 = 127.0.0.1
+${SAN_IPS}
 EOF
 
     # Generate CSR

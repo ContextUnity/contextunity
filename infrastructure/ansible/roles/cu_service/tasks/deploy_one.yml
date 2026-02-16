@@ -1,0 +1,72 @@
+---
+# Deploy a single ContextUnity service.
+# Called from main.yml with loop_var: svc, vars: svc_cfg
+#
+# Each service lives in /opt/context<svc>/
+
+- name: "{{ svc }} - Set install directory"
+  set_fact:
+    svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
+
+# -- TLS certificates --
+- name: "{{ svc }} - Deploy TLS certificates"
+  include_tasks: tls.yml
+  when: grpc_tls_enabled | default(false) | bool
+  tags: [tls]
+
+# -- Environment file --
+- name: "{{ svc }} - Deploy environment file"
+  template:
+    src: "{{ svc_cfg.env_template }}"
+    dest: "{{ svc_install_dir }}/.env"
+    owner: contextunity
+    group: contextunity
+    mode: "0600"
+  notify: "restart {{ svc }}"
+
+# -- Primary systemd unit --
+- name: "{{ svc }} - Deploy systemd unit"
+  template:
+    src: service.j2
+    dest: "/etc/systemd/system/context{{ svc }}.service"
+    mode: "0644"
+  notify: "restart {{ svc }}"
+
+# -- Extra systemd units (e.g. worker-temporal) --
+- name: "{{ svc }} - Deploy extra systemd units"
+  template:
+    src: "extra_{{ item.name }}.service.j2"
+    dest: "/etc/systemd/system/{{ item.name }}.service"
+    mode: "0644"
+  loop: "{{ svc_cfg.extra_units | default([]) }}"
+  notify: "restart {{ svc }}"
+
+# -- Enable + start --
+- name: "{{ svc }} - Enable and start service"
+  systemd:
+    name: "context{{ svc }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: "{{ svc }} - Enable extra units"
+  systemd:
+    name: "{{ item.name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop: "{{ svc_cfg.extra_units | default([]) }}"
+
+# -- Health check --
+- name: "{{ svc }} - Wait for port {{ svc_cfg.port }}"
+  wait_for:
+    port: "{{ svc_cfg.port }}"
+    delay: 2
+    timeout: 30
+  ignore_errors: true
+  register: port_check
+
+- name: "{{ svc }} - Port check warning"
+  debug:
+    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u context{{ svc }}"
+  when: port_check is failed

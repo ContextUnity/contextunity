@@ -1,5 +1,5 @@
 ---
-# Redis role — install Redis server natively
+# Redis role -- install Redis server natively
 
 - name: Install Redis
   apt:

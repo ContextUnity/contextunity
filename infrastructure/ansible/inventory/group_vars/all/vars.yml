@@ -1,0 +1,107 @@
+# ContextUnity Ansible -- shared variables for all hosts
+# Each service deploys to /opt/context<service> (isolated, no shared monorepo)
+
+# -- Python / uv --
+ansible_python_interpreter: /usr/bin/python3
+uv_bin: /usr/local/bin/uv
+
+# -- Per-service install directories --
+# Used in templates: /opt/context{{ svc }}
+cu_install_prefix: /opt/context
+
+# -- Service ports --
+service_ports:
+  brain: 50051
+  router: 50050
+  worker: 50052
+  zero: 50053
+  shield: 50054
+  view: 8300
+  workshop: 8302
+
+# -- PostgreSQL --
+postgres_version: "16"
+postgres_listen_addresses: "*"
+postgres_max_connections: 200
+
+# -- Redis --
+redis_bind: "0.0.0.0"
+redis_maxmemory: "2gb"
+redis_maxmemory_policy: "allkeys-lru"
+
+# -- Temporal --
+temporal_version: "1.25.2"
+temporal_ui_version: "2.34.0"
+
+# -- Logging --
+log_level: INFO
+
+# -- Firewall --
+cu_configure_firewall: true
+
+# -- gRPC TLS --
+grpc_tls_enabled: true
+
+# -- Per-service uv extras (exclude torch/CUDA) --
+cu_service_extras:
+  brain:
+    - all
+  router:
+    - vertex
+    - storage
+    - observability
+    - models
+    - integrations
+  shield:
+    - telemetry
+    - redis
+
+# -- Service config (drives the generic cu_service role) --
+cu_service_config:
+  brain:
+    description: "ContextBrain -- Knowledge Storage & RAG gRPC Service"
+    exec: "python -m contextbrain"
+    port: "{{ service_ports.brain }}"
+    env_template: brain.env.j2
+    stop_timeout: 30
+
+  router:
+    description: "ContextRouter -- AI Orchestration gRPC Service"
+    exec: "python -m contextrouter"
+    port: "{{ service_ports.router }}"
+    env_template: router.env.j2
+    stop_timeout: 30
+
+  worker:
+    description: "ContextWorker -- Temporal Worker gRPC Service"
+    exec: "python -m contextworker"
+    port: "{{ service_ports.worker }}"
+    env_template: worker.env.j2
+    stop_timeout: 30
+    extra_units:
+      - name: contextworker-temporal
+
+  view:
+    description: "ContextView -- Admin Dashboard (Django)"
+    exec: "python manage.py runserver 0.0.0.0:{{ service_ports.view }}"
+    port: "{{ service_ports.view }}"
+    env_template: view.env.j2
+    stop_timeout: 15
+
+  zero:
+    description: "ContextZero -- PII Privacy Proxy"
+    exec: "python -m contextzero --port {{ service_ports.zero }}"
+    port: "{{ service_ports.zero }}"
+    env_template: zero.env.j2
+
+  shield:
+    description: "ContextShield -- Security Authority"
+    exec: "python -m contextshield --service --port {{ service_ports.shield }}"
+    port: "{{ service_ports.shield }}"
+    env_template: shield.env.j2
+
+  workshop:
+    description: "ContextWorkshop -- MCP DevTools Server"
+    exec: "python -m contextworkshop --sse --port {{ service_ports.workshop }}"
+    port: "{{ service_ports.workshop }}"
+    env_template: workshop.env.j2

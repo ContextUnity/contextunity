@@ -1,5 +1,5 @@
 ---
-# uv role — install uv Python package manager
+# uv role -- install uv Python package manager
 
 - name: Install uv via installer
   shell: curl -LsSf https://astral.sh/uv/install.sh | env INSTALLER_NO_MODIFY_PATH=1 sh

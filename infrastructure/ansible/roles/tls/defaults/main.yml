@@ -1,5 +1,0 @@
----
-# Default variables for TLS role
-grpc_tls_enabled: false
-tls_service_name: ""
-tls_cert_source_dir: "certs"

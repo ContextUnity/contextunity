@@ -1,6 +1,0 @@
----
-- name: restart brain
-  systemd:
-    name: contextbrain
-    state: restarted
-    daemon_reload: true

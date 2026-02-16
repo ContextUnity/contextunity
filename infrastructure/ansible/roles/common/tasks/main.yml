@@ -1,5 +1,5 @@
 ---
-# Common role — base OS setup for all ContextUnity LXC containers
+# Common role -- base OS setup for all ContextUnity LXC containers
 # No Docker. Everything runs natively under systemd.
 
 - name: Update apt cache
@@ -14,6 +14,8 @@
       - curl
       - wget
       - htop
+      - vim
+      - tmux
       - jq
       - net-tools
       - build-essential
@@ -39,14 +41,6 @@
     system: true
     create_home: true
     home: /home/contextunity
-
-- name: Create config directory
-  file:
-    path: /etc/contextunity
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
 
 - name: Create log directory
   file:

@@ -1,5 +1,5 @@
 ---
-# Temporal role — install Temporal server + SQL schema for PostgreSQL
+# Temporal role -- install Temporal server + SQL schema for PostgreSQL
 # Production setup: persistent state in PostgreSQL, not SQLite dev mode
 
 - name: Create temporal system user
@@ -22,7 +22,7 @@
     - /opt/temporal/config
     - /var/log/temporal
 
-# ── Install Temporal CLI (for admin commands) ──
+# -- Install Temporal CLI (for admin commands) --
 - name: Download Temporal CLI
   get_url:
     url: "https://temporal.download/cli/archive/latest?platform=linux&arch=amd64"
@@ -44,7 +44,7 @@
     state: link
     force: true
 
-# ── PostgreSQL databases ──
+# -- PostgreSQL databases --
 # These tasks delegate to cu-data where PostgreSQL runs
 - name: Ensure Ansible tmp is accessible for postgres user
   file:
@@ -105,7 +105,7 @@
   become: true
   become_user: postgres
 
-# ── Temporal server config ──
+# -- Temporal server config --
 # In dev/small-prod mode we use `temporal server start-dev` with PostgreSQL
 # For full production, switch to the official Temporal Server binary with
 # the config template below.
@@ -146,7 +146,7 @@
     delay: 5
     timeout: 60
 
-# ── Create default namespace ──
+# -- Create default namespace --
 - name: Check if default namespace exists
   command: /usr/local/bin/temporal operator namespace describe default
   register: ns_check

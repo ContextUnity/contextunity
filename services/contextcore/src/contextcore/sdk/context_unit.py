@@ -23,6 +23,22 @@ from pydantic import BaseModel, Field
 from .models import CotStep, SecurityScopes, UnitMetrics
 
 
+def _sanitize_for_protobuf(obj: Any) -> Any:
+    """Recursively replace None values with protobuf-safe defaults.
+
+    Protobuf Struct.update() cannot serialize None values — it raises
+    ``TypeError: descriptor 'SerializeToString' for ... doesn't apply
+    to a 'NoneType' object``.
+    """
+    if obj is None:
+        return ""
+    if isinstance(obj, dict):
+        return {k: _sanitize_for_protobuf(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_for_protobuf(v) for v in obj]
+    return obj
+
+
 class ContextUnit(BaseModel):
     """Core data structure for ContextUnity protocol - universal data contract.
 
@@ -59,7 +75,7 @@ class ContextUnit(BaseModel):
         from google.protobuf.timestamp_pb2 import Timestamp
 
         payload_struct = Struct()
-        payload_struct.update(self.payload)
+        payload_struct.update(_sanitize_for_protobuf(self.payload))
 
         created_at_pb = Timestamp()
         created_at_pb.FromDatetime(self.created_at)

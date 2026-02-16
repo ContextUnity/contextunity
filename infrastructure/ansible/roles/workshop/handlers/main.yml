@@ -1,6 +1,0 @@
----
-- name: restart workshop
-  systemd:
-    name: contextworkshop
-    state: restarted
-    daemon_reload: true

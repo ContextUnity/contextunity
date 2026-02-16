@@ -1,0 +1,112 @@
+---
+# deploy_service.yml -- Sync a single service into /opt/context<svc>/
+# Called from main.yml with loop_var: svc
+#
+# Directory layout on remote:
+#   /opt/contextcore/               # shared kernel (synced by main.yml)
+#   /opt/context<svc>/              # service code directly here
+#   ├── pyproject.toml
+#   ├── src/context<svc>/
+#   └── .venv/                      # created by uv pip install
+
+- name: "{{ svc }} - Set install directory"
+  set_fact:
+    svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
+
+# -- Clean old nested layout if exists --
+- name: "{{ svc }} - Remove old nested services/ layout"
+  file:
+    path: "{{ svc_install_dir }}/services"
+    state: absent
+  tags: [sync]
+
+# -- Sync service code directly to /opt/context<svc>/ --
+- name: "{{ svc }} - Sync service code"
+  synchronize:
+    src: "{{ role_path }}/../../../../services/context{{ svc }}/"
+    dest: "{{ svc_install_dir }}/"
+    delete: true
+    checksum: true
+    rsync_opts:
+      - "--exclude=__pycache__"
+      - "--exclude=.venv"
+      - "--exclude=*.pyc"
+      - "--exclude=.mypy_cache"
+      - "--exclude=.ruff_cache"
+      - "--exclude=.pytest_cache"
+      - "--exclude=.env"
+      - "--exclude=tests"
+      - "--exclude=uv.lock"
+  register: svc_sync_result
+  tags: [sync]
+
+# -- Patch workspace references -> path references --
+# Services reference contextcore as { workspace = true } which only works
+# inside the monorepo. Replace with path reference to /opt/contextcore.
+- name: "{{ svc }} - Patch contextcore workspace -> path"
+  replace:
+    path: "{{ svc_install_dir }}/pyproject.toml"
+    regexp: 'contextcore\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
+    replace: 'contextcore = { path = "/opt/contextcore" }'
+  tags: [sync]
+
+# Remove workspace source entries for packages NOT deployed locally
+# (contextzero, contextshield are gRPC services, not local packages)
+- name: "{{ svc }} - Remove workspace source entries"
+  lineinfile:
+    path: "{{ svc_install_dir }}/pyproject.toml"
+    regexp: '.*=\s*\{\s*workspace\s*=\s*true\s*\}'
+    state: absent
+  tags: [sync]
+
+# Remove dependency lines for workspace-only packages from
+# [project.dependencies] and [project.optional-dependencies].
+# These packages are NOT on PyPI — leaving them causes uv pip install to fail.
+- name: "{{ svc }} - Remove workspace-only dependency lines"
+  lineinfile:
+    path: "{{ svc_install_dir }}/pyproject.toml"
+    regexp: '^\s*"(contextzero|contextshield)",?\s*$'
+    state: absent
+  tags: [sync]
+
+# -- Set ownership --
+- name: "{{ svc }} - Set ownership"
+  file:
+    path: "{{ svc_install_dir }}"
+    owner: contextunity
+    group: contextunity
+    recurse: true
+  tags: [sync]
+
+# -- Install dependencies (uv pip install, no workspace needed) --
+- name: "{{ svc }} - Create venv"
+  command: "{{ uv_bin }} venv --python {{ cu_python_version | default('3.13') }} {{ svc_install_dir }}/.venv"
+  args:
+    creates: "{{ svc_install_dir }}/.venv/bin/python"
+  become_user: contextunity
+  register: venv_result
+  tags: [install]
+
+- name: "{{ svc }} - Install contextcore + service"
+  command: >-
+    {{ uv_bin }} pip install
+    --reinstall
+    --python {{ svc_install_dir }}/.venv/bin/python
+    /opt/contextcore
+    "{{ svc_install_dir }}{% if cu_service_extras is defined and svc in cu_service_extras %}[{{ cu_service_extras[svc] | join(',') }}]{% endif %}"
+  become_user: contextunity
+  register: pip_result
+  when: svc_sync_result.changed or venv_result.changed or cu_force_install | default(false)
+  tags: [install]
+
+- name: "{{ svc }} - Verify install"
+  command: "{{ uv_bin }} pip show --python {{ svc_install_dir }}/.venv/bin/python context{{ svc }}"
+  become_user: contextunity
+  changed_when: false
+  when: pip_result is changed
+  tags: [install]
+
+- name: "{{ svc }} - Show sync result"
+  debug:
+    msg: "{{ svc }} -> {{ svc_install_dir }} ({{ 'updated' if svc_sync_result.changed else 'up to date' }})"
+  tags: [sync]

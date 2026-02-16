@@ -6,13 +6,14 @@
 #
 # If you run `pulumi up`, this file is auto-generated.
 # You can also create it manually by copying this example.
+#
+# Deployment layout:
+#   Each service deploys to /opt/context<svc>/ (e.g. /opt/contextbrain)
+#   No shared monorepo — each service is self-contained.
 
 all:
   vars:
     ansible_python_interpreter: /usr/bin/python3
-    cu_install_dir: /opt/contextunity
-    cu_repo_url: "https://github.com/contextunity/contextunity.git"
-    cu_version: main
 
   hosts:
     # ── Existing data host ──

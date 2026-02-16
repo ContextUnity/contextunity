@@ -1,13 +1,14 @@
 ---
-# deploy.yml — Fast code-only deploy (git pull + restart services)
-# Does NOT install OS packages or configure data services
+# deploy.yml -- Fast code-only deploy (rsync + restart services)
+# Does NOT install OS packages or configure data services.
+# Each service deploys into /opt/context<svc>/ (isolated).
 #
 # Usage:
 #   ansible-playbook playbooks/deploy.yml                     # Update all hosts
-#   ansible-playbook playbooks/deploy.yml --limit cu-services # Specific host
-#   ansible-playbook playbooks/deploy.yml -e cu_version=v1.2  # Specific version
+#   ansible-playbook playbooks/deploy.yml --limit cu-brain    # Specific host
+#   ansible-playbook playbooks/deploy.yml -e cu_force_install=true  # Force reinstall
 
-- name: ContextUnity — Fast Deploy
+- name: ContextUnity -- Fast Deploy
   hosts: all
   become: true
 
@@ -16,42 +17,17 @@
       meta: end_host
       when: cu_app_services | default([]) | length == 0
 
-    - name: Pull latest code
-      git:
-        repo: "{{ cu_repo_url }}"
-        dest: "{{ cu_install_dir }}"
-        version: "{{ cu_version }}"
-        force: false
-        accept_hostkey: true
-      register: git_result
-      become_user: contextunity
+    # -- Sync code for each service --
+    - name: Sync service code
+      include_role:
+        name: contextunity
+      tags: [sync]
 
-    - name: Show git status
-      debug:
-        msg: "{{ 'Code updated' if git_result.changed else 'Already up to date' }}"
-
-    - name: Install dependencies (if code changed)
-      command: "{{ uv_bin }} sync --frozen"
-      args:
-        chdir: "{{ cu_install_dir }}/services/context{{ item }}"
-      loop: "{{ cu_app_services }}"
-      become_user: contextunity
-      when: git_result.changed
-
-    - name: Restart services (if code changed)
-      systemd:
-        name: "context{{ item }}"
-        state: restarted
-        daemon_reload: true
-      loop: "{{ cu_app_services }}"
-      when: git_result.changed
-
-    - name: Wait for services to be ready
-      wait_for:
-        port: "{{ service_ports[item] }}"
-        delay: 2
-        timeout: 30
-      loop: "{{ cu_app_services }}"
+    # -- Deploy .env + systemd for each service --
+    - name: Deploy service configs
+      include_role:
+        name: cu_service
+      tags: [deploy]
 
     - name: Show final status
       command: systemctl list-units "context*" --no-pager

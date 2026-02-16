@@ -1,4 +1,0 @@
----
-# Handlers are defined per service (brain, router, etc.)
-# This role triggers them via notify: "restart {{ tls_service_name }}"
-# Each service role must define the corresponding handler.

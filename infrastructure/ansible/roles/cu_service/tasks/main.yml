@@ -1,0 +1,24 @@
+---
+# cu_service -- generic role that deploys ALL ContextUnity services on a host.
+# Iterates over cu_app_services list and deploys each service using
+# the per-service config from cu_service_config dict.
+#
+# Required host vars:
+#   cu_app_services: [brain, router, ...]
+#
+# Required group vars:
+#   cu_service_config:
+#     brain:
+#       description: "ContextBrain -- Knowledge Storage & RAG"
+#       exec: "python -m contextbrain"
+#       port: "{{ service_ports.brain }}"
+#       proto: grpc         # grpc | http
+#       env_template: brain.env.j2
+
+- name: Deploy services
+  include_tasks: deploy_one.yml
+  loop: "{{ cu_app_services | default([]) }}"
+  loop_control:
+    loop_var: svc
+  vars:
+    svc_cfg: "{{ cu_service_config[svc] }}"

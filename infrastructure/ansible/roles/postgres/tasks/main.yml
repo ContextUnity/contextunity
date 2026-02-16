@@ -1,5 +1,5 @@
 ---
-# PostgreSQL role — install PostgreSQL 16 + pgvector natively
+# PostgreSQL role -- install PostgreSQL 16 + pgvector natively
 
 - name: Add PostgreSQL APT repository key
   apt_key:

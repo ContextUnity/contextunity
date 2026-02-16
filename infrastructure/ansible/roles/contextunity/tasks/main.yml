@@ -1,53 +1,35 @@
 ---
-# contextunity role — clone repo and install dependencies
+# contextunity role -- deploy services to isolated /opt/context<svc>/ directories
+# Contextcore is synced once to /opt/contextcore/ (shared by all services on host)
 
-- name: Mark install dir as safe for git
-  command: git config --global --add safe.directory {{ cu_install_dir }}
-  changed_when: false
+# -- Sync contextcore (once per host) --
+- name: Sync contextcore to /opt/contextcore
+  synchronize:
+    src: "{{ role_path }}/../../../../services/contextcore/"
+    dest: /opt/contextcore/
+    delete: true
+    checksum: true
+    rsync_opts:
+      - "--exclude=__pycache__"
+      - "--exclude=.venv"
+      - "--exclude=*.pyc"
+      - "--exclude=.mypy_cache"
+      - "--exclude=.ruff_cache"
+      - "--exclude=.pytest_cache"
+  tags: [sync]
 
-- name: Clone ContextUnity repository
-  git:
-    repo: "{{ cu_repo_url }}"
-    dest: "{{ cu_install_dir }}"
-    version: "{{ cu_version }}"
-    force: true
-    accept_hostkey: true
-  become: false
-  environment:
-    GIT_SSH_COMMAND: "ssh -o StrictHostKeyChecking=no"
-  register: git_result
-
-- name: Set ownership of install directory
+- name: Set contextcore ownership
   file:
-    path: "{{ cu_install_dir }}"
+    path: /opt/contextcore
     owner: contextunity
     group: contextunity
     recurse: true
+  tags: [sync]
 
-- name: Install contextcore dependencies
-  command: "{{ uv_bin }} sync --frozen --no-dev"
-  args:
-    chdir: "{{ cu_install_dir }}/services/contextcore"
-  become_user: contextunity
-  when: git_result.changed or cu_force_install | default(false)
-
-# Per-service extras for uv sync (only install what each service actually needs)
-# Services that already have grpcio/contextcore in core deps: brain, view, worker
-# Services that need extras: zero (grpc,server), shield (grpc), router (none after pyproject fix)
-- name: Install service dependencies
-  command: >-
-    {{ uv_bin }} sync --frozen --no-dev
-    {% if cu_service_extras is defined and item in cu_service_extras %}
-    {% for extra in cu_service_extras[item] %}
-    --extra {{ extra }}
-    {% endfor %}
-    {% endif %}
-  args:
-    chdir: "{{ cu_install_dir }}/services/context{{ item }}"
-  become_user: contextunity
+# -- Deploy each service --
+- name: Deploy services
+  include_tasks: deploy_service.yml
   loop: "{{ cu_app_services | default([]) }}"
-  when: git_result.changed or cu_force_install | default(false)
-
-- name: Show git status
-  debug:
-    msg: "Repository {{ 'updated to' if git_result.changed else 'already at' }} {{ cu_version }}"
+  loop_control:
+    loop_var: svc
+  tags: [sync, install]
