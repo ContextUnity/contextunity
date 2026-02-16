@@ -173,7 +173,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
         try:
             input_msgs = [sys_msg] + history
-            response = await llm.ainvoke(input_msgs)
+            response = await _invoke_model(llm, input_msgs)
 
             data = _extract_json(response.content)
 
@@ -243,7 +243,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
         try:
-            response = await llm.ainvoke(messages)
+            response = await _invoke_model(llm, messages)
             data = _extract_json(response.content)
             return {"validation": data}
         except Exception as e:
@@ -272,7 +272,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
         try:
-            response = await llm.ainvoke(messages)
+            response = await _invoke_model(llm, messages)
             data = _extract_json(response.content)
             comps = data.get("components", []) if data else []
             return {"components": comps, "messages": [response]}
