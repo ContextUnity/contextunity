@@ -286,6 +286,10 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         finally:
             reset_current_access_token(token_ref)
 
+        # Deep-sanitize for protobuf Struct compatibility
+        if isinstance(result, dict):
+            result = _sanitize_for_struct(result)
+
         return make_response(
             payload=result if isinstance(result, dict) else {"output": result},
             trace_id=str(unit.trace_id),
