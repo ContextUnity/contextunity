@@ -11,6 +11,7 @@ This migration:
 3. All existing embeddings will be cleared (NULL)
 """
 
+import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers
@@ -21,6 +22,12 @@ depends_on = None
 
 OLD_DIM = 768
 NEW_DIM = 1536
+
+
+def _table_exists(table_name: str) -> bool:
+    """Check if a table exists using pg_catalog."""
+    conn = op.get_bind()
+    return conn.execute(sa.text(f"SELECT to_regclass('public.{table_name}') IS NOT NULL")).scalar()
 
 
 def upgrade():
@@ -36,6 +43,10 @@ def upgrade():
     ]
 
     for table, index_name in tables_with_embedding:
+        if not _table_exists(table):
+            print(f"  ⏭  {table} does not exist — skipping")
+            continue
+
         # Drop index first
         op.execute(f"DROP INDEX IF EXISTS {index_name};")
 

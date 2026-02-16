@@ -67,13 +67,36 @@ class SecurityConfig:
         fail_open: If True, allow requests when Shield errors occur (dev mode).
         log_allowed: Log allowed requests for debugging.
         skip_methods: gRPC methods that bypass all security checks (e.g. health).
+
+    Environment variables (auto-read on init):
+        SECURITY_ENABLED       — master switch (default: false)
+        CONTEXTSHIELD_ENABLED  — shield firewall (default: true)
+        CONTEXTSHIELD_FAIL_OPEN — allow on errors (default: false)
     """
 
-    security_enabled: bool = False
-    shield_enabled: bool = True
-    fail_open: bool = False
+    security_enabled: bool = field(default=False, repr=True)
+    shield_enabled: bool = field(default=True, repr=True)
+    fail_open: bool = field(default=False, repr=True)
     log_allowed: bool = False
     skip_methods: list[str] = field(default_factory=lambda: ["grpc.health.v1.Health"])
+
+    def __post_init__(self) -> None:
+        """Auto-read from env vars if fields are at their defaults."""
+        import os
+
+        _TRUTHY = {"true", "1", "yes", "on"}
+
+        env_sec = os.environ.get("SECURITY_ENABLED")
+        if env_sec is not None:
+            self.security_enabled = env_sec.lower() in _TRUTHY
+
+        env_shield = os.environ.get("CONTEXTSHIELD_ENABLED")
+        if env_shield is not None:
+            self.shield_enabled = env_shield.lower() in _TRUTHY
+
+        env_fail = os.environ.get("CONTEXTSHIELD_FAIL_OPEN")
+        if env_fail is not None:
+            self.fail_open = env_fail.lower() in _TRUTHY
 
 
 # =========================================

@@ -307,8 +307,8 @@ class Config(BaseModel):
         if langfuse_service := get_env("LANGFUSE_SERVICE_NAME"):
             self.langfuse.service_name = langfuse_service
 
-        # Security configuration
-        if security_enabled := get_bool_env("CONTEXTBRAIN_SECURITY_ENABLED"):
+        # Security configuration — uses unified SECURITY_ENABLED from contextcore
+        if security_enabled := get_bool_env("SECURITY_ENABLED"):
             self.security.enabled = security_enabled
         if private_key_path := get_env("CONTEXTBRAIN_PRIVATE_KEY_PATH"):
             self.security.private_key_path = private_key_path

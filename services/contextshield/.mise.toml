@@ -31,6 +31,18 @@ description = "Run all checks (lint + test)"
 run = "mise run lint && mise run test"
 
 # =============================================================================
+# Server Commands
+# =============================================================================
+
+[tasks.serve]
+description = "Start Shield gRPC service (port 50054)"
+run = "uv run python -m contextshield --service"
+
+[tasks.dev]
+description = "Start Shield gRPC service in development mode"
+run = "uv run python -m contextshield --service"
+
+# =============================================================================
 # Security CLI (contextctl)
 # =============================================================================
 

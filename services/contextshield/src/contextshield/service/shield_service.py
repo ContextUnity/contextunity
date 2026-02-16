@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import time
 
-from contextcore import shield_pb2, shield_pb2_grpc, context_unit_pb2
+from contextcore import context_unit_pb2, shield_pb2_grpc
 from contextshield.config import ShieldConfig
 from contextshield.firewall import Shield
 from contextshield.secrets.factory import create_secret_backend
@@ -20,7 +20,7 @@ def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUn
 
     s = Struct()
     s.update(payload)
-    
+
     # If we had original unit, we might want to copy trace_id etc.
     # For now basic empty unit with payload.
     return ContextUnit(payload=s)
@@ -38,12 +38,12 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
         # Create secret backend from config
         secret_backend = create_secret_backend(
-            backend_type=config.shield_secret_backend.value,
+            backend_type=str(config.shield_secret_backend),
         )
         self.secrets = SecretsHandler(backend=secret_backend)
         logger.info(
             "Shield Service initialized (secret_backend=%s)",
-            config.shield_secret_backend.value,
+            str(config.shield_secret_backend),
         )
 
     # --- Firewall RPCs ---
@@ -51,12 +51,12 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     async def Scan(self, request: ContextUnit, context) -> ContextUnit:
         """Scan text for security threats."""
         start = time.monotonic()
-        
+
         # Convert Struct to dict
         req_payload = dict(request.payload.fields)
         text = ""
         rag_context = ""
-        
+
         # Protobuf Struct handling is tricky, simplified access:
         if "text" in req_payload:
             text = req_payload["text"].string_value
@@ -80,7 +80,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 for f in result.flags
             ],
         }
-        
+
         return make_response(response_payload)
 
     # --- Secret RPCs ---
@@ -88,6 +88,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     def _parse_payload(self, request: ContextUnit) -> dict:
         """Extract dict from protobuf Struct payload."""
         from google.protobuf.json_format import MessageToDict
+
         return MessageToDict(request.payload)
 
     async def GetSecret(self, request: ContextUnit, context) -> ContextUnit:
@@ -130,9 +131,12 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
 
         meta = await self.secrets._backend.put(
-            path, value,
-            tenant_id=tenant_id, created_by=created_by,
-            tags=tags, ttl_seconds=ttl_seconds,
+            path,
+            value,
+            tenant_id=tenant_id,
+            created_by=created_by,
+            tags=tags,
+            ttl_seconds=ttl_seconds,
         )
         resp = {
             "path": meta.path,
@@ -150,18 +154,20 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         tenant_id = payload.get("tenant_id", "")
 
         metas = await self.secrets._backend.list(prefix, tenant_id=tenant_id)
-        return make_response({
-            "secrets": [
-                {
-                    "path": m.path,
-                    "version": m.version,
-                    "created_at": m.created_at.isoformat(),
-                    "tenant_id": m.tenant_id,
-                    "tags": m.tags,
-                }
-                for m in metas
-            ]
-        })
+        return make_response(
+            {
+                "secrets": [
+                    {
+                        "path": m.path,
+                        "version": m.version,
+                        "created_at": m.created_at.isoformat(),
+                        "tenant_id": m.tenant_id,
+                        "tags": m.tags,
+                    }
+                    for m in metas
+                ]
+            }
+        )
 
     async def RotateSecret(self, request: ContextUnit, context) -> ContextUnit:
         payload = self._parse_payload(request)
@@ -174,15 +180,19 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
 
         old_ver, new_ver = await self.secrets._backend.rotate(
-            path, new_value,
-            tenant_id=tenant_id, created_by=created_by,
+            path,
+            new_value,
+            tenant_id=tenant_id,
+            created_by=created_by,
         )
-        return make_response({
-            "path": path,
-            "old_version": old_ver,
-            "new_version": new_ver,
-            "status": "ok",
-        })
+        return make_response(
+            {
+                "path": path,
+                "old_version": old_ver,
+                "new_version": new_ver,
+                "status": "ok",
+            }
+        )
 
     async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
         return await self.secrets.encrypt(request)
@@ -202,17 +212,19 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response({"recorded": True})
 
     async def MintToken(self, request: ContextUnit, context) -> ContextUnit:
-         return make_response({"error": "NotImplemented"})
-    
+        return make_response({"error": "NotImplemented"})
+
     async def VerifyToken(self, request: ContextUnit, context) -> ContextUnit:
-         return make_response({"valid": True})
+        return make_response({"valid": True})
 
     async def RevokeToken(self, request: ContextUnit, context) -> ContextUnit:
-         return make_response({"error": "NotImplemented"})
+        return make_response({"error": "NotImplemented"})
 
     async def GetStats(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({
-            "status": "ok",
-            "version": "0.1.0",
-            "service": "contextshield",
-        })
+        return make_response(
+            {
+                "status": "ok",
+                "version": "0.1.0",
+                "service": "contextshield",
+            }
+        )

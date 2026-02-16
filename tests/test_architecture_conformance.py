@@ -454,6 +454,11 @@ class TestSigningModuleIntegrity:
         contextshield is installed in the monorepo so Ed25519Backend is used,
         which requires either private_key_path or public_key_path.
         """
+        try:
+            import contextshield  # noqa: F401
+        except ImportError:
+            pytest.skip("contextshield not installed, cannot test Ed25519Backend validation")
+
         from contextcore.config import SharedSecurityConfig
         from contextcore.signing import get_signing_backend
 
