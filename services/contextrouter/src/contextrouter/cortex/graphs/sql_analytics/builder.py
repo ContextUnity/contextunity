@@ -49,6 +49,7 @@ class SqlAnalyticsState(TypedDict):
     error: str
     retry_count: int
     _start_ts: float
+    _token_usage: dict[str, Any]  # accumulated {input_tokens, output_tokens, total_cost}
 
 
 # ============================================================================
@@ -111,7 +112,14 @@ async def _invoke_model(model: Any, messages: list[BaseMessage]) -> AIMessage:
         response_format="json_object",
     )
     response = await model.generate(request)
-    return AIMessage(content=response.text)
+    # Return AIMessage + token usage stats
+    usage = response.usage
+    usage_dict = {
+        "input_tokens": usage.input_tokens or 0 if usage else 0,
+        "output_tokens": usage.output_tokens or 0 if usage else 0,
+        "total_cost": usage.total_cost or 0.0 if usage else 0.0,
+    }
+    return AIMessage(content=response.text), usage_dict
 
 
 # ============================================================================
@@ -158,6 +166,16 @@ def build_sql_analytics_graph(config: dict) -> Any:
     if not sql_tool and tool_names:
         logger.warning(f"SQL Tool '{tool_names[0]}' not found in registry")
 
+    # Helper: accumulate token usage across nodes
+    def _acc_tokens(state: dict, usage: dict) -> dict:
+        """Merge new usage into accumulated _token_usage."""
+        prev = state.get("_token_usage") or {}
+        return {
+            "input_tokens": prev.get("input_tokens", 0) + usage.get("input_tokens", 0),
+            "output_tokens": prev.get("output_tokens", 0) + usage.get("output_tokens", 0),
+            "total_cost": prev.get("total_cost", 0.0) + usage.get("total_cost", 0.0),
+        }
+
     # 3. Nodes
 
     async def planner_node(state: SqlAnalyticsState):
@@ -190,7 +208,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
         try:
             input_msgs = [sys_msg] + history
-            response = await _invoke_model(llm, input_msgs)
+            response, usage = await _invoke_model(llm, input_msgs)
 
             data = _extract_json(response.content)
             logger.info(
@@ -200,6 +218,8 @@ def build_sql_analytics_graph(config: dict) -> Any:
                 len(data.get("sql", "")) if data else 0,
             )
 
+            token_acc = _acc_tokens(state, usage)
+
             if not data:
                 return {
                     **updates,
@@ -207,6 +227,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
                     "sql": "",
                     "retry_count": current_retry,
                     "iteration": current_retry + 1,
+                    "_token_usage": token_acc,
                 }
 
             return {
@@ -218,6 +239,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
                 "messages": [response],
                 "retry_count": current_retry,
                 "iteration": current_retry + 1,
+                "_token_usage": token_acc,
             }
         except Exception as e:
             return {**updates, "error": str(e), "retry_count": current_retry}
@@ -265,8 +287,31 @@ def build_sql_analytics_graph(config: dict) -> Any:
             return {"validation": {"valid": True}}
 
         sql = state.get("sql")
-        res = state.get("sql_result")
-        prompt = f"SQL: {sql}\nResult: {str(res)[:1000]}..."
+        sql_result = state.get("sql_result") or {}
+        if not sql or not sql_result:
+            return {"validation": {"valid": True}}
+
+        # Extract user question from messages (like local graph does)
+        user_q = ""
+        for m in reversed(state["messages"]):
+            if isinstance(m, HumanMessage):
+                user_q = m.content
+                break
+            elif isinstance(m, dict) and m.get("role") == "user":
+                user_q = m.get("content", "")
+                break
+
+        columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
+        rows = sql_result.get("rows", [])[:5] if isinstance(sql_result, dict) else []
+        row_count = sql_result.get("row_count", len(rows)) if isinstance(sql_result, dict) else 0
+
+        prompt = (
+            f"Запит користувача: {user_q}\n"
+            f"SQL: {sql}\n"
+            f"Колонки: {columns}\n"
+            f"Перші рядки ({len(rows)}):\n{json.dumps(rows, ensure_ascii=False, default=str)}\n"
+            f"Всього рядків: {row_count}"
+        )
 
         messages = [SystemMessage(content=verifier_prompt), HumanMessage(content=prompt)]
 
@@ -275,11 +320,16 @@ def build_sql_analytics_graph(config: dict) -> Any:
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
         try:
-            response = await _invoke_model(llm, messages)
+            response, usage = await _invoke_model(llm, messages)
             data = _extract_json(response.content)
-            return {"validation": data}
+            logger.info(
+                "verifier_node: valid=%s, issues=%s",
+                data.get("valid"),
+                data.get("issues", []),
+            )
+            return {"validation": data, "_token_usage": _acc_tokens(state, usage)}
         except Exception as e:
-            logger.warning("Verifier failed: %s", e)
+            logger.warning("Verifier failed (treating as valid): %s", e)
             return {"validation": {"valid": True, "warning": str(e)}}
 
     async def visualizer_node(state: SqlAnalyticsState):
@@ -317,7 +367,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
         try:
-            response = await _invoke_model(llm, messages)
+            response, usage = await _invoke_model(llm, messages)
             data = _extract_json(response.content)
             comps = data.get("components", []) if data else []
 
@@ -326,7 +376,11 @@ def build_sql_analytics_graph(config: dict) -> Any:
                 if isinstance(comp, dict) and comp.get("type") == "table" and rows:
                     comp["rows"] = rows[:200]
 
-            return {"components": comps, "messages": [response]}
+            return {
+                "components": comps,
+                "messages": [response],
+                "_token_usage": _acc_tokens(state, usage),
+            }
         except Exception as e:
             logger.error("Visualizer failed: %s", e)
             # Fallback: build table programmatically
@@ -372,7 +426,10 @@ def build_sql_analytics_graph(config: dict) -> Any:
                     "user_id": metadata.get("user_id", "anonymous"),
                     "graph_name": metadata.get("graph_name", "sql_analytics"),
                     "tool_calls": tool_calls,
-                    "token_usage": {"input_tokens": 0, "output_tokens": 0},
+                    "token_usage": {
+                        "input_tokens": (state.get("_token_usage") or {}).get("input_tokens", 0),
+                        "output_tokens": (state.get("_token_usage") or {}).get("output_tokens", 0),
+                    },
                     "timing_ms": timing_ms,
                     "metadata": {
                         "model_key": metadata.get("model_key", ""),
@@ -414,6 +471,10 @@ def build_sql_analytics_graph(config: dict) -> Any:
         if state.get("error"):
             count = state.get("retry_count", 0)
             if count >= max_retries:
+                # If we have data from a previous successful execution, visualize it
+                sql_result = state.get("sql_result") or {}
+                if isinstance(sql_result, dict) and sql_result.get("rows"):
+                    return "visualizer"
                 return "reflect"
             return "planner"
         return "verifier"
@@ -423,7 +484,8 @@ def build_sql_analytics_graph(config: dict) -> Any:
         if not val.get("valid", True):
             count = state.get("retry_count", 0)
             if count >= max_retries:
-                return "reflect"
+                # Still visualize — we have data, verifier just isn't happy
+                return "visualizer"
             return "planner"
         return "visualizer"
 

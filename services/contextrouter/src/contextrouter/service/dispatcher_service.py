@@ -2,9 +2,14 @@
 
 Implements RouterService dispatcher methods with ContextUnit protocol
 and SecurityScopes-based access control.
+
+Registrations are persisted to Redis so that Router restarts
+automatically restore all project tools and graphs.
 """
 
 from __future__ import annotations
+
+import json
 
 import grpc
 from contextcore import (
@@ -191,6 +196,10 @@ def grpc_stream_error_handler(func):
             )
 
     return wrapper
+
+
+# Redis key prefix for persisted registrations
+_REDIS_PREFIX = "router:registrations"
 
 
 class DispatcherService(router_pb2_grpc.RouterServiceServicer):
@@ -550,6 +559,9 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         if params.graph:
             graph_name = self._register_graph(params.project_id, params.graph)
 
+        # Persist to Redis for restart recovery
+        await self._persist_registration(params.project_id, unit.payload)
+
         logger.info(
             "Project '%s' registered: %d tools, graph=%s",
             params.project_id,
@@ -584,6 +596,7 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
             raise ValueError(f"Invalid DeregisterTools payload: {e}") from e
 
         deregistered = self._deregister_project(params.project_id)
+        await self._remove_persisted_registration(params.project_id)
 
         return make_response(
             payload={
@@ -685,12 +698,127 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         # Remove graph
         graph_name = self._project_graphs.pop(project_id, None)
         if graph_name:
-            # Registry doesn't have a remove method, but we can overwrite
-            # with a no-op or just leave it. For now, log it.
             logger.info("Deregistered graph '%s' (project '%s')", graph_name, project_id)
             deregistered.append(f"graph:{graph_name}")
 
         return deregistered
+
+    # ================================================================
+    # Redis Persistence
+    # ================================================================
+
+    async def _get_redis(self):
+        """Get async Redis client from Router config."""
+        try:
+            import os
+
+            import redis.asyncio as aioredis
+
+            # Prefer explicit REDIS_URL env (always available in systemd .env)
+            url = os.environ.get("REDIS_URL")
+            if not url:
+                config = get_core_config()
+                url = config.redis.url
+            return aioredis.from_url(url, decode_responses=True)
+        except Exception as e:
+            logger.warning("Redis not available for persistence: %s", e)
+            return None
+
+    async def _persist_registration(self, project_id: str, payload: dict):
+        """Save registration payload to Redis for restart recovery."""
+        r = await self._get_redis()
+        if not r:
+            return
+        try:
+            key = f"{_REDIS_PREFIX}:{project_id}"
+            await r.set(key, json.dumps(payload, default=str))
+            logger.debug("Persisted registration for '%s' to Redis", project_id)
+        except Exception as e:
+            logger.warning("Failed to persist registration to Redis: %s", e)
+        finally:
+            await r.aclose()
+
+    async def _remove_persisted_registration(self, project_id: str):
+        """Remove persisted registration from Redis."""
+        r = await self._get_redis()
+        if not r:
+            return
+        try:
+            await r.delete(f"{_REDIS_PREFIX}:{project_id}")
+            logger.debug("Removed persisted registration for '%s'", project_id)
+        except Exception as e:
+            logger.warning("Failed to remove registration from Redis: %s", e)
+        finally:
+            await r.aclose()
+
+    async def restore_registrations(self):
+        """Restore all project registrations from Redis.
+
+        Called once during server startup to recover state after restart.
+        """
+        r = await self._get_redis()
+        if not r:
+            logger.warning("Redis not available — no registrations to restore")
+            return
+
+        try:
+            keys = []
+            async for key in r.scan_iter(f"{_REDIS_PREFIX}:*"):
+                keys.append(key)
+
+            if not keys:
+                logger.info("No persisted registrations found in Redis")
+                return
+
+            logger.info("Restoring %d project registration(s) from Redis...", len(keys))
+
+            for key in keys:
+                project_id = key.split(":", 2)[-1]
+                try:
+                    raw = await r.get(key)
+                    if not raw:
+                        continue
+                    payload = json.loads(raw)
+                    params = RegisterToolsPayload(**payload)
+
+                    # Deregister previous (idempotent)
+                    if params.project_id in self._project_tools:
+                        self._deregister_project(params.project_id)
+
+                    # Re-create tools
+                    registered_tools: list[str] = []
+                    for tool_def in params.tools:
+                        tools = create_tool_from_config(
+                            name=tool_def.name,
+                            tool_type=tool_def.type,
+                            description=tool_def.description,
+                            config=tool_def.config,
+                        )
+                        from contextrouter.modules.tools import register_tool
+
+                        for tool_instance in tools:
+                            register_tool(tool_instance)
+                            registered_tools.append(tool_instance.name)
+
+                    self._project_tools[params.project_id] = registered_tools
+
+                    # Re-register graph
+                    graph_name = None
+                    if params.graph:
+                        graph_name = self._register_graph(params.project_id, params.graph)
+
+                    logger.info(
+                        "Restored project '%s': %d tools, graph=%s",
+                        project_id,
+                        len(registered_tools),
+                        graph_name or "none",
+                    )
+                except Exception as e:
+                    logger.error("Failed to restore project '%s': %s", project_id, e)
+        except Exception as e:
+            logger.error("Failed to scan Redis for registrations: %s", e)
+        finally:
+            await r.aclose()
 
 
 __all__ = ["DispatcherService"]

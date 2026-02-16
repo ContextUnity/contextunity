@@ -68,7 +68,7 @@ class TraceMixin:
                 "graph_name": graph_name or "",
                 "tool_calls": tool_calls or [],
                 "token_usage": token_usage or {},
-                "timing_ms": timing_ms,
+                "timing_ms": timing_ms or 0,
                 "security_flags": security_flags or {},
                 "metadata": metadata or {},
                 "provenance": full_provenance,

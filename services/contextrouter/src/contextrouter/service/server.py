@@ -61,6 +61,9 @@ async def serve():
         logger.info("Router Service starting on :%s (instance=%s)", port, instance_name)
     await server.start()
 
+    # Restore persisted project registrations from Redis
+    await dispatcher.restore_registrations()
+
     # Register in Redis for service discovery
     tenants = cfg.router.tenants
 
