@@ -293,6 +293,15 @@ def discover_all_tools() -> list[BaseTool]:
     except ImportError:
         logger.debug("GCS storage tools unavailable (google-cloud-storage not installed)")
 
+    # Discover Brain trace tools (execution trace logging)
+    try:
+        from contextrouter.modules.tools import brain_trace_tools  # noqa: F401
+
+        # Tools are auto-registered when module is imported
+        logger.debug("Brain trace tools loaded")
+    except ImportError as e:
+        logger.debug(f"Could not import Brain trace tools: {e}")
+
     logger.info(f"Discovered {len(tools)} tools total")
     return tools
 

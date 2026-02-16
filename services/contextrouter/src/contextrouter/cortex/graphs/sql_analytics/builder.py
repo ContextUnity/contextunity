@@ -1,21 +1,26 @@
 """Builder for the SQL component analytics graph.
 
-This graph implements the full ContextMed analytics pipeline (Planner -> Exec -> Verify -> Visualize)
-running remotely in the Router, using project-specific prompts and tools.
+This graph implements the full analytics pipeline:
+    Planner → Exec → Verify → Visualize → Reflect(trace) → END
+
+Runs remotely in Router, using project-specific prompts and tools.
+Trace logging uses the shared log_execution_trace tool from the tool registry.
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import re
+import time
 from typing import Annotated, Any, Sequence, TypedDict
 
-from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 
 from contextrouter.modules.models import model_registry
-from contextrouter.modules.tools import discover_all_tools
+from contextrouter.modules.tools import discover_all_tools, get_tool
 
 logger = logging.getLogger(__name__)
 
@@ -27,20 +32,22 @@ logger = logging.getLogger(__name__)
 
 class SqlAnalyticsState(TypedDict):
     """State for SQL analytics graph."""
+
     messages: Annotated[Sequence[BaseMessage], add_messages]
     metadata: dict[str, Any]
 
-    # Pipeline data (shared with NSZU logic)
+    # Pipeline data
     sql: str
     purpose: str
     format: str
     sql_result: dict[str, Any]
     validation: dict[str, Any]
     components: list[dict[str, Any]]
-    
+
     # Control
     error: str
     retry_count: int
+    _start_ts: float
 
 
 # ============================================================================
@@ -55,14 +62,14 @@ def _extract_json(text: str) -> dict:
         return json.loads(text)
     except json.JSONDecodeError:
         pass
-    
+
     match = re.search(r"```(?:json)?\s*\n?(.*?)```", text, re.DOTALL)
     if match:
         try:
             return json.loads(match.group(1).strip())
         except json.JSONDecodeError:
             pass
-            
+
     start = text.find("{")
     end = text.rfind("}")
     if start != -1 and end > start:
@@ -70,7 +77,7 @@ def _extract_json(text: str) -> dict:
             return json.loads(text[start : end + 1])
         except json.JSONDecodeError:
             pass
-            
+
     return {}
 
 
@@ -81,12 +88,12 @@ def _extract_json(text: str) -> dict:
 
 def build_sql_analytics_graph(config: dict) -> Any:
     """Build the SQL analytics graph based on registration config."""
-    
+
     # 1. Config & Prompts
     planner_prompt = config.get("planner_prompt", "You are a helpful analyst.")
     verifier_prompt = config.get("verifier_prompt", "")
     visualizer_prompt = config.get("visualizer_prompt", "")
-    
+
     tool_names = config.get("tool_bindings", [])
     default_model_key = config.get("model_key")
     max_retries = config.get("max_retries", 2)
@@ -98,102 +105,110 @@ def build_sql_analytics_graph(config: dict) -> Any:
         if name in all_tools:
             sql_tool = all_tools[name]
             break
-            
+
     if not sql_tool and tool_names:
         logger.warning(f"SQL Tool '{tool_names[0]}' not found in registry")
 
     # 3. Nodes
 
     async def planner_node(state: SqlAnalyticsState):
+        # Record pipeline start time on first entry
+        updates: dict[str, Any] = {}
+        if not state.get("_start_ts"):
+            updates["_start_ts"] = time.monotonic()
+
         messages = state["messages"]
         metadata = state.get("metadata") or {}
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
-        
+
         # Increment retry count if returning from error
         current_retry = state.get("retry_count", 0)
         if state.get("error"):
-             current_retry += 1
-        
+            current_retry += 1
+
         # Prepare context
         sys_msg = SystemMessage(content=planner_prompt)
         history = list(messages)
-        
+
         if state.get("error") and state.get("sql"):
-            history.append(HumanMessage(
-                content=f"Previous SQL failed:\nSQL: {state['sql']}\nError: {state['error']}\nFix it."
-            ))
-            
+            history.append(
+                HumanMessage(
+                    content=f"Previous SQL failed:\nSQL: {state['sql']}\nError: {state['error']}\nFix it."
+                )
+            )
+
         try:
             input_msgs = [sys_msg] + history
-            response = await llm.ainvoke(input_msgs) # Implicit json_mode request via prompt
-            
+            response = await llm.ainvoke(input_msgs)
+
             data = _extract_json(response.content)
-            
+
             if not data:
                 return {
+                    **updates,
                     "error": "Failed to parse JSON response from planner",
                     "sql": "",
-                    "retry_count": current_retry
+                    "retry_count": current_retry,
+                    "iteration": current_retry + 1,
                 }
-                
+
             return {
+                **updates,
                 "sql": data.get("sql", ""),
                 "purpose": data.get("purpose", ""),
                 "format": data.get("format", "table"),
-                "error": "", 
+                "error": "",
                 "messages": [response],
-                "retry_count": current_retry
+                "retry_count": current_retry,
+                "iteration": current_retry + 1,
             }
         except Exception as e:
-            return {"error": str(e), "retry_count": current_retry}
+            return {**updates, "error": str(e), "retry_count": current_retry}
 
     async def execute_node(state: SqlAnalyticsState):
         if not sql_tool:
             return {"error": "No SQL tool configured", "sql_result": {}}
-            
+
         sql = state.get("sql")
         if not sql:
             return {"error": "No SQL to execute", "sql_result": {}}
 
         try:
             res = await sql_tool.ainvoke(sql)
-            
+
             if isinstance(res, str):
                 try:
                     res = json.loads(res)
-                except:
+                except Exception:
                     pass
-            
+
             if not isinstance(res, dict):
                 res = {"raw_output": res}
-            
+
             # Check for tool error convention
             if res.get("error"):
-                 return {"error": res["error"], "sql_result": {}}
-                
+                return {"error": res["error"], "sql_result": {}}
+
             return {"sql_result": res, "error": ""}
-            
+
         except Exception as e:
-             return {"error": str(e), "sql_result": {}}
+            return {"error": str(e), "sql_result": {}}
 
     async def verifier_node(state: SqlAnalyticsState):
         if not verifier_prompt:
-             return {"validation": {"valid": True}}
-             
+            return {"validation": {"valid": True}}
+
         sql = state.get("sql")
         res = state.get("sql_result")
-        prompt = f"SQL: {sql}\nResult: {str(res)[:1000]}..." 
-        
-        messages = [
-            SystemMessage(content=verifier_prompt),
-            HumanMessage(content=prompt)
-        ]
-        
+        prompt = f"SQL: {sql}\nResult: {str(res)[:1000]}..."
+
+        messages = [SystemMessage(content=verifier_prompt), HumanMessage(content=prompt)]
+
         metadata = state.get("metadata") or {}
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
-        
+
         try:
             response = await llm.ainvoke(messages)
             data = _extract_json(response.content)
@@ -204,28 +219,25 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
     async def visualizer_node(state: SqlAnalyticsState):
         if not visualizer_prompt:
-             return {"components": [{"type": "table", "data": state.get("sql_result")}]}
+            return {"components": [{"type": "table", "data": state.get("sql_result")}]}
 
         sql_result = state.get("sql_result")
         metadata = state.get("metadata") or {}
-        
+
         # User question context
         user_q = "Results available."
         for m in reversed(state["messages"]):
             if isinstance(m, HumanMessage):
                 user_q = m.content
                 break
-        
+
         prompt = f"User Question: {user_q}\nData: {json.dumps(sql_result, default=str)[:3000]}"
-        
-        messages = [
-            SystemMessage(content=visualizer_prompt),
-            HumanMessage(content=prompt)
-        ]
-        
+
+        messages = [SystemMessage(content=visualizer_prompt), HumanMessage(content=prompt)]
+
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
-        
+
         try:
             response = await llm.ainvoke(messages)
             data = _extract_json(response.content)
@@ -235,44 +247,105 @@ def build_sql_analytics_graph(config: dict) -> Any:
             logger.error("Visualizer failed: %s", e)
             return {"components": [{"type": "error", "content": str(e)}]}
 
+    # ── Reflect node (trace logging via tool) ────────────────────────
+
+    async def reflect_node(state: SqlAnalyticsState):
+        """Log execution trace via log_execution_trace tool."""
+        trace_tool = get_tool("log_execution_trace")
+        if not trace_tool:
+            logger.warning("log_execution_trace tool not found, skipping trace")
+            return {}
+
+        pipeline_start = state.get("_start_ts") or time.monotonic()
+        timing_ms = int((time.monotonic() - pipeline_start) * 1000)
+        metadata = state.get("metadata") or {}
+
+        # Build tool_calls summary from pipeline steps
+        tool_calls = []
+        if state.get("sql"):
+            tool_calls.append({"tool": "planner", "status": "ok"})
+        if state.get("sql_result"):
+            tool_calls.append(
+                {
+                    "tool": "execute_sql",
+                    "status": "error" if state.get("error") else "ok",
+                    "row_count": state.get("sql_result", {}).get("row_count", 0),
+                }
+            )
+        if state.get("validation"):
+            tool_calls.append({"tool": "verifier", "status": "ok"})
+        if state.get("components"):
+            tool_calls.append({"tool": "visualizer", "status": "ok"})
+
+        try:
+            await trace_tool.ainvoke(
+                {
+                    "tenant_id": metadata.get("tenant_id", "default"),
+                    "agent_id": metadata.get("agent_id", "sql_analytics"),
+                    "session_id": metadata.get("session_id", ""),
+                    "user_id": metadata.get("user_id", "anonymous"),
+                    "graph_name": metadata.get("graph_name", "sql_analytics"),
+                    "tool_calls": tool_calls,
+                    "token_usage": {"input_tokens": 0, "output_tokens": 0},
+                    "timing_ms": timing_ms,
+                    "metadata": {
+                        "model_key": metadata.get("model_key", ""),
+                        "sql": state.get("sql", "")[:500],
+                        "format": state.get("format", ""),
+                        "purpose": state.get("purpose", ""),
+                        "error": state.get("error", ""),
+                        "retry_count": state.get("retry_count", 0),
+                    },
+                    "provenance": [
+                        f"agent:{metadata.get('agent_id', 'sql_analytics')}",
+                        "router:sql_analytics:execute",
+                    ],
+                }
+            )
+        except Exception as e:
+            logger.warning("Failed to log trace: %s", e)
+
+        return {}
+
     # 4. Graph Structure
     workflow = StateGraph(SqlAnalyticsState)
-    
+
     workflow.add_node("planner", planner_node)
     workflow.add_node("execute_sql", execute_node)
     workflow.add_node("verifier", verifier_node)
     workflow.add_node("visualizer", visualizer_node)
-    
+    workflow.add_node("reflect", reflect_node)
+
     workflow.set_entry_point("planner")
-    
+
     # Conditional logic
     def after_planner(state):
         if state.get("error") and not state.get("sql"):
-             # If completely failed to generate SQL (e.g. LLM error)
-             return END 
+            return "reflect"  # Log trace even on failure
         return "execute_sql"
-        
+
     def after_execute(state):
         if state.get("error"):
-             count = state.get("retry_count", 0)
-             if count >= max_retries:
-                 return END
-             return "planner"
+            count = state.get("retry_count", 0)
+            if count >= max_retries:
+                return "reflect"
+            return "planner"
         return "verifier"
-        
+
     def after_verifier(state):
         val = state.get("validation", {})
         if not val.get("valid", True):
-             count = state.get("retry_count", 0)
-             if count >= max_retries:
-                 return END
-             return "planner"
+            count = state.get("retry_count", 0)
+            if count >= max_retries:
+                return "reflect"
+            return "planner"
         return "visualizer"
 
     workflow.add_conditional_edges("planner", after_planner)
     workflow.add_conditional_edges("execute_sql", after_execute)
     workflow.add_conditional_edges("verifier", after_verifier)
-    
-    workflow.add_edge("visualizer", END)
-    
+
+    workflow.add_edge("visualizer", "reflect")
+    workflow.add_edge("reflect", END)
+
     return workflow.compile()

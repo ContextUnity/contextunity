@@ -58,9 +58,18 @@ def _validate_dispatcher_access(
         raise PermissionError(str(e)) from e
 
     # If caller provided unit scopes, enforce capability checks against unit.
+    # NOTE: we use token_builder.verify_unit_access directly (not access.verify_unit_read)
+    # because verify_unit_read also checks config.read_permission (brain:read by default)
+    # which is irrelevant for dispatcher operations.
     if unit.security and (unit.security.read or unit.security.write):
         try:
-            access.verify_unit_read(unit, token)
+            from contextcore import TokenBuilder
+
+            tb = TokenBuilder(
+                enabled=config.security.enabled,
+                private_key_path=config.security.private_key_path,
+            )
+            tb.verify_unit_access(token, unit, operation="read")
         except PermissionError as e:
             raise PermissionError(str(e)) from e
 
@@ -201,18 +210,20 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
                 # Good
                 pass
             elif project_graph := self._project_graphs.get(graph_name):
-                 # Maybe user passed project_id as agent_id?
-                 graph_name = project_graph
+                # Maybe user passed project_id as agent_id?
+                graph_name = project_graph
             else:
-                 # Check if the registry has a graph with this name directly
-                 if not graph_registry.has(graph_name):
-                     # Fallback: check if tenant has a default graph
-                     default_graph = self._project_graphs.get(params.tenant_id)
-                     if default_graph:
-                         logger.info(f"Using default graph '{default_graph}' for tenant '{params.tenant_id}'")
-                         graph_name = default_graph
-                     else:
-                         raise ValueError(f"Graph '{graph_name}' not found")
+                # Check if the registry has a graph with this name directly
+                if not graph_registry.has(graph_name):
+                    # Fallback: check if tenant has a default graph
+                    default_graph = self._project_graphs.get(params.tenant_id)
+                    if default_graph:
+                        logger.info(
+                            f"Using default graph '{default_graph}' for tenant '{params.tenant_id}'"
+                        )
+                        graph_name = default_graph
+                    else:
+                        raise ValueError(f"Graph '{graph_name}' not found")
 
         builder = graph_registry.get(graph_name)
         graph = builder()
@@ -220,18 +231,18 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         # Inject project config if available to preserve agent persona
         # (e.g. inject planner_prompt as system_prompt)
         project_config = self._project_configs.get(params.tenant_id, {})
-        
+
         execution_input = params.input.copy()
-        
+
         # Ensure metadata exists
         metadata = execution_input.get("metadata", {})
         if not isinstance(metadata, dict):
             metadata = {}
-            
+
         # Inject planner_prompt as system_prompt if not already present
         if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
-             metadata["system_prompt"] = project_config["planner_prompt"]
-             
+            metadata["system_prompt"] = project_config["planner_prompt"]
+
         execution_input["metadata"] = metadata
 
         # Set context token for tools
