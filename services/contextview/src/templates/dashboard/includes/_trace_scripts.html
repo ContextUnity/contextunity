@@ -1,0 +1,246 @@
+{# Trace Detail — JavaScript controllers for modals #}
+
+<script>
+    /* ── Helpers ── */
+    function formatMs(ms) {
+        if (!ms) return '—';
+        if (ms < 1000) return ms + 'ms';
+        if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
+        var m = Math.floor(ms / 60000);
+        var s = ((ms % 60000) / 1000).toFixed(1);
+        return m + 'm ' + s + 's';
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        var div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    /* ── Step Modal ── */
+    function openStepModal(num) {
+        var dataEl = document.getElementById('step-data-' + num);
+        var argsEl = document.getElementById('step-args-' + num);
+        var resultEl = document.getElementById('step-result-' + num);
+        if (!dataEl) return;
+
+        var data = JSON.parse(dataEl.textContent);
+
+        // Step number circle
+        var numEl = document.getElementById('modal-step-num');
+        numEl.textContent = data.num;
+        numEl.style.background = data.status === 'error' ? 'var(--cm-danger)'
+            : data.status === 'ok' ? 'var(--cm-success)' : 'var(--cm-accent)';
+
+        // Type-specific icon for the circle
+        var typeIcons = { system: '🔧', user: '👤', assistant: '🤖', tool: '🔄' };
+        if (typeIcons[data.type]) {
+            numEl.textContent = typeIcons[data.type];
+            numEl.style.fontSize = '0.9rem';
+        }
+
+        document.getElementById('modal-tool-name').textContent = data.tool;
+
+        // Status badge
+        var statusMap = {
+            ok: '<span class="cu-badge cu-badge-emerald">✓ ok</span>',
+            error: '<span class="cu-badge cu-badge-rose">✗ error</span>',
+            pending: '<span class="cu-badge cu-badge-amber">⏳ pending</span>',
+            call: '<span class="cu-badge cu-badge-amber">→ call</span>',
+        };
+        document.getElementById('modal-status').innerHTML =
+            statusMap[data.status] || '<span class="cu-badge cu-badge-indigo">→ ' + data.status + '</span>';
+
+        // Metrics
+        var parts = [];
+        if (data.tokens) parts.push('<span style="color:#818cf8">⬡</span> ' + data.tokens + ' tokens');
+        if (data.cost_usd) parts.push('<span style="color:var(--cm-success)">$' + data.cost_usd + '</span>');
+        if (data.timing_ms) parts.push(formatMs(data.timing_ms));
+        document.getElementById('modal-metrics').innerHTML = parts.join(' · ');
+
+        // Tab labels — context-aware
+        var tabArgs = document.getElementById('tab-args');
+        var tabResult = document.getElementById('tab-result');
+
+        if (data.type === 'tool') {
+            tabArgs.innerHTML = '📤 Request (args)';
+            tabResult.innerHTML = '📥 Response (result)';
+        } else if (data.type === 'assistant') {
+            tabArgs.innerHTML = '🤖 LLM Output';
+            tabResult.innerHTML = '📥 Details';
+        } else if (data.type === 'user') {
+            tabArgs.innerHTML = '👤 User Message';
+            tabResult.innerHTML = '📥 Details';
+        } else if (data.type === 'system') {
+            tabArgs.innerHTML = '🔧 System Prompt';
+            tabResult.innerHTML = '📥 Details';
+        } else {
+            tabArgs.innerHTML = '📤 Request';
+            tabResult.innerHTML = '📥 Response';
+        }
+
+        // Content
+        var argsContent = (argsEl ? argsEl.textContent.trim() : '') || '(no arguments)';
+        var resultContent = (resultEl ? resultEl.textContent.trim() : '') || '(no result data stored)';
+
+        document.getElementById('modal-args-content').textContent = argsContent;
+        document.getElementById('modal-result-content').textContent = resultContent;
+
+        // Show/hide result tab based on whether there's result data
+        tabResult.style.display = data.has_result ? 'block' : 'none';
+
+        switchTab('args');
+        document.getElementById('step-modal').style.display = 'block';
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeStepModal() {
+        document.getElementById('step-modal').style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    function switchTab(tab) {
+        var isArgs = tab === 'args';
+        ['args', 'result'].forEach(function (t) {
+            var btn = document.getElementById('tab-' + t);
+            var content = document.getElementById('modal-' + t + '-content');
+            var active = (t === 'args') === isArgs;
+            btn.style.borderBottomColor = active ? 'var(--cm-accent)' : 'transparent';
+            btn.style.color = active ? 'var(--cm-accent)' : 'var(--cm-text-secondary)';
+            content.style.display = active ? 'block' : 'none';
+        });
+    }
+
+    /* ── Graph Modal ── */
+    function openGraphModal() {
+        var dataEl = document.getElementById('graph-info-data');
+        if (!dataEl) return;
+        var info = JSON.parse(dataEl.textContent);
+
+        document.getElementById('graph-modal-name').textContent = info.name;
+
+        var body = document.getElementById('graph-modal-body');
+        var h = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem 1.5rem; margin-bottom:1rem">';
+        var fields = [
+            ['Agent', info.agent_id], ['Service', info.agent_service],
+            ['Model', info.model_key], ['Platform', info.platform],
+            ['Iterations', info.iterations], ['Messages', info.message_count],
+            ['Duration', formatMs(info.timing_ms)], ['Tokens', info.tokens_total],
+        ];
+        fields.forEach(function (f) {
+            h += '<div><span style="color:var(--cm-muted)">' + f[0] + ':</span> <strong>' + f[1] + '</strong></div>';
+        });
+        h += '</div>';
+
+        // ContextZero shield status
+        if (info.shield_enabled) {
+            h += '<div style="margin-bottom:0.75rem; padding:0.5rem 0.75rem; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2); border-radius:8px; display:flex; align-items:center; gap:0.5rem">';
+            h += '<span style="font-size:1.1rem">🛡️</span>';
+            h += '<div><div style="font-size:0.78rem; font-weight:600; color:#10b981">ContextZero PII Shield Active</div>';
+            h += '<div style="font-size:0.68rem; color:var(--cm-muted)">User data was masked before sending to LLM, then unmasked in the response</div></div>';
+            h += '</div>';
+        }
+
+        // Tool lists
+        [['Allowed Tools', info.allowed_tools, 'cu-badge-emerald'], ['Denied Tools', info.denied_tools, 'cu-badge-rose']].forEach(function (cfg) {
+            if (cfg[1] && cfg[1].length) {
+                h += '<div style="margin-bottom:0.75rem"><span style="color:var(--cm-muted); font-size:0.72rem; font-weight:600; text-transform:uppercase">' + cfg[0] + ':</span><div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.35rem">';
+                cfg[1].forEach(function (t) { h += '<span class="cu-badge ' + cfg[2] + '">' + t + '</span>'; });
+                h += '</div></div>';
+            }
+        });
+
+        // Graph node execution flow
+        h += '<div style="margin-top:1rem; padding:0.75rem; background:var(--cm-surface-elevated); border-radius:10px; font-size:0.78rem">';
+        h += '<div style="color:var(--cm-muted); font-size:0.68rem; font-weight:600; text-transform:uppercase; margin-bottom:0.5rem">Graph Execution Flow</div>';
+        h += '<div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap">';
+
+        if (info.graph_flow && info.graph_flow.length) {
+            h += '<span class="cu-badge cu-badge-indigo">🤖 Start</span>';
+            info.graph_flow.forEach(function (node) {
+                h += '<span style="color:var(--cm-muted)">→</span>';
+                var cls = 'cu-badge-slate';
+                if (node.indexOf('LLM') >= 0 || node.indexOf('Response') >= 0) cls = 'cu-badge-cyan';
+                else if (node.indexOf('sql') >= 0 || node.indexOf('SQL') >= 0 || node.indexOf('execute') >= 0) cls = 'cu-badge-amber';
+                else if (node.indexOf('valid') >= 0 || node.indexOf('verif') >= 0) cls = 'cu-badge-indigo';
+                var shieldIcon = '';
+                if (info.shield_enabled && (node.indexOf('LLM') >= 0 || cls === 'cu-badge-cyan')) {
+                    shieldIcon = ' 🛡️';
+                }
+                h += '<span class="cu-badge ' + cls + '">' + node + shieldIcon + '</span>';
+            });
+            h += '<span style="color:var(--cm-muted)">→</span><span class="cu-badge cu-badge-emerald">✓ END</span>';
+        } else {
+            h += '<span class="cu-badge cu-badge-indigo">🤖 Agent Init</span><span style="color:var(--cm-muted)">→</span>';
+            for (var i = 1; i <= info.iterations; i++) {
+                h += '<span class="cu-badge cu-badge-slate">Iteration ' + i + '</span>';
+                if (i < info.iterations) h += '<span style="color:var(--cm-muted)">→</span>';
+            }
+            h += '<span style="color:var(--cm-muted)">→</span><span class="cu-badge cu-badge-emerald">✓ Complete</span>';
+        }
+        h += '</div></div>';
+
+        body.innerHTML = h;
+        document.getElementById('graph-modal').style.display = 'block';
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeGraphModal() {
+        document.getElementById('graph-modal').style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    /* ── Messages Flow Modal ── */
+    var roleColors = {
+        system: { bg: 'rgba(100,116,139,0.12)', border: '#64748b', icon: '🔧' },
+        user: { bg: 'rgba(129,140,248,0.12)', border: '#818cf8', icon: '👤' },
+        assistant: { bg: 'rgba(34,211,238,0.12)', border: '#22d3ee', icon: '🤖' },
+        tool: { bg: 'rgba(251,191,36,0.12)', border: '#fbbf24', icon: '⚙️' },
+    };
+
+    function openMessagesModal() {
+        var dataEl = document.getElementById('messages-flow-data');
+        if (!dataEl) return;
+        var messages = JSON.parse(dataEl.textContent);
+        var body = document.getElementById('messages-modal-body');
+        var h = '';
+
+        messages.forEach(function (msg, idx) {
+            var c = roleColors[msg.role] || roleColors.system;
+            var isLast = idx === messages.length - 1;
+            h += '<div style="display:flex; gap:0.75rem; margin-bottom:' + (isLast ? '0' : '0.25rem') + '">';
+            h += '<div style="display:flex; flex-direction:column; align-items:center; min-width:24px">';
+            h += '<div style="width:24px; height:24px; border-radius:50%; background:' + c.bg + '; border:2px solid ' + c.border + '; display:flex; align-items:center; justify-content:center; font-size:0.7rem; flex-shrink:0">' + c.icon + '</div>';
+            if (!isLast) h += '<div style="width:2px; flex:1; background:var(--cm-border); min-height:8px"></div>';
+            h += '</div>';
+            h += '<div style="flex:1; padding-bottom:' + (isLast ? '0' : '0.75rem') + '">';
+            h += '<div style="font-size:0.72rem; font-weight:700; color:' + c.border + '; text-transform:uppercase; margin-bottom:0.2rem">' + msg.label + '</div>';
+            h += '<div style="font-size:0.8rem; color:var(--cm-text-secondary); line-height:1.5; padding:0.5rem 0.75rem; background:' + c.bg + '; border-radius:8px; border-left:3px solid ' + c.border + '">';
+            h += '<pre class="mono" style="margin:0; white-space:pre-wrap; word-break:break-all; font-size:0.75rem">' + escapeHtml(msg.content) + '</pre>';
+            h += '</div></div></div>';
+        });
+
+        if (!messages.length) {
+            h = '<div style="text-align:center; color:var(--cm-muted); padding:2rem">No message data available for this trace</div>';
+        }
+
+        body.innerHTML = h;
+        document.getElementById('messages-modal').style.display = 'block';
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeMessagesModal() {
+        document.getElementById('messages-modal').style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    /* ── Global: close all modals on Esc ── */
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            closeStepModal();
+            closeGraphModal();
+            closeMessagesModal();
+        }
+    });
+</script>

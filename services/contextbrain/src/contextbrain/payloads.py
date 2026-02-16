@@ -188,6 +188,7 @@ class LogTracePayload(BaseModel):
     timing_ms: Optional[int] = None
     security_flags: dict[str, Any] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    provenance: list[str] = Field(default_factory=list)
 
 
 class GetTracesPayload(BaseModel):

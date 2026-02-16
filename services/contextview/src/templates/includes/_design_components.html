@@ -1,0 +1,316 @@
+{# Design System — Part 2: UI Components #}
+{# Badges, buttons, forms, pills, modals, animations, scrollbar, utilities #}
+<style>
+    /* ── Badges ── */
+    .cu-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.15rem 0.5rem;
+        border-radius: 6px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        font-family: 'JetBrains Mono', monospace;
+    }
+
+    .cu-badge-indigo {
+        background: rgba(99, 102, 241, 0.12);
+        color: #818cf8;
+    }
+
+    .cu-badge-violet {
+        background: rgba(139, 92, 246, 0.12);
+        color: #a78bfa;
+    }
+
+    .cu-badge-emerald {
+        background: rgba(16, 185, 129, 0.12);
+        color: #34d399;
+    }
+
+    .cu-badge-amber {
+        background: rgba(245, 158, 11, 0.12);
+        color: #fbbf24;
+    }
+
+    .cu-badge-rose {
+        background: rgba(244, 63, 94, 0.12);
+        color: #fb7185;
+    }
+
+    .cu-badge-cyan {
+        background: rgba(6, 182, 212, 0.12);
+        color: #22d3ee;
+    }
+
+    .cu-badge-slate {
+        background: rgba(100, 116, 139, 0.12);
+        color: #94a3b8;
+    }
+
+    /* ── Buttons ── */
+    .cu-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.45rem 1rem;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        border: none;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        text-decoration: none;
+    }
+
+    .cu-btn-primary {
+        background: linear-gradient(135deg, var(--cm-gradient-start), var(--cm-gradient-end));
+        color: white;
+        box-shadow: 0 2px 8px rgba(99, 102, 241, 0.25);
+    }
+
+    .cu-btn-primary:hover {
+        box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+        transform: translateY(-1px);
+    }
+
+    .cu-btn-ghost {
+        background: transparent;
+        color: var(--cm-muted);
+        border: 1px solid var(--cm-border);
+    }
+
+    .cu-btn-ghost:hover {
+        color: var(--cm-text);
+        background: var(--cm-surface-elevated);
+    }
+
+    /* ── Forms ── */
+    .cu-input,
+    .cu-select {
+        width: 100%;
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--cm-border);
+        border-radius: 8px;
+        background: var(--cm-surface);
+        color: var(--cm-text);
+        font-size: 0.82rem;
+        font-family: inherit;
+        transition: all 0.2s ease;
+        outline: none;
+    }
+
+    .cu-input:focus,
+    .cu-select:focus {
+        border-color: var(--cm-accent);
+        box-shadow: 0 0 0 3px var(--cm-accent-glow);
+    }
+
+    .cu-label {
+        display: block;
+        font-size: 0.65rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--cm-muted);
+        margin-bottom: 0.25rem;
+    }
+
+    /* ── Section headers ── */
+    .cu-section-title {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--cm-muted);
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin: 1.25rem 0 0.75rem;
+    }
+
+    /* ── Empty state ── */
+    .cu-empty {
+        padding: 3rem 1rem;
+        text-align: center;
+        color: var(--cm-muted);
+        font-size: 0.88rem;
+    }
+
+    /* ── Pills ── */
+    .cu-pills {
+        display: flex;
+        gap: 0.25rem;
+        background: var(--cm-surface-elevated);
+        padding: 0.2rem;
+        border-radius: 8px;
+        border: 1px solid var(--cm-border);
+    }
+
+    .cu-pill {
+        padding: 0.3rem 0.7rem;
+        border-radius: 6px;
+        font-size: 0.72rem;
+        font-weight: 500;
+        color: var(--cm-muted);
+        text-decoration: none;
+        transition: all 0.2s;
+        cursor: pointer;
+        border: none;
+        background: transparent;
+        font-family: inherit;
+    }
+
+    .cu-pill:hover {
+        color: var(--cm-text);
+        background: var(--cm-surface);
+    }
+
+    .cu-pill.active {
+        color: var(--cm-text);
+        background: var(--cm-surface);
+        box-shadow: var(--cm-shadow-sm);
+    }
+
+    /* ── Modals (shared) ── */
+    .cu-modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        background: rgba(0, 0, 0, 0.7);
+        backdrop-filter: blur(4px);
+        animation: fadeIn 0.15s ease-out;
+    }
+
+    .cu-modal-box {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        max-height: 85vh;
+        background: var(--cm-surface);
+        border: 1px solid var(--cm-border);
+        border-radius: 16px;
+        box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .cu-modal-header {
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid var(--cm-border);
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex-shrink: 0;
+    }
+
+    .cu-modal-close {
+        background: none;
+        border: none;
+        color: var(--cm-muted);
+        font-size: 1.2rem;
+        cursor: pointer;
+        padding: 0.25rem;
+        line-height: 1;
+    }
+
+    /* ── Animations ── */
+    @keyframes fadeIn {
+        from {
+            opacity: 0;
+        }
+
+        to {
+            opacity: 1;
+        }
+    }
+
+    @keyframes fadeInUp {
+        from {
+            opacity: 0;
+            transform: translateY(10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .animate-in {
+        animation: fadeInUp 0.35s ease-out both;
+    }
+
+    .animate-in-delay-1 {
+        animation-delay: 0.05s;
+    }
+
+    .animate-in-delay-2 {
+        animation-delay: 0.10s;
+    }
+
+    .animate-in-delay-3 {
+        animation-delay: 0.15s;
+    }
+
+    .animate-in-delay-4 {
+        animation-delay: 0.20s;
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: var(--cm-border);
+        border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--cm-muted);
+    }
+
+    /* ── Utilities ── */
+    .text-gradient {
+        background: linear-gradient(135deg, var(--cm-gradient-start), var(--cm-gradient-end));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }
+
+    .glow-border {
+        box-shadow: var(--cm-shadow-glow);
+    }
+
+    /* ── Session timeline links ── */
+    .session-link,
+    .session-link-current {
+        padding: 0.35rem 0.6rem;
+        border-radius: 8px;
+        font-size: 0.72rem;
+        text-decoration: none;
+        transition: all 0.2s;
+    }
+
+    .session-link {
+        background: var(--cm-surface-elevated);
+        color: var(--cm-text-secondary);
+        border: 1px solid var(--cm-border);
+    }
+
+    .session-link-current {
+        background: var(--cm-accent-glow);
+        color: var(--cm-accent);
+        border: 1px solid var(--cm-accent);
+        font-weight: 700;
+    }
+</style>

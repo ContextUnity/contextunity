@@ -161,21 +161,24 @@ pip install contextbrain[vertex]
 
 ```bash
 # Required
-export BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"
+export BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"  # or DATABASE_URL
+
+# Server Configuration
+export BRAIN_PORT=50051
+export BRAIN_SCHEMA="brain"
+export BRAIN_TENANTS="tenant1,tenant2"   # Comma-separated list of allowed tenants
+export BRAIN_NEWS_ENGINE=true            # Enable news engine tables
 
 # Embeddings (choose one)
 export EMBEDDER_TYPE="openai"            # OpenAI text-embedding-3-small (1536 dims)
 export EMBEDDER_TYPE="local"             # Local SentenceTransformers (768 dims)
 # If not set: auto-selects OpenAI if OPENAI_API_KEY exists, otherwise local
 
+export PGVECTOR_DIM=1536                 # Must match embedder! (1536 for OpenAI, 768 for local)
 export OPENAI_API_KEY="sk-..."           # Required for OpenAI embeddings
 
 # Optional: Custom OpenAI model
 export OPENAI_EMBEDDING_MODEL="text-embedding-3-large"  # 3072 dims
-
-# Optional: Vertex AI
-export VERTEX_PROJECT_ID="my-project"
-export VERTEX_LOCATION="us-central1"
 ```
 
 :::note

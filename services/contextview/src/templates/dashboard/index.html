@@ -3,163 +3,331 @@
 {% block title %}Dashboard — ContextUnity{% endblock %}
 
 {% block content %}
+<!-- ── Header ── -->
+<div class="animate-in" style="margin-bottom:1.25rem">
+  <h1 style="font-size:1.6rem; font-weight:800; letter-spacing:-0.02em; margin-bottom:0.15rem">
+    <span class="text-gradient">ContextUnity</span> Dashboard
+  </h1>
+  <p style="font-size:0.82rem; color:var(--cm-muted)">Real-time observability for your AI agent ecosystem</p>
+</div>
+
 <!-- ── KPI strip ── -->
-<div class="flex gap-2.5 my-3.5 flex-wrap">
+<div
+  style="display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:0.6rem; margin-bottom:1.25rem">
 
-  <div
-    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-indigo-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
-    <span class="text-xl">🤖</span>
-    <div class="flex flex-col">
-      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ total_agents }}</span>
-      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Agents</span>
-      <span class="text-[.65rem] text-[--cm-muted]">{{ active_agents }} active</span>
+  <div class="cu-kpi animate-in animate-in-delay-1" style="cursor:pointer"
+    onclick="location.href='{% url 'dashboard:agents_list' %}'">
+    <style>
+      .cu-kpi:nth-child(1)::before {
+        background: linear-gradient(180deg, #818cf8, #6366f1);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(129,140,248,0.12); color:#818cf8">🤖</div>
+    <div>
+      <div class="cu-kpi-value">{{total_agents}}</div>
+      <div class="cu-kpi-label">Agents</div>
+      <div class="cu-kpi-sub">{{active_agents}} active</div>
     </div>
   </div>
 
-  <div
-    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-green-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
-    <span class="text-xl">📊</span>
-    <div class="flex flex-col">
-      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ total_traces }}</span>
-      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Traces</span>
+  <div class="cu-kpi animate-in animate-in-delay-1" style="cursor:pointer"
+    onclick="location.href='{% url 'dashboard:traces_search' %}'">
+    <style>
+      .cu-kpi:nth-child(2)::before {
+        background: linear-gradient(180deg, #34d399, #10b981);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(52,211,153,0.12); color:#34d399">📊</div>
+    <div>
+      <div class="cu-kpi-value">{{total_traces}}</div>
+      <div class="cu-kpi-label">Traces</div>
+      <div class="cu-kpi-sub">{{traces_24h}} last 24h</div>
     </div>
   </div>
 
-  <div
-    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-purple-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
-    <span class="text-xl">💾</span>
-    <div class="flex flex-col">
-      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ total_episodes }}</span>
-      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Episodes</span>
+  <div class="cu-kpi animate-in animate-in-delay-2" style="cursor:pointer"
+    onclick="location.href='{% url 'dashboard:events_search' %}'">
+    <style>
+      .cu-kpi:nth-child(3)::before {
+        background: linear-gradient(180deg, #a78bfa, #8b5cf6);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(167,139,250,0.12); color:#a78bfa">⚡</div>
+    <div>
+      <div class="cu-kpi-value">{{total_episodes}}</div>
+      <div class="cu-kpi-label">Episodes</div>
     </div>
   </div>
 
-  <div
-    class="bg-[--cm-surface] border border-[--cm-border] rounded-xl px-4 py-2.5 flex items-center gap-2.5 flex-1 min-w-[150px] border-l-[3px] border-l-amber-500 hover:-translate-y-0.5 hover:shadow-lg transition-all">
-    <span class="text-xl">🧠</span>
-    <div class="flex flex-col">
-      <span class="text-lg font-extrabold leading-tight tabular-nums">{{ total_knowledge_nodes }}</span>
-      <span class="text-[.68rem] text-[--cm-muted] uppercase tracking-wide">Knowledge Nodes</span>
+  <div class="cu-kpi animate-in animate-in-delay-2" style="cursor:pointer"
+    onclick="location.href='{% url 'dashboard:memory_stats' %}'">
+    <style>
+      .cu-kpi:nth-child(4)::before {
+        background: linear-gradient(180deg, #fbbf24, #f59e0b);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(251,191,36,0.12); color:#fbbf24">🧠</div>
+    <div>
+      <div class="cu-kpi-value">{{total_knowledge_nodes}}</div>
+      <div class="cu-kpi-label">Knowledge</div>
     </div>
   </div>
 
-</div>
-
-<!-- ── Trace breakdown by agent ── -->
-{% if trace_by_agent %}
-<div class="grid grid-cols-1 gap-4 items-start">
-  <div>
-    <div class="text-sm font-bold uppercase tracking-wide text-[--cm-muted] my-4 flex items-center gap-1.5">📊
-      Traces by Agent</div>
-    <div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] overflow-hidden transition-colors">
-      <table class="w-full border-collapse">
-        <thead>
-          <tr class="bg-[--cm-surface-elevated] border-b border-[--cm-border]">
-            <th class="text-left px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Agent</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Traces</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Avg Timing</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for agent_id, stats in trace_by_agent.items %}
-          <tr class="border-b border-[--cm-border] hover:bg-[--cm-surface-elevated] transition-colors">
-            <td class="px-4 py-2 text-sm font-medium font-mono">{{ agent_id }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ stats.count }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ stats.avg_timing_ms }}ms</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-{% endif %}
-
-<!-- ── Knowledge breakdown ── -->
-{% if knowledge_by_kind %}
-<div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start mt-4">
-  <div>
-    <div class="text-sm font-bold uppercase tracking-wide text-[--cm-muted] my-4 flex items-center gap-1.5">🧠
-      Knowledge by Kind</div>
-    <div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] overflow-hidden transition-colors">
-      <table class="w-full border-collapse">
-        <thead>
-          <tr class="bg-[--cm-surface-elevated] border-b border-[--cm-border]">
-            <th class="text-left px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Kind</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Count</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for kind, count in knowledge_by_kind.items %}
-          <tr class="border-b border-[--cm-border] hover:bg-[--cm-surface-elevated] transition-colors">
-            <td class="px-4 py-2 text-sm font-medium">{{ kind }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums font-bold">{{ count }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+  <div class="cu-kpi animate-in animate-in-delay-3">
+    <style>
+      .cu-kpi:nth-child(5)::before {
+        background: linear-gradient(180deg, #22d3ee, #06b6d4);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(34,211,238,0.12); color:#22d3ee">🔤</div>
+    <div>
+      <div class="cu-kpi-value">{{tokens_24h_total}}</div>
+      <div class="cu-kpi-label">Tokens (24h)</div>
+      <div class="cu-kpi-sub">{{total_tokens}} total</div>
     </div>
   </div>
 
-  {% if knowledge_by_source %}
-  <div>
-    <div class="text-sm font-bold uppercase tracking-wide text-[--cm-muted] my-4 flex items-center gap-1.5">📁
-      Knowledge by Source</div>
-    <div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] overflow-hidden transition-colors">
-      <table class="w-full border-collapse">
-        <thead>
-          <tr class="bg-[--cm-surface-elevated] border-b border-[--cm-border]">
-            <th class="text-left px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Source</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Count</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for source, count in knowledge_by_source.items %}
-          <tr class="border-b border-[--cm-border] hover:bg-[--cm-surface-elevated] transition-colors">
-            <td class="px-4 py-2 text-sm font-medium">{{ source }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums font-bold">{{ count }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+  <div class="cu-kpi animate-in animate-in-delay-3">
+    <style>
+      .cu-kpi:nth-child(6)::before {
+        background: linear-gradient(180deg, #fb7185, #f43f5e);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(251,113,133,0.12); color:#fb7185">⏱</div>
+    <div>
+      <div class="cu-kpi-value">{{avg_timing_ms}}ms</div>
+      <div class="cu-kpi-label">Avg Latency</div>
+      <div class="cu-kpi-sub">P95: {{p95_timing_ms}}ms</div>
+    </div>
+  </div>
+
+  <div class="cu-kpi animate-in animate-in-delay-4">
+    <style>
+      .cu-kpi:nth-child(7)::before {
+        background: linear-gradient(180deg, #38bdf8, #0ea5e9);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(56,189,248,0.12); color:#38bdf8">👥</div>
+    <div>
+      <div class="cu-kpi-value">{{unique_sessions}}</div>
+      <div class="cu-kpi-label">Sessions</div>
+      <div class="cu-kpi-sub">{{unique_users}} users</div>
+    </div>
+  </div>
+
+  {% if security_event_count %}
+  <div class="cu-kpi animate-in animate-in-delay-4">
+    <style>
+      .cu-kpi:nth-child(8)::before {
+        background: linear-gradient(180deg, #f59e0b, #d97706);
+      }
+    </style>
+    <div class="cu-kpi-icon" style="background:rgba(245,158,11,0.12); color:#f59e0b">🔐</div>
+    <div>
+      <div class="cu-kpi-value">{{security_event_count}}</div>
+      <div class="cu-kpi-label">Security Events</div>
     </div>
   </div>
   {% endif %}
 </div>
-{% endif %}
 
-<!-- ── Services ── -->
-{% if services %}
-<div class="grid grid-cols-1 gap-4 items-start mt-4">
+<!-- ── Two-column layout ── -->
+<div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; align-items:start">
+
+  <!-- Left: Traces activity chart + traces by agent -->
   <div>
-    <div class="text-sm font-bold uppercase tracking-wide text-[--cm-muted] my-4 flex items-center gap-1.5">🔧
-      Services</div>
-    <div class="bg-[--cm-surface] border border-[--cm-border] rounded-[14px] overflow-hidden transition-colors">
-      <table class="w-full border-collapse">
+    <!-- Activity sparkline -->
+    <div class="cu-card animate-in animate-in-delay-2" style="margin-bottom:1rem">
+      <div class="cu-card-header">
+        <h2>📈 Trace Activity (24h)</h2>
+      </div>
+      <div class="cu-card-body">
+        <canvas id="activity-chart" height="120"></canvas>
+      </div>
+    </div>
+
+    <!-- Traces by agent -->
+    {% if trace_by_agent %}
+    <div class="cu-card animate-in animate-in-delay-3" style="overflow:hidden">
+      <div class="cu-card-header">
+        <h2>📊 Traces by Agent</h2>
+      </div>
+      <table class="cu-table">
         <thead>
-          <tr class="bg-[--cm-surface-elevated] border-b border-[--cm-border]">
-            <th class="text-left px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Service</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Agents</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Active</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Requests</th>
-            <th class="text-right px-4 py-2 text-xs font-semibold text-[--cm-muted] uppercase">Errors</th>
+          <tr>
+            <th>Agent</th>
+            <th style="text-align:right">Traces</th>
+            <th style="text-align:right">Avg Timing</th>
           </tr>
         </thead>
         <tbody>
-          {% for name, svc in services.items %}
-          <tr class="border-b border-[--cm-border] hover:bg-[--cm-surface-elevated] transition-colors">
-            <td class="px-4 py-2 text-sm font-medium font-mono">{{ name }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ svc.total_agents }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums text-green-600">{{ svc.active_agents }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums">{{ svc.total_requests }}</td>
-            <td class="px-4 py-2 text-sm text-right tabular-nums text-red-600">{{ svc.total_errors }}</td>
+          {% for agent_id, stats in trace_by_agent.items %}
+          <tr>
+            <td class="mono" style="font-size:0.78rem">{{agent_id}}</td>
+            <td style="text-align:right"><strong>{{stats.count}}</strong></td>
+            <td style="text-align:right; font-variant-numeric:tabular-nums">{{stats.avg_timing_ms}}ms</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {% endif %}
+  </div>
+
+  <!-- Right: Tool usage + Knowledge + Services -->
+  <div>
+    <!-- Tool usage -->
+    {% if tool_usage %}
+    <div class="cu-card animate-in animate-in-delay-2" style="margin-bottom:1rem">
+      <div class="cu-card-header">
+        <h2>🔧 Top Tools</h2>
+      </div>
+      <div class="cu-card-body">
+        {% for tool_name, count in tool_usage.items %}
+        <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem">
+          <code
+            style="font-size:0.75rem; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">{{tool_name}}</code>
+          <div style="flex:1; height:6px; background:var(--cm-surface-elevated); border-radius:3px; overflow:hidden">
+            <div
+              style="height:100%; background:linear-gradient(90deg, var(--cm-gradient-start), var(--cm-gradient-end)); border-radius:3px; width:{{count}}%; max-width:100%">
+            </div>
+          </div>
+          <span
+            style="font-size:0.72rem; color:var(--cm-muted); min-width:30px; text-align:right; font-variant-numeric:tabular-nums">{{count}}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Knowledge breakdown -->
+    {% if knowledge_by_kind %}
+    <div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem; overflow:hidden">
+      <div class="cu-card-header">
+        <h2>🧠 Knowledge</h2>
+      </div>
+      <table class="cu-table">
+        <thead>
+          <tr>
+            <th>Kind</th>
+            <th style="text-align:right">Count</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for kind, count in knowledge_by_kind.items %}
+          <tr>
+            <td>{{kind}}</td>
+            <td style="text-align:right"><strong>{{count}}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <!-- Services -->
+    {% if services %}
+    <div class="cu-card animate-in animate-in-delay-4" style="overflow:hidden">
+      <div class="cu-card-header">
+        <h2>🔧 Services</h2>
+      </div>
+      <table class="cu-table">
+        <thead>
+          <tr>
+            <th>Service</th>
+            <th style="text-align:right">Agents</th>
+            <th style="text-align:right">Active</th>
+            <th style="text-align:right">Requests</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for name, svc in services.items %}
+          <tr>
+            <td class="mono" style="font-size:0.78rem">{{name}}</td>
+            <td style="text-align:right">{{svc.total_agents}}</td>
+            <td style="text-align:right; color:var(--cm-success)">{{svc.active_agents}}</td>
+            <td style="text-align:right">{{svc.total_requests}}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </div>
 </div>
-{% endif %}
+{% endblock %}
 
+{% block extra_js %}
+<script>
+  // Mini bar chart for trace activity (no external dependency)
+  (function () {
+    const data = {{traces_per_hour_json| safe}};
+  const canvas = document.getElementById('activity-chart');
+  if (!canvas || !data.length) return;
+
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+
+  const w = rect.width;
+  const h = rect.height;
+  const padding = { top: 10, right: 10, bottom: 25, left: 35 };
+  const chartW = w - padding.left - padding.right;
+  const chartH = h - padding.top - padding.bottom;
+
+  const maxVal = Math.max(...data.map(d => d.count), 1);
+  const barW = Math.max(2, (chartW / data.length) - 2);
+
+  // Grid lines
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--cm-border').trim();
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= 4; i++) {
+    const y = padding.top + chartH - (chartH * i / 4);
+    ctx.beginPath();
+    ctx.moveTo(padding.left, y);
+    ctx.lineTo(w - padding.right, y);
+    ctx.stroke();
+  }
+
+  // Y-axis labels
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--cm-muted').trim();
+  ctx.font = '10px Inter, sans-serif';
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i++) {
+    const val = Math.round(maxVal * i / 4);
+    const y = padding.top + chartH - (chartH * i / 4);
+    ctx.fillText(val, padding.left - 5, y + 3);
+  }
+
+  // Bars with gradient
+  const gradient = ctx.createLinearGradient(0, padding.top, 0, padding.top + chartH);
+  gradient.addColorStop(0, '#818cf8');
+  gradient.addColorStop(1, '#6366f1');
+
+  data.forEach((d, i) => {
+    const barH = (d.count / maxVal) * chartH;
+    const x = padding.left + i * (chartW / data.length) + 1;
+    const y = padding.top + chartH - barH;
+
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, [3, 3, 0, 0]);
+    ctx.fill();
+  });
+
+  // X-axis labels (every 4th)
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--cm-muted').trim();
+  ctx.font = '10px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  data.forEach((d, i) => {
+    if (i % 4 === 0 || i === data.length - 1) {
+      const x = padding.left + i * (chartW / data.length) + barW / 2;
+      ctx.fillText(d.hour, x, h - 5);
+    }
+  });
+}) ();
+</script>
 {% endblock %}

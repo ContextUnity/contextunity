@@ -1,0 +1,6 @@
+name: contextunity-infra
+runtime:
+  name: python
+  options:
+    virtualenv: .venv
+description: ContextUnity infrastructure — Proxmox 9 LXC containers

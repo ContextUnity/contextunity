@@ -24,6 +24,7 @@ class TracesMixin:
         timing_ms: int | None = None,
         security_flags: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
+        provenance: list[str] | None = None,
     ) -> str:
         """Log an agent execution trace.
 
@@ -38,11 +39,12 @@ class TracesMixin:
                 """
                 INSERT INTO agent_traces
                     (id, tenant_id, agent_id, session_id, user_id, graph_name,
-                     tool_calls, token_usage, timing_ms, security_flags, metadata)
+                     tool_calls, token_usage, timing_ms, security_flags, metadata,
+                     provenance)
                 VALUES
                     (%(id)s, %(tenant_id)s, %(agent_id)s, %(session_id)s, %(user_id)s,
                      %(graph_name)s, %(tool_calls)s, %(token_usage)s, %(timing_ms)s,
-                     %(security_flags)s, %(metadata)s)
+                     %(security_flags)s, %(metadata)s, %(provenance)s)
                 """,
                 {
                     "id": trace_id,
@@ -56,6 +58,7 @@ class TracesMixin:
                     "timing_ms": timing_ms,
                     "security_flags": Json(security_flags or {}),
                     "metadata": Json(metadata or {}),
+                    "provenance": provenance,
                 },
             )
         return trace_id
@@ -105,7 +108,7 @@ class TracesMixin:
                 f"""
                 SELECT id, tenant_id, agent_id, session_id, user_id, graph_name,
                        tool_calls, token_usage, timing_ms, security_flags,
-                       metadata, created_at
+                       metadata, provenance, created_at
                 FROM agent_traces
                 WHERE {where}
                 ORDER BY created_at DESC

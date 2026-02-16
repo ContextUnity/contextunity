@@ -7,9 +7,12 @@ Core classes:
     MaskingConfig  — configuration for masking rules
     EntityRule     — per-entity-type masking rule
     PostMaskScanner — validates no PII leaked through (optional)
+
+    DEFAULT_MASKING_CONFIG — sensible defaults for Ukrainian + international PII
 """
 
 from contextzero.masking.config import EntityRule, MaskingConfig
+from contextzero.masking.defaults import DEFAULT_MASKING_CONFIG
 from contextzero.masking.masker import PIIMasker
 from contextzero.masking.store import MappingStore
 from contextzero.masking.unmasker import PIIUnmasker
@@ -20,4 +23,6 @@ __all__ = [
     "MappingStore",
     "MaskingConfig",
     "EntityRule",
+    "DEFAULT_MASKING_CONFIG",
 ]
+

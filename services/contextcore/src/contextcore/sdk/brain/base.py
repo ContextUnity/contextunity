@@ -73,7 +73,9 @@ class BrainClientBase:
 
         if self.mode == "grpc":
             _ensure_protos()
-            self.channel = grpc.aio.insecure_channel(self.host)
+            from contextcore.grpc_utils import create_channel
+
+            self.channel = create_channel(self.host)
             self._stub = brain_pb2_grpc.BrainServiceStub(self.channel)
             if commerce_pb2_grpc:
                 self._commerce_stub = commerce_pb2_grpc.CommerceServiceStub(self.channel)

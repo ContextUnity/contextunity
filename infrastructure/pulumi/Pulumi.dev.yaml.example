@@ -1,0 +1,147 @@
+# ContextUnity Infrastructure — Secure Microservices Architecture
+#
+# Architecture:
+#   Data Layer (Stateful)
+#     cu-data (.180):    PostgreSQL 16 (Crown jewels: vectors, checkpoints, workflows)
+#
+#   Infra Layer (Coordination)
+#     cu-infra (.181):   Redis (Cache/Discovery) + Temporal Server (Orchestration)
+#     cu-shield (.182):  ContextShield (Security Authority, Key Master).
+#                        Only this service holds private keys.
+#
+#   App Layer (Stateless, Scalable)
+#     cu-brain (.183):   ContextBrain (Knowledge/RAG) check
+#     cu-router (.184):  ContextRouter (LangGraph Agent) check
+#     cu-worker (.185):  ContextWorker (Temporal Workers) check
+#     cu-view (.186):    ContextView (Dashboard) check
+#     cu-zero (.187):    ContextZero (Privacy Proxy) + Workshop (MCP) check
+#
+# Scale:
+#   Apps are stateless. Add cu-router-2, cu-worker-2 etc as needed.
+#   All app services check in with Redis for discovery.
+#   Router stores checkpoints in PostgreSQL (durable).
+#
+# Total: ~14 vCPU, ~20 GB RAM, ~120 GB disk
+
+config:
+  # ── Proxmox Node ──
+  contextunity-infra:proxmox_node: pve
+
+  # ── OS Template ──
+  contextunity-infra:template_url: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64-root.tar.xz"
+
+  # ── Storage ──
+  contextunity-infra:storage_id: local-lvm
+  contextunity-infra:template_storage_id: local
+
+  # ── Network ──
+  contextunity-infra:bridge: vmbr0
+  contextunity-infra:gateway: "192.168.77.1"
+  contextunity-infra:subnet_mask: "24"
+
+  # ── SSH ──
+  # contextunity-infra:ssh_public_key: "ssh-ed25519 AAAA..."
+
+  contextunity-infra:containers:
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # DATA LAYER (.180)
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    cu-data:
+      vmid: 180
+      ip: "192.168.77.180"
+      cores: 4
+      memory_mb: 8192
+      disk_gb: 80
+      role: data
+      services:
+        - postgresql
+      description: "PostgreSQL 16 — Brain vectors, Temporal state, Router checkpoints"
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # INFRA LAYER (.181 - .182)
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    cu-infra:
+      vmid: 181
+      ip: "192.168.77.181"
+      cores: 2
+      memory_mb: 3072
+      disk_gb: 10
+      role: data
+      services:
+        - redis
+        - temporal
+      description: "Redis (Cache) + Temporal Server (Orchestrator)"
+
+    cu-shield:
+      vmid: 182
+      ip: "192.168.77.182"
+      cores: 1
+      memory_mb: 1024
+      disk_gb: 5
+      role: services
+      services:
+        - shield
+      description: "ContextShield — Security Authority & Key Master"
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # APP LAYER (.183 - .187)
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    cu-brain:
+      vmid: 183
+      ip: "192.168.77.183"
+      cores: 2
+      memory_mb: 3072
+      disk_gb: 10
+      role: services
+      services:
+        - brain
+      description: "ContextBrain — Knowledge Storage & RAG"
+
+    cu-router:
+      vmid: 184
+      ip: "192.168.77.184"
+      cores: 2
+      memory_mb: 4096
+      disk_gb: 10
+      role: services
+      services:
+        - router
+      description: "ContextRouter — AI Orchestration (Postgres checkpoints)"
+
+    cu-worker:
+      vmid: 185
+      ip: "192.168.77.185"
+      cores: 4
+      memory_mb: 4096
+      disk_gb: 15
+      role: services
+      services:
+        - worker
+      description: "ContextWorker — Temporal Workers"
+
+    cu-view:
+      vmid: 186
+      ip: "192.168.77.186"
+      cores: 1
+      memory_mb: 1024
+      disk_gb: 5
+      role: services
+      services:
+        - view
+      description: "ContextView — Admin Dashboard"
+
+    cu-zero:
+      vmid: 187
+      ip: "192.168.77.187"
+      cores: 1
+      memory_mb: 1024
+      disk_gb: 5
+      role: services
+      services:
+        - zero
+        - workshop
+      description: "ContextZero (Privacy) + Workshop (MCP)"

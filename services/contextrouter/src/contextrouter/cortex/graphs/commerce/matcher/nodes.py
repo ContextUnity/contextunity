@@ -27,7 +27,10 @@ class MatchingNode:
         query = f"Matching candidates for: {site_product.get('title')} {site_product.get('brand')}"
 
         brain = BrainClient()
-        candidates = await brain.query_memory(ContextUnit(payload={"content": query}))
+        candidates = await brain.query_memory(ContextUnit(
+            payload={"content": query},
+            provenance=["commerce:matcher:query_brain"],
+        ))
 
         matches = []
         for cand in candidates:

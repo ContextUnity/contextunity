@@ -1,0 +1,39 @@
+---
+# status.yml — Check status of all ContextUnity services
+#
+# Usage:
+#   ansible-playbook playbooks/status.yml
+
+- name: ContextUnity — Service Status
+  hosts: all
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Check systemd services
+      command: systemctl list-units "context*" "postgresql*" "redis*" "temporal*" --no-pager
+      register: systemd_status
+      changed_when: false
+      failed_when: false
+
+    - name: Print service status
+      debug:
+        msg: "{{ systemd_status.stdout_lines }}"
+
+    - name: Check listening ports
+      command: ss -tlnp
+      register: ports
+      changed_when: false
+
+    - name: Print open ports
+      debug:
+        msg: "{{ ports.stdout_lines }}"
+
+    - name: Check disk usage
+      command: df -h /
+      register: disk
+      changed_when: false
+
+    - name: Print disk usage
+      debug:
+        msg: "{{ disk.stdout_lines }}"

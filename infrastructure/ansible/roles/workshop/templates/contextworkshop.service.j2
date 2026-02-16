@@ -1,0 +1,32 @@
+[Unit]
+Description=ContextWorkshop — MCP DevTools Server
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=contextunity
+Group=contextunity
+WorkingDirectory={{ cu_install_dir }}/services/contextworkshop
+EnvironmentFile=/etc/contextunity/workshop.env
+ExecStart={{ uv_bin }} run python -m contextworkshop --sse --port {{ service_ports.workshop }}
+
+TimeoutStopSec=15
+KillMode=mixed
+KillSignal=SIGTERM
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/tmp /var/log/contextunity {{ cu_install_dir }}
+PrivateTmp=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=contextworkshop
+
+[Install]
+WantedBy=multi-user.target

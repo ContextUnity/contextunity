@@ -1,61 +1,84 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="uk" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="ContextUnity — Observability Dashboard for AI Agent Orchestration">
     <title>{% block title %}ContextUnity{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
     <script src="https://unpkg.com/htmx.org@1.9.10"></script>
-    <style>
-        :root {
-            --cm-surface: #ffffff;
-            --cm-surface-elevated: #f9fafb;
-            --cm-border: #e5e7eb;
-            --cm-text: #111827;
-            --cm-muted: #6b7280;
-        }
-
-        [data-theme="dark"] {
-            --cm-surface: #1f2937;
-            --cm-surface-elevated: #374151;
-            --cm-border: #4b5563;
-            --cm-text: #f9fafb;
-            --cm-muted: #9ca3af;
-        }
-
-        body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: var(--cm-surface-elevated);
-            color: var(--cm-text);
-            margin: 0;
-            padding: 1rem;
-        }
-
-        .container {
-            max-width: 1400px;
-            margin: 0 auto;
-        }
-    </style>
+    {% include "includes/_design_tokens.html" %}
+    {% include "includes/_design_components.html" %}
     {% block extra_css %}{% endblock %}
 </head>
 
 <body>
-    <div class="container">
-        <nav class="mb-4">
-            <a href="{% url 'dashboard:index' %}" class="text-xl font-bold">ContextUnity</a>
-            <a href="{% url 'dashboard:agents_list' %}" class="ml-4">Agents</a>
-            <a href="{% url 'dashboard:events_search' %}" class="ml-4">Events</a>
-            <a href="{% url 'dashboard:memory_stats' %}" class="ml-4">Memory</a>
-            <a href="{% url 'dashboard:traces_search' %}" class="ml-4">Traces</a>
-        </nav>
+    <!-- ── Navigation ── -->
+    <nav class="cu-nav" id="main-nav">
+        <div class="cu-nav-inner">
+            <a href="{% url 'dashboard:index' %}" class="cu-nav-brand">
+                <span class="brand-dot"></span>
+                ContextUnity
+            </a>
+            <a href="{% url 'dashboard:index' %}"
+                class="cu-nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}">
+                📊 Overview
+            </a>
+            <a href="{% url 'dashboard:agents_list' %}"
+                class="cu-nav-link {% if 'agent' in request.resolver_match.url_name %}active{% endif %}">
+                🤖 Agents
+            </a>
+            <a href="{% url 'dashboard:traces_search' %}"
+                class="cu-nav-link {% if 'trace' in request.resolver_match.url_name %}active{% endif %}">
+                🔍 Traces
+            </a>
+            <a href="{% url 'dashboard:events_search' %}"
+                class="cu-nav-link {% if 'event' in request.resolver_match.url_name %}active{% endif %}">
+                ⚡ Events
+            </a>
+            <a href="{% url 'dashboard:memory_stats' %}"
+                class="cu-nav-link {% if 'memory' in request.resolver_match.url_name %}active{% endif %}">
+                🧠 Memory
+            </a>
+            <span class="cu-nav-spacer"></span>
+            <button class="cu-theme-toggle" onclick="toggleTheme()" title="Toggle theme" id="theme-toggle">🌙</button>
+        </div>
+    </nav>
 
+    <!-- ── Main content ── -->
+    <main class="cu-main">
         {% block content %}{% endblock %}
-    </div>
+    </main>
 
+    <!-- ── Footer ── -->
+    <footer style="text-align:center; padding:2rem 1rem 1rem; font-size:0.7rem; color:var(--cm-muted)">
+        ContextUnity Dashboard · <span id="cu-year"></span>
+    </footer>
+
+    <script>
+        // Theme toggle
+        function toggleTheme() {
+            const html = document.documentElement;
+            const current = html.getAttribute('data-theme');
+            const next = current === 'dark' ? 'light' : 'dark';
+            html.setAttribute('data-theme', next);
+            localStorage.setItem('cu-theme', next);
+            document.getElementById('theme-toggle').textContent = next === 'dark' ? '🌙' : '☀️';
+        }
+        // Restore theme
+        (function () {
+            const saved = localStorage.getItem('cu-theme') || 'dark';
+            document.documentElement.setAttribute('data-theme', saved);
+            const btn = document.getElementById('theme-toggle');
+            if (btn) btn.textContent = saved === 'dark' ? '🌙' : '☀️';
+            document.getElementById('cu-year').textContent = new Date().getFullYear();
+        })();
+    </script>
     {% block extra_js %}{% endblock %}
 </body>
 

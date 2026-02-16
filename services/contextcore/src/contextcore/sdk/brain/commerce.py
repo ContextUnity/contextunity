@@ -220,7 +220,7 @@ class CommerceMixin:
                     "status": status,
                     "trace_id": trace_id or "",
                 },
-                provenance=["sdk:brain_client:upsert_dealer"],
+                provenance=["sdk:brain_client:upsert_dealer_product"],
             )
 
             pb2 = get_context_unit_pb2()

@@ -1,0 +1,184 @@
+{# Trace Detail — Related Memory (Tabbed) #}
+{% load brain_filters %}
+
+<style>
+    .mem-tabs {
+        display: flex;
+        gap: 0.25rem;
+        background: var(--cm-surface-elevated);
+        padding: 0.25rem;
+        border-radius: 8px;
+        margin-bottom: 1rem;
+    }
+
+    .mem-tab {
+        flex: 1;
+        padding: 0.45rem;
+        text-align: center;
+        font-size: 0.72rem;
+        font-weight: 600;
+        border-radius: 6px;
+        cursor: pointer;
+        color: var(--cm-muted);
+        transition: all 0.2s;
+        border: none;
+        background: transparent;
+    }
+
+    .mem-tab:hover {
+        color: var(--cm-text);
+    }
+
+    .mem-tab.active {
+        background: var(--cm-surface);
+        color: var(--cm-accent);
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    .mem-pane {
+        display: none;
+    }
+
+    .mem-pane.active {
+        display: block;
+        animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(4px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+</style>
+
+<div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>🧠 Memory Discovery</h2>
+    </div>
+    <div class="cu-card-body">
+        <div class="mem-tabs">
+            <button class="mem-tab active" onclick="switchMemTab(this, 'episodic')">
+                Episodic <span style="opacity:0.6">({{related_episodes|length}})</span>
+            </button>
+            <button class="mem-tab" onclick="switchMemTab(this, 'redis')">
+                Redis (State)
+            </button>
+            <button class="mem-tab" onclick="switchMemTab(this, 'knowledge')">
+                Knowledge <span style="opacity:0.6">({{related_knowledge|length}})</span>
+            </button>
+        </div>
+
+        {# Pane: Episodic #}
+        <div id="mem-pane-episodic" class="mem-pane active">
+            {% if related_episodes %}
+            {% for ep in related_episodes %}
+            <div
+                style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid #a78bfa">
+                <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap">
+                    <span class="cu-badge cu-badge-violet">{{ep.event_type}}</span>
+                    {% if ep.agent_id %}<span class="cu-badge cu-badge-indigo"
+                        style="font-size:0.65rem">{{ep.agent_id}}</span>{% endif %}
+                    <span
+                        style="font-size:0.65rem; color:var(--cm-muted); margin-left:auto">{{ep.created_at|human_date}}</span>
+                </div>
+                <div style="font-size:0.78rem; color:var(--cm-text-secondary); line-height:1.5">{{ep.content}}</div>
+                {% if ep.tool_names %}
+                <div style="font-size:0.68rem; color:var(--cm-muted); margin-top:0.35rem">🔧 {{ep.tool_names}}</div>
+                {% endif %}
+            </div>
+            {% endfor %}
+            {% else %}
+            <div style="padding:2rem; text-align:center; color:var(--cm-muted); font-size:0.8rem">
+                No episodic memory recorded for this context
+            </div>
+            {% endif %}
+        </div>
+
+        {# Pane: Redis #}
+        <div id="mem-pane-redis" class="mem-pane">
+            {% if redis_state %}
+            <div class="mono"
+                style="font-size:0.72rem; background:var(--cm-surface-elevated); padding:1rem; border-radius:10px; overflow-x:auto">
+                {% for key, value in redis_state.items %}
+                <div
+                    style="margin-bottom:0.75rem; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:0.5rem">
+                    <div
+                        style="color:var(--cm-accent); margin-bottom:0.25rem; display:flex; align-items:center; gap:0.5rem">
+                        <span>{{key}}</span>
+                        {% if key == "messages" %}
+                        <span class="cu-badge cu-badge-slate" style="font-size:0.55rem">{{value|length}} msgs</span>
+                        {% endif %}
+                    </div>
+                    <div style="color:var(--cm-text-secondary); padding-left:0.5rem">
+                        {% if key == "messages" %}
+                        <div
+                            style="display:flex; flex-direction:column; gap:0.4rem; max-height:300px; overflow-y:auto; padding-right:0.5rem">
+                            {% for msg in value %}
+                            <div
+                                style="font-size:0.68rem; background:rgba(0,0,0,0.1); padding:0.4rem; border-radius:6px">
+                                <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem">
+                                    <strong
+                                        style="color:var(--cm-muted); text-transform:uppercase; font-size:0.6rem">{{msg.type|default:"msg"}}</strong>
+                                </div>
+                                <div style="opacity:0.9">{{msg.content|truncatechars:500}}</div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        {{value|truncatechars:1000}}
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div style="padding:2rem; text-align:center; color:var(--cm-muted); font-size:0.8rem">
+                No active Redis state found for this session (thread)
+            </div>
+            {% endif %}
+        </div>
+
+        {# Pane: Knowledge #}
+        <div id="mem-pane-knowledge" class="mem-pane">
+            {% if related_knowledge %}
+            {% for node in related_knowledge %}
+            <div
+                style="padding:0.75rem 1rem; margin-bottom:0.5rem; background:var(--cm-surface-elevated); border-radius:10px; border-left:3px solid var(--cm-accent)">
+                <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap">
+                    <span class="cu-badge cu-badge-slate">{{node.node_kind}}</span>
+                    <strong style="font-size:0.78rem">{{node.title|default:"Untitled"}}</strong>
+                    <span
+                        style="font-size:0.65rem; color:var(--cm-muted); margin-left:auto">{{node.created_at|human_date}}</span>
+                </div>
+                <div style="font-size:0.72rem; color:var(--cm-muted); line-height:1.4">
+                    {{node.content_preview|default:node.full_content|truncatechars:300}}
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div style="padding:2rem; text-align:center; color:var(--cm-muted); font-size:0.8rem">
+                No related knowledge nodes found in this tenant
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+    function switchMemTab(btn, paneId) {
+        // Buttons
+        btn.parentElement.querySelectorAll('.mem-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        // Panes
+        const card = btn.closest('.cu-card');
+        card.querySelectorAll('.mem-pane').forEach(p => p.classList.remove('active'));
+        card.querySelector('#mem-pane-' + paneId).classList.add('active');
+    }
+</script>

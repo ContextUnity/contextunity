@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import signal
 
 import grpc
@@ -61,10 +60,10 @@ async def serve():
 
     # Ensure schema exists on startup (idempotent — uses IF NOT EXISTS)
     include_commerce = HAS_COMMERCE
-    include_news = bool(os.getenv("BRAIN_NEWS_ENGINE", ""))
     await brain.storage.ensure_schema(
         include_commerce=include_commerce,
-        include_news_engine=include_news,
+        include_news_engine=brain_config.news_engine,
+        vector_dim=brain_config.postgres.vector_dim,
     )
 
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
@@ -73,26 +72,32 @@ async def serve():
         commerce_pb2_grpc.add_CommerceServiceServicer_to_server(CommerceService(brain), server)
         logger.info("Commerce Service registered")
 
-    port = os.getenv("BRAIN_PORT", "50051")
-    instance_name = os.getenv("BRAIN_INSTANCE_NAME", "shared")
-    server.add_insecure_port(f"[::]:{port}")
+    port = brain_config.port
+    instance_name = brain_config.instance_name
 
-    logger.info(f"Unified Brain Service starting on :{port} (instance={instance_name})")
+    from contextcore.grpc_utils import create_server_credentials
+
+    tls_creds = create_server_credentials()
+    if tls_creds:
+        server.add_secure_port(f"[::]:{port}", tls_creds)
+        logger.info("Brain Service starting on :%s with TLS (instance=%s)", port, instance_name)
+    else:
+        server.add_insecure_port(f"[::]:{port}")
+        logger.info("Brain Service starting on :%s (instance=%s)", port, instance_name)
     await server.start()
 
     # Register in Redis for service discovery (ContextView, other services)
     # BRAIN_TENANTS: comma-separated tenant IDs this Brain serves.
     #   Empty = shared instance (serves all tenants).
     #   Example: BRAIN_TENANTS=nszu → only nszu project discovers this Brain.
-    tenants_raw = os.getenv("BRAIN_TENANTS", "")
-    tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
+    tenants = brain_config.tenants
 
     heartbeat_task = await register_service(
         service="brain",
         instance=instance_name,
         endpoint=f"localhost:{port}",
         tenants=tenants,
-        metadata={"port": int(port)},
+        metadata={"port": port},
     )
 
     # Graceful shutdown on SIGINT/SIGTERM

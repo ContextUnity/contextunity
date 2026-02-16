@@ -82,6 +82,7 @@ class Command(BaseCommand):
                                 "keywords": list(set(keywords)),
                                 "metadata": metadata,
                             },
+                            provenance=["commerce:taxonomy_sync:categories"],
                         )
                         result = await client.upsert_taxonomy(unit)
 
@@ -110,6 +111,7 @@ class Command(BaseCommand):
                                 "keywords": list(c_val.get("synonyms", [])),
                                 "metadata": metadata,
                             },
+                            provenance=["commerce:taxonomy_sync:colors"],
                         )
                         res = await client.upsert_taxonomy(unit)
                         result_id = res.unit_id
@@ -130,6 +132,7 @@ class Command(BaseCommand):
                                     "keywords": [name, str(k)],
                                     "metadata": meta,
                                 },
+                                provenance=[f"commerce:taxonomy_sync:{taxonomy_key}"],
                             )
                             res = await client.upsert_taxonomy(unit)
                             result_id = res.unit_id
@@ -145,6 +148,7 @@ class Command(BaseCommand):
                                     "keywords": [val],
                                     "metadata": {},
                                 },
+                                provenance=[f"commerce:taxonomy_sync:{taxonomy_key}"],
                             )
                             res = await client.upsert_taxonomy(unit)
                             result_id = res.unit_id

@@ -35,7 +35,7 @@ def _core_schema(vector_dim: int) -> List[str]:
             user_id         TEXT NULL,
             node_kind       TEXT NOT NULL CHECK (node_kind IN ('chunk', 'concept')),
 
-            source_type     TEXT NULL CHECK (source_type IN ('video','book','qa','web','knowledge')),
+            source_type     TEXT NULL CHECK (source_type IN ('video','book','qa','web','knowledge','documentation')),
             source_id       TEXT NULL,
             title           TEXT NULL,
             content         TEXT NOT NULL,
@@ -162,6 +162,7 @@ def _core_schema(vector_dim: int) -> List[str]:
             timing_ms       INTEGER NULL,
             security_flags  JSONB NOT NULL DEFAULT '{}'::jsonb,
             metadata        JSONB NOT NULL DEFAULT '{}'::jsonb,
+            provenance      TEXT[] NULL,
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
         );
         """,

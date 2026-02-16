@@ -49,9 +49,16 @@ async def serve():
 
     port = cfg.router.port
     instance_name = cfg.router.instance_name
-    server.add_insecure_port(f"[::]:{port}")
 
-    logger.info(f"Router Service starting on :{port} (instance={instance_name})")
+    from contextcore.grpc_utils import create_server_credentials
+
+    tls_creds = create_server_credentials()
+    if tls_creds:
+        server.add_secure_port(f"[::]:{port}", tls_creds)
+        logger.info("Router Service starting on :%s with TLS (instance=%s)", port, instance_name)
+    else:
+        server.add_insecure_port(f"[::]:{port}")
+        logger.info("Router Service starting on :%s (instance=%s)", port, instance_name)
     await server.start()
 
     # Register in Redis for service discovery

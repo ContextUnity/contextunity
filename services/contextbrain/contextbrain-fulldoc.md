@@ -16,7 +16,9 @@ ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It s
 2. **Knowledge Graph** — Entity relationships and traversal
 3. **Taxonomy Management** — Hierarchical categories with ltree
 4. **Entity Resolution** — Aliases and canonical forms
-5. **gRPC Service** — Remote access for Router and Commerce
+5. **NLP Enrichment** — NER, topic extraction, zero-shot classification
+6. **Embedding Cache** — Redis-backed with in-memory fallback
+7. **gRPC Service** — Remote access for Router and Commerce
 
 ---
 
@@ -31,23 +33,32 @@ ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It s
 │  ├── server.py        ────────▶  ├── store/           (mixin pattern)     │
 │  ├── brain_service.py            │   ├── base.py      (connection)        │
 │  ├── interceptors.py  (security) │   ├── search.py    (vector search)     │
-│  ├── embedders.py                │   ├── graph.py     (CRUD)              │
-│  └── handlers/                   │   ├── episodes.py  (memory)            │
-│      ├── knowledge.py            │   └── taxonomy.py  (categories)        │
-│      ├── memory.py               ├── news.py          (news posts)        │
-│      ├── traces.py               └── schema.py                            │
-│      ├── taxonomy.py                                                       │
-│      ├── commerce.py             ingestion/                                │
-│      └── news.py                 ├── pipeline.py                          │
-│                                  ├── transformers/                        │
-│  payloads.py                     └── loaders/                             │
-│  (Pydantic validation)                                                     │
-│                                  core/                                     │
-│  helpers.py                      ├── config/                              │
-│  (token/tenant validation)       │   ├── main.py                          │
+│  ├── embedders.py     (cache)    │   ├── graph.py     (CRUD)              │
+│  ├── nlp.py           (NER/NLP)  │   ├── episodes.py  (memory)            │
+│  └── handlers/                   │   └── taxonomy.py  (categories)        │
+│      ├── knowledge.py            ├── news.py          (news posts)        │
+│      ├── memory.py               └── schema.py                            │
+│      ├── traces.py                                                         │
+│      ├── taxonomy.py             modules/intelligence/                     │
+│      ├── commerce.py             ├── hub.py           (enrichment coord)  │
+│      └── news.py                 ├── ner.py           (legacy NER)        │
+│                                  ├── keyphrases.py    (legacy)            │
+│  payloads.py                     ├── keywords.py      (taxonomy match)    │
+│  (Pydantic validation)           └── taxonomy_manager.py                  │
+│                                                                            │
+│  helpers.py                      core/                                     │
+│  (token/tenant validation)       ├── config/                              │
+│                                  │   ├── main.py      (redis_url, etc.)   │
 │                                  │   └── security.py                      │
 │                                  ├── tokens.py  (AccessManager)           │
 │                                  └── exceptions.py                        │
+│                                                                            │
+│  ┌─────────────────────────────────────────────────────────────────────┐   │
+│  │  External Dependencies                                             │   │
+│  │  PostgreSQL+pgvector ── primary store                              │   │
+│  │  Redis               ── embedding cache (optional, fallback: mem)  │   │
+│  │  OpenAI API           ── embeddings (cached)                       │   │
+│  └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -79,7 +90,7 @@ Stores embedded content with vectors.
 CREATE TABLE knowledge_nodes (
     id UUID PRIMARY KEY,
     content TEXT NOT NULL,
-    embedding VECTOR(768),          -- Vertex AI embeddings
+    embedding VECTOR(1536),         -- Dimension configurable via PGVECTOR_DIM (default 1536)
     domain VARCHAR(100),            -- Taxonomy domain (products, articles, etc.)
     source_type VARCHAR(50),        -- Origin (file, web, api)
     source_uri TEXT,                -- Original location
@@ -88,7 +99,7 @@ CREATE TABLE knowledge_nodes (
     updated_at TIMESTAMPTZ
 );
 
-CREATE INDEX ON knowledge_nodes USING ivfflat (embedding vector_cosine_ops);
+CREATE INDEX ON knowledge_nodes USING hnsw (embedding vector_cosine_ops);
 ```
 
 #### `knowledge_edges`
@@ -280,6 +291,16 @@ interceptors = [
 
 All persistent memory is in Brain's Postgres.
 
+### Brain Cache (Redis — optional)
+
+Brain uses Redis **only** for embedding cache:
+
+| Type | Redis Key Pattern | TTL |
+|------|-------------------|-----|
+| Embedding Cache | `emb:{sha256}` | 7 days |
+
+If Redis is unavailable, Brain falls back to in-memory LRU cache (max 2048 entries).
+
 ### Router Memory (Redis — ephemeral)
 
 Redis stays entirely in Router for compute state:
@@ -290,8 +311,6 @@ Redis stays entirely in Router for compute state:
 | Working Memory (KV) | `memory:{tenant}:{session}:{key}` | 1hr |
 | Query Cache | `query:{tenant}:{hash}` | configurable |
 | Rate Limiting | `rl:{identifier}` | window |
-
-**Brain has no Redis.** All Brain storage uses Postgres.
 
 ---
 
@@ -315,8 +334,7 @@ pipeline = IngestPipeline(
     source="file:///path/to/docs",
     domain="knowledge",
     chunk_size=1000,
-    overlap=200,
-    embedder="vertex-ai",
+    embedder="openai",  # or "local"
 )
 
 results = await pipeline.run()
@@ -326,8 +344,112 @@ results = await pipeline.run()
 
 1. **Extract** — Load raw content from source
 2. **Transform** — Chunk, clean, extract entities
-3. **Embed** — Generate vector embeddings
-4. **Load** — Store in PostgreSQL with relationships
+3. **Enrich** — NLP pipeline (NER, topics, classification)
+4. **Embed** — Generate vector embeddings (with Redis cache)
+5. **Load** — Store in PostgreSQL with relationships
+
+---
+
+## Embedding Cache
+
+Brain caches all computed embeddings to avoid redundant API calls.
+
+### Architecture
+
+```
+Query text → sha256 hash → cache key
+      ↓
+┌─────────────┐     ┌──────────────┐
+│ Redis Cache │ ──▶ │ Return cached │
+│ (primary)   │ HIT │ embedding    │
+└─────────────┘     └──────────────┘
+      │ MISS
+      ▼
+┌──────────────┐     ┌──────────────┐
+│ In-Memory    │ ──▶ │ Return cached │
+│ LRU (2048)   │ HIT │ embedding    │
+└──────────────┘     └──────────────┘
+      │ MISS
+      ▼
+┌──────────────┐     ┌──────────────┐
+│ OpenAI API   │ ──▶ │ Store in both│
+│ (or local)   │     │ caches + ret │
+└──────────────┘     └──────────────┘
+```
+
+### Key Details
+
+- **Redis key format**: `emb:{sha256_of_model:text}` (~20 KB per embedding)
+- **TTL**: 7 days (configurable via `EmbeddingCache.TTL_SECONDS`)
+- **Fallback**: In-memory dict (max 2048 entries) if Redis is down
+- **Stats**: Logged every 50 requests with hit rate %
+- **Config**: `REDIS_URL` environment variable
+
+### Usage
+
+```python
+from contextbrain.service.embedders import get_embedding_cache
+
+cache = get_embedding_cache()
+print(cache.stats)  # {'hits': 45, 'misses': 5, 'hit_rate': '90%', ...}
+```
+
+---
+
+## NLP Enrichment
+
+Brain enriches documents during ingestion with three NLP pipelines.
+All are **local** (no LLM calls) and **optional** (degrade gracefully).
+
+### Capabilities
+
+| Pipeline | Library | Purpose | Model |
+|----------|---------|---------|-------|
+| **NER** | spaCy | Entity extraction (ORG, GPE, PERSON, etc.) | `en_core_web_sm` |
+| **Topics** | KeyBERT | Keyword/topic extraction | `all-MiniLM-L6-v2` |
+| **Classification** | sentence-transformers | Zero-shot categorization | `all-MiniLM-L6-v2` |
+
+### Zero-Shot Categories
+
+Documents are automatically classified against 12 predefined labels:
+`commerce`, `infrastructure`, `security`, `documentation`, `data engineering`,
+`machine learning`, `web development`, `devops`, `api design`, `database`,
+`observability`, `testing`.
+
+Custom labels can be provided:
+
+```python
+from contextbrain.service.nlp import NLPEnricher
+
+enricher = NLPEnricher(category_labels=["finance", "healthcare", "legal"])
+result = enricher.enrich("Patient records must comply with HIPAA regulations.")
+print(result.top_category)  # "healthcare"
+```
+
+### Integration with IntelligenceHub
+
+`IntelligenceHub` (the ingestion enrichment coordinator) uses `NLPEnricher` as
+its primary pipeline, falling back to regex-based extractors if NLP dependencies
+are not installed:
+
+```python
+# Automatic during ingestion (via IngestionService._enrich_metadata)
+hub = IntelligenceHub()
+result = await hub.enrich_content(text)
+# result keys: entities, keyphrases, keywords, topics, language
+```
+
+### Dependencies
+
+NLP libraries are optional:
+
+```bash
+# Install NLP support
+uv pip install contextbrain[nlp]
+
+# Download spaCy model
+uv run python -m spacy download en_core_web_sm
+```
 
 ---
 
@@ -365,28 +487,32 @@ await store.sync_from_yaml("metadata/taxonomy.yaml")
 
 ```bash
 # Database
-BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"
+BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"  # or DATABASE_URL
+BRAIN_SCHEMA="brain"
 
-# gRPC Server
-BRAIN_GRPC_PORT=50051
-BRAIN_GRPC_WORKERS=4
+# Server
+BRAIN_PORT=50051
+BRAIN_INSTANCE_NAME="shared"
+BRAIN_TENANTS="tenant1,tenant2"  # Comma-separated allowed tenants
+BRAIN_NEWS_ENGINE=true           # Enable news engine tables
 
-# Embeddings
-BRAIN_EMBEDDER="vertex-ai"
-GOOGLE_CLOUD_PROJECT="my-project"
+# Embeddings & Vector Search
+EMBEDDER_TYPE="openai"           # "openai", "local" (default: auto-detect)
+OPENAI_API_KEY="sk-..."          # Required for OpenAI
+PGVECTOR_DIM=1536                # 1536 (OpenAI standard) or 768 (local)
 
-# Vector search
-BRAIN_VECTOR_DIMENSION=768
-BRAIN_SEARCH_LIMIT=100
+# Redis (Embedding Cache)
+REDIS_URL="redis://localhost:6379/0"  # Optional, fallback: in-memory cache
 ```
 
 ### Config Class
 
 ```python
-from contextbrain.core.config import BrainConfig
+from contextbrain.core import get_core_config
 
-config = BrainConfig.from_env()
-# Access: config.database, config.grpc, config.embedder
+config = get_core_config()
+# Access: config.database_url, config.port, config.postgres.vector_dim
+# Access: config.redis_url, config.embedder_type
 ```
 
 ---
@@ -456,19 +582,23 @@ uv run pytest --cov=contextbrain
 | `service/brain_service.py` | Main BrainService (mixin composition) |
 | `service/interceptors.py` | `BrainPermissionInterceptor` — RPC→permission mapping |
 | `service/helpers.py` | Token validation, tenant access helpers |
+| `service/embedders.py` | `OpenAIEmbedder`, `LocalEmbedder`, `EmbeddingCache` |
+| `service/nlp.py` | `NLPEnricher`, `EntityExtractor`, `TopicExtractor`, `ZeroShotClassifier` |
 | `service/handlers/knowledge.py` | Search, upsert, graph handlers |
 | `service/handlers/memory.py` | Episodic/entity memory handlers |
 | `service/handlers/traces.py` | Agent execution trace handlers |
 | `service/handlers/taxonomy.py` | Taxonomy CRUD handlers |
 | `service/handlers/news.py` | News engine handlers |
 | `service/handlers/commerce.py` | Commerce/verification handlers |
+| `modules/intelligence/hub.py` | `IntelligenceHub` — enrichment coordinator (NLP + legacy) |
 | `storage/postgres/store/` | Modular store (mixin pattern) |
 | `storage/postgres/store/search.py` | Vector search operations |
 | `storage/postgres/store/graph.py` | Graph CRUD operations |
 | `storage/postgres/news.py` | News post storage |
 | `storage/postgres/schema.py` | Database table definitions |
+| `ingest.py` | `IngestionService` — ETL pipeline with NLP enrichment |
 | `payloads.py` | Pydantic validation models |
-| `core/config/main.py` | Configuration management |
+| `core/config/main.py` | Configuration management (`redis_url`, embeddings, etc.) |
 | `core/config/security.py` | Security policies (permissions) |
 | `core/tokens.py` | AccessManager for permission verification |
 
@@ -495,12 +625,26 @@ from contextcommerce.management.commands import taxonomy_sync
 
 ---
 
+## Optional Dependencies
+
+| Group | Packages | Purpose |
+|-------|----------|---------|
+| `vertex` | `google-cloud-aiplatform`, `langchain-google-vertexai` | Vertex AI models |
+| `storage` | `google-cloud-storage` | GCS integration |
+| `ingestion` | `trafilatura`, `pymupdf4llm`, `beautifulsoup4` | Document extraction |
+| `nlp` | `spacy>=3.7.0`, `keybert>=0.8.0` | NER + topic extraction |
+| `observability` | `langfuse`, `opentelemetry` | Tracing/monitoring |
+| `models` | OpenAI, Anthropic, HF Hub | LLM providers |
+| `all` | Everything above | Development/testing |
+
+---
+
 ## Migrated Service Notes (from retired `services/contextbrain/docs/`)
 
 - **Multi-service operation**: Brain is intended to serve multiple clients concurrently with tenant isolation.
 - **gRPC migration status tracking**: endpoint parity, security boundary checks, and client compatibility should be part of release readiness.
 - **Database configuration contract**: keep connection/schema variables explicit, with migration safety checks before rollout.
-- **Transformer planning notes**: NER and transformer-extension ideas are retained as roadmap input, while implementation remains code-driven.
+- **NLP enrichment**: NER (spaCy), topic extraction (KeyBERT), and zero-shot classification are now implemented — see NLP Enrichment section.
 
 ---
 

@@ -48,8 +48,9 @@ def _get_grpc_stub():
 
     import grpc
     from contextcore import shield_pb2_grpc
+    from contextcore.grpc_utils import create_channel_sync
 
-    channel = grpc.insecure_channel(host)
+    channel = create_channel_sync(host)
     _grpc_stub = shield_pb2_grpc.ShieldServiceStub(channel)
     logger.info("Connected to ContextShield gRPC at %s", host)
     return _grpc_stub
@@ -57,22 +58,23 @@ def _get_grpc_stub():
 
 def _grpc_call(rpc_name: str, payload: dict) -> dict:
     """Make a gRPC call to ShieldService and return response payload."""
-    from contextcore import context_unit_pb2
-    from google.protobuf.json_format import MessageToDict
+    from contextcore import ContextUnit, context_unit_pb2
 
     stub = _get_grpc_stub()
     if stub is None:
         raise RuntimeError("CONTEXTSHIELD_GRPC_HOST not configured")
 
-    req = context_unit_pb2.ContextUnit(unit_id=uuid.uuid4().hex)
-    req.payload.update(payload)
+    unit = ContextUnit(
+        payload=payload,
+        provenance=[f"router:security_tool:{rpc_name.lower()}"],
+    )
+    req = unit.to_protobuf(context_unit_pb2)
 
     rpc = getattr(stub, rpc_name)
     resp = rpc(req)
 
-    if resp.HasField("payload"):
-        return MessageToDict(resp.payload)
-    return {}
+    resp_unit = ContextUnit.from_protobuf(resp)
+    return resp_unit.payload or {}
 
 
 def _use_rpc() -> bool:

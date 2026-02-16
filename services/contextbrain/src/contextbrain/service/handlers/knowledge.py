@@ -147,6 +147,9 @@ class KnowledgeHandlersMixin:
         doc_id = await service.ingest_document(
             content=params.content,
             metadata=params.metadata,
+            embedder=self.embedder,
+            tenant_id=params.tenant_id,
+            source_type=params.source_type,
         )
 
         return make_response(

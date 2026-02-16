@@ -36,19 +36,20 @@ class FakeGrpcContext:
 
 
 def _make_unit(payload: dict):
-    from contextcore import context_unit_pb2
+    from contextcore import ContextUnit, context_unit_pb2
 
-    unit = context_unit_pb2.ContextUnit(unit_id=uuid.uuid4().hex)
-    unit.payload.update(payload)
-    return unit
+    unit = ContextUnit(
+        payload=payload,
+        provenance=["test:privacy_security"],
+    )
+    return unit.to_protobuf(context_unit_pb2)
 
 
-def _read_payload(unit) -> dict:
-    from google.protobuf.json_format import MessageToDict
+def _read_payload(unit_pb) -> dict:
+    from contextcore import ContextUnit
 
-    if unit.HasField("payload"):
-        return MessageToDict(unit.payload)
-    return {}
+    unit = ContextUnit.from_protobuf(unit_pb)
+    return unit.payload or {}
 
 
 @pytest.fixture

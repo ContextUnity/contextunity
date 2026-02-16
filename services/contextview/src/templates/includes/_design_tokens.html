@@ -1,0 +1,324 @@
+{# Design System — Part 1: Tokens & Core Components #}
+{# Tokens, reset, nav, layout, cards, KPI cards, tables #}
+<style>
+    /* ── Design tokens ── */
+    :root {
+        --cm-bg: #f8fafc;
+        --cm-surface: #ffffff;
+        --cm-surface-elevated: #f1f5f9;
+        --cm-surface-glass: rgba(255, 255, 255, 0.7);
+        --cm-border: #e2e8f0;
+        --cm-border-subtle: #f1f5f9;
+        --cm-text: #0f172a;
+        --cm-text-secondary: #334155;
+        --cm-muted: #64748b;
+        --cm-accent: #6366f1;
+        --cm-accent-hover: #4f46e5;
+        --cm-accent-glow: rgba(99, 102, 241, 0.15);
+        --cm-success: #10b981;
+        --cm-warning: #f59e0b;
+        --cm-danger: #ef4444;
+        --cm-info: #06b6d4;
+        --cm-gradient-start: #6366f1;
+        --cm-gradient-end: #8b5cf6;
+        --cm-nav-bg: rgba(255, 255, 255, 0.85);
+        --cm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+        --cm-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+        --cm-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+        --cm-shadow-glow: 0 0 20px rgba(99, 102, 241, 0.1);
+        --cm-radius: 12px;
+        --cm-radius-lg: 16px;
+    }
+
+    [data-theme="dark"] {
+        --cm-bg: #0c0e14;
+        --cm-surface: #151822;
+        --cm-surface-elevated: #1c2030;
+        --cm-surface-glass: rgba(21, 24, 34, 0.8);
+        --cm-border: #252a3a;
+        --cm-border-subtle: #1c2030;
+        --cm-text: #e8eaf0;
+        --cm-text-secondary: #b0b4c0;
+        --cm-muted: #6b7080;
+        --cm-accent: #818cf8;
+        --cm-accent-hover: #6366f1;
+        --cm-accent-glow: rgba(129, 140, 248, 0.12);
+        --cm-success: #34d399;
+        --cm-warning: #fbbf24;
+        --cm-danger: #f87171;
+        --cm-info: #22d3ee;
+        --cm-gradient-start: #818cf8;
+        --cm-gradient-end: #a78bfa;
+        --cm-nav-bg: rgba(12, 14, 20, 0.92);
+        --cm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+        --cm-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+        --cm-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
+        --cm-shadow-glow: 0 0 30px rgba(129, 140, 248, 0.08);
+    }
+
+    /* ── Reset ── */
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: var(--cm-bg);
+        color: var(--cm-text);
+        margin: 0;
+        padding: 0;
+        min-height: 100vh;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    .font-mono,
+    code,
+    pre,
+    .mono {
+        font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    /* ── Navigation ── */
+    .cu-nav {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: var(--cm-nav-bg);
+        backdrop-filter: blur(16px) saturate(1.8);
+        -webkit-backdrop-filter: blur(16px) saturate(1.8);
+        border-bottom: 1px solid var(--cm-border);
+        transition: all 0.3s ease;
+    }
+
+    .cu-nav-inner {
+        max-width: 1440px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        padding: 0 1.5rem;
+        height: 56px;
+        gap: 0.25rem;
+    }
+
+    .cu-nav-brand {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        text-decoration: none;
+        color: var(--cm-text);
+        font-weight: 800;
+        font-size: 1.1rem;
+        letter-spacing: -0.02em;
+        margin-right: 1.5rem;
+        transition: opacity 0.2s;
+    }
+
+    .cu-nav-brand:hover {
+        opacity: 0.85;
+    }
+
+    .cu-nav-brand .brand-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--cm-gradient-start), var(--cm-gradient-end));
+        box-shadow: 0 0 8px var(--cm-accent-glow);
+        animation: pulse-dot 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+
+        0%,
+        100% {
+            box-shadow: 0 0 8px var(--cm-accent-glow);
+        }
+
+        50% {
+            box-shadow: 0 0 16px var(--cm-accent-glow), 0 0 4px var(--cm-accent);
+        }
+    }
+
+    .cu-nav-link {
+        text-decoration: none;
+        color: var(--cm-muted);
+        font-size: 0.82rem;
+        font-weight: 500;
+        padding: 0.4rem 0.75rem;
+        border-radius: 8px;
+        transition: all 0.2s ease;
+        position: relative;
+    }
+
+    .cu-nav-link:hover {
+        color: var(--cm-text);
+        background: var(--cm-accent-glow);
+    }
+
+    .cu-nav-link.active {
+        color: var(--cm-accent);
+        background: var(--cm-accent-glow);
+    }
+
+    .cu-nav-spacer {
+        flex: 1;
+    }
+
+    .cu-theme-toggle {
+        appearance: none;
+        border: 1px solid var(--cm-border);
+        background: var(--cm-surface);
+        color: var(--cm-muted);
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1rem;
+        transition: all 0.2s ease;
+    }
+
+    .cu-theme-toggle:hover {
+        color: var(--cm-text);
+        border-color: var(--cm-accent);
+        background: var(--cm-accent-glow);
+    }
+
+    /* ── Layout ── */
+    .cu-main {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 1.5rem;
+    }
+
+    /* ── Cards ── */
+    .cu-card {
+        background: var(--cm-surface);
+        border: 1px solid var(--cm-border);
+        border-radius: var(--cm-radius);
+        box-shadow: var(--cm-shadow-sm);
+        transition: all 0.25s ease;
+    }
+
+    .cu-card:hover {
+        box-shadow: var(--cm-shadow-md);
+    }
+
+    .cu-card-header {
+        padding: 1rem 1.25rem 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .cu-card-header h2 {
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--cm-muted);
+    }
+
+    .cu-card-body {
+        padding: 0 1.25rem 1.25rem;
+    }
+
+    /* ── KPI Cards ── */
+    .cu-kpi {
+        background: var(--cm-surface);
+        border: 1px solid var(--cm-border);
+        border-radius: var(--cm-radius);
+        padding: 1rem 1.25rem;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        transition: all 0.25s ease;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .cu-kpi::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+    }
+
+    .cu-kpi:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--cm-shadow-lg);
+    }
+
+    .cu-kpi-icon {
+        font-size: 1.5rem;
+        width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        flex-shrink: 0;
+    }
+
+    .cu-kpi-value {
+        font-size: 1.5rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+    }
+
+    .cu-kpi-label {
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--cm-muted);
+        font-weight: 600;
+    }
+
+    .cu-kpi-sub {
+        font-size: 0.65rem;
+        color: var(--cm-muted);
+    }
+
+    /* ── Tables ── */
+    .cu-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .cu-table thead tr {
+        background: var(--cm-surface-elevated);
+        border-bottom: 1px solid var(--cm-border);
+    }
+
+    .cu-table th {
+        text-align: left;
+        padding: 0.6rem 1rem;
+        font-size: 0.68rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--cm-muted);
+    }
+
+    .cu-table td {
+        padding: 0.6rem 1rem;
+        font-size: 0.82rem;
+        border-bottom: 1px solid var(--cm-border-subtle);
+    }
+
+    .cu-table tbody tr {
+        transition: background 0.15s ease;
+    }
+
+    .cu-table tbody tr:hover {
+        background: var(--cm-surface-elevated);
+    }
+</style>

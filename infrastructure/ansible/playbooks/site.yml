@@ -1,0 +1,116 @@
+---
+# site.yml — Master playbook for full ContextUnity deployment
+# Runs all roles based on host variables (cu_data_services, cu_app_services)
+#
+# Usage:
+#   ansible-playbook playbooks/site.yml                    # Full deploy
+#   ansible-playbook playbooks/site.yml --tags data        # Data services only
+#   ansible-playbook playbooks/site.yml --tags app         # App services only
+#   ansible-playbook playbooks/site.yml --limit cu-data    # Specific host
+
+- name: ContextUnity — Full Stack Deployment
+  hosts: all
+  become: true
+
+  pre_tasks:
+    - name: Verify connectivity
+      ping:
+
+    - name: Show host role
+      debug:
+        msg: >
+          Host: {{ inventory_hostname }}
+          Role: {{ cu_role | default('unknown') }}
+          Data services: {{ cu_data_services | default([]) | join(', ') }}
+          App services: {{ cu_app_services | default([]) | join(', ') }}
+
+  roles:
+    # ── Base (all hosts) ──
+    - role: common
+      tags: [base, common]
+    - role: uv
+      tags: [base, uv]
+      when: cu_app_services | default([]) | length > 0
+
+    # ── Data services (only on data/all-in-one hosts) ──
+    - role: postgres
+      when: "'postgresql' in (cu_data_services | default([]))"
+      tags: [data, postgres]
+    - role: redis
+      when: "'redis' in (cu_data_services | default([]))"
+      tags: [data, redis]
+    - role: temporal
+      when: "'temporal' in (cu_data_services | default([]))"
+      tags: [data, temporal]
+
+    # ── Application (only on service/all-in-one hosts) ──
+    - role: contextunity
+      when: cu_app_services | default([]) | length > 0
+      tags: [app, contextunity]
+    - role: tls
+      vars:
+        tls_service_name: brain
+      when: "'brain' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, brain, tls]
+    - role: brain
+      when: "'brain' in (cu_app_services | default([]))"
+      tags: [app, brain]
+    - role: tls
+      vars:
+        tls_service_name: router
+      when: "'router' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, router, tls]
+    - role: router
+      when: "'router' in (cu_app_services | default([]))"
+      tags: [app, router]
+    - role: tls
+      vars:
+        tls_service_name: worker
+      when: "'worker' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, worker, tls]
+    - role: worker
+      when: "'worker' in (cu_app_services | default([]))"
+      tags: [app, worker]
+    - role: tls
+      vars:
+        tls_service_name: view
+      when: "'view' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, view, tls]
+    - role: view
+      when: "'view' in (cu_app_services | default([]))"
+      tags: [app, view]
+    - role: tls
+      vars:
+        tls_service_name: zero
+      when: "'zero' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, zero, tls]
+    - role: zero
+      when: "'zero' in (cu_app_services | default([]))"
+      tags: [app, zero]
+    - role: tls
+      vars:
+        tls_service_name: workshop
+      when: "'workshop' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, workshop, tls]
+    - role: workshop
+      when: "'workshop' in (cu_app_services | default([]))"
+      tags: [app, workshop]
+    - role: tls
+      vars:
+        tls_service_name: shield
+      when: "'shield' in (cu_app_services | default([])) and (grpc_tls_enabled | default(false) | bool)"
+      tags: [app, shield, tls]
+    - role: shield
+      when: "'shield' in (cu_app_services | default([]))"
+      tags: [app, shield]
+
+  post_tasks:
+    - name: Show service status
+      command: systemctl list-units "context*" --no-pager
+      register: service_status
+      changed_when: false
+      failed_when: false
+
+    - name: Print active services
+      debug:
+        msg: "{{ service_status.stdout_lines | default(['No ContextUnity services found']) }}"

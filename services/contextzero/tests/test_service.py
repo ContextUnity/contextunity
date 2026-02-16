@@ -22,19 +22,25 @@ class FakeContext:
 
 
 def _make_request(payload: dict) -> context_unit_pb2.ContextUnit:
-    """Build a ContextUnit request with the given payload."""
-    unit = context_unit_pb2.ContextUnit(unit_id="test-req")
-    unit.payload.update(payload)
-    return unit
+    """Build a ContextUnit request with the given payload.
+
+    Uses Pydantic ContextUnit → protobuf, matching the production code path.
+    """
+    from contextcore import ContextUnit
+
+    unit = ContextUnit(
+        payload=payload,
+        provenance=["test:zero_service"],
+    )
+    return unit.to_protobuf(context_unit_pb2)
 
 
-def _parse_response(unit: context_unit_pb2.ContextUnit) -> dict:
-    """Extract payload from a ContextUnit response."""
-    from google.protobuf.json_format import MessageToDict
+def _parse_response(unit_pb: context_unit_pb2.ContextUnit) -> dict:
+    """Extract payload from a ContextUnit response via Pydantic parsing."""
+    from contextcore import ContextUnit
 
-    if unit.HasField("payload"):
-        return MessageToDict(unit.payload)
-    return {}
+    unit = ContextUnit.from_protobuf(unit_pb)
+    return unit.payload or {}
 
 
 @pytest.fixture

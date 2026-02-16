@@ -1,0 +1,32 @@
+[Unit]
+Description=ContextView — Admin Dashboard (Django)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=contextunity
+Group=contextunity
+WorkingDirectory={{ cu_install_dir }}/services/contextview
+EnvironmentFile=/etc/contextunity/view.env
+ExecStart={{ uv_bin }} run python -m view
+
+TimeoutStopSec=15
+KillMode=mixed
+KillSignal=SIGTERM
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/tmp /var/log/contextunity {{ cu_install_dir }}
+PrivateTmp=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=contextview
+
+[Install]
+WantedBy=multi-user.target

@@ -21,7 +21,7 @@ from typing import Any
 
 from contextzero.anonymizer import Anonymizer
 from contextzero.config import ZeroConfig, get_config
-from contextzero.masking import MappingStore, MaskingConfig
+from contextzero.masking import EntityRule, MappingStore, MaskingConfig
 from contextzero.masking.encryption import EphemeralAES256Backend
 from contextzero.persona import PersonaEngine
 
@@ -39,12 +39,15 @@ class ProxyRequest:
         session_id: Session for consistent masking.
         persona_name: Override persona template.
         metadata: Extra metadata to pass through.
+        entity_rules: Project-specific PII rules to merge with server defaults.
+                      These are added ON TOP of the server's DEFAULT_MASKING_CONFIG.
     """
 
     prompt: str
     session_id: str = ""
     persona_name: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    entity_rules: list[EntityRule] = field(default_factory=list)
 
 
 @dataclass
@@ -124,10 +127,19 @@ class ProxyService:
             config=config,
         )
 
-    def _get_or_create_session(self, session_id: str) -> Anonymizer:
+    def _get_or_create_session(
+        self,
+        session_id: str,
+        extra_rules: list[EntityRule] | None = None,
+    ) -> Anonymizer:
         """Get or create an anonymizer for a session.
 
         Each session gets its own MappingStore with ephemeral AES-256 encryption.
+
+        Args:
+            session_id: Session identifier.
+            extra_rules: Project-specific EntityRules to merge with server defaults.
+                         Only applied when creating a NEW session (ignored for existing).
         """
         if session_id in self._sessions:
             return self._sessions[session_id]
@@ -144,15 +156,37 @@ class ProxyService:
             )
             encryption = PlaintextBackend()  # type: ignore[assignment]
 
+        # Merge server defaults with project-specific rules
+        if extra_rules:
+            merged_config = MaskingConfig(
+                column_rules=self._masking_config.column_rules,
+                text_entity_rules=[
+                    *self._masking_config.text_entity_rules,
+                    *extra_rules,
+                ],
+                drop_columns=self._masking_config.drop_columns,
+                transform_columns=self._masking_config.transform_columns,
+                token_style=self._masking_config.token_style,
+            )
+        else:
+            merged_config = self._masking_config
+
         store = MappingStore(
             session_id=session_id,
             encryption=encryption,
         )
-        anonymizer = Anonymizer(store=store, config=self._masking_config)
+        anonymizer = Anonymizer(store=store, config=merged_config)
         self._sessions[session_id] = anonymizer
         self._session_created[session_id] = time.monotonic()
 
-        logger.debug("Created session '%s' with ephemeral AES-256 encryption", session_id)
+        if extra_rules:
+            logger.debug(
+                "Created session '%s' with %d extra rules (total: %d)",
+                session_id, len(extra_rules),
+                len(merged_config.text_entity_rules),
+            )
+        else:
+            logger.debug("Created session '%s' with ephemeral AES-256 encryption", session_id)
         return anonymizer
 
     def anonymize(self, request: ProxyRequest) -> ProxyResponse:
@@ -160,13 +194,17 @@ class ProxyService:
 
         Args:
             request: ProxyRequest with prompt and session info.
+                     If request.entity_rules is non-empty, those rules
+                     are merged with server defaults for this session.
 
         Returns:
             ProxyResponse with anonymized prompt.
         """
         start = time.perf_counter()
         session_id = request.session_id or f"ephemeral-{id(request)}"
-        anonymizer = self._get_or_create_session(session_id)
+        anonymizer = self._get_or_create_session(
+            session_id, extra_rules=request.entity_rules or None,
+        )
 
         # Step 1: Anonymize
         result = anonymizer.anonymize(request.prompt)

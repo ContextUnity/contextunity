@@ -1,152 +1,94 @@
 {% extends "base.html" %}
 
-{% block title %}Agent Hierarchy - ContextUnity Dashboard{% endblock %}
+{% block title %}Agent Hierarchy — ContextUnity{% endblock %}
 
 {% block content %}
-<div class="container mx-auto px-4 py-8">
-  <div class="mb-6">
-    <h1 class="text-3xl font-bold text-gray-900 mb-2">Agent Hierarchy</h1>
-    <p class="text-gray-600">Visualize parent-child agent relationships from provenance chain</p>
-  </div>
+<div class="animate-in" style="margin-bottom:1.25rem">
+  <h1 style="font-size:1.6rem; font-weight:800; letter-spacing:-0.02em; margin-bottom:0.2rem">🌳 Agent Hierarchy</h1>
+  <p style="font-size:0.82rem; color:var(--cm-muted)">Visualize parent-child agent relationships from provenance chain
+  </p>
+</div>
 
-  <!-- Filter -->
-  <div class="mb-6 bg-white rounded-lg shadow p-4">
-    <form method="get" action="{% url 'dashboard:agent_hierarchy' %}" class="flex gap-4 items-end">
-      <div class="flex-1">
-        <label for="trace_id" class="block text-sm font-medium text-gray-700 mb-1">Trace ID</label>
-        <input
-          type="text"
-          id="trace_id"
-          name="trace_id"
-          value="{{ trace_id|default:'' }}"
-          placeholder="Enter trace ID to filter"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        />
+<!-- Filter -->
+<div class="cu-card animate-in animate-in-delay-1" style="margin-bottom:1rem">
+  <form method="get" action="{% url 'dashboard:agent_hierarchy' %}" class="cu-card-body" style="padding-top:1rem">
+    <div style="display:flex; gap:0.75rem; align-items:end">
+      <div style="flex:1">
+        <label class="cu-label">Trace ID</label>
+        <input type="text" name="trace_id" value="{{trace_id|default:''}}" placeholder="Enter trace ID to filter"
+          class="cu-input">
       </div>
-      <button
-        type="submit"
-        class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-      >
-        Filter
-      </button>
-    </form>
-  </div>
+      <button type="submit" class="cu-btn cu-btn-primary">Filter</button>
+    </div>
+  </form>
+</div>
 
-  <!-- Stats -->
-  <div class="mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-    <div class="bg-white rounded-lg shadow p-4">
-      <div class="text-sm text-gray-600">Total Events</div>
-      <div class="text-2xl font-bold text-gray-900">{{ total_events }}</div>
-    </div>
-    <div class="bg-white rounded-lg shadow p-4">
-      <div class="text-sm text-gray-600">Root Nodes</div>
-      <div class="text-2xl font-bold text-gray-900">{{ hierarchy.tree|length }}</div>
-    </div>
-    <div class="bg-white rounded-lg shadow p-4">
-      <div class="text-sm text-gray-600">Total Nodes</div>
-      <div class="text-2xl font-bold text-gray-900">{{ hierarchy.nodes|length }}</div>
+<!-- Stats -->
+<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.6rem; margin-bottom:1rem"
+  class="animate-in animate-in-delay-2">
+  <div class="cu-kpi" style="border-left:3px solid #818cf8">
+    <div>
+      <div class="cu-kpi-value">{{total_events}}</div>
+      <div class="cu-kpi-label">Total Events</div>
     </div>
   </div>
-
-  <!-- Visualization -->
-  <div class="bg-white rounded-lg shadow p-6">
-    <h2 class="text-xl font-semibold mb-4">Agent Hierarchy Tree</h2>
-    <div id="hierarchy-chart" style="width: 100%; height: 600px;"></div>
+  <div class="cu-kpi" style="border-left:3px solid #a78bfa">
+    <div>
+      <div class="cu-kpi-value">{{hierarchy.tree|length}}</div>
+      <div class="cu-kpi-label">Root Nodes</div>
+    </div>
+  </div>
+  <div class="cu-kpi" style="border-left:3px solid #34d399">
+    <div>
+      <div class="cu-kpi-value">{{hierarchy.nodes|length}}</div>
+      <div class="cu-kpi-label">Total Nodes</div>
+    </div>
   </div>
 </div>
 
+<!-- Visualization -->
+<div class="cu-card animate-in animate-in-delay-3">
+  <div class="cu-card-header">
+    <h2>Agent Hierarchy Tree</h2>
+  </div>
+  <div class="cu-card-body">
+    <div id="hierarchy-chart" style="width:100%; height:500px"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
 <script>
-  // Build ECharts tree data
   function buildTreeData(tree) {
-    if (!tree || tree.length === 0) {
-      return { name: "No data", children: [] };
-    }
-    
+    if (!tree || tree.length === 0) return { name: "No data", children: [] };
     function convertNode(node) {
       return {
-        name: node.label,
-        value: node.id,
-        itemStyle: {
-          color: getNodeColor(node.type),
-        },
+        name: node.label, value: node.id,
+        itemStyle: { color: getNodeColor(node.type) },
         children: node.children.map(convertNode),
       };
     }
-    
-    if (tree.length === 1) {
-      return convertNode(tree[0]);
-    }
-    
-    // Multiple roots - create a virtual root
-    return {
-      name: "Root",
-      children: tree.map(convertNode),
-    };
+    if (tree.length === 1) return convertNode(tree[0]);
+    return { name: "Root", children: tree.map(convertNode) };
   }
-  
   function getNodeColor(type) {
-    const colors = {
-      router: "#8b5cf6",  // Purple
-      worker: "#06b6d4",  // Cyan
-      brain: "#10b981",   // Green
-      subagent: "#f59e0b", // Amber
-      default: "#6b7280",  // Gray
-    };
-    return colors[type] || colors.default;
+    return { router: "#818cf8", worker: "#22d3ee", brain: "#34d399", subagent: "#fbbf24" }[type] || "#6b7080";
   }
-  
-  // Initialize chart
-  const chart = echarts.init(document.getElementById("hierarchy-chart"));
-  
-  const hierarchyData = JSON.parse('{{ hierarchy_json|escapejs }}');
-  const treeData = buildTreeData(hierarchyData.tree);
-  
-  const option = {
-    tooltip: {
-      trigger: "item",
-      triggerOn: "mousemove",
-      formatter: function(params) {
-        return params.name + "<br/>" + params.value;
-      },
-    },
-    series: [
-      {
-        type: "tree",
-        data: [treeData],
-        top: "5%",
-        left: "7%",
-        bottom: "5%",
-        right: "20%",
-        symbolSize: 10,
-        label: {
-          position: "left",
-          verticalAlign: "middle",
-          align: "right",
-          fontSize: 12,
-        },
-        leaves: {
-          label: {
-            position: "right",
-            verticalAlign: "middle",
-            align: "left",
-          },
-        },
-        emphasis: {
-          focus: "descendant",
-        },
-        expandAndCollapse: true,
-        animationDuration: 550,
-        animationDurationUpdate: 750,
-      },
-    ],
-  };
-  
-  chart.setOption(option);
-  
-  // Resize on window resize
-  window.addEventListener("resize", function() {
-    chart.resize();
+  const chart = echarts.init(document.getElementById("hierarchy-chart"), 'dark');
+  const hierarchyData = JSON.parse('{{hierarchy_json|escapejs}}');
+  chart.setOption({
+    tooltip: { trigger: "item", triggerOn: "mousemove" },
+    series: [{
+      type: "tree", data: [buildTreeData(hierarchyData.tree)],
+      top: "5%", left: "7%", bottom: "5%", right: "20%",
+      symbolSize: 10,
+      label: { position: "left", verticalAlign: "middle", align: "right", fontSize: 12, color: "#e8eaf0" },
+      leaves: { label: { position: "right", verticalAlign: "middle", align: "left" } },
+      emphasis: { focus: "descendant" },
+      expandAndCollapse: true, animationDuration: 550, animationDurationUpdate: 750,
+    }],
   });
+  window.addEventListener("resize", () => chart.resize());
 </script>
 {% endblock %}

@@ -1,0 +1,1 @@
+"""ContextWorkshop MCP package."""

@@ -1,0 +1,33 @@
+[Unit]
+Description=ContextShield — Security Authority
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=contextunity
+Group=contextunity
+WorkingDirectory={{ cu_install_dir }}/services/contextshield
+EnvironmentFile=/etc/contextunity/shield.env
+# Run as module with --service flag (need to implement this in main)
+ExecStart={{ uv_bin }} run python -m contextshield --service --port {{ service_ports.shield }}
+
+TimeoutStopSec=15
+KillMode=mixed
+KillSignal=SIGTERM
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/tmp /var/log/contextunity {{ cu_install_dir }}
+PrivateTmp=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=contextshield
+
+[Install]
+WantedBy=multi-user.target

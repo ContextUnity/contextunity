@@ -35,6 +35,7 @@ class TraceMixin:
         timing_ms: int | None = None,
         security_flags: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
+        provenance: list[str] | None = None,
     ) -> str:
         """Log an agent execution trace.
 
@@ -49,10 +50,15 @@ class TraceMixin:
             timing_ms: Total wall-clock time in ms.
             security_flags: Shield/security audit flags.
             metadata: Additional metadata.
+            provenance: Data-journey labels (e.g. ["contextmed:chat", "tool:execute_sql"]).
 
         Returns:
             The ID of the stored trace.
         """
+        # Build provenance: caller-provided chain + SDK label
+        full_provenance = list(provenance or [])
+        full_provenance.append("sdk:brain_client:log_trace")
+
         unit = ContextUnit(
             payload={
                 "tenant_id": tenant_id,
@@ -65,8 +71,9 @@ class TraceMixin:
                 "timing_ms": timing_ms,
                 "security_flags": security_flags or {},
                 "metadata": metadata or {},
+                "provenance": full_provenance,
             },
-            provenance=["sdk:brain_client:log_trace"],
+            provenance=full_provenance,
         )
 
         if self.mode == "grpc":
@@ -88,6 +95,7 @@ class TraceMixin:
                 timing_ms=timing_ms,
                 security_flags=security_flags,
                 metadata=metadata,
+                provenance=full_provenance,
             )
 
     async def _local_log_trace(
@@ -102,6 +110,7 @@ class TraceMixin:
         timing_ms: int | None,
         security_flags: dict | None,
         metadata: dict | None,
+        provenance: list[str] | None = None,
     ) -> str:
         """Local mode implementation of log_trace."""
         return await self._service.storage.log_trace(
@@ -115,6 +124,7 @@ class TraceMixin:
             timing_ms=timing_ms,
             security_flags=security_flags,
             metadata=metadata,
+            provenance=provenance,
         )
 
     async def get_traces(
@@ -197,6 +207,7 @@ class TraceMixin:
                 "timing_ms": row.get("timing_ms"),
                 "security_flags": row.get("security_flags", {}),
                 "metadata": row.get("metadata", {}),
+                "provenance": row.get("provenance", []),
                 "created_at": str(row.get("created_at", "")),
             }
             for row in rows

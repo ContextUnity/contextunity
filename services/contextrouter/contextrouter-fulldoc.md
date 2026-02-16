@@ -40,40 +40,89 @@ unit.provenance.append("step:generation")
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                              ContextRouter                                    │
-├──────────────────────────────────────────────────────────────────────────────┤
-│                                                                              │
-│  modules/                         cortex/                                    │
-│  ├── models/                      ├── graphs/                                │
-│  │   ├── registry.py              │   ├── dispatcher.py    (graph router)   │
-│  │   ├── types.py                 │   ├── rag_retrieval/   (RAG pipeline)   │
-│  │   └── llm/                     │   ├── commerce/                         │
-│  │       ├── openai.py            │   │   ├── gardener/    (taxonomy)       │
-│  │       ├── anthropic.py         │   │   └── matcher/     (linking)        │
-│  │       ├── vertex.py            │   └── news_engine/                      │
-│  │       ├── perplexity.py        │       ├── harvest/     (modular)        │
-│  │       └── rlm.py               │       │   ├── steps.py                  │
-│  │                                │       │   ├── json_parser.py            │
-│  ├── retrieval/rag/               │       │   └── prompts.py                │
-│  │   ├── pipeline.py              │       ├── archivist/   (modular)        │
-│  │   ├── pipeline_helpers.py      │       │   ├── steps.py                  │
-│  │   └── pipeline_retrieval.py    │       │   ├── filters.py                │
-│  │                                │       │   └── json_utils.py             │
-│  ├── providers/storage/           │       ├── showrunner/  (modular)        │
-│  │   └── brain.py                 │       │   ├── steps.py                  │
-│  │                                │       │   ├── heuristics.py             │
-│  └── tools/                       │       │   └── prompts.py                │
-│                                   │       └── agents/      (modular)        │
-│  cortex/services/                 │           ├── generation.py             │
-│  └── graph/       (modular)       │           ├── personas.py               │
-│      ├── __init__.py              │           └── language_tool.py          │
-│      ├── local.py                 │                                          │
-│      └── postgres.py              core/                                     │
-│                                   ├── config/                                │
-│                                   └── tokens.py                              │
-│                                                                              │
-└──────────────────────────────────────────────────────────────────────────────┘
+src/contextrouter/
+├── modules/                             ← Capability modules
+│   ├── models/
+│   │   ├── registry.py                  ← LLM provider registry, BUILTIN_LLMS
+│   │   ├── base.py                      ← BaseLLMProvider
+│   │   ├── types.py                     ← ModelRequest, error types
+│   │   ├── llm/                         ← 13 LLM providers
+│   │   │   ├── openai.py                ← OpenAI (GPT-5, o1, o3)
+│   │   │   ├── anthropic.py             ← Anthropic (Claude Sonnet/Haiku)
+│   │   │   ├── vertex.py                ← Google Vertex AI (Gemini)
+│   │   │   ├── perplexity.py            ← Perplexity (Sonar)
+│   │   │   ├── groq.py                  ← Groq (Llama ultra-fast)
+│   │   │   ├── rlm.py                   ← RLM (Recursive Language Model)
+│   │   │   ├── huggingface.py           ← HuggingFace Inference
+│   │   │   ├── hf_hub.py                ← HuggingFace Hub
+│   │   │   ├── openrouter.py            ← OpenRouter (multi-provider)
+│   │   │   ├── litellm.py               ← LiteLLM (universal adapter)
+│   │   │   ├── local_openai.py          ← Local OpenAI-compat (Ollama, vLLM)
+│   │   │   ├── openai_batch.py          ← OpenAI Batch API
+│   │   │   ├── runpod.py                ← RunPod inference
+│   │   │   └── _openai_compat.py        ← Shared OpenAI-compat base
+│   │   └── embeddings/                  ← Embedding providers
+│   │       ├── huggingface.py
+│   │       └── vertex.py
+│   │
+│   ├── retrieval/rag/                   ← RAG pipeline (modular)
+│   │   ├── pipeline.py
+│   │   ├── pipeline_helpers.py
+│   │   └── pipeline_retrieval.py
+│   │
+│   ├── providers/storage/brain.py       ← BrainProvider integration
+│   ├── connectors/                      ← Protocol connectors (Telegram, etc.)
+│   ├── tools/                           ← LLM tool registry
+│   ├── transformers/                    ← Data transformers
+│   ├── protocols/                       ← Communication protocols (A2A, AG-UI)
+│   └── observability/                   ← Tracing/metrics integration
+│
+├── cortex/                              ← AI orchestration core
+│   ├── graphs/                          ← LangGraph agent definitions
+│   │   ├── dispatcher.py               ← Central graph router
+│   │   ├── dispatcher_agent/           ← Dispatcher agent implementation
+│   │   ├── rag_retrieval/              ← RAG pipeline graph
+│   │   ├── commerce/
+│   │   │   ├── gardener/               ← Taxonomy classifier
+│   │   │   └── matcher/                ← Product linking (RLM-based)
+│   │   ├── news_engine/                ← Multi-stage news pipeline
+│   │   │   ├── harvest/                ← News discovery
+│   │   │   ├── archivist/              ← Content validation/filtering
+│   │   │   ├── showrunner/             ← Editorial planning
+│   │   │   └── agents/                 ← Generation + personas
+│   │   ├── analytics/                  ← Data analytics graphs
+│   │   ├── sql_analytics/              ← SQL-based analytics
+│   │   └── self_healing/               ← Auto-recovery graphs
+│   │
+│   ├── services/graph/                  ← Graph execution service (modular)
+│   │   ├── local.py                    ← LocalGraphService
+│   │   └── postgres.py                 ← PostgresGraphService
+│   │
+│   ├── runners/                         ← Graph entry points (invoke/stream)
+│   ├── subagents/                       ← Sub-agent orchestration
+│   ├── prompting/                       ← Prompt management
+│   ├── callbacks/                       ← LangChain callbacks
+│   ├── checkpointing/                   ← State persistence
+│   ├── evals/                           ← Evaluation framework
+│   └── utils/                           ← Cortex utilities
+│
+├── service/                             ← gRPC service layer
+│   ├── dispatcher_service.py           ← Dispatcher gRPC implementation
+│   ├── server.py                       ← gRPC server setup
+│   ├── payloads.py                     ← Request/response payloads
+│   ├── helpers.py                      ← Service helpers
+│   └── tool_factory.py                ← Dynamic tool creation
+│
+├── core/                                ← Configuration and infrastructure
+│   ├── config/                         ← Config management
+│   ├── plugins.py                      ← Plugin manifest, context, loading
+│   ├── agent_config_cache.py           ← Agent permission cache (TTL)
+│   └── tokens.py                       ← Token utilities
+│
+├── api/                                 ← REST/HTTP API layer
+├── cli/                                 ← CLI commands
+│   └── commands/                       ← CLI subcommands
+└── utils/                               ← Shared utilities
 ```
 
 ### Modular Design (400-Line Code Scale)
@@ -180,17 +229,25 @@ model = model_registry.get_llm_with_fallback(
 model = model_registry.create_llm("perplexity/sonar", config=config)
 ```
 
-### Supported Providers
+### Supported Providers (13 LLM + 2 Embedding)
 
-| Provider | Models | Use Case |
-|----------|--------|----------|
-| **Vertex AI** | Gemini 2.0, 2.5 Pro | Primary (Google Cloud) |
-| **OpenAI** | GPT-5-mini, o1, o3 | General purpose, reasoning |
-| **Anthropic** | Claude Sonnet 4, Haiku | Reasoning, analysis |
-| **Perplexity** | Sonar | Web-grounded search |
-| **Groq** | Llama 3.3 70B | Ultra-fast inference |
-| **RLM** | Recursive LM | Massive context (50k+ items) |
-| **Local** | Ollama, vLLM | Development, privacy |
+| Provider | Module | Models | Use Case |
+|----------|--------|--------|----------|
+| **Vertex AI** | `vertex.py` | Gemini 2.0, 2.5 Pro | Primary (Google Cloud) |
+| **OpenAI** | `openai.py` | GPT-5-mini, o1, o3 | General purpose, reasoning |
+| **Anthropic** | `anthropic.py` | Claude Sonnet 4, Haiku | Reasoning, analysis |
+| **Perplexity** | `perplexity.py` | Sonar | Web-grounded search |
+| **Groq** | `groq.py` | Llama 3.3 70B | Ultra-fast inference |
+| **RLM** | `rlm.py` | Recursive LM | Massive context (50k+ items) |
+| **OpenRouter** | `openrouter.py` | Multi-provider | Aggregated access |
+| **LiteLLM** | `litellm.py` | Universal | Adapter for any provider |
+| **Local OpenAI** | `local_openai.py` | Ollama, vLLM | Development, privacy |
+| **RunPod** | `runpod.py` | Custom models | GPU inference |
+| **HuggingFace** | `huggingface.py` | HF Inference | HuggingFace models |
+| **HF Hub** | `hf_hub.py` | HF Hub models | Direct hub access |
+| **OpenAI Batch** | `openai_batch.py` | GPT batch | Async batch processing |
+
+**Embeddings**: HuggingFace (`embeddings/huggingface.py`), Vertex AI (`embeddings/vertex.py`)
 
 ### Error Handling & Fallback
 

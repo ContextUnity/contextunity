@@ -1,0 +1,33 @@
+[Unit]
+Description=Temporal Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=temporal
+Group=temporal
+EnvironmentFile=/etc/temporal/temporal.env
+
+# start-dev with PostgreSQL backend
+# The --db-filename="" disables SQLite and --namespace creates "default"
+# For full production setup, replace with temporal-server binary + YAML config
+ExecStart=/usr/local/bin/temporal server start-dev \
+    --namespace default \
+    --db-filename "" \
+    --ip 0.0.0.0 \
+    --port 7233 \
+    --ui-port 8080 \
+    --log-format json \
+    --log-level {{ log_level | default('info') }}
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=temporal
+
+[Install]
+WantedBy=multi-user.target

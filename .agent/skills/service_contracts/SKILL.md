@@ -26,6 +26,17 @@ contextview      — Admin Dashboard (Django/Wagtail)
 ## The ContextUnit Protocol
 
 **Every** gRPC call uses `ContextUnit` (defined in `context_unit.proto`) as both request and response.
+However, **DO NOT** construct protobuf messages directly.
+Always use the Pydantic `ContextUnit` model from `contextcore.sdk`.
+
+### The Golden Rule
+1. Instantiate: `unit = ContextUnit(payload={...}, provenance=["..."])`
+2. Serialize: `req = unit.to_protobuf(context_unit_pb2)`
+3. Deserialize: `unit = ContextUnit.from_protobuf(resp)`
+
+**Forbidden Pattern:**
+`unit = context_unit_pb2.ContextUnit()` -> ❌ STRICTLY FORBIDDEN.
+
 Domain data goes in `payload` (a `google.protobuf.Struct`).
 
 ### Proto ↔ Pydantic Mapping

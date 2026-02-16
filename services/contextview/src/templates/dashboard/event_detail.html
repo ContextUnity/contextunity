@@ -1,37 +1,45 @@
 {% extends "base.html" %}
 
-{% block title %}Event {{ event_id|truncatechars:12 }} — ContextUnity{% endblock %}
+{% block title %}Event {{event_id|truncatechars:12}} — ContextUnity{% endblock %}
 
 {% block content %}
-<div class="mb-6">
-    <a href="{% url 'dashboard:events_search' %}" class="text-[var(--cm-muted)] text-xs no-underline hover:underline">←
-        Back to Events</a>
-    <h1 class="text-2xl font-bold mt-1 mb-1">📡 Event Detail</h1>
-    <p class="text-sm text-[var(--cm-muted)] font-mono">{{ event_id }}</p>
+<div class="animate-in" style="margin-bottom:1.25rem">
+    <a href="{% url 'dashboard:events_search' %}"
+        style="color:var(--cm-muted); font-size:0.75rem; text-decoration:none">← Back to Events</a>
+    <h1 style="font-size:1.6rem; font-weight:800; letter-spacing:-0.02em; margin-top:0.25rem">⚡ Event Detail</h1>
+    <code style="font-size:0.78rem; color:var(--cm-muted)">{{event_id}}</code>
 </div>
 
 {% if event %}
-<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-4 mb-4">
-    <div class="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2 text-sm">
-        <div><strong>Type:</strong> {{ event.event_type|default:"unknown" }}</div>
-        <div><strong>Agent:</strong> {{ event.agent_id|default:"—" }}</div>
-        <div><strong>Trace:</strong> {{ event.trace_id|default:"—" }}</div>
-        <div><strong>Session:</strong> {{ event.session_id|default:"—" }}</div>
-        <div><strong>Created:</strong> {{ event.created_at|default:"—" }}</div>
+<div class="cu-card animate-in animate-in-delay-1" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>Overview</h2>
+    </div>
+    <div class="cu-card-body"
+        style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:0.5rem 1.5rem; font-size:0.82rem">
+        <div><span style="color:var(--cm-muted)">Type:</span> <span class="cu-badge cu-badge-indigo">{{event.event_type|default:"unknown"}}</span></div>
+        <div><span style="color:var(--cm-muted)">Agent:</span> <code>{{event.agent_id|default:"—"}}</code></div>
+        <div><span style="color:var(--cm-muted)">Trace:</span> <code>{{event.trace_id|default:"—"}}</code></div>
+        <div><span style="color:var(--cm-muted)">Session:</span> <code>{{event.session_id|default:"—"}}</code></div>
+        <div><span style="color:var(--cm-muted)">Created:</span> {{event.created_at|default:"—"}}</div>
     </div>
 </div>
 
 {% if event.content %}
-<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-4">
-    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">Content</h2>
-    <pre
-        class="whitespace-pre-wrap font-mono text-sm bg-[var(--cm-surface-elevated)] p-3 rounded-lg">{{ event.content }}</pre>
+<div class="cu-card animate-in animate-in-delay-2">
+    <div class="cu-card-header">
+        <h2>Content</h2>
+    </div>
+    <div class="cu-card-body">
+        <pre class="mono"
+            style="white-space:pre-wrap; font-size:0.78rem; background:var(--cm-surface-elevated); padding:0.75rem 1rem; border-radius:10px; color:var(--cm-text-secondary)">{{event.content}}</pre>
+    </div>
 </div>
 {% endif %}
 
 {% else %}
-<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-8 text-center text-[var(--cm-muted)]">
-    Event not found or Brain is not connected.
+<div class="cu-card">
+    <div class="cu-empty">Event not found or Brain is not connected.</div>
 </div>
 {% endif %}
 {% endblock %}

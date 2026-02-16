@@ -1,0 +1,154 @@
+{# Trace Detail — Graph Journey timeline #}
+{# Context: trace, journey_steps (from parent) #}
+{% load brain_filters l10n %}
+
+<style>
+    .cu-dot {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: white
+    }
+
+    .cu-dot-system {
+        background: #64748b
+    }
+
+    .cu-dot-user {
+        background: #818cf8
+    }
+
+    .cu-dot-assistant {
+        background: #22d3ee
+    }
+
+    .cu-dot-tool {
+        background: #fbbf24
+    }
+
+    .cu-dot-success {
+        background: var(--cm-success)
+    }
+
+    .cu-dot-danger {
+        background: var(--cm-danger)
+    }
+
+    .cu-dot-default {
+        background: var(--cm-accent)
+    }
+</style>
+
+<div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>🗺️ Graph Journey</h2>
+        <div style="margin-left:auto; display:flex; gap:0.35rem; align-items:center">
+            {% if trace.shield_enabled %}
+            <span class="cu-badge"
+                style="background:rgba(16,185,129,0.12); color:#10b981; border:1px solid rgba(16,185,129,0.3); font-size:0.6rem"
+                title="ContextZero PII Shield active — data was masked before LLM">🛡️ Shield</span>
+            {% endif %}
+            {% if trace.iterations %}<span class="cu-badge cu-badge-indigo">{{ trace.iterations }} iterations</span>{% endif %}
+            <span class="cu-badge cu-badge-slate">{{ journey_steps|length }} steps</span>
+            {% if trace.message_count %}<span class="cu-badge cu-badge-cyan">{{ trace.message_count }} msgs</span>{% endif %}
+        </div>
+    </div>
+    <div class="cu-card-body" style="padding:0">
+        {% if journey_steps %}
+        {% for step in journey_steps %}
+        {# Step row #}
+        <div class="cu-journey-step" data-step-num="{{ step.num }}" onclick="openStepModal(+this.dataset.stepNum)"
+            style="display:flex; align-items:stretch; gap:0; border-bottom:1px solid var(--cm-border); cursor:pointer; transition:background 0.15s"
+            onmouseenter="this.style.background='var(--cm-surface-elevated)'"
+            onmouseleave="this.style.background='transparent'">
+
+            {# Timeline dot #}
+            <div
+                style="width:48px; display:flex; flex-direction:column; align-items:center; padding:0.75rem 0; flex-shrink:0">
+                <div
+                    class="cu-dot {% if step.type == 'system' %}cu-dot-system{% elif step.type == 'user' %}cu-dot-user{% elif step.type == 'assistant' %}cu-dot-assistant{% elif step.type == 'tool' and step.status == 'error' %}cu-dot-danger{% elif step.type == 'tool' %}cu-dot-tool{% elif step.status == 'error' %}cu-dot-danger{% elif step.status == 'ok' %}cu-dot-success{% else %}cu-dot-default{% endif %}">
+                    {% if step.type == 'system' %}🔧{% elif step.type == 'user' %}👤{% elif step.type == 'assistant' %}🤖{% elif step.type == 'tool' %}🔄{% else %}{{ step.num }}{% endif %}
+                </div>
+                {% if not forloop.last %}
+                <div style="flex:1; width:2px; background:var(--cm-border); margin-top:4px"></div>
+                {% endif %}
+            </div>
+
+            {# Content #}
+            <div style="flex:1; padding:0.75rem 0.75rem 0.75rem 0; min-width:0">
+                <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem">
+                    <strong class="mono" style="font-size:0.85rem">{{ step.tool }}</strong>
+                    {% if step.iteration %}<span class="cu-badge cu-badge-slate"
+                        style="font-size:0.6rem; opacity:0.8">It {{ step.iteration }}</span>{% endif %}
+                    {% if step.type == 'tool' %}
+                    <span class="cu-badge cu-badge-amber" style="font-size:0.6rem">tool</span>
+                    {% elif step.type %}
+                    <span
+                        class="cu-badge {% if step.type == 'system' %}cu-badge-slate{% elif step.type == 'user' %}cu-badge-indigo{% elif step.type == 'assistant' %}cu-badge-cyan{% else %}cu-badge-slate{% endif %}"
+                        style="font-size:0.6rem">{{ step.type }}</span>
+                    {% endif %}
+                    {% if step.status == "ok" %}
+                    <span class="cu-badge cu-badge-emerald" style="font-size:0.65rem">✓ ok</span>
+                    {% elif step.status == "error" %}
+                    <span class="cu-badge cu-badge-rose" style="font-size:0.65rem">✗ error</span>
+                    {% elif step.status == "call" %}
+                    <span class="cu-badge cu-badge-amber" style="font-size:0.65rem">→ call</span>
+                    {% elif step.status != "info" %}
+                    <span class="cu-badge cu-badge-indigo" style="font-size:0.65rem">→ {{ step.status }}</span>
+                    {% endif %}
+                    {% if step.has_result %}
+                    <span class="cu-badge cu-badge-emerald" style="font-size:0.55rem; opacity:0.8">📤📥</span>
+                    {% endif %}
+                    {% if trace.shield_enabled and step.type == "tool" %}
+                    <span style="font-size:0.6rem; opacity:0.7" title="ContextZero: data masked before LLM">🛡️</span>
+                    {% endif %}
+                </div>
+                {% if step.args_summary %}
+                <div class="mono"
+                    style="font-size:0.72rem; color:var(--cm-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%">
+                    {{ step.args_summary|truncatechars:120 }}
+                </div>
+                {% endif %}
+            </div>
+
+            {# Metrics #}
+            <div
+                style="display:flex; align-items:center; gap:0.75rem; padding:0.75rem 1rem 0.75rem 0; flex-shrink:0; font-size:0.68rem; color:var(--cm-muted); font-variant-numeric:tabular-nums">
+                {% if step.tokens %}<span title="Tokens"><span style="color:#818cf8">⬡</span> {{ step.tokens }}</span>{% endif %}
+                {% if step.cost_usd %}<span title="Cost" style="color:var(--cm-success)">${{ step.cost_usd }}</span>{% endif %}
+                {% if step.timing_ms %}<span title="Duration">{{ step.timing_ms|format_ms }}</span>{% endif %}
+                <span style="color:var(--cm-accent); font-size:0.75rem" title="Click to view details">⤢</span>
+            </div>
+        </div>
+
+        {# Hidden data for modal #}
+        {% localize off %}
+        <script type="application/json" id="step-data-{{ step.num }}">
+        {
+            "num": {{ step.num }},
+            "tool": "{{ step.tool }}",
+            "type": "{{ step.type }}",
+            "status": "{{ step.status }}",
+            "tokens": {{ step.tokens }},
+            "cost_usd": {{ step.cost_usd }},
+            "timing_ms": {{ step.timing_ms }},
+            "has_result": {% if step.has_result %}true{% else %}false{% endif %}
+        }
+        </script>
+        {% endlocalize %}
+        <pre id="step-args-{{ step.num }}" style="display:none">{{ step.args_json }}</pre>
+        <pre id="step-result-{{ step.num }}" style="display:none">{{ step.result_json }}</pre>
+
+        {% endfor %}
+        {% else %}
+        <div style="padding:1.5rem; text-align:center; color:var(--cm-muted); font-size:0.82rem">
+            No tool calls recorded — pure LLM completion
+        </div>
+        {% endif %}
+    </div>
+</div>

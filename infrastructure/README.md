@@ -4,8 +4,10 @@ Deploy and run scripts for the ContextUnity monorepo. Replaces the previous top-
 
 ## Layout
 
-- **deploy/** — Docker Compose, deploy scripts, wrangler config examples
-- **scripts/** — Start ContextUnity services (Brain, Router, Worker, View), project startup template
+- **pulumi/** — Proxmox LXC container provisioning (IaC). See [pulumi/README.md](pulumi/README.md)
+- **ansible/** — Configuration management & service deployment. See [ansible/README.md](ansible/README.md)
+- **scripts/** — Utility scripts: cert generation, local service startup, wheel builds
+- **deploy/** — Docker Compose (legacy local dev)
 
 ## How infrastructure is started
 

@@ -59,6 +59,12 @@ from .exceptions import (
     grpc_stream_error_handler,
     register_error,
 )
+from .grpc_utils import (
+    create_channel,
+    create_channel_sync,
+    create_server_credentials,
+    tls_enabled,
+)
 from .logging import (
     ContextUnitFormatter,
     ContextUnitLoggerAdapter,
@@ -229,6 +235,11 @@ __all__ = [
     "worker_pb2_grpc",
     "zero_pb2",
     "zero_pb2_grpc",
+    # gRPC TLS utilities
+    "tls_enabled",
+    "create_channel",
+    "create_channel_sync",
+    "create_server_credentials",
     # Proto enums
     "Modality",
 ]

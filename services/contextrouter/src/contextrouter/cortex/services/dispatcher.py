@@ -10,6 +10,7 @@ from contextcore import ContextToken
 
 from contextrouter.core import get_core_config
 from contextrouter.cortex.graphs.dispatcher_agent import compile_dispatcher_graph
+from contextrouter.modules.observability import get_langfuse_callbacks, trace_context
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,79 @@ class DispatcherService:
         self._ensure_initialized()
         return self._graph
 
+    async def _deduplicate_messages(
+        self,
+        messages: list[dict[str, Any]],
+        config: dict,
+    ) -> list[dict[str, Any]]:
+        """Remove messages that already exist in the checkpoint.
+
+        Strategy:
+        1. Load existing messages from checkpoint.
+        2. Extract content strings from both existing and incoming.
+        3. Find the longest suffix of incoming that overlaps with existing.
+        4. Return only the non-overlapping tail.
+
+        If no checkpointer or no overlap → return original messages unchanged.
+        """
+        if not self._graph.checkpointer or not messages:
+            return messages
+
+        try:
+            state_now = await self._graph.aget_state(config)
+            existing_msgs = state_now.values.get("messages", [])
+            if not existing_msgs:
+                return messages
+        except Exception as e:
+            logger.warning("Dedup: failed to read state: %s", e)
+            return messages
+
+        def _content(m) -> str:
+            """Extract comparable content string from any message format."""
+            if hasattr(m, "content"):
+                c = m.content
+                # Guard against nested repr strings (e.g. content="content='...'")
+                if isinstance(c, str):
+                    return c
+                return str(c)
+            if isinstance(m, dict):
+                return m.get("content", "")
+            return str(m)
+
+        existing_contents = [_content(m) for m in existing_msgs]
+        incoming_contents = [_content(m) for m in messages]
+
+        # Find the longest overlap: the tail of existing that matches a
+        # prefix of incoming.  We want the earliest point in incoming
+        # where the whole remaining existing tail has already been seen.
+        #
+        # Simpler approach: walk incoming backwards & find where the last
+        # existing message appears. Everything after that is new.
+        last_existing_content = existing_contents[-1]
+
+        # Check from the END of incoming backwards to find the latest position
+        # where last_existing_content appears (the client may have re-sent
+        # partial history).
+        cut_point = -1
+        for i in range(len(incoming_contents) - 1, -1, -1):
+            if incoming_contents[i] == last_existing_content:
+                cut_point = i
+                break
+
+        if cut_point >= 0:
+            new_msgs = messages[cut_point + 1:]
+            if len(new_msgs) < len(messages):
+                logger.debug(
+                    "Dedup: stripped %d existing msgs, keeping %d new",
+                    cut_point + 1,
+                    len(new_msgs),
+                )
+            return new_msgs
+
+        # No overlap found — client sent entirely new messages.
+        # This is fine, pass them through.
+        return messages
+
     async def invoke(
         self,
         messages: list[dict[str, Any]],
@@ -127,7 +201,42 @@ class DispatcherService:
         # Prefix thread_id with tenant for checkpointing isolation
         config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
 
-        result = await self._graph.ainvoke(state, config=config)
+        # Deduplicate messages if checkpointer is active to avoid history explosion
+        messages = await self._deduplicate_messages(messages, config)
+
+        state = {
+            "messages": messages,
+            "tenant_id": tenant_id,
+            "session_id": session_id,
+            "platform": platform,
+            "metadata": metadata or {},
+            "iteration": 0,
+            "max_iterations": max_iterations,
+            "allowed_tools": self._resolve_allowed_tools(allowed_tools, access_token),
+            "denied_tools": denied_tools or [],
+            "trace_id": trace_id,
+            "access_token": access_token,
+        }
+
+        # Add Langfuse callbacks
+        effective_user_id = getattr(access_token, "user_id", None) if access_token else None
+        callbacks = get_langfuse_callbacks(
+            session_id=session_id,
+            user_id=effective_user_id,
+            platform=platform,
+        )
+        config["callbacks"] = callbacks
+
+        with trace_context(
+            session_id=session_id,
+            platform=platform,
+            name="dispatcher_invoke",
+            user_id=effective_user_id,
+            trace_id=trace_id,
+            trace_input={"messages": messages},
+            trace_metadata=metadata,
+        ):
+            result = await self._graph.ainvoke(state, config=config)
         return result
 
     async def stream(
@@ -166,6 +275,12 @@ class DispatcherService:
         if trace_id is None:
             trace_id = uuid.uuid4().hex
 
+        # Prefix thread_id with tenant for checkpointing isolation
+        config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
+
+        # Deduplicate messages if checkpointer is active
+        messages = await self._deduplicate_messages(messages, config)
+
         state = {
             "messages": messages,
             "tenant_id": tenant_id,
@@ -180,11 +295,26 @@ class DispatcherService:
             "access_token": access_token,
         }
 
-        # Prefix thread_id with tenant for checkpointing isolation
-        config = {"configurable": {"thread_id": f"{tenant_id}:{session_id}"}}
+        # Add Langfuse callbacks
+        effective_user_id = getattr(access_token, "user_id", None) if access_token else None
+        callbacks = get_langfuse_callbacks(
+            session_id=session_id,
+            user_id=effective_user_id,
+            platform=platform,
+        )
+        config["callbacks"] = callbacks
 
-        async for event in self._graph.astream(state, config=config):
-            yield event
+        with trace_context(
+            session_id=session_id,
+            platform=platform,
+            name="dispatcher_stream",
+            user_id=effective_user_id,
+            trace_id=trace_id,
+            trace_input={"messages": messages},
+            trace_metadata=metadata,
+        ):
+            async for event in self._graph.astream(state, config=config):
+                yield event
 
     @staticmethod
     def _resolve_allowed_tools(

@@ -114,8 +114,12 @@ src/contextzero/
 ├── anonymizer.py     # Anonymizer — mask/unmask pipeline
 ├── persona.py        # PersonaEngine, PersonaTemplate, Persona
 ├── middleware.py      # PrivacyMiddleware — Router integration contract
+├── proxy.py          # ProxyService — session management with per-call rule merging
+├── service/          # gRPC service (ZeroServicer)
+│   └── __init__.py   # Anonymize, Deanonymize, ScanPII, DestroySession RPCs
 └── masking/          # Low-level PII masking (shared with ContextShield)
     ├── config.py     # MaskingConfig, EntityRule
+    ├── defaults.py   # DEFAULT_MASKING_CONFIG — built-in Ukrainian + int'l PII rules
     ├── masker.py     # PIIMasker — text & DataFrame masking
     ├── unmasker.py   # PIIUnmasker — token → real value restoration
     ├── store.py      # MappingStore — encrypted token↔value storage (SQLite)
@@ -123,6 +127,72 @@ src/contextzero/
     ├── encryption.py # FernetBackend / PlaintextBackend
     └── tokens.py     # TokenGenerator
 ```
+
+## gRPC Service
+
+ContextZero runs as a gRPC service (port `50053`). Projects call it via `zero.proto`:
+
+### Anonymize (with project-specific rules)
+
+```python
+from contextcore import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from contextcore.grpc_utils import create_channel_sync
+
+channel = create_channel_sync("localhost:50053")
+stub = zero_pb2_grpc.ZeroServiceStub(channel)
+
+unit = ContextUnit(
+    payload={
+        "prompt": "Пацієнт Іванов Іван, тел. +380501234567",
+        "session_id": "my-session-123",
+        # Project-specific rules — merged with server defaults
+        "entity_rules": [
+            {"entity_type": "passport", "prefix": "PSP", "pattern": r"[А-ЯІЇЄҐA-Z]{2}\s?\d{6}"},
+            {"entity_type": "edrpou",   "prefix": "EDR", "pattern": r"\b\d{8}\b"},
+        ],
+    },
+)
+resp = stub.Anonymize(unit.to_protobuf(context_unit_pb2))
+result = ContextUnit.from_protobuf(resp)
+# result.payload["anonymized_prompt"] → "Пацієнт PER_d283, тел. PHN_f362"
+# result.payload["session_id"] → "my-session-123"
+# result.payload["entities_masked"] → 2
+```
+
+### Deanonymize & DestroySession
+
+```python
+# Restore PII in LLM response
+unit = ContextUnit(payload={"text": "PER_d283 виписаний", "session_id": "my-session-123"})
+resp = stub.Deanonymize(unit.to_protobuf(context_unit_pb2))
+# result.payload["restored_text"] → "Іванов Іван виписаний"
+
+# Wipe session keys from RAM
+unit = ContextUnit(payload={"session_id": "my-session-123"})
+stub.DestroySession(unit.to_protobuf(context_unit_pb2))
+```
+
+### Default Entity Rules
+
+These rules are always active on the server. Projects can add more via `entity_rules`.
+
+| Type | Prefix | Pattern | Example |
+|------|--------|---------|---------|
+| Ukrainian names | `PER` | `[А-ЯІЇЄҐ]...\s+...` | Іванов Іван Петрович |
+| Latin names | `PER` | `[A-Z]...\s+[A-Z]...` | John Smith |
+| UA phone | `PHN` | `\+?380\d{9}` | +380501234567 |
+| Int'l phone | `PHN` | `\+\d{10,13}` | +12025551234 |
+| Email | `EML` | `[a-zA-Z0-9._%+-]+@...` | user@example.com |
+| РНОКПП | `RNO` | `\b\d{10}\b` | 1234567890 |
+
+### Adding Project-Specific Rules
+
+Pass `entity_rules` in the Anonymize payload. Each rule is a dict with:
+- `entity_type` (str) — semantic label (e.g. `"passport"`, `"medical_code"`)
+- `prefix` (str) — 2-5 uppercase chars for the token (e.g. `"PSP"`)
+- `pattern` (str) — regex pattern to match
+
+Rules are merged with server defaults and only apply to the session being created.
 
 ## Configuration
 

@@ -15,17 +15,21 @@ logger = logging.getLogger(__name__)
 def memory_stats(request):
     """Memory statistics dashboard — episodes, knowledge nodes."""
     layer = request.GET.get("layer", "")
-    time_range = request.GET.get("range", "24h")
+    time_range = request.GET.get("range", "7d")
+    tenant_id = request.GET.get("tenant_id", "")
 
     # Episode stats
-    episode_stats = brain_db.get_episode_stats()
+    episode_stats = brain_db.get_episode_stats(tenant_id=tenant_id or None)
 
     # Knowledge stats
-    knowledge_stats = brain_db.get_knowledge_stats()
+    knowledge_stats = brain_db.get_knowledge_stats(tenant_id=tenant_id or None)
 
     # Recent episodes
     limit = {"24h": 30, "7d": 50, "30d": 100}.get(time_range, 30)
-    episodes = brain_db.get_episodic_events(limit=limit)
+    episodes = brain_db.get_episodic_events(limit=limit, tenant_id=tenant_id or None)
+
+    # Knowledge nodes
+    knowledge_nodes = brain_db.get_knowledge_nodes(limit=50, tenant_id=tenant_id or None)
 
     # Build layer stats from real data
     layer_stats = {
@@ -61,6 +65,7 @@ def memory_stats(request):
         "recent_events": recent_events,
         "event_stats": episode_stats,
         "knowledge_stats": knowledge_stats,
+        "knowledge_nodes": knowledge_nodes,
         "tenant_id": request.GET.get("tenant_id", ""),
         "layer": layer,
         "time_range": time_range,
@@ -74,7 +79,7 @@ def memory_events(request):
     data_type = request.GET.get("data_type", "")
     subagent_id = request.GET.get("subagent_id", "")
 
-    episodes = brain_db.get_episodic_events(limit=100)
+    episodes = brain_db.get_episodic_events(limit=100, tenant_id=tenant_id or None)
 
     events = []
     for ep in episodes:

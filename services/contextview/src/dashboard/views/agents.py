@@ -36,9 +36,26 @@ def agents_list(request):
     trace_stats = brain_db.get_trace_stats()
     trace_by_agent = trace_stats.get("by_agent", {})
 
+    def _match_agent_traces(registered_id: str) -> dict:
+        """Match registered agent_id against trace agent_ids.
+
+        Tries: exact match → segment overlap (e.g. 'nszu:medical_analyst' matches
+        'router:nszu' because both contain the segment 'nszu').
+        """
+        if registered_id in trace_by_agent:
+            return trace_by_agent[registered_id]
+        # Extract key segments (split on ':'). Skip generic words.
+        generic = {"router", "dispatcher", "handler", "agent", "service", "contextrouter"}
+        reg_parts = {p for p in registered_id.split(":") if p not in generic}
+        for trace_agent_id, trace_data in trace_by_agent.items():
+            trace_parts = {p for p in trace_agent_id.split(":") if p not in generic}
+            if reg_parts & trace_parts:  # Any segment in common
+                return trace_data
+        return {}
+
     agents = []
     for agent in agents_qs:
-        agent_traces = trace_by_agent.get(agent.agent_id, {})
+        agent_traces = _match_agent_traces(agent.agent_id)
         total = agent_traces.get("count", agent.request_count)
         avg_ms = agent_traces.get("avg_timing_ms", 0)
 
@@ -70,31 +87,72 @@ def agent_detail(request, pk):
     """Agent detail view. Execution history from Brain traces."""
     agent = get_object_or_404(Agent, pk=pk)
 
-    # Get traces for this specific agent
+    # Get traces for this specific agent (exact or segment overlap match)
+    generic = {"router", "dispatcher", "handler", "agent", "service", "contextrouter"}
+    reg_parts = {p for p in agent.agent_id.split(":") if p not in generic}
     all_traces = brain_db.get_traces(limit=200)
-    agent_traces = [t for t in all_traces if t.get("agent_id") == agent.agent_id]
+    agent_traces = [
+        t for t in all_traces
+        if t.get("agent_id") == agent.agent_id
+        or reg_parts & {p for p in (t.get("agent_id") or "").split(":") if p not in generic}
+    ]
 
     # Compute stats
     total = len(agent_traces)
     total_tokens = 0
+    total_cost = 0.0
+    timing_values = []
     for t in agent_traces:
         usage = t.get("token_usage") or {}
-        total_tokens += usage.get("total_tokens", 0)
+        total_tokens += int(usage.get("total_tokens", 0) or 0)
+        total_cost += brain_db.estimate_trace_cost(t)
+        ms = t.get("timing_ms")
+        if ms:
+            timing_values.append(ms)
+
+    avg_duration_ms = int(sum(timing_values) / len(timing_values)) if timing_values else 0
+
+    # Map traces to execution format that the template expects
+    executions = []
+    for t in agent_traces[:20]:
+        trace_id = str(t.get("id", ""))
+        usage = t.get("token_usage") or {}
+        tokens = int(usage.get("total_tokens", 0) or 0)
+        tool_calls = t.get("tool_calls") or []
+
+        # Determine status from tool calls
+        has_error = any(tc.get("status") == "error" for tc in tool_calls)
+        status = "failed" if has_error else "completed"
+
+        executions.append({
+            "trace_id": trace_id,
+            "short_id": trace_id[:12] + "…" if len(trace_id) > 12 else trace_id,
+            "status": status,
+            "duration_ms": t.get("timing_ms"),
+            "tokens_used": tokens,
+            "tool_count": len(tool_calls),
+            "graph_name": t.get("graph_name", ""),
+            "model_key": (t.get("metadata") or {}).get("model_key", ""),
+            "cost_usd": brain_db.estimate_trace_cost(t),
+            "created_at": t.get("created_at"),
+        })
 
     context = {
         "agent": agent,
-        "executions": agent_traces[:20],  # Recent 20
+        "executions": executions,
         "stats": {
             "total": total,
-            "completed": total,
+            "completed": total - agent.error_count,
             "failed": agent.error_count,
-            "avg_duration_ms": None,
+            "avg_duration_ms": avg_duration_ms,
             "total_tokens": total_tokens,
-            "total_cost": 0,
+            "total_cost": round(total_cost, 6),
         },
         "recent_events": [],
         "error_events": [],
-        "success_rate": 100 if total > 0 else 0,
+        "success_rate": round(
+            ((total - agent.error_count) / total * 100) if total > 0 else 0, 1
+        ),
     }
     return render(request, "dashboard/agent_detail.html", context)
 

@@ -2,6 +2,12 @@
 
 Provides persistent state storage for dispatcher agent using Redis.
 Implements the current LangGraph checkpoint API (aget_tuple/aput/alist/aput_writes).
+
+IMPORTANT: Uses LangGraph's JsonPlusSerializer (via self.serde) for message
+round-tripping. Plain json.dumps(default=str) MUST NOT be used — it destroys
+BaseMessage objects by calling str() on them, which produces repr strings like
+``content='...' additional_kwargs={}``. On the next read-back, this repr
+becomes the new `.content`, causing recursive nesting.
 """
 
 from __future__ import annotations
@@ -75,6 +81,45 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
     def _checkpoint_id(config: RunnableConfig) -> str | None:
         return config.get("configurable", {}).get("checkpoint_id")
 
+    # ── serde helpers (proper message serialization) ─────────
+
+    def _serialize(self, obj: Any) -> bytes:
+        """Serialize using LangGraph's JsonPlusSerializer.
+
+        Returns bytes (msgpack) that can be stored in Redis.
+        """
+        type_tag, data = self.serde.dumps_typed(obj)
+        # Store as a JSON envelope with type info for correct round-tripping
+        envelope = json.dumps({"type": type_tag, "data": data.decode("latin-1")})
+        return envelope.encode()
+
+    def _deserialize(self, raw: bytes | str) -> Any:
+        """Deserialize data stored by _serialize.
+
+        Also handles legacy JSON-encoded data (plain json.dumps with default=str)
+        for backward compatibility during migration.
+        """
+        if isinstance(raw, str):
+            raw = raw.encode()
+
+        # Try new envelope format first
+        try:
+            envelope = json.loads(raw)
+            if isinstance(envelope, dict) and "type" in envelope and "data" in envelope:
+                data_bytes = envelope["data"].encode("latin-1")
+                return self.serde.loads_typed((envelope["type"], data_bytes))
+        except (json.JSONDecodeError, KeyError, TypeError):
+            pass
+
+        # Fallback: legacy plain JSON (migration period)
+        try:
+            return json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+        logger.warning("Could not deserialize checkpoint data, returning None")
+        return None
+
     # ── required async API ──────────────────────────────────
 
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
@@ -87,11 +132,14 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         key = self._make_key(thread_id, checkpoint_ns)
 
         try:
-            data_str = await self.redis.get(key)
-            if not data_str:
+            data_raw = await self.redis.get(key)
+            if not data_raw:
                 return None
 
-            data = json.loads(data_str)
+            data = self._deserialize(data_raw)
+            if not data or not isinstance(data, dict):
+                return None
+
             checkpoint = data["checkpoint"]
             metadata = data.get("metadata", {})
             parent_config = data.get("parent_config")
@@ -110,9 +158,9 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
             checkpoint_id = checkpoint.get("id", "")
             if checkpoint_id:
                 writes_key = self._writes_key(thread_id, checkpoint_ns, checkpoint_id)
-                writes_str = await self.redis.get(writes_key)
-                if writes_str:
-                    pending_writes = json.loads(writes_str)
+                writes_raw = await self.redis.get(writes_key)
+                if writes_raw:
+                    pending_writes = self._deserialize(writes_raw)
 
             return CheckpointTuple(
                 config=stored_config,
@@ -154,8 +202,8 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
         }
 
         try:
-            data_str = json.dumps(checkpoint_data, default=str)
-            await self.redis.set(key, data_str, ex=self.default_ttl)
+            data_bytes = self._serialize(checkpoint_data)
+            await self.redis.set(key, data_bytes, ex=self.default_ttl)
             logger.debug("Saved checkpoint for thread_id: %s", thread_id)
         except Exception as e:
             logger.error("Failed to save checkpoint for %s: %s", thread_id, e)
@@ -188,14 +236,18 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
 
         try:
             # Append writes (load existing + extend)
-            existing_str = await self.redis.get(key)
-            existing: list = json.loads(existing_str) if existing_str else []
+            existing_raw = await self.redis.get(key)
+            existing: list = []
+            if existing_raw:
+                deserialized = self._deserialize(existing_raw)
+                if isinstance(deserialized, list):
+                    existing = deserialized
 
             for channel, value in writes:
                 existing.append((task_id, channel, value))
 
-            data_str = json.dumps(existing, default=str)
-            await self.redis.set(key, data_str, ex=self.default_ttl)
+            data_bytes = self._serialize(existing)
+            await self.redis.set(key, data_bytes, ex=self.default_ttl)
         except Exception as e:
             logger.error("Failed to save writes for %s: %s", thread_id, e)
 

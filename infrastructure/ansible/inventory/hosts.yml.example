@@ -1,0 +1,50 @@
+# ContextUnity Ansible Inventory — Example with Existing Database
+#
+# This example reflects a setup where PostgreSQL already exists
+# at 192.168.77.161 with Brain data. Only the services container
+# is managed by Pulumi/Ansible.
+#
+# If you run `pulumi up`, this file is auto-generated.
+# You can also create it manually by copying this example.
+
+all:
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    cu_install_dir: /opt/contextunity
+    cu_repo_url: "https://github.com/contextunity/contextunity.git"
+    cu_version: main
+
+  hosts:
+    # ── Existing data host ──
+    # Managed manually or by another tool. Uncomment to include
+    # in Ansible runs (e.g., to configure Redis, Temporal).
+    #
+    # cu-data:
+    #   ansible_host: 192.168.77.161
+    #   ansible_user: root
+    #   cu_role: data
+    #   cu_data_services:
+    #     - postgresql
+    #     - redis
+    #     - temporal
+    #   cu_app_services: []
+
+    # ── Services container (created by Pulumi) ──
+    cu-services:
+      ansible_host: 192.168.77.201
+      ansible_user: root
+      cu_role: services
+      cu_data_services: []
+      cu_app_services:
+        - brain
+        - router
+        - worker
+        - view
+      # Point all services to existing PostgreSQL
+      cu_data_host: "192.168.77.161"
+      cu_vmid: 201
+
+  children:
+    cu_services:
+      hosts:
+        cu-services: {}

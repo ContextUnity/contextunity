@@ -52,7 +52,8 @@ class Command(BaseCommand):
                             "path": color_name,
                             "keywords": config.get("synonyms", []),
                             "metadata": {},
-                        }
+                        },
+                        provenance=["commerce:taxonomy:load_color"],
                     )
                     client.upsert_taxonomy(unit)
             elif domain == "size":
@@ -65,7 +66,7 @@ class Command(BaseCommand):
 
         elif action == "dump":
             self.stdout.write(f"Dumping {domain} from DB into {file_path}...")
-            unit = ContextUnit(payload={"domain": domain, "tenant_id": tenant})
+            unit = ContextUnit(payload={"domain": domain, "tenant_id": tenant}, provenance=["commerce:taxonomy:dump"])
             results = list(client.get_taxonomy(unit))
 
             output_data = {}
@@ -95,7 +96,8 @@ class Command(BaseCommand):
                     "path": full_path,
                     "keywords": node.get("keywords", []),
                     "metadata": node.get("metadata", {}),
-                }
+                },
+                provenance=["commerce:taxonomy:load_category"],
             )
             client.upsert_taxonomy(unit)
 

@@ -36,7 +36,7 @@ ContextZero sits between your application and any LLM provider, ensuring persona
 │  ├── __main__.py          ← CLI server entrypoint                        │
 │  ├── proxy.py             ← ProxyService (anonymize/deanonymize/session) │
 │  ├── config.py            ← ZeroConfig (pydantic-settings, CONTEXTZERO_) │
-│  ├── personas.py          ← PersonaEngine + templates                    │
+│  ├── persona.py          ← PersonaEngine + templates                    │
 │  ├── middleware.py        ← PrivacyMiddleware (Router integration)       │
 │  ├── anonymizer.py        ← Anonymizer (legacy, uses masking layer)      │
 │  ├── graph.py             ← LangGraph privacy pipeline (8 nodes)         │
@@ -50,11 +50,11 @@ ContextZero sits between your application and any LLM provider, ensuring persona
 │  │   ├── encryption.py    ← PlaintextBackend, EphemeralAES256Backend     │
 │  │   └── tokens.py        ← Token generation (deterministic, secure)     │
 │  │                                                                       │
-│  ├── qa/                  ← QA / BulkRunner for testing                  │
-│  │   └── runner.py        ← BulkRunner batch testing                     │
+│  ├── qa.py               ← QA / BulkRunner batch testing                │
 │  │                                                                       │
 │  └── service/             ← gRPC server                                  │
-│      └── __init__.py      ← ZeroServicer + serve() entrypoint            │
+│      ├── __init__.py      ← ZeroServicer + serve() entrypoint            │
+│      └── interceptors.py  ← gRPC interceptors                            │
 │                                                                          │
 │  protos/ (in contextcore)                                                │
 │  └── zero.proto           ← 6 RPCs: Anonymize, Deanonymize, ScanPII,    │
@@ -214,3 +214,7 @@ Optional:
 - `cryptography` — AES-256 encryption
 - `langgraph` — Privacy pipeline graph
 - `grpcio`, `contextcore` — gRPC service
+
+---
+
+*Last updated: February 2026*

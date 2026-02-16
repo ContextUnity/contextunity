@@ -72,7 +72,9 @@ class WorkerClient:
 
         if self.mode == "grpc":
             _ensure_protos()
-            self.channel = grpc.aio.insecure_channel(self.host)
+            from contextcore.grpc_utils import create_channel
+
+            self.channel = create_channel(self.host)
             self._stub = worker_pb2_grpc.WorkerServiceStub(self.channel)
 
     def _get_metadata(self) -> list[tuple[str, str]]:
@@ -98,8 +100,8 @@ class WorkerClient:
         Returns:
             ContextUnit with workflow_id and run_id in payload.
         """
-        # Add provenance
-        unit.provenance.append("sdk:worker_client:start_workflow")
+        # Add provenance (create new list to avoid mutating caller's data)
+        unit.provenance = list(unit.provenance) + ["sdk:worker_client:start_workflow"]
 
         if self.mode == "grpc":
             req = unit.to_protobuf(context_unit_pb2)

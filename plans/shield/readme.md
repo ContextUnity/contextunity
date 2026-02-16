@@ -2,6 +2,7 @@
 
 ## active
 
+- `high_secrets_vault_and_encryption.md` — Secrets Vault (PgStore/Vault) + Encryption Engine (age/KMS Transit) + 6 new gRPC RPCs
 - `high_rust_pyo3_performance_core.md` — Rust/PyO3 rewrite of hot-path (firewall, PII, RAG scanners, Ed25519, audit serialization)
 
 ## done

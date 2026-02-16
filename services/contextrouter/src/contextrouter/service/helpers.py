@@ -18,22 +18,35 @@ def make_response(
     trace_id: str | None = None,
     provenance: list[str] | None = None,
     security: SecurityScopes | None = None,
+    parent_unit: ContextUnit | None = None,
 ) -> bytes:
     """Create ContextUnit response protobuf.
 
     Args:
         payload: Response payload data
-        trace_id: Trace identifier (inherited from request if None)
-        provenance: Provenance chain (extended from request if None)
+        trace_id: Trace identifier (inherited from parent_unit/request if None)
+        provenance: Provenance labels to append (extended from parent if given)
         security: Security scopes (inherited from request if None)
+        parent_unit: Parent ContextUnit to inherit trace_id and provenance from
 
     Returns:
         Serialized protobuf bytes
     """
+    if trace_id is None and parent_unit:
+        trace_id = parent_unit.trace_id
+
+    if provenance is None:
+        if parent_unit:
+            provenance = list(parent_unit.provenance) + ["router:response"]
+        else:
+            provenance = ["router:response"]
+    elif parent_unit:
+        provenance = list(parent_unit.provenance) + provenance
+
     unit = ContextUnit(
         payload=payload,
         trace_id=trace_id or uuid.uuid4(),
-        provenance=provenance or ["router:response"],
+        provenance=provenance,
         security=security,
     )
     return unit.to_protobuf(context_unit_pb2)

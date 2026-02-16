@@ -235,7 +235,7 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
     """gRPC interceptor to automatically inject token into metadata.
 
     Usage:
-        channel = grpc.aio.insecure_channel("localhost:50051")
+        channel = create_channel("localhost:50051")  # TLS-aware
         interceptor = TokenMetadataInterceptor(token)
         intercepted_channel = grpc.aio.intercept_channel(channel, interceptor)
         stub = ServiceStub(intercepted_channel)

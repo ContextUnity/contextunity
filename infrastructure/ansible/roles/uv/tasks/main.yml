@@ -1,0 +1,33 @@
+---
+# uv role — install uv Python package manager
+
+- name: Install uv via installer
+  shell: curl -LsSf https://astral.sh/uv/install.sh | env INSTALLER_NO_MODIFY_PATH=1 sh
+  args:
+    creates: /root/.local/bin/uv
+
+- name: Copy uv binary to system path
+  copy:
+    src: /root/.local/bin/uv
+    dest: /usr/local/bin/uv
+    mode: "0755"
+    remote_src: true
+    force: true
+
+- name: Copy uvx binary to system path
+  copy:
+    src: /root/.local/bin/uvx
+    dest: /usr/local/bin/uvx
+    mode: "0755"
+    remote_src: true
+    force: true
+  failed_when: false
+
+- name: Verify uv installation
+  command: /usr/local/bin/uv --version
+  register: uv_version
+  changed_when: false
+
+- name: Show uv version
+  debug:
+    msg: "uv version: {{ uv_version.stdout }}"

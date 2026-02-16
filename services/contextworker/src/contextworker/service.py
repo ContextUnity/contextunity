@@ -425,9 +425,16 @@ async def serve():
     svc_logger.info("Worker Service registered")
 
     port = get_config().worker_port
-    server.add_insecure_port(f"[::]:{port}")
 
-    svc_logger.info(f"Worker Service starting on :{port} (ContextUnit Protocol)")
+    from contextcore.grpc_utils import create_server_credentials
+
+    tls_creds = create_server_credentials()
+    if tls_creds:
+        server.add_secure_port(f"[::]:{port}", tls_creds)
+        svc_logger.info("Worker Service starting on :%s with TLS", port)
+    else:
+        server.add_insecure_port(f"[::]:{port}")
+        svc_logger.info("Worker Service starting on :%s (ContextUnit Protocol)", port)
     await server.start()
 
     # Graceful shutdown on SIGINT/SIGTERM

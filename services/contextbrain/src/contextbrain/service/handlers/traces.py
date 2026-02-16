@@ -36,6 +36,11 @@ class TraceHandlersMixin:
         if hasattr(token, "user_id") and token is not None:
             user_id = getattr(token, "user_id", user_id)
 
+        # Build complete provenance chain:
+        # payload provenance (from the graph/agent) + brain storage label
+        provenance = list(params.provenance or [])
+        provenance.append("brain:log_trace")
+
         trace_id = await self.storage.log_trace(
             tenant_id=params.tenant_id,
             agent_id=params.agent_id,
@@ -47,19 +52,21 @@ class TraceHandlersMixin:
             timing_ms=params.timing_ms,
             security_flags=params.security_flags,
             metadata=params.metadata,
+            provenance=provenance,
         )
 
         logger.info(
-            "Trace logged: %s agent=%s graph=%s",
+            "Trace logged: %s agent=%s graph=%s provenance=%s",
             trace_id,
             params.agent_id,
             params.graph_name,
+            provenance,
         )
 
         return make_response(
             payload={"id": trace_id, "success": True},
             parent_unit=unit,
-            provenance=["brain:log_trace"],
+            provenance=provenance,
         )
 
     @grpc_stream_error_handler
@@ -92,6 +99,7 @@ class TraceHandlersMixin:
                     "timing_ms": row.get("timing_ms"),
                     "security_flags": row.get("security_flags", {}),
                     "metadata": row.get("metadata", {}),
+                    "provenance": row.get("provenance", []),
                     "created_at": str(row.get("created_at", "")),
                 },
                 parent_unit=unit,

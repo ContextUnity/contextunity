@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import logging
+import time
+
+from contextcore import shield_pb2, shield_pb2_grpc, context_unit_pb2
+from contextshield.config import ShieldConfig
+from contextshield.firewall import Shield
+from contextshield.secrets.factory import create_secret_backend
+from contextshield.service.handlers.secrets import SecretsHandler
+
+logger = logging.getLogger(__name__)
+
+ContextUnit = context_unit_pb2.ContextUnit
+
+
+def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUnit:
+    """Helper to create a response ContextUnit."""
+    from google.protobuf.struct_pb2 import Struct
+
+    s = Struct()
+    s.update(payload)
+    
+    # If we had original unit, we might want to copy trace_id etc.
+    # For now basic empty unit with payload.
+    return ContextUnit(payload=s)
+
+
+class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
+    """ContextShield gRPC Service Implementation."""
+
+    def __init__(self, config: ShieldConfig):
+        self.config = config
+        self.firewall = Shield(
+            injection_enabled=True,
+            jailbreak_enabled=True,
+            fail_closed=True,
+        )
+        # Create secret backend from config
+        secret_backend = create_secret_backend(
+            backend_type=config.shield_secret_backend.value,
+        )
+        self.secrets = SecretsHandler(backend=secret_backend)
+        logger.info(
+            "Shield Service initialized (secret_backend=%s)",
+            config.shield_secret_backend.value,
+        )
+
+    # --- Firewall RPCs ---
+
+    async def Scan(self, request: ContextUnit, context) -> ContextUnit:
+        """Scan text for security threats."""
+        start = time.monotonic()
+        
+        # Convert Struct to dict
+        req_payload = dict(request.payload.fields)
+        text = ""
+        rag_context = ""
+        
+        # Protobuf Struct handling is tricky, simplified access:
+        if "text" in req_payload:
+            text = req_payload["text"].string_value
+        if "context" in req_payload:
+            rag_context = req_payload["context"].string_value
+
+        result = self.firewall.check(user_input=text, context=rag_context)
+
+        response_payload = {
+            "allowed": result.allowed,
+            "blocked": result.blocked,
+            "reason": result.reason,
+            "severity": result.severity.name,
+            "latency_ms": (time.monotonic() - start) * 1000,
+            "threats": [
+                {
+                    "validator": f.validator,
+                    "reason": f.reason,
+                    "severity": f.severity.name if hasattr(f.severity, "name") else str(f.severity),
+                }
+                for f in result.flags
+            ],
+        }
+        
+        return make_response(response_payload)
+
+    # --- Secret RPCs ---
+
+    def _parse_payload(self, request: ContextUnit) -> dict:
+        """Extract dict from protobuf Struct payload."""
+        from google.protobuf.json_format import MessageToDict
+        return MessageToDict(request.payload)
+
+    async def GetSecret(self, request: ContextUnit, context) -> ContextUnit:
+        payload = self._parse_payload(request)
+        path = payload.get("path", "")
+        version = int(payload.get("version", 0))
+        tenant_id = payload.get("tenant_id", "")
+
+        if not path:
+            return make_response({"error": "validation", "message": "Missing 'path'"})
+
+        secret = await self.secrets._backend.get(path, version=version, tenant_id=tenant_id)
+        if secret is None:
+            return make_response({"error": "not_found", "message": f"Secret '{path}' not found"})
+
+        resp = {
+            "path": secret.path,
+            "value": secret.value,
+            "version": secret.version,
+            "created_at": secret.created_at.isoformat(),
+            "tenant_id": secret.tenant_id,
+            "tags": secret.tags,
+        }
+        if secret.expires_at:
+            resp["expires_at"] = secret.expires_at.isoformat()
+        return make_response(resp)
+
+    async def PutSecret(self, request: ContextUnit, context) -> ContextUnit:
+        payload = self._parse_payload(request)
+        path = payload.get("path", "")
+        value = payload.get("value", "")
+        tenant_id = payload.get("tenant_id", "")
+        created_by = payload.get("created_by", "")
+        tags = payload.get("tags", {})
+        ttl_seconds = int(payload.get("ttl_seconds", 0))
+
+        if not path or not value:
+            return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
+
+        logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
+
+        meta = await self.secrets._backend.put(
+            path, value,
+            tenant_id=tenant_id, created_by=created_by,
+            tags=tags, ttl_seconds=ttl_seconds,
+        )
+        resp = {
+            "path": meta.path,
+            "version": meta.version,
+            "created_at": meta.created_at.isoformat(),
+            "status": "ok",
+        }
+        if meta.expires_at:
+            resp["expires_at"] = meta.expires_at.isoformat()
+        return make_response(resp)
+
+    async def ListSecrets(self, request: ContextUnit, context) -> ContextUnit:
+        payload = self._parse_payload(request)
+        prefix = payload.get("prefix", "")
+        tenant_id = payload.get("tenant_id", "")
+
+        metas = await self.secrets._backend.list(prefix, tenant_id=tenant_id)
+        return make_response({
+            "secrets": [
+                {
+                    "path": m.path,
+                    "version": m.version,
+                    "created_at": m.created_at.isoformat(),
+                    "tenant_id": m.tenant_id,
+                    "tags": m.tags,
+                }
+                for m in metas
+            ]
+        })
+
+    async def RotateSecret(self, request: ContextUnit, context) -> ContextUnit:
+        payload = self._parse_payload(request)
+        path = payload.get("path", "")
+        new_value = payload.get("new_value", "")
+        tenant_id = payload.get("tenant_id", "")
+        created_by = payload.get("created_by", "")
+
+        if not path or not new_value:
+            return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
+
+        old_ver, new_ver = await self.secrets._backend.rotate(
+            path, new_value,
+            tenant_id=tenant_id, created_by=created_by,
+        )
+        return make_response({
+            "path": path,
+            "old_version": old_ver,
+            "new_version": new_ver,
+            "status": "ok",
+        })
+
+    async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
+        return await self.secrets.encrypt(request)
+
+    async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
+        return await self.secrets.decrypt(request)
+
+    # --- Other RPCs (Stubs) ---
+
+    async def EvaluatePolicy(self, request: ContextUnit, context) -> ContextUnit:
+        return make_response({"error": "NotImplemented"})
+
+    async def CheckCompliance(self, request: ContextUnit, context) -> ContextUnit:
+        return make_response({"error": "NotImplemented"})
+
+    async def RecordAudit(self, request: ContextUnit, context) -> ContextUnit:
+        return make_response({"recorded": True})
+
+    async def MintToken(self, request: ContextUnit, context) -> ContextUnit:
+         return make_response({"error": "NotImplemented"})
+    
+    async def VerifyToken(self, request: ContextUnit, context) -> ContextUnit:
+         return make_response({"valid": True})
+
+    async def RevokeToken(self, request: ContextUnit, context) -> ContextUnit:
+         return make_response({"error": "NotImplemented"})
+
+    async def GetStats(self, request: ContextUnit, context) -> ContextUnit:
+        return make_response({
+            "status": "ok",
+            "version": "0.1.0",
+            "service": "contextshield",
+        })

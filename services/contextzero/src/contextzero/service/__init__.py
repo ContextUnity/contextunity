@@ -23,7 +23,7 @@ import grpc
 from contextcore import context_unit_pb2, get_context_unit_logger, zero_pb2_grpc
 
 from contextzero.config import ZeroConfig, get_config
-from contextzero.masking import MaskingConfig
+from contextzero.masking import DEFAULT_MASKING_CONFIG
 from contextzero.proxy import DeanonymizeRequest, ProxyRequest, ProxyService
 
 logger = get_context_unit_logger(__name__)
@@ -43,7 +43,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
     ) -> None:
         self._config = config or get_config()
         self._proxy = proxy or ProxyService.create(
-            masking_config=MaskingConfig(),
+            masking_config=DEFAULT_MASKING_CONFIG,
             config=self._config,
         )
         logger.info("ZeroServicer initialized (ephemeral AES-256 encryption)")
@@ -51,31 +51,74 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
     # ── Helpers ──────────────────────────────────────────────────────────
 
     @staticmethod
-    def _parse_payload(unit: context_unit_pb2.ContextUnit) -> dict[str, Any]:
-        """Extract payload dict from ContextUnit's Struct field."""
-        if unit.HasField("payload"):
-            from google.protobuf.json_format import MessageToDict
-
-            return MessageToDict(unit.payload)
-        return {}
+    def _parse_unit(request) -> "ContextUnit":
+        """Parse protobuf request to Pydantic ContextUnit."""
+        from contextcore import ContextUnit
+        return ContextUnit.from_protobuf(request)
 
     @staticmethod
     def _build_response(
         payload: dict[str, Any],
+        provenance_label: str = "zero:response",
+        parent_unit: "ContextUnit | None" = None,
     ) -> context_unit_pb2.ContextUnit:
-        """Build a ContextUnit response with the given payload."""
-        resp = context_unit_pb2.ContextUnit(
-            unit_id=uuid.uuid4().hex,
+        """Build a ContextUnit response with provenance tracking."""
+        from contextcore import ContextUnit
+
+        prov = []
+        trace_id = None
+        if parent_unit:
+            prov = list(parent_unit.provenance)
+            trace_id = parent_unit.trace_id
+        prov.append(provenance_label)
+
+        unit = ContextUnit(
+            payload=payload,
+            provenance=prov,
+            **({"trace_id": trace_id} if trace_id else {}),
         )
-        resp.payload.update(payload)
-        return resp
+        return unit.to_protobuf(context_unit_pb2)
+
+    @staticmethod
+    def _build_error(
+        error: str,
+        provenance_label: str = "zero:error",
+        parent_unit: "ContextUnit | None" = None,
+    ) -> context_unit_pb2.ContextUnit:
+        """Build an error ContextUnit response."""
+        from contextcore import ContextUnit
+
+        prov = []
+        trace_id = None
+        if parent_unit:
+            prov = list(parent_unit.provenance)
+            trace_id = parent_unit.trace_id
+        prov.append(provenance_label)
+
+        unit = ContextUnit(
+            payload={"error": error, "error_type": "ZeroServiceError"},
+            provenance=prov,
+            **({"trace_id": trace_id} if trace_id else {}),
+        )
+        return unit.to_protobuf(context_unit_pb2)
 
     # ── RPCs ─────────────────────────────────────────────────────────────
 
     def Anonymize(self, request, context):
-        """Anonymize PII in a prompt."""
+        """Anonymize PII in a prompt.
+
+        Payload fields:
+            prompt (str, required): Text to anonymize.
+            session_id (str): Session for consistent masking.
+            persona_name (str): Persona template name.
+            entity_rules (list[dict]): Project-specific PII rules.
+                Each dict: {"entity_type": str, "prefix": str, "pattern": str}
+                These are merged with server defaults for the session.
+        """
+        req_unit = None
         try:
-            data = self._parse_payload(request)
+            req_unit = self._parse_unit(request)
+            data = req_unit.payload or {}
             prompt = data.get("prompt", "")
             session_id = data.get("session_id", "")
             persona_name = data.get("persona_name", "")
@@ -83,13 +126,29 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             if not prompt:
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("Missing 'prompt' in payload")
-                return context_unit_pb2.ContextUnit()
+                return self._build_error("Missing 'prompt'", "zero:anonymize:error", req_unit)
+
+            # Parse project-specific entity rules from payload
+            from contextzero.masking import EntityRule
+
+            extra_rules: list[EntityRule] = []
+            raw_rules = data.get("entity_rules", [])
+            if isinstance(raw_rules, list):
+                for rule_dict in raw_rules:
+                    if isinstance(rule_dict, dict) and all(
+                        k in rule_dict for k in ("entity_type", "prefix", "pattern")
+                    ):
+                        try:
+                            extra_rules.append(EntityRule(**rule_dict))
+                        except Exception as e:
+                            logger.warning("Skipping invalid entity_rule %s: %s", rule_dict, e)
 
             resp = self._proxy.anonymize(
                 ProxyRequest(
                     prompt=prompt,
                     session_id=session_id,
                     persona_name=persona_name,
+                    entity_rules=extra_rules,
                 )
             )
 
@@ -101,55 +160,61 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                     "session_id": resp.session_id,
                     "persona_injected": resp.persona_injected,
                     "latency_ms": resp.latency_ms,
-                }
+                },
+                "zero:anonymize",
+                req_unit,
             )
 
         except Exception as e:
             logger.error("Anonymize failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(e))
-            return context_unit_pb2.ContextUnit()
+            return self._build_error(str(e), "zero:anonymize:error", req_unit)
 
     def Deanonymize(self, request, context):
         """Restore PII in LLM response."""
+        req_unit = None
         try:
-            data = self._parse_payload(request)
+            req_unit = self._parse_unit(request)
+            data = req_unit.payload or {}
             text = data.get("text", "")
             session_id = data.get("session_id", "")
 
             if not text or not session_id:
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("Missing 'text' or 'session_id' in payload")
-                return context_unit_pb2.ContextUnit()
+                return self._build_error("Missing fields", "zero:deanonymize:error", req_unit)
 
             restored = self._proxy.deanonymize(DeanonymizeRequest(text=text, session_id=session_id))
 
             return self._build_response(
-                {
-                    "restored_text": restored,
-                }
+                {"restored_text": restored},
+                "zero:deanonymize",
+                req_unit,
             )
 
         except KeyError:
             context.set_code(grpc.StatusCode.NOT_FOUND)
-            context.set_details(f"Session '{data.get('session_id')}' not found")
-            return context_unit_pb2.ContextUnit()
+            context.set_details(f"Session not found")
+            return self._build_error("Session not found", "zero:deanonymize:error", req_unit)
         except Exception as e:
             logger.error("Deanonymize failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(e))
-            return context_unit_pb2.ContextUnit()
+            return self._build_error(str(e), "zero:deanonymize:error", req_unit)
 
     def ScanPII(self, request, context):
         """Scan text for PII without modifying it."""
+        req_unit = None
         try:
-            data = self._parse_payload(request)
+            req_unit = self._parse_unit(request)
+            data = req_unit.payload or {}
             text = data.get("text", "")
 
             if not text:
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("Missing 'text' in payload")
-                return context_unit_pb2.ContextUnit()
+                return self._build_error("Missing 'text'", "zero:scan_pii:error", req_unit)
 
             # Use temporary session for scan
             scan_session = f"scan-{uuid.uuid4().hex[:8]}"
@@ -161,23 +226,23 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                     "contains_pii": resp.entities_masked > 0,
                     "entities_found": resp.entities_masked,
                     "entity_types": resp.entity_types,
-                }
+                },
+                "zero:scan_pii",
+                req_unit,
             )
 
         except Exception as e:
             logger.error("ScanPII failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(e))
-            return context_unit_pb2.ContextUnit()
+            return self._build_error(str(e), "zero:scan_pii:error", req_unit)
 
     def ProcessPrompt(self, request, context):
-        """Full pipeline: anonymize → return anonymized payload.
-
-        Note: Actual LLM call should be handled by the caller.
-        This RPC provides the anonymized payload ready for LLM routing.
-        """
+        """Full pipeline: anonymize → return anonymized payload."""
+        req_unit = None
         try:
-            data = self._parse_payload(request)
+            req_unit = self._parse_unit(request)
+            data = req_unit.payload or {}
             prompt = data.get("prompt", "")
             session_id = data.get("session_id", "")
             persona_name = data.get("persona_name", "")
@@ -185,7 +250,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             if not prompt:
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("Missing 'prompt' in payload")
-                return context_unit_pb2.ContextUnit()
+                return self._build_error("Missing 'prompt'", "zero:process_prompt:error", req_unit)
 
             resp = self._proxy.anonymize(
                 ProxyRequest(
@@ -203,53 +268,58 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                     "entity_types": resp.entity_types,
                     "persona_injected": resp.persona_injected,
                     "latency_ms": resp.latency_ms,
-                }
+                },
+                "zero:process_prompt",
+                req_unit,
             )
 
         except Exception as e:
             logger.error("ProcessPrompt failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(e))
-            return context_unit_pb2.ContextUnit()
+            return self._build_error(str(e), "zero:process_prompt:error", req_unit)
 
     def DestroySession(self, request, context):
         """Destroy a session and wipe all encryption keys."""
+        req_unit = None
         try:
-            data = self._parse_payload(request)
+            req_unit = self._parse_unit(request)
+            data = req_unit.payload or {}
             session_id = data.get("session_id", "")
 
             if not session_id:
                 context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
                 context.set_details("Missing 'session_id' in payload")
-                return context_unit_pb2.ContextUnit()
+                return self._build_error("Missing 'session_id'", "zero:destroy_session:error", req_unit)
 
             self._proxy.destroy_session(session_id)
 
             return self._build_response(
-                {
-                    "destroyed": True,
-                    "session_id": session_id,
-                }
+                {"destroyed": True, "session_id": session_id},
+                "zero:destroy_session",
+                req_unit,
             )
 
         except Exception as e:
             logger.error("DestroySession failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(e))
-            return context_unit_pb2.ContextUnit()
+            return self._build_error(str(e), "zero:destroy_session:error", req_unit)
 
     def GetStats(self, request, context):
         """Return service statistics."""
+        req_unit = None
         try:
+            req_unit = self._parse_unit(request)
             stats = self._proxy.get_stats()
 
-            return self._build_response(stats)
+            return self._build_response(stats, "zero:get_stats", req_unit)
 
         except Exception as e:
             logger.error("GetStats failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(str(e))
-            return context_unit_pb2.ContextUnit()
+            return self._build_error(str(e), "zero:get_stats:error", req_unit)
 
 
 # ============================================================================
@@ -281,9 +351,16 @@ async def serve(
     zero_pb2_grpc.add_ZeroServiceServicer_to_server(servicer, server)
 
     bind_addr = f"[::]:{port}"
-    server.add_insecure_port(bind_addr)
 
-    logger.info("ContextZero gRPC server starting on %s", bind_addr)
+    from contextcore.grpc_utils import create_server_credentials
+
+    tls_creds = create_server_credentials()
+    if tls_creds:
+        server.add_secure_port(bind_addr, tls_creds)
+        logger.info("ContextZero gRPC server starting on %s with TLS", bind_addr)
+    else:
+        server.add_insecure_port(bind_addr)
+        logger.info("ContextZero gRPC server starting on %s", bind_addr)
     await server.start()
     logger.info("ContextZero gRPC server running on %s", bind_addr)
 

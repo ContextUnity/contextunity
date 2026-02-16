@@ -1,0 +1,39 @@
+---
+# Shield role — ContextShield Security Authority
+
+- name: Install Shield dependencies
+  command: "{{ uv_bin }} sync --frozen --all-extras"
+  args:
+    chdir: "{{ cu_install_dir }}/services/contextshield"
+  become_user: contextunity
+  register: shield_deps
+  changed_when: "'Resolved' in shield_deps.stdout"
+
+- name: Deploy Shield environment file
+  template:
+    src: shield.env.j2
+    dest: /etc/contextunity/shield.env
+    owner: contextunity
+    group: contextunity
+    mode: "0600"
+  notify: restart shield
+
+- name: Deploy Shield systemd unit
+  template:
+    src: contextshield.service.j2
+    dest: /etc/systemd/system/contextshield.service
+    mode: "0644"
+  notify: restart shield
+
+- name: Enable and start Shield service
+  systemd:
+    name: contextshield
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Wait for Shield gRPC port
+  wait_for:
+    port: "{{ service_ports.shield }}"
+    delay: 3
+    timeout: 30

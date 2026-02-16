@@ -137,7 +137,8 @@ def trace_context(
     trace_input: object | None = None,
     trace_metadata: dict[str, object] | None = None,
     trace_tags: list[str] | None = None,
-    trace_context: dict[str, str] | None = None,
+    trace_id: str | None = None,
+    parent_span_id: str | None = None,
 ) -> Generator[object | None, None, None]:
     if not _enabled():
         yield None
@@ -153,6 +154,20 @@ def trace_context(
         yield None
         return
 
+    # Prepare OTel context for Langfuse if trace_id is provided
+    # Langfuse uses OTel context to link observations.
+    context = None
+    if trace_id:
+        # Langfuse/OTel trace_id MUST be 32-char hex. 
+        # If we got a UUID with dashes, strip them.
+        hex_id = trace_id.replace("-", "")
+        if len(hex_id) == 32:
+            context = {"trace_id": hex_id}
+            if parent_span_id:
+                context["parent_span_id"] = parent_span_id
+        else:
+            logger.warning("Invalid trace_id for Langfuse (must be 32 hex chars): %s", trace_id)
+
     environment = _get_environment()
     service_name = _get_service_name()
     _ = service_name
@@ -160,7 +175,7 @@ def trace_context(
     span_initialized = False
     try:
         with lf.start_as_current_observation(
-            as_type="span", name=name, trace_context=trace_context
+            as_type="span", name=name, trace_context=context
         ) as span:
             span_initialized = True
             try:

@@ -122,14 +122,43 @@ class BrainPermissionInterceptor(grpc.aio.ServerInterceptor):
         handler_call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler:
         """Intercept incoming gRPC calls for permission validation."""
-        # Security disabled → pass through
-        if not self._security_enabled:
-            return await continuation(handler_call_details)
-
         method = handler_call_details.method or ""
 
-        # Skip health checks
+        # Skip health checks/reflection
         if _should_skip(method):
+            return await continuation(handler_call_details)
+
+        rpc_name = _extract_rpc_name(method)
+        metadata = dict(handler_call_details.invocation_metadata or [])
+
+        # ── LOGGING ───────────────────────────────────────────────────
+        # Extract caller identity from ContextToken in metadata
+        caller_id = "anonymous"
+        tenant_info = ""
+
+        token_str = metadata.get("x-context-token", "").strip()
+        if not token_str:
+            auth = metadata.get("authorization", "")
+            if auth.startswith("Bearer "):
+                token_str = auth[7:].strip()
+
+        if token_str:
+            try:
+                from contextcore.token_utils import parse_token_string
+
+                token = parse_token_string(token_str)
+                if token:
+                    caller_id = token.agent_id or token.token_id or "unknown"
+                    if token.allowed_tenants:
+                        tenant_info = f" tenants={list(token.allowed_tenants)}"
+            except Exception:
+                pass  # Don't break RPC flow for logging
+
+        logger.info("RPC %s | caller=%s%s", rpc_name, caller_id, tenant_info)
+
+        # ── SECURITY ──────────────────────────────────────────────────
+        # Security disabled → pass through
+        if not self._security_enabled:
             return await continuation(handler_call_details)
 
         # Map RPC to required permission

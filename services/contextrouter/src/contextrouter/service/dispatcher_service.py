@@ -16,6 +16,7 @@ from contextcore import (
 from contextcore.security import get_security_guard
 
 from contextrouter.core import AccessManager, get_core_config
+from contextrouter.core.registry import graph_registry
 from contextrouter.cortex.runners.dispatcher import invoke_dispatcher, stream_dispatcher
 from contextrouter.cortex.runtime_context import (
     reset_current_access_token,
@@ -25,6 +26,7 @@ from contextrouter.service.helpers import check_security_scopes, make_response, 
 from contextrouter.service.payloads import (
     DeregisterToolsPayload,
     DispatcherResponsePayload,
+    ExecuteAgentPayload,
     ExecuteDispatcherPayload,
     RegisterToolsPayload,
     StreamDispatcherEventPayload,
@@ -173,6 +175,94 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         self._project_configs: dict[str, dict] = {}  # project_id -> graph config
 
     @grpc_error_handler
+    async def ExecuteAgent(self, request, context):
+        """Execute a specific named agent/graph.
+
+        Request payload: ExecuteAgentPayload (tenant_id, agent_id, input, config)
+        """
+        unit = parse_unit(request)
+
+        # Parse payload first to get tenant_id for access validation
+        try:
+            params = ExecuteAgentPayload(**unit.payload)
+        except Exception as e:
+            raise ValueError(f"Invalid payload: {e}") from e
+
+        # Validate token + tenant access
+        token = _validate_dispatcher_access(unit, context, tenant_id=params.tenant_id)
+
+        graph_name = params.agent_id
+
+        # Check if graph exists in registry
+        if not graph_registry.has(graph_name):
+            # Check if it's a project ID that maps to a graph
+            mapped_name = self._project_graphs.get(params.tenant_id)
+            if mapped_name and mapped_name == graph_name:
+                # Good
+                pass
+            elif project_graph := self._project_graphs.get(graph_name):
+                 # Maybe user passed project_id as agent_id?
+                 graph_name = project_graph
+            else:
+                 # Check if the registry has a graph with this name directly
+                 if not graph_registry.has(graph_name):
+                     # Fallback: check if tenant has a default graph
+                     default_graph = self._project_graphs.get(params.tenant_id)
+                     if default_graph:
+                         logger.info(f"Using default graph '{default_graph}' for tenant '{params.tenant_id}'")
+                         graph_name = default_graph
+                     else:
+                         raise ValueError(f"Graph '{graph_name}' not found")
+
+        builder = graph_registry.get(graph_name)
+        graph = builder()
+
+        # Inject project config if available to preserve agent persona
+        # (e.g. inject planner_prompt as system_prompt)
+        project_config = self._project_configs.get(params.tenant_id, {})
+        
+        execution_input = params.input.copy()
+        
+        # Ensure metadata exists
+        metadata = execution_input.get("metadata", {})
+        if not isinstance(metadata, dict):
+            metadata = {}
+            
+        # Inject planner_prompt as system_prompt if not already present
+        if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
+             metadata["system_prompt"] = project_config["planner_prompt"]
+             
+        execution_input["metadata"] = metadata
+
+        # Set context token for tools
+        token_ref = set_current_access_token(token)
+        try:
+            # Invoke graph
+            # We assume input is a dict matching the graph state schema
+            result = await graph.ainvoke(execution_input, config=params.config)
+
+            # Serialize messages manually since protobuf doesn't like objects
+            if isinstance(result, dict) and "messages" in result:
+                serialized = []
+                for m in result["messages"]:
+                    if hasattr(m, "dict"):
+                        serialized.append(m.dict())
+                    elif hasattr(m, "model_dump"):  # Pydantic V2
+                        serialized.append(m.model_dump())
+                    else:
+                        serialized.append(m)
+                result["messages"] = serialized
+        finally:
+            reset_current_access_token(token_ref)
+
+        return make_response(
+            payload=result if isinstance(result, dict) else {"output": result},
+            trace_id=str(unit.trace_id),
+            provenance=list(unit.provenance) + [f"router:agent:{graph_name}"],
+            security=unit.security,
+        )
+
+    @grpc_error_handler
     async def ExecuteDispatcher(self, request, context):
         """Execute dispatcher agent (non-streaming).
 
@@ -245,17 +335,31 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         response_messages = []
         if "messages" in result:
             for msg in result["messages"]:
-                if hasattr(msg, "content"):
+                # 1. Handle LangChain message objects (preferred)
+                if hasattr(msg, "type"):
+                    role = "assistant"
+                    if msg.type == "human":
+                        role = "user"
+                    elif msg.type == "system":
+                        role = "system"
+                    elif msg.type == "tool":
+                        role = "tool"
+
+                    # Extraction: only string or list. Never repr() of the object.
+                    content = getattr(msg, "content", "")
+                    if not isinstance(content, (str, list)):
+                        content = str(content)
+
+                    response_messages.append({"role": role, "content": content})
+
+                # 2. Handle dicts (fallback)
+                elif isinstance(msg, dict):
                     response_messages.append(
                         {
-                            "role": getattr(msg, "role", "assistant"),
-                            "content": msg.content
-                            if isinstance(msg.content, str)
-                            else str(msg.content),
+                            "role": msg.get("role") or msg.get("type") or "assistant",
+                            "content": msg.get("content") or "",
                         }
                     )
-                elif isinstance(msg, dict):
-                    response_messages.append(msg)
 
         # Build response payload
         response_payload = DispatcherResponsePayload(
@@ -521,14 +625,11 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
         """
 
         def builder():
-            from contextrouter.cortex.graphs.dispatcher_agent.builder import (
-                build_dispatcher_graph,
+            from contextrouter.cortex.graphs.sql_analytics.builder import (
+                build_sql_analytics_graph,
             )
 
-            # For now, use dispatcher graph as base.
-            # TODO: Create dedicated sql_analytics graph template
-            # with configurable planner/verifier/visualizer prompts.
-            return build_dispatcher_graph()
+            return build_sql_analytics_graph(config)
 
         return builder
 

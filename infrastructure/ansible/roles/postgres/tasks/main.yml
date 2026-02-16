@@ -1,0 +1,94 @@
+---
+# PostgreSQL role — install PostgreSQL 16 + pgvector natively
+
+- name: Add PostgreSQL APT repository key
+  apt_key:
+    url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+    state: present
+
+- name: Add PostgreSQL APT repository
+  apt_repository:
+    repo: "deb http://apt.postgresql.org/pub/repos/apt {{ ansible_distribution_release }}-pgdg main"
+    state: present
+    filename: pgdg
+
+- name: Install PostgreSQL {{ postgres_version }}
+  apt:
+    name:
+      - "postgresql-{{ postgres_version }}"
+      - "postgresql-{{ postgres_version }}-pgvector"
+      - "postgresql-client-{{ postgres_version }}"
+      - python3-psycopg2  # for Ansible postgresql modules
+    state: present
+    update_cache: true
+
+- name: Ensure PostgreSQL is started and enabled
+  systemd:
+    name: postgresql
+    state: started
+    enabled: true
+
+- name: Configure PostgreSQL listen addresses
+  lineinfile:
+    path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
+    regexp: "^#?listen_addresses"
+    line: "listen_addresses = '{{ postgres_listen_addresses }}'"
+  notify: restart postgresql
+
+- name: Configure PostgreSQL max connections
+  lineinfile:
+    path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
+    regexp: "^#?max_connections"
+    line: "max_connections = {{ postgres_max_connections }}"
+  notify: restart postgresql
+
+- name: Allow connections from LXC network in pg_hba
+  lineinfile:
+    path: "/etc/postgresql/{{ postgres_version }}/main/pg_hba.conf"
+    line: "host    all    all    192.168.77.0/24    scram-sha-256"
+    insertafter: "^# IPv4 local connections"
+  notify: restart postgresql
+
+- name: Ensure Ansible tmp is accessible for postgres user
+  file:
+    path: /tmp/.ansible/tmp
+    state: directory
+    mode: "1777"
+
+- name: Create ContextUnity database
+  become_user: postgres
+  community.postgresql.postgresql_db:
+    name: contextunity
+    encoding: UTF-8
+    template: template0
+    state: present
+
+- name: Create brain database user
+  become_user: postgres
+  community.postgresql.postgresql_user:
+    name: brain
+    password: "{{ vault_brain_db_password | default('brain_dev_password') }}"
+    state: present
+
+- name: Grant brain user access to contextunity DB
+  become_user: postgres
+  community.postgresql.postgresql_privs:
+    db: contextunity
+    role: brain
+    type: database
+    privs: ALL
+    state: present
+
+- name: Enable pgvector extension
+  become_user: postgres
+  community.postgresql.postgresql_ext:
+    name: vector
+    db: contextunity
+    state: present
+
+- name: Enable ltree extension
+  become_user: postgres
+  community.postgresql.postgresql_ext:
+    name: ltree
+    db: contextunity
+    state: present

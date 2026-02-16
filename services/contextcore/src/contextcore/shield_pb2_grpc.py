@@ -27,10 +27,10 @@ if _version_not_supported:
 
 class ShieldServiceStub(object):
     """=====================================================
-    ContextShield Service - AI Firewall
+    ContextShield Service - AI Firewall & Security Authority
     =====================================================
     Security scanning, policy evaluation, compliance,
-    audit, and delegation chain management.
+    audit, delegation chain management, and SECRET MANAGEMENT.
     All endpoints use ContextUnit as the transport envelope.
     =====================================================
 
@@ -82,14 +82,44 @@ class ShieldServiceStub(object):
                 request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
                 response_deserializer=context__unit__pb2.ContextUnit.FromString,
                 _registered_method=True)
+        self.GetSecret = channel.unary_unary(
+                '/contextshield.ShieldService/GetSecret',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
+        self.PutSecret = channel.unary_unary(
+                '/contextshield.ShieldService/PutSecret',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
+        self.ListSecrets = channel.unary_unary(
+                '/contextshield.ShieldService/ListSecrets',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
+        self.RotateSecret = channel.unary_unary(
+                '/contextshield.ShieldService/RotateSecret',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
+        self.Encrypt = channel.unary_unary(
+                '/contextshield.ShieldService/Encrypt',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
+        self.Decrypt = channel.unary_unary(
+                '/contextshield.ShieldService/Decrypt',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
 
 
 class ShieldServiceServicer(object):
     """=====================================================
-    ContextShield Service - AI Firewall
+    ContextShield Service - AI Firewall & Security Authority
     =====================================================
     Security scanning, policy evaluation, compliance,
-    audit, and delegation chain management.
+    audit, delegation chain management, and SECRET MANAGEMENT.
     All endpoints use ContextUnit as the transport envelope.
     =====================================================
 
@@ -167,6 +197,76 @@ class ShieldServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetSecret(self, request, context):
+        """=====================================================
+        Secret Management RPCs
+        =====================================================
+        All operations require ContextToken with appropriate
+        "secrets:read" or "secrets:write" permission.
+        Secret values are encrypted at rest and NEVER logged.
+        =====================================================
+
+        GetSecret — Read a secret value by path
+        Request payload: { path: string, version?: int, tenant_id?: string }
+        Response payload: { path, value, version, created_at, expires_at, tags, encryption_backend }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def PutSecret(self, request, context):
+        """PutSecret — Store or update a secret
+        Request payload: { path: string, value: string, tags?: {}, ttl_seconds?: int, tenant_id?: string }
+        Response payload: { path, version, created_at, expires_at }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListSecrets(self, request, context):
+        """ListSecrets — List secret paths and metadata (NO values)
+        Request payload: { prefix?: string, tenant_id?: string }
+        Response payload: { secrets: [{ path, version, created_at, expires_at, tags }] }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RotateSecret(self, request, context):
+        """RotateSecret — Create new version, optionally invalidate old
+        Request payload: { path: string, new_value: string, invalidate_previous?: bool, tenant_id?: string }
+        Response payload: { path, old_version, new_version, created_at }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Encrypt(self, request, context):
+        """=====================================================
+        General-Purpose Encryption RPCs
+        =====================================================
+        Allows any service to encrypt/decrypt arbitrary data
+        using Shield's encryption backends WITHOUT accessing
+        secret store.
+        =====================================================
+
+        Encrypt — Encrypt arbitrary data
+        Request payload: { plaintext: string, backend?: "fernet"|"aes256"|"age"|"kms_transit" }
+        Response payload: { ciphertext_b64: string, encryption_kid: string, algorithm: string }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Decrypt(self, request, context):
+        """Decrypt — Decrypt data encrypted by Shield
+        Request payload: { ciphertext_b64: string }
+        Response payload: { plaintext: string }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_ShieldServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -210,6 +310,36 @@ def add_ShieldServiceServicer_to_server(servicer, server):
                     request_deserializer=context__unit__pb2.ContextUnit.FromString,
                     response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
             ),
+            'GetSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSecret,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'PutSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.PutSecret,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'ListSecrets': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListSecrets,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'RotateSecret': grpc.unary_unary_rpc_method_handler(
+                    servicer.RotateSecret,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'Encrypt': grpc.unary_unary_rpc_method_handler(
+                    servicer.Encrypt,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'Decrypt': grpc.unary_unary_rpc_method_handler(
+                    servicer.Decrypt,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'contextshield.ShieldService', rpc_method_handlers)
@@ -220,10 +350,10 @@ def add_ShieldServiceServicer_to_server(servicer, server):
  # This class is part of an EXPERIMENTAL API.
 class ShieldService(object):
     """=====================================================
-    ContextShield Service - AI Firewall
+    ContextShield Service - AI Firewall & Security Authority
     =====================================================
     Security scanning, policy evaluation, compliance,
-    audit, and delegation chain management.
+    audit, delegation chain management, and SECRET MANAGEMENT.
     All endpoints use ContextUnit as the transport envelope.
     =====================================================
 
@@ -433,6 +563,168 @@ class ShieldService(object):
             request,
             target,
             '/contextshield.ShieldService/GetStats',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/GetSecret',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PutSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/PutSecret',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListSecrets(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/ListSecrets',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RotateSecret(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/RotateSecret',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Encrypt(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/Encrypt',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Decrypt(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/Decrypt',
             context__unit__pb2.ContextUnit.SerializeToString,
             context__unit__pb2.ContextUnit.FromString,
             options,

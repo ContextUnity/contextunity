@@ -29,6 +29,9 @@ dependencies = [
     "tomli>=2.0.0",
     "storage>=0.0.4.3",
     "language-tool-python>=3.2.2",
+    "grpcio>=1.60.0",
+    "protobuf>=4.25.0",
+    "contextcore",
 ]
 
 [project.urls]

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from contextcore import get_context_unit_logger
 from psycopg_pool import AsyncConnectionPool
@@ -35,12 +34,12 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         dsn: str,
         pool_min_size: int = 5,
         pool_max_size: int = 20,
-        schema: str | None = None,
+        schema: str = "brain",
     ):
         self._dsn = dsn
         self._pool_min_size = pool_min_size
         self._pool_max_size = pool_max_size
-        self._schema = schema or os.getenv("BRAIN_SCHEMA", "brain")
+        self._schema = schema
         self._pool: AsyncConnectionPool | None = None
 
     async def _get_pool(self) -> AsyncConnectionPool:
@@ -78,6 +77,7 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         *,
         include_commerce: bool = False,
         include_news_engine: bool = False,
+        vector_dim: int = 768,
     ) -> None:
         """Ensure database schema and tables exist.
 
@@ -88,8 +88,8 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         Args:
             include_commerce: Create commerce/taxonomy tables
             include_news_engine: Create news pipeline tables
+            vector_dim: Embedding vector dimension (must match embedder output)
         """
-        vector_dim = int(os.getenv("PGVECTOR_DIM", "1536"))
 
         pool = await self._get_pool()
         async with pool.connection() as conn:

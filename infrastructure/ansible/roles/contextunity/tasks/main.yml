@@ -1,0 +1,44 @@
+---
+# contextunity role — clone repo and install dependencies
+
+- name: Mark install dir as safe for git
+  command: git config --global --add safe.directory {{ cu_install_dir }}
+  changed_when: false
+
+- name: Clone ContextUnity repository
+  git:
+    repo: "{{ cu_repo_url }}"
+    dest: "{{ cu_install_dir }}"
+    version: "{{ cu_version }}"
+    force: false
+    accept_hostkey: true
+  become: false
+  environment:
+    GIT_SSH_COMMAND: "ssh -o StrictHostKeyChecking=no"
+  register: git_result
+
+- name: Set ownership of install directory
+  file:
+    path: "{{ cu_install_dir }}"
+    owner: contextunity
+    group: contextunity
+    recurse: true
+
+- name: Install contextcore dependencies
+  command: "{{ uv_bin }} sync --frozen --all-extras"
+  args:
+    chdir: "{{ cu_install_dir }}/services/contextcore"
+  become_user: contextunity
+  when: git_result.changed or cu_force_install | default(false)
+
+- name: Install service dependencies
+  command: "{{ uv_bin }} sync --frozen --all-extras"
+  args:
+    chdir: "{{ cu_install_dir }}/services/context{{ item }}"
+  become_user: contextunity
+  loop: "{{ cu_app_services | default([]) }}"
+  when: git_result.changed or cu_force_install | default(false)
+
+- name: Show git status
+  debug:
+    msg: "Repository {{ 'updated to' if git_result.changed else 'already at' }} {{ cu_version }}"

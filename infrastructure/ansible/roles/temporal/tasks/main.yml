@@ -1,0 +1,161 @@
+---
+# Temporal role — install Temporal server + SQL schema for PostgreSQL
+# Production setup: persistent state in PostgreSQL, not SQLite dev mode
+
+- name: Create temporal system user
+  user:
+    name: temporal
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Create Temporal directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: temporal
+    group: temporal
+    mode: "0755"
+  loop:
+    - /opt/temporal
+    - /opt/temporal/bin
+    - /opt/temporal/config
+    - /var/log/temporal
+
+# ── Install Temporal CLI (for admin commands) ──
+- name: Download Temporal CLI
+  get_url:
+    url: "https://temporal.download/cli/archive/latest?platform=linux&arch=amd64"
+    dest: /tmp/temporal-cli.tar.gz
+    mode: "0644"
+  register: temporal_cli_download
+
+- name: Extract Temporal CLI
+  unarchive:
+    src: /tmp/temporal-cli.tar.gz
+    dest: /opt/temporal/bin
+    remote_src: true
+  when: temporal_cli_download.changed
+
+- name: Symlink temporal CLI to PATH
+  file:
+    src: /opt/temporal/bin/temporal
+    dest: /usr/local/bin/temporal
+    state: link
+    force: true
+
+# ── PostgreSQL databases ──
+# These tasks delegate to cu-data where PostgreSQL runs
+- name: Ensure Ansible tmp is accessible for postgres user
+  file:
+    path: /tmp/.ansible/tmp
+    state: directory
+    mode: "1777"
+  delegate_to: cu-data
+
+
+- name: Create Temporal main database
+  community.postgresql.postgresql_db:
+    name: temporal
+    encoding: UTF-8
+    template: template0
+    state: present
+  delegate_to: cu-data
+  become: true
+  become_user: postgres
+
+- name: Create Temporal visibility database
+  community.postgresql.postgresql_db:
+    name: temporal_visibility
+    encoding: UTF-8
+    template: template0
+    state: present
+  delegate_to: cu-data
+  become: true
+  become_user: postgres
+
+- name: Create Temporal database user
+  community.postgresql.postgresql_user:
+    name: temporal
+    password: "{{ vault_temporal_db_password | default('temporal_dev_password') }}"
+    state: present
+  delegate_to: cu-data
+  become: true
+  become_user: postgres
+
+- name: Grant Temporal user access to main DB
+  community.postgresql.postgresql_privs:
+    db: temporal
+    role: temporal
+    type: database
+    privs: ALL
+    state: present
+  delegate_to: cu-data
+  become: true
+  become_user: postgres
+
+- name: Grant Temporal user access to visibility DB
+  community.postgresql.postgresql_privs:
+    db: temporal_visibility
+    role: temporal
+    type: database
+    privs: ALL
+    state: present
+  delegate_to: cu-data
+  become: true
+  become_user: postgres
+
+# ── Temporal server config ──
+# In dev/small-prod mode we use `temporal server start-dev` with PostgreSQL
+# For full production, switch to the official Temporal Server binary with
+# the config template below.
+- name: Create Temporal config directory
+  file:
+    path: /etc/temporal
+    state: directory
+    owner: temporal
+    group: temporal
+    mode: "0755"
+
+- name: Deploy Temporal environment file
+  template:
+    src: temporal.env.j2
+    dest: /etc/temporal/temporal.env
+    owner: temporal
+    group: temporal
+    mode: "0600"
+  notify: restart temporal
+
+- name: Deploy Temporal systemd unit
+  template:
+    src: temporal.service.j2
+    dest: /etc/systemd/system/temporal.service
+    mode: "0644"
+  notify: restart temporal
+
+- name: Enable and start Temporal
+  systemd:
+    name: temporal
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Wait for Temporal gRPC port
+  wait_for:
+    port: 7233
+    delay: 5
+    timeout: 60
+
+# ── Create default namespace ──
+- name: Check if default namespace exists
+  command: /usr/local/bin/temporal operator namespace describe default
+  register: ns_check
+  failed_when: false
+  changed_when: false
+
+- name: Create default namespace
+  command: >
+    /usr/local/bin/temporal operator namespace create default
+    --retention 72h
+    --address 127.0.0.1:7233
+  when: ns_check.rc != 0

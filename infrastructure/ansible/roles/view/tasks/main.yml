@@ -1,0 +1,48 @@
+---
+# View role — ContextView Django dashboard under systemd
+
+- name: Install View dependencies
+  command: "{{ uv_bin }} sync --frozen --all-extras"
+  args:
+    chdir: "{{ cu_install_dir }}/services/contextview"
+  become_user: contextunity
+  register: view_deps
+  changed_when: "'Resolved' in view_deps.stdout"
+
+- name: Collect static files
+  command: "{{ uv_bin }} run python manage.py collectstatic --noinput"
+  args:
+    chdir: "{{ cu_install_dir }}/services/contextview"
+  become_user: contextunity
+  environment:
+    DJANGO_SETTINGS_MODULE: view.settings
+  changed_when: false
+
+- name: Deploy View environment file
+  template:
+    src: view.env.j2
+    dest: /etc/contextunity/view.env
+    owner: contextunity
+    group: contextunity
+    mode: "0600"
+  notify: restart view
+
+- name: Deploy View systemd unit
+  template:
+    src: contextview.service.j2
+    dest: /etc/systemd/system/contextview.service
+    mode: "0644"
+  notify: restart view
+
+- name: Enable and start View
+  systemd:
+    name: contextview
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Wait for View HTTP port
+  wait_for:
+    port: "{{ service_ports.view }}"
+    delay: 3
+    timeout: 30

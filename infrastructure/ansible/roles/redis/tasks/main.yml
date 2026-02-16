@@ -1,0 +1,41 @@
+---
+# Redis role — install Redis server natively
+
+- name: Install Redis
+  apt:
+    name: redis-server
+    state: present
+
+- name: Configure Redis bind address
+  lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: "^bind "
+    line: "bind {{ redis_bind }}"
+  notify: restart redis
+
+- name: Configure Redis maxmemory
+  lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: "^# ?maxmemory "
+    line: "maxmemory {{ redis_maxmemory }}"
+  notify: restart redis
+
+- name: Configure Redis maxmemory policy
+  lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: "^# ?maxmemory-policy"
+    line: "maxmemory-policy {{ redis_maxmemory_policy }}"
+  notify: restart redis
+
+- name: Configure Redis protected-mode (disable for LXC network)
+  lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: "^protected-mode"
+    line: "protected-mode no"
+  notify: restart redis
+
+- name: Ensure Redis is started and enabled
+  systemd:
+    name: redis-server
+    state: started
+    enabled: true

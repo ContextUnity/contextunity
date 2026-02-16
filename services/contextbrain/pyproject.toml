@@ -32,6 +32,7 @@ dependencies = [
     "psycopg[binary]>=3.1.0",
     "psycopg-pool>=3.2.0",
     "duckdb>=1.0.0",
+    "redis>=5.0.0",
 ]
 
 [project.urls]
@@ -111,9 +112,14 @@ hf-transformers = [
 hf-embeddings = [
     "sentence-transformers>=3.0.0",
 ]
+# NLP enrichment (NER + topic extraction)
+nlp = [
+    "spacy>=3.7.0",
+    "keybert>=0.8.0",
+]
 # Everything (for development/testing)
 all = [
-    "contextbrain[vertex,storage,integrations,ingestion,observability]"
+    "contextbrain[vertex,storage,integrations,ingestion,observability,nlp]"
 ]
 
 # Experimental / optional bundle (may be unsatisfiable depending on resolver + platform)

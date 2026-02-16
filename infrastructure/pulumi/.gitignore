@@ -1,0 +1,17 @@
+# Pulumi state (local backend)
+.pulumi/
+
+# Virtual environment
+.venv/
+
+# Stack configs with real values (contains secrets)
+Pulumi.dev.yaml
+Pulumi.prod.yaml
+Pulumi.staging.yaml
+
+# Keep examples
+!Pulumi.dev.yaml.example
+
+# Python
+__pycache__/
+*.pyc

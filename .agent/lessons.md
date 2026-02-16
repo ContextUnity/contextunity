@@ -54,3 +54,11 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: No centralized config enforcement
 - **Rule**: Use `SharedConfig` / `SharedSecurityConfig` from contextcore. Direct `os.getenv()` is forbidden for managed settings
 - **Affected**: All services
+
+### [SYNTAX] Tailwind browser CDN breaks Django {{ }} tags
+- **Date**: 2026-02-14
+- **Context**: Template variables like `{{ trace.timing_ms }}` rendered as literal text
+- **Root Cause**: Tailwind CDN (`cdn.tailwindcss.com`) scans DOM and intercepts `{{ }}` in class attributes, corrupting nearby template tags
+- **Rule**: (1) Never split `{{ }}` across lines (2) Never put `{{ }}` inside `class=` attributes (3) Never split `{% %}` across lines (4) Always space `==` in `{% if %}`
+- **Affected**: `services/contextview/src/templates/dashboard/*.html`
+- **Skill**: `.agent/skills/view_template_debug/SKILL.md`

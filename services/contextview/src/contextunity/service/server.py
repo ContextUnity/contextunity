@@ -45,9 +45,16 @@ async def serve():
 
     # Start server (port from config.settings only)
     port = settings.ADMIN_PORT
-    server.add_insecure_port(f"[::]:{port}")
 
-    logger.info(f"ContextUnity Admin Service starting on :{port}")
+    from contextcore.grpc_utils import create_server_credentials
+
+    tls_creds = create_server_credentials()
+    if tls_creds:
+        server.add_secure_port(f"[::]:{port}", tls_creds)
+        logger.info("ContextUnity Admin Service starting on :%s with TLS", port)
+    else:
+        server.add_insecure_port(f"[::]:{port}")
+        logger.info("ContextUnity Admin Service starting on :%s", port)
     await server.start()
 
     # Graceful shutdown on SIGINT/SIGTERM

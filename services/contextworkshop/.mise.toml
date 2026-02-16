@@ -1,6 +1,6 @@
-# ContextWorkshop — CI/CD Toolkit for ContextUnity
-# Deployment pipelines, infrastructure templates, and release automation
-# Status: Planning
+# ContextWorkshop — CI/CD Toolkit & MCP Server for ContextUnity
+# Documentation search, devtools, deployment automation
+# Status: Alpha
 
 [tools]
 python = "3.13"
@@ -29,6 +29,22 @@ run = "uv run pytest -v"
 [tasks.check]
 description = "Run all checks (lint + test)"
 run = "mise run lint && mise run test"
+
+# =============================================================================
+# MCP Server
+# =============================================================================
+
+[tasks.mcp]
+description = "Start MCP server (stdio mode — for Cursor/Claude Desktop)"
+run = "uv run python -m contextworkshop"
+
+[tasks."mcp:http"]
+description = "Start MCP server (streamable-http mode — for web clients)"
+run = "uv run python -m contextworkshop --http"
+
+[tasks."mcp:sse"]
+description = "Start MCP server (SSE mode — legacy)"
+run = "uv run python -m contextworkshop --sse"
 
 # =============================================================================
 # Utility

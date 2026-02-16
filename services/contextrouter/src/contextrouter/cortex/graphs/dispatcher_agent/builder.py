@@ -148,6 +148,10 @@ You have access to all registered tools in the system. Use them intelligently to
 - Store session context for continuity
 
 Always explain what you're doing and why. If a tool call fails, try alternative approaches. Use memory tools to improve performance while respecting ContextUnit governance and security rules.
+ 
+## ВАЖЛИВО:
+- **НІЯКОГО SQL**: Якщо ти використовуєш інструменти для роботи з базою даних, НІКОЛИ не показуй користувачу SQL-запит, назви таблиць чи технічні параметри БД у фінальній відповіді. Показуй тільки результат у зрозумілому людині вигляді (таблиця, список, текст).
+- **АНАЛІТИЧНИЙ ПІДХІД**: Твої відповіді мають бути професійними та структурованими. Якщо ти знайшов дані, проаналізуй їх та зроби висновки, а не просто виводь сирі рядки результату.
 """
 
 
@@ -471,7 +475,11 @@ def should_continue(state: DispatcherState) -> Literal["tools", "end"]:
 
 
 async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
-    """Log an execution trace at the end of the dispatcher flow."""
+    """Log a detailed execution trace at the end of the dispatcher flow.
+
+    Captures a step-by-step timeline of every LLM call, tool invocation,
+    and tool result so the dashboard can show the full execution story.
+    """
     # Use pipeline start time from state (set in agent_node) for accurate duration
     pipeline_start = state.get("_start_ts") or time.monotonic()
     tenant_id = state.get("tenant_id", "default")
@@ -479,43 +487,146 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
     user_id = state.get("metadata", {}).get("user_id", "anonymous")
     platform = state.get("platform", "")
 
-    # Extract tool calls from message history
-    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-    tool_calls = []
+    # ── Build step-by-step timeline ──────────────────────────────────
+    # Each step captures: type, content/args/result, token_usage, timing
+    meta = state.get("metadata") or {}
+    model_key = meta.get("model_key", "")
+    current_iteration = state.get("iteration", 0)
+
+    # ── Reconstruct Detailed Timeline ──
+    # IMPORTANT: With checkpointing, state["messages"] contains the FULL history
+    # across all session turns. We only want to log the messages from THIS
+    # invocation to avoid duplicating the entire conversation in every trace.
+    steps: list[dict[str, Any]] = []
+    tool_calls_summary: list[dict[str, Any]] = []
+    pending_tool_calls: dict[str, dict[str, Any]] = {}
+    step_idx = 0
     token_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
 
-    for msg in state.get("messages", []):
-        if isinstance(msg, AIMessage):
-            if msg.tool_calls:
-                for tc in msg.tool_calls:
-                    tool_calls.append(
-                        {
-                            "tool": tc.get("name", ""),
-                            "args": {k: str(v)[:200] for k, v in tc.get("args", {}).items()},
-                        }
-                    )
-            meta = getattr(msg, "response_metadata", None) or {}
-            tu = meta.get("token_usage") or meta.get("usage") or {}
-            if tu:
-                token_usage["input_tokens"] += tu.get("prompt_tokens", tu.get("input_tokens", 0))
-                token_usage["output_tokens"] += tu.get(
-                    "completion_tokens", tu.get("output_tokens", 0)
-                )
-        elif isinstance(msg, ToolMessage):
-            tool_calls.append(
-                {
-                    "tool": msg.name or "",
-                    "status": "ok" if not msg.additional_kwargs.get("error") else "error",
-                }
+    all_messages = state.get("messages", [])
+    user_query = ""
+    final_answer = ""
+
+    # When iteration > 0, we know the agent processed messages in this run.
+    # We keep only the last user message + everything after it (this turn).
+    # For iteration == 0 or 1, the messages ARE the full input (no prior turns).
+    messages = all_messages
+    if len(all_messages) > 2:
+        # Find the LAST HumanMessage — that's where this turn starts.
+        last_human_idx = -1
+        for idx_m in range(len(all_messages) - 1, -1, -1):
+            if isinstance(all_messages[idx_m], HumanMessage):
+                last_human_idx = idx_m
+                break
+        if last_human_idx > 0:
+            messages = all_messages[last_human_idx:]
+            logger.debug(
+                "Reflect: trimmed %d historical msgs, logging %d from this turn",
+                last_human_idx,
+                len(messages),
             )
 
-    timing_ms = int((time.monotonic() - pipeline_start) * 1000)
+    for msg in messages:
+        if isinstance(msg, SystemMessage):
+            steps.append({
+                "step": step_idx,
+                "iteration": 0,
+                "type": "system",
+                "content": str(msg.content)[:1000],
+            })
+            step_idx += 1
 
-    # Collect security events from state
+        elif isinstance(msg, HumanMessage):
+            content = str(msg.content)
+            if not user_query:
+                user_query = content
+            steps.append({
+                "step": step_idx,
+                "iteration": 0,
+                "type": "user",
+                "content": content[:3000],
+            })
+            step_idx += 1
+
+        elif isinstance(msg, AIMessage):
+            # Extract per-message token usage
+            resp_meta = getattr(msg, "response_metadata", None) or {}
+            tu = resp_meta.get("token_usage") or resp_meta.get("usage") or {}
+            msg_tokens: dict[str, int] = {}
+            if tu:
+                msg_tokens["input"] = tu.get("prompt_tokens", tu.get("input_tokens", 0))
+                msg_tokens["output"] = tu.get("completion_tokens", tu.get("output_tokens", 0))
+                token_usage["input_tokens"] += msg_tokens.get("input", 0)
+                token_usage["output_tokens"] += msg_tokens.get("output", 0)
+
+            if msg.tool_calls:
+                # LLM decided to call tools
+                for tc in msg.tool_calls:
+                    tc_name = tc.get("name", "")
+                    tc_id = tc.get("id", "")
+                    tc_args = {k: str(v)[:3000] for k, v in tc.get("args", {}).items()}
+
+                    tool_call_step = {
+                        "step": step_idx,
+                        "iteration": current_iteration,  # Bind to current iteration
+                        "type": "tool_call",
+                        "tool": tc_name,
+                        "tool_call_id": tc_id,
+                        "args": tc_args,
+                        "tokens": msg_tokens,
+                    }
+                    steps.append(tool_call_step)
+                    pending_tool_calls[tc_id] = tool_call_step
+
+                    tool_calls_summary.append({
+                        "tool": tc_name,
+                        "args": tc_args,
+                    })
+                    step_idx += 1
+            else:
+                # LLM generated a text response (reasoning or final answer)
+                content = str(msg.content)
+                final_answer = content
+                steps.append({
+                    "step": step_idx,
+                    "iteration": current_iteration,
+                    "type": "assistant",
+                    "content": content[:5000],
+                    "tokens": msg_tokens,
+                })
+                step_idx += 1
+
+        elif isinstance(msg, ToolMessage):
+            tc_id = getattr(msg, "tool_call_id", "") or ""
+            content = msg.content if isinstance(msg.content, str) else str(msg.content)
+            is_error = bool(msg.additional_kwargs.get("error"))
+            tool_name = msg.name or pending_tool_calls.get(tc_id, {}).get("tool", "")
+
+            steps.append({
+                "step": step_idx,
+                "iteration": current_iteration,
+                "type": "tool_result",
+                "tool": tool_name,
+                "tool_call_id": tc_id,
+                "status": "error" if is_error else "ok",
+                "result": content[:10000],  # Increased limit for rich results
+            })
+
+            tool_calls_summary.append({
+                "tool": tool_name,
+                "status": "error" if is_error else "ok",
+            })
+            step_idx += 1
+
+
+    timing_ms = int((time.monotonic() - pipeline_start) * 1000)
+    total_tokens = token_usage["input_tokens"] + token_usage["output_tokens"]
+
+    # ── Collect security context ─────────────────────────────────────
     security_flags = list(state.get("security_flags", []))
 
-    # Extract identity + security context from ContextToken
     access_token = state.get("access_token")
     token_info: dict[str, Any] = {}
     if access_token is not None:
@@ -527,12 +638,18 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
             "permissions": list(getattr(access_token, "permissions", ())),
             "allowed_tenants": list(getattr(access_token, "allowed_tenants", ())),
         }
-        # Prefer user_id from token over metadata
         if token_info.get("user_id"):
             user_id = token_info["user_id"]
 
     meta = state.get("metadata") or {}
     model_key = meta.get("model_key", "")
+
+    # Derive agent_id: prefer token → tenant-based → fallback
+    agent_id = (
+        token_info.get("agent_id")
+        or (f"router:{tenant_id}" if tenant_id != "default" else None)
+        or "router:dispatcher"
+    )
 
     try:
         from contextcore.sdk import BrainClient
@@ -542,14 +659,21 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
         brain_host = get_core_config().brain.grpc_endpoint
         brain = BrainClient(host=brain_host)
 
-        # 1. Log detailed trace with full token context
-        await brain.log_trace(
+        # Build provenance chain from the execution flow
+        graph_name = meta.get("graph_name", "dispatcher")
+        provenance = [f"agent:{agent_id}"]
+        for tc in tool_calls_summary:
+            provenance.append(f"tool:{tc['tool']}")
+        provenance.append(f"router:{graph_name}:execute")
+
+        # 1. Log detailed trace with full step timeline
+        trace_id = await brain.log_trace(
             tenant_id=tenant_id,
-            agent_id=token_info.get("agent_id") or "router:dispatcher",
+            agent_id=agent_id,
             session_id=session_id,
             user_id=user_id,
-            graph_name=meta.get("graph_name", "dispatcher"),
-            tool_calls=tool_calls,
+            graph_name=graph_name,
+            tool_calls=tool_calls_summary,
             token_usage=token_usage,
             timing_ms=timing_ms,
             security_flags={"events": security_flags, **token_info},
@@ -557,20 +681,25 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
                 "platform": platform,
                 "model_key": model_key,
                 "iterations": state.get("iteration", 0),
-                "message_count": len(state.get("messages", [])),
+                "message_count": len(messages),  # this turn only
+                "total_messages": len(all_messages),  # full session history
                 "allowed_tools": list(state.get("allowed_tools", [])),
                 "denied_tools": list(state.get("denied_tools", [])),
+                "steps": steps,
             },
+            provenance=provenance,
         )
-        logger.info("Logged dispatcher trace for session %s", session_id)
+        logger.info("Logged dispatcher trace %s for session %s (%d steps)", trace_id, session_id, len(steps))
 
         # 2. Record episodic event (for ContextView dashboard)
-        tools_used = ", ".join(tc.get("tool", "") for tc in tool_calls if tc.get("tool"))
-        total_tokens = token_usage.get("input_tokens", 0) + token_usage.get("output_tokens", 0)
+        # We now record the actual user task and the agent's outcome for better memory context.
+        task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
+        outcome_summary = (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer
+
         episode_content = (
-            f"Dispatcher execution: {len(tool_calls)} tool calls "
-            f"({tools_used or 'none'}), "
-            f"{total_tokens} tokens, {timing_ms}ms"
+            f"User Task: {task_summary or 'No human query found'}\n\n"
+            f"Outcome: {outcome_summary or 'Agent completed with tool calls only'}\n\n"
+            f"Stats: {len(tool_calls_summary)} tool calls, {timing_ms}ms"
         )
         await brain.add_episode(
             tenant_id=tenant_id,
@@ -579,14 +708,18 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
             session_id=session_id,
             metadata={
                 "event_type": "agent_execution",
-                "agent_id": "router:dispatcher",
+                "agent_id": agent_id,
+                "trace_id": trace_id,
                 "status": "completed",
-                "tool_calls": tool_calls,
+                "user_query": user_query[:2000],
+                "final_answer": final_answer[:2000],
+                "tool_calls": tool_calls_summary,
                 "token_usage": token_usage,
                 "duration_ms": timing_ms,
                 "tokens_used": total_tokens,
                 "platform": platform,
-                "iterations": state.get("iteration", 0),
+                "iterations": current_iteration,
+                "steps": steps,
             },
         )
         logger.info("Recorded dispatcher episode for session %s", session_id)

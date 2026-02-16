@@ -1,0 +1,106 @@
+---
+# Common role — base OS setup for all ContextUnity LXC containers
+# No Docker. Everything runs natively under systemd.
+
+- name: Update apt cache
+  apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages
+  apt:
+    name:
+      - git
+      - curl
+      - wget
+      - htop
+      - jq
+      - net-tools
+      - build-essential
+      - libpq-dev
+      - python3
+      - python3-venv
+      - python3-pip
+      - ca-certificates
+      - gnupg
+      - lsb-release
+      - unzip
+      - acl  # for Ansible become_user
+    state: present
+
+- name: Set timezone
+  timezone:
+    name: "{{ cu_timezone | default('UTC') }}"
+
+- name: Create contextunity system user
+  user:
+    name: contextunity
+    shell: /bin/bash
+    system: true
+    create_home: true
+    home: /home/contextunity
+
+- name: Create config directory
+  file:
+    path: /etc/contextunity
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create log directory
+  file:
+    path: /var/log/contextunity
+    state: directory
+    owner: contextunity
+    group: contextunity
+    mode: "0755"
+
+- name: Configure firewall (ufw)
+  when: cu_configure_firewall | default(true)
+  block:
+    - name: Install ufw
+      apt:
+        name: ufw
+        state: present
+
+    - name: Allow SSH
+      ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+
+    - name: Allow service ports
+      ufw:
+        rule: allow
+        port: "{{ item.value | string }}"
+        proto: tcp
+      loop: "{{ service_ports | dict2items }}"
+      when: item.key in (cu_app_services | default([]))
+
+    - name: Allow PostgreSQL from internal network
+      ufw:
+        rule: allow
+        port: "5432"
+        proto: tcp
+      when: "'postgresql' in (cu_data_services | default([]))"
+
+    - name: Allow Redis from internal network
+      ufw:
+        rule: allow
+        port: "6379"
+        proto: tcp
+      when: "'redis' in (cu_data_services | default([]))"
+
+    - name: Allow Temporal from internal network
+      ufw:
+        rule: allow
+        port: "7233"
+        proto: tcp
+      when: "'temporal' in (cu_data_services | default([]))"
+
+    - name: Enable ufw
+      ufw:
+        state: enabled
+        policy: deny
+        direction: incoming

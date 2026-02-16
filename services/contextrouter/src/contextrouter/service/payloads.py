@@ -89,6 +89,27 @@ class StreamDispatcherEventPayload(BaseModel):
     timestamp: str | None = Field(None, description="Event timestamp")
 
 
+class ExecuteAgentPayload(BaseModel):
+    """Payload for ExecuteAgent RPC.
+
+    Execute a specific named graph/agent.
+
+    Request payload structure:
+    {
+        "tenant_id": "nszu",
+        "agent_id": "nszu_analyst",  # Graph name
+        "input": {"messages": [...]},
+        "config": {"configurable": {...}}
+    }
+    """
+
+    tenant_id: str = Field(..., description="Tenant identifier")
+    agent_id: str = Field(..., description="Agent/Graph identifier")
+    input: dict[str, Any] = Field(..., description="Input state for the graph")
+    config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
+
+
+
 class ToolConfig(BaseModel):
     """Configuration for a project tool to register in Router.
 

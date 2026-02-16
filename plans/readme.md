@@ -1,7 +1,7 @@
 # ContextUnity Plans — Active Inventory
 
 > **Updated**: 2026-02-14
-> **Total active plans**: 9
+> **Total active plans**: 12
 
 ---
 
@@ -54,12 +54,16 @@ All plans completed. See `zero/done/`.
 | `spatial/high_google_voice_personal_assistant.md` | 110 | Voice STT/TTS + personal RAG assistant (Google provider) |
 | `spatial/mid_spatial_indexing.md` | 14 | 3D spatial indexing (stub) |
 
-### 🌐 Unity — Cross-cutting (3 active plans)
+### 🌐 Unity — Cross-cutting (6 active plans)
 
 | File | Lines | Summary |
 |------|-------|---------|
-| `unity/mid_health_checks_kubernetes.md` | 200 | gRPC health checks, Django healthz, graceful shutdown, Docker/K8s probes |
-| `unity/high_enterprise_analytics_platform.md` | 334 | Enterprise analytics dashboards, usage patterns, BI |
+| `unity/high_contextdocs_mcp_server.md` | 290 | Workshop MCP: semantic doc search (Brain vectors), smart ingestion with quality gates, staleness detection, devtools (ruff/pytest) — lives in contextworkshop |
+| `unity/high_deployment_orchestration.md` | 560 | Auto-registration, parallel instances, load balancing, state persistence, Temporal DB config, multi-tier memory vs Redis for AI, deploy targets (LXC/K8s/cloud) |
+| `unity/high_idempotent_deploy_lxc_vps.md` | 430 | Ansible + Pulumi for idempotent LXC/VPS deploy: systemd units, roles, secrets vault, provisioning |
+| `unity/mid_health_checks_kubernetes.md` | 280 | gRPC health checks, Django healthz, graceful shutdown, Docker/K8s probes |
+| `unity/high_enterprise_analytics_platform.md` | 335 | Enterprise analytics dashboards, usage patterns, BI |
+| `unity/high_postgres_production_hardening.md` | 50 | Postgres tuning (8GB RAM), WAL archiving (PITR), logical backups (pgbackrest/pg_dump) |
 | `documentation_alignment_matrix.md` | 38 | Doc sites alignment tracker |
 
 ---

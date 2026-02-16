@@ -1,81 +1,132 @@
 {% extends "base.html" %}
+{% load brain_filters %}
 
-{% block title %}{{ agent.agent_name|default:agent.agent_id }} — ContextUnity{% endblock %}
+{% block title %}{{agent.agent_name|default:agent.agent_id}} — ContextUnity{% endblock %}
 
 {% block content %}
-<div class="mb-6">
-    <a href="{% url 'dashboard:agents_list' %}" class="text-[var(--cm-muted)] text-xs no-underline hover:underline">←
+<div class="animate-in" style="margin-bottom:1.25rem">
+    <a href="{% url 'dashboard:agents_list' %}" style="color:var(--cm-muted); font-size:0.75rem; text-decoration:none">←
         Back to Agents</a>
-    <h1 class="text-2xl font-bold mt-1 mb-1">🤖 {{ agent.agent_name|default:agent.agent_id }}</h1>
-    <p class="text-sm text-[var(--cm-muted)]">
-        {{ agent.service }} · {{ agent.agent_type|default:"agent" }} ·
-        {% if agent.status == "active" %}<span class="text-emerald-500">● active</span>
-        {% elif agent.status == "error" %}<span class="text-red-500">● error</span>
-        {% else %}<span>{{ agent.status }}</span>{% endif %}
-    </p>
+    <h1 style="font-size:1.6rem; font-weight:800; letter-spacing:-0.02em; margin-top:0.25rem">🤖 {{agent.agent_name|default:agent.agent_id}}</h1>
+    <div
+        style="display:flex; gap:0.5rem; align-items:center; margin-top:0.25rem; font-size:0.82rem; color:var(--cm-muted)">
+        <span class="cu-badge cu-badge-violet">{{agent.service}}</span>
+        <span class="cu-badge cu-badge-indigo">{{agent.agent_type|default:"agent"}}</span>
+        {% if agent.status == "active" %}
+        <span class="cu-badge cu-badge-emerald">● active</span>
+        {% elif agent.status == "error" %}
+        <span class="cu-badge cu-badge-rose">● error</span>
+        {% else %}
+        <span class="cu-badge cu-badge-slate">● {{agent.status}}</span>
+        {% endif %}
+    </div>
 </div>
 
 <!-- KPIs -->
-<div class="flex gap-3 flex-wrap mb-4">
-    <div
-        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-indigo-500">
-        <span class="text-xl font-extrabold block">{{ stats.total }}</span>
-        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Total</span>
+<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:0.6rem; margin-bottom:1rem"
+    class="animate-in animate-in-delay-1">
+    <div class="cu-kpi" style="border-left:3px solid #818cf8">
+        <div>
+            <div class="cu-kpi-value">{{stats.total}}</div>
+            <div class="cu-kpi-label">Total</div>
+        </div>
     </div>
-    <div
-        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-emerald-500">
-        <span class="text-xl font-extrabold block">{{ stats.completed }}</span>
-        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Completed</span>
+    <div class="cu-kpi" style="border-left:3px solid #34d399">
+        <div>
+            <div class="cu-kpi-value" style="color:var(--cm-success)">{{stats.completed}}</div>
+            <div class="cu-kpi-label">Completed</div>
+        </div>
     </div>
-    <div
-        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-red-500">
-        <span class="text-xl font-extrabold block">{{ stats.failed }}</span>
-        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Failed</span>
+    <div class="cu-kpi" style="border-left:3px solid #f87171">
+        <div>
+            <div class="cu-kpi-value" style="color:var(--cm-danger)">{{stats.failed}}</div>
+            <div class="cu-kpi-label">Failed</div>
+        </div>
     </div>
-    <div
-        class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl px-4 py-3 flex-1 min-w-[120px] border-l-4 border-l-amber-500">
-        <span class="text-xl font-extrabold block">{{ stats.total_tokens }}</span>
-        <span class="text-[0.65rem] text-[var(--cm-muted)] uppercase">Tokens</span>
+    <div class="cu-kpi" style="border-left:3px solid #fbbf24">
+        <div>
+            <div class="cu-kpi-value">{{stats.total_tokens}}</div>
+            <div class="cu-kpi-label">Tokens</div>
+        </div>
     </div>
+    {% if stats.avg_duration_ms %}
+    <div class="cu-kpi" style="border-left:3px solid #fb7185">
+        <div>
+            <div class="cu-kpi-value">{{stats.avg_duration_ms|format_ms}}</div>
+            <div class="cu-kpi-label">Avg Latency</div>
+        </div>
+    </div>
+    {% endif %}
+    {% if stats.total_cost %}
+    <div class="cu-kpi" style="border-left:3px solid #34d399">
+        <div>
+            <div class="cu-kpi-value" style="color:#34d399">${{stats.total_cost}}</div>
+            <div class="cu-kpi-label">Total Cost</div>
+        </div>
+    </div>
+    {% endif %}
 </div>
 
 <!-- Configuration -->
-<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl p-4 mb-4">
-    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] mb-3">⚙️ Configuration</h2>
-    <div class="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2 text-sm">
-        <div><strong>Agent ID:</strong> {{ agent.agent_id }}</div>
-        <div><strong>Service:</strong> {{ agent.service }}</div>
-        <div><strong>Type:</strong> {{ agent.agent_type|default:"—" }}</div>
-        <div><strong>Tenant:</strong> {{ agent.tenant_id|default:"default" }}</div>
+<div class="cu-card animate-in animate-in-delay-2" style="margin-bottom:1rem">
+    <div class="cu-card-header">
+        <h2>⚙️ Configuration</h2>
+    </div>
+    <div class="cu-card-body"
+        style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:0.5rem 1.5rem; font-size:0.82rem">
+        <div><span style="color:var(--cm-muted)">Agent ID:</span> <code>{{agent.agent_id}}</code></div>
+        <div><span style="color:var(--cm-muted)">Service:</span> {{agent.service}}</div>
+        <div><span style="color:var(--cm-muted)">Type:</span> {{agent.agent_type|default:"—"}}</div>
+        <div><span style="color:var(--cm-muted)">Tenant:</span> {{agent.tenant_id|default:"default"}}</div>
     </div>
 </div>
 
 <!-- Recent Executions -->
-<div class="bg-[var(--cm-surface)] border border-[var(--cm-border)] rounded-xl overflow-hidden mb-4">
-    <h2 class="text-xs font-bold uppercase text-[var(--cm-muted)] px-4 pt-4 pb-2">📋 Recent Executions</h2>
-    <table class="w-full border-collapse">
+<div class="cu-card animate-in animate-in-delay-3" style="overflow:hidden">
+    <div class="cu-card-header">
+        <h2>📋 Recent Executions</h2>
+        <span class="cu-badge cu-badge-slate" style="margin-left:auto">{{executions|length}}</span>
+    </div>
+    <table class="cu-table">
         <thead>
-            <tr class="bg-[var(--cm-surface-elevated)] border-b border-[var(--cm-border)]">
-                <th class="text-left px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">ID</th>
-                <th class="text-left px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Status</th>
-                <th class="text-right px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Duration</th>
-                <th class="text-right px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Tokens</th>
-                <th class="text-left px-4 py-2 text-xs text-[var(--cm-muted)] uppercase">Time</th>
+            <tr>
+                <th>Trace</th>
+                <th>Status</th>
+                <th>Graph</th>
+                <th style="text-align:right">Duration</th>
+                <th style="text-align:right">Tokens</th>
+                <th style="text-align:right">Tools</th>
+                <th>Time</th>
             </tr>
         </thead>
         <tbody>
             {% for exec in executions %}
-            <tr class="border-b border-[var(--cm-border)]">
-                <td class="px-4 py-2 text-xs font-mono">{{ exec.execution_id|truncatechars:12 }}</td>
-                <td class="px-4 py-2 text-xs">{{ exec.status }}</td>
-                <td class="px-4 py-2 text-xs text-right">{{ exec.duration_ms }}ms</td>
-                <td class="px-4 py-2 text-xs text-right">{{ exec.tokens_used }}</td>
-                <td class="px-4 py-2 text-xs">{{ exec.started_at }}</td>
+            <tr>
+                <td>
+                    <a href="{% url 'dashboard:trace_detail' exec.trace_id %}"
+                        style="color:var(--cm-accent); text-decoration:none; font-weight:600" class="mono"
+                        style="font-size:0.75rem">{{exec.short_id}}</a>
+                </td>
+                <td>
+                    {% if exec.status == "completed" %}
+                    <span class="cu-badge cu-badge-emerald">✓ ok</span>
+                    {% elif exec.status == "failed" %}
+                    <span class="cu-badge cu-badge-rose">✗ error</span>
+                    {% else %}
+                    <span class="cu-badge cu-badge-slate">{{exec.status}}</span>
+                    {% endif %}
+                </td>
+                <td><span class="cu-badge cu-badge-indigo">{{exec.graph_name|default:"—"}}</span></td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums">
+                    {% if exec.duration_ms %}{{exec.duration_ms|format_ms}}{% else %}—{% endif %}
+                </td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums">{{exec.tokens_used}}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums">{{exec.tool_count}}</td>
+                <td style="font-size:0.72rem; color:var(--cm-muted)">{{exec.created_at|human_date}}</td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="5" class="px-4 py-8 text-center text-[var(--cm-muted)]">No executions yet. Brain
-                    integration pending.</td>
+                <td colspan="7" class="cu-empty">No executions recorded yet</td>
             </tr>
             {% endfor %}
         </tbody>

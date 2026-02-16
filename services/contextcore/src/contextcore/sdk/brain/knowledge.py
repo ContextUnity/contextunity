@@ -123,6 +123,7 @@ class KnowledgeMixin:
         content: str,
         source_type: str,
         metadata: dict[str, Any] | None = None,
+        doc_id: str | None = None,
     ) -> str:
         """Upsert content to Brain.
 
@@ -131,19 +132,28 @@ class KnowledgeMixin:
             content: Content to store.
             source_type: Type of source (e.g., "document", "news_fact").
             metadata: Additional metadata.
+            doc_id: Optional deterministic document ID for true upsert
+                    (overwrites existing node with same ID via ON CONFLICT).
+                    If None, a random UUID is generated.
 
         Returns:
             The ID of the stored item.
         """
-        unit = ContextUnit(
-            payload={
+        from uuid import UUID as _UUID
+
+        unit_kwargs: dict[str, Any] = {
+            "payload": {
                 "tenant_id": tenant_id,
                 "content": content,
                 "source_type": source_type,
                 "metadata": metadata or {},
             },
-            provenance=["sdk:brain_client:upsert"],
-        )
+            "provenance": ["sdk:brain_client:upsert"],
+        }
+        if doc_id:
+            unit_kwargs["unit_id"] = _UUID(doc_id) if isinstance(doc_id, str) else doc_id
+
+        unit = ContextUnit(**unit_kwargs)
 
         if self.mode == "grpc":
             pb2 = get_context_unit_pb2()
