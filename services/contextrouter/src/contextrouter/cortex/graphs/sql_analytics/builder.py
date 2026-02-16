@@ -251,10 +251,15 @@ def build_sql_analytics_graph(config: dict) -> Any:
             return {"validation": {"valid": True, "warning": str(e)}}
 
     async def visualizer_node(state: SqlAnalyticsState):
-        if not visualizer_prompt:
-            return {"components": [{"type": "table", "data": state.get("sql_result")}]}
+        sql_result = state.get("sql_result") or {}
+        rows = sql_result.get("rows", []) if isinstance(sql_result, dict) else []
+        columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
 
-        sql_result = state.get("sql_result")
+        if not visualizer_prompt:
+            # No prompt — return raw table
+            col_objs = [{"key": c, "label": c} for c in columns] if columns else []
+            return {"components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}]}
+
         metadata = state.get("metadata") or {}
 
         # User question context
@@ -264,7 +269,15 @@ def build_sql_analytics_graph(config: dict) -> Any:
                 user_q = m.content
                 break
 
-        prompt = f"User Question: {user_q}\nData: {json.dumps(sql_result, default=str)[:3000]}"
+        # Send LLM a SAMPLE (up to 20 rows) for structure decisions
+        sample_rows = rows[:20]
+        prompt = (
+            f"User Question: {user_q}\n"
+            f"Columns: {json.dumps(columns, default=str)}\n"
+            f"Total rows: {len(rows)}\n"
+            f"Data (sample, {len(sample_rows)} of {len(rows)} rows): "
+            f"{json.dumps(sample_rows, ensure_ascii=False, default=str)[:4000]}"
+        )
 
         messages = [SystemMessage(content=visualizer_prompt), HumanMessage(content=prompt)]
 
@@ -275,10 +288,18 @@ def build_sql_analytics_graph(config: dict) -> Any:
             response = await _invoke_model(llm, messages)
             data = _extract_json(response.content)
             comps = data.get("components", []) if data else []
+
+            # Inject real rows into table components (LLM only saw sample)
+            for comp in comps:
+                if isinstance(comp, dict) and comp.get("type") == "table" and rows:
+                    comp["rows"] = rows[:200]
+
             return {"components": comps, "messages": [response]}
         except Exception as e:
             logger.error("Visualizer failed: %s", e)
-            return {"components": [{"type": "error", "content": str(e)}]}
+            # Fallback: build table programmatically
+            col_objs = [{"key": c, "label": c} for c in columns] if columns else []
+            return {"components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}]}
 
     # ── Reflect node (trace logging via tool) ────────────────────────
 
