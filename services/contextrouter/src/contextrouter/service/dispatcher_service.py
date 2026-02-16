@@ -710,15 +710,10 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
     async def _get_redis(self):
         """Get async Redis client from Router config."""
         try:
-            import os
-
             import redis.asyncio as aioredis
 
-            # Prefer explicit REDIS_URL env (always available in systemd .env)
-            url = os.environ.get("REDIS_URL")
-            if not url:
-                config = get_core_config()
-                url = config.redis.url
+            config = get_core_config()
+            url = config.redis.url
             return aioredis.from_url(url, decode_responses=True)
         except Exception as e:
             logger.warning("Redis not available for persistence: %s", e)

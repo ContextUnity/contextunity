@@ -78,6 +78,8 @@ class Config(BaseModel):
 
     # Core settings
     debug: bool = False
+    debug_graph_messages: bool = False
+    debug_tools_messages: bool = False
     log_level: str = "INFO"
 
     # Sub-configurations
@@ -186,6 +188,12 @@ class Config(BaseModel):
 
     def _apply_env_overrides(self) -> None:
         """Apply environment variable overrides to config."""
+        # Debug flags
+        if dbg_graph := get_env("DEBUG_GRAPH_MESSAGES"):
+            self.debug_graph_messages = dbg_graph.lower() in ("1", "true", "yes")
+        if dbg_tools := get_env("DEBUG_TOOLS_MESSAGES"):
+            self.debug_tools_messages = dbg_tools.lower() in ("1", "true", "yes")
+
         # Model configuration
         if llm_val := get_env("CONTEXTROUTER_DEFAULT_LLM"):
             self.models.default_llm = llm_val

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 from typing import Annotated, Any, Sequence, TypedDict
@@ -20,14 +19,25 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 
+from contextrouter.core import get_core_config
 from contextrouter.modules.models import model_registry
 from contextrouter.modules.models.types import ModelRequest, TextPart
 from contextrouter.modules.tools import discover_all_tools, get_tool
 
 logger = logging.getLogger(__name__)
 
-# Verbose graph-level logging controlled by env flag
-_dbg = os.environ.get("DEBUG_GRAPH_MESSAGES", "").lower() in ("1", "true", "yes")
+# Verbose graph-level logging — lazy to avoid import-time config access
+_dbg_cache: bool | None = None
+
+
+def _dbg() -> bool:
+    global _dbg_cache
+    if _dbg_cache is None:
+        try:
+            _dbg_cache = get_core_config().debug_graph_messages
+        except Exception:
+            _dbg_cache = False
+    return _dbg_cache
 
 
 # ============================================================================
@@ -160,7 +170,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
             break
 
     logger.info("SQL tool resolved: %s", sql_tool.name if sql_tool else "NONE")
-    if _dbg:
+    if _dbg():
         logger.debug("Available tools: %s", list(all_tools.keys()))
 
     if not sql_tool and tool_names:
@@ -216,7 +226,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
                 list(data.keys()) if data else "EMPTY",
                 len(data.get("sql", "")) if data else 0,
             )
-            if _dbg:
+            if _dbg():
                 logger.debug("planner_node: LLM content[:500]=%s", response.content[:500])
 
             token_acc = _acc_tokens(state, usage)
@@ -256,7 +266,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
             return {"error": "No SQL to execute", "sql_result": {}}
 
         logger.info("execute_node: running SQL tool '%s'", sql_tool.name)
-        if _dbg:
+        if _dbg():
             logger.debug("execute_node: sql=%s", sql[:500])
 
         try:
