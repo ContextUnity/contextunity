@@ -276,10 +276,10 @@ class DispatcherService(router_pb2_grpc.RouterServiceServicer):
             if isinstance(result, dict) and "messages" in result:
                 serialized = []
                 for m in result["messages"]:
-                    if hasattr(m, "dict"):
-                        serialized.append(m.dict())
-                    elif hasattr(m, "model_dump"):  # Pydantic V2
+                    if hasattr(m, "model_dump"):  # Pydantic V2
                         serialized.append(m.model_dump())
+                    elif hasattr(m, "dict"):
+                        serialized.append(m.dict())
                     else:
                         serialized.append(m)
                 result["messages"] = serialized
