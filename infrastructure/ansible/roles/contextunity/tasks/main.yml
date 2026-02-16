@@ -10,7 +10,7 @@
     repo: "{{ cu_repo_url }}"
     dest: "{{ cu_install_dir }}"
     version: "{{ cu_version }}"
-    force: false
+    force: true
     accept_hostkey: true
   become: false
   environment:
@@ -25,14 +25,23 @@
     recurse: true
 
 - name: Install contextcore dependencies
-  command: "{{ uv_bin }} sync --frozen --all-extras"
+  command: "{{ uv_bin }} sync --frozen --no-dev"
   args:
     chdir: "{{ cu_install_dir }}/services/contextcore"
   become_user: contextunity
   when: git_result.changed or cu_force_install | default(false)
 
+# Per-service extras for uv sync (only install what each service actually needs)
+# Services that already have grpcio/contextcore in core deps: brain, view, worker
+# Services that need extras: zero (grpc,server), shield (grpc), router (none after pyproject fix)
 - name: Install service dependencies
-  command: "{{ uv_bin }} sync --frozen --all-extras"
+  command: >-
+    {{ uv_bin }} sync --frozen --no-dev
+    {% if cu_service_extras is defined and item in cu_service_extras %}
+    {% for extra in cu_service_extras[item] %}
+    --extra {{ extra }}
+    {% endfor %}
+    {% endif %}
   args:
     chdir: "{{ cu_install_dir }}/services/context{{ item }}"
   become_user: contextunity

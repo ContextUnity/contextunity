@@ -2,7 +2,7 @@
 # View role — ContextView Django dashboard under systemd
 
 - name: Install View dependencies
-  command: "{{ uv_bin }} sync --frozen --all-extras"
+  command: "{{ uv_bin }} sync --frozen --no-dev"
   args:
     chdir: "{{ cu_install_dir }}/services/contextview"
   become_user: contextunity

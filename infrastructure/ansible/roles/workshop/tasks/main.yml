@@ -2,7 +2,7 @@
 # Workshop role — ContextWorkshop MCP server under systemd
 
 - name: Install Workshop dependencies
-  command: "{{ uv_bin }} sync --frozen --all-extras"
+  command: "{{ uv_bin }} sync --frozen --no-dev"
   args:
     chdir: "{{ cu_install_dir }}/services/contextworkshop"
   become_user: contextunity

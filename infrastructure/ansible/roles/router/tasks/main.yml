@@ -2,7 +2,7 @@
 # Router role — ContextRouter gRPC service under systemd
 
 - name: Install Router dependencies
-  command: "{{ uv_bin }} sync --frozen --all-extras"
+  command: "{{ uv_bin }} sync --frozen --no-dev"
   args:
     chdir: "{{ cu_install_dir }}/services/contextrouter"
   become_user: contextunity

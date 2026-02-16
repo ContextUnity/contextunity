@@ -2,7 +2,7 @@
 # Shield role — ContextShield Security Authority
 
 - name: Install Shield dependencies
-  command: "{{ uv_bin }} sync --frozen --all-extras"
+  command: "{{ uv_bin }} sync --frozen --no-dev"
   args:
     chdir: "{{ cu_install_dir }}/services/contextshield"
   become_user: contextunity
