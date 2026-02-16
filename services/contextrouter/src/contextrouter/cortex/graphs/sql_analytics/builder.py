@@ -15,11 +15,12 @@ import re
 import time
 from typing import Annotated, Any, Sequence, TypedDict
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 
 from contextrouter.modules.models import model_registry
+from contextrouter.modules.models.types import ModelRequest, TextPart
 from contextrouter.modules.tools import discover_all_tools, get_tool
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,38 @@ def _extract_json(text: str) -> dict:
             pass
 
     return {}
+
+
+# ============================================================================
+# Model Bridge (Router API → LangChain-style)
+# ============================================================================
+
+
+async def _invoke_model(model: Any, messages: list[BaseMessage]) -> AIMessage:
+    """Bridge LangChain messages to Router model.generate() API.
+
+    Extracts system prompt from SystemMessage, concatenates remaining
+    messages into a single TextPart, and returns result as AIMessage.
+    """
+    system = None
+    parts_text: list[str] = []
+
+    for msg in messages:
+        if isinstance(msg, SystemMessage):
+            system = msg.content
+        elif isinstance(msg, (HumanMessage, AIMessage)):
+            role = "user" if isinstance(msg, HumanMessage) else "assistant"
+            parts_text.append(f"{role}: {msg.content}")
+        else:
+            parts_text.append(str(msg.content))
+
+    request = ModelRequest(
+        parts=[TextPart(text="\n\n".join(parts_text))],
+        system=system,
+        response_format="json_object",
+    )
+    response = await model.generate(request)
+    return AIMessage(content=response.text)
 
 
 # ============================================================================
