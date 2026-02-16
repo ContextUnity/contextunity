@@ -36,6 +36,26 @@ from contextrouter.service.tool_factory import create_tool_from_config
 logger = get_context_unit_logger(__name__)
 
 
+def _sanitize_for_struct(obj: object) -> object:
+    """Recursively convert values to protobuf Struct-safe types.
+
+    Struct only supports: None, bool, int, float, str, list, dict.
+    Everything else is converted to str.
+    """
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return obj
+    if isinstance(obj, dict):
+        return {str(k): _sanitize_for_struct(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_for_struct(v) for v in obj]
+    # Pydantic models, LangChain messages, UUIDs, etc.
+    if hasattr(obj, "model_dump"):
+        return _sanitize_for_struct(obj.model_dump())
+    if hasattr(obj, "dict"):
+        return _sanitize_for_struct(obj.dict())
+    return str(obj)
+
+
 def _validate_dispatcher_access(
     unit: ContextUnit, context, tenant_id: str | None = None
 ) -> object | None:
