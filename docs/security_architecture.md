@@ -285,47 +285,77 @@ result = await middleware.pre_llm_guard(
 
 ## ContextZero — Privacy Layer
 
-PII anonymization with reversible masking per session:
+PII anonymization with reversible masking per session. Runs as a gRPC service
+(port 50053) with built-in Ukrainian + international entity patterns.
+
+### Server Defaults + Project-Specific Rules
+
+Zero ships with `DEFAULT_MASKING_CONFIG` (defined in `contextzero.masking.defaults`):
+- `PER` — Ukrainian (Прізвище Ім'я По-батькові) and Latin names
+- `PHN` — Ukrainian +380 and international phone numbers
+- `EML` — Email addresses
+- `RNO` — РНОКПП (10-digit national ID)
+
+Projects can pass **additional** entity rules via the `entity_rules` payload field.
+These are merged with server defaults for the session:
 
 ```python
-from contextzero.config import get_config
-from contextzero.masking.config import MaskingConfig
+# gRPC Anonymize call with project-specific rules
+from contextcore import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from contextcore.grpc_utils import create_channel_sync
+
+channel = create_channel_sync("localhost:50053")
+stub = zero_pb2_grpc.ZeroServiceStub(channel)
+
+unit = ContextUnit(
+    payload={
+        "prompt": "Пацієнт Іванов Іван, паспорт АА 123456",
+        "session_id": "sess-001",
+        # Project rules (merged with server defaults)
+        "entity_rules": [
+            {"entity_type": "passport", "prefix": "PSP", "pattern": r"[А-ЯІЇЄҐ]{2}\s?\d{6}"},
+        ],
+    },
+)
+resp = stub.Anonymize(unit.to_protobuf(context_unit_pb2))
+# anonymized_prompt → "Пацієнт PER_d283, паспорт PSP_12ef"
+```
+
+### Session Lifecycle
+
+```
+Anonymize(prompt, session_id, entity_rules?) → anonymized_prompt, session_id
+    ↓  (LLM sees only tokens)
+Deanonymize(text, session_id) → restored_text
+    ↓
+DestroySession(session_id) → keys wiped from RAM
+```
+
+### Library Mode
+
+```python
 from contextzero.proxy import ProxyService, ProxyRequest, DeanonymizeRequest
+from contextzero.masking import DEFAULT_MASKING_CONFIG, EntityRule
 
-config = get_config()  # ZeroConfig from env (CONTEXTZERO_* prefix)
-masking_config = MaskingConfig()  # Masking pipeline settings
+proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
 
-# Create proxy (each session gets ephemeral AES-256 keys)
-proxy = ProxyService.create(masking_config=masking_config, config=config)
-
-# Anonymize before LLM
-response = proxy.anonymize(ProxyRequest(
-    prompt="My phone is +380501234567",
+resp = proxy.anonymize(ProxyRequest(
+    prompt="Тел +380501234567",
     session_id="sess-001",
-))
-# response.anonymized_prompt = "My phone is [PHONE_1]"
-# response.entities_masked = 1
-
-# Deanonymize after LLM response
-restored = proxy.deanonymize(DeanonymizeRequest(
-    text=llm_response,
-    session_id="sess-001",
+    entity_rules=[EntityRule(entity_type="passport", prefix="PSP", pattern=r"...")],
 ))
 
-# Destroy session — wipes keys from RAM, data is unrecoverable
+restored = proxy.deanonymize(DeanonymizeRequest(text=llm_response, session_id="sess-001"))
 proxy.destroy_session("sess-001")
 ```
 
 **Masking pipeline:**
-- `scanner` — detect PII entities (phone, email, IBAN, etc.)
-- `masker` — replace PII with placeholder tokens (reversible)
+- `defaults` — named entity rules (`UKRAINIAN_NAME`, `EMAIL`, etc.) + `DEFAULT_MASKING_CONFIG`
+- `masker` — replace PII with placeholder tokens (reversible via session)
 - `unmasker` — restore original values from tokens
-- `store` — encrypted mapping store for token↔value pairs
-- `encryption` — Fernet-based (configurable) encrypted storage
+- `store` — AES-256 encrypted mapping store for token↔value pairs (ephemeral, RAM-only)
 
 **Persona engine:** inject custom personality into prompts without exposing user identity.
-
-**LangGraph integration:** `contextzero.graph` provides subgraph nodes for automatic anonymization in agent pipelines.
 
 ---
 

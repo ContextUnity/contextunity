@@ -19,7 +19,7 @@ ExecStart=/usr/local/bin/temporal server start-dev \
     --port 7233 \
     --ui-port 8080 \
     --log-format json \
-    --log-level {{ log_level | default('info') }}
+    --log-level {{ log_level | default('info') | lower }}
 
 Restart=on-failure
 RestartSec=5s

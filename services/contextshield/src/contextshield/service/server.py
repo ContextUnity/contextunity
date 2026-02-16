@@ -17,7 +17,7 @@ async def serve(port: int = 50054, max_workers: int = 10):
     
     # Configure logging
     logging.basicConfig(
-        level=config.log_level.value,
+        level=getattr(logging, str(config.log_level).upper(), logging.INFO),
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
 
@@ -38,8 +38,8 @@ async def serve(port: int = 50054, max_workers: int = 10):
     else:
         server.add_insecure_port(listen_addr)
         logger.info("Starting ContextShield Service on %s", listen_addr)
-    logger.info(f"Secret Backend: {config.shield_secret_backend.value}")
-    logger.info(f"Encryption Backend: {config.shield_encryption_backend.value}")
+    logger.info(f"Secret Backend: {config.shield_secret_backend}")
+    logger.info(f"Encryption Backend: {config.shield_encryption_backend}")
     
     await server.start()
     

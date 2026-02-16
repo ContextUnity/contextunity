@@ -4,14 +4,15 @@ Privacy layer: PII anonymization, persona engine, proxy service, LangGraph priva
 
 - **Entry**: `services/contextzero/`
 - **Key modules**:
-  - `proxy.py` — ProxyService (anonymize/deanonymize lifecycle)
+  - `proxy.py` — ProxyService (session mgmt, per-call rule merging, anonymize/deanonymize)
   - `anonymizer.py` — Core anonymization engine
-  - `masking/` — MaskingConfig, Masker, Unmasker
+  - `masking/` — MaskingConfig, EntityRule, Masker, Unmasker
+  - `masking/defaults.py` — DEFAULT_MASKING_CONFIG (built-in Ukrainian + int'l PII rules)
   - `persona.py` — PersonaEngine (built-in personas)
   - `graph.py` — LangGraph privacy subgraph (registered in Router dispatcher)
   - `middleware.py` — Request/response middleware
   - `qa.py` — Quality assurance for anonymization
-  - `service/` — gRPC ZeroServicer
+  - `service/` — gRPC ZeroServicer (parses `entity_rules` from payload)
   - `config.py` — ZeroConfig
 - **Tests**: `uv run --package contextzero pytest`
 - **Docs**:

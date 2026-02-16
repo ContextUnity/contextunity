@@ -1143,12 +1143,15 @@ version = "0.15.1"
 source = { editable = "services/contextrouter" }
 dependencies = [
     { name = "click" },
+    { name = "contextcore" },
+    { name = "grpcio" },
     { name = "langchain-anthropic" },
     { name = "langchain-community" },
     { name = "langchain-core" },
     { name = "langchain-openai" },
     { name = "langgraph" },
     { name = "language-tool-python" },
+    { name = "protobuf" },
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "rich" },
@@ -1269,6 +1272,7 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'dev'", specifier = ">=1.13.0" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.0" },
     { name = "click", specifier = ">=8.0.0" },
+    { name = "contextcore", editable = "services/contextcore" },
     { name = "contextrouter", extras = ["all"], marker = "extra == 'all-experimental'" },
     { name = "contextrouter", extras = ["models-hf-hub"], marker = "extra == 'models'" },
     { name = "contextrouter", extras = ["vertex", "integrations", "observability", "privacy", "security"], marker = "extra == 'all'" },
@@ -1282,6 +1286,7 @@ requires-dist = [
     { name = "google-cloud-firestore", marker = "extra == 'storage'", specifier = ">=2.16.0" },
     { name = "google-cloud-storage", marker = "extra == 'storage'", specifier = ">=3.0.0" },
     { name = "google-genai", marker = "extra == 'vertex'", specifier = ">=1.0.0" },
+    { name = "grpcio", specifier = ">=1.60.0" },
     { name = "huggingface-hub", marker = "extra == 'models-hf-hub'", specifier = ">=0.20.0" },
     { name = "joblib", marker = "extra == 'dev'", specifier = ">=1.4.0" },
     { name = "langchain-anthropic", specifier = ">=0.1.0" },
@@ -1296,6 +1301,7 @@ requires-dist = [
     { name = "language-tool-python", specifier = ">=3.2.2" },
     { name = "opentelemetry-instrumentation-threading", marker = "extra == 'observability'", specifier = ">=0.48b0" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.0.0" },
+    { name = "protobuf", specifier = ">=4.25.0" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'storage'", specifier = ">=3.1.0" },
     { name = "psycopg-pool", marker = "extra == 'storage'", specifier = ">=3.2.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
@@ -1557,6 +1563,8 @@ name = "contextzero"
 version = "0.2.1"
 source = { editable = "services/contextzero" }
 dependencies = [
+    { name = "contextcore" },
+    { name = "grpcio" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
 ]
@@ -1576,29 +1584,19 @@ encryption = [
 graph = [
     { name = "langgraph" },
 ]
-grpc = [
-    { name = "contextcore" },
-    { name = "grpcio" },
-]
 presidio = [
     { name = "presidio-analyzer" },
     { name = "presidio-anonymizer" },
 ]
-server = [
-    { name = "contextcore" },
-    { name = "cryptography" },
-    { name = "grpcio" },
-]
 
 [package.metadata]
 requires-dist = [
+    { name = "contextcore", editable = "services/contextcore" },
     { name = "contextcore", marker = "extra == 'dev'", editable = "services/contextcore" },
-    { name = "contextcore", marker = "extra == 'grpc'", editable = "services/contextcore" },
-    { name = "contextzero", extras = ["grpc", "encryption"], marker = "extra == 'server'" },
     { name = "cryptography", marker = "extra == 'dev'", specifier = ">=42.0" },
     { name = "cryptography", marker = "extra == 'encryption'", specifier = ">=42.0" },
+    { name = "grpcio", specifier = ">=1.60.0" },
     { name = "grpcio", marker = "extra == 'dev'", specifier = ">=1.60.0" },
-    { name = "grpcio", marker = "extra == 'grpc'", specifier = ">=1.60.0" },
     { name = "langgraph", marker = "extra == 'dev'", specifier = ">=0.2.0" },
     { name = "langgraph", marker = "extra == 'graph'", specifier = ">=0.2.0" },
     { name = "presidio-analyzer", marker = "extra == 'presidio'", specifier = ">=2.2" },
@@ -1608,7 +1606,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
 ]
-provides-extras = ["encryption", "presidio", "graph", "grpc", "server", "dev"]
+provides-extras = ["encryption", "presidio", "graph", "dev"]
 
 [[package]]
 name = "courlan"
