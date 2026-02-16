@@ -131,6 +131,16 @@ def build_sql_analytics_graph(config: dict) -> Any:
     default_model_key = config.get("model_key")
     max_retries = config.get("max_retries", 2)
 
+    logger.info(
+        "Building sql_analytics graph: tool_bindings=%s, max_retries=%d, "
+        "planner_prompt_len=%d, verifier=%s, visualizer=%s",
+        tool_names,
+        max_retries,
+        len(planner_prompt),
+        bool(verifier_prompt),
+        bool(visualizer_prompt),
+    )
+
     # 2. Resolve Tools
     all_tools = {t.name: t for t in discover_all_tools()}
     sql_tool = None
@@ -138,6 +148,12 @@ def build_sql_analytics_graph(config: dict) -> Any:
         if name in all_tools:
             sql_tool = all_tools[name]
             break
+
+    logger.info(
+        "SQL tool resolved: %s (available: %s)",
+        sql_tool.name if sql_tool else "NONE",
+        list(all_tools.keys()),
+    )
 
     if not sql_tool and tool_names:
         logger.warning(f"SQL Tool '{tool_names[0]}' not found in registry")
@@ -177,6 +193,12 @@ def build_sql_analytics_graph(config: dict) -> Any:
             response = await _invoke_model(llm, input_msgs)
 
             data = _extract_json(response.content)
+            logger.info(
+                "planner_node: LLM content[:200]=%s, extracted_keys=%s, sql_len=%d",
+                response.content[:200],
+                list(data.keys()) if data else "EMPTY",
+                len(data.get("sql", "")) if data else 0,
+            )
 
             if not data:
                 return {
