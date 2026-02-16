@@ -155,9 +155,10 @@ def build_sql_analytics_graph(config: dict) -> Any:
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
-        # Increment retry count if returning from error
+        # Increment retry count if returning from error or failed validation
         current_retry = state.get("retry_count", 0)
-        if state.get("error"):
+        validation = state.get("validation") or {}
+        if state.get("error") or (validation and not validation.get("valid", True)):
             current_retry += 1
 
         # Prepare context
@@ -201,14 +202,19 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
     async def execute_node(state: SqlAnalyticsState):
         if not sql_tool:
+            logger.error("No SQL tool configured! tool_bindings=%s", tool_names)
             return {"error": "No SQL tool configured", "sql_result": {}}
 
         sql = state.get("sql")
         if not sql:
+            logger.warning("execute_node: no SQL in state")
             return {"error": "No SQL to execute", "sql_result": {}}
+
+        logger.info("execute_node: running SQL tool '%s', sql=%s", sql_tool.name, sql[:200])
 
         try:
             res = await sql_tool.ainvoke(sql)
+            logger.info("execute_node: tool returned type=%s", type(res).__name__)
 
             if isinstance(res, str):
                 try:
@@ -221,11 +227,15 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
             # Check for tool error convention
             if res.get("error"):
+                logger.warning("execute_node: tool error: %s", res["error"])
                 return {"error": res["error"], "sql_result": {}}
 
+            row_count = len(res.get("rows", []))
+            logger.info("execute_node: success, %d rows returned", row_count)
             return {"sql_result": res, "error": ""}
 
         except Exception as e:
+            logger.error("execute_node: exception: %s", e)
             return {"error": str(e), "sql_result": {}}
 
     async def verifier_node(state: SqlAnalyticsState):
