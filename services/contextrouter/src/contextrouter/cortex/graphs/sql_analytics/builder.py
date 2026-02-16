@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from typing import Annotated, Any, Sequence, TypedDict
@@ -24,6 +25,9 @@ from contextrouter.modules.models.types import ModelRequest, TextPart
 from contextrouter.modules.tools import discover_all_tools, get_tool
 
 logger = logging.getLogger(__name__)
+
+# Verbose graph-level logging controlled by env flag
+_dbg = os.environ.get("DEBUG_GRAPH_MESSAGES", "").lower() in ("1", "true", "yes")
 
 
 # ============================================================================
@@ -140,11 +144,9 @@ def build_sql_analytics_graph(config: dict) -> Any:
     max_retries = config.get("max_retries", 2)
 
     logger.info(
-        "Building sql_analytics graph: tool_bindings=%s, max_retries=%d, "
-        "planner_prompt_len=%d, verifier=%s, visualizer=%s",
+        "Building sql_analytics graph: tools=%s, retries=%d, verifier=%s, visualizer=%s",
         tool_names,
         max_retries,
-        len(planner_prompt),
         bool(verifier_prompt),
         bool(visualizer_prompt),
     )
@@ -157,11 +159,9 @@ def build_sql_analytics_graph(config: dict) -> Any:
             sql_tool = all_tools[name]
             break
 
-    logger.info(
-        "SQL tool resolved: %s (available: %s)",
-        sql_tool.name if sql_tool else "NONE",
-        list(all_tools.keys()),
-    )
+    logger.info("SQL tool resolved: %s", sql_tool.name if sql_tool else "NONE")
+    if _dbg:
+        logger.debug("Available tools: %s", list(all_tools.keys()))
 
     if not sql_tool and tool_names:
         logger.warning(f"SQL Tool '{tool_names[0]}' not found in registry")
@@ -212,11 +212,12 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
             data = _extract_json(response.content)
             logger.info(
-                "planner_node: LLM content[:200]=%s, extracted_keys=%s, sql_len=%d",
-                response.content[:200],
+                "planner_node: keys=%s, sql_len=%d",
                 list(data.keys()) if data else "EMPTY",
                 len(data.get("sql", "")) if data else 0,
             )
+            if _dbg:
+                logger.debug("planner_node: LLM content[:500]=%s", response.content[:500])
 
             token_acc = _acc_tokens(state, usage)
 
@@ -254,11 +255,13 @@ def build_sql_analytics_graph(config: dict) -> Any:
             logger.warning("execute_node: no SQL in state")
             return {"error": "No SQL to execute", "sql_result": {}}
 
-        logger.info("execute_node: running SQL tool '%s', sql=%s", sql_tool.name, sql[:200])
+        logger.info("execute_node: running SQL tool '%s'", sql_tool.name)
+        if _dbg:
+            logger.debug("execute_node: sql=%s", sql[:500])
 
         try:
             res = await sql_tool.ainvoke(sql)
-            logger.info("execute_node: tool returned type=%s", type(res).__name__)
+            logger.debug("execute_node: tool returned type=%s", type(res).__name__)
 
             if isinstance(res, str):
                 try:
@@ -322,11 +325,14 @@ def build_sql_analytics_graph(config: dict) -> Any:
         try:
             response, usage = await _invoke_model(llm, messages)
             data = _extract_json(response.content)
+            issues = data.get("issues", [])
             logger.info(
-                "verifier_node: valid=%s, issues=%s",
+                "verifier_node: valid=%s, issues=%d",
                 data.get("valid"),
-                data.get("issues", []),
+                len(issues),
             )
+            if _dbg and issues:
+                logger.debug("verifier_node: issues=%s", issues)
             return {"validation": data, "_token_usage": _acc_tokens(state, usage)}
         except Exception as e:
             logger.warning("Verifier failed (treating as valid): %s", e)

@@ -267,7 +267,7 @@ class ModelRegistry:
                 seen.add(k)
                 unique_keys.append(k)
 
-        logger.info(f"Model fallback candidates: {unique_keys}, strategy: {strategy}")
+        logger.debug(f"Model fallback candidates: {unique_keys}, strategy: {strategy}")
 
         return FallbackModel(
             registry=self,
@@ -366,9 +366,9 @@ class FallbackModel(BaseModel):
                 logger.debug(f"Trying model {key} for generation")
                 response = await model.generate(request, token=token)
                 if response.usage:
-                    logger.info(f"Generation succeeded with model {key}, usage: {response.usage}")
+                    logger.debug(f"Generation succeeded with model {key}, usage: {response.usage}")
                 else:
-                    logger.info(f"Generation succeeded with model {key}")
+                    logger.debug(f"Generation succeeded with model {key}")
                 return response
             except ModelQuotaExhaustedError as e:
                 # Quota exhausted = billing issue, fallback immediately (no retries help)
@@ -411,7 +411,7 @@ class FallbackModel(BaseModel):
         for i, result in enumerate(results):
             key, _ = candidates[i]
             if not isinstance(result, Exception):
-                logger.info(f"Parallel generation succeeded with model {key}")
+                logger.debug(f"Parallel generation succeeded with model {key}")
                 return result
             else:
                 logger.debug(f"Model {key} failed in parallel mode: {result}")
@@ -443,7 +443,7 @@ class FallbackModel(BaseModel):
 
                 if first_event is not None:
                     # Model started streaming successfully
-                    logger.info(f"Streaming succeeded with model {key}")
+                    logger.debug(f"Streaming succeeded with model {key}")
                     yield first_event
 
                     # Continue yielding from this successful model
@@ -512,12 +512,12 @@ class FallbackModel(BaseModel):
 
         primary_key, primary = bound_models[0]
         if len(bound_models) == 1:
-            logger.info(f"FallbackModel.bind_tools using single model: {primary_key}")
+            logger.debug(f"FallbackModel.bind_tools using single model: {primary_key}")
             return primary
 
         # Chain with LangChain's built-in fallback mechanism
         fallbacks = [m for _, m in bound_models[1:]]
-        logger.info(
+        logger.debug(
             "FallbackModel.bind_tools: primary=%s, fallbacks=%s",
             primary_key,
             [k for k, _ in bound_models[1:]],

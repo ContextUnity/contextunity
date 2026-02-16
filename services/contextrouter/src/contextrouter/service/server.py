@@ -31,6 +31,11 @@ async def serve():
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextrouter")
 
+    # Silence chatty third-party loggers
+    import logging as _logging
+
+    _logging.getLogger("httpx").setLevel(_logging.WARNING)
+
     server = grpc.aio.server(interceptors=get_security_interceptors())
 
     # Log security status

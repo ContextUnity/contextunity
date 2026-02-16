@@ -137,7 +137,7 @@ def execute_sql(sql: str, *, config: SQLToolConfig) -> dict[str, Any]:
     try:
         data = config.db_executor(clean_sql)
     except Exception as e:
-        logger.warning("SQL execution failed: %s | SQL: %s", e, clean_sql[:200])
+        logger.warning("SQL execution failed: %s | SQL: %.100s…", e, clean_sql)
         return {"error": f"SQL execution error: {e}"}
 
     elapsed = (time.monotonic() - start) * 1000
