@@ -60,6 +60,8 @@ def _get_grpc_stub():
 def _grpc_call(rpc_name: str, payload: dict) -> dict:
     """Make a gRPC call to ZeroService and return response payload."""
     from contextcore import ContextUnit, context_unit_pb2
+    from contextcore.token_utils import create_grpc_metadata_with_token
+    from contextcore.tokens import ContextToken
 
     stub = _get_grpc_stub()
     if stub is None:
@@ -71,8 +73,15 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
     )
     req = unit.to_protobuf(context_unit_pb2)
 
+    # Service-level token with Zero permissions
+    token = ContextToken(
+        token_id="router-zero-service",
+        permissions=("zero:anonymize", "zero:deanonymize"),
+    )
+    metadata = create_grpc_metadata_with_token(token)
+
     rpc = getattr(stub, rpc_name)
-    resp = rpc(req)
+    resp = rpc(req, metadata=metadata)
 
     resp_unit = ContextUnit.from_protobuf(resp)
     return resp_unit.payload or {}
