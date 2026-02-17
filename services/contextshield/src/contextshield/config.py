@@ -3,9 +3,8 @@ from __future__ import annotations
 import os
 from enum import Enum
 
-from pydantic import Field, field_validator
-
 from contextcore.config import SharedConfig, load_shared_config_from_env
+from pydantic import Field, field_validator
 
 
 class SecretBackendType(str, Enum):

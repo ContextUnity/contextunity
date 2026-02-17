@@ -11,7 +11,6 @@ import logging
 
 from contextcore import ContextUnit
 from contextcore.logging import safe_log_value
-
 from contextshield.secrets.backend import SecretBackend
 
 logger = logging.getLogger(__name__)
@@ -72,7 +71,10 @@ class SecretsHandler:
 
         logger.info(
             "PutSecret path=%s tenant=%s by=%s value=%s",
-            path, tenant_id, created_by, safe_log_value(value),
+            path,
+            tenant_id,
+            created_by,
+            safe_log_value(value),
         )
 
         meta = await self._backend.put(

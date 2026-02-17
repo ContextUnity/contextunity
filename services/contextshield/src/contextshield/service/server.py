@@ -14,19 +14,19 @@ async def serve(port: int = 50054, max_workers: int = 10):
     """Start the ContextShield gRPC server."""
     # Load configuration
     config = load_shield_config()
-    
+
     # Configure logging
     logging.basicConfig(
         level=getattr(logging, str(config.log_level).upper(), logging.INFO),
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
 
     server = grpc.aio.server(futures.ThreadPoolExecutor(max_workers=max_workers))
-    
+
     # Add Shield Service
     shield_service = ShieldService(config)
     shield_pb2_grpc.add_ShieldServiceServicer_to_server(shield_service, server)
-    
+
     listen_addr = f"[::]:{port}"
 
     from contextcore.grpc_utils import create_server_credentials
@@ -40,9 +40,9 @@ async def serve(port: int = 50054, max_workers: int = 10):
         logger.info("Starting ContextShield Service on %s", listen_addr)
     logger.info(f"Secret Backend: {config.shield_secret_backend}")
     logger.info(f"Encryption Backend: {config.shield_encryption_backend}")
-    
+
     await server.start()
-    
+
     try:
         await server.wait_for_termination()
     except asyncio.CancelledError:
