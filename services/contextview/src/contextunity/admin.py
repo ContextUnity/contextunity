@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from src.contextunity.models import Agent
+from contextunity.models import Agent
 
 
 @admin.register(Agent)

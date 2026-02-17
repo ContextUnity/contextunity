@@ -1,6 +1,6 @@
 [project]
 name = "contextview"
-version = "0.3.1"
+version = "0.3.2"
 description = "Observability Dashboard for ContextUnity — admin UI, memory inspection, agent traces, and Langfuse cross-referencing"
 readme = "README.md"
 requires-python = ">=3.13"

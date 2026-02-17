@@ -7,7 +7,7 @@ import logging
 
 from django.shortcuts import render
 
-from src.contextunity.data import brain_db
+from contextunity.data import brain_db
 
 logger = logging.getLogger(__name__)
 

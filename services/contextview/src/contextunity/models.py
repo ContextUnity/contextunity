@@ -83,7 +83,7 @@ class Agent(models.Model):
 #
 # Use BrainDataClient to read this data:
 #
-#   from src.contextunity.data.brain_client import BrainDataClient
+#   from contextunity.data.brain_client import BrainDataClient
 #
 #   client = BrainDataClient(...)
 #   executions = await client.get_agent_executions(...)

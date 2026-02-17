@@ -9,8 +9,8 @@ import logging
 
 from django.shortcuts import get_object_or_404, render
 
-from src.contextunity.data import brain_db
-from src.contextunity.models import Agent
+from contextunity.data import brain_db
+from contextunity.models import Agent
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,8 @@ def agent_detail(request, pk):
     reg_parts = {p for p in agent.agent_id.split(":") if p not in generic}
     all_traces = brain_db.get_traces(limit=200)
     agent_traces = [
-        t for t in all_traces
+        t
+        for t in all_traces
         if t.get("agent_id") == agent.agent_id
         or reg_parts & {p for p in (t.get("agent_id") or "").split(":") if p not in generic}
     ]
@@ -124,18 +125,20 @@ def agent_detail(request, pk):
         has_error = any(tc.get("status") == "error" for tc in tool_calls)
         status = "failed" if has_error else "completed"
 
-        executions.append({
-            "trace_id": trace_id,
-            "short_id": trace_id[:12] + "…" if len(trace_id) > 12 else trace_id,
-            "status": status,
-            "duration_ms": t.get("timing_ms"),
-            "tokens_used": tokens,
-            "tool_count": len(tool_calls),
-            "graph_name": t.get("graph_name", ""),
-            "model_key": (t.get("metadata") or {}).get("model_key", ""),
-            "cost_usd": brain_db.estimate_trace_cost(t),
-            "created_at": t.get("created_at"),
-        })
+        executions.append(
+            {
+                "trace_id": trace_id,
+                "short_id": trace_id[:12] + "…" if len(trace_id) > 12 else trace_id,
+                "status": status,
+                "duration_ms": t.get("timing_ms"),
+                "tokens_used": tokens,
+                "tool_count": len(tool_calls),
+                "graph_name": t.get("graph_name", ""),
+                "model_key": (t.get("metadata") or {}).get("model_key", ""),
+                "cost_usd": brain_db.estimate_trace_cost(t),
+                "created_at": t.get("created_at"),
+            }
+        )
 
     context = {
         "agent": agent,
@@ -150,9 +153,7 @@ def agent_detail(request, pk):
         },
         "recent_events": [],
         "error_events": [],
-        "success_rate": round(
-            ((total - agent.error_count) / total * 100) if total > 0 else 0, 1
-        ),
+        "success_rate": round(((total - agent.error_count) / total * 100) if total > 0 else 0, 1),
     }
     return render(request, "dashboard/agent_detail.html", context)
 

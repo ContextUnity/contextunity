@@ -12,7 +12,7 @@ class ContextunityConfig(AppConfig):
     """App config for ContextUnity."""
 
     default_auto_field = "django.db.models.BigAutoField"
-    name = "src.contextunity"
+    name = "contextunity"
     verbose_name = "ContextUnity"
 
     def ready(self):
@@ -22,7 +22,7 @@ class ContextunityConfig(AppConfig):
             return
 
         try:
-            from src.contextunity.mcp.server import start_mcp_background
+            from contextunity.mcp.server import start_mcp_background
 
             start_mcp_background()
         except Exception as e:

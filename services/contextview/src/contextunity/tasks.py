@@ -8,7 +8,7 @@ import redis.asyncio as redis
 from celery import shared_task
 from django.conf import settings
 
-from src.contextunity.api.admin_client import AdminClient
+from contextunity.api.admin_client import AdminClient
 
 logger = logging.getLogger(__name__)
 

@@ -194,7 +194,7 @@ async def list_agents() -> list[dict[str, Any]]:
     try:
         from asgiref.sync import sync_to_async
 
-        from src.contextunity.models import Agent
+        from contextunity.models import Agent
 
         @sync_to_async
         def _query():
@@ -227,7 +227,7 @@ async def get_agent_detail(agent_id: str) -> dict[str, Any]:
     try:
         from asgiref.sync import sync_to_async
 
-        from src.contextunity.models import Agent
+        from contextunity.models import Agent
 
         @sync_to_async
         def _query():

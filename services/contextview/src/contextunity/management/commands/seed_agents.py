@@ -6,7 +6,7 @@ Usage:
 
 from django.core.management.base import BaseCommand
 
-from src.contextunity.models import Agent
+from contextunity.models import Agent
 
 # ── Known ecosystem agents ────────────────────────────────────────
 AGENTS = [

@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta
 from typing import Any
 
 from django.db import connection
-from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -458,13 +456,15 @@ def get_analytics_summary() -> dict[str, Any]:
 
             # Traces in last 24h
             cur.execute(
-                "SELECT COUNT(*) FROM brain.agent_traces WHERE created_at > now() - interval '1 day'"
+                "SELECT COUNT(*) FROM brain.agent_traces"
+                " WHERE created_at > now() - interval '1 day'"
             )
             traces_24h = cur.fetchone()[0]
 
             # Traces in last 1h
             cur.execute(
-                "SELECT COUNT(*) FROM brain.agent_traces WHERE created_at > now() - interval '1 hour'"
+                "SELECT COUNT(*) FROM brain.agent_traces"
+                " WHERE created_at > now() - interval '1 hour'"
             )
             traces_1h = cur.fetchone()[0]
 
@@ -554,8 +554,7 @@ def get_analytics_summary() -> dict[str, Any]:
                 """
             )
             traces_per_hour = [
-                {"hour": row[0].strftime("%H:%M"), "count": row[1]}
-                for row in cur.fetchall()
+                {"hour": row[0].strftime("%H:%M"), "count": row[1]} for row in cur.fetchall()
             ]
 
             # Error rate (security flags with events)
@@ -591,12 +590,21 @@ def get_analytics_summary() -> dict[str, Any]:
     except Exception as e:
         logger.warning("Failed to get analytics summary: %s", e)
         return {
-            "total_traces": 0, "traces_24h": 0, "traces_1h": 0,
-            "avg_timing_ms": 0, "p95_timing_ms": 0,
-            "total_input_tokens": 0, "total_output_tokens": 0, "total_tokens": 0,
-            "tokens_24h_in": 0, "tokens_24h_out": 0, "tokens_24h_total": 0,
-            "unique_sessions": 0, "unique_users": 0,
-            "tool_usage": {}, "traces_per_hour": [],
+            "total_traces": 0,
+            "traces_24h": 0,
+            "traces_1h": 0,
+            "avg_timing_ms": 0,
+            "p95_timing_ms": 0,
+            "total_input_tokens": 0,
+            "total_output_tokens": 0,
+            "total_tokens": 0,
+            "tokens_24h_in": 0,
+            "tokens_24h_out": 0,
+            "tokens_24h_total": 0,
+            "unique_sessions": 0,
+            "unique_users": 0,
+            "tool_usage": {},
+            "traces_per_hour": [],
             "security_event_count": 0,
         }
 
@@ -662,7 +670,7 @@ def sync_agents_from_traces() -> int:
     Uses update_or_create to be idempotent.
     Returns number of agents synced.
     """
-    from src.contextunity.models import Agent
+    from contextunity.models import Agent
 
     discovered = discover_agents_from_traces()
     synced = 0
@@ -732,12 +740,13 @@ def get_related_episodes(trace_id: str) -> list[dict[str, Any]]:
 def get_langfuse_url(trace_id: str) -> str:
     """Build Langfuse URL for a trace (if configured)."""
     import os
+
     if not trace_id:
         return ""
 
     host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
     project_id = os.environ.get("LANGFUSE_PROJECT_ID", "")
-    
+
     clean_host = host.rstrip("/")
     if project_id:
         return f"{clean_host}/project/{project_id}/traces/{trace_id}"

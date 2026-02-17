@@ -5,10 +5,10 @@ Reads trace data directly from Brain's PostgreSQL schema.
 
 import logging
 
-from django.shortcuts import render
 from django.conf import settings
+from django.shortcuts import render
 
-from src.contextunity.data import brain_db
+from contextunity.data import brain_db
 
 logger = logging.getLogger(__name__)
 
@@ -213,60 +213,70 @@ def trace_detail(request, trace_id):
                 step_counter += 1
 
                 if step_type == "system":
-                    journey_steps.append({
-                        "num": step_counter,
-                        "iteration": it_num,
-                        "tool": "System Prompt",
-                        "type": "system",
-                        "status": "info",
-                        "args_summary": str(s.get("content", ""))[:200],
-                        "args_json": s.get("content", ""),
-                        "result_json": "",
-                        "has_result": False,
-                        "tokens": 0,
-                        "cost_usd": 0,
-                        "timing_ms": 0,
-                    })
+                    journey_steps.append(
+                        {
+                            "num": step_counter,
+                            "iteration": it_num,
+                            "tool": "System Prompt",
+                            "type": "system",
+                            "status": "info",
+                            "args_summary": str(s.get("content", ""))[:200],
+                            "args_json": s.get("content", ""),
+                            "result_json": "",
+                            "has_result": False,
+                            "tokens": 0,
+                            "cost_usd": 0,
+                            "timing_ms": 0,
+                        }
+                    )
                 elif step_type == "user":
-                    journey_steps.append({
-                        "num": step_counter,
-                        "iteration": it_num,
-                        "tool": "User Request",
-                        "type": "user",
-                        "status": "info",
-                        "args_summary": str(s.get("content", ""))[:200],
-                        "args_json": s.get("content", ""),
-                        "result_json": "",
-                        "has_result": False,
-                        "tokens": 0,
-                        "cost_usd": 0,
-                        "timing_ms": 0,
-                    })
+                    journey_steps.append(
+                        {
+                            "num": step_counter,
+                            "iteration": it_num,
+                            "tool": "User Request",
+                            "type": "user",
+                            "status": "info",
+                            "args_summary": str(s.get("content", ""))[:200],
+                            "args_json": s.get("content", ""),
+                            "result_json": "",
+                            "has_result": False,
+                            "tokens": 0,
+                            "cost_usd": 0,
+                            "timing_ms": 0,
+                        }
+                    )
                 elif step_type == "assistant":
                     msg_tokens = s.get("tokens") or {}
-                    step_tokens = int((msg_tokens.get("input", 0) or 0) + (msg_tokens.get("output", 0) or 0))
+                    step_tokens = int(
+                        (msg_tokens.get("input", 0) or 0) + (msg_tokens.get("output", 0) or 0)
+                    )
                     # Cost estimation
                     step_cost_usd = 0.0
                     if step_tokens > 0:
-                        step_cost_usd = brain_db.estimate_trace_cost({
-                            "token_usage": {"total_tokens": step_tokens},
-                            "metadata": {"model_key": trace.get("model_key")}
-                        })
+                        step_cost_usd = brain_db.estimate_trace_cost(
+                            {
+                                "token_usage": {"total_tokens": step_tokens},
+                                "metadata": {"model_key": trace.get("model_key")},
+                            }
+                        )
 
-                    journey_steps.append({
-                        "num": step_counter,
-                        "iteration": it_num,
-                        "tool": "LLM Response",
-                        "type": "assistant",
-                        "status": "ok",
-                        "args_summary": str(s.get("content", ""))[:200],
-                        "args_json": s.get("content", ""),
-                        "result_json": "",
-                        "has_result": False,
-                        "tokens": step_tokens,
-                        "cost_usd": step_cost_usd,
-                        "timing_ms": 0,
-                    })
+                    journey_steps.append(
+                        {
+                            "num": step_counter,
+                            "iteration": it_num,
+                            "tool": "LLM Response",
+                            "type": "assistant",
+                            "status": "ok",
+                            "args_summary": str(s.get("content", ""))[:200],
+                            "args_json": s.get("content", ""),
+                            "result_json": "",
+                            "has_result": False,
+                            "tokens": step_tokens,
+                            "cost_usd": step_cost_usd,
+                            "timing_ms": 0,
+                        }
+                    )
                 elif step_type == "tool_call":
                     args = s.get("args") or {}
                     args_parts = []
@@ -276,7 +286,9 @@ def trace_detail(request, trace_id):
                             val_str = val_str[:80] + "…"
                         args_parts.append(f"{k}={val_str}")
                     msg_tokens = s.get("tokens") or {}
-                    step_tokens = int((msg_tokens.get("input", 0) or 0) + (msg_tokens.get("output", 0) or 0))
+                    step_tokens = int(
+                        (msg_tokens.get("input", 0) or 0) + (msg_tokens.get("output", 0) or 0)
+                    )
 
                     # Merge with matching tool_result by tool_call_id
                     result_json = ""
@@ -288,55 +300,77 @@ def trace_detail(request, trace_id):
                         result_status = result_step.get("status", "ok")
                         if result_content:
                             try:
-                                parsed = _json.loads(result_content) if isinstance(result_content, str) else result_content
-                                result_json = _json.dumps(parsed, indent=2, ensure_ascii=False, default=str)
+                                parsed = (
+                                    _json.loads(result_content)
+                                    if isinstance(result_content, str)
+                                    else result_content
+                                )
+                                result_json = _json.dumps(
+                                    parsed, indent=2, ensure_ascii=False, default=str
+                                )
                             except (ValueError, TypeError):
                                 result_json = str(result_content)
 
-                    journey_steps.append({
-                        "num": step_counter,
-                        "iteration": it_num,
-                        "tool": s.get("tool", "unknown"),
-                        "type": "tool",
-                        "status": result_status,
-                        "args_summary": ", ".join(args_parts),
-                        "args_json": _json.dumps(args, indent=2, ensure_ascii=False, default=str),
-                        "result_json": result_json,
-                        "has_result": bool(result_json),
-                        "tokens": step_tokens,
-                        "cost_usd": 0,
-                        "timing_ms": 0,
-                        "tool_call_id": tc_id,
-                    })
+                    journey_steps.append(
+                        {
+                            "num": step_counter,
+                            "iteration": it_num,
+                            "tool": s.get("tool", "unknown"),
+                            "type": "tool",
+                            "status": result_status,
+                            "args_summary": ", ".join(args_parts),
+                            "args_json": _json.dumps(
+                                args, indent=2, ensure_ascii=False, default=str
+                            ),
+                            "result_json": result_json,
+                            "has_result": bool(result_json),
+                            "tokens": step_tokens,
+                            "cost_usd": 0,
+                            "timing_ms": 0,
+                            "tool_call_id": tc_id,
+                        }
+                    )
                 elif step_type == "tool_result" and tc_id not in _seen_call_ids:
                     # Standalone tool_result (no matching tool_call)
                     result_content = s.get("result", "")
                     result_json = ""
                     if result_content:
                         try:
-                            parsed = _json.loads(result_content) if isinstance(result_content, str) else result_content
-                            result_json = _json.dumps(parsed, indent=2, ensure_ascii=False, default=str)
+                            parsed = (
+                                _json.loads(result_content)
+                                if isinstance(result_content, str)
+                                else result_content
+                            )
+                            result_json = _json.dumps(
+                                parsed, indent=2, ensure_ascii=False, default=str
+                            )
                         except (ValueError, TypeError):
                             result_json = str(result_content)
-                    journey_steps.append({
-                        "num": step_counter,
-                        "iteration": it_num,
-                        "tool": s.get("tool", "unknown"),
-                        "type": "tool",
-                        "status": s.get("status", "ok"),
-                        "args_summary": f"Result: {str(result_content)[:150]}" if result_content else "",
-                        "args_json": "",
-                        "result_json": result_json,
-                        "has_result": bool(result_json),
-                        "tokens": 0,
-                        "cost_usd": 0,
-                        "timing_ms": 0,
-                        "tool_call_id": tc_id,
-                    })
+                    journey_steps.append(
+                        {
+                            "num": step_counter,
+                            "iteration": it_num,
+                            "tool": s.get("tool", "unknown"),
+                            "type": "tool",
+                            "status": s.get("status", "ok"),
+                            "args_summary": f"Result: {str(result_content)[:150]}"
+                            if result_content
+                            else "",
+                            "args_json": "",
+                            "result_json": result_json,
+                            "has_result": bool(result_json),
+                            "tokens": 0,
+                            "cost_usd": 0,
+                            "timing_ms": 0,
+                            "tool_call_id": tc_id,
+                        }
+                    )
 
         # Find first User Request for the summary
-        trace["user_query"] = next((s["args_json"] for s in journey_steps if s["type"] == "user"), "")
-        
+        trace["user_query"] = next(
+            (s["args_json"] for s in journey_steps if s["type"] == "user"), ""
+        )
+
         # Legacy fallback reconstruction improvement
         if not journey_steps:
             total_steps = max(1, len(tool_calls) // 2) if tool_calls else 0
@@ -376,7 +410,10 @@ def trace_detail(request, trace_id):
                             if result_data:
                                 if isinstance(result_data, (dict, list)):
                                     result_json = _json.dumps(
-                                        result_data, indent=2, ensure_ascii=False, default=str,
+                                        result_data,
+                                        indent=2,
+                                        ensure_ascii=False,
+                                        default=str,
                                     )
                                     result_preview = result_json[:200]
                                 else:
@@ -403,24 +440,31 @@ def trace_detail(request, trace_id):
                     journey_steps.append(step)
                 else:
                     step_num += 1
-                    journey_steps.append({
-                        "num": step_num,
-                        "tool": tc.get("tool", "unknown"),
-                        "type": "tool_result",
-                        "status": tc.get("status", "ok"),
-                        "args_summary": "",
-                        "args_json": "",
-                        "result_json": _json.dumps(
-                            tc.get("result", ""), indent=2, ensure_ascii=False, default=str,
-                        ) if tc.get("result") else "",
-                        "result_preview": str(tc.get("result", ""))[:200],
-                        "has_result": bool(tc.get("result")),
-                        "tokens": tokens_per_step,
-                        "cost_usd": cost_per_step,
-                        "timing_ms": timing_per_step,
-                        "iteration_num": step_num,
-                        "iteration_start": True,
-                    })
+                    journey_steps.append(
+                        {
+                            "num": step_num,
+                            "tool": tc.get("tool", "unknown"),
+                            "type": "tool_result",
+                            "status": tc.get("status", "ok"),
+                            "args_summary": "",
+                            "args_json": "",
+                            "result_json": _json.dumps(
+                                tc.get("result", ""),
+                                indent=2,
+                                ensure_ascii=False,
+                                default=str,
+                            )
+                            if tc.get("result")
+                            else "",
+                            "result_preview": str(tc.get("result", ""))[:200],
+                            "has_result": bool(tc.get("result")),
+                            "tokens": tokens_per_step,
+                            "cost_usd": cost_per_step,
+                            "timing_ms": timing_per_step,
+                            "iteration_num": step_num,
+                            "iteration_start": True,
+                        }
+                    )
                 i += 1
 
         trace["journey_steps"] = journey_steps
@@ -443,8 +487,14 @@ def trace_detail(request, trace_id):
 
         # Build filtered metadata — only keys NOT already shown elsewhere
         _shown_keys = {
-            "model_key", "iterations", "message_count", "platform",
-            "allowed_tools", "denied_tools", "security_flags", "steps",
+            "model_key",
+            "iterations",
+            "message_count",
+            "platform",
+            "allowed_tools",
+            "denied_tools",
+            "security_flags",
+            "steps",
         }
         raw_meta = {k: v for k, v in meta.items() if k not in _shown_keys}
         trace["raw_metadata"] = raw_meta
@@ -462,9 +512,9 @@ def trace_detail(request, trace_id):
                 ep["event_type"] = "episode"
             # Tool call summary
             ep_tcs = ep_meta.get("tool_calls") or []
-            ep["tool_names"] = ", ".join(
-                tc.get("tool", "") for tc in ep_tcs if tc.get("tool")
-            ) if ep_tcs else ""
+            ep["tool_names"] = (
+                ", ".join(tc.get("tool", "") for tc in ep_tcs if tc.get("tool")) if ep_tcs else ""
+            )
 
         # ── Short-term Memory (Redis State) ──
         sid = trace.get("session_id")
@@ -472,6 +522,7 @@ def trace_detail(request, trace_id):
         if sid and tid:
             try:
                 import redis as _redis
+
                 r = _redis.from_url(settings.REDIS_URL)
                 # RedisCheckpointSaver prefix is "checkpoint:dispatcher:"
                 # Key format: {prefix}{thread_id}:{checkpoint_ns}
@@ -488,10 +539,7 @@ def trace_detail(request, trace_id):
                 logger.warning("Failed to fetch Redis state for session %s: %s", sid, e)
 
         # ── Related Knowledge (Graph Nodes) ──
-        related_knowledge = brain_db.get_knowledge_nodes(
-            limit=10, 
-            tenant_id=trace.get("tenant_id")
-        )
+        related_knowledge = brain_db.get_knowledge_nodes(limit=10, tenant_id=trace.get("tenant_id"))
 
         # Session timeline (other traces in same session)
         sid = trace.get("session_id")
@@ -508,7 +556,6 @@ def trace_detail(request, trace_id):
                 for t in all_session
             ]
 
-
         # ── Conversation Flow Reconstruction ──
         # When we have full step data, use it directly; otherwise reconstruct
         messages_flow = []
@@ -521,106 +568,136 @@ def trace_detail(request, trace_id):
                 it_label = f" (It {step['iteration']})" if step.get("iteration") else ""
 
                 if step_type == "system":
-                    messages_flow.append({
-                        "role": "system",
-                        "label": f"System Context{it_label}",
-                        "content": step.get("args_json", ""),
-                        "icon": "🔧",
-                    })
+                    messages_flow.append(
+                        {
+                            "role": "system",
+                            "label": f"System Context{it_label}",
+                            "content": step.get("args_json", ""),
+                            "icon": "🔧",
+                        }
+                    )
                 elif step_type == "user":
-                    messages_flow.append({
-                        "role": "user",
-                        "label": "User Message / Task",
-                        "content": step.get("args_json", ""),
-                        "icon": "👤",
-                    })
+                    messages_flow.append(
+                        {
+                            "role": "user",
+                            "label": "User Message / Task",
+                            "content": step.get("args_json", ""),
+                            "icon": "👤",
+                        }
+                    )
                 elif step_type == "tool":
-                    messages_flow.append({
-                        "role": "assistant",
-                        "label": f"Tool Call: {step['tool']}{it_label}",
-                        "content": step.get("args_json", ""),
-                        "icon": "🤖",
-                    })
+                    messages_flow.append(
+                        {
+                            "role": "assistant",
+                            "label": f"Tool Call: {step['tool']}{it_label}",
+                            "content": step.get("args_json", ""),
+                            "icon": "🤖",
+                        }
+                    )
                     if step.get("has_result"):
                         res = step.get("result_json", "")
-                        messages_flow.append({
+                        messages_flow.append(
+                            {
+                                "role": "tool",
+                                "label": f"Tool Result: {step['tool']}{it_label}",
+                                "content": res if len(res) < 10000 else res[:10000] + "...",
+                                "icon": "⚙️",
+                            }
+                        )
+                elif step_type == "tool_call":
+                    messages_flow.append(
+                        {
+                            "role": "assistant",
+                            "label": f"Tool Call: {step['tool']}{it_label}",
+                            "content": step.get("args_json", ""),
+                            "icon": "🤖",
+                        }
+                    )
+                elif step_type == "tool_result":
+                    res = step.get("result_json", "")
+                    messages_flow.append(
+                        {
                             "role": "tool",
                             "label": f"Tool Result: {step['tool']}{it_label}",
                             "content": res if len(res) < 10000 else res[:10000] + "...",
                             "icon": "⚙️",
-                        })
-                elif step_type == "tool_call":
-                    messages_flow.append({
-                        "role": "assistant",
-                        "label": f"Tool Call: {step['tool']}{it_label}",
-                        "content": step.get("args_json", ""),
-                        "icon": "🤖",
-                    })
-                elif step_type == "tool_result":
-                    res = step.get("result_json", "")
-                    messages_flow.append({
-                        "role": "tool",
-                        "label": f"Tool Result: {step['tool']}{it_label}",
-                        "content": res if len(res) < 10000 else res[:10000] + "...",
-                        "icon": "⚙️",
-                    })
+                        }
+                    )
                 elif step_type == "assistant":
-                    messages_flow.append({
-                        "role": "assistant",
-                        "label": f"Assistant Response{it_label}",
-                        "content": step.get("args_json", ""),
-                        "icon": "🤖",
-                    })
+                    messages_flow.append(
+                        {
+                            "role": "assistant",
+                            "label": f"Assistant Response{it_label}",
+                            "content": step.get("args_json", ""),
+                            "icon": "🤖",
+                        }
+                    )
         else:
             # Legacy reconstruction
-            messages_flow.append({
-                "role": "system",
-                "label": "System Prompt",
-                "content": f"Graph: {trace.get('graph_name', '—')} | "
-                           f"Model: {trace.get('model_key', '—')} | "
-                           f"Allowed tools: {', '.join(trace.get('allowed_tools_list', []) or ['—'])}",
-                "icon": "🔧",
-            })
+            messages_flow.append(
+                {
+                    "role": "system",
+                    "label": "System Prompt",
+                    "content": f"Graph: {trace.get('graph_name', '—')} | "
+                    f"Model: {trace.get('model_key', '—')} | "
+                    f"Allowed tools: {', '.join(trace.get('allowed_tools_list', []) or ['—'])}",
+                    "icon": "🔧",
+                }
+            )
 
             user_prompt = trace.get("user_prompt", "")
             if user_prompt:
-                messages_flow.append({
-                    "role": "user",
-                    "label": "User Request",
-                    "content": user_prompt,
-                    "icon": "👤",
-                })
+                messages_flow.append(
+                    {
+                        "role": "user",
+                        "label": "User Request",
+                        "content": user_prompt,
+                        "icon": "👤",
+                    }
+                )
             elif msg_count > 2:
-                messages_flow.append({
-                    "role": "user",
-                    "label": "User Request",
-                    "content": "(prompt not captured — " + str(msg_count) + " messages exchanged via " + trace.get("platform", "unknown") + ")",
-                    "icon": "👤",
-                })
+                messages_flow.append(
+                    {
+                        "role": "user",
+                        "label": "User Request",
+                        "content": "(prompt not captured — "
+                        + str(msg_count)
+                        + " messages exchanged via "
+                        + trace.get("platform", "unknown")
+                        + ")",
+                        "icon": "👤",
+                    }
+                )
 
             for step in journey_steps:
-                messages_flow.append({
-                    "role": "assistant",
-                    "label": f"Tool Call: {step['tool']}",
-                    "content": step.get("args_summary", ""),
-                    "icon": "🤖",
-                })
+                messages_flow.append(
+                    {
+                        "role": "assistant",
+                        "label": f"Tool Call: {step['tool']}",
+                        "content": step.get("args_summary", ""),
+                        "icon": "🤖",
+                    }
+                )
                 if step.get("has_result"):
                     result_preview = step.get("result_preview", "")
-                    messages_flow.append({
-                        "role": "tool",
-                        "label": f"Tool Response: {step['tool']}",
-                        "content": result_preview if result_preview else "(result returned)",
-                        "icon": "⚙️",
-                    })
+                    messages_flow.append(
+                        {
+                            "role": "tool",
+                            "label": f"Tool Response: {step['tool']}",
+                            "content": result_preview if result_preview else "(result returned)",
+                            "icon": "⚙️",
+                        }
+                    )
 
             if msg_count > len(messages_flow):
-                messages_flow.append({
-                    "role": "assistant",
-                    "label": "Final Response",
-                    "content": f"(generated response — {tu['output_tokens']} output tokens)",
-                    "icon": "🤖",
-                })
+                messages_flow.append(
+                    {
+                        "role": "assistant",
+                        "label": "Final Response",
+                        "content": f"(generated response — {tu['output_tokens']} output tokens)",
+                        "icon": "🤖",
+                    }
+                )
 
         messages_flow_json = _json.dumps(messages_flow, ensure_ascii=False, default=str)
 
@@ -667,4 +744,3 @@ def trace_detail(request, trace_id):
         "graph_info_json": graph_info_json if trace else "{}",
     }
     return render(request, "dashboard/trace_detail.html", context)
-

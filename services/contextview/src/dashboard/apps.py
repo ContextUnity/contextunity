@@ -7,5 +7,5 @@ class DashboardConfig(AppConfig):
     """App config for Dashboard."""
 
     default_auto_field = "django.db.models.BigAutoField"
-    name = "src.dashboard"
+    name = "dashboard"
     verbose_name = "Dashboard"

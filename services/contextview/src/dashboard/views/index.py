@@ -8,8 +8,8 @@ import logging
 
 from django.shortcuts import render
 
-from src.contextunity.data import brain_db
-from src.contextunity.models import Agent
+from contextunity.data import brain_db
+from contextunity.models import Agent
 
 logger = logging.getLogger(__name__)
 

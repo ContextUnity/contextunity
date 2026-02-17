@@ -4,14 +4,18 @@ ContextUnity — Django settings.
 Long-running Django service for monitoring and managing the ContextUnity ecosystem.
 """
 
+# ── Paths ─────────────────────────────────────────────────────────
+import sys
 from pathlib import Path
 
 import environ
 
-# ── Paths ─────────────────────────────────────────────────────────
-
 BASE_DIR = Path(__file__).resolve().parent.parent
-# SRC_DIR = BASE_DIR / "src"  # Using src/ subdirectory
+SRC_DIR = BASE_DIR / "src"
+
+# Add src/ to Python path so Django can find apps (dashboard, contextunity)
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 env = environ.Env(
     DEBUG=(bool, True),
@@ -59,8 +63,8 @@ INSTALLED_APPS = [
     "django_tables2",
     "django_filters",
     # Project apps
-    "src.contextunity",
-    "src.dashboard",
+    "contextunity",
+    "dashboard",
 ]
 
 SITE_ID = 1
@@ -121,7 +125,8 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_DIRS = [BASE_DIR / "src" / "static"]
+_static_src = BASE_DIR / "src" / "static"
+STATICFILES_DIRS = [_static_src] if _static_src.is_dir() else []
 
 # ── Media files ──────────────────────────────────────────────────
 
