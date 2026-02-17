@@ -16,19 +16,19 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastmcp import FastMCP
-
 from contextcore.logging import get_context_unit_logger
+from fastmcp import FastMCP
 
 logger = get_context_unit_logger(__name__)
 
 
 async def monitor_brain_loop() -> None:
     """Periodically check Brain connectivity via gRPC channel state."""
+    import grpc
     from contextcore import BrainClient
     from contextcore.exceptions import ConnectorError
+
     from contextworkshop.config import config
-    import grpc
 
     # Silence noisy fastmcp internals (docket task runner)
     logging.getLogger("docket").setLevel(logging.WARNING)

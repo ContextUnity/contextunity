@@ -20,7 +20,7 @@ import uuid
 from typing import Any
 
 import grpc
-from contextcore import context_unit_pb2, get_context_unit_logger, zero_pb2_grpc
+from contextcore import ContextUnit, context_unit_pb2, get_context_unit_logger, zero_pb2_grpc
 
 from contextzero.config import ZeroConfig, get_config
 from contextzero.masking import DEFAULT_MASKING_CONFIG
@@ -51,16 +51,17 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
     # ── Helpers ──────────────────────────────────────────────────────────
 
     @staticmethod
-    def _parse_unit(request) -> "ContextUnit":
+    def _parse_unit(request) -> ContextUnit:
         """Parse protobuf request to Pydantic ContextUnit."""
         from contextcore import ContextUnit
+
         return ContextUnit.from_protobuf(request)
 
     @staticmethod
     def _build_response(
         payload: dict[str, Any],
         provenance_label: str = "zero:response",
-        parent_unit: "ContextUnit | None" = None,
+        parent_unit: ContextUnit | None = None,
     ) -> context_unit_pb2.ContextUnit:
         """Build a ContextUnit response with provenance tracking."""
         from contextcore import ContextUnit
@@ -83,7 +84,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
     def _build_error(
         error: str,
         provenance_label: str = "zero:error",
-        parent_unit: "ContextUnit | None" = None,
+        parent_unit: ContextUnit | None = None,
     ) -> context_unit_pb2.ContextUnit:
         """Build an error ContextUnit response."""
         from contextcore import ContextUnit
@@ -195,7 +196,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
 
         except KeyError:
             context.set_code(grpc.StatusCode.NOT_FOUND)
-            context.set_details(f"Session not found")
+            context.set_details("Session not found")
             return self._build_error("Session not found", "zero:deanonymize:error", req_unit)
         except Exception as e:
             logger.error("Deanonymize failed: %s", e, exc_info=True)

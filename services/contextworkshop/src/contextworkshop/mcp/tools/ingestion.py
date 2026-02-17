@@ -7,16 +7,14 @@ to Brain's 'workshop' tenant for semantic search.
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 from pathlib import Path
 from typing import Any
 
+from contextcore.logging import get_context_unit_logger
 from fastmcp import FastMCP
 
 from contextworkshop.config import config
-
-from contextcore.logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
 

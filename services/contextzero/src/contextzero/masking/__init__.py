@@ -25,4 +25,3 @@ __all__ = [
     "EntityRule",
     "DEFAULT_MASKING_CONFIG",
 ]
-

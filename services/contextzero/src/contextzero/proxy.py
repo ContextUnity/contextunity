@@ -182,7 +182,8 @@ class ProxyService:
         if extra_rules:
             logger.debug(
                 "Created session '%s' with %d extra rules (total: %d)",
-                session_id, len(extra_rules),
+                session_id,
+                len(extra_rules),
                 len(merged_config.text_entity_rules),
             )
         else:
@@ -203,7 +204,8 @@ class ProxyService:
         start = time.perf_counter()
         session_id = request.session_id or f"ephemeral-{id(request)}"
         anonymizer = self._get_or_create_session(
-            session_id, extra_rules=request.entity_rules or None,
+            session_id,
+            extra_rules=request.entity_rules or None,
         )
 
         # Step 1: Anonymize
