@@ -25,13 +25,11 @@ def create_secret_backend(backend_type: str = "env", **kwargs) -> SecretBackend:
             return EnvSecretStore()
         case "postgres":
             raise NotImplementedError(
-                "PgSecretStore not yet implemented. "
-                "See plans/shield/high_secrets_vault_and_encryption.md Phase 1."
+                "PgSecretStore not yet implemented. See plans/shield/high_secrets_vault_and_encryption.md Phase 1."
             )
         case "vault":
             raise NotImplementedError(
-                "VaultSecretStore not yet implemented. "
-                "See plans/shield/high_secrets_vault_and_encryption.md Phase 5."
+                "VaultSecretStore not yet implemented. See plans/shield/high_secrets_vault_and_encryption.md Phase 5."
             )
         case _:
             raise ValueError(f"Unknown secret backend: {backend_type}. Supported: env, postgres, vault")

@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def tls_enabled() -> bool:
     """Check if TLS is configured via environment."""
     return os.getenv("GRPC_TLS_ENABLED", "false").lower() in ("true", "1", "yes")
@@ -53,15 +54,14 @@ def _get_env(var: str) -> str:
     """Get a required environment variable or raise."""
     value = os.getenv(var)
     if not value:
-        raise EnvironmentError(
-            f"TLS is enabled (GRPC_TLS_ENABLED=true) but {var} is not set"
-        )
+        raise EnvironmentError(f"TLS is enabled (GRPC_TLS_ENABLED=true) but {var} is not set")
     return value
 
 
 # ---------------------------------------------------------------------------
 # Client-side: channel creation
 # ---------------------------------------------------------------------------
+
 
 def create_channel(target: str) -> grpc.aio.Channel:
     """Create an async gRPC channel — TLS if configured, insecure otherwise.
@@ -136,6 +136,7 @@ def create_channel_sync(target: str) -> grpc.Channel:
 # Server-side: credentials
 # ---------------------------------------------------------------------------
 
+
 def create_server_credentials() -> grpc.ServerCredentials | None:
     """Create server TLS credentials from environment.
 
@@ -154,9 +155,7 @@ def create_server_credentials() -> grpc.ServerCredentials | None:
     server_cert = _read_file(_get_env("GRPC_TLS_SERVER_CERT"))
     server_key = _read_file(_get_env("GRPC_TLS_SERVER_KEY"))
 
-    require_client_auth = os.getenv(
-        "GRPC_TLS_REQUIRE_CLIENT_AUTH", "true"
-    ).lower() not in ("false", "0", "no")
+    require_client_auth = os.getenv("GRPC_TLS_REQUIRE_CLIENT_AUTH", "true").lower() not in ("false", "0", "no")
 
     logger.info(
         "TLS server credentials loaded (mTLS=%s)",

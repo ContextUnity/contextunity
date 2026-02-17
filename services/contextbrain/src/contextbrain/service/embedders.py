@@ -49,9 +49,7 @@ class EmbeddingCache:
         try:
             import redis.asyncio as aioredis
 
-            self._redis = aioredis.from_url(
-                url, decode_responses=True, socket_connect_timeout=2
-            )
+            self._redis = aioredis.from_url(url, decode_responses=True, socket_connect_timeout=2)
             self._redis_available = True
             logger.info("Embedding cache: Redis connected (%s)", url)
         except Exception as e:
@@ -112,8 +110,7 @@ class EmbeddingCache:
         if total > 0 and total % self.STATS_LOG_INTERVAL == 0:
             hit_rate = (self._hits / total) * 100
             logger.info(
-                "Embedding cache: %d hits / %d misses (%.0f%% hit rate), "
-                "memory=%d, redis=%s",
+                "Embedding cache: %d hits / %d misses (%.0f%% hit rate), memory=%d, redis=%s",
                 self._hits,
                 self._misses,
                 hit_rate,
@@ -281,12 +278,8 @@ def get_embedder(config=None):
     redis_url = getattr(config, "redis_url", None) if config else None
     get_embedding_cache(redis_url=redis_url)
 
-    embedder_type = (
-        config.embedder_type if config else os.getenv("EMBEDDER_TYPE", "")
-    ).lower()
-    openai_key = (
-        config.openai.api_key if config else os.getenv("OPENAI_API_KEY", "")
-    )
+    embedder_type = (config.embedder_type if config else os.getenv("EMBEDDER_TYPE", "")).lower()
+    openai_key = config.openai.api_key if config else os.getenv("OPENAI_API_KEY", "")
 
     if embedder_type == "openai":
         return OpenAIEmbedder.get_instance()
@@ -298,4 +291,10 @@ def get_embedder(config=None):
         return LocalEmbedder.get_instance()
 
 
-__all__ = ["OpenAIEmbedder", "LocalEmbedder", "EmbeddingCache", "get_embedder", "get_embedding_cache"]
+__all__ = [
+    "OpenAIEmbedder",
+    "LocalEmbedder",
+    "EmbeddingCache",
+    "get_embedder",
+    "get_embedding_cache",
+]

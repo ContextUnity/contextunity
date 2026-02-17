@@ -16,9 +16,7 @@ class SecretBackend(Protocol):
     - VaultSecretStore (enterprise — HashiCorp Vault KV v2)
     """
 
-    async def get(
-        self, path: str, *, version: int = 0, tenant_id: str = ""
-    ) -> SecretValue | None:
+    async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
         """Get a secret. version=0 means latest."""
         ...
 
@@ -35,9 +33,7 @@ class SecretBackend(Protocol):
         """Store or update a secret. Returns metadata with new version."""
         ...
 
-    async def list(
-        self, prefix: str = "", *, tenant_id: str = ""
-    ) -> list[SecretMeta]:
+    async def list(self, prefix: str = "", *, tenant_id: str = "") -> list[SecretMeta]:
         """List secrets (metadata only, no values)."""
         ...
 
@@ -53,9 +49,7 @@ class SecretBackend(Protocol):
         """Rotate a secret. Returns (old_version, new_version)."""
         ...
 
-    async def delete(
-        self, path: str, *, version: int = 0, tenant_id: str = ""
-    ) -> bool:
+    async def delete(self, path: str, *, version: int = 0, tenant_id: str = "") -> bool:
         """Soft-delete a secret (or specific version). Returns success."""
         ...
 

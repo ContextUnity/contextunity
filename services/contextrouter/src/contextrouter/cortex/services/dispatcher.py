@@ -134,7 +134,7 @@ class DispatcherService:
                 break
 
         if cut_point >= 0:
-            new_msgs = messages[cut_point + 1:]
+            new_msgs = messages[cut_point + 1 :]
             if len(new_msgs) < len(messages):
                 logger.debug(
                     "Dedup: stripped %d existing msgs, keeping %d new",

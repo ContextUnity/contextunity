@@ -115,9 +115,7 @@ class EntityExtractor:
                     self._nlp = spacy.load(model_name)
                     logger.info("spaCy model downloaded and loaded: %s", model_name)
                 except Exception as dl_err:
-                    logger.warning(
-                        "Failed to download spaCy model %s: %s", model_name, dl_err
-                    )
+                    logger.warning("Failed to download spaCy model %s: %s", model_name, dl_err)
                     self._available = False
         except ImportError:
             logger.debug("spaCy not installed — NER disabled")

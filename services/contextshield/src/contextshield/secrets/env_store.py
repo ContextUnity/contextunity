@@ -39,9 +39,7 @@ class EnvSecretStore:
     def _store_key(self, path: str, tenant_id: str) -> str:
         return f"{tenant_id}:{path}" if tenant_id else path
 
-    async def get(
-        self, path: str, *, version: int = 0, tenant_id: str = ""
-    ) -> SecretValue | None:
+    async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
         """Get a secret from memory or env var."""
         key = self._store_key(path, tenant_id)
 
@@ -107,14 +105,15 @@ class EnvSecretStore:
         self._store[key] = sv
         logger.info(
             "Stored secret '%s' v%d (tenant=%s, by=%s)",
-            path, new_version, tenant_id, created_by,
+            path,
+            new_version,
+            tenant_id,
+            created_by,
         )
 
         return SecretMeta(**sv.model_dump(exclude={"value"}))
 
-    async def list(
-        self, prefix: str = "", *, tenant_id: str = ""
-    ) -> list[SecretMeta]:
+    async def list(self, prefix: str = "", *, tenant_id: str = "") -> list[SecretMeta]:
         """List secrets matching prefix."""
         results = []
         for key, sv in self._store.items():
@@ -140,15 +139,14 @@ class EnvSecretStore:
         old_version = current.version if current else 0
 
         meta = await self.put(
-            path, new_value,
+            path,
+            new_value,
             tenant_id=tenant_id,
             created_by=created_by,
         )
         return old_version, meta.version
 
-    async def delete(
-        self, path: str, *, version: int = 0, tenant_id: str = ""
-    ) -> bool:
+    async def delete(self, path: str, *, version: int = 0, tenant_id: str = "") -> bool:
         """Delete a secret from memory."""
         key = self._store_key(path, tenant_id)
         if key in self._store:

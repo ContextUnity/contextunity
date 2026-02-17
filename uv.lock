@@ -743,7 +743,7 @@ wheels = [
 
 [[package]]
 name = "contextbrain"
-version = "0.15.1"
+version = "0.15.2"
 source = { editable = "services/contextbrain" }
 dependencies = [
     { name = "click" },
@@ -1099,7 +1099,7 @@ dev = [
 
 [[package]]
 name = "contextcore"
-version = "0.4.1"
+version = "0.4.2"
 source = { editable = "services/contextcore" }
 dependencies = [
     { name = "grpcio" },
@@ -1147,7 +1147,7 @@ dev = [
 
 [[package]]
 name = "contextrouter"
-version = "0.15.1"
+version = "0.16.0"
 source = { editable = "services/contextrouter" }
 dependencies = [
     { name = "click" },
@@ -1361,7 +1361,7 @@ dev = [
 
 [[package]]
 name = "contextshield"
-version = "0.4.1"
+version = "0.4.2"
 source = { editable = "services/contextshield" }
 dependencies = [
     { name = "contextcore" },
@@ -1463,7 +1463,7 @@ dev = [
 
 [[package]]
 name = "contextview"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "services/contextview" }
 dependencies = [
     { name = "celery" },
@@ -1557,7 +1557,7 @@ dev = [
 
 [[package]]
 name = "contextworkshop"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "services/contextworkshop" }
 dependencies = [
     { name = "contextcore" },
@@ -1586,7 +1586,7 @@ dev = [
 
 [[package]]
 name = "contextzero"
-version = "0.2.1"
+version = "0.2.2"
 source = { editable = "services/contextzero" }
 dependencies = [
     { name = "contextcore" },

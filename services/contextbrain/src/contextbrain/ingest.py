@@ -46,8 +46,11 @@ class IngestionService:
         """
         if modality == "text":
             return await self._ingest_text(
-                content, metadata, embedder=embedder,
-                tenant_id=tenant_id, source_type=source_type,
+                content,
+                metadata,
+                embedder=embedder,
+                tenant_id=tenant_id,
+                source_type=source_type,
             )
         elif modality == "image":
             return await self._ingest_binary(content, metadata, "image")
@@ -107,7 +110,9 @@ class IngestionService:
             )
 
             await self.storage.upsert_graph(
-                nodes=[node], edges=[], tenant_id=tenant_id,
+                nodes=[node],
+                edges=[],
+                tenant_id=tenant_id,
             )
             await self.graph.add_data(unit, enriched_metadata.get("entities", []))
 

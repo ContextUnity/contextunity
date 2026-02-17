@@ -53,7 +53,8 @@ class BrainService(
                 "Example: postgresql://brain:brain_dev@localhost:5433/brain"
             )
         self.storage = PostgresKnowledgeStore(
-            dsn=dsn, schema=config.schema_name,
+            dsn=dsn,
+            schema=config.schema_name,
         )
         self.news_store = NewsStore(dsn=dsn)
         self.duckdb = DuckDBStore()

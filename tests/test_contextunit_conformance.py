@@ -127,9 +127,7 @@ def _scan_file(filepath: Path, pattern: re.Pattern, label: str) -> list[str]:
             continue
         if pattern.search(line):
             violations.append(
-                f"  {filepath}:{i}: {label}\n"
-                f"    → {stripped}\n"
-                f"    See: plans/unity/audit_contextunit_conformance.md"
+                f"  {filepath}:{i}: {label}\n    → {stripped}\n    See: plans/unity/audit_contextunit_conformance.md"
             )
     return violations
 
@@ -176,9 +174,7 @@ class TestContextUnitProtocolConformance:
         for filepath in self.all_files:
             if _is_allowed(filepath):
                 continue
-            violations.extend(
-                _scan_file(filepath, RAW_PB2_CONSTRUCTOR, "RAW_PB2_CONSTRUCTOR")
-            )
+            violations.extend(_scan_file(filepath, RAW_PB2_CONSTRUCTOR, "RAW_PB2_CONSTRUCTOR"))
 
         if violations:
             msg = (
@@ -189,7 +185,7 @@ class TestContextUnitProtocolConformance:
                 f"NEVER construct context_unit_pb2.ContextUnit() directly.\n\n"
                 f"CORRECT PATTERN:\n"
                 f"  from contextcore import ContextUnit, context_unit_pb2\n"
-                f"  unit = ContextUnit(payload={{...}}, provenance=[\"service:action\"])\n"
+                f'  unit = ContextUnit(payload={{...}}, provenance=["service:action"])\n'
                 f"  pb = unit.to_protobuf(context_unit_pb2)\n\n"
                 f"VIOLATIONS:\n" + "\n".join(violations) + "\n"
             )
@@ -206,9 +202,7 @@ class TestContextUnitProtocolConformance:
         for filepath in self.all_files:
             if _is_allowed(filepath):
                 continue
-            violations.extend(
-                _scan_file(filepath, PAYLOAD_UPDATE, "RAW_PAYLOAD_UPDATE")
-            )
+            violations.extend(_scan_file(filepath, PAYLOAD_UPDATE, "RAW_PAYLOAD_UPDATE"))
 
         if violations:
             msg = (
@@ -229,9 +223,7 @@ class TestContextUnitProtocolConformance:
         violations = []
 
         for filepath in self.all_files:
-            violations.extend(
-                _scan_file(filepath, SECURITY_APPEND, "RAW_SECURITY_APPEND")
-            )
+            violations.extend(_scan_file(filepath, SECURITY_APPEND, "RAW_SECURITY_APPEND"))
 
         if violations:
             msg = (
@@ -301,7 +293,7 @@ class TestContextUnitProtocolConformance:
                         violations.append(
                             f"  {filepath}:{i + 1}: MISSING_PROVENANCE\n"
                             f"    → {stripped}\n"
-                            f"    Every ContextUnit MUST have provenance=[\"service:action\"]"
+                            f'    Every ContextUnit MUST have provenance=["service:action"]'
                         )
                 i += 1
 
@@ -310,12 +302,12 @@ class TestContextUnitProtocolConformance:
                 f"\n\n{'=' * 72}\n"
                 f"⚠️ ContextUnit Provenance Gap: {len(violations)} constructor(s) without provenance\n"
                 f"{'=' * 72}\n\n"
-                f"RULE: Every ContextUnit() MUST include provenance=[\"service:action\"].\n"
+                f'RULE: Every ContextUnit() MUST include provenance=["service:action"].\n'
                 f"Provenance tracks the data journey through the system.\n\n"
                 f"CORRECT PATTERN:\n"
                 f"  unit = ContextUnit(\n"
                 f"      payload={{...}},\n"
-                f"      provenance=[\"service:action\"],\n"
+                f'      provenance=["service:action"],\n'
                 f"  )\n\n"
                 f"GAPS:\n" + "\n".join(violations) + "\n"
             )
@@ -352,6 +344,8 @@ class TestContextUnitProtocolDocumented:
             "Missing: .agent/skills/contextcore/SKILL.md\n"
             "This skill defines the ContextUnit protocol and service contracts."
         )
+
+
 """
 test_no_raw_pb2_constructors_in_production,
 test_no_raw_payload_update,
