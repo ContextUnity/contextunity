@@ -25,22 +25,9 @@ def make_reflect_node():
         timing_ms = int((time.monotonic() - pipeline_start) * 1000)
         metadata = state.get("metadata") or {}
 
-        # Build tool_calls summary from pipeline steps
-        tool_calls = []
-        if state.get("sql"):
-            tool_calls.append({"tool": "planner", "status": "ok"})
-        if state.get("sql_result"):
-            tool_calls.append(
-                {
-                    "tool": "execute_sql",
-                    "status": "error" if state.get("error") else "ok",
-                    "row_count": state.get("sql_result", {}).get("row_count", 0),
-                }
-            )
-        if state.get("validation"):
-            tool_calls.append({"tool": "verifier", "status": "ok"})
-        if state.get("components"):
-            tool_calls.append({"tool": "visualizer", "status": "ok"})
+        # _steps is accumulated by every node via operator.add reducer
+        tool_calls = state.get("_steps") or []
+        has_pii = bool(state.get("_original_rows"))
 
         try:
             await trace_tool.ainvoke(
@@ -63,10 +50,12 @@ def make_reflect_node():
                         "purpose": state.get("purpose", ""),
                         "error": state.get("error", ""),
                         "retry_count": state.get("retry_count", 0),
+                        "pii_masking": has_pii,
                     },
                     "provenance": [
                         f"agent:{metadata.get('agent_id', 'sql_analytics')}",
                         "router:sql_analytics:execute",
+                        *(["zero:pii_masking"] if has_pii else []),
                     ],
                 }
             )

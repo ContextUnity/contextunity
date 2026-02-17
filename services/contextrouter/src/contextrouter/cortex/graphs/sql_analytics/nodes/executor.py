@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+from decimal import Decimal
 
 from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
     is_debug,
+    step,
     validate_sql_syntax,
 )
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
@@ -27,18 +29,29 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
     async def execute_node(state: SqlAnalyticsState):
         if not sql_tool:
             logger.error("No SQL tool configured! tool_bindings=%s", tool_names)
-            return {"error": "No SQL tool configured", "sql_result": {}}
+            return {
+                "error": "No SQL tool configured",
+                "sql_result": {},
+                "_steps": [step("execute_sql", status="error", reason="no_tool")],
+            }
 
         sql = state.get("sql")
         if not sql:
             logger.warning("execute_node: no SQL in state")
-            return {"error": "No SQL to execute", "sql_result": {}}
+            return {
+                "error": "No SQL to execute",
+                "sql_result": {},
+                "_steps": [step("execute_sql", status="error", reason="no_sql")],
+            }
 
         # Pre-validate SQL for common syntax errors
         syntax_err = validate_sql_syntax(sql)
         if syntax_err:
             logger.warning("execute_node: pre-validation failed: %s", syntax_err)
-            return {"error": f"SQL syntax error: {syntax_err}"}
+            return {
+                "error": f"SQL syntax error: {syntax_err}",
+                "_steps": [step("execute_sql", status="error", reason="syntax")],
+            }
 
         logger.info("execute_node: running SQL tool '%s'", sql_tool.name)
         if is_debug():
@@ -59,17 +72,32 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
 
             if res.get("error"):
                 logger.warning("execute_node: tool error: %s", res["error"])
-                return {"error": res["error"]}
+                return {"error": res["error"], "_steps": [step("execute_sql", status="error")]}
 
             row_count = len(res.get("rows", []))
             logger.info("execute_node: success, %d rows returned", row_count)
-            return {"sql_result": res, "error": ""}
+            return {
+                "sql_result": _sanitize(res),
+                "error": "",
+                "_steps": [step("execute_sql", row_count=row_count)],
+            }
 
         except Exception as e:
             logger.error("execute_node: exception: %s", e)
-            return {"error": str(e)}
+            return {"error": str(e), "_steps": [step("execute_sql", status="error")]}
 
     return execute_node
+
+
+def _sanitize(obj):
+    """Recursively convert Decimal → float so protobuf Struct can serialize."""
+    if isinstance(obj, Decimal):
+        return float(obj)
+    if isinstance(obj, dict):
+        return {k: _sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize(v) for v in obj]
+    return obj
 
 
 __all__ = ["make_execute_node"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import operator
 from typing import Annotated, Any, Sequence, TypedDict
 
 from langchain_core.messages import BaseMessage
@@ -32,6 +33,9 @@ class SqlAnalyticsState(TypedDict):
     _start_ts: float
     _token_usage: dict[str, Any]  # accumulated {input_tokens, output_tokens, total_cost}
     _original_rows: list[dict[str, Any]]  # pre-anonymization rows for deanonymize
+
+    # Trace — each node appends its step record via operator.add reducer
+    _steps: Annotated[list[dict[str, Any]], operator.add]
 
 
 __all__ = ["SqlAnalyticsState"]

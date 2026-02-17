@@ -13,6 +13,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     extract_json,
     invoke_model,
     is_debug,
+    step,
 )
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
@@ -140,6 +141,7 @@ def make_planner_node(
                     "retry_count": current_retry,
                     "iteration": current_retry + 1,
                     "_token_usage": token_acc,
+                    "_steps": [step("planner", status="error", reason="json_parse_failed")],
                 }
 
             return {
@@ -152,9 +154,15 @@ def make_planner_node(
                 "retry_count": current_retry,
                 "iteration": current_retry + 1,
                 "_token_usage": token_acc,
+                "_steps": [step("planner", sql_len=len(data.get("sql", "")))],
             }
         except Exception as e:
-            return {**updates, "error": str(e), "retry_count": current_retry}
+            return {
+                **updates,
+                "error": str(e),
+                "retry_count": current_retry,
+                "_steps": [step("planner", status="error")],
+            }
 
     return planner_node
 

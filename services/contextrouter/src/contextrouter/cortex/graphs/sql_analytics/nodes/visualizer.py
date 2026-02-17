@@ -11,6 +11,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     acc_tokens,
     extract_json,
     invoke_model,
+    step,
 )
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
@@ -36,9 +37,11 @@ def make_visualizer_node(
         columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
 
         if not visualizer_prompt:
-            # No prompt — return raw table
             col_objs = [{"key": c, "label": c} for c in columns] if columns else []
-            return {"components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}]}
+            return {
+                "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
+                "_steps": [step("visualizer", status="skipped", reason="no_prompt")],
+            }
 
         metadata = state.get("metadata") or {}
 
@@ -102,7 +105,9 @@ def make_visualizer_node(
             data = extract_json(response.content)
             comps = data.get("components", []) if data else []
 
-            # Inject real rows into table components (LLM only saw sample)
+            # Inject sql_result rows (LLM only saw a sample).
+            # Note: if PII masking is active, these are masked rows;
+            # deanonymize_results will replace them with originals.
             for comp in comps:
                 if isinstance(comp, dict) and comp.get("type") == "table" and rows:
                     comp["rows"] = rows[:200]
@@ -111,12 +116,15 @@ def make_visualizer_node(
                 "components": comps,
                 "messages": [response],
                 "_token_usage": acc_tokens(state, usage),
+                "_steps": [step("visualizer", components=len(comps))],
             }
         except Exception as e:
             logger.error("Visualizer failed: %s", e)
-            # Fallback: build table programmatically
             col_objs = [{"key": c, "label": c} for c in columns] if columns else []
-            return {"components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}]}
+            return {
+                "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
+                "_steps": [step("visualizer", status="error")],
+            }
 
     return visualizer_node
 

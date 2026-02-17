@@ -11,6 +11,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     acc_tokens,
     extract_json,
     invoke_model,
+    step,
 )
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
@@ -32,12 +33,12 @@ def make_verifier_node(
 
     async def verifier_node(state: SqlAnalyticsState):
         if not verifier_prompt:
-            return {"validation": {"valid": True}}
+            return {"validation": {"valid": True}, "_steps": [step("verifier", status="skipped")]}
 
         sql = state.get("sql")
         sql_result = state.get("sql_result") or {}
         if not sql or not sql_result:
-            return {"validation": {"valid": True}}
+            return {"validation": {"valid": True}, "_steps": [step("verifier", status="skipped")]}
 
         # Extract user question from messages
         user_q = ""
@@ -78,10 +79,17 @@ def make_verifier_node(
             )
             if issues and not data.get("valid", True):
                 logger.warning("verifier_node: issues=%s", issues[:3])
-            return {"validation": data, "_token_usage": acc_tokens(state, usage)}
+            return {
+                "validation": data,
+                "_token_usage": acc_tokens(state, usage),
+                "_steps": [step("verifier", valid=data.get("valid"), issues=len(issues))],
+            }
         except Exception as e:
             logger.warning("Verifier failed (treating as valid): %s", e)
-            return {"validation": {"valid": True, "warning": str(e)}}
+            return {
+                "validation": {"valid": True, "warning": str(e)},
+                "_steps": [step("verifier", status="error")],
+            }
 
     return verifier_node
 

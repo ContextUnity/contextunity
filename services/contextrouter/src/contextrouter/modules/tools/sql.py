@@ -66,6 +66,44 @@ _BUILTIN_FORBIDDEN = re.compile(
 )
 
 
+def _split_statements(sql: str) -> list[str]:
+    """Split SQL into statements on `;`, respecting quoted strings.
+
+    Handles single-quotes, double-quotes, and doubled-quote escapes
+    (e.g. ``'it''s'``).  Does NOT split on ``;`` inside string literals.
+    """
+    statements: list[str] = []
+    current: list[str] = []
+    in_quote: str | None = None
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if in_quote:
+            current.append(ch)
+            if ch == in_quote:
+                # Check for doubled-quote escape (e.g. '')
+                if i + 1 < len(sql) and sql[i + 1] == in_quote:
+                    current.append(sql[i + 1])
+                    i += 2
+                    continue
+                in_quote = None
+        elif ch in ("'", '"'):
+            in_quote = ch
+            current.append(ch)
+        elif ch == ";":
+            stmt = "".join(current).strip()
+            if stmt:
+                statements.append(stmt)
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    stmt = "".join(current).strip()
+    if stmt:
+        statements.append(stmt)
+    return statements
+
+
 def validate_sql(sql: str, *, config: SQLToolConfig | None = None) -> dict[str, Any]:
     """Validate and sanitize SQL.  Return ``{"valid": True, "sql": cleaned}``
     or ``{"valid": False, "error": reason}``.
@@ -85,9 +123,9 @@ def validate_sql(sql: str, *, config: SQLToolConfig | None = None) -> dict[str, 
     if not clean:
         return {"valid": False, "error": "Empty SQL after stripping comments"}
 
-    # Multiple statements → take last
-    statements = [s.strip() for s in clean.split(";") if s.strip()]
-    if statements:
+    # Multiple statements → take last (quote-aware: don't split on ';' inside strings)
+    statements = _split_statements(clean)
+    if len(statements) > 1:
         clean = statements[-1]
 
     # Must start with SELECT / WITH

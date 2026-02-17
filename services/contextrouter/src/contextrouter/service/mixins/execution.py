@@ -1,4 +1,4 @@
-"""Execution mixin — ExecuteAgent, ExecuteDispatcher, StreamDispatcher."""
+"""Execution mixin — ExecuteAgent, StreamAgent, ExecuteDispatcher, StreamDispatcher."""
 
 from __future__ import annotations
 
@@ -99,6 +99,116 @@ class ExecutionMixin:
 
         return make_response(
             payload=result if isinstance(result, dict) else {"output": result},
+            trace_id=str(unit.trace_id),
+            provenance=list(unit.provenance) + [f"router:agent:{graph_name}"],
+            security=unit.security,
+        )
+
+    @grpc_stream_error_handler
+    async def StreamAgent(self, request, context):
+        """Stream agent/graph execution with real-time progress events.
+
+        Yields ContextUnit events:
+          - event_type="progress": {node, step} for each completed node
+          - event_type="result":   full graph state (same as ExecuteAgent response)
+        """
+        unit = parse_unit(request)
+
+        try:
+            params = ExecuteAgentPayload(**unit.payload)
+        except Exception as e:
+            raise ValueError(f"Invalid payload: {e}") from e
+
+        token = validate_dispatcher_access(unit, context, tenant_id=params.tenant_id)
+
+        graph_name = params.agent_id
+
+        # Resolve graph (same logic as ExecuteAgent)
+        if not graph_registry.has(graph_name):
+            mapped_name = self._project_graphs.get(params.tenant_id)
+            if mapped_name and mapped_name == graph_name:
+                pass
+            elif project_graph := self._project_graphs.get(graph_name):
+                graph_name = project_graph
+            else:
+                if not graph_registry.has(graph_name):
+                    default_graph = self._project_graphs.get(params.tenant_id)
+                    if default_graph:
+                        graph_name = default_graph
+                    else:
+                        raise ValueError(f"Graph '{graph_name}' not found")
+
+        builder = graph_registry.get(graph_name)
+        graph = builder()
+
+        # Inject project config
+        project_config = self._project_configs.get(params.tenant_id, {})
+        execution_input = params.input.copy()
+        metadata = execution_input.get("metadata", {})
+        if not isinstance(metadata, dict):
+            metadata = {}
+        if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
+            metadata["system_prompt"] = project_config["planner_prompt"]
+        execution_input["metadata"] = metadata
+
+        token_ref = set_current_access_token(token)
+        final_state = {}
+        prev_steps_len = 0
+        try:
+            async for state_snapshot in graph.astream(
+                execution_input, config=params.config, stream_mode="values"
+            ):
+                # state_snapshot is the full accumulated state after each node
+                if not isinstance(state_snapshot, dict):
+                    continue
+
+                final_state = state_snapshot
+
+                # Detect which node just ran via new _steps entries
+                steps = state_snapshot.get("_steps", [])
+                step_info = {}
+                node_name = "unknown"
+                if len(steps) > prev_steps_len:
+                    latest = steps[-1]
+                    step_info = latest
+                    node_name = latest.get("tool", "unknown")
+                    prev_steps_len = len(steps)
+                else:
+                    continue  # no new step — skip (e.g. initial state)
+
+                yield make_response(
+                    payload=sanitize_for_struct(
+                        {
+                            "event_type": "progress",
+                            "node": node_name,
+                            "step": step_info,
+                        }
+                    ),
+                    trace_id=str(unit.trace_id),
+                    provenance=list(unit.provenance) + [f"router:agent:{graph_name}:stream"],
+                    security=unit.security,
+                )
+        finally:
+            reset_current_access_token(token_ref)
+
+        # Serialize messages in final state
+        if "messages" in final_state:
+            serialized = []
+            for m in final_state["messages"]:
+                if hasattr(m, "model_dump"):
+                    serialized.append(m.model_dump())
+                elif hasattr(m, "dict"):
+                    serialized.append(m.dict())
+                else:
+                    serialized.append(m)
+            final_state["messages"] = serialized
+
+        if isinstance(final_state, dict):
+            final_state = sanitize_for_struct(final_state)
+
+        # Final result event
+        yield make_response(
+            payload={"event_type": "result", **final_state},
             trace_id=str(unit.trace_id),
             provenance=list(unit.provenance) + [f"router:agent:{graph_name}"],
             security=unit.security,

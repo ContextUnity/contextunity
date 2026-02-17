@@ -1,15 +1,20 @@
 """Privacy nodes — anonymize/deanonymize SQL results via ContextZero.
 
-All PII mappings live in ContextZero's ephemeral session store
-(encrypted, TTL-scoped). The graph state never holds reverse maps.
+PII mappings live in Zero's ephemeral session (encrypted, TTL-scoped).
+The graph state never holds reverse maps — only Zero can restore.
 
-Flow:
-    anonymize_results  — mask PII values via Zero, save original rows
-    deanonymize_results — restore PII in final components via Zero, destroy session
+Flow (when pii_masking=True):
+    execute_sql
+      → anonymize_results   — mask PII in sql_result, save _original_rows
+      → verifier             — LLM sees PER_xxxx tokens
+      → visualizer           — LLM generates components with PER_xxxx tokens
+      → deanonymize_results  — restore real data, destroy session
+      → reflect
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -17,12 +22,13 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
+from contextrouter.cortex.graphs.sql_analytics.helpers import step
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 
 logger = logging.getLogger(__name__)
 
-# Columns known to contain PII (person names, codes, etc.)
-_PII_COLUMN_NAMES = frozenset(
+# Columns structurally known to contain PII.
+_PII_COLUMNS = frozenset(
     {
         "doctor_name",
         "name",
@@ -35,104 +41,108 @@ _PII_COLUMN_NAMES = frozenset(
     }
 )
 
+# Token prefixes emitted by Zero masker.
+_TOKEN_PREFIXES = ("PER_", "PHN_", "EML_", "RNO_")
+
 
 def make_anonymize_node(
     *,
     pii_masking: bool,
     anonymize_tool: BaseTool | None,
 ):
-    """Create the anonymize_results node.
+    """Mask PII values in SQL results before any LLM sees them.
 
-    Uses ContextZero for all masking.  The tool stores every
-    (real_value → token) pair in Zero's ephemeral session,
-    so deanonymize can restore them later without the graph
-    ever holding a reverse map.
+    Sends **concurrent** requests to Zero for all unique PII values,
+    then applies the forward map to every row.
     """
 
-    async def anonymize_results_node(state: SqlAnalyticsState) -> dict[str, Any]:
-        """Mask PII in SQL result rows before LLM sees them."""
+    async def anonymize_results(state: SqlAnalyticsState) -> dict[str, Any]:
         if not pii_masking or not anonymize_tool:
             return {}
 
-        sql_result = state.get("sql_result") or {}
-        rows = sql_result.get("rows", []) if isinstance(sql_result, dict) else []
-        columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
+        sql_result = state.get("sql_result")
+        if not isinstance(sql_result, dict):
+            return {}
+
+        rows = sql_result.get("rows", [])
+        columns = sql_result.get("columns", [])
         if not rows:
             return {}
 
         metadata = state.get("metadata") or {}
         session_id = metadata.get("session_id") or f"pii-{uuid.uuid4().hex[:12]}"
 
-        # ── Identify PII columns structurally ──
-        pii_cols = [c for c in columns if c.lower() in _PII_COLUMN_NAMES]
+        # 1. Identify PII columns by name convention
+        pii_cols = [c for c in columns if c.lower() in _PII_COLUMNS]
         if not pii_cols:
-            logger.debug("anonymize_results: no PII columns found in %s", columns)
             return {}
 
-        # ── Collect unique PII values ──
-        unique_values: set[str] = set()
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            for col in pii_cols:
-                val = row.get(col)
-                if isinstance(val, str) and val:
-                    unique_values.add(val)
-
+        # 2. Collect unique non-empty PII values
+        unique_values = {
+            row[col]
+            for row in rows
+            if isinstance(row, dict)
+            for col in pii_cols
+            if isinstance(row.get(col), str) and row[col]
+        }
         if not unique_values:
             return {}
 
-        # ── Mask each value via Zero (builds session store) ──
-        forward: dict[str, str] = {}
-        for val in unique_values:
+        # 3. Mask via Zero — all calls concurrent
+        async def _mask_one(val: str) -> tuple[str, str | None]:
             try:
                 result = await anonymize_tool.ainvoke(
                     {"text": val, "session_id": session_id},
                 )
-                if isinstance(result, dict):
-                    masked = result.get("anonymized_text", val)
-                    if masked != val:
-                        forward[val] = masked
+                masked = result.get("anonymized_text", val) if isinstance(result, dict) else val
+                return (val, masked) if masked != val else (val, None)
             except Exception as e:
-                logger.debug("anonymize_results: Zero skip for '%s…': %s", val[:20], e)
+                logger.debug("anonymize: skip '%s…': %s", val[:20], e)
+                return (val, None)
+
+        pairs = await asyncio.gather(*[_mask_one(v) for v in unique_values])
+        forward = {real: masked for real, masked in pairs if masked}
 
         if not forward:
-            logger.info("anonymize_results: Zero found no PII in %d values", len(unique_values))
+            logger.info("anonymize_results: no PII detected in %d values", len(unique_values))
             return {}
 
-        # ── Apply mapping to rows ──
+        # 4. Build masked rows, preserve originals
         original_rows = [dict(r) if isinstance(r, dict) else r for r in rows]
         masked_rows = []
         for row in rows:
             if not isinstance(row, dict):
                 masked_rows.append(row)
                 continue
-            new_row = {}
-            for col, val in row.items():
-                if isinstance(val, str) and val in forward:
-                    new_row[col] = forward[val]
-                else:
-                    new_row[col] = val
-            masked_rows.append(new_row)
+            masked_rows.append(
+                {
+                    col: forward.get(val, val) if isinstance(val, str) else val
+                    for col, val in row.items()
+                }
+            )
 
         logger.info(
-            "anonymize_results: masked %d unique values in columns %s (session=%s)",
+            "anonymize_results: masked %d values in %s (session=%s)",
             len(forward),
             pii_cols,
             session_id,
         )
 
-        masked_result = dict(sql_result)
-        masked_result["rows"] = masked_rows
-
         return {
-            "sql_result": masked_result,
+            "sql_result": {**sql_result, "rows": masked_rows},
             "_original_rows": original_rows,
-            # session_id is propagated so deanonymize can find it
             "metadata": {**metadata, "session_id": session_id},
+            "_steps": [
+                step("anonymize_results", entities_masked=len(forward), pii_columns=pii_cols)
+            ],
         }
 
-    return anonymize_results_node
+    return anonymize_results
+
+
+def _has_tokens(text: str) -> bool:
+    """Check if a string contains any Zero PII tokens."""
+    return any(prefix in text for prefix in _TOKEN_PREFIXES)
 
 
 def make_deanonymize_node(
@@ -140,34 +150,14 @@ def make_deanonymize_node(
     deanonymize_tool: BaseTool | None,
     destroy_session_tool: BaseTool | None,
 ):
-    """Create the deanonymize_results node.
+    """Restore PII in final components, then destroy the ephemeral session.
 
-    Walks every string in every component and asks ContextZero
-    to restore PII tokens from the ephemeral session.
-    After restoration, destroys the session (wipes keys from RAM).
+    Strategy:
+      - Table components: swap rows from _original_rows (instant, no gRPC).
+      - Text/chart components containing tokens: batch-deanonymize via Zero.
     """
 
-    async def _deanonymize_value(
-        v: Any,
-        session_id: str,
-    ) -> Any:
-        """Recursively deanonymize strings via Zero."""
-        if isinstance(v, str) and v:
-            try:
-                restored = await deanonymize_tool.ainvoke(
-                    {"text": v, "session_id": session_id},
-                )
-                return restored if isinstance(restored, str) else v
-            except Exception:
-                return v
-        if isinstance(v, dict):
-            return {k: await _deanonymize_value(val, session_id) for k, val in v.items()}
-        if isinstance(v, list):
-            return [await _deanonymize_value(item, session_id) for item in v]
-        return v
-
-    async def deanonymize_results_node(state: SqlAnalyticsState) -> dict[str, Any]:
-        """Restore original PII in final components for user display."""
+    async def deanonymize_results(state: SqlAnalyticsState) -> dict[str, Any]:
         if not deanonymize_tool:
             return {}
 
@@ -180,38 +170,66 @@ def make_deanonymize_node(
         if not components:
             return {}
 
-        # ── Batch deanonymize: serialize → deanonymize → deserialize ──
-        # This minimizes round-trips to Zero.
-        blob = json.dumps(components, ensure_ascii=False)
-        try:
-            restored_blob = await deanonymize_tool.ainvoke(
-                {"text": blob, "session_id": session_id},
-            )
-            if isinstance(restored_blob, str):
-                restored = json.loads(restored_blob)
+        original_rows = state.get("_original_rows")
+        restored = []
+        zero_tasks: list[tuple[int, str]] = []  # (index, json_blob)
+
+        for i, comp in enumerate(components):
+            if not isinstance(comp, dict):
+                restored.append(comp)
+                continue
+
+            if comp.get("type") == "table" and original_rows:
+                # Tables: swap with real data directly — no Zero round-trip
+                restored.append({**comp, "rows": original_rows[:200]})
             else:
-                restored = components
-        except (json.JSONDecodeError, Exception) as e:
-            logger.warning("deanonymize_results: batch restore failed: %s", e)
-            restored = components
+                restored.append(comp)
+                # Check if this component has PII tokens worth restoring
+                blob = json.dumps(comp, ensure_ascii=False)
+                if _has_tokens(blob):
+                    zero_tasks.append((i, blob))
+
+        # Deanonymize non-table components via Zero
+        for idx, blob in zero_tasks:
+            try:
+                result = await deanonymize_tool.ainvoke(
+                    {"text": blob, "session_id": session_id},
+                )
+                if isinstance(result, str):
+                    restored[idx] = json.loads(result)
+            except Exception as e:
+                logger.debug("deanonymize: component %d failed: %s", idx, e)
 
         logger.info(
-            "deanonymize_results: restored PII in %d components (session=%s)",
+            "deanonymize_results: %d components (%d tables restored, %d text-deanonymized, session=%s)",
             len(restored),
+            sum(1 for c in restored if isinstance(c, dict) and c.get("type") == "table"),
+            len(zero_tasks),
             session_id,
         )
 
-        # ── Destroy ephemeral session ──
+        # Destroy ephemeral session — wipes encryption keys from RAM
         if destroy_session_tool:
             try:
                 await destroy_session_tool.ainvoke({"session_id": session_id})
-                logger.debug("deanonymize_results: session %s destroyed", session_id)
             except Exception as e:
-                logger.warning("deanonymize_results: session destroy failed: %s", e)
+                logger.warning("deanonymize: session destroy failed: %s", e)
 
-        return {"components": restored}
+        tables_restored = sum(
+            1 for c in restored if isinstance(c, dict) and c.get("type") == "table"
+        )
+        return {
+            "components": restored,
+            "_steps": [
+                step(
+                    "deanonymize_results",
+                    tables_restored=tables_restored,
+                    texts_deanonymized=len(zero_tasks),
+                )
+            ],
+        }
 
-    return deanonymize_results_node
+    return deanonymize_results
 
 
 __all__ = ["make_anonymize_node", "make_deanonymize_node"]

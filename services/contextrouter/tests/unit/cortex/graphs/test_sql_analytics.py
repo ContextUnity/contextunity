@@ -36,6 +36,7 @@ class TestSqlAnalyticsState:
             "_start_ts",
             "_token_usage",
             "_original_rows",
+            "_steps",
         }
         assert required.issubset(annotations.keys()), (
             f"Missing keys: {required - annotations.keys()}"
@@ -132,6 +133,98 @@ class TestValidateSqlSyntax:
 
 
 # ---------------------------------------------------------------------------
+# tools.sql._split_statements (quote-aware splitter)
+# ---------------------------------------------------------------------------
+
+
+class TestSplitStatements:
+    """Tests for quote-aware SQL statement splitting."""
+
+    def test_single_statement(self):
+        from contextrouter.modules.tools.sql import _split_statements
+
+        result = _split_statements("SELECT 1")
+        assert result == ["SELECT 1"]
+
+    def test_multiple_statements(self):
+        from contextrouter.modules.tools.sql import _split_statements
+
+        result = _split_statements("SELECT 1; SELECT 2")
+        assert result == ["SELECT 1", "SELECT 2"]
+
+    def test_semicolon_inside_single_quotes(self):
+        from contextrouter.modules.tools.sql import _split_statements
+
+        sql = "SELECT STRING_AGG(x, '; ') FROM t"
+        result = _split_statements(sql)
+        assert len(result) == 1
+        assert result[0] == sql
+
+    def test_semicolon_inside_double_quotes(self):
+        from contextrouter.modules.tools.sql import _split_statements
+
+        sql = 'SELECT "col;name" FROM t'
+        result = _split_statements(sql)
+        assert len(result) == 1
+
+    def test_doubled_quote_escape(self):
+        from contextrouter.modules.tools.sql import _split_statements
+
+        sql = "SELECT 'it''s; here' FROM t"
+        result = _split_statements(sql)
+        assert len(result) == 1
+
+    def test_mixed_quotes_and_real_separator(self):
+        from contextrouter.modules.tools.sql import _split_statements
+
+        sql = "SELECT STRING_AGG(x, '; ') FROM t; SELECT 2"
+        result = _split_statements(sql)
+        assert len(result) == 2
+        assert "STRING_AGG" in result[0]
+        assert result[1] == "SELECT 2"
+
+
+# ---------------------------------------------------------------------------
+# tools.sql.validate_sql (semicolons in string literals)
+# ---------------------------------------------------------------------------
+
+
+class TestValidateSql:
+    """Tests for the SQL validation function."""
+
+    def test_valid_select(self):
+        from contextrouter.modules.tools.sql import validate_sql
+
+        result = validate_sql("SELECT * FROM users LIMIT 10")
+        assert result["valid"] is True
+
+    def test_valid_with_cte(self):
+        from contextrouter.modules.tools.sql import validate_sql
+
+        result = validate_sql("WITH cte AS (SELECT 1) SELECT * FROM cte LIMIT 10")
+        assert result["valid"] is True
+
+    def test_rejects_insert(self):
+        from contextrouter.modules.tools.sql import validate_sql
+
+        result = validate_sql("INSERT INTO users VALUES (1)")
+        assert result["valid"] is False
+
+    def test_semicolon_in_string_literal_does_not_break_validation(self):
+        """Regression: STRING_AGG(x, '; ') was incorrectly splitting on ';'."""
+        from contextrouter.modules.tools.sql import validate_sql
+
+        sql = (
+            "SELECT dp.name, STRING_AGG(DISTINCT mr.error_comment, '; ' "
+            "ORDER BY mr.error_comment) FILTER (WHERE mr.error_comment IS NOT NULL) "
+            "FROM medical_records mr JOIN departments dp ON mr.department_id = dp.id "
+            "GROUP BY dp.name LIMIT 100"
+        )
+        result = validate_sql(sql)
+        assert result["valid"] is True, f"Expected valid but got: {result.get('error')}"
+
+
+# ---------------------------------------------------------------------------
 # helpers.acc_tokens
 # ---------------------------------------------------------------------------
 
@@ -209,7 +302,14 @@ class TestSqlAnalyticsExports:
     def test_helpers_all_exports(self):
         from contextrouter.cortex.graphs.sql_analytics.helpers import __all__
 
-        expected = {"acc_tokens", "extract_json", "invoke_model", "is_debug", "validate_sql_syntax"}
+        expected = {
+            "acc_tokens",
+            "extract_json",
+            "invoke_model",
+            "is_debug",
+            "step",
+            "validate_sql_syntax",
+        }
         assert set(__all__) == expected
 
     def test_state_exports(self):

@@ -90,7 +90,7 @@ class TestZeroServicerRPC:
 
         ctx2 = FakeGrpcContext()
         resp2 = zero_servicer.Deanonymize(
-            _make_unit({"text": anon_data["anonymized_prompt"], "session_id": sid}), ctx2
+            _make_unit({"text": anon_data["anonymized_text"], "session_id": sid}), ctx2
         )
         deano = _read_payload(resp2)
         assert ctx2.code is None

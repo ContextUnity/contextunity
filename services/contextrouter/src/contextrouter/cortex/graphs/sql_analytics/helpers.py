@@ -123,10 +123,25 @@ def validate_sql_syntax(sql: str) -> str | None:
     return None
 
 
+def step(name: str, *, status: str = "ok", **extra: Any) -> dict[str, Any]:
+    """Create a trace step record for the _steps accumulator.
+
+    Usage in a node::
+
+        return {"sql_result": res, "_steps": [step("execute_sql", row_count=42)]}
+    """
+    import time
+
+    record: dict[str, Any] = {"tool": name, "status": status, "ts": time.time()}
+    record.update(extra)
+    return record
+
+
 __all__ = [
     "acc_tokens",
     "extract_json",
     "invoke_model",
     "is_debug",
+    "step",
     "validate_sql_syntax",
 ]
