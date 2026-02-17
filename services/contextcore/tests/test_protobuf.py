@@ -149,3 +149,109 @@ class TestProtobufConversion:
         # Verify nested structure survives serialization
         payload_dict = dict(unit_pb.payload)
         assert "nested" in payload_dict
+
+    def test_to_protobuf_payload_with_none_values(self) -> None:
+        """Test that None values in payload don't cause SerializeToString errors.
+
+        Regression test: protobuf Struct cannot handle None values natively
+        in all Python protobuf implementations—_sanitize_for_protobuf must
+        convert them to empty strings.
+        """
+        unit = ContextUnit(
+            payload={
+                "tenant_id": "default",
+                "user_id": None,
+                "agent_id": None,
+                "nested": {"key": None, "list_with_none": [1, None, "text"]},
+                "metadata": {
+                    "deep": {"value": None},
+                },
+            }
+        )
+        # This must not raise TypeError
+        unit_pb = unit.to_protobuf(context_unit_pb2)
+        assert unit_pb is not None
+        # Verify round-trip
+        restored = ContextUnit.from_protobuf(unit_pb)
+        assert restored.payload["tenant_id"] == "default"
+        # None values become empty strings
+        assert restored.payload["user_id"] == ""
+        assert restored.payload["agent_id"] == ""
+
+    def test_to_protobuf_payload_with_non_primitive_types(self) -> None:
+        """Test that UUID, datetime, bytes, set are converted to strings.
+
+        These types are not natively supported by protobuf Struct.
+        """
+        from datetime import datetime, timezone
+
+        unit = ContextUnit(
+            payload={
+                "uuid_field": uuid4(),
+                "datetime_field": datetime.now(timezone.utc),
+                "bytes_field": b"binary data",
+                "set_field": {"a", "b", "c"},
+            }
+        )
+        # Must not raise
+        unit_pb = unit.to_protobuf(context_unit_pb2)
+        assert unit_pb is not None
+
+        restored = ContextUnit.from_protobuf(unit_pb)
+        # UUID/datetime/bytes should be string representations
+        assert isinstance(restored.payload["uuid_field"], str)
+        assert isinstance(restored.payload["datetime_field"], str)
+        assert isinstance(restored.payload["bytes_field"], str)
+        # set → list of strings
+        assert isinstance(restored.payload["set_field"], list)
+        assert len(restored.payload["set_field"]) == 3
+
+    def test_to_protobuf_trace_like_payload(self) -> None:
+        """Test with a payload that mimics a real trace log structure.
+
+        This is the structure built by reflect_dispatcher.
+        """
+        unit = ContextUnit(
+            payload={
+                "tenant_id": "myproject",
+                "agent_id": "router:dispatcher",
+                "session_id": "sess-123",
+                "tool_calls": [
+                    {"tool": "search", "args": {"query": "test"}, "status": "ok"},
+                    {"tool": "execute_sql", "args": {"sql": "SELECT 1"}, "status": "ok"},
+                ],
+                "token_usage": {"input_tokens": 0, "output_tokens": 0},
+                "timing_ms": 1234,
+                "security_flags": {
+                    "events": [],
+                    "token_id": "tok-123",
+                    "user_id": "",
+                    "permissions": ["*"],
+                },
+                "metadata": {
+                    "steps": [
+                        {
+                            "step": 0,
+                            "type": "user",
+                            "content": "Hello",
+                            "tokens": {"input": 10, "output": 0},
+                        },
+                        {
+                            "step": 1,
+                            "type": "tool_call",
+                            "tool": "search",
+                            "tool_call_id": "call_123",
+                            "args": {"query": "test"},
+                            "tokens": {},
+                        },
+                    ],
+                },
+                "provenance": ["agent:dispatcher", "tool:search"],
+            }
+        )
+        # Must serialize without errors
+        unit_pb = unit.to_protobuf(context_unit_pb2)
+        assert unit_pb is not None
+        # Must also fully serialize to wire bytes
+        wire = unit_pb.SerializeToString()
+        assert len(wire) > 0

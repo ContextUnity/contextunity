@@ -9,8 +9,6 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
-import grpc
-
 from .context_unit import ContextUnit
 
 if TYPE_CHECKING:

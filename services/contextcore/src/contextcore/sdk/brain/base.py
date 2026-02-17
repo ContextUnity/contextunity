@@ -6,8 +6,6 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
-import grpc
-
 if TYPE_CHECKING:
     from contextcore import ContextToken
 

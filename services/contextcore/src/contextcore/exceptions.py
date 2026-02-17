@@ -214,6 +214,8 @@ def get_grpc_status_code(error: ContextUnityError) -> int:
     import grpc
 
     error_to_status = {
+        "UNAUTHENTICATED": grpc.StatusCode.UNAUTHENTICATED,
+        "PERMISSION_DENIED": grpc.StatusCode.PERMISSION_DENIED,
         "CONFIGURATION_ERROR": grpc.StatusCode.FAILED_PRECONDITION,
         "SECURITY_ERROR": grpc.StatusCode.PERMISSION_DENIED,
         "RETRIEVAL_ERROR": grpc.StatusCode.NOT_FOUND,
@@ -263,13 +265,18 @@ def grpc_error_handler(method):
             )
 
             context.set_trailing_metadata([("error-code", e.code)])
-            context.abort(status_code, error_message)
+            await context.abort(status_code, error_message)
+            return  # Explicit return — prevent implicit None response
 
         except Exception as e:
             import grpc
 
             logger.exception("%s unexpected error: %s", method.__name__, e)
-            context.abort(grpc.StatusCode.INTERNAL, f"Internal error: {type(e).__name__}")
+            await context.abort(
+                grpc.StatusCode.INTERNAL,
+                f"Unexpected {type(e)}: {e}",
+            )
+            return  # Explicit return — prevent implicit None response
 
     return wrapper
 
@@ -309,12 +316,17 @@ def grpc_stream_error_handler(method):
             )
 
             context.set_trailing_metadata([("error-code", e.code)])
-            context.abort(status_code, error_message)
+            await context.abort(status_code, error_message)
+            return  # Explicit return — prevent implicit None response
 
         except Exception as e:
             import grpc
 
             logger.exception("%s unexpected error: %s", method.__name__, e)
-            context.abort(grpc.StatusCode.INTERNAL, f"Internal error: {type(e).__name__}")
+            await context.abort(
+                grpc.StatusCode.INTERNAL,
+                f"Unexpected {type(e)}: {e}",
+            )
+            return  # Explicit return — prevent implicit None response
 
     return wrapper

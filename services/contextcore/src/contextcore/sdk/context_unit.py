@@ -24,19 +24,33 @@ from .models import CotStep, SecurityScopes, UnitMetrics
 
 
 def _sanitize_for_protobuf(obj: Any) -> Any:
-    """Recursively replace None values with protobuf-safe defaults.
+    """Recursively convert payload values to protobuf Struct-safe types.
 
-    Protobuf Struct.update() cannot serialize None values — it raises
+    Protobuf Struct.update() only supports: None/null, bool, int, float,
+    str, list, and dict.  Anything else (UUID, datetime, bytes, set, Pydantic
+    models, etc.) is converted to its string representation.
+
+    None values are converted to empty strings to avoid the
     ``TypeError: descriptor 'SerializeToString' for ... doesn't apply
-    to a 'NoneType' object``.
+    to a 'NoneType' object`` that occurs when gRPC tries to serialize
+    a handler response of None.
     """
     if obj is None:
         return ""
+    if isinstance(obj, bool):
+        return obj
+    if isinstance(obj, (int, float)):
+        return obj
+    if isinstance(obj, str):
+        return obj
     if isinstance(obj, dict):
-        return {k: _sanitize_for_protobuf(v) for k, v in obj.items()}
+        return {str(k): _sanitize_for_protobuf(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_sanitize_for_protobuf(v) for v in obj]
-    return obj
+    if isinstance(obj, set):
+        return [_sanitize_for_protobuf(v) for v in sorted(obj, key=str)]
+    # Everything else (UUID, datetime, bytes, Pydantic, etc.) → str
+    return str(obj)
 
 
 class ContextUnit(BaseModel):
