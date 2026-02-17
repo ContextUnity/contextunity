@@ -60,12 +60,14 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
     # Resolve PII masking tools
     anonymize_tool = None
+    deanonymize_tool = None
+    destroy_session_tool = None
     if pii_masking:
         anonymize_tool = all_tools.get("anonymize_text")
-        if not anonymize_tool:
-            logger.warning(
-                "pii_masking=True but anonymize_text tool not found — PII masking disabled"
-            )
+        deanonymize_tool = all_tools.get("deanonymize_text")
+        destroy_session_tool = all_tools.get("destroy_privacy_session")
+        if not anonymize_tool or not deanonymize_tool:
+            logger.warning("pii_masking=True but privacy tools not found — PII masking disabled")
             pii_masking = False
 
     if sql_tool:
@@ -99,7 +101,10 @@ def build_sql_analytics_graph(config: dict) -> Any:
         visualizer_prompt=visualizer_prompt,
         default_model_key=default_model_key,
     )
-    deanonymize = make_deanonymize_node()
+    deanonymize = make_deanonymize_node(
+        deanonymize_tool=deanonymize_tool,
+        destroy_session_tool=destroy_session_tool,
+    )
     reflect = make_reflect_node()
 
     # 4. Graph structure

@@ -49,15 +49,48 @@ def make_visualizer_node(
                 user_q = m.content
                 break
 
-        # Send LLM a SAMPLE (up to 20 rows) for structure decisions
-        sample_rows = rows[:20]
-        prompt = (
-            f"User Question: {user_q}\n"
-            f"Columns: {json.dumps(columns, default=str)}\n"
-            f"Total rows: {len(rows)}\n"
-            f"Data (sample, {len(sample_rows)} of {len(rows)} rows): "
-            f"{json.dumps(sample_rows, ensure_ascii=False, default=str)[:4000]}"
+        # Compute summary stats for numeric columns so LLM can build KPIs
+        summary = {}
+        if rows and columns:
+            for col in columns:
+                nums = []
+                for r in rows:
+                    v = r.get(col) if isinstance(r, dict) else None
+                    if v is not None:
+                        try:
+                            nums.append(float(v))
+                        except (ValueError, TypeError):
+                            pass
+                if nums:
+                    summary[col] = {
+                        "count": len(nums),
+                        "sum": round(sum(nums), 2),
+                        "min": round(min(nums), 2),
+                        "max": round(max(nums), 2),
+                        "avg": round(sum(nums) / len(nums), 2),
+                    }
+
+        # For small results, send ALL rows; for large — sample + stats
+        if len(rows) <= 50:
+            data_rows = rows
+            data_note = f"All {len(rows)} rows"
+        else:
+            data_rows = rows[:20]
+            data_note = f"Sample: {len(data_rows)} of {len(rows)} rows"
+
+        prompt_parts = [
+            f"User Question: {user_q}",
+            f"Columns: {json.dumps(columns, default=str)}",
+            f"Total rows: {len(rows)}",
+        ]
+        if summary:
+            prompt_parts.append(
+                f"Column stats (for KPI cards): {json.dumps(summary, ensure_ascii=False)}"
+            )
+        prompt_parts.append(
+            f"Data ({data_note}): {json.dumps(data_rows, ensure_ascii=False, default=str)[:4000]}"
         )
+        prompt = "\n".join(prompt_parts)
 
         messages = [SystemMessage(content=visualizer_prompt), HumanMessage(content=prompt)]
 
