@@ -196,6 +196,25 @@ export PERPLEXITY_API_KEY="pplx-..."
 
 ### Dispatcher Agent
 
+The dispatcher gRPC service uses a **modular mixin architecture**:
+
+```
+DispatcherService
+├── ExecutionMixin      — ExecuteAgent, ExecuteDispatcher, StreamDispatcher
+├── RegistrationMixin   — RegisterTools, DeregisterTools, graph management
+├── PersistenceMixin    — Redis-backed registration recovery on restart
+└── RouterServiceServicer (gRPC)
+```
+
+The dispatcher agent graph is a modular LangGraph pipeline:
+
+```
+agent → security → [execute|blocked|end]
+                     → execute → tools → agent
+                     → blocked → agent (with error)
+                     → end → reflect → END
+```
+
 - [Quick Start](./docs/DISPATCHER_QUICKSTART.md) — get started in 5 minutes
 - [Dispatcher Agent Guide](./docs/DISPATCHER_AGENT.md) — complete agent documentation
 - [Memory Usage](./docs/DISPATCHER_MEMORY_USAGE.md) — how to use Redis memory tools

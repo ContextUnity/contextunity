@@ -26,12 +26,23 @@ def _get_brain_client():
     """Get or create BrainClient singleton."""
     global _brain_client
     if _brain_client is None:
+        from contextcore.permissions import Permissions
         from contextcore.sdk import BrainClient
+        from contextcore.tokens import ContextToken
 
         from contextrouter.core import get_core_config
 
         brain_host = get_core_config().brain.grpc_endpoint
-        _brain_client = BrainClient(host=brain_host, mode="grpc")
+        token = ContextToken(
+            token_id="router-trace-service",
+            permissions=(
+                Permissions.TRACE_WRITE,
+                Permissions.TRACE_READ,
+                Permissions.MEMORY_WRITE,
+                Permissions.MEMORY_READ,
+            ),
+        )
+        _brain_client = BrainClient(host=brain_host, mode="grpc", token=token)
     return _brain_client
 
 
@@ -107,8 +118,10 @@ async def log_execution_trace(
             "graph_name": graph_name,
         }
     except Exception as e:
-        logger.error("Failed to log trace: %s", e)
-        return {"success": False, "error": str(e)}
+        detail = e.details() if hasattr(e, "details") else str(e)
+        code = e.code() if hasattr(e, "code") else ""
+        logger.error("Brain trace failed [%s]: %s", code or type(e).__name__, detail)
+        return {"success": False, "error": detail}
 
 
 # ============================================================================
@@ -189,8 +202,10 @@ async def record_execution_episode(
             "episode_id": episode_id,
         }
     except Exception as e:
-        logger.error("Failed to record episode: %s", e)
-        return {"success": False, "error": str(e)}
+        detail = e.details() if hasattr(e, "details") else str(e)
+        code = e.code() if hasattr(e, "code") else ""
+        logger.error("Brain episode failed [%s]: %s", code or type(e).__name__, detail)
+        return {"success": False, "error": detail}
 
 
 # ============================================================================

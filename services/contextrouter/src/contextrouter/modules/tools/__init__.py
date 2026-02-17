@@ -146,8 +146,8 @@ def discover_all_tools() -> list[BaseTool]:
     """
     tools: list[BaseTool] = []
 
-    # Add registered tools
-    tools.extend(_tool_registry.values())
+    # NOTE: _tool_registry is populated by module imports below
+    # (via register_tool()). We snapshot it at the END of this function.
 
     # Discover tools from connector modules
     try:
@@ -302,7 +302,20 @@ def discover_all_tools() -> list[BaseTool]:
     except ImportError as e:
         logger.debug(f"Could not import Brain trace tools: {e}")
 
-    logger.info(f"Discovered {len(tools)} tools total")
+    # Add all tools that were registered via register_tool()
+    # (by module imports above: privacy_tools, security_tools, etc.)
+    tools.extend(_tool_registry.values())
+
+    # Deduplicate by tool name (some tools may appear in both registry and explicit imports)
+    seen: set[str] = set()
+    unique_tools: list[BaseTool] = []
+    for t in tools:
+        if t.name not in seen:
+            seen.add(t.name)
+            unique_tools.append(t)
+    tools = unique_tools
+
+    logger.info("Discovered %d tools total", len(tools))
     return tools
 
 

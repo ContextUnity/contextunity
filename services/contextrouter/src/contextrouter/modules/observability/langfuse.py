@@ -158,7 +158,7 @@ def trace_context(
     # Langfuse uses OTel context to link observations.
     context = None
     if trace_id:
-        # Langfuse/OTel trace_id MUST be 32-char hex. 
+        # Langfuse/OTel trace_id MUST be 32-char hex.
         # If we got a UUID with dashes, strip them.
         hex_id = trace_id.replace("-", "")
         if len(hex_id) == 32:

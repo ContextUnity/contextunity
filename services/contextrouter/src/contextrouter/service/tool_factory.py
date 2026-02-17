@@ -63,12 +63,12 @@ def _resolve_database_url(config: dict[str, Any]) -> str:
 
         logger.info(
             "Resolving DB secret from Shield: path=%s tenant=%s",
-            database_key, tenant_id,
+            database_key,
+            tenant_id,
         )
 
         import grpc
-        from contextcore import ContextUnit, context_unit_pb2
-        from contextcore import shield_pb2_grpc
+        from contextcore import ContextUnit, context_unit_pb2, shield_pb2_grpc
         from contextcore.grpc_utils import create_channel_sync
         from contextcore.sdk.models import SecurityScopes
 
@@ -88,6 +88,7 @@ def _resolve_database_url(config: dict[str, Any]) -> str:
         try:
             response = stub.GetSecret(pb)
             from google.protobuf.json_format import MessageToDict
+
             result = MessageToDict(response.payload)
 
             if result.get("error"):

@@ -21,12 +21,21 @@ def _get_brain_client():
     """Get or create BrainClient singleton."""
     global _brain_client
     if _brain_client is None:
+        from contextcore.permissions import Permissions
         from contextcore.sdk import BrainClient
+        from contextcore.tokens import ContextToken
 
         from contextrouter.core import get_core_config
 
         brain_host = get_core_config().brain.grpc_endpoint
-        _brain_client = BrainClient(host=brain_host, mode="grpc")
+        token = ContextToken(
+            token_id="router-memory-service",
+            permissions=(
+                Permissions.MEMORY_WRITE,
+                Permissions.MEMORY_READ,
+            ),
+        )
+        _brain_client = BrainClient(host=brain_host, mode="grpc", token=token)
     return _brain_client
 
 

@@ -109,7 +109,6 @@ class ExecuteAgentPayload(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
 
 
-
 class ToolConfig(BaseModel):
     """Configuration for a project tool to register in Router.
 

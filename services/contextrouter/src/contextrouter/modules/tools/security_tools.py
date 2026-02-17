@@ -46,7 +46,6 @@ def _get_grpc_stub():
     if not host:
         return None
 
-    import grpc
     from contextcore import shield_pb2_grpc
     from contextcore.grpc_utils import create_channel_sync
 
