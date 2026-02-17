@@ -36,6 +36,7 @@ class Permissions:
     BRAIN_READ = "brain:read"
     BRAIN_WRITE = "brain:write"
     SHIELD_CHECK = "shield:check"
+    ZERO_ALL = "zero:*"  # Wildcard — access to all Zero operations
     ZERO_ANONYMIZE = "zero:anonymize"
     ZERO_DEANONYMIZE = "zero:deanonymize"
     ZERO_CHECK_PII = "zero:check_pii"
@@ -281,6 +282,12 @@ PERMISSION_INHERITANCE: dict[str, tuple[str, ...]] = {
     Permissions.MEMORY_WRITE: (Permissions.MEMORY_READ,),
     Permissions.BRAIN_WRITE: (Permissions.BRAIN_READ,),
     Permissions.ADMIN_TRACE: (Permissions.TRACE_READ,),
+    Permissions.ZERO_ALL: (
+        Permissions.ZERO_ANONYMIZE,
+        Permissions.ZERO_DEANONYMIZE,
+        Permissions.ZERO_CHECK_PII,
+        Permissions.ZERO_AUDIT,
+    ),
     Permissions.ZERO_ANONYMIZE: (
         Permissions.ZERO_DEANONYMIZE,
         Permissions.ZERO_CHECK_PII,
