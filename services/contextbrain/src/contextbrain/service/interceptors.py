@@ -179,19 +179,62 @@ class BrainPermissionInterceptor(grpc.aio.ServerInterceptor):
 
         if not token_data:
             logger.warning(
-                "BrainPermissionInterceptor: no token for '%s' (requires %s)",
+                "BrainPermissionInterceptor: DENIED '%s' — no token (requires %s)",
                 rpc_name,
                 required_permission,
             )
-            # Let the handler's own validate_token handle the abort
-            return await continuation(handler_call_details)
 
-        # Store required permission in metadata for handler access
-        # (handlers can use this for finer-grained tenant checks)
+            async def _unauthenticated(request, context):
+                await context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    f"Missing ContextToken for {rpc_name} (requires {required_permission})",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_unauthenticated)
+
+        # Deserialize and validate permissions
+        from contextcore.token_utils import parse_token_string
+
+        try:
+            raw_token = token_data.removeprefix("Bearer ").strip()
+            token = parse_token_string(raw_token)
+        except Exception as e:
+            err_msg = str(e)
+            logger.warning(
+                "BrainPermissionInterceptor: invalid token for '%s': %s",
+                rpc_name,
+                err_msg,
+            )
+
+            async def _invalid_token(request, context):
+                await context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    f"Invalid ContextToken for {rpc_name}: {err_msg}",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_invalid_token)
+
+        denial = check_permission(token, required_permission)
+        if denial:
+            logger.warning(
+                "BrainPermissionInterceptor: DENIED '%s' for token '%s' — %s",
+                rpc_name,
+                token.token_id,
+                denial,
+            )
+
+            async def _permission_denied(request, context):
+                await context.abort(
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    f"Token '{token.token_id}' denied for {rpc_name}: {denial}",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_permission_denied)
+
         logger.debug(
-            "BrainPermissionInterceptor: %s requires %s",
+            "BrainPermissionInterceptor: ALLOWED '%s' for token '%s'",
             rpc_name,
-            required_permission,
+            token.token_id,
         )
 
         return await continuation(handler_call_details)

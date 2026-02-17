@@ -113,16 +113,63 @@ class ZeroPermissionInterceptor(grpc.aio.ServerInterceptor):
 
         if not token_data:
             logger.warning(
-                "ZeroPermissionInterceptor: no token for '%s' (requires %s)",
+                "ZeroPermissionInterceptor: DENIED '%s' — no token (requires %s)",
                 rpc_name,
                 required_permission,
             )
-            return await continuation(handler_call_details)
+
+            # Return UNAUTHENTICATED instead of silently passing through
+            async def _unauthenticated(request, context):
+                await context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    f"Missing ContextToken for {rpc_name} (requires {required_permission})",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_unauthenticated)
+
+        # Deserialize and validate permissions
+        from contextcore.token_utils import parse_token_string
+
+        try:
+            token_str = token_data.removeprefix("Bearer ").strip()
+            token = parse_token_string(token_str)
+        except Exception as e:
+            err_msg = str(e)
+            logger.warning(
+                "ZeroPermissionInterceptor: invalid token for '%s': %s",
+                rpc_name,
+                err_msg,
+            )
+
+            async def _invalid_token(request, context):
+                await context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    f"Invalid ContextToken for {rpc_name}: {err_msg}",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_invalid_token)
+
+        denial = check_zero_permission(token, required_permission)
+        if denial:
+            logger.warning(
+                "ZeroPermissionInterceptor: DENIED '%s' for token '%s' — %s",
+                rpc_name,
+                token.token_id,
+                denial,
+            )
+
+            async def _permission_denied(request, context):
+                await context.abort(
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    f"Token '{token.token_id}' denied for {rpc_name}: {denial}",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_permission_denied)
 
         logger.debug(
-            "ZeroPermissionInterceptor: %s requires %s",
+            "ZeroPermissionInterceptor: ALLOWED '%s' for token '%s'",
             rpc_name,
-            required_permission,
+            token.token_id,
         )
 
         return await continuation(handler_call_details)
