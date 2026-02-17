@@ -112,10 +112,8 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
     workflow.add_node("planner", planner)
     workflow.add_node("execute_sql", executor)
-    workflow.add_node("anonymize_results", anonymize)
     workflow.add_node("verifier", verifier)
     workflow.add_node("visualizer", visualizer)
-    workflow.add_node("deanonymize_results", deanonymize)
     workflow.add_node("reflect", reflect)
 
     workflow.set_entry_point("planner")
@@ -135,7 +133,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
                     return "visualizer"
                 return "reflect"
             return "planner"
-        return "anonymize_results"
+        return "anonymize_results" if pii_masking else "verifier"
 
     def after_verifier(state):
         val = state.get("validation", {})
@@ -148,10 +146,19 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
     workflow.add_conditional_edges("planner", after_planner)
     workflow.add_conditional_edges("execute_sql", after_execute)
-    workflow.add_edge("anonymize_results", "verifier")
     workflow.add_conditional_edges("verifier", after_verifier)
-    workflow.add_edge("visualizer", "deanonymize_results")
-    workflow.add_edge("deanonymize_results", "reflect")
+
+    if pii_masking:
+        # Full pipeline: ... → anonymize → verifier → visualizer → deanonymize → ...
+        workflow.add_node("anonymize_results", anonymize)
+        workflow.add_node("deanonymize_results", deanonymize)
+        workflow.add_edge("anonymize_results", "verifier")
+        workflow.add_edge("visualizer", "deanonymize_results")
+        workflow.add_edge("deanonymize_results", "reflect")
+    else:
+        # No privacy nodes: ... → verifier → visualizer → reflect
+        workflow.add_edge("visualizer", "reflect")
+
     workflow.add_edge("reflect", END)
 
     return workflow.compile()
