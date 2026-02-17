@@ -41,6 +41,24 @@
   loop: "{{ svc_cfg.extra_units | default([]) }}"
   notify: "restart {{ svc }}"
 
+# -- Django management commands (view only) --
+- name: "{{ svc }} - Run Django migrations"
+  command: >
+    {{ svc_install_dir }}/.venv/bin/python manage.py migrate --noinput
+  args:
+    chdir: "{{ svc_install_dir }}"
+  become_user: contextunity
+  when: svc == "view"
+
+- name: "{{ svc }} - Collect static files"
+  command: >
+    {{ svc_install_dir }}/.venv/bin/python manage.py collectstatic --noinput
+  args:
+    chdir: "{{ svc_install_dir }}"
+  become_user: contextunity
+  when: svc == "view"
+  changed_when: false
+
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
   systemd:

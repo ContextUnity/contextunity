@@ -22,9 +22,7 @@ class SSHKeys:
         if ssh_public_key:
             # Use the provided key (e.g., from user config)
             self.public_key = pulumi.Output.from_input(ssh_public_key)
-            self.private_key = pulumi.Output.from_input(
-                "# Private key not managed — user-provided SSH key"
-            )
+            self.private_key = pulumi.Output.from_input("# Private key not managed — user-provided SSH key")
             self._generated = False
         else:
             # Generate a new Ed25519 key pair
@@ -42,6 +40,5 @@ class SSHKeys:
         if self._generated:
             pulumi.export("ssh_private_key", pulumi.Output.secret(self.private_key))
             pulumi.log.info(
-                "SSH key pair generated. Retrieve private key with: "
-                "pulumi stack output ssh_private_key --show-secrets"
+                "SSH key pair generated. Retrieve private key with: pulumi stack output ssh_private_key --show-secrets"
             )

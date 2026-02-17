@@ -14,7 +14,6 @@ import pulumi_proxmoxve as proxmoxve
 
 from .config import ContainerSpec, InfraConfig
 
-
 # Startup order: data containers start first, then services
 _STARTUP_ORDER = {
     "data": 1,

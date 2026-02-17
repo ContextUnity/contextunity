@@ -38,24 +38,21 @@ from dotenv import load_dotenv
 # Load environment variables from .env file (if exists)
 load_dotenv()
 
-from modules import InfraConfig, SSHKeys, create_all_containers, generate_inventory
+from modules import InfraConfig, SSHKeys, create_all_containers, generate_inventory  # noqa: E402
 
 
 def main() -> None:
     """Entry point for the Pulumi program."""
     # ── Load config ──────────────────────────────────────────────────────
     config = InfraConfig.from_pulumi()
-    pulumi.log.info(
-        f"Provisioning {len(config.containers)} container(s) "
-        f"on Proxmox node '{config.proxmox_node}'"
-    )
+    pulumi.log.info(f"Provisioning {len(config.containers)} container(s) on Proxmox node '{config.proxmox_node}'")
 
     # ── SSH keys ─────────────────────────────────────────────────────────
     ssh = SSHKeys(ssh_public_key=config.ssh_public_key)
     ssh.export()
 
     # ── Create LXC containers ────────────────────────────────────────────
-    containers = create_all_containers(config, ssh.public_key)
+    create_all_containers(config, ssh.public_key)
 
     # Export container IPs for quick reference
     container_ips = {}
