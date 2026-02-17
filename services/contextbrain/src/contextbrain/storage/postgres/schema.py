@@ -287,6 +287,43 @@ def _news_engine_schema(vector_dim: int) -> List[str]:
     ]
 
 
+def _column_backfill() -> List[str]:
+    """Idempotent column additions for tables that already exist.
+
+    Problem: ``CREATE TABLE IF NOT EXISTS`` skips the entire statement when
+    the table exists, so columns added in later code versions never appear.
+
+    Solution: each entry here is an ``ALTER TABLE … ADD COLUMN IF NOT EXISTS``
+    that runs on every startup. PostgreSQL executes it as a no-op when the
+    column is already present.
+
+    When you add a new column to a CREATE TABLE, also add the matching
+    ALTER TABLE here so existing deployments pick it up automatically.
+    """
+    return [
+        # agent_traces — provenance tracking (added after initial trace system)
+        "ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS provenance TEXT[] NULL;",
+        # user_facts — tenant isolation (changed PK from (user_id, fact_key)
+        # to (tenant_id, user_id, fact_key); the column default handles existing rows)
+        "ALTER TABLE user_facts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';",
+    ]
+
+
+def _constraint_upgrades() -> List[str]:
+    """Idempotent constraint updates for evolved schemas.
+
+    CHECK constraints and other DDL that may need updating on existing tables.
+    Each statement is wrapped to be safe on re-run.
+    """
+    return [
+        # knowledge_nodes — added 'documentation' to source_type enum
+        # DROP + re-ADD is idempotent:  IF EXISTS prevents error on first run
+        "ALTER TABLE knowledge_nodes DROP CONSTRAINT IF EXISTS knowledge_nodes_source_type_check;",
+        """ALTER TABLE knowledge_nodes ADD CONSTRAINT knowledge_nodes_source_type_check
+           CHECK (source_type IN ('video','book','qa','web','knowledge','documentation'));""",
+    ]
+
+
 def build_extension_sql() -> Sequence[str]:
     """Return CREATE EXTENSION statements (require superuser)."""
     return _extension_statements()
@@ -325,4 +362,16 @@ def build_schema_sql(
     return statements
 
 
-__all__ = ["build_extension_sql", "build_schema_sql"]
+def build_column_backfill_sql() -> Sequence[str]:
+    """Return ALTER TABLE statements that add columns missing from existing tables.
+
+    Called as a separate step in ensure_schema AFTER the main DDL.
+    Idempotent — safe to run on every startup.
+    """
+    stmts: list[str] = []
+    stmts.extend(_column_backfill())
+    stmts.extend(_constraint_upgrades())
+    return stmts
+
+
+__all__ = ["build_extension_sql", "build_schema_sql", "build_column_backfill_sql"]

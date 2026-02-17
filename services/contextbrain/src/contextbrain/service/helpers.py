@@ -1,4 +1,10 @@
-"""Helper functions for gRPC service."""
+"""Helper functions for gRPC service.
+
+IMPORTANT: validate_token_* functions are synchronous. They cannot
+``await context.abort()`` (async gRPC).  Instead they raise exceptions
+that are caught by ``@grpc_error_handler`` which does the proper
+``await context.abort()``.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +19,7 @@ from contextcore import (
     context_unit_pb2,
     extract_token_from_grpc_metadata,
 )
+from contextcore.exceptions import ContextUnityError
 
 from contextbrain.core.tokens import AccessManager
 
@@ -52,21 +59,21 @@ def validate_token_for_read(
         return  # Security disabled, skip validation
 
     if token is None:
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing ContextToken")
-        return
+        raise ContextUnityError(code="UNAUTHENTICATED", message="Missing ContextToken")
 
     if token.is_expired():
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "ContextToken expired")
-        return
+        raise ContextUnityError(code="UNAUTHENTICATED", message="ContextToken expired")
 
     access = AccessManager.from_core_config()
     try:
-        access.verify_unit_read(unit, token)
-        # Domain-specific permission check
         if required_permission:
+            # Domain-specific: check only the required permission
             access.verify_read(token, permission=required_permission)
+        else:
+            # Generic: check default brain:read + unit-level scopes
+            access.verify_unit_read(unit, token)
     except PermissionError as e:
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, str(e))
+        raise ContextUnityError(code="PERMISSION_DENIED", message=str(e)) from e
 
 
 def validate_token_for_write(
@@ -95,21 +102,21 @@ def validate_token_for_write(
         return  # Security disabled, skip validation
 
     if token is None:
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing ContextToken")
-        return
+        raise ContextUnityError(code="UNAUTHENTICATED", message="Missing ContextToken")
 
     if token.is_expired():
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "ContextToken expired")
-        return
+        raise ContextUnityError(code="UNAUTHENTICATED", message="ContextToken expired")
 
     access = AccessManager.from_core_config()
     try:
-        access.verify_unit_write(unit, token)
-        # Domain-specific permission check
         if required_permission:
+            # Domain-specific: check only the required permission
             access.verify_write(token, permission=required_permission)
+        else:
+            # Generic: check default brain:write + unit-level scopes
+            access.verify_unit_write(unit, token)
     except PermissionError as e:
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, str(e))
+        raise ContextUnityError(code="PERMISSION_DENIED", message=str(e)) from e
 
 
 def validate_tenant_access(
@@ -137,9 +144,9 @@ def validate_tenant_access(
         return  # No token → handled by validate_token_for_*
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
-        context.abort(
-            grpc.StatusCode.PERMISSION_DENIED,
-            f"Tenant access denied: {tenant_id}",
+        raise ContextUnityError(
+            code="PERMISSION_DENIED",
+            message=f"Tenant access denied: {tenant_id}",
         )
 
 

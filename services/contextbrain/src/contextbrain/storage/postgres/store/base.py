@@ -8,7 +8,7 @@ from contextcore import get_context_unit_logger
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
-from ..schema import build_extension_sql, build_schema_sql
+from ..schema import build_column_backfill_sql, build_extension_sql, build_schema_sql
 
 logger = get_context_unit_logger(__name__)
 
@@ -81,9 +81,15 @@ class PostgresStoreBase(KnowledgeStoreInterface):
     ) -> None:
         """Ensure database schema and tables exist.
 
-        Idempotent — safe to call on every startup. Uses IF NOT EXISTS
-        for all DDL. For existing databases, Alembic migrations handle
-        incremental changes; this method handles fresh installs.
+        Idempotent — safe to call on every startup.
+
+        Steps:
+            1. Create schema namespace
+            2. Install extensions (vector, ltree)
+            3. Set search_path
+            4. Run CREATE TABLE IF NOT EXISTS (no-op for existing tables)
+            5. Run column backfill (ALTER TABLE ADD COLUMN IF NOT EXISTS)
+            6. Run constraint upgrades
 
         Args:
             include_commerce: Create commerce/taxonomy tables
@@ -122,6 +128,15 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                 )
                 for stmt in statements:
                     await conn.execute(stmt)
+
+                # 5. Column backfill + constraint upgrades
+                # Handles columns/constraints added in code but missing
+                # from tables that already existed on disk.
+                for stmt in build_column_backfill_sql():
+                    try:
+                        await conn.execute(stmt)
+                    except Exception as backfill_err:
+                        logger.warning("Column backfill skipped: %s", backfill_err)
 
                 logger.info(
                     "Schema ensured: %s (core=yes, commerce=%s, news=%s)",
