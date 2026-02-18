@@ -2,7 +2,7 @@
 
 **How to connect an external project to the ContextUnity platform via gRPC.**
 
-Updated: 2026-02-14
+Updated: 2026-02-18
 Status: active
 
 ---
@@ -10,21 +10,23 @@ Status: active
 ## Overview
 
 External projects (Django, FastAPI, etc.) connect to ContextRouter via gRPC.
-At startup, the project **registers** its tools and graph with Router.
-All AI execution (LLM calls, tool execution, graph traversal) happens
-**inside Router's process**. The project receives final results back via gRPC.
+At startup, the project **registers** its tools and graph with Router,
+then opens a **ToolExecutorStream** — a bidi gRPC stream for remote SQL execution.
+LLM orchestration happens in Router's process. SQL execution happens in the project's
+process via the stream callback. Database credentials **never leave** the project.
 
 ### Flow
 
-1. **Startup**: Project → `RegisterTools` → Router (tools + graph + DB access)
-2. **Per request**: Project → `ExecuteDispatcher` → Router runs graph → result back
-3. **Shutdown**: Project → `DeregisterTools` → Router cleans up
+1. **Startup**: Project → `RegisterTools` → Router (tools + graph config, _no DB credentials_)
+2. **Stream**: Project → `ToolExecutorStream` → bidi stream (project becomes remote SQL executor)
+3. **Per request**: Project → `ExecuteDispatcher` → Router runs graph → SQL via stream → result back
+4. **Shutdown**: Stream disconnects → Router returns error for SQL tools until reconnected
 
 ### Key Principles
 
-- **Everything executes in Router** — LLM calls, tool execution, graph traversal
-- **DB URL passed securely** — sent in payload, stored in closure, never visible to LLM
-- **No callbacks** — project sends requests and receives final results
+- **DSN isolation** — `DATABASE_URL` never leaves the project process
+- **LLM orchestration in Router** — LLM calls, graph traversal
+- **SQL execution in project** — via ToolExecutorStream bidi callback
 - **Access control** — ContextToken enforces tool permissions per request
 - **Model selection** — `model_key` (not API key!) specifies which LLM to use
 - **Tool filtering** — `allowed_tools` limits tools visible to LLM per dispatch
@@ -37,19 +39,20 @@ All AI execution (LLM calls, tool execution, graph traversal) happens
 ┌─────────────────────────┐          ┌──────────────────────────────────────┐
 │  Your Project (Django)  │          │        ContextRouter (:50050)        │
 │                         │          │                                      │
-│  1. RegisterTools ──────────────→  │  Creates BaseTool instances          │
-│     (tool config, DB URL,          │  DB URL stored in closure (secure)   │
-│      graph template/config,        │  Graph registered in graph_registry  │
-│      planner_prompt)               │  Config stored for prompt injection  │
+│  1. RegisterTools ──────────────→  │  Creates tool shell (no DSN)         │
+│     (tool config, graph,           │  Graph registered in graph_registry  │
+│      NO database_url)              │  Config stored for prompt injection  │
 │                         │          │                                      │
-│  2. ExecuteDispatcher ──────────→  │  Runs ReAct agent graph:             │
+│  2. ToolExecutorStream ◄────────►  │  Bidi stream (project = SQL executor)│
+│     ready: {project_id, tools}     │  StreamExecutorManager tracks stream │
+│                         │          │                                      │
+│  3. ExecuteDispatcher ──────────→  │  Runs ReAct agent graph:             │
 │     (messages, token,              │  ┌─ agent: LLM + bind_tools         │
 │      model_key,                    │  ├─ security: permission check       │
-│      allowed_tools)                │  ├─ tools: execute SQL               │
-│                         │          │  └─ agent: LLM → final response      │
-│     ← result ──────────────────    │                                      │
+│      allowed_tools)                │  ├─ tools: SQL via stream ◄──────►   │
+│     ← result ──────────────────    │  └─ agent: LLM → final response      │
 │                         │          │                                      │
-│  3. Display to user     │          │                                      │
+│  4. Display to user     │          │                                      │
 └─────────────────────────┘          └──────────────────────────────────────┘
 ```
 
@@ -113,6 +116,8 @@ class MyProjectConfig(AppConfig):
         )
         metadata = create_grpc_metadata_with_token(token)
 
+        # Tool config — NO database_url!
+        # DSN stays in project's process, execution via ToolExecutorStream
         payload = {
             "project_id": "my_tenant",
             "tools": [
@@ -123,7 +128,7 @@ class MyProjectConfig(AppConfig):
                         "Execute a read-only SQL query against the project database."
                     ),
                     "config": {
-                        "database_url": database_url,       # Stays in Router closure, NEVER logged
+                        "project_id": "my_tenant",          # For stream routing
                         "schema_description": DB_SCHEMA,
                         "read_only": True,
                         "max_rows": 500,
@@ -135,7 +140,7 @@ class MyProjectConfig(AppConfig):
                 "name": "my_tenant",
                 "template": "sql_analytics",
                 "config": {
-                    "planner_prompt": SYSTEM_PROMPT,         # Project system prompt (with DB schema)
+                    "planner_prompt": SYSTEM_PROMPT,
                     "tool_bindings": ["execute_my_sql"],
                     "max_retries": 2,
                 },
@@ -143,16 +148,23 @@ class MyProjectConfig(AppConfig):
         }
 
         try:
-            channel = grpc.insecure_channel(router_url)
+            from contextcore.grpc_utils import create_channel_sync
+
+            channel = create_channel_sync(router_url)
             grpc.channel_ready_future(channel).result(timeout=10)
             stub = router_pb2_grpc.RouterServiceStub(channel)
 
-            unit = context_unit_pb2.ContextUnit()
-            unit.unit_id = uuid.uuid4().hex
-            unit.payload.update(payload)
-            unit.security.write.append("tools:register")
+            from contextcore import ContextUnit
+            from contextcore.sdk.models import SecurityScopes
 
-            response = stub.RegisterTools(unit, metadata=metadata)
+            unit = ContextUnit(
+                payload=payload,
+                provenance=["myproject:register_tools"],
+                security=SecurityScopes(write=["tools:register"]),
+            )
+            pb = unit.to_protobuf(context_unit_pb2)
+
+            response = stub.RegisterTools(pb, metadata=metadata)
             result = dict(response.payload)
 
             logger.info(
@@ -163,29 +175,47 @@ class MyProjectConfig(AppConfig):
             channel.close()
 
         except Exception as e:
-            logger.warning("Router registration failed (will retry on next restart): %s", e)
+            logger.warning("Router registration failed: %s", e)
+            return
+
+        # Step 2: Open bidi stream — project becomes remote SQL executor
+        # DSN stays in this process, execution via ToolExecutorStream 
+        try:
+            from myproject.stream_executor import start_executor_stream
+
+            start_executor_stream(
+                router_url=router_url,
+                database_url=database_url,
+                project_id="my_tenant",
+                tool_names=["execute_my_sql"],
+            )
+            logger.info("✅ Stream executor started")
+        except Exception as e:
+            logger.warning("Stream executor failed to start: %s", e)
 ```
 
 ### What happens in Router
 
 1. `RegisterToolsPayload` is parsed from `unit.payload`
-2. For each tool: `create_tool_from_config()` creates a LangChain `BaseTool` with DB URL in closure
-3. Tools are registered in the global `_tool_registry`
+2. For each tool: `create_tool_from_config()` creates a LangChain `BaseTool` with `db_executor` closure
+3. The `db_executor` checks `StreamExecutorManager` on every call — if project's stream is connected, SQL is sent via the stream; otherwise returns error
 4. Graph config is stored in `_project_configs[project_id]` for prompt injection
 5. Graph builder is registered in `graph_registry`
 
-### Security: database_url
+### Security: DSN isolation
 
-`database_url` flows through:
-```
-project .env → payload → Router create_tool_from_config() → closure in db_executor()
-```
+`DATABASE_URL` **never leaves the project process**:
+- Not sent in `RegisterTools` payload
+- Not stored in Router's memory
+- Not accessible via any gRPC endpoint
+- Not visible to LLM (LLM only sees tool name + description + args schema)
 
-It is **NEVER**:
-- Visible to LLM (LLM only sees tool name + description + args schema)
-- Logged (masked via `safe_log_value()`)
-- Accessible via any gRPC endpoint
-- Stored in Brain or any persistent storage
+SQL flows through ToolExecutorStream:
+```
+Router: LLM generates SQL → db_executor() → StreamExecutorManager.execute()
+  → bidi stream → Project: validate_sql() + psycopg.execute()
+  → bidi stream → Router: result
+```
 
 ---
 
@@ -330,7 +360,7 @@ agent_node: SystemMessage(content=meta["system_prompt"]) + state["messages"]
 CONTEXTROUTER_URL=localhost:50050
 CONTEXT_BRAIN_URL=localhost:50051     # optional, for direct Brain access
 
-# Database (sent to Router during registration — stored in closure, never exposed)
+# Database (stays in project process — used by ToolExecutorStream for local SQL execution)
 DATABASE_URL=postgresql://user:pass@localhost:5432/mydb
 
 # LLM model (identifier only — OPENAI_API_KEY lives in Router .env)
@@ -355,10 +385,19 @@ CONTEXTROUTER_DEFAULT_LLM=openai/gpt-5-mini
 
 | What | Protection |
 |------|------------|
-| `database_url` | Stored in closure scope, never exposed to LLM or logs |
-| Tool constraints | `read_only`, `max_rows`, `statement_timeout_ms` enforced by `validate_sql()` |
+| DSN isolation | `DATABASE_URL` stays in project's process — never sent to Router |
+| Tool constraints | `read_only`, `max_rows`, `statement_timeout_ms` enforced by project's `validate_sql()` |
 | Auth | `ContextToken` with `tools:register` permission |
 | Write scope | Requires `tools:register` in ContextUnit SecurityScopes |
+
+### Stream (`ToolExecutorStream`)
+
+| What | Protection |
+|------|------------|
+| Stream auth | `ContextToken` with `tools:execute` permission |
+| SQL validation | Project validates SQL before execution (SELECT/WITH only) |
+| Timeouts | Statement timeout + row limits applied per tool config |
+| Reconnection | Exponential backoff (2s → 30s max) |
 
 ### Execution (`ExecuteDispatcher`)
 
@@ -385,6 +424,8 @@ CONTEXTROUTER_DEFAULT_LLM=openai/gpt-5-mini
 | Using `ChatPromptTemplate` with project prompts | Literal `{braces}` in DB schema break template parsing |
 | Passing `OPENAI_API_KEY` in payload | API keys live in Router `.env` only — pass `model_key` identifier instead |
 | `json.loads(response.payload)` | Protobuf `Struct` is not JSON bytes — use `MessageToDict()` |
+| Passing `database_url` in tool config | DB credentials should stay in project — use ToolExecutorStream instead |
+| Not opening ToolExecutorStream | SQL tools will return error if the stream is not connected |
 
 ---
 

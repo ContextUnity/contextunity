@@ -113,11 +113,13 @@ src/contextrouter/
 │   ├── helpers.py                      ← Service helpers (parse_unit, etc.)
 │   ├── security.py                     ← validate_dispatcher_access, token checks
 │   ├── decorators.py                   ← @require_security, @log_rpc, @handle_errors
-│   ├── tool_factory.py                ← Dynamic tool creation
+│   ├── tool_factory.py                ← Dynamic tool creation (stream-only)
+│   ├── stream_executors.py            ← StreamExecutorManager (bidi stream routing)
 │   └── mixins/                         ← Service decomposition
 │       ├── execution.py               ← ExecuteDispatcher, StreamDispatcher, ExecuteAgent
-│       ├── registration.py            ← RegisterTools, UnregisterTools, ListTools
-│       └── persistence.py             ← SaveState, LoadState, ListSessions
+│       ├── registration.py            ← RegisterTools, DeregisterTools
+│       ├── stream.py                  ← ToolExecutorStream (bidi callback handler)
+│       └── persistence.py             ← Redis-backed registration persistence
 │
 ├── core/                                ← Configuration and infrastructure
 │   ├── config/                         ← Config management
@@ -162,6 +164,84 @@ brain = BrainProvider(config)
 results = await brain.search("product taxonomy", limit=10)
 related = await brain.graph_search(["entity:123"], depth=2)
 ```
+
+---
+
+## Project Registration & ToolExecutorStream
+
+External projects connect to Router via gRPC to register their tools and graphs.
+SQL tools are executed remotely in the project's process via a **bidirectional gRPC stream** — database credentials never leave the project boundary.
+
+### Registration Flow
+
+```
+Project (NSZU)                         Router
+     │                                    │
+     ├── RegisterTools ────────────────►  │  ← Creates tool shell (no DSN)
+     │   payload: {project_id, tools,     │
+     │    graph, config}                  │
+     │                                    │
+     ├── ToolExecutorStream ◄──────────► │  ← Bidi stream opens
+     │   ready: {project_id, tools}       │
+     │                                    │
+     │   ... user asks question ...       │
+     │                                    │
+     │  ◄── execute: {tool, sql, id}  ────┤  ← Router sends SQL via stream
+     │                                    │
+     │  ──► result: {columns, rows, id} ──┤  ← Project executes locally, returns
+     │                                    │
+```
+
+### Key Design Decisions
+
+1. **DSN Isolation**: `DATABASE_URL` never leaves the project process. Router has no access to the database.
+2. **No new ports**: ToolExecutorStream runs on the same gRPC port as RegisterTools.
+3. **Stream-only execution**: SQL tools require an active ToolExecutorStream. If the stream is disconnected, the tool returns an error.
+4. **Auto-reconnect**: Projects maintain the stream with automatic reconnection and exponential backoff.
+5. **Project-side validation**: SQL is validated (SELECT/WITH only, forbidden keywords) in the project before execution.
+
+### Registration Code (Project Side)
+
+```python
+# 1. Register tools and graph
+stub.RegisterTools(ContextUnit(payload={
+    "project_id": "my_project",
+    "tools": [{
+        "name": "execute_sql",
+        "type": "sql",
+        "config": {
+            "project_id": "my_project",  # for stream routing
+            "schema_description": "...",
+            "read_only": True,
+        }
+    }],
+    "graph": {"name": "my_project", "template": "sql_analytics", ...}
+}))
+
+# 2. Open bidi stream — become remote SQL executor
+start_executor_stream(router_url, database_url, "my_project")
+```
+
+### StreamExecutorManager (Router Side)
+
+Singleton that tracks active project streams:
+
+```python
+from contextrouter.service.stream_executors import get_stream_executor_manager
+
+manager = get_stream_executor_manager()
+
+# Check if project stream is connected
+if manager.is_available("nszu", "execute_medical_sql"):
+    result = await manager.execute("nszu", "execute_medical_sql", {"sql": "..."})
+```
+
+### Security
+
+- **RegisterTools** requires `tools:register` write scope
+- **ToolExecutorStream** requires `tools:execute` permission in ContextToken
+- SQL validation enforced on the project side (SELECT/WITH only)
+- Statement timeout and row limits applied per tool config
 
 ---
 
@@ -464,6 +544,9 @@ uv run pytest --cov=contextrouter
 | `core/config/security.py` | Security policies, default permissions |
 | `core/agent_config_cache.py` | Agent permission cache (TTL, ContextView) |
 | `cortex/runners/chat.py` | RAG entry points (invoke/stream) |
+| `service/stream_executors.py` | StreamExecutorManager — bidi stream routing |
+| `service/tool_factory.py` | Dynamic tool creation (stream-only) |
+| `service/mixins/stream.py` | ToolExecutorStream bidi handler |
 
 ---
 

@@ -232,3 +232,5 @@ secret = "${WEBHOOK_SECRET}"
 4. **Monitor latency** — Set alerts for response times exceeding thresholds
 
 5. **Log trace IDs** — Include Langfuse trace IDs in error logs for correlation
+
+6. **Use ToolExecutorStream for SQL tools** — Keep database credentials in the project boundary. See [ToolExecutorStream](/integration/tool-executor-stream/) for details.
