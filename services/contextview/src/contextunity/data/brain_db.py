@@ -30,19 +30,20 @@ _JSONB_FIELDS = frozenset(
     }
 )
 
-# ── Cost estimation (USD per 1M tokens) ──
+# ── Cost estimation (USD per 1M tokens, Feb 2026) ──
 _COST_TABLE: dict[str, dict[str, float]] = {
-    "gpt-4o": {"input": 2.50, "output": 10.00},
-    "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-    "gpt-4-turbo": {"input": 10.00, "output": 30.00},
-    "gpt-4": {"input": 30.00, "output": 60.00},
-    "gpt-3.5-turbo": {"input": 0.50, "output": 1.50},
+    # OpenAI GPT-5 family
+    "gpt-5-nano": {"input": 0.05, "output": 0.40},
     "gpt-5-mini": {"input": 0.25, "output": 2.00},
-    "gpt-5": {"input": 2.50, "output": 10.00},
-    "o3-mini": {"input": 1.10, "output": 4.40},
-    "o3": {"input": 10.00, "output": 40.00},
-    "claude-3-5-sonnet": {"input": 3.00, "output": 15.00},
-    "claude-3-5-haiku": {"input": 0.80, "output": 4.00},
+    "gpt-5": {"input": 1.25, "output": 10.00},
+    # Anthropic Claude 4.x
+    "claude-4.5-haiku": {"input": 1.00, "output": 5.00},
+    "claude-4.5-sonnet": {"input": 3.00, "output": 15.00},
+    "claude-4.6-sonnet": {"input": 3.00, "output": 15.00},
+    # Google Gemini 2.5
+    "gemini-2.5-flash-lite": {"input": 0.10, "output": 0.40},
+    "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
+    "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
 }
 
 

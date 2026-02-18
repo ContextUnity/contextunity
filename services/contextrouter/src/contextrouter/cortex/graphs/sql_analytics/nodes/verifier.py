@@ -6,6 +6,7 @@ import json
 import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
     StepTimer,
@@ -14,6 +15,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     invoke_model,
     step,
 )
+from contextrouter.cortex.graphs.sql_analytics.pii import pii_anonymize, pii_deanonymize
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
 
@@ -24,12 +26,13 @@ def make_verifier_node(
     *,
     verifier_prompt: str | None,
     default_model_key: str | None,
+    pii_masking: bool = False,
+    anonymize_tool: BaseTool | None = None,
+    deanonymize_tool: BaseTool | None = None,
 ):
     """Create the verifier node closure.
 
-    Args:
-        verifier_prompt: System prompt for SQL verification (None = skip).
-        default_model_key: Fallback model key.
+    Atomic PII: anonymize prompt → LLM → deanonymize output.
     """
 
     async def verifier_node(state: SqlAnalyticsState):
@@ -41,7 +44,6 @@ def make_verifier_node(
         if not sql or not sql_result:
             return {"validation": {"valid": True}, "_steps": [step("verifier", status="skipped")]}
 
-        # Extract user question from messages
         user_q = ""
         for m in reversed(state["messages"]):
             if isinstance(m, HumanMessage):
@@ -63,9 +65,15 @@ def make_verifier_node(
             f"Всього рядків: {row_count}"
         )
 
+        # ── Anonymize → LLM → Deanonymize ──
+        metadata = state.get("metadata") or {}
+        session_id = metadata.get("session_id", "")
+
+        if pii_masking:
+            prompt = await pii_anonymize(prompt, tool=anonymize_tool, session_id=session_id)
+
         messages = [SystemMessage(content=verifier_prompt), HumanMessage(content=prompt)]
 
-        metadata = state.get("metadata") or {}
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
@@ -73,13 +81,16 @@ def make_verifier_node(
         try:
             with timer:
                 response, usage = await invoke_model(llm, messages)
-            data = extract_json(response.content)
+
+            content = response.content
+            if pii_masking:
+                content = await pii_deanonymize(
+                    content, tool=deanonymize_tool, session_id=session_id
+                )
+
+            data = extract_json(content)
             issues = data.get("issues", [])
-            logger.info(
-                "verifier_node: valid=%s, issues=%d",
-                data.get("valid"),
-                len(issues),
-            )
+            logger.info("verifier_node: valid=%s, issues=%d", data.get("valid"), len(issues))
             if issues and not data.get("valid", True):
                 logger.warning("verifier_node: issues=%s", issues[:3])
             return {
@@ -90,10 +101,7 @@ def make_verifier_node(
                         "verifier",
                         timer=timer,
                         request={"sql": sql[:500], "question": user_q[:500]},
-                        result={
-                            "valid": data.get("valid"),
-                            "issues": issues[:5],
-                        },
+                        result={"valid": data.get("valid"), "issues": issues[:5]},
                         valid=data.get("valid"),
                         issues=len(issues),
                     )
@@ -104,12 +112,7 @@ def make_verifier_node(
             return {
                 "validation": {"valid": True, "warning": str(e)},
                 "_steps": [
-                    step(
-                        "verifier",
-                        status="error",
-                        timer=timer,
-                        request={"sql": sql[:500]},
-                    )
+                    step("verifier", status="error", timer=timer, request={"sql": sql[:500]}),
                 ],
             }
 

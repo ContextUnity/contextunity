@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -16,6 +17,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     is_debug,
     step,
 )
+from contextrouter.cortex.graphs.sql_analytics.pii import pii_anonymize, pii_deanonymize
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
 
@@ -28,14 +30,13 @@ def make_planner_node(
     default_model_key: str | None,
     pii_masking: bool,
     anonymize_tool: BaseTool | None,
+    deanonymize_tool: BaseTool | None = None,
 ):
     """Create the planner node closure.
 
-    Args:
-        planner_prompt: System prompt for SQL generation.
-        default_model_key: Fallback model key.
-        pii_masking: Whether to mask PII in user messages.
-        anonymize_tool: Tool for PII masking (if enabled).
+    Atomic PII flow (when pii_masking=True):
+        anonymize user messages → LLM (sees PER_xxxx) → deanonymize SQL output.
+        The SQL that leaves this node always contains real names.
     """
 
     async def planner_node(state: SqlAnalyticsState):
@@ -61,47 +62,34 @@ def make_planner_node(
         sys_msg = SystemMessage(content=planner_prompt)
         history = list(messages)
 
-        # PII masking: anonymize user messages before sending to LLM
+        # Extract original user question for trace (before anonymization)
+        user_q = ""
+        for m in reversed(history):
+            if isinstance(m, HumanMessage):
+                user_q = m.content
+                break
+
+        # ── PII session: generate unique ID per graph execution ──
+        # On first planner call, create a new session. On retries, reuse it.
+        session_id = metadata.get("session_id", "")
+        if pii_masking and not session_id:
+            session_id = f"pii-{uuid.uuid4().hex[:12]}"
+            metadata = {**metadata, "session_id": session_id}
+            updates["metadata"] = metadata
+
         if pii_masking and anonymize_tool:
-            session_id = metadata.get("session_id", "sql-analytics")
             masked_history = []
-            total_masked = 0
             for msg in history:
                 if isinstance(msg, HumanMessage):
-                    try:
-                        result = await anonymize_tool.ainvoke(
-                            {
-                                "text": msg.content,
-                                "session_id": session_id,
-                            }
-                        )
-                        if isinstance(result, dict):
-                            masked_text = result.get("anonymized_text", msg.content)
-                            entities = result.get("entities_masked", 0)
-                            entity_types = result.get("entity_types", [])
-                            total_masked += entities
-                            if entities > 0:
-                                logger.info(
-                                    "pii_mask: %d entities %s | original: '%s' → masked: '%s'",
-                                    entities,
-                                    entity_types[:5],
-                                    msg.content[:120],
-                                    masked_text[:120],
-                                )
-                        else:
-                            masked_text = msg.content
-                        masked_history.append(HumanMessage(content=masked_text))
-                    except Exception as e:
-                        logger.warning("PII masking failed, using original: %s", e)
-                        masked_history.append(msg)
+                    masked_text = await pii_anonymize(
+                        msg.content,
+                        tool=anonymize_tool,
+                        session_id=session_id,
+                    )
+                    masked_history.append(HumanMessage(content=masked_text))
                 else:
                     masked_history.append(msg)
             history = masked_history
-            logger.info(
-                "pii_masking: %d messages, %d entities masked total",
-                len(masked_history),
-                total_masked,
-            )
 
         if state.get("error") and state.get("sql"):
             history.append(
@@ -120,13 +108,6 @@ def make_planner_node(
                     )
                 )
             )
-
-        # Extract user question for trace request
-        user_q = ""
-        for m in reversed(history):
-            if isinstance(m, HumanMessage):
-                user_q = m.content
-                break
 
         timer = StepTimer()
         try:
@@ -164,10 +145,38 @@ def make_planner_node(
                 }
 
             generated_sql = data.get("sql", "")
+            purpose = data.get("purpose", "")
+
+            # ── Deanonymize SQL output — restore PER_xxxx → real names ──
+            if pii_masking and deanonymize_tool and generated_sql:
+                sql_before = generated_sql
+                generated_sql = await pii_deanonymize(
+                    generated_sql,
+                    tool=deanonymize_tool,
+                    session_id=session_id,
+                )
+                logger.info(
+                    "planner deanon SQL: changed=%s, before[50:]=%r, after[50:]=%r",
+                    sql_before != generated_sql,
+                    sql_before[-50:],
+                    generated_sql[-50:],
+                )
+                if purpose:
+                    purpose_before = purpose
+                    purpose = await pii_deanonymize(
+                        purpose,
+                        tool=deanonymize_tool,
+                        session_id=session_id,
+                    )
+                    logger.info(
+                        "planner deanon purpose: changed=%s",
+                        purpose_before != purpose,
+                    )
+
             return {
                 **updates,
                 "sql": generated_sql,
-                "purpose": data.get("purpose", ""),
+                "purpose": purpose,
                 "format": data.get("format", "table"),
                 "error": "",
                 "messages": [response],
@@ -181,7 +190,7 @@ def make_planner_node(
                         request={"question": user_q[:1000]},
                         result={
                             "sql": generated_sql[:500],
-                            "purpose": data.get("purpose", ""),
+                            "purpose": purpose,
                             "format": data.get("format", ""),
                         },
                         sql_len=len(generated_sql),

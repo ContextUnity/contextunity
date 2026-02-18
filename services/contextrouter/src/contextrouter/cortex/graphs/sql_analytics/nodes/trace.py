@@ -37,7 +37,7 @@ def make_reflect_node():
 
         # _steps is accumulated by every node via operator.add reducer
         raw_steps = state.get("_steps") or []
-        has_pii = bool(state.get("_original_rows"))
+        has_pii = bool(metadata.get("session_id"))
 
         # ── Build rich steps for ContextView ──
         # Convert flat _steps (from helpers.step()) into the format that
@@ -176,6 +176,15 @@ def make_reflect_node():
             detail = e.details() if hasattr(e, "details") else str(e)
             code = e.code() if hasattr(e, "code") else ""
             logger.warning("Brain trace failed [%s]: %s", code or type(e).__name__, detail)
+        # ── Destroy PII session to wipe keys from RAM ──
+        if has_pii and metadata.get("session_id"):
+            try:
+                destroy_tool = get_tool("destroy_privacy_session")
+                if destroy_tool:
+                    await destroy_tool.ainvoke({"session_id": metadata["session_id"]})
+                    logger.debug("Destroyed PII session '%s'", metadata["session_id"])
+            except Exception as e:
+                logger.debug("PII session cleanup: %s", e)
 
         return {}
 

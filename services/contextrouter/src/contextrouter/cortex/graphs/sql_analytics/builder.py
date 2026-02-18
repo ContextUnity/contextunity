@@ -2,10 +2,12 @@
 
 Assembles nodes into the LangGraph pipeline:
 
-    planner → execute_sql → anonymize_results → verifier
-    → visualizer → deanonymize_results → reflect → END
+    planner (anon→LLM→deanon) → execute_sql
+    → verifier (anon→LLM→deanon) → visualizer (anon→LLM→deanon)
+    → reflect → END
 
-Nodes are factory-created to encapsulate their dependencies.
+Each LLM node handles PII atomically: anonymize input, call LLM, deanonymize output.
+No separate privacy nodes needed.
 """
 
 from __future__ import annotations
@@ -16,8 +18,6 @@ from typing import Any
 from langgraph.graph import END, StateGraph
 
 from contextrouter.cortex.graphs.sql_analytics.nodes import (
-    make_anonymize_node,
-    make_deanonymize_node,
     make_execute_node,
     make_planner_node,
     make_reflect_node,
@@ -61,11 +61,9 @@ def build_sql_analytics_graph(config: dict) -> Any:
     # Resolve PII masking tools
     anonymize_tool = None
     deanonymize_tool = None
-    destroy_session_tool = None
     if pii_masking:
         anonymize_tool = all_tools.get("anonymize_text")
         deanonymize_tool = all_tools.get("deanonymize_text")
-        destroy_session_tool = all_tools.get("destroy_privacy_session")
         if not anonymize_tool or not deanonymize_tool:
             logger.warning("pii_masking=True but privacy tools not found — PII masking disabled")
             pii_masking = False
@@ -84,26 +82,28 @@ def build_sql_analytics_graph(config: dict) -> Any:
         pii_masking,
     )
 
-    # 3. Create nodes via factories
+    # 3. Create nodes — each LLM node handles PII atomically
     planner = make_planner_node(
         planner_prompt=planner_prompt,
         default_model_key=default_model_key,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
+        deanonymize_tool=deanonymize_tool,
     )
     executor = make_execute_node(sql_tool=sql_tool, tool_names=tool_names)
-    anonymize = make_anonymize_node(pii_masking=pii_masking, anonymize_tool=anonymize_tool)
     verifier = make_verifier_node(
         verifier_prompt=verifier_prompt,
         default_model_key=default_model_key,
+        pii_masking=pii_masking,
+        anonymize_tool=anonymize_tool,
+        deanonymize_tool=deanonymize_tool,
     )
     visualizer = make_visualizer_node(
         visualizer_prompt=visualizer_prompt,
         default_model_key=default_model_key,
-    )
-    deanonymize = make_deanonymize_node(
+        pii_masking=pii_masking,
+        anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
-        destroy_session_tool=destroy_session_tool,
     )
     reflect = make_reflect_node()
 
@@ -133,7 +133,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
                     return "visualizer"
                 return "reflect"
             return "planner"
-        return "anonymize_results" if pii_masking else "verifier"
+        return "verifier"
 
     def after_verifier(state):
         val = state.get("validation", {})
@@ -147,18 +147,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     workflow.add_conditional_edges("planner", after_planner)
     workflow.add_conditional_edges("execute_sql", after_execute)
     workflow.add_conditional_edges("verifier", after_verifier)
-
-    if pii_masking:
-        # Full pipeline: ... → anonymize → verifier → visualizer → deanonymize → ...
-        workflow.add_node("anonymize_results", anonymize)
-        workflow.add_node("deanonymize_results", deanonymize)
-        workflow.add_edge("anonymize_results", "verifier")
-        workflow.add_edge("visualizer", "deanonymize_results")
-        workflow.add_edge("deanonymize_results", "reflect")
-    else:
-        # No privacy nodes: ... → verifier → visualizer → reflect
-        workflow.add_edge("visualizer", "reflect")
-
+    workflow.add_edge("visualizer", "reflect")
     workflow.add_edge("reflect", END)
 
     return workflow.compile()

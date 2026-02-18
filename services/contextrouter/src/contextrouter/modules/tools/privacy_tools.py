@@ -58,7 +58,11 @@ def _get_grpc_stub():
 
 
 def _grpc_call(rpc_name: str, payload: dict) -> dict:
-    """Make a gRPC call to ZeroService and return response payload."""
+    """Make a gRPC call to ZeroService and return response payload.
+
+    Raises:
+        RuntimeError: If Zero returns an error payload.
+    """
     from contextcore import ContextUnit, context_unit_pb2
     from contextcore.token_utils import create_grpc_metadata_with_token
     from contextcore.tokens import ContextToken
@@ -84,7 +88,15 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
     resp = rpc(req, metadata=metadata)
 
     resp_unit = ContextUnit.from_protobuf(resp)
-    return resp_unit.payload or {}
+    result = resp_unit.payload or {}
+
+    # Check for error responses — Zero wraps errors in ContextUnit payloads
+    if "error" in result:
+        error_msg = result.get("error", "Unknown Zero error")
+        logger.error("Zero %s failed: %s", rpc_name, error_msg)
+        raise RuntimeError(f"Zero {rpc_name}: {error_msg}")
+
+    return result
 
 
 def _use_rpc() -> bool:

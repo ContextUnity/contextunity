@@ -1,7 +1,7 @@
 """SQL analytics graph — full pipeline for data analysis.
 
-    planner → execute_sql → anonymize_results → verifier
-    → visualizer → deanonymize_results → reflect → END
+    planner (anon→LLM→deanon) → execute_sql → verifier (anon→LLM→deanon)
+    → visualizer (anon→LLM→deanon) → reflect → END
 
 Usage:
     from contextrouter.cortex.graphs.sql_analytics import build_sql_analytics_graph

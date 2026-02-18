@@ -12,8 +12,9 @@ from langgraph.graph.message import add_messages
 class SqlAnalyticsState(TypedDict):
     """State for SQL analytics graph.
 
-    Flow: planner → execute_sql → anonymize_results → verifier → visualizer
-          → deanonymize_results → reflect → END
+    Flow: planner → execute_sql → verifier → visualizer → reflect → END
+
+    Each LLM node handles PII atomically (anonymize→LLM→deanonymize).
     """
 
     messages: Annotated[Sequence[BaseMessage], add_messages]
@@ -32,7 +33,6 @@ class SqlAnalyticsState(TypedDict):
     retry_count: int
     _start_ts: float
     _token_usage: dict[str, Any]  # accumulated {input_tokens, output_tokens, total_cost}
-    _original_rows: list[dict[str, Any]]  # pre-anonymization rows for deanonymize
 
     # Trace — each node appends its step record via operator.add reducer
     _steps: Annotated[list[dict[str, Any]], operator.add]

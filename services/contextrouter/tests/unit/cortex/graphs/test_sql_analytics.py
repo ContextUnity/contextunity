@@ -35,7 +35,6 @@ class TestSqlAnalyticsState:
             "retry_count",
             "_start_ts",
             "_token_usage",
-            "_original_rows",
             "_steps",
         }
         assert required.issubset(annotations.keys()), (
