@@ -20,9 +20,10 @@ class MessagePayload(BaseModel):
 class ExecuteDispatcherPayload(BaseModel):
     """Payload for ExecuteDispatcher RPC.
 
+    tenant_id is derived from the ContextToken (single point of truth).
+
     Request payload structure:
     {
-        "tenant_id": "abc",
         "messages": [{"role": "user", "content": "..."}],
         "session_id": "optional",
         "platform": "api",
@@ -33,7 +34,6 @@ class ExecuteDispatcherPayload(BaseModel):
     }
     """
 
-    tenant_id: str = Field(..., min_length=1, description="Tenant identifier")
     messages: list[MessagePayload] = Field(..., description="List of messages")
     session_id: str = Field(default="default", description="Session identifier")
     platform: str = Field(default="grpc", description="Platform identifier")
@@ -93,17 +93,16 @@ class ExecuteAgentPayload(BaseModel):
     """Payload for ExecuteAgent RPC.
 
     Execute a specific named graph/agent.
+    tenant_id is derived from the ContextToken (single point of truth).
 
     Request payload structure:
     {
-        "tenant_id": "nszu",
         "agent_id": "nszu_analyst",  # Graph name
         "input": {"messages": [...]},
         "config": {"configurable": {...}}
     }
     """
 
-    tenant_id: str = Field(..., description="Tenant identifier")
     agent_id: str = Field(..., description="Agent/Graph identifier")
     input: dict[str, Any] = Field(..., description="Input state for the graph")
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")

@@ -31,6 +31,13 @@ from contextrouter.service.security import sanitize_for_struct, validate_dispatc
 logger = get_context_unit_logger(__name__)
 
 
+def _resolve_tenant_id(token) -> str:
+    """Derive tenant_id from token. Token is the single point of truth."""
+    if token and getattr(token, "allowed_tenants", ()):
+        return token.allowed_tenants[0]
+    return "default"
+
+
 class ExecutionMixin:
     """Mixin providing ExecuteAgent, ExecuteDispatcher, StreamDispatcher handlers."""
 
@@ -47,25 +54,26 @@ class ExecutionMixin:
         except Exception as e:
             raise ValueError(f"Invalid payload: {e}") from e
 
-        token = validate_dispatcher_access(unit, context, tenant_id=params.tenant_id)
+        token = validate_dispatcher_access(unit, context)
+        tenant_id = _resolve_tenant_id(token)
 
         graph_name = params.agent_id
 
         # Resolve graph from registry
         if not graph_registry.has(graph_name):
-            mapped_name = self._project_graphs.get(params.tenant_id)
+            mapped_name = self._project_graphs.get(tenant_id)
             if mapped_name and mapped_name == graph_name:
                 pass
             elif project_graph := self._project_graphs.get(graph_name):
                 graph_name = project_graph
             else:
                 if not graph_registry.has(graph_name):
-                    default_graph = self._project_graphs.get(params.tenant_id)
+                    default_graph = self._project_graphs.get(tenant_id)
                     if default_graph:
                         logger.info(
                             "Using default graph '%s' for tenant '%s'",
                             default_graph,
-                            params.tenant_id,
+                            tenant_id,
                         )
                         graph_name = default_graph
                     else:
@@ -75,7 +83,7 @@ class ExecutionMixin:
         graph = builder()
 
         # Inject project config to preserve agent persona
-        project_config = self._project_configs.get(params.tenant_id, {})
+        project_config = self._project_configs.get(tenant_id, {})
         execution_input = params.input.copy()
         metadata = execution_input.get("metadata", {})
         if not isinstance(metadata, dict):
@@ -84,7 +92,7 @@ class ExecutionMixin:
         if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
             metadata["system_prompt"] = project_config["planner_prompt"]
         # Ensure trace node sees tenant/agent from top-level params
-        metadata.setdefault("tenant_id", params.tenant_id or "default")
+        metadata.setdefault("tenant_id", tenant_id)
         metadata.setdefault("agent_id", params.agent_id or "")
         execution_input["metadata"] = metadata
 
@@ -172,20 +180,21 @@ class ExecutionMixin:
         except Exception as e:
             raise ValueError(f"Invalid payload: {e}") from e
 
-        token = validate_dispatcher_access(unit, context, tenant_id=params.tenant_id)
+        token = validate_dispatcher_access(unit, context)
+        tenant_id = _resolve_tenant_id(token)
 
         graph_name = params.agent_id
 
         # Resolve graph (same logic as ExecuteAgent)
         if not graph_registry.has(graph_name):
-            mapped_name = self._project_graphs.get(params.tenant_id)
+            mapped_name = self._project_graphs.get(tenant_id)
             if mapped_name and mapped_name == graph_name:
                 pass
             elif project_graph := self._project_graphs.get(graph_name):
                 graph_name = project_graph
             else:
                 if not graph_registry.has(graph_name):
-                    default_graph = self._project_graphs.get(params.tenant_id)
+                    default_graph = self._project_graphs.get(tenant_id)
                     if default_graph:
                         graph_name = default_graph
                     else:
@@ -195,7 +204,7 @@ class ExecutionMixin:
         graph = builder()
 
         # Inject project config
-        project_config = self._project_configs.get(params.tenant_id, {})
+        project_config = self._project_configs.get(tenant_id, {})
         execution_input = params.input.copy()
         metadata = execution_input.get("metadata", {})
         if not isinstance(metadata, dict):
@@ -203,7 +212,7 @@ class ExecutionMixin:
         if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
             metadata["system_prompt"] = project_config["planner_prompt"]
         # Ensure trace node sees tenant/agent from top-level params
-        metadata.setdefault("tenant_id", params.tenant_id or "default")
+        metadata.setdefault("tenant_id", tenant_id)
         metadata.setdefault("agent_id", params.agent_id or "")
         execution_input["metadata"] = metadata
 
@@ -342,7 +351,8 @@ class ExecutionMixin:
         except Exception as e:
             raise ValueError(f"Invalid payload: {e}") from e
 
-        token = validate_dispatcher_access(unit, context, tenant_id=params.tenant_id)
+        token = validate_dispatcher_access(unit, context)
+        tenant_id = _resolve_tenant_id(token)
 
         messages = [{"role": msg.role, "content": msg.content} for msg in params.messages]
 
@@ -352,7 +362,7 @@ class ExecutionMixin:
             guard_result = await self._guard.check_input(
                 last_user_msg,
                 request_id=str(unit.trace_id),
-                tenant=params.tenant_id or "",
+                tenant=tenant_id,
             )
             if guard_result.blocked:
                 raise PermissionError(f"Shield blocked: {guard_result.reason}")
@@ -362,7 +372,7 @@ class ExecutionMixin:
         if params.model_key:
             dispatch_metadata["model_key"] = params.model_key
 
-        project_config = self._project_configs.get(params.tenant_id, {})
+        project_config = self._project_configs.get(tenant_id, {})
         if project_config.get("planner_prompt"):
             dispatch_metadata["system_prompt"] = project_config["planner_prompt"]
 
@@ -370,7 +380,7 @@ class ExecutionMixin:
         try:
             result = await invoke_dispatcher(
                 messages=messages,
-                tenant_id=params.tenant_id,
+                tenant_id=tenant_id,
                 session_id=params.session_id,
                 platform=params.platform,
                 metadata=dispatch_metadata,
@@ -440,7 +450,8 @@ class ExecutionMixin:
         except Exception as e:
             raise ValueError(f"Invalid payload: {e}") from e
 
-        token = validate_dispatcher_access(unit, context, tenant_id=params.tenant_id)
+        token = validate_dispatcher_access(unit, context)
+        tenant_id = _resolve_tenant_id(token)
 
         messages = [{"role": msg.role, "content": msg.content} for msg in params.messages]
 
@@ -450,7 +461,7 @@ class ExecutionMixin:
             guard_result = await self._guard.check_input(
                 last_user_msg,
                 request_id=str(unit.trace_id),
-                tenant=params.tenant_id or "",
+                tenant=tenant_id,
             )
             if guard_result.blocked:
                 raise PermissionError(f"Shield blocked: {guard_result.reason}")
@@ -459,7 +470,7 @@ class ExecutionMixin:
         try:
             async for event in stream_dispatcher(
                 messages=messages,
-                tenant_id=params.tenant_id,
+                tenant_id=tenant_id,
                 session_id=params.session_id,
                 platform=params.platform,
                 metadata=params.metadata,

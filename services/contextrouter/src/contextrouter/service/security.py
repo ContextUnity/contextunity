@@ -30,9 +30,10 @@ def sanitize_for_struct(obj: object) -> object:
 
 
 def validate_dispatcher_access(
-    unit: ContextUnit, context, tenant_id: str | None = None
+    unit: ContextUnit,
+    context,
 ) -> object | None:
-    """Validate dispatcher access token, scopes, and tenant access."""
+    """Validate dispatcher access token, scopes, and unit access."""
     token = extract_token_from_grpc_metadata(context)
     config = get_core_config()
 
@@ -62,13 +63,6 @@ def validate_dispatcher_access(
             tb.verify_unit_access(token, unit, operation="read")
         except PermissionError as e:
             raise PermissionError(str(e)) from e
-
-    # Tenant access validation
-    if tenant_id is not None and not token.can_access_tenant(tenant_id):
-        raise PermissionError(
-            f"Token not authorized for tenant '{tenant_id}'. "
-            f"Allowed tenants: {list(token.allowed_tenants) or 'none'}"
-        )
 
     return token
 
