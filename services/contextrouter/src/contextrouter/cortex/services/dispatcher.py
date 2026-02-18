@@ -227,6 +227,7 @@ class DispatcherService:
         )
         config["callbacks"] = callbacks
 
+        meta = metadata or {}
         with trace_context(
             session_id=session_id,
             platform=platform,
@@ -234,7 +235,10 @@ class DispatcherService:
             user_id=effective_user_id,
             trace_id=trace_id,
             trace_input={"messages": messages},
-            trace_metadata=metadata,
+            trace_metadata=meta,
+            tenant_id=tenant_id,
+            agent_id=meta.get("agent_id"),
+            graph_name=meta.get("graph_name"),
         ):
             result = await self._graph.ainvoke(state, config=config)
         return result
@@ -304,6 +308,7 @@ class DispatcherService:
         )
         config["callbacks"] = callbacks
 
+        meta = metadata or {}
         with trace_context(
             session_id=session_id,
             platform=platform,
@@ -311,7 +316,10 @@ class DispatcherService:
             user_id=effective_user_id,
             trace_id=trace_id,
             trace_input={"messages": messages},
-            trace_metadata=metadata,
+            trace_metadata=meta,
+            tenant_id=tenant_id,
+            agent_id=meta.get("agent_id"),
+            graph_name=meta.get("graph_name"),
         ):
             async for event in self._graph.astream(state, config=config):
                 yield event

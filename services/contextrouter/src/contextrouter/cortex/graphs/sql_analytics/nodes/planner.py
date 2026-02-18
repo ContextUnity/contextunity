@@ -77,19 +77,35 @@ def make_planner_node(
             metadata = {**metadata, "session_id": session_id}
             updates["metadata"] = metadata
 
+        sub_steps: list[dict] = []
+
         if pii_masking and anonymize_tool:
+            anon_timer = StepTimer()
             masked_history = []
-            for msg in history:
-                if isinstance(msg, HumanMessage):
-                    masked_text = await pii_anonymize(
-                        msg.content,
-                        tool=anonymize_tool,
-                        session_id=session_id,
-                    )
-                    masked_history.append(HumanMessage(content=masked_text))
-                else:
-                    masked_history.append(msg)
+            original_texts: list[str] = []
+            masked_texts: list[str] = []
+            with anon_timer:
+                for msg in history:
+                    if isinstance(msg, HumanMessage):
+                        original_texts.append(msg.content[:200])
+                        masked_text = await pii_anonymize(
+                            msg.content,
+                            tool=anonymize_tool,
+                            session_id=session_id,
+                        )
+                        masked_texts.append(masked_text[:200])
+                        masked_history.append(HumanMessage(content=masked_text))
+                    else:
+                        masked_history.append(msg)
             history = masked_history
+            sub_steps.append(
+                step(
+                    "pii_anonymize",
+                    timer=anon_timer,
+                    request={"messages": len(original_texts), "sample": original_texts[:2]},
+                    result={"masked_sample": masked_texts[:2]},
+                )
+            )
 
         if state.get("error") and state.get("sql"):
             history.append(
@@ -109,9 +125,9 @@ def make_planner_node(
                 )
             )
 
-        timer = StepTimer()
+        llm_timer = StepTimer()
         try:
-            with timer:
+            with llm_timer:
                 response, usage = await invoke_model(llm, [sys_msg, *history])
             data = extract_json(response.content)
             logger.info(
@@ -124,7 +140,23 @@ def make_planner_node(
 
             token_acc = acc_tokens(state, usage)
 
+            sub_steps.append(
+                step(
+                    "planner_llm",
+                    timer=llm_timer,
+                    request={"question": user_q[:1000], "model": str(model_key)},
+                    result={
+                        "keys": list(data.keys())[:5] if data else [],
+                        "sql_len": len(data.get("sql", "")) if data else 0,
+                        "raw_preview": response.content[:300],
+                    },
+                    tokens=usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
+                    cost_usd=usage.get("total_cost", 0),
+                )
+            )
+
             if not data:
+                sub_steps.append(step("planner", status="error", reason="json_parse_failed"))
                 return {
                     **updates,
                     "error": "Failed to parse JSON response from planner",
@@ -132,16 +164,7 @@ def make_planner_node(
                     "retry_count": current_retry,
                     "iteration": current_retry + 1,
                     "_token_usage": token_acc,
-                    "_steps": [
-                        step(
-                            "planner",
-                            status="error",
-                            reason="json_parse_failed",
-                            timer=timer,
-                            request={"question": user_q[:1000]},
-                            result={"raw": response.content[:500]},
-                        )
-                    ],
+                    "_steps": sub_steps,
                 }
 
             generated_sql = data.get("sql", "")
@@ -149,29 +172,29 @@ def make_planner_node(
 
             # ── Deanonymize SQL output — restore PER_xxxx → real names ──
             if pii_masking and deanonymize_tool and generated_sql:
+                deanon_timer = StepTimer()
                 sql_before = generated_sql
-                generated_sql = await pii_deanonymize(
-                    generated_sql,
-                    tool=deanonymize_tool,
-                    session_id=session_id,
-                )
-                logger.info(
-                    "planner deanon SQL: changed=%s, before[50:]=%r, after[50:]=%r",
-                    sql_before != generated_sql,
-                    sql_before[-50:],
-                    generated_sql[-50:],
-                )
-                if purpose:
-                    purpose_before = purpose
-                    purpose = await pii_deanonymize(
-                        purpose,
+                with deanon_timer:
+                    generated_sql = await pii_deanonymize(
+                        generated_sql,
                         tool=deanonymize_tool,
                         session_id=session_id,
                     )
-                    logger.info(
-                        "planner deanon purpose: changed=%s",
-                        purpose_before != purpose,
+                sql_changed = sql_before != generated_sql
+                logger.info(
+                    "planner deanon SQL: changed=%s, before[50:]=%r, after[50:]=%r",
+                    sql_changed,
+                    sql_before[-50:],
+                    generated_sql[-50:],
+                )
+                sub_steps.append(
+                    step(
+                        "pii_deanonymize_sql",
+                        timer=deanon_timer,
+                        request={"sql_preview": sql_before[:200]},
+                        result={"changed": sql_changed, "sql_preview": generated_sql[:200]},
                     )
+                )
 
             return {
                 **updates,
@@ -183,33 +206,22 @@ def make_planner_node(
                 "retry_count": current_retry,
                 "iteration": current_retry + 1,
                 "_token_usage": token_acc,
-                "_steps": [
-                    step(
-                        "planner",
-                        timer=timer,
-                        request={"question": user_q[:1000]},
-                        result={
-                            "sql": generated_sql[:500],
-                            "purpose": purpose,
-                            "format": data.get("format", ""),
-                        },
-                        sql_len=len(generated_sql),
-                    )
-                ],
+                "_steps": sub_steps,
             }
         except Exception as e:
+            sub_steps.append(
+                step(
+                    "planner_llm",
+                    status="error",
+                    timer=llm_timer if "llm_timer" in dir() else None,
+                    request={"question": user_q[:1000]},
+                )
+            )
             return {
                 **updates,
                 "error": str(e),
                 "retry_count": current_retry,
-                "_steps": [
-                    step(
-                        "planner",
-                        status="error",
-                        timer=timer,
-                        request={"question": user_q[:1000]},
-                    )
-                ],
+                "_steps": sub_steps,
             }
 
     return planner_node

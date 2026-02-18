@@ -1,13 +1,16 @@
 """Visualizer node — formats SQL results into UI components.
 
-Splits generation into up to 3 parallel, specialised LLM calls:
-  1. report  — title, KPI cards, conclusion text
-  2. table   — table with columns, formats, links
-  3. chart   — ECharts bar/line/pie chart
+Supports two execution modes:
 
-Each sub-call receives the same data context but a focused system prompt.
-Results are merged into a single ordered component list.
-Token usage is accumulated across all sub-calls.
+1. **Parallel mode** (fast, ~10-15s) — when project provides ``visualizer_sub_prompts``
+   dict with focused prompts for report / table / chart.  Each sub-call runs
+   concurrently via ``asyncio.gather``, results are merged.
+
+2. **Single mode** (slower, ~30-50s) — falls back to one LLM call with
+   ``visualizer_prompt`` when sub-prompts are not provided.
+
+The prompts themselves are business logic — they come from the project
+registration config, never hardcoded here.
 """
 
 from __future__ import annotations
@@ -33,65 +36,12 @@ from contextrouter.modules.models import model_registry
 
 logger = logging.getLogger(__name__)
 
-# ── Sub-prompts ────────────────────────────────────────────────────
 
-_REPORT_PROMPT = """Ти генеруєш ТІЛЬКИ текстовий звіт та KPI-картки. НЕ генеруй таблиці чи графіки.
-
-## Компоненти які ти повертаєш:
-1. **text** — заголовок (1 рядок): {{"type": "text", "content": "## Назва"}}
-2. **kpi_cards** — KPI картки з РЕАЛЬНИХ даних: {{"type": "kpi_cards", "cards": [{{"label": "...", "value": 123}}]}}
-3. **text** — висновок: 2-3 речення аналізу (тренди, аномалії, порівняння). Починай з "**Висновок:**".
-
-## Правила:
-- ВСІ значення з РЕАЛЬНИХ даних, нічого не вигадуй.
-- Лейбли KPI ЗАВЖДИ українською.
-- Формат чисел: використовуй "{{"format": "number"}}" / "currency" / "percent" для кожної картки.
-- Кольори: #6366f1 (primary), #ef4444 (red), #22c55e (green), #eab308 (yellow).
-
-Відповідай JSON: {{"components": [...]}}"""
-
-_TABLE_PROMPT = """Ти генеруєш ТІЛЬКИ таблицю. НЕ генеруй текст, KPI чи графіки.
-
-## Формат:
-{{"type": "table", "columns": [
-  {{"key": "col_name", "label": "Назва Українською", "format": "number|currency|percent"}},
-  ...
-], "rows": [...КОПІЮЙ РЯДКИ З Data...]}}
-
-## Правила:
-- table.rows = рядки з Data (до 100). Не повертай порожні rows!
-- Колонки label ЗАВЖДИ українською.
-- КОЖНА числова колонка: format "number", "currency" або "percent".
-- НЕ показуй службові колонки (rn, doctor_id, department_id) — але включай їх в rows для посилань.
-- Колонки підтримують `link_template`: {{"key": "doctor_name", "label": "Лікар", "link_template": "/doctor/{{{{doctor_id}}}}/"}}
-
-Відповідай JSON: {{"components": [...]}}"""
-
-_CHART_PROMPT = """Ти генеруєш ТІЛЬКИ графіки (ECharts). НЕ генеруй текст, таблиці чи KPI.
-
-## Типи:
-1. **bar_chart** — {{"type": "bar_chart", "title": "...", "echarts_option": {{...}}}}
-2. **line_chart** — {{"type": "line_chart", "title": "...", "echarts_option": {{...}}}}
-3. **pie_chart** — {{"type": "pie_chart", "title": "...", "echarts_option": {{...}}}}
-
-## КРИТИЧНО для кольорів (ТЕМНА ТЕМА!):
-- ОБОВ'ЯЗКОВО додай "color" масив на верхньому рівні echarts_option:
-  "color": ["#6366f1", "#22c55e", "#eab308", "#ef4444", "#06b6d4", "#f97316", "#8b5cf6", "#ec4899"]
-- Для pie_chart: кожен елемент data ПОВИНЕН мати itemStyle: {{"color": "#..."}} з ЯСКРАВИМ кольором.
-- НІКОЛИ не використовуй темні кольори (#000, #111, #1e293b тощо) — вони невидимі на темному фоні!
-
-## Правила:
-- ОБОВ'ЯЗКОВО включай ключ "echarts_option" з повним ECharts option об'єктом.
-- БЕРИ РЕАЛЬНІ ЧИСЛА з Data. Нічого не вигадуй.
-- Обирай ОДИН найкращий тип графіка для цих даних.
-- Title українською.
-- Додай tooltip та legend.
-
-Відповідай JSON: {{"components": [...]}}"""
+# ── Heuristics ──────────────────────────────────────────────────────
 
 
 def _needs_chart(rows: list, columns: list) -> bool:
-    """Heuristic: charts are useful when there are numeric columns and >1 row."""
+    """Charts are useful when there are numeric columns and >1 row."""
     if len(rows) < 2:
         return False
     numeric_count = 0
@@ -113,9 +63,13 @@ def _needs_table(rows: list) -> bool:
     return len(rows) > 0
 
 
+# ── Node factory ────────────────────────────────────────────────────
+
+
 def make_visualizer_node(
     *,
     visualizer_prompt: str | None,
+    visualizer_sub_prompts: dict[str, str] | None = None,
     default_model_key: str | None,
     pii_masking: bool = False,
     anonymize_tool: BaseTool | None = None,
@@ -123,16 +77,35 @@ def make_visualizer_node(
 ):
     """Create the visualizer node closure.
 
-    Splits work into parallel sub-calls (report, table, chart),
-    merges results, and accumulates token usage.
+    Args:
+        visualizer_prompt: Single system prompt (fallback / single mode).
+        visualizer_sub_prompts: Optional dict ``{"report": ..., "table": ...,
+            "chart": ...}`` for parallel execution.
+        default_model_key: Fallback model key.
+        pii_masking: Whether to anonymize data before sending to LLM.
+        anonymize_tool: Tool for PII anonymization.
+        deanonymize_tool: Tool for PII deanonymization.
     """
+    # Decide mode at build time
+    use_parallel = bool(
+        visualizer_sub_prompts
+        and isinstance(visualizer_sub_prompts, dict)
+        and "report" in visualizer_sub_prompts
+    )
+
+    if use_parallel:
+        logger.info(
+            "Visualizer: parallel mode (sub-prompts: %s)", list(visualizer_sub_prompts.keys())
+        )
+    else:
+        logger.info("Visualizer: single-call mode")
 
     async def visualizer_node(state: SqlAnalyticsState):
         sql_result = state.get("sql_result") or {}
         rows = sql_result.get("rows", []) if isinstance(sql_result, dict) else []
         columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
 
-        if not visualizer_prompt:
+        if not visualizer_prompt and not use_parallel:
             col_objs = [{"key": c, "label": c} for c in columns] if columns else []
             return {
                 "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
@@ -141,15 +114,15 @@ def make_visualizer_node(
 
         metadata = state.get("metadata") or {}
 
+        # User question context
         user_q = "Results available."
         for m in reversed(state["messages"]):
             if isinstance(m, HumanMessage):
                 user_q = m.content
                 break
 
-        # ── Build shared data context ──
+        # Build shared data context
         summary = _compute_summary(rows, columns)
-
         if len(rows) <= 50:
             data_rows = rows
             data_note = f"All {len(rows)} rows"
@@ -161,131 +134,190 @@ def make_visualizer_node(
 
         # ── PII anonymize shared context ──
         session_id = metadata.get("session_id", "")
+        sub_steps: list[dict] = []
         if pii_masking:
-            data_context = await pii_anonymize(
-                data_context,
-                tool=anonymize_tool,
-                session_id=session_id,
+            anon_timer = StepTimer()
+            ctx_before = data_context[:200]
+            with anon_timer:
+                data_context = await pii_anonymize(
+                    data_context,
+                    tool=anonymize_tool,
+                    session_id=session_id,
+                )
+            sub_steps.append(
+                step(
+                    "pii_anonymize",
+                    timer=anon_timer,
+                    request={"context_preview": ctx_before},
+                    result={"masked_preview": data_context[:200]},
+                )
             )
 
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
-        # ── Determine which sub-calls to run ──
-        tasks: dict[str, str] = {"report": _REPORT_PROMPT}
-        if _needs_table(rows):
-            tasks["table"] = _TABLE_PROMPT
-        if _needs_chart(rows, columns):
-            tasks["chart"] = _CHART_PROMPT
-
         timer = StepTimer()
         try:
-            with timer:
-                results = await _run_parallel_calls(llm, tasks, data_context)
-
-            # ── Merge components in order: report → chart → table → conclusion ──
-            all_components: list[dict] = []
-            total_usage: dict[str, Any] = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
-            sub_details: dict[str, Any] = {}
-
-            for call_name in ("report", "chart", "table"):
-                if call_name not in results:
-                    continue
-                comps, usage = results[call_name]
-                _acc_usage(total_usage, usage)
-                sub_details[call_name] = len(comps)
-
-                for comp in comps:
-                    if not isinstance(comp, dict):
-                        continue
-                    # Report: title goes first, conclusion goes last
-                    if call_name == "report":
-                        all_components.append(comp)
-                    elif call_name == "chart":
-                        all_components.append(comp)
-                    elif call_name == "table":
-                        # Only inject raw rows as fallback if LLM returned empty
-                        if comp.get("type") == "table" and not comp.get("rows") and rows:
-                            comp["rows"] = rows[:200]
-                        all_components.append(comp)
-
-            # ── Single-pass PII deanonymize after merge ──
-            if pii_masking and all_components:
-                all_components = await _deanonymize_components(
-                    all_components,
-                    deanonymize_tool,
-                    session_id,
+            if use_parallel:
+                comps, usage, sub_steps = await _parallel_path(
+                    llm,
+                    visualizer_sub_prompts,
+                    data_context,
+                    rows,
+                    columns,
+                    timer,
+                    sub_steps,
+                    model_key,
+                )
+            else:
+                comps, usage, sub_steps = await _single_path(
+                    llm,
+                    visualizer_prompt,
+                    data_context,
+                    rows,
+                    user_q,
+                    timer,
+                    sub_steps,
+                    model_key,
                 )
 
-            # Reorder: text header first, conclusion text last
-            header = [
-                c
-                for c in all_components
-                if c.get("type") == "text" and "Висновок" not in str(c.get("content", ""))
-            ]
-            kpis = [c for c in all_components if c.get("type") == "kpi_cards"]
-            charts = [
-                c
-                for c in all_components
-                if c.get("type") in ("bar_chart", "line_chart", "pie_chart")
-            ]
-            tables = [c for c in all_components if c.get("type") == "table"]
-            conclusions = [
-                c
-                for c in all_components
-                if c.get("type") == "text" and "Висновок" in str(c.get("content", ""))
-            ]
-            other = [
-                c for c in all_components if c not in header + kpis + charts + tables + conclusions
-            ]
-
-            ordered = header + kpis + tables + charts + conclusions + other
-            comp_types = [c.get("type") for c in ordered][:8]
+            # ── PII deanonymize after generation ──
+            if pii_masking and comps:
+                deanon_timer = StepTimer()
+                count_before = len(comps)
+                with deanon_timer:
+                    comps = await _deanonymize_components(
+                        comps,
+                        deanonymize_tool,
+                        session_id,
+                    )
+                sub_steps.append(
+                    step(
+                        "pii_deanonymize",
+                        timer=deanon_timer,
+                        request={"components_count": count_before},
+                        result={"components_count": len(comps)},
+                    )
+                )
 
             return {
-                "components": ordered,
+                "components": comps,
                 "messages": [
                     AIMessage(
-                        content=json.dumps(
-                            {"components": ordered}, ensure_ascii=False, default=str
-                        )[:2000]
+                        content=json.dumps({"components": comps}, ensure_ascii=False, default=str)[
+                            :2000
+                        ]
                     )
                 ],
-                "_token_usage": acc_tokens(state, total_usage),
-                "_steps": [
-                    step(
-                        "visualizer",
-                        timer=timer,
-                        request={
-                            "question": user_q[:500],
-                            "row_count": len(rows),
-                            "parallel_calls": list(tasks.keys()),
-                        },
-                        result={
-                            "components": comp_types,
-                            "count": len(ordered),
-                            "sub_calls": sub_details,
-                        },
-                        components=len(ordered),
-                    )
-                ],
+                "_token_usage": acc_tokens(state, usage),
+                "_steps": sub_steps,
             }
         except Exception as e:
             logger.error("Visualizer failed: %s", e)
+            sub_steps.append(
+                step("visualizer", status="error", timer=timer if "timer" in dir() else None)
+            )
             col_objs = [{"key": c, "label": c} for c in columns] if columns else []
             return {
                 "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
-                "_steps": [
-                    step(
-                        "visualizer",
-                        status="error",
-                        timer=timer,
-                        request={"question": user_q[:500]},
-                    )
-                ],
+                "_steps": sub_steps,
             }
 
     return visualizer_node
+
+
+# ── Execution paths ─────────────────────────────────────────────────
+
+
+async def _single_path(
+    llm: Any,
+    prompt: str,
+    data_context: str,
+    rows: list,
+    user_q: str,
+    timer: StepTimer,
+    sub_steps: list[dict],
+    model_key: str | None,
+) -> tuple[list[dict], dict, list[dict]]:
+    """Single LLM call path."""
+    messages = [SystemMessage(content=prompt), HumanMessage(content=data_context)]
+
+    with timer:
+        response, usage = await invoke_model(llm, messages)
+
+    data = extract_json(response.content)
+    comps = data.get("components", []) if data else []
+
+    # Inject full rows into table components (LLM only saw a sample)
+    for comp in comps:
+        if isinstance(comp, dict) and comp.get("type") == "table" and rows:
+            comp["rows"] = rows[:200]
+
+    comp_types = [c.get("type") for c in comps if isinstance(c, dict)][:5]
+    sub_steps.append(
+        step(
+            "visualizer",
+            timer=timer,
+            request={"question": user_q[:500], "row_count": len(rows)},
+            result={"components": comp_types, "count": len(comps)},
+            components=len(comps),
+        )
+    )
+    return comps, usage, sub_steps
+
+
+async def _parallel_path(
+    llm: Any,
+    sub_prompts: dict[str, str],
+    data_context: str,
+    rows: list,
+    columns: list,
+    timer: StepTimer,
+    sub_steps: list[dict],
+    model_key: str | None,
+) -> tuple[list[dict], dict, list[dict]]:
+    """Parallel LLM calls path — runs report/table/chart concurrently."""
+    # Determine which sub-calls to run
+    tasks: dict[str, str] = {"report": sub_prompts["report"]}
+    if _needs_table(rows) and "table" in sub_prompts:
+        tasks["table"] = sub_prompts["table"]
+    if _needs_chart(rows, columns) and "chart" in sub_prompts:
+        tasks["chart"] = sub_prompts["chart"]
+
+    with timer:
+        results = await _run_parallel_calls(llm, tasks, data_context)
+
+    # Record sub-steps for each parallel LLM call
+    for call_name, (comps, usage) in results.items():
+        sub_steps.append(
+            step(
+                f"llm_{call_name}",
+                timer=timer,  # shares wall-clock (parallel)
+                request={"prompt": call_name, "model": str(model_key)},
+                result={
+                    "components": len(comps),
+                    "types": [c.get("type") for c in comps if isinstance(c, dict)][:5],
+                },
+                tokens=usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
+                cost_usd=usage.get("total_cost", 0),
+            )
+        )
+
+    # Merge components in order and accumulate usage
+    all_components, total_usage = _merge_results(results, rows)
+
+    merge_step = step(
+        "component_merge",
+        timer=timer,
+        request={"parallel_calls": list(tasks.keys())},
+        result={
+            "total_components": len(all_components),
+            "sub_calls": {k: len(v[0]) for k, v in results.items()},
+        },
+    )
+    sub_steps.append(merge_step)
+
+    return all_components, total_usage, sub_steps
 
 
 # ── Internal helpers ────────────────────────────────────────────────
@@ -293,7 +325,7 @@ def make_visualizer_node(
 
 def _compute_summary(rows: list, columns: list) -> dict:
     """Compute summary stats for numeric columns."""
-    summary = {}
+    summary: dict[str, Any] = {}
     if not rows or not columns:
         return summary
     for col in columns:
@@ -324,9 +356,9 @@ def _build_data_context(
     data_note: str,
     summary: dict,
 ) -> str:
-    """Build the shared data context string for sub-prompts."""
+    """Build the shared data context string for LLM prompts."""
     parts = [
-        f"Запит користувача: {user_q}",
+        f"User Question: {user_q}",
         f"Columns: {json.dumps(columns, default=str)}",
         f"Total rows: {len(rows)}",
     ]
@@ -343,11 +375,7 @@ async def _run_parallel_calls(
     tasks: dict[str, str],
     data_context: str,
 ) -> dict[str, tuple[list[dict], dict]]:
-    """Run sub-calls in parallel and return {name: (components, usage)}.
-
-    No deanonymization here — that happens once after merge to avoid
-    concurrent calls to Zero with the same session_id.
-    """
+    """Run sub-calls in parallel and return {name: (components, usage)}."""
 
     async def _one_call(name: str, system_prompt: str) -> tuple[str, list[dict], dict]:
         messages = [SystemMessage(content=system_prompt), HumanMessage(content=data_context)]
@@ -370,17 +398,58 @@ async def _run_parallel_calls(
     return results
 
 
+def _merge_results(
+    results: dict[str, tuple[list[dict], dict]],
+    rows: list,
+) -> tuple[list[dict], dict]:
+    """Merge parallel results into ordered component list + total usage."""
+    all_components: list[dict] = []
+    total_usage: dict[str, Any] = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
+
+    # Collect from each sub-call in order: report → chart → table
+    for call_name in ("report", "chart", "table"):
+        if call_name not in results:
+            continue
+        comps, usage = results[call_name]
+        _acc_usage(total_usage, usage)
+
+        for comp in comps:
+            if not isinstance(comp, dict):
+                continue
+            # Inject full rows into table (LLM only generated sample rows)
+            if call_name == "table" and comp.get("type") == "table" and rows:
+                comp["rows"] = rows[:200]
+            all_components.append(comp)
+
+    # Reorder: title → KPI → table → chart → conclusion → other
+    header = [
+        c
+        for c in all_components
+        if c.get("type") == "text" and "Висновок" not in str(c.get("content", ""))
+    ]
+    kpis = [c for c in all_components if c.get("type") == "kpi_cards"]
+    charts = [
+        c for c in all_components if c.get("type") in ("bar_chart", "line_chart", "pie_chart")
+    ]
+    tables = [c for c in all_components if c.get("type") == "table"]
+    conclusions = [
+        c
+        for c in all_components
+        if c.get("type") == "text" and "Висновок" in str(c.get("content", ""))
+    ]
+    categorised = set(id(c) for lst in (header, kpis, charts, tables, conclusions) for c in lst)
+    other = [c for c in all_components if id(c) not in categorised]
+
+    ordered = header + kpis + tables + charts + conclusions + other
+    return ordered, total_usage
+
+
 async def _deanonymize_components(
     components: list[dict],
     deanonymize_tool: BaseTool | None,
     session_id: str,
 ) -> list[dict]:
-    """Single-pass PII deanonymize on merged components.
-
-    Serialises all components to a JSON string, calls Zero once,
-    then parses back. This avoids race conditions from concurrent
-    deanonymize calls with the same session_id.
-    """
+    """Single-pass PII deanonymize on merged components."""
     if not deanonymize_tool or not session_id:
         return components
     try:

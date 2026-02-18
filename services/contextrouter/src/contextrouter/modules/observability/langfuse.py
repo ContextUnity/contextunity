@@ -139,6 +139,9 @@ def trace_context(
     trace_tags: list[str] | None = None,
     trace_id: str | None = None,
     parent_span_id: str | None = None,
+    tenant_id: str | None = None,
+    agent_id: str | None = None,
+    graph_name: str | None = None,
 ) -> Generator[object | None, None, None]:
     if not _enabled():
         yield None
@@ -172,6 +175,20 @@ def trace_context(
     service_name = _get_service_name()
     _ = service_name
 
+    # Build tags: tenant, agent, graph (filterable in Langfuse UI)
+    if trace_tags is None:
+        tags = []
+        if tenant_id:
+            tags.append(f"tenant:{tenant_id}")
+        if agent_id:
+            tags.append(f"agent:{agent_id}")
+        if graph_name:
+            tags.append(f"graph:{graph_name}")
+        if not tags:
+            tags = [platform]
+    else:
+        tags = list(trace_tags)
+
     span_initialized = False
     try:
         with lf.start_as_current_observation(
@@ -182,8 +199,14 @@ def trace_context(
                 with propagate_attributes(
                     session_id=session_id,
                     user_id=user_id,
-                    tags=list(trace_tags or [platform]),
-                    metadata={"platform": platform, "environment": environment},
+                    tags=tags,
+                    metadata={
+                        "platform": platform,
+                        "environment": environment,
+                        "tenant_id": tenant_id or "",
+                        "agent_id": agent_id or "",
+                        "graph_name": graph_name or "",
+                    },
                 ):
                     if isinstance(trace_metadata, dict) and trace_metadata:
                         try:

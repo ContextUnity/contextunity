@@ -49,6 +49,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     planner_prompt = config.get("planner_prompt", "You are a helpful analyst.")
     verifier_prompt = config.get("verifier_prompt", "")
     visualizer_prompt = config.get("visualizer_prompt", "")
+    visualizer_sub_prompts = config.get("visualizer_sub_prompts")
 
     # 2. Resolve tools
     all_tools = {t.name: t for t in discover_all_tools()}
@@ -100,6 +101,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     )
     visualizer = make_visualizer_node(
         visualizer_prompt=visualizer_prompt,
+        visualizer_sub_prompts=visualizer_sub_prompts,
         default_model_key=default_model_key,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,

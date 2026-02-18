@@ -1,153 +1,149 @@
-{# Trace Detail — Graph Journey as horizontal mini-graph with accordion #}
+{# Trace Detail — Graph Journey as vertical timeline with inline accordion #}
 {# Context: trace, journey_steps (from parent) #}
 {% load brain_filters l10n %}
 
 <style>
-    /* ── Mini-graph node strip ── */
-    .cu-graph-strip {
-        display: flex;
-        align-items: center;
-        gap: 0;
-        padding: 1.25rem 1rem;
-        overflow-x: auto;
-        scrollbar-width: thin;
-    }
-
-    .cu-graph-node {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        cursor: pointer;
-        flex-shrink: 0;
+    /* ── Vertical timeline ── */
+    .cu-timeline {
         position: relative;
-        transition: transform 0.15s;
+        padding: 0.5rem 0 0.5rem 2rem;
     }
 
-    .cu-graph-node:hover {
-        transform: translateY(-2px);
+    /* Vertical connector line */
+    .cu-timeline::before {
+        content: '';
+        position: absolute;
+        left: 15px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: linear-gradient(180deg, var(--cm-border) 0%, var(--cm-accent) 30%, var(--cm-accent) 70%, var(--cm-border) 100%);
+        opacity: 0.6;
     }
 
-    .cu-graph-node.cu-node-active .cu-node-dot {
-        box-shadow: 0 0 0 3px var(--cm-accent), 0 0 12px rgba(99, 102, 241, 0.4);
+    .cu-tl-step {
+        position: relative;
+        margin-bottom: 2px;
     }
 
-    .cu-node-dot {
-        width: 36px;
-        height: 36px;
+    /* Timeline dot */
+    .cu-tl-dot {
+        position: absolute;
+        left: -24px;
+        top: 10px;
+        width: 20px;
+        height: 20px;
         border-radius: 50%;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 0.85rem;
-        font-weight: 700;
-        color: white;
-        transition: box-shadow 0.2s, transform 0.15s;
-        position: relative;
-        z-index: 2;
-    }
-
-    .cu-node-dot:hover {
-        transform: scale(1.12);
-    }
-
-    /* Node type colors */
-    .cu-node-system .cu-node-dot { background: #64748b; }
-    .cu-node-user .cu-node-dot { background: #818cf8; }
-    .cu-node-assistant .cu-node-dot { background: #22d3ee; }
-    .cu-node-tool .cu-node-dot { background: #fbbf24; }
-    .cu-node-error .cu-node-dot { background: var(--cm-danger); }
-
-    .cu-node-label {
-        font-size: 0.62rem;
-        font-weight: 600;
-        color: var(--cm-muted);
-        margin-top: 0.3rem;
-        white-space: nowrap;
-        max-width: 72px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        text-align: center;
-    }
-
-    .cu-node-timing {
         font-size: 0.55rem;
+        z-index: 2;
+        border: 2px solid var(--cm-bg);
+    }
+
+    .cu-tl-dot-pii { background: #8b5cf6; }
+    .cu-tl-dot-llm { background: #22d3ee; }
+    .cu-tl-dot-tool { background: #fbbf24; }
+    .cu-tl-dot-merge { background: #6366f1; }
+    .cu-tl-dot-error { background: var(--cm-danger); }
+    .cu-tl-dot-user { background: #818cf8; }
+    .cu-tl-dot-system { background: #64748b; }
+    .cu-tl-dot-sql { background: #22c55e; }
+
+    /* Clickable step header */
+    .cu-tl-header {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.45rem 0.75rem;
+        cursor: pointer;
+        border-radius: 6px;
+        transition: background 0.15s;
+        user-select: none;
+    }
+
+    .cu-tl-header:hover {
+        background: var(--cm-surface-elevated);
+    }
+
+    .cu-tl-header.cu-tl-active {
+        background: var(--cm-surface-elevated);
+    }
+
+    .cu-tl-name {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--cm-text);
+    }
+
+    .cu-tl-meta {
+        margin-left: auto;
+        display: flex;
+        gap: 0.4rem;
+        align-items: center;
+        font-size: 0.65rem;
         color: var(--cm-muted);
-        opacity: 0.7;
-        margin-top: 0.1rem;
-    }
-
-    /* Connector arrow between nodes */
-    .cu-graph-arrow {
-        width: 28px;
-        height: 2px;
-        background: var(--cm-border);
         flex-shrink: 0;
-        position: relative;
-        margin: 0 2px;
-        align-self: flex-start;
-        margin-top: 17px; /* vertically center with dot */
     }
 
-    .cu-graph-arrow::after {
-        content: '';
-        position: absolute;
-        right: -1px;
-        top: -3px;
-        width: 0;
-        height: 0;
-        border-left: 5px solid var(--cm-border);
-        border-top: 4px solid transparent;
-        border-bottom: 4px solid transparent;
+    .cu-tl-chevron {
+        transition: transform 0.2s;
+        font-size: 0.6rem;
+        color: var(--cm-muted);
+    }
+
+    .cu-tl-active .cu-tl-chevron {
+        transform: rotate(90deg);
     }
 
     /* ── Accordion detail panel ── */
-    .cu-step-accordion {
+    .cu-tl-detail {
         max-height: 0;
         overflow: hidden;
-        transition: max-height 0.35s ease, opacity 0.25s ease;
+        transition: max-height 0.3s ease, opacity 0.2s ease;
         opacity: 0;
-        border-top: 1px solid transparent;
+        margin-left: 0.75rem;
+        border-left: 2px solid var(--cm-border);
     }
 
-    .cu-step-accordion.cu-acc-open {
-        max-height: 600px;
+    .cu-tl-detail.cu-tl-open {
+        max-height: 800px;
         opacity: 1;
-        border-top: 1px solid var(--cm-border);
         overflow-y: auto;
     }
 
-    .cu-acc-tabs {
+    .cu-tl-tabs {
         display: flex;
         border-bottom: 1px solid var(--cm-border);
-        flex-shrink: 0;
     }
 
-    .cu-acc-tab {
+    .cu-tl-tab {
         flex: 1;
-        padding: 0.5rem 0.75rem;
+        padding: 0.4rem 0.6rem;
         background: none;
         border: none;
         color: var(--cm-text-secondary);
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 600;
         cursor: pointer;
         border-bottom: 2px solid transparent;
         transition: all 0.15s;
     }
 
-    .cu-acc-tab.cu-tab-active {
+    .cu-tl-tab.cu-tab-active {
         border-bottom-color: var(--cm-accent);
         color: var(--cm-accent);
     }
 
-    .cu-acc-content {
-        padding: 0.75rem 1rem;
+    .cu-tl-content {
+        padding: 0.6rem 0.8rem;
     }
 
-    .cu-acc-content pre {
+    .cu-tl-content pre {
         margin: 0;
-        font-size: 0.72rem;
-        line-height: 1.55;
+        font-size: 0.7rem;
+        line-height: 1.5;
         white-space: pre-wrap;
         word-break: break-all;
         color: var(--cm-text-secondary);
@@ -155,50 +151,15 @@
         overflow-y: auto;
     }
 
-    .cu-acc-header {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.5rem 1rem;
-        background: var(--cm-surface-elevated);
-        font-size: 0.78rem;
-    }
-
-    .cu-acc-header .mono {
-        font-weight: 700;
-        font-size: 0.82rem;
-    }
-
-    /* ── Hover tooltip ── */
-    .cu-node-tooltip {
-        display: none;
-        position: absolute;
-        bottom: calc(100% + 8px);
-        left: 50%;
-        transform: translateX(-50%);
-        background: var(--cm-surface-elevated);
-        border: 1px solid var(--cm-border);
-        border-radius: 8px;
-        padding: 0.5rem 0.75rem;
-        font-size: 0.68rem;
-        white-space: nowrap;
-        z-index: 20;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-        pointer-events: none;
-    }
-
-    .cu-graph-node:hover .cu-node-tooltip {
-        display: block;
-    }
-
-    .cu-node-tooltip::after {
-        content: '';
-        position: absolute;
-        top: 100%;
-        left: 50%;
-        transform: translateX(-50%);
-        border: 5px solid transparent;
-        border-top-color: var(--cm-border);
+    /* Group separator between major nodes */
+    .cu-tl-group-label {
+        padding: 0.6rem 0.75rem 0.2rem;
+        font-size: 0.62rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--cm-muted);
+        opacity: 0.7;
     }
 </style>
 
@@ -216,95 +177,68 @@
             {% if trace.message_count %}<span class="cu-badge cu-badge-cyan">{{ trace.message_count }} msgs</span>{% endif %}
         </div>
     </div>
-    <div class="cu-card-body" style="padding:0">
+    <div class="cu-card-body" style="padding:0.5rem 0.5rem 0.5rem 1rem">
         {% if journey_steps %}
-
-        {# ── Horizontal mini-graph ── #}
-        <div class="cu-graph-strip" id="graph-strip">
+        <div class="cu-timeline">
             {% for step in journey_steps %}
-            {# Node #}
-            <div class="cu-graph-node cu-node-{% if step.status|eq:'error' %}error{% elif step.type|eq:'system' %}system{% elif step.type|eq:'user' %}user{% elif step.type|eq:'assistant' %}assistant{% elif step.type|eq:'tool' %}tool{% else %}system{% endif %}"
-                data-step="{{ step.num }}"
-                onclick="toggleAccordion({{ step.num }})"
-                title="{{ step.tool }}">
+            <div class="cu-tl-step">
+                {# Dot — color by step type/tool name #}
+                <div class="cu-tl-dot {% if step.status == 'error' %}cu-tl-dot-error{% elif 'pii_' in step.tool or 'anon' in step.tool %}cu-tl-dot-pii{% elif '_llm' in step.tool or 'planner_llm' == step.tool or 'LLM' in step.tool %}cu-tl-dot-llm{% elif 'merge' in step.tool %}cu-tl-dot-merge{% elif 'sql' in step.tool or 'execute' in step.tool %}cu-tl-dot-sql{% elif step.type == 'user' %}cu-tl-dot-user{% elif step.type == 'system' %}cu-tl-dot-system{% else %}cu-tl-dot-tool{% endif %}"
+                    title="{{ step.tool }}">
+                    {% if 'pii_' in step.tool or 'anon' in step.tool %}🛡{% elif '_llm' in step.tool or 'LLM' in step.tool %}🧠{% elif 'merge' in step.tool %}🔗{% elif 'sql' in step.tool or 'execute' in step.tool %}📊{% elif step.type == 'user' %}👤{% elif step.type == 'system' %}⚙{% elif step.status == 'error' %}✗{% else %}🔧{% endif %}
+                </div>
 
-                {# Hover tooltip with quick info #}
-                <div class="cu-node-tooltip">
-                    <div style="font-weight:700; margin-bottom:0.2rem">{{ step.tool }}</div>
-                    <div style="display:flex; gap:0.5rem; color:var(--cm-muted)">
-                        {% if step.timing_ms %}<span>⚙️ {{ step.timing_ms|format_ms }}</span>{% endif %}
-                        {% if step.tokens %}<span>⬡ {{ step.tokens }}</span>{% endif %}
-                        {% if step.cost_usd %}<span style="color:var(--cm-success)">${{ step.cost_usd }}</span>{% endif %}
-                        {% if step.status|eq:"ok" %}<span style="color:var(--cm-success)">✓</span>{% endif %}
-                        {% if step.status|eq:"error" %}<span style="color:var(--cm-danger)">✗</span>{% endif %}
+                {# Clickable header #}
+                <div class="cu-tl-header" onclick="toggleStep({{ step.num }})" id="step-hdr-{{ step.num }}">
+                    <span class="cu-tl-chevron">▶</span>
+                    <span class="cu-tl-name">{{ step.tool }}</span>
+
+                    {# Status badge #}
+                    {% if step.status == "ok" %}<span class="cu-badge cu-badge-emerald" style="font-size:0.58rem">✓ ok</span>
+                    {% elif step.status == "error" %}<span class="cu-badge cu-badge-rose" style="font-size:0.58rem">✗ error</span>
+                    {% elif step.status == "skipped" %}<span class="cu-badge cu-badge-slate" style="font-size:0.58rem">⊘ skip</span>
+                    {% elif step.status == "call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.58rem">→ call</span>
+                    {% endif %}
+
+                    {# PII shield on relevant steps #}
+                    {% if trace.shield_enabled %}
+                        {% if 'pii_' in step.tool or 'anon' in step.tool %}
+                        <span style="font-size:0.55rem" title="PII masking/unmasking">🛡️</span>
+                        {% endif %}
+                    {% endif %}
+
+                    <div class="cu-tl-meta">
+                        {% if step.timing_ms %}<span title="Execution time">⏱ {{ step.timing_ms|format_ms }}</span>{% endif %}
+                        {% if step.tokens %}<span title="Tokens">⬡ {{ step.tokens }}</span>{% endif %}
+                        {% if step.cost_usd %}<span style="color:var(--cm-success)" title="Cost">${{ step.cost_usd }}</span>{% endif %}
                     </div>
-                    {% if step.has_result %}<div style="color:var(--cm-muted); margin-top:0.15rem">📤📥 click to expand</div>{% endif %}
                 </div>
 
-                <div class="cu-node-dot">
-                    {% if step.type|eq:'system' %}🔧{% elif step.type|eq:'user' %}👤{% elif step.type|eq:'assistant' %}🤖{% elif step.type|eq:'tool' %}🔄{% else %}{{ step.num }}{% endif %}
+                {# Expandable detail (accordion) #}
+                <div class="cu-tl-detail" id="step-detail-{{ step.num }}">
+                    {# Tabs #}
+                    <div class="cu-tl-tabs">
+                        <button class="cu-tl-tab cu-tab-active" onclick="switchStepTab({{ step.num }}, 'req')">
+                            📤 Request
+                        </button>
+                        {% if step.has_result %}
+                        <button class="cu-tl-tab" onclick="switchStepTab({{ step.num }}, 'resp')">
+                            📥 Response
+                        </button>
+                        {% endif %}
+                    </div>
+
+                    {# Content #}
+                    <div class="cu-tl-content">
+                        <pre id="step-req-{{ step.num }}">{{ step.args_json|default:"(no input data)" }}</pre>
+                        {% if step.has_result %}
+                        <pre id="step-resp-{{ step.num }}" style="display:none">{{ step.result_json }}</pre>
+                        {% endif %}
+                    </div>
                 </div>
-                <div class="cu-node-label">{{ step.tool|truncatechars:12 }}</div>
-                {% if step.timing_ms %}
-                <div class="cu-node-timing">{{ step.timing_ms|format_ms }}</div>
-                {% endif %}
             </div>
-
-            {# Arrow connector (not after last) #}
-            {% if not forloop.last %}
-            <div class="cu-graph-arrow"></div>
-            {% endif %}
             {% endfor %}
         </div>
-
-        {# ── Accordion details (one per step, hidden by default) ── #}
-        {% for step in journey_steps %}
-        <div class="cu-step-accordion" id="accordion-{{ step.num }}" data-step="{{ step.num }}">
-            {# Header bar #}
-            <div class="cu-acc-header">
-                <div class="cu-node-dot" style="width:24px; height:24px; font-size:0.65rem;
-                    background:{% if step.status|eq:'error' %}var(--cm-danger){% elif step.type|eq:'system' %}#64748b{% elif step.type|eq:'user' %}#818cf8{% elif step.type|eq:'assistant' %}#22d3ee{% elif step.type|eq:'tool' %}#fbbf24{% else %}var(--cm-accent){% endif %}">
-                    {% if step.type|eq:'system' %}🔧{% elif step.type|eq:'user' %}👤{% elif step.type|eq:'assistant' %}🤖{% elif step.type|eq:'tool' %}🔄{% else %}{{ step.num }}{% endif %}
-                </div>
-                <span class="mono">{{ step.tool }}</span>
-                {% if step.iteration %}<span class="cu-badge cu-badge-slate" style="font-size:0.6rem">It {{ step.iteration }}</span>{% endif %}
-                {% if step.status|eq:"ok" %}<span class="cu-badge cu-badge-emerald" style="font-size:0.6rem">✓ ok</span>
-                {% elif step.status|eq:"error" %}<span class="cu-badge cu-badge-rose" style="font-size:0.6rem">✗ error</span>
-                {% elif step.status|eq:"call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.6rem">→ call</span>
-                {% endif %}
-                <div style="margin-left:auto; display:flex; gap:0.5rem; font-size:0.65rem; color:var(--cm-muted)">
-                    {% if step.tokens %}<span>⬡ {{ step.tokens }}</span>{% endif %}
-                    {% if step.cost_usd %}<span style="color:var(--cm-success)">${{ step.cost_usd }}</span>{% endif %}
-                    {% if step.gap_ms %}<span>🌐 {{ step.gap_ms|format_ms }}</span>{% endif %}
-                    {% if step.timing_ms %}<span>⚙️ {{ step.timing_ms|format_ms }}</span>{% endif %}
-                </div>
-                {% if trace.shield_enabled and step.type|eq:"tool" %}
-                <span style="font-size:0.6rem" title="ContextZero: data masked before LLM">🛡️</span>
-                {% endif %}
-            </div>
-
-            {# Tabs: Request | Response #}
-            <div class="cu-acc-tabs">
-                <button class="cu-acc-tab cu-tab-active" onclick="switchAccTab({{ step.num }}, 'args')">
-                    {% if step.type|eq:'tool' %}📤 Request{% elif step.type|eq:'assistant' %}🤖 LLM Output{% elif step.type|eq:'user' %}👤 Message{% elif step.type|eq:'system' %}🔧 Prompt{% else %}📤 Input{% endif %}
-                </button>
-                {% if step.has_result %}
-                <button class="cu-acc-tab" onclick="switchAccTab({{ step.num }}, 'result')">
-                    📥 Response
-                </button>
-                {% endif %}
-            </div>
-
-            {# Content #}
-            <div class="cu-acc-content">
-                <pre id="acc-args-{{ step.num }}">{{ step.args_json|default:"(no data)" }}</pre>
-                {% if step.has_result %}
-                <pre id="acc-result-{{ step.num }}" style="display:none">{{ step.result_json }}</pre>
-                {% endif %}
-            </div>
-        </div>
-        {% endfor %}
-
         {% else %}
         <div style="padding:1.5rem; text-align:center; color:var(--cm-muted); font-size:0.82rem">
             No tool calls recorded — pure LLM completion
@@ -314,54 +248,44 @@
 </div>
 
 <script>
-    /* ── Accordion toggle ── */
-    var _openAcc = null;
+    var _openStep = null;
 
-    function toggleAccordion(num) {
-        var el = document.getElementById('accordion-' + num);
-        if (!el) return;
+    function toggleStep(num) {
+        var detail = document.getElementById('step-detail-' + num);
+        var header = document.getElementById('step-hdr-' + num);
+        if (!detail) return;
 
-        // Close currently open
-        if (_openAcc && _openAcc !== el) {
-            _openAcc.classList.remove('cu-acc-open');
-            // Deactivate previous node
-            var prevNum = _openAcc.dataset.step;
-            var prevNode = document.querySelector('.cu-graph-node[data-step="' + prevNum + '"]');
-            if (prevNode) prevNode.classList.remove('cu-node-active');
+        // Close previous
+        if (_openStep && _openStep !== detail) {
+            _openStep.classList.remove('cu-tl-open');
+            var prevHdr = _openStep.previousElementSibling;
+            if (prevHdr) prevHdr.classList.remove('cu-tl-active');
         }
 
-        // Toggle
-        var isOpen = el.classList.contains('cu-acc-open');
-        el.classList.toggle('cu-acc-open');
+        var isOpen = detail.classList.contains('cu-tl-open');
+        detail.classList.toggle('cu-tl-open');
+        if (header) header.classList.toggle('cu-tl-active', !isOpen);
 
-        // Activate/deactivate node highlight
-        var node = document.querySelector('.cu-graph-node[data-step="' + num + '"]');
-        if (node) {
-            node.classList.toggle('cu-node-active', !isOpen);
-        }
+        _openStep = isOpen ? null : detail;
 
-        _openAcc = isOpen ? null : el;
-
-        // Scroll accordion into view
         if (!isOpen) {
-            setTimeout(function() { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 100);
+            setTimeout(function() { detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 100);
         }
     }
 
-    /* ── Accordion tab switch ── */
-    function switchAccTab(num, tab) {
-        var acc = document.getElementById('accordion-' + num);
-        if (!acc) return;
+    function switchStepTab(num, tab) {
+        var detail = document.getElementById('step-detail-' + num);
+        if (!detail) return;
 
-        var tabs = acc.querySelectorAll('.cu-acc-tab');
+        var tabs = detail.querySelectorAll('.cu-tl-tab');
         tabs.forEach(function(t, i) {
-            var isActive = (tab === 'args' && i === 0) || (tab === 'result' && i === 1);
+            var isActive = (tab === 'req' && i === 0) || (tab === 'resp' && i === 1);
             t.classList.toggle('cu-tab-active', isActive);
         });
 
-        var argsEl = document.getElementById('acc-args-' + num);
-        var resultEl = document.getElementById('acc-result-' + num);
-        if (argsEl) argsEl.style.display = (tab === 'args') ? 'block' : 'none';
-        if (resultEl) resultEl.style.display = (tab === 'result') ? 'block' : 'none';
+        var reqEl = document.getElementById('step-req-' + num);
+        var respEl = document.getElementById('step-resp-' + num);
+        if (reqEl) reqEl.style.display = (tab === 'req') ? 'block' : 'none';
+        if (respEl) respEl.style.display = (tab === 'resp') ? 'block' : 'none';
     }
 </script>

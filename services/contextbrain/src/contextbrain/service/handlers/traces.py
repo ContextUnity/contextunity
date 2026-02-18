@@ -31,10 +31,14 @@ class TraceHandlersMixin:
         params = LogTracePayload(**unit.payload)
         validate_tenant_access(token, params.tenant_id, context)
 
-        # Extract user_id from token if available, fallback to payload
+        # Use payload user_id; override only if the gRPC token carries a
+        # non-empty user_id (service-to-service tokens have user_id="" which
+        # must NOT overwrite the real user_id from the payload).
         user_id = params.user_id
-        if hasattr(token, "user_id") and token is not None:
-            user_id = getattr(token, "user_id", user_id)
+        if token is not None:
+            token_uid = getattr(token, "user_id", None)
+            if token_uid:
+                user_id = token_uid
 
         # Build complete provenance chain:
         # payload provenance (from the graph/agent) + brain storage label
