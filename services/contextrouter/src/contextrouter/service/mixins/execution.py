@@ -208,6 +208,10 @@ class ExecutionMixin:
         execution_input["metadata"] = metadata
 
         effective_user_id = getattr(token, "user_id", None) if token else None
+        # Ensure metadata carries the authoritative user_id from the token
+        # (mirrors ExecuteAgent logic — trace node reads metadata["user_id"])
+        if effective_user_id:
+            metadata["user_id"] = effective_user_id
         callbacks = get_langfuse_callbacks(
             session_id=metadata.get("session_id", ""),
             user_id=effective_user_id,
