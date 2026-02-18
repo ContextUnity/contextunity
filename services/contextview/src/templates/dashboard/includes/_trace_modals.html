@@ -1,42 +1,5 @@
-{# Trace Detail — All modals (step, graph, messages) #}
-{# Context: graph_info_json, messages_flow_json (from parent) #}
-
-{# ── Step Detail Modal ── #}
-<div id="step-modal" class="cu-modal-overlay" onclick="if(event.target===this)closeStepModal()">
-    <div class="cu-modal-box" style="width:min(90vw,800px)">
-        <div class="cu-modal-header">
-            <div id="modal-step-num"
-                style="width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:0.8rem; font-weight:700; color:white; background:var(--cm-accent)">
-            </div>
-            <div style="flex:1">
-                <div id="modal-tool-name" style="font-size:1rem; font-weight:700" class="mono"></div>
-                <div id="modal-metrics"
-                    style="font-size:0.72rem; color:var(--cm-muted); display:flex; gap:0.75rem; margin-top:0.15rem">
-                </div>
-            </div>
-            <div id="modal-status"></div>
-            <button onclick="closeStepModal()" class="cu-modal-close" title="Close (Esc)">✕</button>
-        </div>
-        {# Tabs #}
-        <div style="display:flex; border-bottom:1px solid var(--cm-border); flex-shrink:0">
-            <button class="cu-modal-tab active" id="tab-args" onclick="switchTab('args')"
-                style="flex:1; padding:0.6rem; background:none; border:none; color:var(--cm-text-secondary); font-size:0.78rem; font-weight:600; cursor:pointer; border-bottom:2px solid transparent; transition:all 0.15s">
-                📤 Request (args)
-            </button>
-            <button class="cu-modal-tab" id="tab-result" onclick="switchTab('result')"
-                style="flex:1; padding:0.6rem; background:none; border:none; color:var(--cm-text-secondary); font-size:0.78rem; font-weight:600; cursor:pointer; border-bottom:2px solid transparent; transition:all 0.15s">
-                📥 Response (result)
-            </button>
-        </div>
-        {# Content #}
-        <div style="flex:1; overflow:auto; padding:0">
-            <pre id="modal-args-content" class="mono"
-                style="margin:0; padding:1rem 1.25rem; font-size:0.75rem; line-height:1.6; white-space:pre-wrap; word-break:break-all; color:var(--cm-text-secondary)"></pre>
-            <pre id="modal-result-content" class="mono"
-                style="display:none; margin:0; padding:1rem 1.25rem; font-size:0.75rem; line-height:1.6; white-space:pre-wrap; word-break:break-all; color:var(--cm-text-secondary)"></pre>
-        </div>
-    </div>
-</div>
+{# Trace Detail — Modals (graph info, messages flow) #}
+{# Step modal removed — replaced by inline accordion in _trace_journey.html #}
 
 {# ── Graph Info Modal ── #}
 <div id="graph-modal" class="cu-modal-overlay" onclick="if(event.target===this)closeGraphModal()">

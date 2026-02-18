@@ -18,101 +18,6 @@
         return div.innerHTML;
     }
 
-    /* ── Step Modal ── */
-    function openStepModal(num) {
-        var dataEl = document.getElementById('step-data-' + num);
-        var argsEl = document.getElementById('step-args-' + num);
-        var resultEl = document.getElementById('step-result-' + num);
-        if (!dataEl) return;
-
-        var data = JSON.parse(dataEl.textContent);
-
-        // Step number circle
-        var numEl = document.getElementById('modal-step-num');
-        numEl.textContent = data.num;
-        numEl.style.background = data.status === 'error' ? 'var(--cm-danger)'
-            : data.status === 'ok' ? 'var(--cm-success)' : 'var(--cm-accent)';
-
-        // Type-specific icon for the circle
-        var typeIcons = { system: '🔧', user: '👤', assistant: '🤖', tool: '🔄' };
-        if (typeIcons[data.type]) {
-            numEl.textContent = typeIcons[data.type];
-            numEl.style.fontSize = '0.9rem';
-        }
-
-        document.getElementById('modal-tool-name').textContent = data.tool;
-
-        // Status badge
-        var statusMap = {
-            ok: '<span class="cu-badge cu-badge-emerald">✓ ok</span>',
-            error: '<span class="cu-badge cu-badge-rose">✗ error</span>',
-            pending: '<span class="cu-badge cu-badge-amber">⏳ pending</span>',
-            call: '<span class="cu-badge cu-badge-amber">→ call</span>',
-        };
-        document.getElementById('modal-status').innerHTML =
-            statusMap[data.status] || '<span class="cu-badge cu-badge-indigo">→ ' + data.status + '</span>';
-
-        // Metrics
-        var parts = [];
-        if (data.tokens) parts.push('<span style="color:#818cf8">⬡</span> ' + data.tokens + ' tokens');
-        if (data.cost_usd) parts.push('<span style="color:var(--cm-success)">$' + data.cost_usd + '</span>');
-        if (data.gap_ms) parts.push('🌐 ' + formatMs(data.gap_ms));
-        if (data.timing_ms) parts.push('⚙️ ' + formatMs(data.timing_ms));
-        document.getElementById('modal-metrics').innerHTML = parts.join(' · ');
-
-        // Tab labels — context-aware
-        var tabArgs = document.getElementById('tab-args');
-        var tabResult = document.getElementById('tab-result');
-
-        if (data.type === 'tool') {
-            tabArgs.innerHTML = '📤 Request (args)';
-            tabResult.innerHTML = '📥 Response (result)';
-        } else if (data.type === 'assistant') {
-            tabArgs.innerHTML = '🤖 LLM Output';
-            tabResult.innerHTML = '📥 Details';
-        } else if (data.type === 'user') {
-            tabArgs.innerHTML = '👤 User Message';
-            tabResult.innerHTML = '📥 Details';
-        } else if (data.type === 'system') {
-            tabArgs.innerHTML = '🔧 System Prompt';
-            tabResult.innerHTML = '📥 Details';
-        } else {
-            tabArgs.innerHTML = '📤 Request';
-            tabResult.innerHTML = '📥 Response';
-        }
-
-        // Content
-        var argsContent = (argsEl ? argsEl.textContent.trim() : '') || '(no arguments)';
-        var resultContent = (resultEl ? resultEl.textContent.trim() : '') || '(no result data stored)';
-
-        document.getElementById('modal-args-content').textContent = argsContent;
-        document.getElementById('modal-result-content').textContent = resultContent;
-
-        // Show/hide result tab based on whether there's result data
-        tabResult.style.display = data.has_result ? 'block' : 'none';
-
-        switchTab('args');
-        document.getElementById('step-modal').style.display = 'block';
-        document.body.style.overflow = 'hidden';
-    }
-
-    function closeStepModal() {
-        document.getElementById('step-modal').style.display = 'none';
-        document.body.style.overflow = '';
-    }
-
-    function switchTab(tab) {
-        var isArgs = tab === 'args';
-        ['args', 'result'].forEach(function (t) {
-            var btn = document.getElementById('tab-' + t);
-            var content = document.getElementById('modal-' + t + '-content');
-            var active = (t === 'args') === isArgs;
-            btn.style.borderBottomColor = active ? 'var(--cm-accent)' : 'transparent';
-            btn.style.color = active ? 'var(--cm-accent)' : 'var(--cm-text-secondary)';
-            content.style.display = active ? 'block' : 'none';
-        });
-    }
-
     /* ── Graph Modal ── */
     function openGraphModal() {
         var dataEl = document.getElementById('graph-info-data');
@@ -239,7 +144,6 @@
     /* ── Global: close all modals on Esc ── */
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
-            closeStepModal();
             closeGraphModal();
             closeMessagesModal();
         }
