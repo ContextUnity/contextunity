@@ -17,7 +17,12 @@ from __future__ import annotations
 from contextcore import get_context_unit_logger, router_pb2_grpc
 from contextcore.security import get_security_guard
 
-from contextrouter.service.mixins import ExecutionMixin, PersistenceMixin, RegistrationMixin
+from contextrouter.service.mixins import (
+    ExecutionMixin,
+    PersistenceMixin,
+    RegistrationMixin,
+    StreamMixin,
+)
 
 logger = get_context_unit_logger(__name__)
 
@@ -25,6 +30,7 @@ logger = get_context_unit_logger(__name__)
 class DispatcherService(
     ExecutionMixin,
     RegistrationMixin,
+    StreamMixin,
     PersistenceMixin,
     router_pb2_grpc.RouterServiceServicer,
 ):

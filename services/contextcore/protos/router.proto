@@ -43,8 +43,8 @@ service RouterService {
     // =========================================
 
     // Register project tools and graph in Router.
-    // Everything executes IN Router's process. DB URLs are stored securely
-    // in closure scope — never visible to LLM or other processes.
+    // SQL tools use ToolExecutorStream for remote execution —
+    // DB credentials never leave the project's process.
     //
     // Security: Requires "tools:register" write scope in ContextUnit.
     //
@@ -55,8 +55,9 @@ service RouterService {
     //     type: "sql",
     //     description: "...",
     //     config: {
-    //       database_url: "postgresql://...",   # stored in closure, never exposed
-    //       read_only: true,                    # constraint: SELECT only
+    //       project_id: "contextmed",              # for stream routing
+    //       schema_description: "...",              # DB schema for LLM
+    //       read_only: true,                       # constraint: SELECT only
     //       max_rows: 500,
     //       statement_timeout_ms: 5000,
     //       schema_description: "..."

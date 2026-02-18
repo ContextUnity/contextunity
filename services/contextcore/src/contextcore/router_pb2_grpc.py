@@ -71,6 +71,11 @@ class RouterServiceStub(object):
                 request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
                 response_deserializer=context__unit__pb2.ContextUnit.FromString,
                 _registered_method=True)
+        self.ToolExecutorStream = channel.stream_stream(
+                '/contextrouter.RouterService/ToolExecutorStream',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
 
 
 class RouterServiceServicer(object):
@@ -131,8 +136,8 @@ class RouterServiceServicer(object):
         =========================================
 
         Register project tools and graph in Router.
-        Everything executes IN Router's process. DB URLs are stored securely
-        in closure scope — never visible to LLM or other processes.
+        SQL tools use ToolExecutorStream for remote execution —
+        DB credentials never leave the project's process.
 
         Security: Requires "tools:register" write scope in ContextUnit.
 
@@ -143,8 +148,9 @@ class RouterServiceServicer(object):
         type: "sql",
         description: "...",
         config: {
-        database_url: "postgresql://...",   # stored in closure, never exposed
-        read_only: true,                    # constraint: SELECT only
+        project_id: "contextmed",              # for stream routing
+        schema_description: "...",              # DB schema for LLM
+        read_only: true,                       # constraint: SELECT only
         max_rows: 500,
         statement_timeout_ms: 5000,
         schema_description: "..."
@@ -197,6 +203,32 @@ class RouterServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ToolExecutorStream(self, request_iterator, context):
+        """=========================================
+        Tool Executor Stream (Bidi Callback)
+        =========================================
+
+        Bidirectional stream for project-side tool execution.
+        Project connects once and acts as remote executor for its tools.
+        Uses existing gRPC connection — no new ports needed.
+
+        Flow:
+        1. Project → Router: {"action": "ready", "project_id": "nszu",
+        "tools": ["execute_medical_sql"]}
+        2. Router → Project: {"action": "execute", "tool": "execute_medical_sql",
+        "request_id": "abc", "args": {"sql": "SELECT ..."}}
+        3. Project → Router: {"action": "result", "request_id": "abc",
+        "columns": [...], "rows": [...], "row_count": N}
+        4. On error:
+        Project → Router: {"action": "error", "request_id": "abc",
+        "error": "timeout"}
+
+        Security: Requires ContextToken with "tools:execute" permission.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_RouterServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -227,6 +259,11 @@ def add_RouterServiceServicer_to_server(servicer, server):
             ),
             'DeregisterTools': grpc.unary_unary_rpc_method_handler(
                     servicer.DeregisterTools,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'ToolExecutorStream': grpc.stream_stream_rpc_method_handler(
+                    servicer.ToolExecutorStream,
                     request_deserializer=context__unit__pb2.ContextUnit.FromString,
                     response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
             ),
@@ -398,6 +435,33 @@ class RouterService(object):
             request,
             target,
             '/contextrouter.RouterService/DeregisterTools',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ToolExecutorStream(request_iterator,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.stream_stream(
+            request_iterator,
+            target,
+            '/contextrouter.RouterService/ToolExecutorStream',
             context__unit__pb2.ContextUnit.SerializeToString,
             context__unit__pb2.ContextUnit.FromString,
             options,
