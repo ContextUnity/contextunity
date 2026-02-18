@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from contextcore import get_context_unit_logger
 
 from contextrouter.core.registry import graph_registry
@@ -9,6 +11,12 @@ from contextrouter.cortex.runners.dispatcher import invoke_dispatcher, stream_di
 from contextrouter.cortex.runtime_context import (
     reset_current_access_token,
     set_current_access_token,
+)
+from contextrouter.modules.observability import (
+    get_langfuse_callbacks,
+    get_langfuse_trace_id,
+    get_langfuse_trace_url,
+    trace_context,
 )
 from contextrouter.service.decorators import grpc_error_handler, grpc_stream_error_handler
 from contextrouter.service.helpers import make_response, parse_unit
@@ -75,11 +83,49 @@ class ExecutionMixin:
 
         if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
             metadata["system_prompt"] = project_config["planner_prompt"]
+        # Ensure trace node sees tenant/agent from top-level params
+        metadata.setdefault("tenant_id", params.tenant_id or "default")
+        metadata.setdefault("agent_id", params.agent_id or "")
         execution_input["metadata"] = metadata
+
+        effective_user_id = getattr(token, "user_id", None) if token else None
+        # Ensure metadata carries the authoritative user_id from the token
+        if effective_user_id:
+            metadata["user_id"] = effective_user_id
+        callbacks = get_langfuse_callbacks(
+            session_id=metadata.get("session_id", ""),
+            user_id=effective_user_id,
+            platform=metadata.get("platform", ""),
+        )
+
+        langfuse_trace_id = ""
+        langfuse_trace_url = ""
+        t0 = time.monotonic()
 
         token_ref = set_current_access_token(token)
         try:
-            result = await graph.ainvoke(execution_input, config=params.config)
+            with trace_context(
+                session_id=metadata.get("session_id", ""),
+                platform=metadata.get("platform", "grpc"),
+                name=f"agent:{graph_name}",
+                user_id=effective_user_id,
+                trace_id=str(unit.trace_id),
+                trace_input=execution_input,
+                trace_metadata=metadata,
+            ):
+                # Capture Langfuse trace ID for downstream storage
+                langfuse_trace_id = get_langfuse_trace_id()
+                langfuse_trace_url = get_langfuse_trace_url()
+
+                # Inject Langfuse IDs into metadata so trace node saves them
+                if langfuse_trace_id:
+                    metadata["langfuse_trace_id"] = langfuse_trace_id
+                    metadata["langfuse_trace_url"] = langfuse_trace_url
+                    execution_input["metadata"] = metadata
+
+                config = params.config.copy() if params.config else {}
+                config["callbacks"] = callbacks
+                result = await graph.ainvoke(execution_input, config=config)
 
             if isinstance(result, dict) and "messages" in result:
                 serialized = []
@@ -94,7 +140,14 @@ class ExecutionMixin:
         finally:
             reset_current_access_token(token_ref)
 
+        wall_ms = int((time.monotonic() - t0) * 1000)
+
         if isinstance(result, dict):
+            # Inject observability metadata into response
+            if langfuse_trace_id:
+                result["langfuse_trace_id"] = langfuse_trace_id
+                result["langfuse_trace_url"] = langfuse_trace_url
+            result["wall_ms"] = wall_ms
             result = sanitize_for_struct(result)
 
         return make_response(
@@ -149,47 +202,101 @@ class ExecutionMixin:
             metadata = {}
         if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
             metadata["system_prompt"] = project_config["planner_prompt"]
+        # Ensure trace node sees tenant/agent from top-level params
+        metadata.setdefault("tenant_id", params.tenant_id or "default")
+        metadata.setdefault("agent_id", params.agent_id or "")
         execution_input["metadata"] = metadata
+
+        effective_user_id = getattr(token, "user_id", None) if token else None
+        callbacks = get_langfuse_callbacks(
+            session_id=metadata.get("session_id", ""),
+            user_id=effective_user_id,
+            platform=metadata.get("platform", ""),
+        )
+
+        langfuse_trace_id = ""
+        langfuse_trace_url = ""
+        t0 = time.monotonic()
 
         token_ref = set_current_access_token(token)
         final_state = {}
-        prev_steps_len = 0
         try:
-            async for state_snapshot in graph.astream(
-                execution_input, config=params.config, stream_mode="values"
+            with trace_context(
+                session_id=metadata.get("session_id", ""),
+                platform=metadata.get("platform", "grpc"),
+                name=f"agent:{graph_name}:stream",
+                user_id=effective_user_id,
+                trace_id=str(unit.trace_id),
+                trace_input=execution_input,
+                trace_metadata=metadata,
             ):
-                # state_snapshot is the full accumulated state after each node
-                if not isinstance(state_snapshot, dict):
-                    continue
+                # Capture Langfuse trace ID
+                langfuse_trace_id = get_langfuse_trace_id()
+                langfuse_trace_url = get_langfuse_trace_url()
 
-                final_state = state_snapshot
+                # Inject into metadata for trace node
+                if langfuse_trace_id:
+                    metadata["langfuse_trace_id"] = langfuse_trace_id
+                    metadata["langfuse_trace_url"] = langfuse_trace_url
+                    execution_input["metadata"] = metadata
 
-                # Detect which node just ran via new _steps entries
-                steps = state_snapshot.get("_steps", [])
-                step_info = {}
-                node_name = "unknown"
-                if len(steps) > prev_steps_len:
-                    latest = steps[-1]
-                    step_info = latest
-                    node_name = latest.get("tool", "unknown")
-                    prev_steps_len = len(steps)
-                else:
-                    continue  # no new step — skip (e.g. initial state)
+                config = params.config.copy() if params.config else {}
+                config["callbacks"] = callbacks
 
-                yield make_response(
-                    payload=sanitize_for_struct(
-                        {
-                            "event_type": "progress",
-                            "node": node_name,
-                            "step": step_info,
-                        }
-                    ),
-                    trace_id=str(unit.trace_id),
-                    provenance=list(unit.provenance) + [f"router:agent:{graph_name}:stream"],
-                    security=unit.security,
-                )
+                # astream_events gives lifecycle visibility:
+                # on_chain_start → instant SSE progress when node begins
+                # on_chain_end   → accumulate final_state from output
+                graph_nodes = set(graph.nodes.keys()) if hasattr(graph, "nodes") else set()
+                async for event in graph.astream_events(
+                    execution_input, config=config, version="v2"
+                ):
+                    kind = event.get("event", "")
+                    name = event.get("name", "")
+
+                    # Only top-level graph nodes, skip internal sub-chains
+                    if name not in graph_nodes:
+                        continue
+
+                    if kind == "on_chain_start":
+                        # Node STARTING — send progress immediately
+                        yield make_response(
+                            payload=sanitize_for_struct(
+                                {
+                                    "event_type": "progress",
+                                    "node": name,
+                                    "step": {},
+                                }
+                            ),
+                            trace_id=str(unit.trace_id),
+                            provenance=list(unit.provenance)
+                            + [f"router:agent:{graph_name}:stream"],
+                            security=unit.security,
+                        )
+                    elif kind == "on_chain_end":
+                        # Node finished — merge output into state
+                        output = event.get("data", {}).get("output", {})
+                        if isinstance(output, dict):
+                            final_state.update(output)
+                            # Send step details (row_count, timing, etc.)
+                            new_steps = output.get("_steps", [])
+                            if new_steps:
+                                yield make_response(
+                                    payload=sanitize_for_struct(
+                                        {
+                                            "event_type": "progress",
+                                            "node": name,
+                                            "step": new_steps[-1],
+                                        }
+                                    ),
+                                    trace_id=str(unit.trace_id),
+                                    provenance=list(unit.provenance)
+                                    + [f"router:agent:{graph_name}:stream"],
+                                    security=unit.security,
+                                )
         finally:
             reset_current_access_token(token_ref)
+
+        wall_ms = int((time.monotonic() - t0) * 1000)
 
         # Serialize messages in final state
         if "messages" in final_state:
@@ -204,6 +311,10 @@ class ExecutionMixin:
             final_state["messages"] = serialized
 
         if isinstance(final_state, dict):
+            if langfuse_trace_id:
+                final_state["langfuse_trace_id"] = langfuse_trace_id
+                final_state["langfuse_trace_url"] = langfuse_trace_url
+            final_state["wall_ms"] = wall_ms
             final_state = sanitize_for_struct(final_state)
 
         # Final result event

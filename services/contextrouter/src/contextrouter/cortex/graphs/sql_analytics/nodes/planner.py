@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
+    StepTimer,
     acc_tokens,
     extract_json,
     invoke_model,
@@ -120,8 +121,17 @@ def make_planner_node(
                 )
             )
 
+        # Extract user question for trace request
+        user_q = ""
+        for m in reversed(history):
+            if isinstance(m, HumanMessage):
+                user_q = m.content
+                break
+
+        timer = StepTimer()
         try:
-            response, usage = await invoke_model(llm, [sys_msg, *history])
+            with timer:
+                response, usage = await invoke_model(llm, [sys_msg, *history])
             data = extract_json(response.content)
             logger.info(
                 "planner_node: keys=%s, sql_len=%d",
@@ -141,12 +151,22 @@ def make_planner_node(
                     "retry_count": current_retry,
                     "iteration": current_retry + 1,
                     "_token_usage": token_acc,
-                    "_steps": [step("planner", status="error", reason="json_parse_failed")],
+                    "_steps": [
+                        step(
+                            "planner",
+                            status="error",
+                            reason="json_parse_failed",
+                            timer=timer,
+                            request={"question": user_q[:1000]},
+                            result={"raw": response.content[:500]},
+                        )
+                    ],
                 }
 
+            generated_sql = data.get("sql", "")
             return {
                 **updates,
-                "sql": data.get("sql", ""),
+                "sql": generated_sql,
                 "purpose": data.get("purpose", ""),
                 "format": data.get("format", "table"),
                 "error": "",
@@ -154,14 +174,33 @@ def make_planner_node(
                 "retry_count": current_retry,
                 "iteration": current_retry + 1,
                 "_token_usage": token_acc,
-                "_steps": [step("planner", sql_len=len(data.get("sql", "")))],
+                "_steps": [
+                    step(
+                        "planner",
+                        timer=timer,
+                        request={"question": user_q[:1000]},
+                        result={
+                            "sql": generated_sql[:500],
+                            "purpose": data.get("purpose", ""),
+                            "format": data.get("format", ""),
+                        },
+                        sql_len=len(generated_sql),
+                    )
+                ],
             }
         except Exception as e:
             return {
                 **updates,
                 "error": str(e),
                 "retry_count": current_retry,
-                "_steps": [step("planner", status="error")],
+                "_steps": [
+                    step(
+                        "planner",
+                        status="error",
+                        timer=timer,
+                        request={"question": user_q[:1000]},
+                    )
+                ],
             }
 
     return planner_node

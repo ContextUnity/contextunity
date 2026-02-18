@@ -128,6 +128,7 @@ class LangfuseConfig(BaseModel):
     secret_key: str = ""
     public_key: str = ""
     host: str = "https://cloud.langfuse.com"
+    project_id: str = ""  # Langfuse project ID for dashboard URL construction
     environment: str = "development"
     service_name: str = "contextrouter"
 

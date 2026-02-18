@@ -303,6 +303,7 @@ class TestSqlAnalyticsExports:
         from contextrouter.cortex.graphs.sql_analytics.helpers import __all__
 
         expected = {
+            "StepTimer",
             "acc_tokens",
             "extract_json",
             "invoke_model",

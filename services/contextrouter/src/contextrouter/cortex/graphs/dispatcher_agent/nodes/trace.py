@@ -1,4 +1,8 @@
-"""Trace reflection node — logs execution timeline to Brain."""
+"""Trace reflection node — logs execution timeline to Brain.
+
+Uses the universal ``log_execution_trace`` tool so the dashboard rendering
+is consistent across all graphs (dispatcher, sql_analytics, custom).
+"""
 
 from __future__ import annotations
 
@@ -18,6 +22,13 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
     and tool result so the dashboard can show the full execution story.
     """
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+    from contextrouter.modules.tools import get_tool
+
+    trace_tool = get_tool("log_execution_trace")
+    if not trace_tool:
+        logger.warning("log_execution_trace tool not found, skipping trace")
+        return {}
 
     pipeline_start = state.get("_start_ts") or time.monotonic()
     tenant_id = state.get("tenant_id", "default")
@@ -152,7 +163,6 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
             step_idx += 1
 
     timing_ms = int((time.monotonic() - pipeline_start) * 1000)
-    total_tokens = token_usage["input_tokens"] + token_usage["output_tokens"]
 
     # ── Security context ──
     security_flags = list(state.get("security_flags", []))
@@ -177,89 +187,50 @@ async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:
         or "router:dispatcher"
     )
 
-    # ── Log to Brain ──
+    graph_name = meta.get("graph_name", "dispatcher")
+    provenance = [f"agent:{agent_id}"]
+    for tc in tool_calls_summary:
+        provenance.append(f"tool:{tc['tool']}")
+    provenance.append(f"router:{graph_name}:execute")
+
+    # ── Log via universal tool ──
     try:
-        from contextcore.permissions import Permissions
-        from contextcore.sdk import BrainClient
-        from contextcore.tokens import ContextToken
-
-        from contextrouter.core import get_core_config
-
-        brain_host = get_core_config().brain.grpc_endpoint
-        token = ContextToken(
-            token_id="router-dispatcher-trace",
-            permissions=(Permissions.TRACE_WRITE, Permissions.MEMORY_WRITE),
-        )
-        brain = BrainClient(host=brain_host, token=token)
-
-        graph_name = meta.get("graph_name", "dispatcher")
-        provenance = [f"agent:{agent_id}"]
-        for tc in tool_calls_summary:
-            provenance.append(f"tool:{tc['tool']}")
-        provenance.append(f"router:{graph_name}:execute")
-
-        # 1. Log detailed trace
-        trace_id = await brain.log_trace(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            session_id=session_id,
-            user_id=user_id,
-            graph_name=graph_name,
-            tool_calls=tool_calls_summary,
-            token_usage=token_usage,
-            timing_ms=timing_ms,
-            security_flags={"events": security_flags, **token_info},
-            metadata={
+        await trace_tool.ainvoke(
+            {
+                "tenant_id": tenant_id,
+                "agent_id": agent_id,
+                "session_id": session_id,
+                "user_id": user_id,
+                "graph_name": graph_name,
+                "tool_calls": tool_calls_summary,
+                "token_usage": token_usage,
+                "timing_ms": timing_ms,
+                # ── Rich fields ──
+                "steps": steps,
                 "platform": platform,
                 "model_key": model_key,
-                "iterations": state.get("iteration", 0),
+                "iterations": current_iteration,
                 "message_count": len(messages),
-                "total_messages": len(all_messages),
-                "allowed_tools": list(state.get("allowed_tools", [])),
-                "denied_tools": list(state.get("denied_tools", [])),
-                "steps": steps,
-            },
-            provenance=provenance,
+                "user_query": user_query[:2000],
+                "final_answer": final_answer[:2000],
+                "metadata": {
+                    "total_messages": len(all_messages),
+                    "allowed_tools": list(state.get("allowed_tools", [])),
+                    "denied_tools": list(state.get("denied_tools", [])),
+                    # Langfuse observability — injected by execution mixin
+                    "langfuse_trace_id": meta.get("langfuse_trace_id", ""),
+                    "langfuse_trace_url": meta.get("langfuse_trace_url", ""),
+                },
+                "provenance": provenance,
+                "security_flags": {"events": security_flags, **token_info},
+                "record_episode": True,
+            }
         )
         logger.info(
-            "Logged dispatcher trace %s for session %s (%d steps)",
-            trace_id,
+            "Logged dispatcher trace for session %s (%d steps)",
             session_id,
             len(steps),
         )
-
-        # 2. Record episodic event
-        task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
-        outcome_summary = (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer
-
-        episode_content = (
-            f"User Task: {task_summary or 'No human query found'}\n\n"
-            f"Outcome: {outcome_summary or 'Agent completed with tool calls only'}\n\n"
-            f"Stats: {len(tool_calls_summary)} tool calls, {timing_ms}ms"
-        )
-        await brain.add_episode(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            content=episode_content,
-            session_id=session_id,
-            metadata={
-                "event_type": "agent_execution",
-                "agent_id": agent_id,
-                "trace_id": trace_id,
-                "status": "completed",
-                "user_query": user_query[:2000],
-                "final_answer": final_answer[:2000],
-                "tool_calls": tool_calls_summary,
-                "token_usage": token_usage,
-                "duration_ms": timing_ms,
-                "tokens_used": total_tokens,
-                "platform": platform,
-                "iterations": current_iteration,
-                "steps": steps,
-            },
-        )
-        logger.info("Recorded dispatcher episode for session %s", session_id)
-
     except Exception as e:
         detail = e.details() if hasattr(e, "details") else str(e)
         code = e.code() if hasattr(e, "code") else ""

@@ -14,6 +14,7 @@ so projects can connect/disconnect dynamically without tool re-creation.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -166,6 +167,18 @@ def _create_sql_tools(
     forbidden_keywords = config.get("forbidden_keywords", [])
     project_id = config.get("project_id", config.get("tenant_id", ""))
 
+    # Capture the main event loop at tool-creation time.
+    # db_executor is a sync function that LangChain runs in a thread-pool thread
+    # (via ainvoke → run_in_executor).  From that thread we need to schedule
+    # the async manager.execute() on the MAIN loop where the stream's Futures
+    # and Queues live.  asyncio.run() would create a NEW loop → cross-loop
+    # deadlock (30s guaranteed timeout)!
+    _main_loop: asyncio.AbstractEventLoop | None = None
+    try:
+        _main_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        pass  # Will be set lazily on first call if not available now
+
     # Smart db_executor closure — delegates to stream or direct psycopg
     def db_executor(sql: str) -> dict[str, Any]:
         """Execute SQL — stream first, psycopg fallback.
@@ -174,6 +187,7 @@ def _create_sql_tools(
         If yes → execute remotely (DSN stays in project's process).
         If no → fallback to direct psycopg (DSN from Shield).
         """
+        nonlocal _main_loop
         from contextrouter.service.stream_executors import get_stream_executor_manager
 
         manager = get_stream_executor_manager()
@@ -182,22 +196,24 @@ def _create_sql_tools(
         if manager.is_available(project_id, name):
             import asyncio
 
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                loop = None
+            # If we don't have the main loop yet, try to get it
+            if _main_loop is None:
+                try:
+                    _main_loop = asyncio.get_running_loop()
+                except RuntimeError:
+                    pass
 
-            if loop and loop.is_running():
-                # Already in async context (LangGraph) — run in thread pool
-                import concurrent.futures
-
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    result = pool.submit(
-                        asyncio.run,
-                        manager.execute(project_id, name, {"sql": sql}),
-                    ).result(timeout=35)
-                return result
+            if _main_loop is not None and _main_loop.is_running():
+                # Schedule coroutine on the MAIN event loop (where stream
+                # Futures and asyncio.Queues live) and block this thread
+                # until the result arrives.
+                future = asyncio.run_coroutine_threadsafe(
+                    manager.execute(project_id, name, {"sql": sql}),
+                    _main_loop,
+                )
+                return future.result(timeout=35)
             else:
+                # Fallback: no main loop (unlikely in production)
                 return asyncio.run(manager.execute(project_id, name, {"sql": sql}))
 
         # 2. Fallback: direct psycopg (DSN from Shield)

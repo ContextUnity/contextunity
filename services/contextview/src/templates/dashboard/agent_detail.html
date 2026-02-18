@@ -12,9 +12,9 @@
         style="display:flex; gap:0.5rem; align-items:center; margin-top:0.25rem; font-size:0.82rem; color:var(--cm-muted)">
         <span class="cu-badge cu-badge-violet">{{agent.service}}</span>
         <span class="cu-badge cu-badge-indigo">{{agent.agent_type|default:"agent"}}</span>
-        {% if agent.status == "active" %}
+        {% if agent.status|eq:"active" %}
         <span class="cu-badge cu-badge-emerald">● active</span>
-        {% elif agent.status == "error" %}
+        {% elif agent.status|eq:"error" %}
         <span class="cu-badge cu-badge-rose">● error</span>
         {% else %}
         <span class="cu-badge cu-badge-slate">● {{agent.status}}</span>
@@ -108,9 +108,9 @@
                         style="font-size:0.75rem">{{exec.short_id}}</a>
                 </td>
                 <td>
-                    {% if exec.status == "completed" %}
+                    {% if exec.status|eq:"completed" %}
                     <span class="cu-badge cu-badge-emerald">✓ ok</span>
-                    {% elif exec.status == "failed" %}
+                    {% elif exec.status|eq:"failed" %}
                     <span class="cu-badge cu-badge-rose">✗ error</span>
                     {% else %}
                     <span class="cu-badge cu-badge-slate">{{exec.status}}</span>

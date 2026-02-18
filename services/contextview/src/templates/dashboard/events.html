@@ -30,9 +30,9 @@
             <div>
                 <label class="cu-label">Time Range</label>
                 <select name="range" class="cu-select">
-                    <option value="24h" {% if time_range == "24h" %}selected{% endif %}>Last 24h</option>
-                    <option value="7d" {% if time_range == "7d" %}selected{% endif %}>Last 7 days</option>
-                    <option value="30d" {% if time_range == "30d" %}selected{% endif %}>Last 30 days</option>
+                    <option value="24h" {% if time_range|eq:"24h" %}selected{% endif %}>Last 24h</option>
+                    <option value="7d" {% if time_range|eq:"7d" %}selected{% endif %}>Last 7 days</option>
+                    <option value="30d" {% if time_range|eq:"30d" %}selected{% endif %}>Last 30 days</option>
                 </select>
             </div>
             <div>

@@ -280,10 +280,41 @@ def flush() -> None:
         logger.exception("Langfuse flush failed")
 
 
+def get_langfuse_trace_id() -> str:
+    """Extract the current Langfuse/OTel trace ID (32 hex chars).
+
+    Call this inside a ``trace_context()`` block to get the active trace ID.
+    Returns empty string if no active trace or Langfuse is disabled.
+    """
+    ctx = get_current_trace_context()
+    if ctx:
+        return ctx.get("trace_id", "")
+    return ""
+
+
+def get_langfuse_trace_url() -> str:
+    """Build a direct Langfuse dashboard URL for the current active trace.
+
+    Call inside a ``trace_context()`` block.  Returns empty string if
+    Langfuse is disabled or no active trace exists.
+    """
+    trace_id = get_langfuse_trace_id()
+    if not trace_id:
+        return ""
+    cfg = get_core_config()
+    host = cfg.langfuse.host.rstrip("/")
+    project_id = cfg.langfuse.project_id
+    if project_id:
+        return f"{host}/project/{project_id}/traces?peek={trace_id}"
+    return f"{host}/traces?peek={trace_id}"
+
+
 __all__ = [
     "get_langfuse_callbacks",
     "trace_context",
     "retrieval_span",
     "get_current_trace_context",
+    "get_langfuse_trace_id",
+    "get_langfuse_trace_url",
     "flush",
 ]

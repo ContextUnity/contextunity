@@ -1,3 +1,4 @@
+{% load brain_filters %}
 <!DOCTYPE html>
 <html lang="uk" data-theme="dark">
 
@@ -26,7 +27,7 @@
                 ContextUnity
             </a>
             <a href="{% url 'dashboard:index' %}"
-                class="cu-nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}">
+                class="cu-nav-link {% if request.resolver_match.url_name|eq:'index' %}active{% endif %}">
                 📊 Overview
             </a>
             <a href="{% url 'dashboard:agents_list' %}"

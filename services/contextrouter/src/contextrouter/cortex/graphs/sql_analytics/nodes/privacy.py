@@ -22,7 +22,7 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
-from contextrouter.cortex.graphs.sql_analytics.helpers import step
+from contextrouter.cortex.graphs.sql_analytics.helpers import StepTimer, step
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,9 @@ def make_anonymize_node(
                 logger.debug("anonymize: skip '%s…': %s", val[:20], e)
                 return (val, None)
 
-        pairs = await asyncio.gather(*[_mask_one(v) for v in unique_values])
+        timer = StepTimer()
+        with timer:
+            pairs = await asyncio.gather(*[_mask_one(v) for v in unique_values])
         forward = {real: masked for real, masked in pairs if masked}
 
         if not forward:
@@ -133,7 +135,14 @@ def make_anonymize_node(
             "_original_rows": original_rows,
             "metadata": {**metadata, "session_id": session_id},
             "_steps": [
-                step("anonymize_results", entities_masked=len(forward), pii_columns=pii_cols)
+                step(
+                    "anonymize_results",
+                    timer=timer,
+                    request={"pii_columns": pii_cols, "unique_values": len(unique_values)},
+                    result={"entities_masked": len(forward)},
+                    entities_masked=len(forward),
+                    pii_columns=pii_cols,
+                )
             ],
         }
 
@@ -189,40 +198,49 @@ def make_deanonymize_node(
                 if _has_tokens(blob):
                     zero_tasks.append((i, blob))
 
-        # Deanonymize non-table components via Zero
-        for idx, blob in zero_tasks:
-            try:
-                result = await deanonymize_tool.ainvoke(
-                    {"text": blob, "session_id": session_id},
-                )
-                if isinstance(result, str):
-                    restored[idx] = json.loads(result)
-            except Exception as e:
-                logger.debug("deanonymize: component %d failed: %s", idx, e)
+        timer = StepTimer()
+        with timer:
+            # Deanonymize non-table components via Zero
+            for idx, blob in zero_tasks:
+                try:
+                    result = await deanonymize_tool.ainvoke(
+                        {"text": blob, "session_id": session_id},
+                    )
+                    if isinstance(result, str):
+                        restored[idx] = json.loads(result)
+                except Exception as e:
+                    logger.debug("deanonymize: component %d failed: %s", idx, e)
 
-        logger.info(
-            "deanonymize_results: %d components (%d tables restored, %d text-deanonymized, session=%s)",
-            len(restored),
-            sum(1 for c in restored if isinstance(c, dict) and c.get("type") == "table"),
-            len(zero_tasks),
-            session_id,
-        )
-
-        # Destroy ephemeral session — wipes encryption keys from RAM
-        if destroy_session_tool:
-            try:
-                await destroy_session_tool.ainvoke({"session_id": session_id})
-            except Exception as e:
-                logger.warning("deanonymize: session destroy failed: %s", e)
+            # Destroy ephemeral session — wipes encryption keys from RAM
+            if destroy_session_tool:
+                try:
+                    await destroy_session_tool.ainvoke({"session_id": session_id})
+                except Exception as e:
+                    logger.warning("deanonymize: session destroy failed: %s", e)
 
         tables_restored = sum(
             1 for c in restored if isinstance(c, dict) and c.get("type") == "table"
         )
+
+        logger.info(
+            "deanonymize_results: %d components (%d tables restored, %d text-deanonymized, session=%s)",
+            len(restored),
+            tables_restored,
+            len(zero_tasks),
+            session_id,
+        )
+
         return {
             "components": restored,
             "_steps": [
                 step(
                     "deanonymize_results",
+                    timer=timer,
+                    request={"session_id": session_id, "components": len(components)},
+                    result={
+                        "tables_restored": tables_restored,
+                        "texts_deanonymized": len(zero_tasks),
+                    },
                     tables_restored=tables_restored,
                     texts_deanonymized=len(zero_tasks),
                 )

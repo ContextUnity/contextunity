@@ -124,7 +124,7 @@ def register_tool(tool_instance: BaseTool) -> None:
     """
     name = tool_instance.name
     if name in _tool_registry:
-        logger.warning(f"Tool '{name}' already registered, overwriting")
+        logger.info("Tool '%s' already registered, overwriting", name)
     _tool_registry[name] = tool_instance
     logger.debug(f"Registered tool: {name}")
 

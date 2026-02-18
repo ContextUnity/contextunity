@@ -158,7 +158,7 @@ WS_URL=wss://ws.contextrouter.net
 
 | # | Plan | Priority | Status | Description |
 |---|------|----------|--------|-------------|
-| — | No active plans | — | — | Django admin dashboard — operational |
+| 1 | [Autonomous Control Panel](view/high_autonomous_control_panel.md) | 🔴 HIGH | 📋 Plan | Read-Write dashboard: HITL Inbox (approve/deny agent actions), Retry Trace (rerun from failure), Jobs Panel (trigger Worker workflows), Multi-Tenant Security (ContextToken `allowed_tenants` enforcement at Brain SQL level) |
 
 ### ⚙️ ContextCore — The Kernel (`core/`)
 
@@ -270,11 +270,11 @@ WS_URL=wss://ws.contextrouter.net
 | Commerce | 1 | 4 | 5 |
 | Spatial | 3 (+ 1 superseded) | 0 | 4 |
 | Workshop | 1 | 0 | 1 |
-| View | 0 | 0 | 0 |
+| View | 1 | 0 | 1 |
 | Core | 0 | 9 | 9 |
 | Unity | 9 | 2 | 11 |
 | Cross-cutting | 2 | 0 | 2 |
-| **Total** | **25** | **58** | **85** |
+| **Total** | **26** | **58** | **86** |
 
 ---
 

@@ -28,19 +28,17 @@
         <div><span style="color:var(--cm-muted)">Agent:</span> <code>{{trace.agent_id}}</code></div>
         <div><span style="color:var(--cm-muted)">Tenant:</span> <code>{{trace.tenant_id}}</code></div>
         <div><span style="color:var(--cm-muted)">User:</span> <code>{{trace.user_id|default:"anon"}}</code></div>
-        <div><span style="color:var(--cm-muted)">Platform:</span> <span
-                class="cu-badge cu-badge-slate">{{trace.platform|default:"-"}}</span></div>
+        <div><span style="color:var(--cm-muted)">Platform:</span> <span class="cu-badge cu-badge-slate">{{trace.platform|default:"—"}}</span></div>
         {% if trace.model_key %}
-        <div><span style="color:var(--cm-muted)">Model:</span> <span
-                class="cu-badge cu-badge-cyan">{{trace.model_key}}</span></div>
+        <div><span style="color:var(--cm-muted)">Model:</span> <span class="cu-badge cu-badge-cyan">{{trace.model_key}}</span></div>
         {% endif %}
         <div><span style="color:var(--cm-muted)">Iterations:</span> <strong>{{trace.iterations}}</strong></div>
         <div><span style="color:var(--cm-muted)">Messages:</span> <strong>{{trace.message_count}}</strong></div>
         <div><span style="color:var(--cm-muted)">Created:</span> {{trace.created_at|human_date}}</div>
     </div>
     {% if trace.provenance %}
-    <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid var(--cm-border)">
-        <span style="color:var(--cm-muted); font-size:0.7rem; margin-right:0.5rem">Provenance:</span>
+    <div style="padding:0.75rem 1rem; border-top:1px solid var(--cm-border); display:flex; flex-wrap:wrap; align-items:center; gap:0.4rem">
+        <span style="color:var(--cm-muted); font-size:0.7rem; font-weight:600; margin-right:0.25rem">Provenance:</span>
         {% for p in trace.provenance %}
         <span class="cu-badge cu-badge-slate" style="font-size:0.65rem">{{p}}</span>
         {% endfor %}

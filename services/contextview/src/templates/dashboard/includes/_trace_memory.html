@@ -111,12 +111,12 @@
                     <div
                         style="color:var(--cm-accent); margin-bottom:0.25rem; display:flex; align-items:center; gap:0.5rem">
                         <span>{{key}}</span>
-                        {% if key == "messages" %}
+                        {% if key|eq:"messages" %}
                         <span class="cu-badge cu-badge-slate" style="font-size:0.55rem">{{value|length}} msgs</span>
                         {% endif %}
                     </div>
                     <div style="color:var(--cm-text-secondary); padding-left:0.5rem">
-                        {% if key == "messages" %}
+                        {% if key|eq:"messages" %}
                         <div
                             style="display:flex; flex-direction:column; gap:0.4rem; max-height:300px; overflow-y:auto; padding-right:0.5rem">
                             {% for msg in value %}

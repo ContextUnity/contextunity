@@ -31,8 +31,7 @@ class Agent(models.Model):
 
     agent_id = models.CharField("Agent ID", max_length=255, unique=True, db_index=True)
     agent_name = models.CharField("Agent Name", max_length=255)
-    service = models.CharField("Service", max_length=100)  # router, worker, commerce, etc.
-    agent_type = models.CharField("Type", max_length=100)  # dispatcher, gardener, matcher, etc.
+    agent_type = models.CharField("Type", max_length=100)  # dispatcher, sql_analytics, etc.
     status = models.CharField(
         "Status",
         max_length=20,
@@ -62,7 +61,7 @@ class Agent(models.Model):
         db_table = "agents"
         verbose_name = "Agent"
         verbose_name_plural = "Agents"
-        ordering = ["service", "agent_name"]
+        ordering = ["tenant_id", "agent_name"]
 
     def __str__(self):
         return f"{self.agent_name} ({self.agent_id})"

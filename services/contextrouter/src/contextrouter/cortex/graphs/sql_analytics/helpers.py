@@ -123,21 +123,88 @@ def validate_sql_syntax(sql: str) -> str | None:
     return None
 
 
-def step(name: str, *, status: str = "ok", **extra: Any) -> dict[str, Any]:
-    """Create a trace step record for the _steps accumulator.
+class StepTimer:
+    """Context manager that measures wall-clock time for a graph node.
+
+    Usage::
+
+        timer = StepTimer()
+        with timer:
+            result = await do_work()
+        return {"_steps": [step("planner", timer=timer, request={...}, result={...})]}
+    """
+
+    def __init__(self) -> None:
+        import time
+
+        self._start: float = time.monotonic()
+        self.elapsed_ms: int = 0
+
+    def __enter__(self) -> "StepTimer":
+        import time
+
+        self._start = time.monotonic()
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        import time
+
+        self.elapsed_ms = int((time.monotonic() - self._start) * 1000)
+
+
+def step(
+    name: str,
+    *,
+    status: str = "ok",
+    timer: StepTimer | None = None,
+    request: dict[str, Any] | str | None = None,
+    result: dict[str, Any] | str | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Create a rich trace step record for the _steps accumulator.
+
+    The record format is compatible with ContextView's ``metadata.steps``
+    rendering (Graph Journey, Conversation Flow, per-tool timing).
+
+    Args:
+        name: Node/tool name (e.g. ``"planner"``, ``"execute_sql"``).
+        status: ``"ok"`` | ``"error"`` | ``"skipped"``.
+        timer: Optional :class:`StepTimer` — adds ``timing_ms``.
+        request: Optional request/input data (truncated to 3 000 chars).
+        result: Optional result/output data (truncated to 10 000 chars).
+        **extra: Additional arbitrary metadata (e.g. ``row_count=42``).
 
     Usage in a node::
 
-        return {"sql_result": res, "_steps": [step("execute_sql", row_count=42)]}
+        timer = StepTimer()
+        with timer:
+            response, usage = await invoke_model(llm, msgs)
+        return {
+            "_steps": [step("planner", timer=timer,
+                            request={"question": q}, result={"sql": sql})],
+        }
     """
     import time
 
-    record: dict[str, Any] = {"tool": name, "status": status, "ts": time.time()}
+    record: dict[str, Any] = {
+        "tool": name,
+        "status": status,
+        "ts": time.time(),
+    }
+    if timer is not None:
+        record["timing_ms"] = timer.elapsed_ms
+    if request is not None:
+        req_s = str(request) if not isinstance(request, str) else request
+        record["request"] = req_s[:3000]
+    if result is not None:
+        res_s = str(result) if not isinstance(result, str) else result
+        record["result"] = res_s[:10000]
     record.update(extra)
     return record
 
 
 __all__ = [
+    "StepTimer",
     "acc_tokens",
     "extract_json",
     "invoke_model",

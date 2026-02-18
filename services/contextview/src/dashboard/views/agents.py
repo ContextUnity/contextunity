@@ -17,18 +17,17 @@ logger = logging.getLogger(__name__)
 
 def agents_list(request):
     """List all agents with statistics."""
-    service_filter = request.GET.get("service", "")
+    tenant_filter = request.GET.get("tenant", "")
     status_filter = request.GET.get("status", "")
 
-    # Auto-sync agents from Brain traces if none exist
-    if Agent.objects.count() == 0:
-        synced = brain_db.sync_agents_from_traces()
-        if synced:
-            logger.info("Auto-synced %d agents from Brain traces", synced)
+    # Auto-sync agents from Brain traces (idempotent, updates existing records)
+    synced = brain_db.sync_agents_from_traces()
+    if synced:
+        logger.info("Synced %d agents from Brain traces", synced)
 
     agents_qs = Agent.objects.all()
-    if service_filter:
-        agents_qs = agents_qs.filter(service=service_filter)
+    if tenant_filter:
+        agents_qs = agents_qs.filter(tenant_id=tenant_filter)
     if status_filter:
         agents_qs = agents_qs.filter(status=status_filter)
 
@@ -76,9 +75,9 @@ def agents_list(request):
 
     context = {
         "agents": agents,
-        "service_filter": service_filter,
+        "tenant_filter": tenant_filter,
         "status_filter": status_filter,
-        "services": Agent.objects.values_list("service", flat=True).distinct(),
+        "tenants": Agent.objects.values_list("tenant_id", flat=True).distinct(),
     }
     return render(request, "dashboard/agents.html", context)
 
@@ -196,7 +195,11 @@ def _build_agent_hierarchy(events: list[dict]) -> dict:
                 nodes[agent_id] = {
                     "id": agent_id,
                     "label": agent_id.replace(":", " ").title(),
-                    "type": agent_id.split(":")[0] if ":" in agent_id else "unknown",
+                    "type": (
+                        agent_id.split(":")[0]
+                        if ":" in agent_id
+                        else (event.get("tenant_id") or agent_id or "agent")
+                    ),
                     "children": [],
                 }
             continue

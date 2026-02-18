@@ -8,6 +8,7 @@ import logging
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
+    StepTimer,
     acc_tokens,
     extract_json,
     invoke_model,
@@ -100,8 +101,10 @@ def make_visualizer_node(
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
+        timer = StepTimer()
         try:
-            response, usage = await invoke_model(llm, messages)
+            with timer:
+                response, usage = await invoke_model(llm, messages)
             data = extract_json(response.content)
             comps = data.get("components", []) if data else []
 
@@ -112,18 +115,34 @@ def make_visualizer_node(
                 if isinstance(comp, dict) and comp.get("type") == "table" and rows:
                     comp["rows"] = rows[:200]
 
+            comp_types = [c.get("type") for c in comps if isinstance(c, dict)][:5]
             return {
                 "components": comps,
                 "messages": [response],
                 "_token_usage": acc_tokens(state, usage),
-                "_steps": [step("visualizer", components=len(comps))],
+                "_steps": [
+                    step(
+                        "visualizer",
+                        timer=timer,
+                        request={"question": user_q[:500], "row_count": len(rows)},
+                        result={"components": comp_types, "count": len(comps)},
+                        components=len(comps),
+                    )
+                ],
             }
         except Exception as e:
             logger.error("Visualizer failed: %s", e)
             col_objs = [{"key": c, "label": c} for c in columns] if columns else []
             return {
                 "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
-                "_steps": [step("visualizer", status="error")],
+                "_steps": [
+                    step(
+                        "visualizer",
+                        status="error",
+                        timer=timer,
+                        request={"question": user_q[:500]},
+                    )
+                ],
             }
 
     return visualizer_node

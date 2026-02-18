@@ -37,7 +37,7 @@ _COST_TABLE: dict[str, dict[str, float]] = {
     "gpt-4-turbo": {"input": 10.00, "output": 30.00},
     "gpt-4": {"input": 30.00, "output": 60.00},
     "gpt-3.5-turbo": {"input": 0.50, "output": 1.50},
-    "gpt-5-mini": {"input": 0.15, "output": 0.60},
+    "gpt-5-mini": {"input": 0.25, "output": 2.00},
     "gpt-5": {"input": 2.50, "output": 10.00},
     "o3-mini": {"input": 1.10, "output": 4.40},
     "o3": {"input": 10.00, "output": 40.00},
@@ -624,7 +624,8 @@ def discover_agents_from_traces() -> list[dict[str, Any]]:
                        AVG(timing_ms)::int AS avg_timing_ms,
                        MAX(created_at) AS last_activity,
                        COUNT(DISTINCT tenant_id) AS tenant_count,
-                       COUNT(DISTINCT session_id) AS session_count
+                       COUNT(DISTINCT session_id) AS session_count,
+                       MODE() WITHIN GROUP (ORDER BY tenant_id) AS primary_tenant
                 FROM brain.agent_traces
                 GROUP BY agent_id, graph_name
                 ORDER BY COUNT(*) DESC
@@ -639,16 +640,15 @@ def discover_agents_from_traces() -> list[dict[str, Any]]:
                 last_active = row[4]
                 tenant_count = row[5]
                 session_count = row[6]
-
-                service = agent_id.split(":")[0] if ":" in agent_id else "unknown"
+                primary_tenant = row[7] or ""
 
                 agents.append(
                     {
                         "agent_id": agent_id,
                         "agent_name": agent_id.split(":")[-1].replace("_", " ").title()
                         if ":" in agent_id
-                        else agent_id,
-                        "service": service,
+                        else agent_id.replace("_", " ").title(),
+                        "tenant_id": primary_tenant,
                         "agent_type": graph or "dispatcher",
                         "status": "active",
                         "request_count": count,
@@ -679,7 +679,7 @@ def sync_agents_from_traces() -> int:
             agent_id=agent_data["agent_id"],
             defaults={
                 "agent_name": agent_data["agent_name"],
-                "service": agent_data["service"],
+                "tenant_id": agent_data.get("tenant_id", ""),
                 "agent_type": agent_data["agent_type"],
                 "status": agent_data["status"],
                 "request_count": agent_data["request_count"],
@@ -749,5 +749,5 @@ def get_langfuse_url(trace_id: str) -> str:
 
     clean_host = host.rstrip("/")
     if project_id:
-        return f"{clean_host}/project/{project_id}/traces/{trace_id}"
-    return f"{clean_host}/traces/{trace_id}"
+        return f"{clean_host}/project/{project_id}/traces?peek={trace_id}"
+    return f"{clean_host}/traces?peek={trace_id}"

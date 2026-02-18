@@ -24,17 +24,17 @@
                 <label class="cu-label">Layer</label>
                 <select name="layer" class="cu-select">
                     <option value="">All layers</option>
-                    <option value="episodic" {% if layer == "episodic" %}selected{% endif %}>Episodic</option>
-                    <option value="entity" {% if layer == "entity" %}selected{% endif %}>Entity</option>
-                    <option value="knowledge" {% if layer == "knowledge" %}selected{% endif %}>Knowledge</option>
+                    <option value="episodic" {% if layer|eq:"episodic" %}selected{% endif %}>Episodic</option>
+                    <option value="entity" {% if layer|eq:"entity" %}selected{% endif %}>Entity</option>
+                    <option value="knowledge" {% if layer|eq:"knowledge" %}selected{% endif %}>Knowledge</option>
                 </select>
             </div>
             <div>
                 <label class="cu-label">Time Range</label>
                 <select name="range" class="cu-select">
-                    <option value="24h" {% if time_range == "24h" %}selected{% endif %}>Last 24h</option>
-                    <option value="7d" {% if time_range == "7d" %}selected{% endif %}>Last 7 days</option>
-                    <option value="30d" {% if time_range == "30d" %}selected{% endif %}>Last 30 days</option>
+                    <option value="24h" {% if time_range|eq:"24h" %}selected{% endif %}>Last 24h</option>
+                    <option value="7d" {% if time_range|eq:"7d" %}selected{% endif %}>Last 7 days</option>
+                    <option value="30d" {% if time_range|eq:"30d" %}selected{% endif %}>Last 30 days</option>
                 </select>
             </div>
             <div>

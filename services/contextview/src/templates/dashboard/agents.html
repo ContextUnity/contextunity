@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load brain_filters %}
 
 {% block title %}Agents — ContextUnity{% endblock %}
 
@@ -13,11 +14,11 @@
   <form method="get" class="cu-card-body" style="padding-top:1rem">
     <div style="display:flex; gap:0.75rem; align-items:end; flex-wrap:wrap">
       <div style="flex:1; min-width:150px">
-        <label class="cu-label">Service</label>
-        <select name="service" class="cu-select">
-          <option value="">All services</option>
-          {% for s in services %}
-          <option value="{{s}}" {% if s == service_filter %}selected{% endif %}>{{s}}</option>
+        <label class="cu-label">Tenant</label>
+        <select name="tenant" class="cu-select">
+          <option value="">All tenants</option>
+          {% for t in tenants %}
+          <option value="{{t}}" {% if t|eq:tenant_filter %}selected{% endif %}>{{t}}</option>
           {% endfor %}
         </select>
       </div>
@@ -25,9 +26,9 @@
         <label class="cu-label">Status</label>
         <select name="status" class="cu-select">
           <option value="">All statuses</option>
-          <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
-          <option value="inactive" {% if status_filter == "inactive" %}selected{% endif %}>Inactive</option>
-          <option value="error" {% if status_filter == "error" %}selected{% endif %}>Error</option>
+          <option value="active" {% if status_filter|eq:"active" %}selected{% endif %}>Active</option>
+          <option value="inactive" {% if status_filter|eq:"inactive" %}selected{% endif %}>Inactive</option>
+          <option value="error" {% if status_filter|eq:"error" %}selected{% endif %}>Error</option>
         </select>
       </div>
       <div>
@@ -43,7 +44,7 @@
     <thead>
       <tr>
         <th>Agent</th>
-        <th>Service</th>
+        <th>Tenant</th>
         <th>Status</th>
         <th style="text-align:right">Requests</th>
         <th style="text-align:right">Errors</th>
@@ -59,11 +60,11 @@
             {{item.agent.agent_name|default:item.agent.agent_id}}
           </a>
         </td>
-        <td><span class="cu-badge cu-badge-violet">{{item.agent.service}}</span></td>
+        <td><span class="cu-badge cu-badge-violet">{{item.agent.tenant_id|default:"—"}}</span></td>
         <td>
-          {% if item.agent.status == "active" %}
+          {% if item.agent.status|eq:"active" %}
           <span class="cu-badge cu-badge-emerald">● active</span>
-          {% elif item.agent.status == "error" %}
+          {% elif item.agent.status|eq:"error" %}
           <span class="cu-badge cu-badge-rose">● error</span>
           {% else %}
           <span class="cu-badge cu-badge-slate">● {{item.agent.status}}</span>

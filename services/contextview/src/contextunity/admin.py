@@ -12,7 +12,6 @@ class AgentAdmin(admin.ModelAdmin):
     list_display = [
         "agent_id",
         "agent_name",
-        "service",
         "agent_type",
         "status",
         "tenant_id",
@@ -20,8 +19,8 @@ class AgentAdmin(admin.ModelAdmin):
         "error_count",
         "request_count",
     ]
-    list_filter = ["service", "agent_type", "status", "tenant_id"]
-    search_fields = ["agent_id", "agent_name", "service"]
+    list_filter = ["agent_type", "status", "tenant_id"]
+    search_fields = ["agent_id", "agent_name", "tenant_id"]
     readonly_fields = [
         "created_at",
         "updated_at",
@@ -34,7 +33,7 @@ class AgentAdmin(admin.ModelAdmin):
         (
             "Basic Information",
             {
-                "fields": ("agent_id", "agent_name", "service", "agent_type", "status"),
+                "fields": ("agent_id", "agent_name", "agent_type", "status"),
             },
         ),
         (

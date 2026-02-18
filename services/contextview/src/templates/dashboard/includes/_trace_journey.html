@@ -71,8 +71,11 @@
             <div
                 style="width:48px; display:flex; flex-direction:column; align-items:center; padding:0.75rem 0; flex-shrink:0">
                 <div
-                    class="cu-dot {% if step.type == 'system' %}cu-dot-system{% elif step.type == 'user' %}cu-dot-user{% elif step.type == 'assistant' %}cu-dot-assistant{% elif step.type == 'tool' and step.status == 'error' %}cu-dot-danger{% elif step.type == 'tool' %}cu-dot-tool{% elif step.status == 'error' %}cu-dot-danger{% elif step.status == 'ok' %}cu-dot-success{% else %}cu-dot-default{% endif %}">
-                    {% if step.type == 'system' %}🔧{% elif step.type == 'user' %}👤{% elif step.type == 'assistant' %}🤖{% elif step.type == 'tool' %}🔄{% else %}{{ step.num }}{% endif %}
+                    class="cu-dot {% if step.type|eq:'system' %}cu-dot-system{% elif step.type|eq:'user' %}cu-dot-user{% elif step.type|eq:'assistant' %}cu-dot-assistant{% elif step.type|eq:'tool' and step.status|eq:'error' %}cu-dot-danger{% elif step.type|eq:'tool' %}cu-dot-tool{% elif step.status|eq:'error' %}cu-dot-danger{% elif step.status|eq:'ok' %}cu-dot-success{% else %}cu-dot-default{% endif %}">
+                    {% if step.type|eq:'system' %}🔧{% elif step.type|eq:'user' %}👤
+                    {% elif step.type|eq:'assistant'%}🤖
+                    {% elif step.type|eq:'tool' %}🔄
+                    {% else %}{{ step.num }}{% endif %}
                 </div>
                 {% if not forloop.last %}
                 <div style="flex:1; width:2px; background:var(--cm-border); margin-top:4px"></div>
@@ -85,26 +88,26 @@
                     <strong class="mono" style="font-size:0.85rem">{{ step.tool }}</strong>
                     {% if step.iteration %}<span class="cu-badge cu-badge-slate"
                         style="font-size:0.6rem; opacity:0.8">It {{ step.iteration }}</span>{% endif %}
-                    {% if step.type == 'tool' %}
+                    {% if step.type|eq:'tool' %}
                     <span class="cu-badge cu-badge-amber" style="font-size:0.6rem">tool</span>
                     {% elif step.type %}
                     <span
-                        class="cu-badge {% if step.type == 'system' %}cu-badge-slate{% elif step.type == 'user' %}cu-badge-indigo{% elif step.type == 'assistant' %}cu-badge-cyan{% else %}cu-badge-slate{% endif %}"
+                        class="cu-badge {% if step.type|eq:'system' %}cu-badge-slate{% elif step.type|eq:'user' %}cu-badge-indigo{% elif step.type|eq:'assistant' %}cu-badge-cyan{% else %}cu-badge-slate{% endif %}"
                         style="font-size:0.6rem">{{ step.type }}</span>
                     {% endif %}
-                    {% if step.status == "ok" %}
+                    {% if step.status|eq:"ok" %}
                     <span class="cu-badge cu-badge-emerald" style="font-size:0.65rem">✓ ok</span>
-                    {% elif step.status == "error" %}
+                    {% elif step.status|eq:"error" %}
                     <span class="cu-badge cu-badge-rose" style="font-size:0.65rem">✗ error</span>
-                    {% elif step.status == "call" %}
+                    {% elif step.status|eq:"call" %}
                     <span class="cu-badge cu-badge-amber" style="font-size:0.65rem">→ call</span>
-                    {% elif step.status != "info" %}
+                    {% elif not step.status|eq:"info" %}
                     <span class="cu-badge cu-badge-indigo" style="font-size:0.65rem">→ {{ step.status }}</span>
                     {% endif %}
                     {% if step.has_result %}
                     <span class="cu-badge cu-badge-emerald" style="font-size:0.55rem; opacity:0.8">📤📥</span>
                     {% endif %}
-                    {% if trace.shield_enabled and step.type == "tool" %}
+                    {% if trace.shield_enabled and step.type|eq:"tool" %}
                     <span style="font-size:0.6rem; opacity:0.7" title="ContextZero: data masked before LLM">🛡️</span>
                     {% endif %}
                 </div>
@@ -121,7 +124,12 @@
                 style="display:flex; align-items:center; gap:0.75rem; padding:0.75rem 1rem 0.75rem 0; flex-shrink:0; font-size:0.68rem; color:var(--cm-muted); font-variant-numeric:tabular-nums">
                 {% if step.tokens %}<span title="Tokens"><span style="color:#818cf8">⬡</span> {{ step.tokens }}</span>{% endif %}
                 {% if step.cost_usd %}<span title="Cost" style="color:var(--cm-success)">${{ step.cost_usd }}</span>{% endif %}
-                {% if step.timing_ms %}<span title="Duration">{{ step.timing_ms|format_ms }}</span>{% endif %}
+                {% if step.gap_ms %}
+                <span title="Overhead / network" style="color:#64748b">🌐 {{ step.gap_ms|format_ms }}</span>
+                {% endif %}
+                {% if step.timing_ms %}
+                <span title="Execution time" style="color:#fbbf24">⚙️ {{ step.timing_ms|format_ms }}</span>
+                {% endif %}
                 <span style="color:var(--cm-accent); font-size:0.75rem" title="Click to view details">⤢</span>
             </div>
         </div>
@@ -137,6 +145,7 @@
             "tokens": {{ step.tokens }},
             "cost_usd": {{ step.cost_usd }},
             "timing_ms": {{ step.timing_ms }},
+            "gap_ms": {{ step.gap_ms|default:"0" }},
             "has_result": {% if step.has_result %}true{% else %}false{% endif %}
         }
         </script>

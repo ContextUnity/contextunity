@@ -9,6 +9,7 @@ from decimal import Decimal
 from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
+    StepTimer,
     is_debug,
     step,
     validate_sql_syntax,
@@ -50,15 +51,24 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
             logger.warning("execute_node: pre-validation failed: %s", syntax_err)
             return {
                 "error": f"SQL syntax error: {syntax_err}",
-                "_steps": [step("execute_sql", status="error", reason="syntax")],
+                "_steps": [
+                    step(
+                        "execute_sql",
+                        status="error",
+                        reason="syntax",
+                        request={"sql": sql[:500]},
+                    )
+                ],
             }
 
         logger.info("execute_node: running SQL tool '%s'", sql_tool.name)
         if is_debug():
             logger.debug("execute_node: sql=%s", sql[:500])
 
+        timer = StepTimer()
         try:
-            res = await sql_tool.ainvoke(sql)
+            with timer:
+                res = await sql_tool.ainvoke(sql)
             logger.debug("execute_node: tool returned type=%s", type(res).__name__)
 
             if isinstance(res, str):
@@ -72,19 +82,51 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
 
             if res.get("error"):
                 logger.warning("execute_node: tool error: %s", res["error"])
-                return {"error": res["error"], "_steps": [step("execute_sql", status="error")]}
+                return {
+                    "error": res["error"],
+                    "_steps": [
+                        step(
+                            "execute_sql",
+                            status="error",
+                            timer=timer,
+                            request={"sql": sql[:500]},
+                            result={"error": str(res["error"])[:500]},
+                        )
+                    ],
+                }
 
             row_count = len(res.get("rows", []))
             logger.info("execute_node: success, %d rows returned", row_count)
             return {
                 "sql_result": _sanitize(res),
                 "error": "",
-                "_steps": [step("execute_sql", row_count=row_count)],
+                "_steps": [
+                    step(
+                        "execute_sql",
+                        timer=timer,
+                        request={"sql": sql[:500]},
+                        result={
+                            "row_count": row_count,
+                            "columns": res.get("columns", []),
+                        },
+                        row_count=row_count,
+                    )
+                ],
             }
 
         except Exception as e:
             logger.error("execute_node: exception: %s", e)
-            return {"error": str(e), "_steps": [step("execute_sql", status="error")]}
+            return {
+                "error": str(e),
+                "_steps": [
+                    step(
+                        "execute_sql",
+                        status="error",
+                        timer=timer,
+                        request={"sql": sql[:500]},
+                    )
+                ],
+            }
 
     return execute_node
 

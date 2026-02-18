@@ -8,6 +8,7 @@ import logging
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
+    StepTimer,
     acc_tokens,
     extract_json,
     invoke_model,
@@ -68,8 +69,10 @@ def make_verifier_node(
         model_key = metadata.get("model_key") or default_model_key
         llm = model_registry.get_llm_with_fallback(key=model_key)
 
+        timer = StepTimer()
         try:
-            response, usage = await invoke_model(llm, messages)
+            with timer:
+                response, usage = await invoke_model(llm, messages)
             data = extract_json(response.content)
             issues = data.get("issues", [])
             logger.info(
@@ -82,13 +85,32 @@ def make_verifier_node(
             return {
                 "validation": data,
                 "_token_usage": acc_tokens(state, usage),
-                "_steps": [step("verifier", valid=data.get("valid"), issues=len(issues))],
+                "_steps": [
+                    step(
+                        "verifier",
+                        timer=timer,
+                        request={"sql": sql[:500], "question": user_q[:500]},
+                        result={
+                            "valid": data.get("valid"),
+                            "issues": issues[:5],
+                        },
+                        valid=data.get("valid"),
+                        issues=len(issues),
+                    )
+                ],
             }
         except Exception as e:
             logger.warning("Verifier failed (treating as valid): %s", e)
             return {
                 "validation": {"valid": True, "warning": str(e)},
-                "_steps": [step("verifier", status="error")],
+                "_steps": [
+                    step(
+                        "verifier",
+                        status="error",
+                        timer=timer,
+                        request={"sql": sql[:500]},
+                    )
+                ],
             }
 
     return verifier_node

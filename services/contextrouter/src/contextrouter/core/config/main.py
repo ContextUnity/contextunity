@@ -353,6 +353,8 @@ class Config(BaseModel):
             self.langfuse.public_key = langfuse_public
         if langfuse_host := get_env("LANGFUSE_HOST"):
             self.langfuse.host = langfuse_host
+        if langfuse_project := get_env("LANGFUSE_PROJECT_ID"):
+            self.langfuse.project_id = langfuse_project
         if langfuse_env := get_env("LANGFUSE_ENVIRONMENT"):
             self.langfuse.environment = langfuse_env
         if langfuse_service := get_env("LANGFUSE_SERVICE_NAME"):

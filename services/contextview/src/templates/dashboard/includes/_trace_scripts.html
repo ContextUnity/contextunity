@@ -56,7 +56,8 @@
         var parts = [];
         if (data.tokens) parts.push('<span style="color:#818cf8">⬡</span> ' + data.tokens + ' tokens');
         if (data.cost_usd) parts.push('<span style="color:var(--cm-success)">$' + data.cost_usd + '</span>');
-        if (data.timing_ms) parts.push(formatMs(data.timing_ms));
+        if (data.gap_ms) parts.push('🌐 ' + formatMs(data.gap_ms));
+        if (data.timing_ms) parts.push('⚙️ ' + formatMs(data.timing_ms));
         document.getElementById('modal-metrics').innerHTML = parts.join(' · ');
 
         // Tab labels — context-aware

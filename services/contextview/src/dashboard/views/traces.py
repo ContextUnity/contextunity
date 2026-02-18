@@ -148,10 +148,12 @@ def trace_detail(request, trace_id):
         # Model info from metadata
         meta = trace.get("metadata") or {}
 
-        # Langfuse URL — prefer explicit langfuse_trace_id from metadata,
-        # otherwise fall back to stripped UUID (OTel 32-hex format)
-        lf_trace_id = meta.get("langfuse_trace_id") or trace_id.replace("-", "")
-        langfuse_url = brain_db.get_langfuse_url(lf_trace_id)
+        # Langfuse URL — prefer pre-built URL from Router (has correct project_id),
+        # then try langfuse_trace_id from metadata, finally fall back to stripped UUID
+        langfuse_url = meta.get("langfuse_trace_url", "")
+        if not langfuse_url:
+            lf_trace_id = meta.get("langfuse_trace_id") or trace_id.replace("-", "")
+            langfuse_url = brain_db.get_langfuse_url(lf_trace_id)
 
         # Extract metadata fields
         trace["model_key"] = meta.get("model_key", "")
@@ -274,7 +276,7 @@ def trace_detail(request, trace_id):
                             "has_result": False,
                             "tokens": step_tokens,
                             "cost_usd": step_cost_usd,
-                            "timing_ms": 0,
+                            "timing_ms": int(s.get("timing_ms") or 0),
                         }
                     )
                 elif step_type == "tool_call":
@@ -311,6 +313,12 @@ def trace_detail(request, trace_id):
                             except (ValueError, TypeError):
                                 result_json = str(result_content)
 
+                    # Timing: prefer tool_result timing (execution) over tool_call (gap)
+                    exec_ms = 0
+                    gap_ms = int(s.get("timing_ms") or 0)
+                    if result_step:
+                        exec_ms = int(result_step.get("timing_ms") or 0)
+
                     journey_steps.append(
                         {
                             "num": step_counter,
@@ -326,7 +334,8 @@ def trace_detail(request, trace_id):
                             "has_result": bool(result_json),
                             "tokens": step_tokens,
                             "cost_usd": 0,
-                            "timing_ms": 0,
+                            "timing_ms": exec_ms,
+                            "gap_ms": gap_ms,
                             "tool_call_id": tc_id,
                         }
                     )
@@ -361,7 +370,7 @@ def trace_detail(request, trace_id):
                             "has_result": bool(result_json),
                             "tokens": 0,
                             "cost_usd": 0,
-                            "timing_ms": 0,
+                            "timing_ms": int(s.get("timing_ms") or 0),
                             "tool_call_id": tc_id,
                         }
                     )
