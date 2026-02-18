@@ -20,6 +20,7 @@ _STARTUP_ORDER = {
     "all": 2,
     "services": 3,
     "view": 4,
+    "projects": 5,
 }
 
 

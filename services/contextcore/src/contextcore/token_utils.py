@@ -76,7 +76,7 @@ def extract_token_from_grpc_metadata(
             return parse_token_string(token_str)
 
     except Exception as e:
-        logger.warning(f"Failed to extract token from gRPC metadata: {e}")
+        logger.warning("Failed to extract token from gRPC metadata: %s", e)
 
     return None
 
@@ -192,7 +192,7 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
                 return token
 
     except Exception as e:
-        logger.warning(f"Failed to extract token from HTTP request: {e}")
+        logger.warning("Failed to extract token from HTTP request: %s", e)
 
     return None
 

@@ -14,17 +14,22 @@ services/contextrouter/src/contextrouter/
 ├── cortex/
 │   ├── graphs/
 │   │   ├── dispatcher.py          # Central graph router
+│   │   ├── dispatcher_agent/      # Dispatcher agent implementation
 │   │   ├── rag_retrieval/         # RAG pipeline (3 modules)
 │   │   ├── commerce/
 │   │   │   ├── gardener/          # Taxonomy classification
 │   │   │   └── matcher/           # Product linking (RLM)
-│   │   └── news_engine/           # Multi-stage news curation
-│   │       ├── harvest/           # Discovery (Perplexity Sonar)
-│   │       ├── archivist/         # Content validation
-│   │       ├── showrunner/        # Editorial planning
-│   │       └── agents/            # Generation (parallel)
+│   │   ├── news_engine/           # Multi-stage news curation
+│   │   │   ├── harvest/           # Discovery (Perplexity Sonar)
+│   │   │   ├── archivist/         # Content validation
+│   │   │   ├── showrunner/        # Editorial planning
+│   │   │   └── agents/            # Generation (parallel)
+│   │   ├── analytics/             # Data analytics graphs
+│   │   ├── sql_analytics/         # SQL-based analytics
+│   │   └── self_healing/          # Auto-recovery graphs
 │   ├── runners/                   # Graph entry points
 │   └── services/graph/            # GraphService (modular)
+│
 ├── modules/
 │   ├── models/                    # LLM registry + providers
 │   │   ├── registry.py            # model_registry (MANDATORY)
@@ -35,13 +40,31 @@ services/contextrouter/src/contextrouter/
 │       ├── security_tools.py      # 6 Shield tools (auto-discovered)
 │       ├── privacy_tools.py       # 6 Zero tools (auto-discovered)
 │       └── brain_memory_tools.py  # 4 Brain memory tools
-├── service/
-│   ├── server.py                  # gRPC server
-│   └── dispatcher_service.py      # Dispatcher with Shield pre-LLM guard
-└── core/
-    ├── config/                    # RouterConfig
-    ├── plugins.py                 # Plugin manifest, context, loading
-    └── agent_config_cache.py      # AgentConfigCache (from ContextView)
+│
+├── service/                       # gRPC service layer (mixin-based)
+│   ├── dispatcher_service.py      # DispatcherService (composes mixins)
+│   ├── server.py                  # gRPC server setup
+│   ├── payloads.py                # Request/response payloads
+│   ├── helpers.py                 # Service helpers (parse_unit, etc.)
+│   ├── security.py                # validate_dispatcher_access, token checks
+│   ├── decorators.py              # @require_security, @log_rpc, @handle_errors
+│   ├── tool_factory.py            # Dynamic tool creation
+│   └── mixins/                    # Service decomposition
+│       ├── execution.py           # ExecuteDispatcher, StreamDispatcher, ExecuteAgent
+│       ├── registration.py        # RegisterTools, UnregisterTools, ListTools
+│       └── persistence.py         # SaveState, LoadState, ListSessions
+│
+├── api/                           # REST/HTTP API layer
+│   └── dispatcher.py              # FastAPI endpoints (invoke, stream, health)
+│
+├── core/                          # Configuration and infrastructure
+│   ├── config/                    # RouterConfig
+│   ├── plugins.py                 # Plugin manifest, context, loading
+│   ├── agent_config_cache.py      # AgentConfigCache (from ContextView, TTL 5min)
+│   └── tokens.py                  # Token utilities
+│
+└── cli/                           # CLI commands
+    └── commands/                  # CLI subcommands
 ```
 
 ## Model Registry (MANDATORY)
@@ -89,6 +112,11 @@ Capabilities: `tools`, `graphs`, `connectors`, `providers`, `transformers`.
 - **Shield tools**: `shield_scan`, `policy_check`, `compliance_check`, `audit_log` (auto-registered if contextshield installed)
 - **Zero tools**: `anonymize_text`, `deanonymize_text`, `check_pii`, `apply_persona` (auto-registered if contextzero installed)
 - **Dual-mode**: local (package import) or gRPC (`CONTEXTSHIELD_GRPC_HOST` / `CONTEXTZERO_GRPC_HOST`)
+
+### Error Message Hygiene
+- HTTP API (`api/dispatcher.py`) returns generic `"Internal server error"` — NEVER `str(e)`
+- gRPC errors use sanitized messages; details logged server-side
+- `validate_dispatcher_access` is called ONCE per RPC (after payload parsing, with tenant_id)
 
 ## Running Router
 

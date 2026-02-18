@@ -155,7 +155,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
 
             return self._build_response(
                 {
-                    "anonymized_prompt": resp.anonymized_prompt,
+                    "anonymized_text": resp.anonymized_prompt,
                     "entities_masked": resp.entities_masked,
                     "entity_types": resp.entity_types,
                     "session_id": resp.session_id,

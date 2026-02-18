@@ -26,7 +26,7 @@ import re
 import time
 from typing import Any, Callable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +54,7 @@ class SQLToolConfig(BaseModel):
     statement_timeout_ms: int = 5000
     forbidden_keywords: list[str] = Field(default_factory=list)
 
-    class Config:
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 # ── Validation (deterministic, no LLM) ──────────────────────────────

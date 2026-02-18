@@ -106,12 +106,18 @@ src/contextrouter/
 │   ├── evals/                           ← Evaluation framework
 │   └── utils/                           ← Cortex utilities
 │
-├── service/                             ← gRPC service layer
-│   ├── dispatcher_service.py           ← Dispatcher gRPC implementation
+├── service/                             ← gRPC service layer (mixin-based)
+│   ├── dispatcher_service.py           ← DispatcherService (composes mixins)
 │   ├── server.py                       ← gRPC server setup
 │   ├── payloads.py                     ← Request/response payloads
-│   ├── helpers.py                      ← Service helpers
-│   └── tool_factory.py                ← Dynamic tool creation
+│   ├── helpers.py                      ← Service helpers (parse_unit, etc.)
+│   ├── security.py                     ← validate_dispatcher_access, token checks
+│   ├── decorators.py                   ← @require_security, @log_rpc, @handle_errors
+│   ├── tool_factory.py                ← Dynamic tool creation
+│   └── mixins/                         ← Service decomposition
+│       ├── execution.py               ← ExecuteDispatcher, StreamDispatcher, ExecuteAgent
+│       ├── registration.py            ← RegisterTools, UnregisterTools, ListTools
+│       └── persistence.py             ← SaveState, LoadState, ListSessions
 │
 ├── core/                                ← Configuration and infrastructure
 │   ├── config/                         ← Config management

@@ -118,16 +118,16 @@ async def register_service(
             while True:
                 try:
                     await r.setex(key, ttl, value)
-                    logger.debug(f"Heartbeat: {key} -> {endpoint} (TTL={ttl}s)")
+                    logger.debug("Heartbeat: %s -> %s (TTL=%ds)", key, endpoint, ttl)
                 except Exception as e:
-                    logger.warning(f"Service discovery heartbeat failed: {e}")
+                    logger.warning("Service discovery heartbeat failed: %s", e)
                 # Sleep for half the TTL to ensure overlap
                 await asyncio.sleep(ttl // 2 or 10)
         except asyncio.CancelledError:
             # Deregister on shutdown
             try:
                 await r.delete(key)
-                logger.info(f"Deregistered service: {key}")
+                logger.info("Deregistered service: %s", key)
             except Exception:
                 pass
             raise
@@ -135,7 +135,7 @@ async def register_service(
             await r.aclose()
 
     task = asyncio.create_task(_heartbeat())
-    logger.info(f"Service registered: {service}/{instance} at {endpoint} (tenants={tenants or 'all'})")
+    logger.info("Service registered: %s/%s at %s (tenants=%s)", service, instance, endpoint, tenants or "all")
     return task
 
 
@@ -158,9 +158,9 @@ async def deregister_service(
     r = aioredis.from_url(url, decode_responses=True)
     try:
         await r.delete(key)
-        logger.info(f"Deregistered service: {key}")
+        logger.info("Deregistered service: %s", key)
     except Exception as e:
-        logger.warning(f"Service deregistration failed: {e}")
+        logger.warning("Service deregistration failed: %s", e)
     finally:
         await r.aclose()
 
@@ -221,10 +221,10 @@ def discover_services(
                     continue
                 services.append(info)
             except (json.JSONDecodeError, KeyError) as e:
-                logger.warning(f"Invalid service discovery data for {key}: {e}")
+                logger.warning("Invalid service discovery data for %s: %s", key, e)
         r.close()
     except Exception as e:
-        logger.warning(f"Service discovery failed: {e}")
+        logger.warning("Service discovery failed: %s", e)
 
     return services
 

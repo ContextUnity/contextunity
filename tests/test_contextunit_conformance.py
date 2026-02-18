@@ -281,7 +281,15 @@ class TestContextUnitProtocolConformance:
                         break  # Skip entire file
                     # Look ahead up to 50 lines for provenance=
                     block = "\n".join(lines[i : i + 50])
-                    if "provenance=" not in block and "provenance =" not in block:
+                    has_provenance = "provenance=" in block or "provenance =" in block
+
+                    # If ContextUnit(**kwargs), also look BACK up to 30 lines
+                    # for provenance being set in the kwargs dict
+                    if not has_provenance and "**" in line:
+                        lookback = "\n".join(lines[max(0, i - 30) : i + 1])
+                        has_provenance = "provenance" in lookback
+
+                    if not has_provenance:
                         # Check if this is an import or type hint
                         if "import" in line or "isinstance" in line or "Type[" in line or "docstring" in line.lower():
                             i += 1

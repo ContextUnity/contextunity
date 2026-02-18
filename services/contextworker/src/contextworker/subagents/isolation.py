@@ -90,9 +90,11 @@ class IsolationManager:
         checkpoint_thread_id = isolation_context.session_id or isolation_context.subagent_id
 
         logger.info(
-            f"Creating isolated environment for {isolation_context.subagent_id}: "
-            f"redis_prefix={redis_key_prefix}, db_schema={db_schema}, "
-            f"checkpoint_thread={checkpoint_thread_id}"
+            "Creating isolated environment for %s: redis_prefix=%s, db_schema=%s, checkpoint_thread=%s",
+            isolation_context.subagent_id,
+            redis_key_prefix,
+            db_schema,
+            checkpoint_thread_id,
         )
 
         return IsolatedEnvironment(
@@ -111,5 +113,8 @@ class IsolationManager:
         Args:
             environment: Isolated environment to cleanup
         """
-        logger.info(f"Cleaning up isolated environment for {environment.isolation_context.subagent_id}")
+        logger.info("Cleaning up isolated environment for %s", environment.isolation_context.subagent_id)
         # TODO: Implement cleanup logic (close connections, etc.)
+
+
+__all__ = ["IsolationContext", "IsolatedEnvironment", "IsolationManager"]

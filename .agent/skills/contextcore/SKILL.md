@@ -18,18 +18,34 @@ You are a **Type System Architect**. Your job is to design robust, strictly type
 
 ```
 src/contextcore/
-├── sdk.py          # ContextUnit, BrainClient, WorkerClient
-├── tokens.py       # ContextToken, TokenBuilder
-├── config.py       # SharedConfig, LogLevel
-├── logging.py      # setup_logging, get_context_unit_logger
-├── exceptions.py   # ContextUnityError hierarchy + gRPC error handlers
-├── interfaces.py   # IRead, IWrite abstract interfaces
-├── security.py     # SecurityGuard, SecurityConfig
-├── signing.py      # SigningBackend (HMAC, Ed25519, KMS)
-├── permissions.py  # Permissions, ToolScope, ToolPolicy
-├── token_utils.py  # serialize_token, parse_token_string
-├── discovery.py    # Service discovery
-└── *_pb2.py        # Generated gRPC stubs (DO NOT EDIT)
+├── sdk/                    # Modular SDK (400-Line Code Scale)
+│   ├── __init__.py         # Public re-exports
+│   ├── context_unit.py     # ContextUnit (Pydantic model)
+│   ├── models.py           # SecurityScopes, UnitMetrics, CotStep, SearchResult
+│   ├── worker_client.py    # WorkerClient (gRPC)
+│   └── brain/              # BrainClient subpackage
+│       ├── base.py         # BrainClientBase (connection, channel)
+│       ├── knowledge.py    # Search, GraphSearch, Upsert, KG relations
+│       ├── commerce.py     # Commerce operations
+│       ├── news.py         # News engine operations
+│       ├── memory.py       # Episodic + entity memory
+│       └── traces.py       # Agent execution trace logging
+│
+├── tokens.py               # ContextToken, TokenBuilder
+├── permissions.py           # Permissions registry, ToolPolicy, access helpers
+├── config.py                # SharedConfig, SharedSecurityConfig, LogLevel
+├── logging.py               # setup_logging, get_context_unit_logger, safe_preview
+├── interfaces.py            # BaseTransformer, Transformer (ABC)
+│
+├── security.py              # SecurityGuard, TokenValidationInterceptor
+├── signing.py               # SigningBackend protocol, SignedPayload, UnsignedBackend
+├── token_utils.py           # Token extraction (gRPC/HTTP), serialization, forwarding
+├── discovery.py             # ServiceInfo, register/deregister/discover via Redis
+├── exceptions.py            # ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
+├── grpc_utils.py            # Channel creation, TLS helpers
+│
+├── *_pb2.py                 # Generated: gRPC stubs (brain, router, worker,
+└── *_pb2_grpc.py            #   commerce, admin, shield, zero, context_unit)
 ```
 
 ## ContextUnit Protocol (THE GOLDEN RULE)
@@ -61,11 +77,12 @@ pb = unit.to_protobuf(context_unit_pb2)
 Every `ContextUnit` MUST have a `provenance` list. This is the "trace bullet" that tracks the unit's journey through the system.
 - Format: `["service:layer:action"]` (e.g., `["router:dispatcher:search_tool"]`)
 - Inheritance: When responding to a request, extend the parent's provenance if relevant.
+- **Conformance**: `tests/test_contextunit_conformance.py` enforces provenance on ALL constructors.
 
 ## Golden Paths
 
 ### Adding a ContextUnit Field
-1. Add field to `ContextUnit` Pydantic model in `sdk.py`
+1. Add field to `ContextUnit` Pydantic model in `sdk/context_unit.py`
 2. Update `context_unit.proto` if it needs to be serialized over gRPC
 3. Run `./compile_protos.sh`
 4. Add tests to verify round-trip serialization
@@ -74,6 +91,11 @@ Every `ContextUnit` MUST have a `provenance` list. This is the "trace bullet" th
 1. Update proto file (`protos/brain.proto`, etc.)
 2. Run `./compile_protos.sh`
 3. **Notify downstream services** — they must implement the new method
+
+### Adding Config Option
+1. Add to `SharedConfig` in `config.py`
+2. Document in README
+3. Add tests
 
 ## Exception Hierarchy (`contextcore.exceptions`)
 
@@ -114,6 +136,23 @@ class BrainService:
         ...
 ```
 
+## Security Infrastructure
+
+### SecurityGuard (`security.py`)
+- **Token validation** — always available via contextcore
+- **Shield firewall** — auto-activates when `contextshield` is installed  
+- **TokenValidationInterceptor** — gRPC server interceptor
+
+### Token Utilities (`token_utils.py`)
+- `extract_token_from_grpc_metadata()` — incoming gRPC requests
+- `create_grpc_metadata_with_token()` — forward to downstream
+- `extract_token_from_http_request()` — Django/FastAPI
+- `TokenMetadataInterceptor` — auto-attach token to outgoing gRPC
+
+### Error Message Hygiene
+- **NEVER** expose token permissions, scopes, or internal details in gRPC error messages
+- Log details server-side with `logger.warning()`, send generic message to client
+
 ## Integrations
 - Shared type library for **Router**, **Brain**, **Shield**, and **Zero**.
 - **ContextRouter**: Type definitions, SecurityGuard, permissions.
@@ -125,3 +164,4 @@ class BrainService:
 - **No business logic** - only types and contracts.
 - **Backward compatibility** - strictly maintained.
 - **Performance** - serialization must be extremely fast (<1ms).
+- **Dependencies** - `grpcio`, `protobuf`, `pydantic` ONLY. No `pre-commit` or dev tools in runtime deps.

@@ -62,3 +62,10 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Rule**: (1) Never split `{{ }}` across lines (2) Never put `{{ }}` inside `class=` attributes (3) Never split `{% %}` across lines (4) Always space `==` in `{% if %}`
 - **Affected**: `services/contextview/src/templates/dashboard/*.html`
 - **Skill**: `.agent/skills/view_template_debug/SKILL.md`
+
+### [SYNTAX] Django template tags MUST be single-line
+- **Date**: 2026-02-17
+- **Context**: Generated `{% if u.alarms_created %}onclick="..."{% endif %}` split across 3 lines — Django silently ignored it, `onclick` never appeared in rendered HTML
+- **Root Cause**: Django's template tag regex does NOT use `re.DOTALL` — a `{% %}` tag split across lines is treated as literal text, not a tag
+- **Rule**: NEVER split `{% %}` or `{{ }}` across lines. Every template tag must start and end on the SAME line. This applies to ALL Django projects, not just Tailwind ones.
+- **Affected**: ALL Django templates (`*.html`)

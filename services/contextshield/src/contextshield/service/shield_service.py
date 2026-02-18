@@ -21,9 +21,11 @@ def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUn
     s = Struct()
     s.update(payload)
 
-    # If we had original unit, we might want to copy trace_id etc.
-    # For now basic empty unit with payload.
-    return ContextUnit(payload=s)
+    provenance = ["shield:response"]
+    if original_unit and original_unit.provenance:
+        provenance = list(original_unit.provenance) + provenance
+
+    return ContextUnit(payload=s, provenance=provenance)
 
 
 class ShieldService(shield_pb2_grpc.ShieldServiceServicer):

@@ -27,7 +27,6 @@ dependencies = [
     "typer>=0.12.0",
     "rich>=13.0.0",
     "tomli>=2.0.0",
-    "storage>=0.0.4.3",
     "language-tool-python>=3.2.2",
     "grpcio>=1.60.0",
     "protobuf>=4.25.0",
@@ -37,7 +36,7 @@ dependencies = [
     "litellm>=1.0.0",
     "psycopg[binary]>=3.1.0",
     "psycopg-pool>=3.2.0",
-    "contextcore",
+    "contextcore>=0.4.2",
 ]
 
 [project.urls]
@@ -104,11 +103,11 @@ hf-embeddings = [
 ]
 # Privacy proxy (ContextZero)
 privacy = [
-    "contextzero",
+    "contextzero>=0.2.2",
 ]
 # Security framework (ContextShield)
 security = [
-    "contextshield",
+    "contextshield>=0.4.2",
 ]
 # Everything (for development/testing)
 all = [
@@ -122,9 +121,8 @@ all_experimental = [
 # Recursive Language Models for massive context processing (50k+ items)
 # Used for deep product matching, bulk taxonomy classification
 # Ref: https://arxiv.org/abs/2512.24601
-# NOTE: Not yet on PyPI, install from GitHub via `uv add contextrouter[rlm]`
 rlm = [
-    "rlms",
+    "rlms>=0.1.0",
 ]
 
 [project.scripts]
@@ -135,8 +133,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.metadata]
-# Allow Git-based dependencies in optional-dependencies (needed for RLM which is not on PyPI)
-allow-direct-references = true
+# rlms is on PyPI — no git overrides needed
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/contextrouter"]
@@ -183,7 +180,9 @@ markers = [
 ]
 
 [tool.uv.sources]
+# Local workspace development overrides (comment out for PyPI release)
 contextcore = { workspace = true }
 contextzero = { workspace = true }
 contextshield = { workspace = true }
-rlms = { git = "https://github.com/alexzhang13/rlm.git" }
+# rlms is now on PyPI, no git override needed
+

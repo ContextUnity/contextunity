@@ -88,7 +88,7 @@ class TestDeanonymize:
 
         # Then deanonymize
         ctx2 = FakeContext()
-        anon_text = anon_data.get("anonymized_prompt", "")
+        anon_text = anon_data.get("anonymized_text", "")
         req2 = _make_request(
             {
                 "text": anon_text,

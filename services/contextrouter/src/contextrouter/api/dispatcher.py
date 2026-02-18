@@ -90,8 +90,8 @@ async def invoke_dispatcher_endpoint(request: DispatcherRequest) -> DispatcherRe
             session_id=request.session_id,
         )
     except Exception as e:
-        logger.error(f"Error invoking dispatcher: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.error("Error invoking dispatcher: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 @router.post("/stream")
@@ -125,8 +125,8 @@ async def stream_dispatcher_endpoint(request: DispatcherRequest) -> Any:
                 # Format as SSE
                 yield f"data: {json.dumps(event)}\n\n"
         except Exception as e:
-            logger.error(f"Error streaming dispatcher: {e}", exc_info=True)
-            yield f"data: {json.dumps({'error': str(e)})}\n\n"
+            logger.error("Error streaming dispatcher: %s", e, exc_info=True)
+            yield f"data: {json.dumps({'error': 'Internal server error'})}\n\n"
 
     return StreamingResponse(
         event_generator(),
@@ -154,8 +154,8 @@ async def health_check() -> dict[str, str]:
 
         return {"status": "healthy", "service": "dispatcher"}
     except Exception as e:
-        logger.error(f"Health check failed: {e}", exc_info=True)
-        raise HTTPException(status_code=503, detail=str(e)) from e
+        logger.error("Health check failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=503, detail="Service unavailable") from e
 
 
 __all__ = ["router"]

@@ -82,23 +82,29 @@ Tailwind CDN scans `class` attributes for utility classes. If it finds `{{ varia
 </span>
 ```
 
-### Rule 3: Use `|eq:` filter for robust comparisons
+### Rule 3: ALWAYS use `|eq:` filter for comparisons (MANDATORY)
 
-Django's template parser requires spaces around `==`. However, **many code formatters and linters strip these spaces** inside HTML attributes, causing `TemplateSyntaxError`. 
+**NEVER use `==` in Django templates.** Django 5.x template parser requires spaces around `==`, but formatters, linters, and editors routinely strip them — causing `TemplateSyntaxError`. This applies to **ALL projects** (ContextView, NSZU/ContextMed, etc.).
 
-To solve this permanently, use the custom `|eq:` filter from `brain_filters.py`.
+Use the custom `|eq:` filter which is immune to formatting changes.
 
 ```html
-<!-- ❌ UNRELIABLE — formatter may strip spaces around == -->
+<!-- ❌ FORBIDDEN — will break when formatter removes spaces -->
 {% if status == "ok" %}selected{% endif %}
+{% if period_filter == 'all' %}selected{% endif %}
 
-<!-- ✅ PERMANENT FIX — immune to space removal -->
+<!-- ❌ ALSO BROKEN — Django 5.x rejects == without spaces -->
+{% if status=="ok" %}selected{% endif %}
+
+<!-- ✅ MANDATORY — use |eq: filter always -->
 {% if status|eq:"ok" %}selected{% endif %}
+{% if period_filter|eq:'all' %}selected{% endif %}
+{% if period_filter|eq:p %}selected{% endif %}
 ```
 
 **Detection of broken `==`:**
 ```bash
-grep -n '==[a-zA-Z"]' src/templates/dashboard/*.html | grep -v '!='
+grep -rn '==[a-zA-Z"\x27]' src/templates/ | grep -v '!=' | grep '{%'
 ```
 
 **Automated Fix (Replace `==` with `|eq:`):**
@@ -120,11 +126,73 @@ for fpath in glob.glob('src/templates/dashboard/*.html'):
 "
 ```
 
+### Rule 4: Never put `{{ }}` directly as CSS values in `style=` attributes
+
+CSS linters parse `style` attributes and flag `{{ variable }}` as **"property value expected"** — because Django template syntax isn't valid CSS. Use **CSS custom properties** (`--var`) instead: custom properties accept any token, so the linter stays quiet.
+
+```html
+<!-- ❌ BROKEN — CSS linter flags "property value expected" -->
+<div class="bar" style="width: {{ pct }}%"></div>
+<span style="color: {{ item.color }};">text</span>
+
+<!-- ✅ CORRECT — use CSS custom properties -->
+<!-- Option A: custom property + stylesheet rule -->
+<style>
+    .bar[style] { width: calc(var(--pct) * 1%); }
+</style>
+<div class="bar" style="--pct: {{ pct }}"></div>
+
+<!-- Option B: for colors / simple values, set directly -->
+<span style="--item-color: {{ item.color }}; color: var(--item-color);">text</span>
+
+<!-- Option C: if only one dynamic value among static ones -->
+<span style="font-weight: 700; --c: {{ item.color }}; color: var(--c);">text</span>
+```
+
+**Why this works:**
+- `--pct: {{ value }}` is valid CSS — custom properties accept any value
+- `calc(var(--pct) * 1%)` converts a bare number into a percentage
+- `color: var(--c)` is valid CSS, so the linter is happy
+
+**Detection:**
+```bash
+# Find Django vars used as CSS property values inside style=""
+grep -rn 'style="[^"]*{{' src/templates/ | grep -v '\-\-'
+```
+
+**Automated Fix:**
+```bash
+python3 -c "
+import re, glob, os
+for fpath in glob.glob('src/templates/**/*.html', recursive=True):
+    with open(fpath) as f:
+        content = f.read()
+    original = content
+    # Fix: width: {{ var }}%  →  --pct: {{ var }}  (needs companion stylesheet rule)
+    content = re.sub(
+        r'style=\"width:\s*(\{\{[^}]+\}\})%\"',
+        r'style=\"--pct: \1\"',
+        content
+    )
+    # Fix: color: {{ var }};  →  --c: {{ var }}; color: var(--c);
+    content = re.sub(
+        r'(?<=[;\"])color:\s*(\{\{[^}]+\}\});',
+        r'--c: \1; color: var(--c);',
+        content
+    )
+    if content != original:
+        with open(fpath, 'w') as f:
+            f.write(content)
+        print(f'Fixed inline styles in: {fpath}')
+"
+```
+
 ## Full Validation Script
 
 Run this after ANY template change to verify all templates compile:
 
 ```bash
+# For ContextView:
 cd services/contextview && uv run python -c "
 import django, os
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
@@ -147,6 +215,20 @@ for t in templates:
         print(f'✗ {t}: {e}')
 print(f'\n{ok}/{len(templates)} templates OK')
 "
+
+# For NSZU/ContextMed:
+cd /path/to/nszu && uv run python -c "
+import django, os
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'contextmed.settings')
+django.setup()
+from django.template.loader import get_template
+for t in ['base.html', 'chat/index.html', 'dashboard/index.html']:
+    try:
+        get_template(t)
+        print(f'✓ {t}')
+    except Exception as e:
+        print(f'✗ {t}: {e}')
+"
 ```
 
 ## When to Apply
@@ -155,12 +237,13 @@ print(f'\n{ok}/{len(templates)} templates OK')
 - After refactoring templates
 - After any template change that results in literal `{{ }}` showing in browser
 - When Django throws `TemplateSyntaxError`
+- **ALWAYS when writing `{% if %}` comparisons — use `|eq:` not `==`**
+- When CSS linter reports **"property value expected"** on `style=` attributes containing `{{ }}`
 
 ## Key File Locations
 
 | File | Purpose |
 |------|---------|
-| `services/contextview/src/templates/dashboard/*.html` | Dashboard templates |
-| `services/contextview/src/templates/base.html` | Base template with Tailwind CDN |
-| `services/contextview/src/dashboard/views/` | View functions providing context |
-| `services/contextview/src/dashboard/templatetags/` | Custom filters |
+| `services/contextview/src/templates/` | ContextView dashboard templates |
+| `cu-projects/nszu/src/templates/` | NSZU/ContextMed templates |
+| `*/templatetags/` | Custom filters including `|eq:` |

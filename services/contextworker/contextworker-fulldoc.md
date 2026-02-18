@@ -7,10 +7,11 @@
 ## Overview
 
 ContextWorker is the **"Hands"** of the ecosystem:
-- Provides gRPC service for workflow triggers and code execution
+- Provides gRPC service for workflow triggers and task status
 - Manages Temporal workers via modular registry pattern
-- Runs sub-agent tasks in isolated sandboxed environments
+- Runs sub-agent tasks in logically isolated environments (**strict sandboxing is planned**, currently logical only)
 - Manages scheduled jobs (harvesting, enrichment, sync)
+- `ExecuteCode` RPC is planned but currently returns `UNIMPLEMENTED`
 
 ### Architecture Philosophy
 
@@ -63,7 +64,7 @@ python -m contextworker
 Starts the gRPC `WorkerService` that handles:
 - `StartWorkflow` — Trigger Temporal workflows by type
 - `GetTaskStatus` — Query workflow execution status
-- `ExecuteCode` — Run code in sandboxed sub-agent environment
+- `ExecuteCode` — **UNIMPLEMENTED** (returns `grpc.StatusCode.UNIMPLEMENTED`; sandboxed execution is planned)
 
 ### 2. Temporal Worker
 
@@ -99,7 +100,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         ...
 
     async def ExecuteCode(self, request, context):
-        # Sandboxed code execution via SubAgentExecutor
+        # UNIMPLEMENTED — returns grpc.StatusCode.UNIMPLEMENTED
+        # Sandboxed code execution is a planned feature
         ...
 ```
 
@@ -148,7 +150,9 @@ registry.discover_plugins()
 
 ## Sub-Agent Executor (`subagents/`)
 
-The sub-agent framework provides isolated execution with Brain recording:
+The sub-agent framework provides execution with logical isolation and Brain recording.
+
+> ⚠️ **Note:** Current isolation is **logical only** (via Redis prefixes and DB schemas). Strict runtime sandboxing (e.g., gVisor, containers) is a **planned feature** and not yet implemented. Do not execute untrusted code in this version.
 
 ```python
 from contextworker.subagents.executor import SubAgentExecutor

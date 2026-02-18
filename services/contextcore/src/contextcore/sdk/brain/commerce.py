@@ -84,7 +84,7 @@ class CommerceMixin:
                         product_ids=product_ids,
                     )
         except Exception as e:
-            logger.warning(f"Local get_products failed: {e}")
+            logger.warning("Local get_products failed: %s", e)
         return []
 
     async def update_enrichment(
@@ -161,7 +161,7 @@ class CommerceMixin:
                     )
                     return True
         except Exception as e:
-            logger.warning(f"Local update_enrichment failed: {e}")
+            logger.warning("Local update_enrichment failed: %s", e)
         return False
 
     async def upsert_dealer_product(
@@ -284,7 +284,7 @@ class CommerceMixin:
                         status=status,
                     )
         except Exception as e:
-            logger.warning(f"Local upsert_dealer_product failed: {e}")
+            logger.warning("Local upsert_dealer_product failed: %s", e)
         # Return hash-based ID as fallback
         return hash(f"{dealer_code}:{sku}") % (2**31)
 

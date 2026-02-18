@@ -120,7 +120,5 @@ async def serve():
 
 
 if __name__ == "__main__":
-    import asyncio
-
     # .env loaded in serve() via Config.load()
     asyncio.run(serve())

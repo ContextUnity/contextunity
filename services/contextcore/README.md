@@ -46,16 +46,27 @@ ContextCore is designed for:
 
 ```
 ContextCore/
-├── sdk.py              # ContextUnit, ContextUnitBuilder, BrainClient
-├── tokens.py           # ContextToken, TokenBuilder
-├── config.py           # SharedConfig, LogLevel
-├── logging.py          # setup_logging, safe_log_value
-├── interfaces.py       # IRead, IWrite base interfaces
+├── sdk/                # ContextUnit, BrainClient, WorkerClient
+│   ├── context_unit.py # ContextUnit model and serialization
+│   ├── models.py       # SecurityScopes, UnitMetrics
+│   ├── brain/          # BrainClient (async gRPC SDK)
+│   └── worker_client.py
 │
-├── brain_pb2.py        # Generated: BrainService gRPC
-├── commerce_pb2.py     # Generated: CommerceService gRPC
-├── worker_pb2.py       # Generated: WorkerService gRPC
-└── context_unit_pb2.py # Generated: ContextUnit proto
+├── tokens.py           # ContextToken, TokenBuilder
+├── token_utils.py      # Serialization, gRPC/HTTP extraction
+├── signing.py          # SigningBackend protocol, UnsignedBackend
+├── security.py         # SecurityGuard, SecurityConfig, interceptors
+├── permissions.py      # Permission registry, access tiers, tool policies
+│
+├── config.py           # SharedConfig, SharedSecurityConfig
+├── logging.py          # setup_logging, get_context_unit_logger, safe_log_value
+├── exceptions.py       # Unified exception hierarchy
+├── discovery.py        # Service discovery utilities
+├── grpc_utils.py       # Channel creation, TLS helpers
+├── interfaces.py       # IRead, IWrite abstract interfaces
+│
+├── *_pb2.py            # Generated: gRPC stubs (brain, router, worker,
+└── *_pb2_grpc.py       #   commerce, admin, shield, zero, context_unit)
 ```
 
 ## Quick Start

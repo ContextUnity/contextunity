@@ -166,12 +166,19 @@ class BrainPermissionInterceptor(grpc.aio.ServerInterceptor):
         required_permission = RPC_PERMISSION_MAP.get(rpc_name)
 
         if required_permission is None:
-            # Unknown RPC — allow (may be a new method not yet mapped)
+            # Unknown RPC — DENY (fail closed security)
             logger.warning(
-                "BrainPermissionInterceptor: unmapped RPC '%s', allowing",
+                "BrainPermissionInterceptor: DENIED '%s' — RPC not mapped to permission",
                 rpc_name,
             )
-            return await continuation(handler_call_details)
+
+            async def _unmapped_rpc(request, context):
+                await context.abort(
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    f"RPC method '{rpc_name}' is not accessible (no permission mapped)",
+                )
+
+            return grpc.unary_unary_rpc_method_handler(_unmapped_rpc)
 
         # Extract token from metadata
         metadata = dict(handler_call_details.invocation_metadata or [])

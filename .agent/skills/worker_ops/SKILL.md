@@ -11,61 +11,112 @@ Use this skill to manage Temporal workflows, schedules, and the agent registry.
 
 ```
 services/contextworker/src/contextworker/
-├── service/
-│   ├── server.py          # gRPC WorkerService
-│   └── worker_service.py  # RPC handlers
-├── scheduler.py           # Schedule management
-├── registry.py            # Agent registry (workflow/activity mapping)
-├── workflows/
-│   └── harvest.py         # HarvestWorkflow (Temporal)
-├── activities/            # Temporal activities
-├── config.py              # WorkerConfig
-└── __main__.py            # CLI entry point
+├── __main__.py          # CLI: gRPC service (default) or --temporal worker
+├── config.py            # WorkerConfig (Pydantic settings)
+├── service.py           # gRPC WorkerService (StartWorkflow, GetTaskStatus, ExecuteCode)
+├── schedules.py         # Temporal schedule management (create/list/pause/delete)
+│
+├── core/
+│   ├── registry.py      # WorkerRegistry, ModuleConfig, plugin discovery
+│   └── worker.py        # Temporal client setup, worker creation and runner
+│
+├── subagents/           # Sub-agent execution framework
+│   ├── executor.py      # SubAgentExecutor (orchestrator with Brain recording)
+│   ├── isolation.py     # IsolationManager, IsolationContext
+│   ├── brain_integration.py  # Step recording to Brain
+│   ├── local_compute.py # Sandboxed Python execution
+│   ├── rlm_tool.py      # RLM tool integration
+│   ├── monitor.py       # Execution monitoring
+│   └── types.py         # SubAgentResult, SubAgentDataType
+│
+└── jobs/
+    └── retention.py     # Data retention policies and cleanup
+```
+
+## Dual-Mode Operation
+
+```bash
+# gRPC service (default) — handles StartWorkflow, GetTaskStatus, ExecuteCode
+python -m contextworker
+
+# Temporal worker — runs registered workflow/activity modules
+python -m contextworker --temporal
+
+# Specific modules only
+python -m contextworker --temporal --modules harvest gardener
+```
+
+## gRPC RPCs
+
+| RPC | Status | Description |
+|-----|--------|-------------|
+| `StartWorkflow` | ✅ Active | Routes to Temporal workflow by type (harvest, subagent, etc.) |
+| `GetTaskStatus` | ✅ Active | Query workflow status by workflow_id |
+| `ExecuteCode` | ⚠️ UNIMPLEMENTED | Sandboxed code execution (planned feature) |
+
+## Module Registry
+
+Temporal workflow modules register via `WorkerRegistry`:
+
+```python
+from contextworker.core.registry import WorkerRegistry, ModuleConfig
+
+registry = WorkerRegistry()
+registry.register(
+    name="harvest",
+    queue="harvest-tasks",
+    workflows=[HarvestWorkflow],
+    activities=[download_feed, parse_products, store_products],
+)
+```
+
+## Schedule Management
+
+```bash
+# Create default schedules for tenant
+python -m contextworker.schedules create --tenant-id myproject
+
+# List all schedules
+python -m contextworker.schedules list
+
+# Pause/trigger/delete
+python -m contextworker.schedules pause <schedule-id>
+python -m contextworker.schedules trigger <schedule-id>
+python -m contextworker.schedules delete <schedule-id>
 ```
 
 ## Running Worker
 
 ```bash
-# Start Temporal worker
 cd services/contextworker
+
+# Run gRPC service
 uv run python -m contextworker
 
-# Run specific agent
-uv run python -m contextworker --agent gardener
+# Run Temporal worker
+uv run python -m contextworker --temporal
 
 # Run tests
 uv run --package contextworker pytest
-```
-
-## Agent Registry
-
-Worker uses an agent registry that maps agent names to Temporal workflows and activities:
-
-```python
-from contextworker.registry import get_registry
-
-registry = get_registry()
-# Lists available agents: gardener, harvester, matcher, etc.
-```
-
-## Schedule Management
-
-```python
-# Create/update schedules via gRPC
-from contextcore import WorkerClient
-client = WorkerClient(host="localhost:50052")
-await client.create_schedule(agent="gardener", cron="0 */6 * * *", tenant_id="tenant_123")
 ```
 
 ## Key Config
 
 ```bash
 TEMPORAL_HOST=localhost:7233
-WORKER_GRPC_PORT=50052
-CONTEXT_BRAIN_URL=localhost:50051
+TEMPORAL_NAMESPACE=default
+BRAIN_ENDPOINT=localhost:50051
+WORKER_PORT=50053
+LOG_LEVEL=INFO
 ```
 
 ## Proto Reference
 
 All Worker RPCs defined in `services/contextcore/protos/worker.proto`.
-Key methods: RegisterSchedule, ListSchedules, TriggerWorkflow.
+Key methods: StartWorkflow, GetTaskStatus, ExecuteCode.
+
+## Security Notes
+
+- `GetTaskStatus` validates token permissions but does NOT leak permission details in error messages
+- Error messages use generic text; details are logged server-side
+- SubAgentExecutor validates token expiration and `worker:execute` permission

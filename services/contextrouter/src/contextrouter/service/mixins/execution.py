@@ -222,8 +222,6 @@ class ExecutionMixin:
         """
         unit = parse_unit(request)
 
-        token = validate_dispatcher_access(unit, context)
-
         try:
             params = ExecuteDispatcherPayload(**unit.payload)
         except Exception as e:
@@ -321,8 +319,6 @@ class ExecutionMixin:
         Yields: ContextUnit events with event_type and data.
         """
         unit = parse_unit(request)
-
-        token = validate_dispatcher_access(unit, context)
 
         try:
             params = ExecuteDispatcherPayload(**unit.payload)

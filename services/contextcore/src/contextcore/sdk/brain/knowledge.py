@@ -114,7 +114,7 @@ class KnowledgeMixin:
                     for r in raw_results
                 ]
         except Exception as e:
-            logger.warning(f"Local search failed: {e}")
+            logger.warning("Local search failed: %s", e)
         return []
 
     async def upsert(
@@ -203,7 +203,7 @@ class KnowledgeMixin:
                 )
                 return result.id if hasattr(result, "id") else str(result)
         except Exception as e:
-            logger.warning(f"Local upsert failed: {e}")
+            logger.warning("Local upsert failed: %s", e)
         return ""
 
     async def create_kg_relation(
@@ -296,7 +296,7 @@ class KnowledgeMixin:
                 )
                 return True
         except Exception as e:
-            logger.warning(f"Local create_kg_relation failed: {e}")
+            logger.warning("Local create_kg_relation failed: %s", e)
         return False
 
     async def graph_search(
@@ -381,7 +381,7 @@ class KnowledgeMixin:
                     max_results=max_results,
                 )
         except Exception as e:
-            logger.warning(f"Local graph_search failed: {e}")
+            logger.warning("Local graph_search failed: %s", e)
         return {"nodes": [], "edges": []}
 
 

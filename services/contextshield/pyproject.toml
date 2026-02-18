@@ -8,8 +8,8 @@ version = "0.4.2"
 description = "AI Firewall for ContextUnity — request signing, policy enforcement, prompt injection detection, and security middleware"
 requires-python = ">=3.11"
 dependencies = [
-    "contextcore",
-    "contextzero",
+    "contextcore>=0.4.2",
+    "contextzero>=0.2.2",
     "cryptography>=42.0",
     "grpcio>=1.60.0",
     "protobuf>=4.25.0",
