@@ -923,14 +923,14 @@ class TestRouterPayloadContract:
     """Verify Router service payload models match proto comments."""
 
     def test_execute_dispatcher_payload_fields(self):
-        """ExecuteDispatcherPayload must have all documented fields."""
+        """ExecuteDispatcherPayload must have all documented fields (no tenant_id)."""
         from contextrouter.service.payloads import ExecuteDispatcherPayload
 
         payload = ExecuteDispatcherPayload(
-            tenant_id="nszu",
             messages=[{"role": "user", "content": "hello"}],
         )
-        assert payload.tenant_id == "nszu"
+        # tenant_id removed — Token is SPOT
+        assert "tenant_id" not in ExecuteDispatcherPayload.model_fields
         assert payload.session_id == "default"
         assert payload.platform == "grpc"
         assert payload.max_iterations == 10
@@ -938,14 +938,16 @@ class TestRouterPayloadContract:
         assert payload.allowed_tools == []
         assert payload.denied_tools == []
 
-    def test_execute_dispatcher_validates_tenant_id(self):
-        """tenant_id must be non-empty (min_length=1)."""
-        from pydantic import ValidationError
-
+    def test_execute_dispatcher_ignores_tenant_id(self):
+        """Sending tenant_id in payload should be silently ignored (not raise)."""
         from contextrouter.service.payloads import ExecuteDispatcherPayload
 
-        with pytest.raises(ValidationError):
-            ExecuteDispatcherPayload(tenant_id="", messages=[])
+        # Legacy callers may still send tenant_id — it must be silently dropped
+        _payload = ExecuteDispatcherPayload(
+            tenant_id="should_be_ignored",
+            messages=[{"role": "user", "content": "hello"}],
+        )
+        assert "tenant_id" not in ExecuteDispatcherPayload.model_fields
 
     def test_execute_dispatcher_validates_max_iterations(self):
         """max_iterations must be 1-50."""
@@ -954,9 +956,9 @@ class TestRouterPayloadContract:
         from contextrouter.service.payloads import ExecuteDispatcherPayload
 
         with pytest.raises(ValidationError):
-            ExecuteDispatcherPayload(tenant_id="t", messages=[], max_iterations=0)
+            ExecuteDispatcherPayload(messages=[], max_iterations=0)
         with pytest.raises(ValidationError):
-            ExecuteDispatcherPayload(tenant_id="t", messages=[], max_iterations=100)
+            ExecuteDispatcherPayload(messages=[], max_iterations=100)
 
     def test_dispatcher_response_payload(self):
         """DispatcherResponsePayload must have messages, session_id, metadata."""
@@ -1104,3 +1106,144 @@ class TestCrossServiceTypeConsistency:
     __import__("contextshield.policy").policy.PermissionCondition uses contextcore.tokens.ContextToken
     This test verifies the cross-service contract is intact.
 """
+
+
+# ============================================================================
+# 14. Token SPOT — tenant_id & user_id come ONLY from ContextToken
+# ============================================================================
+
+
+class TestTokenSPOTContract:
+    """Token is the Single Point of Truth for identity.
+
+    user_id, tenant_id — ONLY from token.
+    Payload carries ONLY execution context (agent_id, input, config, platform).
+    """
+
+    # -- Payload must NOT contain identity fields --
+
+    def test_execute_agent_payload_has_no_tenant_id(self):
+        from contextrouter.service.payloads import ExecuteAgentPayload
+
+        assert "tenant_id" not in ExecuteAgentPayload.model_fields, (
+            "ExecuteAgentPayload must not have tenant_id — Token is SPOT"
+        )
+
+    def test_execute_agent_payload_required_fields_are_minimal(self):
+        """Only agent_id and input are required. No identity fields."""
+        from contextrouter.service.payloads import ExecuteAgentPayload
+
+        required = {
+            name for name, field in ExecuteAgentPayload.model_fields.items() if field.is_required()
+        }
+        assert required == {"agent_id", "input"}, (
+            f"ExecuteAgentPayload required fields should be only agent_id+input, got {required}"
+        )
+
+    def test_execute_dispatcher_payload_required_fields(self):
+        """Only messages is required. No identity fields."""
+        from contextrouter.service.payloads import ExecuteDispatcherPayload
+
+        required = {
+            name
+            for name, field in ExecuteDispatcherPayload.model_fields.items()
+            if field.is_required()
+        }
+        assert required == {"messages"}, (
+            f"ExecuteDispatcherPayload required fields should be only messages, got {required}"
+        )
+
+    def test_identity_fields_not_in_any_payload(self):
+        """No payload should contain user_id or tenant_id as model fields."""
+        from contextrouter.service.payloads import (
+            ExecuteAgentPayload,
+            ExecuteDispatcherPayload,
+        )
+
+        identity_fields = {"user_id", "tenant_id", "allowed_tenants", "permissions"}
+
+        for model in (ExecuteAgentPayload, ExecuteDispatcherPayload):
+            field_names = set(model.model_fields.keys())
+            leaked = identity_fields & field_names
+            assert not leaked, (
+                f"{model.__name__} leaks identity fields: {leaked}. "
+                "Identity must come from ContextToken only."
+            )
+
+    # -- _resolve_tenant_id always from token --
+
+    def test_resolve_tenant_single(self):
+        from unittest.mock import MagicMock
+
+        from contextrouter.service.mixins.execution import _resolve_tenant_id
+
+        token = MagicMock()
+        token.allowed_tenants = ("med2lik",)
+        assert _resolve_tenant_id(token) == "med2lik"
+
+    def test_resolve_tenant_multi_takes_first(self):
+        from unittest.mock import MagicMock
+
+        from contextrouter.service.mixins.execution import _resolve_tenant_id
+
+        token = MagicMock()
+        token.allowed_tenants = ("clinic_kyiv", "clinic_lviv")
+        assert _resolve_tenant_id(token) == "clinic_kyiv"
+
+    def test_resolve_tenant_empty_returns_default(self):
+        from unittest.mock import MagicMock
+
+        from contextrouter.service.mixins.execution import _resolve_tenant_id
+
+        token = MagicMock()
+        token.allowed_tenants = ()
+        assert _resolve_tenant_id(token) == "default"
+
+    def test_resolve_tenant_none_token_returns_default(self):
+        from contextrouter.service.mixins.execution import _resolve_tenant_id
+
+        assert _resolve_tenant_id(None) == "default"
+
+    def test_resolve_tenant_id_signature_has_only_token(self):
+        """_resolve_tenant_id must accept ONLY token — no payload/params."""
+        from contextrouter.service.mixins.execution import _resolve_tenant_id
+
+        sig = inspect.signature(_resolve_tenant_id)
+        param_names = list(sig.parameters.keys())
+        assert param_names == ["token"], (
+            f"_resolve_tenant_id must accept only 'token', got {param_names}"
+        )
+
+    # -- validate_dispatcher_access has no tenant_id --
+
+    def test_validate_dispatcher_access_no_tenant_id_param(self):
+        from contextrouter.service.security import validate_dispatcher_access
+
+        sig = inspect.signature(validate_dispatcher_access)
+        param_names = set(sig.parameters.keys())
+        assert "tenant_id" not in param_names, (
+            "validate_dispatcher_access must not accept tenant_id — "
+            "tenant is derived from token, cross-validation is a tautology"
+        )
+
+    # -- ContextToken user_id and can_access_tenant --
+
+    def test_token_user_id_is_set_correctly(self):
+        from contextcore.tokens import ContextToken
+
+        token = ContextToken(token_id="test", user_id="user@example.com")
+        assert token.user_id == "user@example.com"
+
+    def test_can_access_tenant_scoped(self):
+        from contextcore.tokens import ContextToken
+
+        token = ContextToken(token_id="test", allowed_tenants=("med2lik",))
+        assert token.can_access_tenant("med2lik") is True
+        assert token.can_access_tenant("other") is False
+
+    def test_admin_token_accesses_all_tenants(self):
+        """Empty allowed_tenants = admin token, can access anything."""
+        from contextcore.tokens import ContextToken
+
+        token = ContextToken(token_id="admin", allowed_tenants=())
+        assert token.can_access_tenant("any_tenant") is True
