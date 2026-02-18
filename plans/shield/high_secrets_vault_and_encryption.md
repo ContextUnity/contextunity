@@ -1184,6 +1184,7 @@ give access — the attacker must breach ALL layers simultaneously.
 
 | Risk | Mitigation |
 |------|------------|
+| **🔴 EnvSecretStore loses secrets on Shield restart** — NSZU stores `DATABASE_URL` via `PutSecret` at startup; Router reads via `GetSecret` for SQL queries. If Shield restarts, DSN is lost, Router SQL breaks until NSZU also restarts. **This is a production issue today.** | **Short term**: Implement PgSecretStore (Phase 1). **Long term**: SQL Callback pattern — Router sends generated SQL back to the project for local execution; DSN never leaves project boundary. |
 | PostgreSQL as secret store isn't "enterprise enough" | Phase 5 adds Vault backend. PgStore is defense-in-depth (app-level encryption + DB encryption at rest) |
 | age library (`pyrage`) stability | Optional dependency, Fernet is the default |
 | Complexity creep | Protocol-based design: start with EnvStore (dev), graduate to PgStore (staging), then Vault (prod) |
