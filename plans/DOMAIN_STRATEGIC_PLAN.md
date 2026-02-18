@@ -171,14 +171,15 @@ WS_URL=wss://ws.contextrouter.net
 | # | Plan | Priority | Status | Description |
 |---|------|----------|--------|-------------|
 | 1 | [Platform Security & Licensing](unity/high_platform_security_and_licensing.md) | 🔴 HIGH | 📋 Plan | AOT compilation (Nuitka), Ed25519 license signing, pentest strategy |
-| 2 | [Deployment Orchestration](unity/high_deployment_orchestration.md) | 🔴 HIGH | 📋 Plan | Ansible-based deployment for all services |
-| 3 | [Idempotent Deploy LXC/VPS](unity/high_idempotent_deploy_lxc_vps.md) | 🔴 HIGH | 📋 Plan | LXC container deployment strategy |
-| 4 | [ContextDocs MCP Server](unity/high_contextdocs_mcp_server.md) | 🔴 HIGH | 📋 Plan | MCP-based documentation and dev tool server |
-| 5 | [Enterprise Analytics](unity/high_enterprise_analytics_platform.md) | 🔴 HIGH | 📋 Plan | Analytics and observability platform |
-| 6 | [PostgreSQL Hardening](unity/high_postgres_production_hardening.md) | 🔴 HIGH | 📋 Plan | Database hardening for production |
-| 7 | [Public Upstream Sync](unity/high_public_upstream_sync.md) | 🔴 HIGH | 📋 Plan | Open-source sync strategy |
-| 8 | [Health Checks & K8s](unity/mid_health_checks_kubernetes.md) | 🟡 MED | 📋 Plan | Kubernetes readiness, liveness probes |
-| 9 | [ContextUnit Conformance](unity/audit_contextunit_conformance.md) | 🟡 MED | 📋 Plan | Cross-service protocol compliance audit |
+| 2 | [Federated Tool Execution](unity/high_federated_tool_execution.md) | 🔴 HIGH | ⏳ Phase 1 ✅ | BiDi Binding — Router as Cognition Provider, projects execute tools locally. Stream-only SQL, Temporal fallback, Enterprise on-premise |
+| 3 | [Deployment Orchestration](unity/high_deployment_orchestration.md) | 🔴 HIGH | 📋 Plan | Ansible-based deployment for all services |
+| 4 | [Idempotent Deploy LXC/VPS](unity/high_idempotent_deploy_lxc_vps.md) | 🔴 HIGH | 📋 Plan | LXC container deployment strategy |
+| 5 | [ContextDocs MCP Server](unity/high_contextdocs_mcp_server.md) | 🔴 HIGH | 📋 Plan | MCP-based documentation and dev tool server |
+| 6 | [Enterprise Analytics](unity/high_enterprise_analytics_platform.md) | 🔴 HIGH | 📋 Plan | Analytics and observability platform |
+| 7 | [PostgreSQL Hardening](unity/high_postgres_production_hardening.md) | 🔴 HIGH | 📋 Plan | Database hardening for production |
+| 8 | [Public Upstream Sync](unity/high_public_upstream_sync.md) | 🔴 HIGH | 📋 Plan | Open-source sync strategy |
+| 9 | [Health Checks & K8s](unity/mid_health_checks_kubernetes.md) | 🟡 MED | 📋 Plan | Kubernetes readiness, liveness probes |
+| 10 | [ContextUnit Conformance](unity/audit_contextunit_conformance.md) | 🟡 MED | 📋 Plan | Cross-service protocol compliance audit |
 
 ### 🔑 Cross-Cutting (root)
 

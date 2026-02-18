@@ -4,6 +4,8 @@
 
 ContextRouter currently operates as a centralized system, requiring all data and processing to occur in cloud infrastructure. Enterprises with strict data sovereignty requirements, air-gapped environments, or edge computing needs cannot use ContextRouter. A federated edge deployment capability would enable secure, distributed operation while maintaining data privacy and compliance.
 
+> **Note (2026-02-18)**: A lightweight precursor to this plan — [Federated Tool Execution (BiDi Binding)](../../unity/high_federated_tool_execution.md) — is now implemented (Phase 1). It achieves data sovereignty for SQL execution via bidirectional gRPC streams without deploying Router replicas at edge. This delivers ~80% of the enterprise value at ~10% of the infrastructure cost.
+
 ## Target Architecture
 
 ### Federated Learning Components
