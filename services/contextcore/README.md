@@ -88,14 +88,16 @@ unit = ContextUnit(
 )
 ```
 
-### ContextToken — Access Control
+### ContextToken — Access Control (SPOT for Identity)
 
 ```python
 from contextcore import ContextToken, SecurityScopes
 
 token = ContextToken(
     token_id="token_123",
-    permissions=("knowledge:read", "catalog:read")
+    user_id="user@example.com",
+    permissions=("knowledge:read", "catalog:read"),
+    allowed_tenants=("traverse",),  # tenant resolved from token, not payload
 )
 
 # Check authorization

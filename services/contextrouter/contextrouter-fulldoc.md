@@ -609,6 +609,27 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
 - Security violation events are observable and auditable.
 
+### Token as Single Point of Truth (SPOT)
+
+Identity fields are **never** carried in request payloads. `ContextToken` is the exclusive source of truth for:
+
+| Field | Source | Used By |
+|-------|--------|---------|
+| `user_id` | `token.user_id` | Trace metadata, memory personalization |
+| `tenant_id` | `token.allowed_tenants[0]` | Tenant isolation, cache keys, Brain queries |
+
+**Payload contract**: `ExecuteDispatcherPayload` and `ExecuteAgentPayload` contain **only** execution context — messages, agent_id, config, platform. No `user_id`, `tenant_id`, or `permissions`.
+
+```python
+# Router resolves tenant from token, never from payload
+def _resolve_tenant_id(token) -> str:
+    if token and token.allowed_tenants:
+        return token.allowed_tenants[0]
+    return "default"
+```
+
+This eliminates token-payload conflicts and prevents privilege escalation via payload injection.
+
 ### Graph Access Control
 
 - RAG graph runner checks `has_graph_access(token.permissions, "rag")` before invocation.

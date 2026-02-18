@@ -142,6 +142,7 @@ from contextcore import ContextToken, TokenBuilder
 # Create token with permissions
 token = ContextToken(
     token_id="token_123",
+    user_id="user@example.com",     # Identity — SPOT for user
     permissions=("knowledge:read", "catalog:read"),
     allowed_tenants=("traverse",),  # Empty = admin (all tenants)
     exp_unix=None,                  # No expiration
@@ -162,10 +163,16 @@ if token.can_read(unit.security):
 | Field | Type | Description |
 |-------|------|-------------|
 | `token_id` | str | Unique identifier for audit trails |
+| `user_id` | str? | User identity — SPOT for all services |
 | `permissions` | tuple[str] | Capability strings (e.g., `"brain:read"`) |
-| `allowed_tenants` | tuple[str] | Tenant IDs (empty = admin) |
+| `allowed_tenants` | tuple[str] | Tenant IDs — SPOT for tenant resolution (empty = admin) |
 | `exp_unix` | float? | Expiration timestamp (None = no expiration) |
 | `revocation_id` | str? | For instant revocation via RevocationStore |
+
+> **Token is SPOT (Single Point of Truth)**: `user_id` and `tenant_id` are
+> derived exclusively from the token. Request payloads must NOT carry identity
+> fields — services extract them from `ContextToken.user_id` and
+> `ContextToken.allowed_tenants[0]`.
 
 ### Permission Format
 
