@@ -1,53 +1,137 @@
-# Brain gRPC Connection Skill
-
 ---
 name: brain_connection
 description: How to connect to ContextBrain via gRPC from any component
 ---
 
+# Brain gRPC Connection Skill
+
 ## Overview
 
-Всі компоненти ContextUnity мають використовувати `BrainClient` з `contextcore` для доступу до Brain. Прямий доступ до БД заборонено!
+All ContextUnity components use `BrainClient` from `contextcore` to access Brain. **Direct DB access is forbidden!**
 
 ## Prerequisites
 
-1. `contextcore` встановлено як залежність
-2. `CONTEXT_BRAIN_URL` встановлено (default: `localhost:50051`)
-3. Brain service запущено
+1. `contextcore` installed as dependency (or `ai` optional extra for projects)
+2. `CONTEXT_BRAIN_URL` set (default: `localhost:50051`)
+3. Brain service running
 
 ## Quick Start
 
 ```python
 from contextcore import BrainClient
 
-# Initialize client
-client = BrainClient()  # Uses env vars
-# OR explicit:
-client = BrainClient(host="brain.example.com:50051", mode="grpc")
+# Initialize client — reads CONTEXT_BRAIN_URL + GRPC_TLS_ENABLED from env
+client = BrainClient()
 
-# Use in async context
-async def main():
-    products = await client.get_products(
-        tenant_id="tenant_123",
-        product_ids=[1, 2, 3],
+# OR explicit host:
+client = BrainClient(host="brain.example.com:50051")
+
+# Async usage:
+async def example():
+    results = await client.search(
+        tenant_id="my_tenant",
+        query_text="find me something",
+        limit=10,
     )
-    print(products)
 ```
 
-## Available Methods
+## Full API Reference
 
-### Memory & Search
-
+### Knowledge (search + upsert)
 ```python
 # Semantic search
-results = await client.query_memory(unit)
+results: list[SearchResult] = await client.search(
+    tenant_id="tenant_123",
+    query_text="query string",
+    limit=10,
+    source_type="document",   # optional filter
+)
 
-# Upsert taxonomy
-await client.upsert_taxonomy(unit)
+# Upsert knowledge
+item_id: str = await client.upsert(
+    tenant_id="tenant_123",
+    content="text content",
+    source_type="document",
+    metadata={"source": "my_project", "url": "..."},
+)
+
+# Knowledge graph search
+nodes = await client.graph_search(
+    tenant_id="tenant_123",
+    query_text="...",
+    depth=2,
+    limit=10,
+)
+
+# Create KG relation
+await client.create_kg_relation(
+    tenant_id="tenant_123",
+    source_type="product",
+    source_id="123",
+    relation="MADE_BY",
+    target_type="brand",
+    target_id="nike",
+)
 ```
 
-### Commerce / Gardener
+### Memory (episodes + user facts)
+```python
+# Add episodic event
+await client.add_episode(
+    tenant_id="tenant_123",
+    user_id="u-001",
+    agent_id="my-agent",
+    event_type="user_query",
+    content="what is X?",
+    metadata={},
+)
 
+# Get recent episodes
+episodes = await client.get_recent_episodes(
+    tenant_id="tenant_123",
+    user_id="u-001",
+    limit=10,
+)
+
+# Upsert user fact
+await client.upsert_fact(
+    tenant_id="tenant_123",
+    user_id="u-001",
+    key="preferred_language",
+    value="uk",
+    confidence=0.9,
+)
+
+# Get user facts
+facts = await client.get_user_facts(
+    tenant_id="tenant_123",
+    user_id="u-001",
+)
+```
+
+### Traces (agent execution logging)
+```python
+from contextcore.sdk.brain.traces import TraceEntry
+
+await client.log_trace(
+    tenant_id="tenant_123",
+    trace_id="trace-abc",
+    agent_id="my-agent",
+    user_id="u-001",
+    entries=[
+        TraceEntry(step="planner", content="...", latency_ms=12.3),
+        TraceEntry(step="tool:execute_sql", content="SELECT...", latency_ms=450.0),
+    ],
+)
+
+traces = await client.get_traces(
+    tenant_id="tenant_123",
+    limit=20,
+    agent_id="my-agent",  # optional filter
+)
+```
+
+### Commerce (products + harvester)
 ```python
 # Get products for enrichment
 products = await client.get_products(
@@ -62,16 +146,6 @@ await client.update_enrichment(
     enrichment={"brand": "Nike", "category_path": "Clothing.Shoes"},
     trace_id="trace-abc",
     status="enriched",
-)
-
-# Create KG relation
-await client.create_kg_relation(
-    tenant_id="tenant_123",
-    source_type="product",
-    source_id="123",
-    relation="MADE_BY",
-    target_type="brand",
-    target_id="nike",
 )
 
 # Upsert dealer product (Harvester)
@@ -89,56 +163,48 @@ await client.upsert_dealer_product(
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CONTEXT_BRAIN_URL` | `localhost:50051` | Brain gRPC endpoint |
-| `CONTEXT_BRAIN_MODE` | `grpc` | Mode: `grpc` or `local` |
-| `GRPC_TLS_ENABLED` | `false` | Enable TLS (planned) |
+| `GRPC_TLS_ENABLED` | `false` | Enable TLS (use `create_channel_sync()` — auto-detects) |
 
 ## Error Handling
 
 ```python
 import grpc
+from contextcore.exceptions import ContextUnityError
 
 try:
-    products = await client.get_products(tenant_id, product_ids)
+    results = await client.search(tenant_id, query_text="...")
 except grpc.RpcError as e:
     if e.code() == grpc.StatusCode.UNAVAILABLE:
-        logger.error("Brain service unavailable")
+        logger.error("Brain service unavailable — retry or degrade gracefully")
+    elif e.code() == grpc.StatusCode.PERMISSION_DENIED:
+        logger.error("Token lacks brain:read permission")
     elif e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
-        logger.error("Request timed out")
+        logger.error("Brain request timed out")
     else:
         raise
 ```
 
-## Migrating from Direct DB
+## ❌ Common Mistakes
 
-### Before (BAD ❌)
-
-```python
-import psycopg
-
-async with psycopg.AsyncConnection.connect(db_url) as conn:
-    await conn.execute("SELECT * FROM products WHERE id = %s", [product_id])
-```
-
-### After (GOOD ✅)
-
-```python
-from contextcore import BrainClient
-
-client = BrainClient()
-products = await client.get_products(tenant_id, [product_id])
-```
+| Mistake | Fix |
+|---------|-----|
+| `client.query_memory(unit)` | Use `client.search(tenant_id=..., query_text=...)` |
+| `client.upsert_taxonomy(unit)` | Use `client.upsert(tenant_id=..., content=..., source_type=...)` |
+| Direct DB via psycopg | **Forbidden** — always use BrainClient |
+| `BrainClient(mode="local")` | Remove `mode=` — constructor only accepts `host=` |
+| Missing `tenant_id` | All methods require explicit `tenant_id` — never use empty string |
 
 ## Why Use BrainClient?
 
-1. **Security**: ContextToken validation for authorization
-2. **Tenant Isolation**: RLS (Row Level Security) enforced
+1. **Security**: ContextToken validation, RLS enforced server-side
+2. **Tenant Isolation**: All queries scoped to `tenant_id` via Brain RLS
 3. **Audit Trail**: All actions logged for compliance
-4. **Abstraction**: DB schema changes don't break clients
-5. **Performance**: Connection pooling managed centrally
+4. **TLS**: Automatic TLS negotiation via `GRPC_TLS_ENABLED`
+5. **Mode Flexibility**: `grpc` (prod) or `local` (tests with real DB)
 
 ## Regenerating Protos
 
-After modifying any `.proto` file, regenerate Python stubs:
+After modifying any `.proto` file:
 
 ```bash
 cd services/contextcore

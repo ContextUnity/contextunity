@@ -5,6 +5,9 @@
 updated: 2026-02-19
 status: active
 
+> **Risk mitigation strategy:** `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md`
+> **Compliance tracker:** `plans/token-enforcement-plan.md`
+
 ## Overview
 
 ContextUnity uses a **capability-based access control** model via the **ContextUnit Protocol** (ContextToken + ContextUnit). Security is split between three packages:
@@ -577,7 +580,8 @@ These env vars are read by `contextcore.config.load_shared_config_from_env()` an
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SECURITY_ENABLED` | `false` | Master switch — enable security enforcement |
+| `SECURITY_ENABLED` | `false` | Token verification switch (individual service) |
+| `SECURITY_ENFORCEMENT` | `warn` | Enforcement mode: `warn` \| `enforce` \| `disabled` |
 | `SIGNING_BACKEND` | `ed25519` | Backend: `ed25519` or `kms` |
 | `SIGNING_KEY_ID` | `ed25519-001` | Active key identifier (kid) |
 | `SIGNING_ALLOWED_KIDS` | — | Comma-separated kid allowlist (rotation support) |
@@ -637,12 +641,26 @@ Services can override core security vars with prefixed versions:
 
 ---
 
+## GAPs and Open Items (2026-02-19)
+
+| # | GAP | Status |
+|---|-----|--------|
+| GAP-2 | ContextView `admin_client.py` — no token on Brain calls | ⚠️ Open |
+| GAP-3 | Router has no gRPC interceptor (only `validate_dispatcher_access`) | ⚠️ Open |
+| GAP-4 | Worker→Brain/Router — no token | ⚠️ Open |
+| GAP-5 | NSZU — no read-only DB user for SQL execution | ⚠️ Open |
+
+Full tracking: `plans/token-enforcement-plan.md`
+
+---
+
 ## References
 
 - Architecture: `docs/architecture.md`
 - Deployment: `docs/deployment.md`
+- Risk mitigation: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md`
+- Token enforcement: `plans/token-enforcement-plan.md`
 - Shield .env: `services/contextshield/.env.example`
 - Zero .env: `services/contextzero/.env.example`
-- Plans: `plans/readme.md`
 
 *Last updated: February 2026*

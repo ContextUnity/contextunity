@@ -63,8 +63,8 @@ from contextcore.token_utils import create_grpc_metadata_with_token
 
 token = ContextToken(
     token_id="myproject-service",
-    permissions=("tools:register",),
-    allowed_tenants=("my_tenant",),
+    permissions=("tools:register:my_tenant",),  # Tenant-specific (preferred over generic tools:register)
+    allowed_tenants=("my_tenant",),               # Layer A: tenant binding
 )
 metadata = create_grpc_metadata_with_token(token)
 
@@ -91,7 +91,12 @@ from google.protobuf.json_format import MessageToDict
 
 token = ContextToken(
     token_id="myproject-service",
-    permissions=("dispatcher:execute", "tool:*", "brain:read", "brain:write"),
+    permissions=(
+        "dispatcher:execute",
+        "tool:execute_my_sql",  # Specific permission (preferred over tool:*; wildcard logs warning)
+        "brain:read",
+        "brain:write",
+    ),
     allowed_tenants=("my_tenant",),
 )
 
@@ -144,12 +149,16 @@ await channel.close()
 
 ## Token Permissions Reference
 
-| Operation | Required Permissions |
-|---|---|
-| Register tools | `tools:register` |
-| Dispatch (AI execution) | `dispatcher:execute`, `tool:*`, `brain:read`, `brain:write` |
-| Brain search | `brain:read` |
-| Brain write | `brain:read`, `brain:write` |
+| Operation | Required Permissions | Notes |
+|---|---|---|
+| Register tools | `tools:register:{tenant}` | Preferred; use `tools:register` only for admin |
+| Open stream | `stream:executor` | For ToolExecutorStream bidi SQL execution |
+| Dispatch (AI execution) | `dispatcher:execute`, `tool:{name}`, `brain:read` | Specific tool permission (not wildcard!) |
+| Brain search | `brain:read` | |
+| Brain write | `brain:read`, `brain:write` | |
+
+> **Security model (Three-Layer):** See `docs/security_architecture.md` for full details.
+> `tool:*` wildcard works but logs a warning — use specific `tool:{name}` in production.
 
 ## Active Projects
 
@@ -185,9 +194,13 @@ cu-projects/<name>/
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` |
 | `from contextcore.sdk import BrainClient` | Use `from contextcore import BrainClient` |
 | `timeout=60` for dispatch | Use **120–180s** for multi-iteration ReAct agents |
-| Missing `tool:*` in dispatch token | Security guard blocks all tool calls silently |
+| `tool:*` wildcard in production | Use specific `tool:execute_my_sql` — wildcard logs a warning |
+| Missing tool permission in dispatch token | Security guard blocks all tool calls — PermissionError |
+| `tools:register` (generic) | Use `tools:register:{tenant}` — specific scoped permission |
+| Forgetting ToolExecutorStream | SQL tools return error if the bidi stream is not open |
 | `contextcore` as main dep | Use optional `ai` extra — project works without AI |
 | Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused |
+| `grpc.insecure_channel()` directly | Use `create_channel_sync()` from `contextcore.grpc_utils` — TLS-aware |
 
 ## Special Deployments
 
