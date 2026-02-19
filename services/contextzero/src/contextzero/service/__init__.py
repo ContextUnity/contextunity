@@ -343,9 +343,7 @@ async def serve(
     from contextzero.service.interceptors import ZeroPermissionInterceptor
 
     cfg = config or get_config()
-    interceptor = ZeroPermissionInterceptor(
-        security_enabled=cfg.security_enabled,
-    )
+    interceptor = ZeroPermissionInterceptor()
     server = grpc.aio.server(interceptors=[interceptor])
 
     servicer = ZeroServicer(config=cfg)

@@ -240,7 +240,9 @@ async def audit_node(state: ZeroState) -> dict[str, Any]:
     try:
         from contextcore import BrainClient
 
-        brain = BrainClient()
+        from contextzero.brain_token import get_brain_service_token
+
+        brain = BrainClient(token=get_brain_service_token())
         await brain.log_trace(
             tenant_id=audit["tenant_id"],
             trace_type="privacy_audit",
