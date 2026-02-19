@@ -8,6 +8,7 @@ from typing import Any, Dict
 from contextrouter.cortex.graphs.self_healing import build_self_healing_graph
 
 from contextunity.api.admin_client import AdminClient
+from contextunity.api.admin_token import get_view_admin_token
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ class NotificationHandler:
         self.admin_client = AdminClient(
             endpoint="unity.contextunity.ts.net:50056",
             mode="grpc",
+            token=get_view_admin_token(),
         )
         self.healing_graph = build_self_healing_graph()
 

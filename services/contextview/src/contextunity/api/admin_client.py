@@ -5,26 +5,39 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
-import grpc
 from contextcore import ContextUnit, admin_pb2_grpc
+from contextcore.grpc_utils import create_channel
+from contextcore.token_utils import create_grpc_metadata_with_token
 
 logger = logging.getLogger(__name__)
 
 
 class AdminClient:
-    """Client for ContextUnity Admin gRPC Service."""
+    """Client for ContextUnity Admin gRPC Service.
 
-    def __init__(self, endpoint: str, mode: str = "grpc"):
+    Always sends a ContextToken in gRPC metadata so Brain can enforce
+    access control. Use ``get_view_admin_token()`` from
+    ``contextunity.api.admin_token`` as the default token.
+    """
+
+    def __init__(self, endpoint: str, mode: str = "grpc", token=None):
         self.endpoint = endpoint
         self.mode = mode
+        self._token = token
         self._channel = None
         self._stub = None
 
     async def _ensure_connected(self):
-        """Ensure gRPC connection is established."""
+        """Ensure gRPC connection is established (TLS-aware via GRPC_TLS_ENABLED env var)."""
         if not self._channel:
-            self._channel = grpc.aio.insecure_channel(self.endpoint)
+            self._channel = create_channel(self.endpoint)
             self._stub = admin_pb2_grpc.AdminServiceStub(self._channel)
+
+    def _metadata(self) -> list[tuple[str, str]] | None:
+        """Build gRPC metadata with token if available."""
+        if self._token is None:
+            return None
+        return create_grpc_metadata_with_token(self._token)
 
     async def get_service_health(self) -> ContextUnit:
         """Get health status of all services."""
@@ -35,7 +48,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetServiceHealth(unit.to_protobuf())
+        response = await self._stub.GetServiceHealth(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_service_metrics(self, service_endpoint: str) -> ContextUnit:
@@ -47,7 +63,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetServiceMetrics(unit.to_protobuf())
+        response = await self._stub.GetServiceMetrics(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def check_service_connectivity(self, service_endpoint: str) -> ContextUnit:
@@ -59,7 +78,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.CheckServiceConnectivity(unit.to_protobuf())
+        response = await self._stub.CheckServiceConnectivity(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_memory_stats(self, tenant_id: Optional[str] = None) -> ContextUnit:
@@ -71,7 +93,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetMemoryStats(unit.to_protobuf())
+        response = await self._stub.GetMemoryStats(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_memory_layer_stats(
@@ -90,7 +115,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetMemoryLayerStats(unit.to_protobuf())
+        response = await self._stub.GetMemoryLayerStats(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_memory_usage(self, tenant_id: Optional[str] = None) -> ContextUnit:
@@ -102,7 +130,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetMemoryUsage(unit.to_protobuf())
+        response = await self._stub.GetMemoryUsage(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def list_agents(self, service: Optional[str] = None) -> ContextUnit:
@@ -114,7 +145,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.ListAgents(unit.to_protobuf())
+        response = await self._stub.ListAgents(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_agent_config(self, agent_id: str) -> ContextUnit:
@@ -126,7 +160,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetAgentConfig(unit.to_protobuf())
+        response = await self._stub.GetAgentConfig(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def update_agent_permissions(
@@ -145,7 +182,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.UpdateAgentPermissions(unit.to_protobuf())
+        response = await self._stub.UpdateAgentPermissions(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_agent_activity(
@@ -164,7 +204,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetAgentActivity(unit.to_protobuf())
+        response = await self._stub.GetAgentActivity(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_trace_details(self, trace_id: str) -> ContextUnit:
@@ -176,7 +219,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetTraceDetails(unit.to_protobuf())
+        response = await self._stub.GetTraceDetails(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def search_traces(
@@ -202,7 +248,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.SearchTraces(unit.to_protobuf())
+        response = await self._stub.SearchTraces(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_trace_chain_of_thought(self, trace_id: str) -> ContextUnit:
@@ -214,7 +263,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetTraceChainOfThought(unit.to_protobuf())
+        response = await self._stub.GetTraceChainOfThought(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_trace_langfuse(self, trace_id: str) -> ContextUnit:
@@ -226,7 +278,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetTraceLangfuse(unit.to_protobuf())
+        response = await self._stub.GetTraceLangfuse(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def browse_memory(
@@ -255,7 +310,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.BrowseMemory(unit.to_protobuf())
+        response = await self._stub.BrowseMemory(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_system_analytics(self, hours: int = 24) -> ContextUnit:
@@ -267,7 +325,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetSystemAnalytics(unit.to_protobuf())
+        response = await self._stub.GetSystemAnalytics(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_error_analytics(self, hours: int = 24) -> ContextUnit:
@@ -279,7 +340,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetErrorAnalytics(unit.to_protobuf())
+        response = await self._stub.GetErrorAnalytics(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_performance_analytics(self, hours: int = 24) -> ContextUnit:
@@ -291,7 +355,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetPerformanceAnalytics(unit.to_protobuf())
+        response = await self._stub.GetPerformanceAnalytics(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def detect_errors(self) -> ContextUnit:
@@ -303,7 +370,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.DetectErrors(unit.to_protobuf())
+        response = await self._stub.DetectErrors(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def heal_service(
@@ -323,7 +393,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.HealService(unit.to_protobuf())
+        response = await self._stub.HealService(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_healing_status(
@@ -338,7 +411,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetHealingStatus(unit.to_protobuf())
+        response = await self._stub.GetHealingStatus(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def get_service_logs(
@@ -357,7 +433,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.GetServiceLogs(unit.to_protobuf())
+        response = await self._stub.GetServiceLogs(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def restart_agent(self, agent_id: str) -> ContextUnit:
@@ -369,7 +448,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.RestartAgent(unit.to_protobuf())
+        response = await self._stub.RestartAgent(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def pause_agent(self, agent_id: str) -> ContextUnit:
@@ -381,7 +463,10 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.PauseAgent(unit.to_protobuf())
+        response = await self._stub.PauseAgent(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)
 
     async def resume_agent(self, agent_id: str) -> ContextUnit:
@@ -393,5 +478,8 @@ class AdminClient:
             provenance=["unity:admin"],
         )
 
-        response = await self._stub.ResumeAgent(unit.to_protobuf())
+        response = await self._stub.ResumeAgent(
+            unit.to_protobuf(),
+            metadata=self._metadata(),
+        )
         return ContextUnit.from_protobuf(response)

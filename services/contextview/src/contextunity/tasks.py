@@ -9,6 +9,7 @@ from celery import shared_task
 from django.conf import settings
 
 from contextunity.api.admin_client import AdminClient
+from contextunity.api.admin_token import get_view_admin_token
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ def sync_service_health_to_cache():
             admin = AdminClient(
                 endpoint=getattr(settings, "CONTEXT_UNITY_URL", "unity.contextunity.ts.net:50056"),
                 mode="grpc",
+                token=get_view_admin_token(),
             )
             response = await admin.get_service_health()
             health_data = response.payload if hasattr(response, "payload") else {}
@@ -58,6 +60,7 @@ def sync_memory_stats_to_cache():
             admin = AdminClient(
                 endpoint=getattr(settings, "CONTEXT_UNITY_URL", "unity.contextunity.ts.net:50056"),
                 mode="grpc",
+                token=get_view_admin_token(),
             )
             response = await admin.get_memory_stats()
             stats_data = response.payload if hasattr(response, "payload") else {}
