@@ -20,13 +20,15 @@ Usage:
 
 from __future__ import annotations
 
+import importlib.util
 import logging
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+from contextshield.config import load_shield_config
 
 logger = logging.getLogger(__name__)
 
@@ -270,7 +272,8 @@ class ComplianceChecker:
 
     def _check_encryption_config(self, standard: str) -> ComplianceFinding:
         """Check if encryption keys are configured."""
-        has_key = bool(os.environ.get("SHIELD_ENCRYPTION_KEY"))
+        config = load_shield_config()
+        has_key = bool(config.shield_encryption_key)
         return ComplianceFinding(
             check_id=f"{standard.upper()}-ENC",
             standard=ComplianceStandard(standard),
@@ -281,7 +284,8 @@ class ComplianceChecker:
 
     def _check_signing_enabled(self, standard: str) -> ComplianceFinding:
         """Check if token signing is enabled."""
-        backend = os.environ.get("SECURITY_SIGNING_BACKEND", "")
+        config = load_shield_config()
+        backend = config.security.signing_backend.value if config.security.signing_backend else ""
         enabled = backend in ("ed25519", "kms")
         return ComplianceFinding(
             check_id=f"{standard.upper()}-SIGN",
@@ -293,7 +297,10 @@ class ComplianceChecker:
 
     def _check_audit_logging(self, standard: str) -> ComplianceFinding:
         """Check if audit logging is configured."""
-        audit_path = os.environ.get("SHIELD_AUDIT_LOG_PATH")
+        # SHIELD_AUDIT_LOG_PATH is Shield-specific, not in SharedConfig — check via known var
+        import os
+
+        audit_path = os.environ.get("SHIELD_AUDIT_LOG_PATH")  # Shield-specific extension
         return ComplianceFinding(
             check_id=f"{standard.upper()}-AUDIT",
             standard=ComplianceStandard(standard),
@@ -304,14 +311,15 @@ class ComplianceChecker:
 
     def _check_key_management(self, standard: str) -> ComplianceFinding:
         """Check key file permissions."""
-        key_path = os.environ.get("SHIELD_PRIVATE_KEY_PATH", "")
+        config = load_shield_config()
+        key_path = config.security.private_key_path
         if not key_path:
             return ComplianceFinding(
                 check_id=f"{standard.upper()}-KEYMGMT",
                 standard=ComplianceStandard(standard),
                 description="Private key path configured",
                 severity=FindingSeverity.WARNING,
-                remediation="Set SHIELD_PRIVATE_KEY_PATH",
+                remediation="Set SIGNING_PRIVATE_KEY_PATH",
             )
 
         p = Path(key_path)
@@ -335,8 +343,6 @@ class ComplianceChecker:
 
     def _check_policy_engine(self, standard: str) -> ComplianceFinding:
         """Check if policy engine is available."""
-        import importlib.util
-
         available = importlib.util.find_spec("contextshield.policy") is not None
         return ComplianceFinding(
             check_id=f"{standard.upper()}-POLICY",
@@ -348,11 +354,8 @@ class ComplianceChecker:
 
     def _check_tls_config(self, standard: str) -> ComplianceFinding:
         """Check if TLS is configured for gRPC channels."""
-        tls_enabled = os.environ.get("GRPC_TLS_ENABLED", "").lower() in (
-            "true",
-            "1",
-            "yes",
-        )
+        config = load_shield_config()
+        tls_enabled = bool(config.security.enabled)
         return ComplianceFinding(
             check_id=f"{standard.upper()}-TLS",
             standard=ComplianceStandard(standard),

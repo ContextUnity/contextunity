@@ -139,7 +139,7 @@ print(f"Score: {report.overall_score}/100")
 from contextshield import AuditTrail, AuditEvent, AuditEventType
 
 trail = AuditTrail(log_path="audit.jsonl")
-trail.log_shield_check(allowed=False, flags=["injection"], tenant="nszu")
+trail.log_shield_check(allowed=False, flags=["injection"], tenant="acme")
 trail.log_policy_decision(effect="deny", policy_name="after-hours")
 ```
 
