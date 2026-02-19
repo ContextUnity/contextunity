@@ -43,8 +43,10 @@ def _get_brain_client():
     """Create a BrainClient connected to the configured Brain endpoint."""
     from contextcore import BrainClient
 
+    from contextunity.core.brain_token import get_brain_service_token
+
     brain_host = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
-    return BrainClient(host=brain_host, mode="grpc")
+    return BrainClient(host=brain_host, mode="grpc", token=get_brain_service_token())
 
 
 # ============================================================================

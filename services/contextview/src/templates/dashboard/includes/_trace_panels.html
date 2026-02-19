@@ -2,77 +2,42 @@
 {# Context: trace, session_traces (from parent) #}
 {% load brain_filters %}
 
-{# ── Security & Access Control ── #}
-{% with sf=trace.security_flags %}
-{% if sf or trace.allowed_tools_list or trace.denied_tools_list %}
+{# ── Security & Access Control (Tool Access Policy only) ── #}
+{# Token identity fields are shown in the ContextToken section of Identity & Context #}
+{% if trace.allowed_tools_list or trace.denied_tools_list %}
 <div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem">
     <div class="cu-card-header">
-        <h2>🔐 Security & Access Control</h2>
+        <h2>🛠️ Tool Access Policy</h2>
     </div>
     <div class="cu-card-body">
-        {% if sf %}
-        <div
-            style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:0.5rem 1.5rem; font-size:0.82rem; margin-bottom:0.75rem">
-            {% if sf.token_id %}<div><span style="color:var(--cm-muted)">Token ID:</span> <code
-                    style="font-size:0.72rem">{{sf.token_id}}</code></div>{% endif %}
-            {% if sf.user_namespace %}<div><span style="color:var(--cm-muted)">Namespace:</span> {{sf.user_namespace}}
-            </div>{% endif %}
-            {% if sf.agent_id %}<div><span style="color:var(--cm-muted)">Agent ID:</span> <code>{{sf.agent_id}}</code>
-            </div>{% endif %}
-            {% if sf.user_id %}<div><span style="color:var(--cm-muted)">Token User:</span> <code>{{sf.user_id}}</code>
-            </div>{% endif %}
-        </div>
-        {% if sf.permissions or trace.allowed_tools_list or trace.denied_tools_list %}
-        <div style="margin-top:0.75rem; padding-top:0.75rem; border-top:1px solid var(--cm-border)">
-            <div
-                style="font-size:0.75rem; font-weight:700; color:var(--cm-muted); text-transform:uppercase; margin-bottom:0.5rem">
-                🛠️ Tool Access Policy
+        <div style="display:flex; flex-direction:column; gap:0.75rem">
+            {# Allowed Tools (Runtime Config) #}
+            {% if trace.allowed_tools_list %}
+            <div>
+                <span style="font-size:0.7rem; color:var(--cm-muted)">Allowed in this Run:</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
+                    {% for t in trace.allowed_tools_list %}
+                    <span class="cu-badge cu-badge-emerald" style="font-size:0.65rem">{{t}}</span>
+                    {% endfor %}
+                </div>
             </div>
+            {% endif %}
 
-            <div style="display:flex; flex-direction:column; gap:0.75rem">
-                {# Permissions (Capability) #}
-                {% if sf.permissions %}
-                <div>
-                    <span style="font-size:0.7rem; color:var(--cm-muted)">Permissions (Token):</span>
-                    <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
-                        {% for perm in sf.permissions %}
-                        <span class="cu-badge cu-badge-indigo" style="font-size:0.65rem">{{perm}}</span>
-                        {% endfor %}
-                    </div>
+            {# Denied Tools #}
+            {% if trace.denied_tools_list %}
+            <div>
+                <span style="font-size:0.7rem; color:var(--cm-muted)">Explicitly Denied:</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
+                    {% for t in trace.denied_tools_list %}
+                    <span class="cu-badge cu-badge-rose" style="font-size:0.65rem">{{t}}</span>
+                    {% endfor %}
                 </div>
-                {% endif %}
-
-                {# Allowed Tools (Runtime Config) #}
-                {% if trace.allowed_tools_list %}
-                <div>
-                    <span style="font-size:0.7rem; color:var(--cm-muted)">Allowed in this Run:</span>
-                    <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
-                        {% for t in trace.allowed_tools_list %}
-                        <span class="cu-badge cu-badge-emerald" style="font-size:0.65rem">{{t}}</span>
-                        {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
-
-                {# Denied Tools #}
-                {% if trace.denied_tools_list %}
-                <div>
-                    <span style="font-size:0.7rem; color:var(--cm-muted)">Explicitly Denied:</span>
-                    <div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.15rem">
-                        {% for t in trace.denied_tools_list %}
-                        <span class="cu-badge cu-badge-rose" style="font-size:0.65rem">{{t}}</span>
-                        {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
             </div>
+            {% endif %}
         </div>
-        {% endif %}
-        {% endif %}
     </div>
 </div>
 {% endif %}
-{% endwith %}
 
 {# ── Session Timeline ── #}
 {% if session_traces %}

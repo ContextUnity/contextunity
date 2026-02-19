@@ -1,4 +1,4 @@
-{# Trace Detail — Graph Journey as vertical timeline with inline accordion #}
+{# Trace Detail — Graph Journey as vertical timeline with grouped steps #}
 {# Context: trace, journey_steps (from parent) #}
 {% load brain_filters l10n %}
 
@@ -6,14 +6,14 @@
     /* ── Vertical timeline ── */
     .cu-timeline {
         position: relative;
-        padding: 0.5rem 0 0.5rem 2rem;
+        padding: 0.5rem 0 0.5rem 2.5rem;
     }
 
     /* Vertical connector line */
     .cu-timeline::before {
         content: '';
         position: absolute;
-        left: 15px;
+        left: 19px;
         top: 0;
         bottom: 0;
         width: 2px;
@@ -21,44 +21,120 @@
         opacity: 0.6;
     }
 
+    /* ── Step group wrapper ── */
+    .cu-tl-group {
+        margin-bottom: 0.25rem;
+    }
+    .cu-tl-group + .cu-tl-group {
+        margin-top: 0.5rem;
+    }
+
+    /* ── Group header label ── */
+    .cu-tl-group-bar {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.5rem 0.35rem 0;
+        margin-bottom: 0.15rem;
+        position: relative;
+    }
+    .cu-tl-group-label {
+        font-size: 0.62rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--cm-muted);
+        opacity: 0.8;
+        white-space: nowrap;
+    }
+    .cu-tl-group-line {
+        flex: 1;
+        height: 1px;
+        background: var(--cm-border);
+        opacity: 0.5;
+    }
+
     .cu-tl-step {
         position: relative;
         margin-bottom: 2px;
     }
 
+    /* Main steps have stronger visual weight */
+    .cu-tl-step--main .cu-tl-header {
+        padding: 0.55rem 0.85rem;
+    }
+    .cu-tl-step--main .cu-tl-name {
+        font-size: 0.88rem;
+        font-weight: 800;
+    }
+    .cu-tl-step--main .cu-tl-dot {
+        width: 32px;
+        height: 32px;
+        font-size: 0.75rem;
+        left: -30px;
+        top: 8px;
+        box-shadow: 0 0 12px rgba(var(--dot-glow, 99, 102, 241), 0.3);
+    }
+
+    /* Sub-steps are smaller, indented */
+    .cu-tl-step--sub {
+        margin-left: 1.25rem;
+    }
+    .cu-tl-step--sub .cu-tl-header {
+        padding: 0.35rem 0.65rem;
+    }
+    .cu-tl-step--sub .cu-tl-name {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--cm-text-secondary);
+    }
+    .cu-tl-step--sub .cu-tl-dot {
+        width: 22px;
+        height: 22px;
+        font-size: 0.55rem;
+        left: -50px;
+        top: 8px;
+        opacity: 0.8;
+    }
+
     /* Timeline dot */
     .cu-tl-dot {
         position: absolute;
-        left: -24px;
-        top: 10px;
-        width: 20px;
-        height: 20px;
+        width: 28px;
+        height: 28px;
+        left: -28px;
+        top: 8px;
         border-radius: 50%;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 0.55rem;
+        font-size: 0.65rem;
         z-index: 2;
         border: 2px solid var(--cm-bg);
+        transition: transform 0.15s, box-shadow 0.15s;
     }
 
-    .cu-tl-dot-pii { background: #8b5cf6; }
-    .cu-tl-dot-llm { background: #22d3ee; }
-    .cu-tl-dot-tool { background: #fbbf24; }
-    .cu-tl-dot-merge { background: #6366f1; }
-    .cu-tl-dot-error { background: var(--cm-danger); }
-    .cu-tl-dot-user { background: #818cf8; }
-    .cu-tl-dot-system { background: #64748b; }
-    .cu-tl-dot-sql { background: #22c55e; }
+    .cu-tl-step:hover .cu-tl-dot {
+        transform: scale(1.12);
+    }
+
+    .cu-tl-dot-pii { background: #8b5cf6; --dot-glow: 139, 92, 246; }
+    .cu-tl-dot-llm { background: #22d3ee; --dot-glow: 34, 211, 238; }
+    .cu-tl-dot-tool { background: #fbbf24; --dot-glow: 251, 191, 36; }
+    .cu-tl-dot-merge { background: #6366f1; --dot-glow: 99, 102, 241; }
+    .cu-tl-dot-error { background: var(--cm-danger); --dot-glow: 239, 68, 68; }
+    .cu-tl-dot-user { background: #818cf8; --dot-glow: 129, 140, 248; }
+    .cu-tl-dot-system { background: #64748b; --dot-glow: 100, 116, 139; }
+    .cu-tl-dot-sql { background: #22c55e; --dot-glow: 34, 197, 94; }
 
     /* Clickable step header */
     .cu-tl-header {
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        padding: 0.45rem 0.75rem;
+        padding: 0.5rem 0.85rem;
         cursor: pointer;
-        border-radius: 6px;
+        border-radius: 8px;
         transition: background 0.15s;
         user-select: none;
     }
@@ -72,7 +148,7 @@
     }
 
     .cu-tl-name {
-        font-size: 0.78rem;
+        font-size: 0.84rem;
         font-weight: 700;
         color: var(--cm-text);
     }
@@ -80,9 +156,9 @@
     .cu-tl-meta {
         margin-left: auto;
         display: flex;
-        gap: 0.4rem;
+        gap: 0.5rem;
         align-items: center;
-        font-size: 0.65rem;
+        font-size: 0.7rem;
         color: var(--cm-muted);
         flex-shrink: 0;
     }
@@ -124,7 +200,7 @@
         background: none;
         border: none;
         color: var(--cm-text-secondary);
-        font-size: 0.7rem;
+        font-size: 0.72rem;
         font-weight: 600;
         cursor: pointer;
         border-bottom: 2px solid transparent;
@@ -142,24 +218,13 @@
 
     .cu-tl-content pre {
         margin: 0;
-        font-size: 0.7rem;
+        font-size: 0.72rem;
         line-height: 1.5;
         white-space: pre-wrap;
         word-break: break-all;
         color: var(--cm-text-secondary);
         max-height: 400px;
         overflow-y: auto;
-    }
-
-    /* Group separator between major nodes */
-    .cu-tl-group-label {
-        padding: 0.6rem 0.75rem 0.2rem;
-        font-size: 0.62rem;
-        font-weight: 800;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--cm-muted);
-        opacity: 0.7;
     }
 </style>
 
@@ -179,9 +244,9 @@
     </div>
     <div class="cu-card-body" style="padding:0.5rem 0.5rem 0.5rem 1rem">
         {% if journey_steps %}
-        <div class="cu-timeline">
+        <div class="cu-timeline" id="journey-timeline">
             {% for step in journey_steps %}
-            <div class="cu-tl-step">
+            <div class="cu-tl-step" data-step-tool="{{ step.tool }}" data-step-type="{{ step.type }}">
                 {# Dot — color by step type/tool name #}
                 <div class="cu-tl-dot {% if step.status == 'error' %}cu-tl-dot-error{% elif 'pii_' in step.tool or 'anon' in step.tool %}cu-tl-dot-pii{% elif '_llm' in step.tool or 'planner_llm' == step.tool or 'LLM' in step.tool %}cu-tl-dot-llm{% elif 'merge' in step.tool %}cu-tl-dot-merge{% elif 'sql' in step.tool or 'execute' in step.tool %}cu-tl-dot-sql{% elif step.type == 'user' %}cu-tl-dot-user{% elif step.type == 'system' %}cu-tl-dot-system{% else %}cu-tl-dot-tool{% endif %}"
                     title="{{ step.tool }}">
@@ -194,16 +259,16 @@
                     <span class="cu-tl-name">{{ step.tool }}</span>
 
                     {# Status badge #}
-                    {% if step.status == "ok" %}<span class="cu-badge cu-badge-emerald" style="font-size:0.58rem">✓ ok</span>
-                    {% elif step.status == "error" %}<span class="cu-badge cu-badge-rose" style="font-size:0.58rem">✗ error</span>
-                    {% elif step.status == "skipped" %}<span class="cu-badge cu-badge-slate" style="font-size:0.58rem">⊘ skip</span>
-                    {% elif step.status == "call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.58rem">→ call</span>
+                    {% if step.status == "ok" %}<span class="cu-badge cu-badge-emerald" style="font-size:0.6rem">✓ ok</span>
+                    {% elif step.status == "error" %}<span class="cu-badge cu-badge-rose" style="font-size:0.6rem">✗ error</span>
+                    {% elif step.status == "skipped" %}<span class="cu-badge cu-badge-slate" style="font-size:0.6rem">⊘ skip</span>
+                    {% elif step.status == "call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.6rem">→ call</span>
                     {% endif %}
 
                     {# PII shield on relevant steps #}
                     {% if trace.shield_enabled %}
                         {% if 'pii_' in step.tool or 'anon' in step.tool %}
-                        <span style="font-size:0.55rem" title="PII masking/unmasking">🛡️</span>
+                        <span style="font-size:0.6rem" title="PII masking/unmasking">🛡️</span>
                         {% endif %}
                     {% endif %}
 
@@ -287,5 +352,122 @@
         var respEl = document.getElementById('step-resp-' + num);
         if (reqEl) reqEl.style.display = (tab === 'req') ? 'block' : 'none';
         if (respEl) respEl.style.display = (tab === 'resp') ? 'block' : 'none';
+    }
+
+    /* ── Auto-classify steps into main/sub and add group separators ── */
+    (function() {
+        var timeline = document.getElementById('journey-timeline');
+        if (!timeline) return;
+
+        var steps = timeline.querySelectorAll('.cu-tl-step');
+        if (steps.length === 0) return;
+
+        // Define "main" node patterns — these are the parent graph nodes
+        var mainPatterns = [
+            'pii_anonymize', 'planner_llm', 'pii_deanonymize',
+            'execute_sql', 'verifier', 'visualizer',
+            'System Prompt', 'User Request', 'LLM Response',
+            'rag_search', 'summarizer', 'classifier'
+        ];
+
+        // Sub-step patterns — internal operations within a main step
+        var subPatterns = [
+            'pii_masking', 'pii_unmasking',
+            'sdk:', 'brain:', 'tool:', 'log_trace',
+            'context_unit', 'token_', 'serialize'
+        ];
+
+        // Build groups: consecutive steps with same "category" get grouped
+        var groups = [];
+        var currentGroup = null;
+
+        steps.forEach(function(step) {
+            var toolName = step.getAttribute('data-step-tool') || '';
+            var stepType = step.getAttribute('data-step-type') || '';
+
+            // Determine if this is a main step
+            var isMain = false;
+            for (var i = 0; i < mainPatterns.length; i++) {
+                if (toolName === mainPatterns[i] || toolName.indexOf(mainPatterns[i]) !== -1) {
+                    isMain = true;
+                    break;
+                }
+            }
+            // Also treat "tool" type steps with known names as main
+            if (!isMain && stepType === 'tool') {
+                var isSub = false;
+                for (var j = 0; j < subPatterns.length; j++) {
+                    if (toolName.indexOf(subPatterns[j]) !== -1) {
+                        isSub = true;
+                        break;
+                    }
+                }
+                if (!isSub) isMain = true;
+            }
+            // User, system, assistant are always main
+            if (stepType === 'user' || stepType === 'system' || stepType === 'assistant') {
+                isMain = true;
+            }
+
+            // Apply CSS class
+            if (isMain) {
+                step.classList.add('cu-tl-step--main');
+            } else {
+                step.classList.add('cu-tl-step--sub');
+            }
+
+            // Group by main steps (each main step starts a new group)
+            if (isMain) {
+                currentGroup = { main: step, subs: [], label: _getGroupLabel(toolName, stepType) };
+                groups.push(currentGroup);
+            } else if (currentGroup) {
+                currentGroup.subs.push(step);
+            } else {
+                // Sub-step before any main — treat as standalone
+                step.classList.remove('cu-tl-step--sub');
+                step.classList.add('cu-tl-step--main');
+            }
+        });
+
+        // Now insert group separator labels between distinct execution phases
+        var prevCategory = null;
+        groups.forEach(function(group) {
+            var cat = _getPhaseCategory(group.main.getAttribute('data-step-tool') || '', group.main.getAttribute('data-step-type') || '');
+            if (cat && cat !== prevCategory) {
+                var sep = document.createElement('div');
+                sep.className = 'cu-tl-group-bar';
+                sep.innerHTML = '<span class="cu-tl-group-label">' + _escapeHtml(cat) + '</span><span class="cu-tl-group-line"></span>';
+                group.main.parentNode.insertBefore(sep, group.main);
+            }
+            prevCategory = cat;
+        });
+    })();
+
+    function _getGroupLabel(tool, type) {
+        if (type === 'user' || type === 'system') return 'context';
+        if (tool.indexOf('pii_') !== -1 || tool.indexOf('anon') !== -1) return 'privacy';
+        if (tool.indexOf('_llm') !== -1 || tool.indexOf('LLM') !== -1 || tool === 'planner_llm') return 'reasoning';
+        if (tool.indexOf('sql') !== -1 || tool.indexOf('execute') !== -1) return 'execution';
+        if (tool.indexOf('verif') !== -1) return 'validation';
+        if (tool.indexOf('visual') !== -1) return 'output';
+        return 'processing';
+    }
+
+    function _getPhaseCategory(tool, type) {
+        if (type === 'user' || type === 'system') return '📋 Context Setup';
+        if (tool.indexOf('pii_anonymize') !== -1 || (tool.indexOf('anon') !== -1 && tool.indexOf('deanon') === -1)) return '🛡️ PII Masking';
+        if (tool.indexOf('planner') !== -1 || tool.indexOf('_llm') !== -1 || tool.indexOf('LLM') !== -1) return '🧠 LLM Reasoning';
+        if (tool.indexOf('pii_deanonymize') !== -1 || tool.indexOf('deanon') !== -1) return '🔓 PII Unmask';
+        if (tool.indexOf('execute_sql') !== -1 || tool.indexOf('execute') !== -1) return '⚡ Execution';
+        if (tool.indexOf('verif') !== -1) return '✅ Validation';
+        if (tool.indexOf('visual') !== -1) return '📊 Output Generation';
+        if (type === 'assistant') return '🤖 Response';
+        return '';
+    }
+
+    function _escapeHtml(str) {
+        var div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
     }
 </script>

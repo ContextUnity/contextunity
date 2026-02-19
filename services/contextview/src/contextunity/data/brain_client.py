@@ -32,7 +32,9 @@ class BrainDataClient:
             cache_ttl: Cache TTL in seconds
             key_prefix: Prefix for cache keys
         """
-        self.brain = BrainClient(host=brain_endpoint, mode="grpc")
+        from contextunity.core.brain_token import get_brain_service_token
+
+        self.brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
 
     async def get_agent_executions(
         self,
