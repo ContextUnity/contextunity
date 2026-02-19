@@ -140,7 +140,10 @@ async def reflect_interaction(state: AgentState) -> dict:
 
     try:
         brain_host = getattr(config.providers, "brain_host", "localhost:50051")
-        brain = BrainClient(host=brain_host)
+
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        brain = BrainClient(host=brain_host, token=get_brain_service_token())
         await brain.log_trace(
             tenant_id=tenant_id,
             agent_id=f"router:{graph_name}",

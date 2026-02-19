@@ -137,6 +137,21 @@ def make_reflect_node():
             "output_tokens": token_usage_raw.get("output_tokens", 0),
         }
 
+        # ── Security context from runtime access token ──
+        from contextrouter.cortex.runtime_context import get_current_access_token
+
+        access_token = get_current_access_token()
+        token_info: dict = {}
+        if access_token is not None:
+            token_info = {
+                "token_id": getattr(access_token, "token_id", ""),
+                "user_id": getattr(access_token, "user_id", ""),
+                "agent_id": getattr(access_token, "agent_id", ""),
+                "user_namespace": getattr(access_token, "user_namespace", "default"),
+                "permissions": list(getattr(access_token, "permissions", ())),
+                "allowed_tenants": list(getattr(access_token, "allowed_tenants", ())),
+            }
+
         try:
             await trace_tool.ainvoke(
                 {
@@ -169,6 +184,7 @@ def make_reflect_node():
                         "langfuse_trace_url": metadata.get("langfuse_trace_url", ""),
                     },
                     "provenance": provenance,
+                    "security_flags": token_info,
                     "record_episode": True,
                 }
             )

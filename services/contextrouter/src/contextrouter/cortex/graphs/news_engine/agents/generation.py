@@ -45,7 +45,9 @@ async def load_context_node(state: NewsEngineState) -> Dict[str, Any]:
     try:
         from contextcore import BrainClient
 
-        client = BrainClient(host=config.brain.grpc_endpoint)
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
         for story in stories:
             fact = story.get("fact", {})
@@ -251,7 +253,9 @@ async def store_posts_node(state: NewsEngineState) -> Dict[str, Any]:
     try:
         from contextcore import BrainClient
 
-        client = BrainClient(host=config.brain.grpc_endpoint)
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
         for post in posts:
             try:

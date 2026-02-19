@@ -280,7 +280,9 @@ async def store_raw_to_brain_node(state: NewsEngineState) -> dict[str, Any]:
     try:
         from contextcore import BrainClient
 
-        client = BrainClient(host=config.brain.grpc_endpoint)
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
         stored_count = 0
         for item in raw_items:

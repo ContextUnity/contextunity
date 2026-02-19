@@ -159,7 +159,9 @@ async def run_gardener_agentic(
     tenant_id = tenant_id or "default"
 
     # Fetch product from Brain
-    brain = BrainClient(host=brain_url or config.brain.url)
+    from contextrouter.core.brain_token import get_brain_service_token
+
+    brain = BrainClient(host=brain_url or config.brain.url, token=get_brain_service_token())
     products = await brain.get_products(tenant_id, [product_id])
 
     if not products:

@@ -194,7 +194,9 @@ async def dedupe_node(state: NewsEngineState) -> Dict[str, Any]:
         try:
             from contextcore import BrainClient
 
-            client = BrainClient(host=config.brain.grpc_endpoint)
+            from contextrouter.core.brain_token import get_brain_service_token
+
+            client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
             search_text = f"{headline} {summary}"[:500]
             similar = await client.search(
@@ -246,7 +248,9 @@ async def store_node(state: NewsEngineState) -> Dict[str, Any]:
 
         from contextcore import BrainClient
 
-        client = BrainClient(host=config.brain.grpc_endpoint)
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
         for item in raw_items:
             fact = {

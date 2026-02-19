@@ -26,7 +26,9 @@ class MatchingNode:
         site_product = state.get("product", {})
         query = f"Matching candidates for: {site_product.get('title')} {site_product.get('brand')}"
 
-        brain = BrainClient()
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        brain = BrainClient(token=get_brain_service_token())
         candidates = await brain.query_memory(
             ContextUnit(
                 payload={"content": query},

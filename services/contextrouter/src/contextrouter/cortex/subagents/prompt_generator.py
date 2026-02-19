@@ -23,7 +23,9 @@ class SubAgentPromptGenerator:
         Args:
             brain_endpoint: Brain gRPC endpoint
         """
-        self.brain = BrainClient(host=brain_endpoint, mode="grpc")
+        from contextrouter.core.brain_token import get_brain_service_token
+
+        self.brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
 
     async def generate_manifest(
         self,

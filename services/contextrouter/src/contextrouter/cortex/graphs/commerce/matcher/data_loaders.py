@@ -143,10 +143,12 @@ class RLMDataLoader:
             logger.warning("contextcore not installed, returning empty taxonomy")
             return TaxonomyData()
 
+        from contextrouter.core.brain_token import get_brain_service_token
+
         data = TaxonomyData()
 
         try:
-            async with BrainClient(self._brain_url) as client:
+            async with BrainClient(self._brain_url, token=get_brain_service_token()) as client:
                 # Load categories (both singular and plural forms)
                 for domain in ["category", "categories"]:
                     items = await client.list_taxonomy(
@@ -228,10 +230,12 @@ class RLMDataLoader:
             logger.warning("contextcore not installed, returning empty KG")
             return KnowledgeGraphData()
 
+        from contextrouter.core.brain_token import get_brain_service_token
+
         data = KnowledgeGraphData()
 
         try:
-            async with BrainClient(self._brain_url) as client:
+            async with BrainClient(self._brain_url, token=get_brain_service_token()) as client:
                 # Load brand edges
                 edges = await client.query_edges(
                     tenant_id=self._tenant_id,
