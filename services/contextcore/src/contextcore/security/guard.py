@@ -52,7 +52,16 @@ class SecurityConfig:
     skip_methods: list[str] = field(default_factory=lambda: ["grpc.health.v1.Health"])
 
     def __post_init__(self) -> None:
-        """Auto-read from env vars if fields are at their defaults."""
+        """Auto-read from env vars if fields are at their defaults.
+
+        ⚠️ BOOTSTRAP EXCEPTION: os.environ is read directly here because
+        SecurityConfig is a dataclass that may be instantiated before
+        the DI container or SharedConfig is available.
+        This is the ONLY permitted direct env read in contextcore security,
+        alongside EnforcementMode.from_env() in interceptors.py.
+        All other code must use load_shared_config_from_env() / SharedConfig.
+        See: contextcore-rules.md #4
+        """
         import os
 
         _TRUTHY = {"true", "1", "yes", "on"}

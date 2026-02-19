@@ -227,16 +227,19 @@ See: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` for risk mitigation.
 ## Key Files
 
 | File | Purpose |
-|------|---------|
+|------|--------|
 | `contextcore/tokens.py` | ContextToken, TokenBuilder |
-| `contextcore/permissions.py` | Permissions constants, has_tool_access(), ToolRisk |
-| `contextcore/token_utils.py` | serialize_token, parse_token_string, create_grpc_metadata_with_token |
-| `contextcore/security/interceptors.py` | ServicePermissionInterceptor, BrainPermissionInterceptor |
-| `contextcore/grpc_utils.py` | create_channel(), create_channel_sync() — TLS-aware |
-| `contextrouter/modules/tools/secure.py` | SecureTool — tool-level enforcement |
-| `contextrouter/service/mixins/registration.py` | Three-Layer RegisterTools |
-| `contextrouter/service/security.py` | validate_dispatcher_access() |
-| `contextshield/signing/ed25519.py` | Ed25519Backend — production signing |
+| `contextcore/permissions/access.py` | `has_tool_access()`, `has_registration_access()`, `has_graph_access()`, `check_tool_scope()` |
+| `contextcore/permissions/policy.py` | `ToolRisk`, `ToolScope`, `ToolPolicy` constants |
+| `contextcore/permissions/constants.py` | `Permissions` class — canonical permission string builder |
+| `contextcore/token_utils.py` | `serialize_token`, `parse_token_string`, `create_grpc_metadata_with_token` |
+| `contextcore/security/interceptors.py` | `ServicePermissionInterceptor`, `BrainPermissionInterceptor`, `EnforcementMode` |
+| `contextcore/security/guard.py` | `SecurityConfig`, `SecurityGuard`, `GuardResult` |
+| `contextcore/grpc_utils.py` | `create_channel()`, `create_channel_sync()` — TLS-aware |
+| `contextrouter/modules/tools/secure.py` | `SecureTool` — tool-level enforcement |
+| `contextrouter/service/mixins/registration.py` | Three-Layer `RegisterTools` |
+| `contextrouter/service/security.py` | `validate_dispatcher_access()` |
+| `contextshield/signing/ed25519.py` | `Ed25519Backend` — production signing |
 | `docs/security_architecture.md` | Full security architecture reference |
-| `docs/security/token-auth.md` | Token auth implementation guide |
+| `docs/security/adr-001-token-auth.md` | Token auth ADR (design decisions) |
 | `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` | Risk mitigation master plan |
