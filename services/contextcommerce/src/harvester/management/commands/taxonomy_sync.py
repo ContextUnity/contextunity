@@ -35,7 +35,9 @@ class Command(BaseCommand):
             self.stdout.write(self.style.ERROR(f"Directory not found: {metadata_dir}"))
             return
 
-        client = BrainClient()
+        from core.brain_token import get_brain_service_token
+
+        client = BrainClient(token=get_brain_service_token())
 
         # 2. Iterate over all YAML files
         yaml_files = list(metadata_dir.glob("*.yaml")) + list(metadata_dir.glob("*.yml"))

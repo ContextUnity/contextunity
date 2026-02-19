@@ -95,7 +95,9 @@ async def generate_embedding(content: str) -> list[float]:
     try:
         # Try to use Brain's embedder if available
         brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
-        BrainClient(host=brain_url)
+        from core.brain_token import get_brain_service_token
+
+        BrainClient(host=brain_url, token=get_brain_service_token())
 
         # Use client's embedding capability if exposed, otherwise use direct call
         # For now, we'll use a simple approach - let Brain generate embeddings during upsert
@@ -118,7 +120,9 @@ async def upsert_to_brain(data: dict[str, Any]) -> dict[str, str]:
     """
     try:
         brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
-        client = BrainClient(host=brain_url)
+        from core.brain_token import get_brain_service_token
+
+        client = BrainClient(host=brain_url, token=get_brain_service_token())
 
         result_id = await client.upsert(
             tenant_id=data.get("tenant_id", "default"),

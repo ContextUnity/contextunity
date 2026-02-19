@@ -28,7 +28,9 @@ class Command(BaseCommand):
         file_path = options["file"]
         tenant = options["tenant"]
 
-        client = BrainClient()
+        from core.brain_token import get_brain_service_token
+
+        client = BrainClient(token=get_brain_service_token())
 
         if action == "load":
             self.stdout.write(f"Loading {domain} from {file_path} into DB...")

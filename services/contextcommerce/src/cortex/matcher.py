@@ -39,7 +39,9 @@ def query_brain_node(state: MatcherState) -> dict:
     from ..core.clients import BrainClient
 
     async def _query():
-        client = BrainClient()
+        from core.brain_token import get_brain_service_token
+
+        client = BrainClient(token=get_brain_service_token())
         unit = state["input_unit"]
         query_text = unit.payload.get("name", "") or unit.payload.get("title", "")
         tenant_id = state.get("tenant_id", "default")
@@ -159,7 +161,9 @@ def enrich_taxonomy_node(state: MatcherState) -> dict:
     from ..core.clients import BrainClient
 
     async def _enrich():
-        BrainClient()
+        from core.brain_token import get_brain_service_token
+
+        BrainClient(token=get_brain_service_token())
         try:
             # Get taxonomy for the matched product
             # This would use Brain's taxonomy lookup API
