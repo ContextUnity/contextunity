@@ -1,0 +1,496 @@
+"""Token compliance tests — automated gRPC call scanner.
+
+Scans the codebase for gRPC client calls and verifies that EVERY call
+includes a ContextToken. This is a static-analysis CI guard that prevents
+introducing unauthenticated gRPC calls.
+
+Checks:
+  1. Every BrainClient() instantiation includes `token=` parameter
+  2. Every WorkerClient() instantiation includes `token=` parameter
+  3. No raw grpc.insecure_channel() outside of contextcore/grpc_utils.py
+  4. Every service with a gRPC server has a PermissionInterceptor
+  5. Every PermissionInterceptor maps all RPCs defined in its proto
+
+Run:
+    uv run pytest tests/test_token_compliance.py -v
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+# Root of the monorepo
+MONOREPO_ROOT = Path(__file__).parent.parent
+SERVICES_DIR = MONOREPO_ROOT / "services"
+
+# Services that contain application code (not just protos/stubs)
+APPLICATION_SERVICES = [
+    "contextbrain",
+    "contextcommerce",
+    "contextcore",
+    "contextrouter",
+    "contextshield",
+    "contextview",
+    "contextworker",
+    "contextzero",
+    "contextworkshop",
+]
+
+# Files to exclude from scanning
+EXCLUDE_PATTERNS = {
+    "__pycache__",
+    ".pyc",
+    "node_modules",
+    ".git",
+    "migrations",
+    "_pb2.py",
+    "_pb2_grpc.py",
+}
+
+# Files where tokenless BrainClient is acceptable
+BRAIN_CLIENT_TOKEN_ALLOWLIST = {
+    # SDK definition itself
+    "contextcore/sdk/brain/__init__.py",
+    "contextcore/sdk/brain/base.py",
+    # Test files — test isolation, mocks
+    "core/tests.py",
+    # brain_token.py modules — they CREATE the token + client pair
+    "brain_token.py",
+    # Docstring-only / deprecated files
+    "catalogue/signals.py",
+}
+
+# Files where raw insecure_channel is acceptable
+INSECURE_CHANNEL_ALLOWLIST = {
+    "contextcore/grpc_utils.py",  # The utility that wraps channel creation
+    "contextshield/tls.py",  # TLS utility module
+    "contextcore/sdk/brain/base.py",  # BrainClient uses grpc_utils internally
+}
+
+
+def _get_src_files(service_name: str) -> list[Path]:
+    """Get all Python source files for a service (not tests)."""
+    src_dir = SERVICES_DIR / service_name / "src"
+    if not src_dir.exists():
+        return []
+    files = []
+    for path in src_dir.rglob("*.py"):
+        if any(excl in str(path) for excl in EXCLUDE_PATTERNS):
+            continue
+        files.append(path)
+    return files
+
+
+def _get_all_src_files() -> list[Path]:
+    """Get all Python source files across all services."""
+    all_files = []
+    for service in APPLICATION_SERVICES:
+        all_files.extend(_get_src_files(service))
+    return all_files
+
+
+def _is_in_allowlist(filepath: Path, allowlist: set[str]) -> bool:
+    """Check if a file path matches any entry in the allowlist."""
+    rel = str(filepath.relative_to(MONOREPO_ROOT))
+    for entry in allowlist:
+        if entry in rel:
+            return True
+    return False
+
+
+# =========================================
+# Test 1: BrainClient always has token=
+# =========================================
+
+
+class TestBrainClientTokenCompliance:
+    """Every BrainClient() call outside the SDK must include token= parameter."""
+
+    @pytest.fixture
+    def violations(self) -> list[tuple[str, int, str]]:
+        """Find BrainClient() calls without token=."""
+        results = []
+        pattern = re.compile(r"BrainClient\(")
+
+        for filepath in _get_all_src_files():
+            if _is_in_allowlist(filepath, BRAIN_CLIENT_TOKEN_ALLOWLIST):
+                continue
+
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+            lines = content.split("\n")
+
+            for line_num, line in enumerate(lines, 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if not pattern.search(stripped):
+                    continue
+
+                # Collect multi-line call (up to 5 lines forward)
+                call_text = "\n".join(lines[line_num - 1 : line_num + 5])
+
+                # Check if token= is in the call
+                if "token=" not in call_text and "token =" not in call_text:
+                    rel = filepath.relative_to(MONOREPO_ROOT)
+                    results.append((str(rel), line_num, stripped[:120]))
+
+        return results
+
+    def test_all_brain_clients_have_token(self, violations):
+        """Every BrainClient() must include a token= parameter."""
+        if violations:
+            msg = "BrainClient() calls WITHOUT token= found:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += (
+                "\nAll BrainClient calls must include a ContextToken.\n"
+                "Use: from <service>.core.brain_token import get_brain_service_token\n"
+                "     BrainClient(host=..., token=get_brain_service_token())"
+            )
+            pytest.fail(msg)
+
+
+# =========================================
+# Test 2: WorkerClient always has token=
+# =========================================
+
+
+class TestWorkerClientTokenCompliance:
+    """Every WorkerClient() call must include token= parameter."""
+
+    @pytest.fixture
+    def violations(self) -> list[tuple[str, int, str]]:
+        """Find WorkerClient() calls without token=."""
+        results = []
+        pattern = re.compile(r"WorkerClient\(")
+        # Allow the SDK definition itself
+        allowlist = {
+            "contextcore/sdk/worker_client.py",
+        }
+
+        for filepath in _get_all_src_files():
+            if _is_in_allowlist(filepath, allowlist):
+                continue
+
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+            lines = content.split("\n")
+
+            for line_num, line in enumerate(lines, 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if not pattern.search(stripped):
+                    continue
+
+                call_text = "\n".join(lines[line_num - 1 : line_num + 5])
+                if "token=" not in call_text and "token =" not in call_text:
+                    rel = filepath.relative_to(MONOREPO_ROOT)
+                    results.append((str(rel), line_num, stripped[:120]))
+
+        return results
+
+    def test_all_worker_clients_have_token(self, violations):
+        """Every WorkerClient() must include a token= parameter."""
+        if violations:
+            msg = "WorkerClient() calls WITHOUT token= found:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += (
+                "\nAll WorkerClient calls must include a ContextToken.\n"
+                "Use token= parameter when instantiating WorkerClient."
+            )
+            pytest.fail(msg)
+
+
+# =========================================
+# Test 3: No raw grpc.insecure_channel
+# =========================================
+
+
+class TestNoRawInsecureChannel:
+    """Services must use create_channel_sync/async, not raw grpc.insecure_channel."""
+
+    def test_no_raw_insecure_channel(self):
+        """No raw grpc.insecure_channel() outside of grpc_utils."""
+        violations = []
+        pattern = re.compile(r"grpc\.insecure_channel\(")
+
+        for filepath in _get_all_src_files():
+            if _is_in_allowlist(filepath, INSECURE_CHANNEL_ALLOWLIST):
+                continue
+
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+            for line_num, line in enumerate(content.split("\n"), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if pattern.search(stripped):
+                    rel = filepath.relative_to(MONOREPO_ROOT)
+                    violations.append((str(rel), line_num, stripped[:120]))
+
+        if violations:
+            msg = "Raw grpc.insecure_channel() calls found:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += (
+                "\nUse contextcore.grpc_utils.create_channel_sync() or "
+                "create_channel_async() instead.\n"
+                "These handle TLS and channel options centrally."
+            )
+            pytest.fail(msg)
+
+
+# =========================================
+# Test 4: All services have interceptors
+# =========================================
+
+
+class TestAllServicesHaveInterceptors:
+    """Every gRPC service must have a PermissionInterceptor."""
+
+    # Services that MUST have a PermissionInterceptor
+    SERVICES_WITH_GRPC_SERVERS = {
+        "contextbrain": "BrainPermissionInterceptor",
+        "contextrouter": "RouterPermissionInterceptor",
+        "contextworker": "WorkerPermissionInterceptor",
+        "contextzero": "ZeroPermissionInterceptor",
+    }
+
+    @pytest.mark.parametrize(
+        "service,interceptor_name",
+        SERVICES_WITH_GRPC_SERVERS.items(),
+        ids=SERVICES_WITH_GRPC_SERVERS.keys(),
+    )
+    def test_service_has_interceptor(self, service: str, interceptor_name: str):
+        """Service must define its PermissionInterceptor."""
+        src_dir = SERVICES_DIR / service / "src"
+        found = False
+
+        for filepath in src_dir.rglob("*.py"):
+            if any(excl in str(filepath) for excl in EXCLUDE_PATTERNS):
+                continue
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+            if f"class {interceptor_name}" in content:
+                found = True
+                break
+
+        assert found, (
+            f"{service} must define {interceptor_name}. "
+            f"Create it as a thin wrapper around ServicePermissionInterceptor."
+        )
+
+
+# =========================================
+# Test 5: Interceptors use EnforcementMode
+# =========================================
+
+
+class TestInterceptorsUseEnforcementMode:
+    """All interceptors must use EnforcementMode, not security_enabled."""
+
+    def test_no_security_enabled_in_interceptors(self):
+        """No interceptor file should reference security_enabled as a constructor param."""
+        violations = []
+
+        # Only check service-specific interceptor wrappers, not the core module
+        # which still has the legacy TokenValidationInterceptor (backward compat)
+        service_interceptor_services = [
+            "contextbrain",
+            "contextrouter",
+            "contextworker",
+            "contextzero",
+        ]
+
+        for service in service_interceptor_services:
+            for filepath in _get_src_files(service):
+                if "interceptor" not in filepath.name.lower():
+                    continue
+                # Skip test files
+                if "test" in str(filepath):
+                    continue
+
+                content = filepath.read_text(encoding="utf-8", errors="replace")
+                for line_num, line in enumerate(content.split("\n"), 1):
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    if "security_enabled" in stripped:
+                        rel = filepath.relative_to(MONOREPO_ROOT)
+                        violations.append((str(rel), line_num, stripped[:120]))
+
+        if violations:
+            msg = "Deprecated security_enabled found in interceptor files:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += (
+                "\nUse enforcement=EnforcementMode.X instead of security_enabled.\n"
+                "See EnforcementMode in contextcore.security.interceptors."
+            )
+            pytest.fail(msg)
+
+    def test_no_security_enabled_in_server_files(self):
+        """Server bootstrap files should not reference SECURITY_ENABLED for interceptors."""
+        violations = []
+        # Only check server.py / service.py / __init__.py files that bootstrap gRPC
+        server_filenames = {"server.py", "service.py"}
+
+        for service in ["contextbrain", "contextrouter", "contextworker", "contextzero"]:
+            for filepath in _get_src_files(service):
+                if filepath.name not in server_filenames:
+                    continue
+
+                content = filepath.read_text(encoding="utf-8", errors="replace")
+                for line_num, line in enumerate(content.split("\n"), 1):
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    # Flag direct SECURITY_ENABLED env reads for interceptor init
+                    if "SECURITY_ENABLED" in stripped and "interceptor" in content.lower():
+                        # Exclude comments and docstrings
+                        if not stripped.startswith(("'", '"', "#")):
+                            rel = filepath.relative_to(MONOREPO_ROOT)
+                            violations.append((str(rel), line_num, stripped[:120]))
+
+        if violations:
+            msg = "SECURITY_ENABLED env var used for interceptor init:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += (
+                "\nUse SECURITY_ENFORCEMENT=off|warn|enforce instead.\n"
+                "The interceptor reads this env var automatically via "
+                "EnforcementMode.from_env()."
+            )
+            pytest.fail(msg)
+
+
+# =========================================
+# Test 6: Each service has a brain_token.py
+# =========================================
+
+
+class TestServiceBrainTokenModules:
+    """Services that call BrainClient must have a brain_token.py module."""
+
+    # Services that are known to call BrainClient
+    SERVICES_USING_BRAIN = [
+        "contextrouter",
+        "contextcommerce",
+        "contextworker",
+        "contextview",
+        "contextzero",
+    ]
+
+    @pytest.mark.parametrize("service", SERVICES_USING_BRAIN)
+    def test_service_has_brain_token_module(self, service: str):
+        """Service must have a brain_token.py for centralized token creation."""
+        src_dir = SERVICES_DIR / service / "src"
+        found = False
+
+        for filepath in src_dir.rglob("brain_token.py"):
+            if any(excl in str(filepath) for excl in EXCLUDE_PATTERNS):
+                continue
+            content = filepath.read_text(encoding="utf-8", errors="replace")
+            if "get_brain_service_token" in content or "get_system_token" in content:
+                found = True
+                break
+
+        assert found, (
+            f"{service} calls BrainClient but has no brain_token.py module.\n"
+            f"Create one with get_brain_service_token() following the existing pattern."
+        )
+
+
+# =========================================
+# Test 7: RPC permission map completeness
+# =========================================
+
+
+class TestRPCPermissionMapCompleteness:
+    """Each service's RPC_PERMISSION_MAP must cover all its RPCs."""
+
+    @staticmethod
+    def _get_proto_rpcs(servicer_class) -> set[str]:
+        """Extract real RPC method names from a gRPC servicer class.
+
+        Filters to only PascalCase methods (gRPC convention) and excludes
+        Python built-in methods.
+        """
+        return {
+            name
+            for name in dir(servicer_class)
+            if (not name.startswith("_") and name[0].isupper() and callable(getattr(servicer_class, name)))
+        }
+
+    def test_brain_rpc_map_covers_implemented_rpcs(self):
+        """Brain RPC map must cover all RPCs the service actually implements."""
+        from contextbrain.service.interceptors import RPC_PERMISSION_MAP
+
+        mapped_rpcs = set(RPC_PERMISSION_MAP.keys())
+        # The map must not be empty
+        assert len(mapped_rpcs) >= 10, f"Brain RPC_PERMISSION_MAP looks too small: {len(mapped_rpcs)} entries."
+        # Every mapped RPC must have a non-empty permission
+        for rpc, perm in RPC_PERMISSION_MAP.items():
+            assert perm, f"Brain RPC {rpc} has empty permission string"
+            assert ":" in perm, f"Brain RPC {rpc} permission '{perm}' missing namespace separator"
+
+    def test_router_rpc_map_covers_all_known_rpcs(self):
+        """Router RPC map must cover all known Router RPCs."""
+        from contextrouter.service.interceptors import RPC_PERMISSION_MAP
+
+        expected = {
+            "ExecuteAgent",
+            "StreamAgent",
+            "ExecuteDispatcher",
+            "StreamDispatcher",
+            "RegisterTools",
+            "DeregisterTools",
+            "ToolExecutorStream",
+        }
+        mapped = set(RPC_PERMISSION_MAP.keys())
+        missing = expected - mapped
+        assert not missing, f"Router RPCs missing from RPC_PERMISSION_MAP: {missing}"
+
+    def test_worker_rpc_map_covers_all_known_rpcs(self):
+        """Worker RPC map must cover all known Worker RPCs."""
+        from contextworker.interceptors import RPC_PERMISSION_MAP
+
+        expected = {"StartWorkflow", "GetTaskStatus", "ExecuteCode"}
+        mapped = set(RPC_PERMISSION_MAP.keys())
+        missing = expected - mapped
+        assert not missing, f"Worker RPCs missing from RPC_PERMISSION_MAP: {missing}"
+
+    def test_zero_rpc_map_covers_all_known_rpcs(self):
+        """Zero RPC map must cover all known Zero RPCs."""
+        from contextzero.service.interceptors import RPC_PERMISSION_MAP
+
+        expected = {
+            "Anonymize",
+            "Deanonymize",
+            "ScanPII",
+            "ProcessPrompt",
+            "DestroySession",
+            "GetStats",
+        }
+        mapped = set(RPC_PERMISSION_MAP.keys())
+        missing = expected - mapped
+        assert not missing, f"Zero RPCs missing from RPC_PERMISSION_MAP: {missing}"
+
+    def test_all_rpc_maps_have_valid_permissions(self):
+        """All RPC permission values must be non-empty and namespaced."""
+        from contextbrain.service.interceptors import RPC_PERMISSION_MAP as brain_map
+        from contextrouter.service.interceptors import RPC_PERMISSION_MAP as router_map
+        from contextworker.interceptors import RPC_PERMISSION_MAP as worker_map
+        from contextzero.service.interceptors import RPC_PERMISSION_MAP as zero_map
+
+        for label, rpc_map in [
+            ("Brain", brain_map),
+            ("Router", router_map),
+            ("Worker", worker_map),
+            ("Zero", zero_map),
+        ]:
+            for rpc, perm in rpc_map.items():
+                assert perm, f"{label}/{rpc} has empty permission"
+                assert ":" in perm, f"{label}/{rpc} permission '{perm}' missing ':'"

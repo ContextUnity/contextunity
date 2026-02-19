@@ -247,17 +247,36 @@ def register():
     )
     pb = unit.to_protobuf(context_unit_pb2)
 
+    # Auth token — Router enforces three-layer registration security:
+    # Layer A: project_id ∈ token.allowed_tenants
+    # Layer B: tools:register:{project_id} permission
+    # Layer C: Redis project ownership record
+    from contextcore.tokens import ContextToken
+    from contextcore.token_utils import create_grpc_metadata_with_token
+
+    token = ContextToken(
+        token_id=f"{PROJECT_ID}-register",
+        permissions=(f"tools:register:{PROJECT_ID}",),
+        allowed_tenants=(PROJECT_ID,),
+    )
+    metadata = create_grpc_metadata_with_token(token)
+
     print(f"   🔒 Using Shield secret: {DB_SECRET_PATH}")
     print(f"   Registering project '{PROJECT_ID}'...")
     print(f"   Tools: {[t['name'] for t in payload['tools']]}")
     print(f"   Graph: {payload['graph']['name']} (template: {payload['graph']['template']})")
 
     try:
-        response = stub.RegisterTools(pb)
+        response = stub.RegisterTools(pb, metadata=metadata)
         result = dict(response.payload)
         print(f"\n✅ Registration successful!")
         print(f"   Registered tools: {result.get('registered_tools', [])}")
         print(f"   Graph: {result.get('graph', 'none')}")
+
+        # Save stream_secret for ToolExecutorStream authentication
+        stream_secret = result.get("stream_secret")
+        if stream_secret:
+            print(f"   Stream secret: {stream_secret[:8]}... (save for stream auth)")
     except grpc.RpcError as e:
         print(f"\n❌ Registration failed: {e.code()}: {e.details()}")
         sys.exit(1)
@@ -352,7 +371,10 @@ Or use the automated script:
 - [ ] **Registration**: `register_router.py` runs successfully:
   - Secret stored in Shield ✅
   - Tools registered in Router ✅
+  - Stream secret received ✅
   - Graph template bound ✅
+- [ ] **Security token**: Registration uses `tools:register:{project_id}` permission
+- [ ] **Dispatch token**: Uses specific `tool:execute_{project_id}_sql` (NOT `tool:*`)
 - [ ] **Verify**: Chat works via `ExecuteDispatcher` gRPC call
 
 ## Recommended Project Structure

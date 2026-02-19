@@ -2,6 +2,7 @@
 
 ## active
 
+- `high_secure_tool_enforcement.md` — SecureTool(BaseTool) with mandatory permission checks on every tool call
 - `high_plugin_architecture.md` — plugin system: manifest, capability isolation (~60% implemented)
 - `high_rag_settings_evaluation_framework.md` — config sweep + LLM judging for RAG
 - `cli_backends_integration.md` — CLI agents as dispatcher tools (0% implemented, large spec)

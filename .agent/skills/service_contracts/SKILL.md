@@ -100,7 +100,7 @@ result.blocked   # property (not result.allowed)
 from contextcore.tokens import ContextToken, TokenBuilder
 
 token.has_permission("catalog:read")    # exact match
-token.can_access_tenant("nszu")         # True if empty allowed_tenants (admin)
+token.can_access_tenant("acme")         # True if empty allowed_tenants (admin)
 token.can_read(security_scopes)         # against SecurityScopes
 token.can_write(security_scopes)        # against SecurityScopes
 token.is_expired()                      # checks exp_unix
@@ -129,13 +129,48 @@ Generated stubs live in two locations:
 **Both must be importable.** The `compile_protos.sh` script generates to `generated/`
 and also copies to root for backward compatibility.
 
-### 6. __init__.py Exports
+### 6. SecureTool Contract
+
+Every tool in Router is wrapped in `SecureTool` (enforced at registration):
+
+```python
+from contextrouter.modules.tools import SecureTool
+
+# SecureTool enforces:
+# - required_permission: token must have `tool:{name}` (auto-generated)
+# - bound_tenant: tool only executes for its owning tenant
+# - skip_auth: False by default — only mark_infra() can bypass
+# - _enforce_permission() runs on EVERY _run()/_arun() call
+
+# Key behaviors:
+# - admin:all in token → bypasses tenant isolation (god-mode)
+# - ImportError on contextcore.permissions → PermissionError (fail-closed)
+# - No token → PermissionError (fail-closed)
+```
+
+⚠️ **Common Mistake**: Registering tools without `bound_tenant`. All tools registered via `RegisterTools` automatically get `bound_tenant=project_id`.
+
+### 7. Registration Security Contract (Three-Layer)
+
+When security is enabled, `RegisterTools` enforces:
+- **Layer A**: `token.allowed_tenants` must include `project_id`
+- **Layer B**: `has_registration_access(perms, project_id)` — project-specific or generic
+- **Layer C**: Redis project registry — server-side ownership verification
+
+Permission hierarchy:
+- `tools:register:acme` — project-specific (preferred)
+- `tools:register` — generic (admin use only)
+- `admin:all` — superadmin bypass
+
+`DeregisterTools` also enforces Layers A+B and cleans up stream secrets.
+
+### 8. __init__.py Exports
 
 Every module MUST export all public API in `__all__`.
 Every public import MUST be listed in the parent `__init__.py`.
 This is enforced by the contextcore-rules.md user rule.
 
-### 7. Exception Hierarchy Contract
+### 9. Exception Hierarchy Contract
 
 All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`:
 

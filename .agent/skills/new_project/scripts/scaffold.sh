@@ -256,7 +256,7 @@ class ChatConfig(AppConfig):
 
         token = ContextToken(
             token_id="$PROJECT_NAME-service",
-            permissions=("tools:register",),
+            permissions=("tools:register:$TENANT_ID",),
             allowed_tenants=("$TENANT_ID",),
         )
         metadata = create_grpc_metadata_with_token(token)
@@ -377,7 +377,7 @@ def _call_router(messages: list[dict]) -> str:
 
     token = ContextToken(
         token_id="$PROJECT_NAME-service",
-        permissions=("dispatcher:execute", "tool:*", "brain:read", "brain:write"),
+        permissions=("dispatcher:execute", "tool:execute_${TENANT_ID}_sql", "brain:read"),
         allowed_tenants=("$TENANT_ID",),
     )
     metadata = create_grpc_metadata_with_token(token)

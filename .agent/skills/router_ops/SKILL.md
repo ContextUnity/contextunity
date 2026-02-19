@@ -108,6 +108,42 @@ Capabilities: `tools`, `graphs`, `connectors`, `providers`, `transformers`.
 
 ## Security & Privacy Integration
 
+### SecureTool (Mandatory)
+
+Every tool in Router is wrapped in `SecureTool` — enforced at registration time:
+
+- `required_permission`: auto-generated as `tool:{name}` (e.g., `tool:execute_acme_sql`)
+- `bound_tenant`: tool only executes for its owning project (set from `project_id`)
+- `_enforce_permission()` runs on **every** `_run()` / `_arun()` call
+- `admin:all` permission bypasses tenant isolation (god-mode for dashboard)
+- Fail-closed: no token → `PermissionError`, `ImportError` → `PermissionError`
+
+### Three-Layer Registration Security
+
+When security is enabled, `RegisterTools` enforces three layers sequentially:
+
+| Layer | Check | Implementation |
+|-------|-------|---------------|
+| **A** | `project_id ∈ token.allowed_tenants` | Token tenant binding |
+| **B** | `tools:register:{project_id}` permission | `has_registration_access()` |
+| **C** | Redis project ownership record | `verify_project_owner()` |
+
+`DeregisterTools` also enforces Layers A+B and cleans up `_stream_secrets`.
+
+### Stream Authentication
+
+- `RegisterTools` generates a per-registration, one-time `stream_secret`
+- Secret stored in-memory (`_stream_secrets` dict) — consumed on first stream connect
+- Reconnect requires re-registration → fresh secret (automatic rotation)
+- Fail-closed: no stored secret → reject stream
+
+### Environment-Aware Security Checks
+
+- `config.security.environment` (from `CONTEXTROUTER_ENVIRONMENT` / `ENVIRONMENT`)
+- Production/staging → `logger.critical()` when security disabled
+- Development → `logger.warning()` (acceptable for local dev)
+
+### Shield & Zero Tools
 - **Shield pre-LLM guard**: `dispatcher_service.py` calls `self._guard.check_input()` before every LLM call
 - **Shield tools**: `shield_scan`, `policy_check`, `compliance_check`, `audit_log` (auto-registered if contextshield installed)
 - **Zero tools**: `anonymize_text`, `deanonymize_text`, `check_pii`, `apply_persona` (auto-registered if contextzero installed)

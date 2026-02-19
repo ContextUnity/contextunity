@@ -1,58 +1,28 @@
-## Task: ContextView Dashboard v2 — UX Overhaul
-Date: 2026-02-14
-Status: ✅ Complete
-Complexity: Complex
-Blast Radius: Low (ContextView only)
+## Current Task
 
-### Context
-Major UX improvements to the ContextView dashboard after fixing template rendering issues. Focus is on trace detail redesign, knowledge display in memory, and creating a skill for template debugging.
+SecureTool enforcement — COMPLETE. See `plans/router/high_secure_tool_enforcement.md`.
 
-### Pre-flight Checks
-- [x] Read view_ops skill
-- [x] Check .agent/lessons.md for related learnings
-- [x] Identify data model (brain_db.py, agent_traces schema, knowledge_nodes schema)
-- [x] Review current templates
+### Summary of Changes (this session)
 
-### Steps
+#### Brain RLS (Layer 2: Database-level tenant isolation)
+- [x] `_rls_policies()` — creates `brain_app` (RLS enforced) and `brain_admin` (BYPASSRLS) roles
+- [x] RLS policies on 10 tables: knowledge_nodes, knowledge_edges, knowledge_aliases, episodic_events, user_facts, agent_traces, catalog_taxonomy, news_raw, news_facts, news_posts
+- [x] `tenant_connection()` context manager in `PostgresStoreBase`
+- [x] `set_tenant_context()` helper with fail-closed semantics
+- [x] All store mixins migrated: traces, graph, episodes, search, taxonomy
+- [x] Integrated into `ensure_schema()` startup flow
 
-#### Phase 1: Skill Creation
-- [x] **Step 1:** Create `.agent/skills/view_template_debug/SKILL.md` — template debugging skill
-  - Covers: multiline `{{ }}`, `{% %}` tag splitting, Tailwind CDN interference, `==` spacing
+#### NSZU Permissions (Least-Privilege)
+- [x] `tool:*` → `tool:execute_medical_sql` in `router_client.py` (both tokens)
 
-#### Phase 2: Trace Detail Redesign
-- [x] **Step 2:** Rewrite `trace_detail.html` — reorganized into 3 groups:
-  - **Identity & Context**: agent, tenant, user, session, platform, model, created_at
-  - **Security & Access Control**: merged Security + Tool Access Policy sections
-  - **Raw Metadata**: collapsible, only unknown keys (exclude already-shown)
-- [x] **Step 3:** Improved Tool Calls display:
-  - Numbered tool calls (#1-#N)
-  - Status badges (→ call, ✓ ok, ✗ error)
-  - SQL/args preview with click-to-expand
-  - Collapsible results
-  - Per-tool token counts
-- [x] **Step 4:** Date formatting — `human_date` and `format_ms` custom filters
-  - Applied across all templates (traces, trace_detail, events, memory)
-- [x] **Step 5:** Agent naming — `Dispatcher` instead of `router:dispatcher`
-  - Traces list uses `agent_display` with tooltip for full agent_id
-  - Trace detail overview card shows display name + service
-- [x] **Step 6:** Messages vs Events — iteration markers in Tool Calls
-  - Header badges: "3 iterations · 4 events · 7 msgs"
-  - Iteration dividers between tool call groups
-  - Call→result pairing logic in view
+#### Shield Fallback
+- [x] Registration: stores secret locally when Shield unavailable
+- [x] Stream auth: checks local secrets as fallback before fail-closed
 
-#### Phase 3: Memory Page
-- [x] **Step 7:** Knowledge nodes list in memory page
-  - 102 knowledge items shown (kind, source, title/content preview, tenant, created)
-  - `get_knowledge_nodes()` added to brain_db.py
-  - Knowledge tab alongside episodic events
+#### mTLS
+- [x] Plan created at `plans/infra/medium_mtls_grpc.md` (PLANNED, LOW risk)
 
-#### Phase 4: Verification
-- [x] **Step 8:** Validated all 11 templates compile ✓
-- [x] **Step 9:** Browser verification (all pages) — screenshots confirm correct rendering
-
-### Completion Criteria
-- [x] All 11 templates compile ✓
-- [x] Trace detail shows grouped info without duplicates
-- [x] Knowledge nodes visible in memory page
-- [x] Human-readable dates across all pages
-- [x] Skill created for template debugging
+### Remaining
+- [ ] Deploy Router + Brain with new RLS policies
+- [ ] Deploy NSZU with updated permissions
+- [ ] mTLS implementation (separate plan, lower priority)

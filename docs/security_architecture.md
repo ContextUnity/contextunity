@@ -2,7 +2,7 @@
 
 > Unified security, signing, and secrets management strategy.
 
-updated: 2026-02-14
+updated: 2026-02-19
 status: active
 
 ## Overview
@@ -237,6 +237,103 @@ result = engine.evaluate(token, context={
 - First matching policy wins
 - Default: **DENY** (secure by default, configurable via `default_effect`)
 - `deny` always overrides `allow` at same priority
+
+---
+
+## Multi-Layer Tenant Isolation
+
+ContextUnity enforces tenant isolation at **five complementary layers**. Each layer operates
+independently — compromising one layer does NOT bypass the others.
+
+```
+Layer 5: DATABASE ───── PostgreSQL RLS (app.current_tenant)
+Layer 4: STORAGE ────── tenant_connection() context manager
+Layer 3: TOOL ──────── SecureTool.bound_tenant enforcement
+Layer 2: SERVICE ────── gRPC interceptor (token.allowed_tenants)
+Layer 1: REGISTRATION ─ Three-layer project ownership verification
+```
+
+### Layer 1: Registration Security (Three Sub-Layers)
+
+When a project registers tools via `RegisterTools`, three checks run sequentially:
+
+| Sub-Layer | What it checks | Implementation |
+|-----------|---------------|----------------|
+| **A: Token tenant binding** | `params.project_id ∈ token.allowed_tenants` | `registration.py` |
+| **B: Granular permission** | Token has `tools:register:{project_id}` or generic `tools:register` | `has_registration_access()` |
+| **C: Redis project registry** | Server-side ownership record confirms caller is the rightful owner | `verify_project_owner()` / `register_project()` |
+
+```python
+# Client-side (e.g., project apps.py)
+token = ContextToken(
+    token_id="acme-service",
+    permissions=("tools:register:acme",),   # B: project-specific permission
+    allowed_tenants=("acme",),               # A: tenant binding
+)
+
+# Server-side (Router registration.py) — all three must pass:
+# A: params.project_id in token.allowed_tenants → ✅
+# B: has_registration_access(perms, "acme") → ✅ (matches tools:register:acme)
+# C: verify_project_owner("acme", "acme") → ✅ (Redis says acme owns acme)
+```
+
+**Permission hierarchy:**
+- `tools:register` — generic, allows registration for ANY project (admin use)
+- `tools:register:acme` — project-specific, allows only `acme` registration
+- `admin:all` — superadmin, bypasses all checks
+
+**Project Registry (Redis):**
+- Key: `contextunity:projects:{project_id}`
+- Value: `{"project_id": "acme", "owner_tenant": "acme", "tools": ["execute_analytics_sql"]}`
+- No TTL — projects are permanent until explicitly deregistered
+- First registration succeeds; subsequent registrations by a different owner are REJECTED
+
+### Layer 2: gRPC Service Boundary
+
+Every gRPC call passes through `TokenValidationInterceptor`:
+- Parses `ContextToken` from gRPC metadata
+- Verifies signature (Ed25519 or UnsignedBackend)
+- Checks `token.allowed_tenants` includes the request's tenant
+- Checks `token.has_permission()` for the requested operation
+
+Service-specific interceptors add domain checks:
+- **BrainPermissionInterceptor**: verifies `brain:read`/`brain:write` for each method
+- **Router**: verifies `dispatcher:execute` at the dispatcher boundary
+
+### Layer 3: Tool Execution (SecureTool)
+
+Every tool in Router is wrapped in `SecureTool`:
+- `bound_tenant`: tool only executes for its owning tenant
+- `required_permission`: token must have `tool:{name}` permission
+- `skip_auth=False` by default — only `mark_infra()` can bypass
+
+### Layer 4: Storage Tenant Context
+
+Brain's `PostgresStoreBase.tenant_connection()`:
+- Sets `SET LOCAL app.current_tenant = '{tenant_id}'` on connection entry
+- Scopes all queries to the current tenant within the transaction
+- Fails closed — empty `tenant_id` raises `ValueError`
+
+### Layer 5: Database RLS
+
+PostgreSQL Row-Level Security on all tenant-scoped tables:
+
+```sql
+-- Role separation
+CREATE ROLE brain_app NOLOGIN;   -- RLS enforced
+CREATE ROLE brain_admin NOLOGIN; -- BYPASSRLS (dashboard)
+
+-- Policy on every tenant table
+CREATE POLICY tenant_isolation ON knowledge_nodes
+    USING (tenant_id = current_setting('app.current_tenant', true)
+           OR current_setting('app.current_tenant', true) = '*')
+    WITH CHECK (tenant_id = current_setting('app.current_tenant', true));
+```
+
+Tables covered (10):
+`knowledge_nodes`, `knowledge_edges`, `knowledge_aliases`,
+`episodic_events`, `user_facts`, `agent_traces`,
+`catalog_taxonomy`, `news_raw`, `news_facts`, `news_posts`
 
 ---
 

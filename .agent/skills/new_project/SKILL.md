@@ -196,11 +196,11 @@ class ChatConfig(AppConfig):
 
         from .prompts import DB_SCHEMA, SYSTEM_PROMPT
 
-        # Auth token — only needs tools:register permission
+        # Auth token — project-specific registration permission
         token = ContextToken(
             token_id="myproject-service",
-            permissions=("tools:register",),
-            allowed_tenants=("my_tenant",),
+            permissions=("tools:register:my_tenant",),  # Project-specific (preferred)
+            allowed_tenants=("my_tenant",),               # Layer A: tenant binding
         )
         metadata = create_grpc_metadata_with_token(token)
 
@@ -443,10 +443,26 @@ run = "uv run pytest"
 
 | Operation | Required Permissions | When |
 |---|---|---|
-| Register tools | `tools:register` | Django startup (apps.py) |
-| Dispatch (execute AI) | `dispatcher:execute`, `tool:*`, `brain:read`, `brain:write` | Per-request (views.py) |
+| Register tools | `tools:register:{tenant}` | Django startup (apps.py) |
+| Dispatch (execute AI) | `dispatcher:execute`, `tool:execute_my_sql`, `brain:read` | Per-request (views.py) |
 | Brain search only | `brain:read` | Direct SDK calls |
 | Brain write | `brain:read`, `brain:write` | Direct SDK calls |
+
+### Security Model (Three-Layer Registration)
+
+When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
+
+| Layer | What | Fails if |
+|-------|------|----------|
+| **A** | `project_id ∈ token.allowed_tenants` | Token doesn't own the project |
+| **B** | `tools:register:{project_id}` permission | Missing registration permission |
+| **C** | Redis project registry (server-side) | Different owner already registered |
+
+**SecureTool enforcement:** Every registered tool is wrapped in `SecureTool` with `bound_tenant=project_id`. At execution time:
+- Token must have `tool:{name}` permission
+- Token must have `project_id` in `allowed_tenants`
+- No token → `PermissionError` (fail-closed)
+- `admin:all` permission bypasses tenant isolation (dashboard use)
 
 ---
 
@@ -459,10 +475,12 @@ run = "uv run pytest"
 | `timeout=60` for dispatch | ReAct agents need **120–180s** for multi-iteration flows |
 | Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused — filter to yours |
 | `ChatPromptTemplate` with `{braces}` | Router uses `SystemMessage` directly — safe for JSON/SQL |
-| Missing `tool:*` in dispatch token | Security guard blocks all tool calls silently |
+| Missing `tool:execute_my_sql` in dispatch token | Security guard blocks tool calls — use specific permissions |
+| Using `tool:*` wildcard in production | Overly permissive — use `tool:execute_my_sql` instead |
 | `contextcore` as main dependency | Make it optional (`ai` extra) — project should work without AI |
 | `from contextcore.sdk import ...` | Use `from contextcore import BrainClient` (top-level re-export) |
-| Creating local `init.sql` | Use Brain schema modules for knowledge storage |
+| `tools:register` without tenant suffix | Use `tools:register:{tenant}` for project-specific access |
+| Missing `allowed_tenants` in registration token | Layer A rejects the registration request |
 
 ---
 
