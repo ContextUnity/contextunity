@@ -8,10 +8,12 @@ import logging
 
 from langchain_core.tools import BaseTool, tool
 
+from contextrouter.modules.tools.secure import SecureTool
+
 logger = logging.getLogger(__name__)
 
-# Global tool registry
-_tool_registry: dict[str, BaseTool] = {}
+# Global tool registry — ALL values are SecureTool instances
+_tool_registry: dict[str, SecureTool] = {}
 
 
 def _index_tool_in_brain(tool_instance: BaseTool) -> None:
@@ -55,9 +57,10 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
         from contextcore import BrainClient
 
         from contextrouter.core import get_core_config
+        from contextrouter.core.brain_token import get_brain_service_token
 
         brain_endpoint = get_core_config().brain.grpc_endpoint
-        brain = BrainClient(host=brain_endpoint, mode="grpc")
+        brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
 
         # Extract tool information
         tool_name = tool_instance.name
@@ -114,26 +117,63 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
         logger.warning(f"Failed to index tool {tool_instance.name} in Brain: {e}", exc_info=True)
 
 
-def register_tool(tool_instance: BaseTool) -> None:
+def register_tool(
+    tool_instance: BaseTool,
+    *,
+    permission: str = "",
+    scope: str = "read",
+    tenant: str = "",
+) -> None:
     """Register a tool instance in the global registry.
+
+    If ``tool_instance`` is not already a :class:`SecureTool`, it is
+    automatically wrapped with permission enforcement.
 
     Automatically indexes the tool in Brain Procedural Memory for semantic search.
 
     Args:
-        tool_instance: Tool instance to register
+        tool_instance: Tool instance to register.
+        permission: Required permission string (default: ``tool:{name}``).
+        scope: Required scope — ``read``, ``write``, or ``admin``.
+        tenant: Bind tool to a specific tenant/project.  Only tokens
+            with this tenant in ``allowed_tenants`` can execute the tool.
     """
+    # ── Auto-wrap raw BaseTool → SecureTool ──
+    if not isinstance(tool_instance, SecureTool):
+        tool_instance = SecureTool.wrap(
+            tool_instance,
+            permission=permission,
+            scope=scope,
+            tenant=tenant,
+        )
+        logger.info(
+            "Auto-wrapped tool '%s' → SecureTool (permission=%s, tenant=%s)",
+            tool_instance.name,
+            tool_instance.required_permission,
+            tool_instance.bound_tenant or "(global)",
+        )
+    else:
+        if permission and not tool_instance.required_permission:
+            tool_instance.required_permission = permission
+        if tenant and not tool_instance.bound_tenant:
+            tool_instance.bound_tenant = tenant
+
     name = tool_instance.name
     if name in _tool_registry:
         logger.info("Tool '%s' already registered, overwriting", name)
     _tool_registry[name] = tool_instance
-    logger.debug(f"Registered tool: {name}")
+    logger.debug("Registered tool: %s", name)
 
     # Index tool in Brain Procedural Memory (async, non-blocking)
     _index_tool_in_brain(tool_instance)
 
 
-def discover_all_tools() -> list[BaseTool]:
+def discover_all_tools() -> list[SecureTool]:
     """Discover all available tools from various sources.
+
+    All returned tools are guaranteed to be :class:`SecureTool` instances
+    with mandatory permission enforcement.  Raw ``BaseTool`` instances
+    discovered from modules are auto-wrapped.
 
     Sources:
     1. Registered tools in _tool_registry
@@ -142,7 +182,7 @@ def discover_all_tools() -> list[BaseTool]:
     4. Tools from other registered modules
 
     Returns:
-        List of all available tool instances
+        List of SecureTool instances
     """
     tools: list[BaseTool] = []
 
@@ -315,20 +355,53 @@ def discover_all_tools() -> list[BaseTool]:
             unique_tools.append(t)
     tools = unique_tools
 
-    logger.info("Discovered %d tools total", len(tools))
-    return tools
+    # ── Ensure ALL tools are SecureTool ──
+    secure_tools: list[SecureTool] = []
+    for t in tools:
+        if isinstance(t, SecureTool):
+            secure_tools.append(t)
+        else:
+            wrapped = SecureTool.wrap(t)
+            logger.warning(
+                "Tool '%s' discovered as raw BaseTool — auto-wrapped to SecureTool",
+                t.name,
+            )
+            secure_tools.append(wrapped)
+
+    logger.info("Discovered %d tools total (all SecureTool)", len(secure_tools))
+    return secure_tools
 
 
-def get_tool(name: str) -> BaseTool | None:
+def get_tool(name: str) -> SecureTool | None:
     """Get a tool by name.
 
     Args:
         name: Tool name
 
     Returns:
-        Tool instance or None if not found
+        SecureTool instance or None if not found
     """
     return _tool_registry.get(name)
+
+
+def deregister_tool(name: str) -> bool:
+    """Remove a tool from the global registry by name.
+
+    This is the correct public API for deregistration — callers must
+    NOT access ``_tool_registry`` directly.
+
+    Args:
+        name: Tool name to deregister.
+
+    Returns:
+        True if the tool was found and removed, False if not found.
+    """
+    if name in _tool_registry:
+        del _tool_registry[name]
+        logger.info("Deregistered tool: %s", name)
+        return True
+    logger.debug("Deregister: tool '%s' not found in registry", name)
+    return False
 
 
 def list_tools() -> list[str]:
@@ -342,9 +415,11 @@ def list_tools() -> list[str]:
 
 __all__ = [
     "register_tool",
+    "deregister_tool",
     "discover_all_tools",
     "get_tool",
     "list_tools",
+    "SecureTool",
     "BaseTool",
     "tool",
 ]

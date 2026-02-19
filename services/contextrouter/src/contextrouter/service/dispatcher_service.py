@@ -14,6 +14,8 @@ The class is composed from mixins:
 
 from __future__ import annotations
 
+import threading
+
 from contextcore import get_context_unit_logger, router_pb2_grpc
 from contextcore.security import get_security_guard
 
@@ -46,6 +48,9 @@ class DispatcherService(
         self._project_tools: dict[str, list[str]] = {}
         self._project_graphs: dict[str, str] = {}
         self._project_configs: dict[str, dict] = {}  # project_id → graph config
+        # Per-registration one-time stream secrets (thread-safe)
+        self._stream_secrets: dict[str, str] = {}
+        self._stream_secrets_lock = threading.Lock()
 
 
 __all__ = ["DispatcherService"]

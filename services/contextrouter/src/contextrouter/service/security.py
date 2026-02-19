@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextcore import ContextUnit, extract_token_from_grpc_metadata, get_context_unit_logger
+from contextcore.exceptions import SecurityError
 
 from contextrouter.core import AccessManager, get_core_config
 
@@ -33,23 +34,43 @@ def validate_dispatcher_access(
     unit: ContextUnit,
     context,
 ) -> object | None:
-    """Validate dispatcher access token, scopes, and unit access."""
+    """Validate dispatcher access token, scopes, and unit access.
+
+    Raises:
+        SecurityError: If token is missing, expired, or lacks required permission.
+            Maps to gRPC PERMISSION_DENIED via grpc_error_handler.
+    """
     token = extract_token_from_grpc_metadata(context)
     config = get_core_config()
 
     if not config.security.enabled:
+        env = config.security.environment
+        if env in ("production", "prod", "staging"):
+            logger.critical(
+                "🚨 SECURITY DISABLED IN %s — ALL PERMISSION CHECKS BYPASSED. "
+                "Set SECURITY_ENABLED=true in your environment immediately. "
+                "Env var: CONTEXTROUTER_SECURITY_ENABLED=true",
+                env.upper(),
+            )
+        else:
+            logger.warning(
+                "⚠️ Security disabled (SECURITY_ENABLED=false). "
+                "Acceptable for local development only. "
+                "Set CONTEXTROUTER_SECURITY_ENABLED=true for staging/production.",
+            )
         return token
 
+    # Fail-closed: SecurityError → gRPC PERMISSION_DENIED (not INTERNAL)
     if token is None:
-        raise PermissionError("Missing ContextToken")
+        raise SecurityError("Missing ContextToken — authentication required")
     if token.is_expired():
-        raise PermissionError("ContextToken expired")
+        raise SecurityError("ContextToken expired — please obtain a new token")
 
     access = AccessManager.from_core_config()
     try:
         access.verify_read(token, permission="dispatcher:execute")
     except PermissionError as e:
-        raise PermissionError(str(e)) from e
+        raise SecurityError(str(e)) from e
 
     # If caller provided unit scopes, enforce capability checks against unit.
     if unit.security and (unit.security.read or unit.security.write):
@@ -62,7 +83,7 @@ def validate_dispatcher_access(
             )
             tb.verify_unit_access(token, unit, operation="read")
         except PermissionError as e:
-            raise PermissionError(str(e)) from e
+            raise SecurityError(str(e)) from e
 
     return token
 

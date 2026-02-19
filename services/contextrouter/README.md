@@ -226,6 +226,43 @@ agent → security → [execute|blocked|end]
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
 - [Security guide](https://contextrouter.dev/guides/security/) — includes Dispatcher REST API `allowed_tools` / `denied_tools`
 
+## Security
+
+ContextRouter enforces multi-layer security for all inter-service communication.
+See [Security Architecture](../../docs/security_architecture.md) for the full model.
+
+### Registration Security (Three Layers)
+
+When a project calls `RegisterTools`, three checks run **sequentially**:
+
+| Layer | Check | Fails if... |
+|-------|-------|------------|
+| **A: Tenant binding** | `project_id ∈ token.allowed_tenants` | Token doesn't include this project |
+| **B: Permission** | `has_registration_access(perms, project_id)` | Missing `tools:register:{id}` permission |
+| **C: Ownership** | `verify_project_owner(project_id, tenant)` | Project registered by different owner |
+
+```python
+# Correct client-side token for registration:
+token = ContextToken(
+    token_id="my-service",
+    permissions=("tools:register:my_project",),  # project-specific
+    allowed_tenants=("my_project",),
+)
+```
+
+### Tool Execution Security
+
+- Every tool is wrapped in `SecureTool` with `bound_tenant` enforcement
+- Token must have `tool:{name}` permission (e.g., `tool:execute_medical_sql`)
+- `tool:*` wildcard grants access to all tools (admin only)
+
+### Stream Authentication
+
+Bidirectional streams (tool executor pattern) authenticate via:
+1. Shield-verified auth tokens (production)
+2. Local fallback secrets (when Shield unavailable)
+3. Fail-closed rejection (no valid credentials)
+
 ## Contributing
 
 We welcome contributions! See our [Contributing Guide](./CONTRIBUTING.md) for:

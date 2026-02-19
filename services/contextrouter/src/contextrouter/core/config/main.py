@@ -366,6 +366,8 @@ class Config(BaseModel):
             self.security.enabled = security_enabled
         if private_key_path := get_env("CONTEXTROUTER_PRIVATE_KEY_PATH"):
             self.security.private_key_path = private_key_path
+        if env_name := (get_env("CONTEXTROUTER_ENVIRONMENT") or get_env("ENVIRONMENT")):
+            self.security.environment = env_name.lower()
 
         # Redis configuration
         if v := get_env("REDIS_HOST"):

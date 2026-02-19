@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 
 from contextcore import ContextUnit, context_unit_pb2, get_context_unit_logger
 from google.protobuf.json_format import MessageToDict
@@ -31,7 +32,7 @@ class StreamMixin:
         send_queue: asyncio.Queue = asyncio.Queue()
 
         # Start background task to read incoming messages from project
-        reader_task = asyncio.ensure_future(
+        reader_task = asyncio.create_task(
             self._stream_reader(request_iterator, manager, send_queue)
         )
 
@@ -74,6 +75,10 @@ class StreamMixin:
             )
         finally:
             reader_task.cancel()
+            try:
+                await reader_task
+            except (asyncio.CancelledError, Exception):
+                pass
             if project_id:
                 manager.unregister(project_id)
                 logger.info(
@@ -101,6 +106,7 @@ class StreamMixin:
                 if action == "ready":
                     project_id = payload.get("project_id", "")
                     tool_names = payload.get("tools", [])
+                    stream_secret = payload.get("stream_secret", "")
 
                     if not project_id or not tool_names:
                         logger.warning(
@@ -110,9 +116,63 @@ class StreamMixin:
                         )
                         continue
 
+                    # ── Verify stream secret (one-time use) ──────────
+                    # Secret was generated in RegisterTools and stored
+                    # in self._stream_secrets.  After successful verify,
+                    # the secret is DELETED (consumed) → per-registration.
+                    # Reconnect requires re-registration → fresh secret.
+
+                    with self._stream_secrets_lock:
+                        stored = self._stream_secrets.get(project_id)
+
+                    if not stored:
+                        logger.warning(
+                            "ToolExecutorStream: no stored secret for "
+                            "project '%s' — register or re-register tools first.",
+                            project_id,
+                        )
+                        await send_queue.put(
+                            {
+                                "action": "error",
+                                "error": (
+                                    f"No stream secret found for project "
+                                    f"'{project_id}'. Register tools first "
+                                    f"to obtain a stream_secret."
+                                ),
+                            }
+                        )
+                        continue
+
+                    if not secrets.compare_digest(stored.encode(), stream_secret.encode()):
+                        logger.warning(
+                            "ToolExecutorStream: authentication FAILED for "
+                            "project '%s' — stream_secret mismatch.",
+                            project_id,
+                        )
+                        await send_queue.put(
+                            {
+                                "action": "error",
+                                "error": (
+                                    f"Stream authentication failed for project "
+                                    f"'{project_id}'. Invalid stream_secret. "
+                                    f"Re-register tools to obtain a new secret."
+                                ),
+                            }
+                        )
+                        continue
+
+                    # One-time use: consume the secret (thread-safe)
+                    with self._stream_secrets_lock:
+                        self._stream_secrets.pop(project_id, None)
+                    logger.info(
+                        "ToolExecutorStream: project '%s' authenticated "
+                        "(secret consumed, one-time use)",
+                        project_id,
+                    )
+
                     manager.register(project_id, tool_names, send_queue)
                     logger.info(
-                        "ToolExecutorStream: project '%s' ready, tools=%s",
+                        "ToolExecutorStream: project '%s' authenticated and ready, tools=%s",
                         project_id,
                         tool_names,
                     )

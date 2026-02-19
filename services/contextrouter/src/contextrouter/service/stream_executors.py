@@ -6,14 +6,15 @@ appropriate project stream and awaits results.
 
 Usage:
     manager = get_stream_executor_manager()
-    if manager.is_available("nszu", "execute_medical_sql"):
-        result = await manager.execute("nszu", "execute_medical_sql", {"sql": "SELECT ..."})
+    if manager.is_available("acme", "execute_analytics_sql"):
+        result = await manager.execute("acme", "execute_analytics_sql", {"sql": "SELECT ..."})
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -26,7 +27,7 @@ class PendingRequest:
 
     request_id: str
     future: asyncio.Future
-    created_at: float = field(default_factory=lambda: asyncio.get_event_loop().time())
+    created_at: float = field(default_factory=time.monotonic)
 
 
 @dataclass
@@ -125,12 +126,46 @@ class StreamExecutorManager:
         pending = PendingRequest(request_id=request_id, future=future)
         executor.pending[request_id] = pending
 
-        # Send execute request to project
+        # Send execute request to project — include caller context for
+        # audit trail and project-side tenant filtering (VULN-7 fix).
+        # When security is enabled, caller_tenant is MANDATORY.
+        caller_tenant = ""
+        caller_user = ""
+        try:
+            from contextrouter.cortex.runtime_context import get_current_access_token
+
+            token = get_current_access_token()
+            if token:
+                caller_tenant = (getattr(token, "allowed_tenants", None) or ("",))[0]
+                caller_user = getattr(token, "user_id", "") or ""
+        except Exception:
+            pass  # Best-effort extraction
+
+        # Fail-closed: if security is enabled and we can't resolve the
+        # caller, reject rather than forwarding with empty context.
+        if not caller_tenant:
+            try:
+                from contextcore.exceptions import SecurityError
+
+                from contextrouter.core import get_core_config
+
+                config = get_core_config()
+                if config.security.enabled:
+                    raise SecurityError(
+                        f"Cannot forward execution to project '{project_id}': "
+                        f"no caller_tenant resolved. Security is enabled — "
+                        f"caller context is mandatory for stream execution."
+                    )
+            except ImportError:
+                pass
+
         message = {
             "action": "execute",
             "tool": tool_name,
             "request_id": request_id,
             "args": args,
+            "caller_tenant": caller_tenant,
+            "caller_user": caller_user,
         }
         await executor.send_queue.put(message)
 

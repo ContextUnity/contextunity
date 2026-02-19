@@ -36,7 +36,13 @@ async def serve():
 
     _logging.getLogger("httpx").setLevel(_logging.WARNING)
 
-    server = grpc.aio.server(interceptors=get_security_interceptors())
+    # Build interceptor list: security + domain permission checks
+    from .interceptors import RouterPermissionInterceptor
+
+    interceptors = list(get_security_interceptors())
+    interceptors.append(RouterPermissionInterceptor())
+
+    server = grpc.aio.server(interceptors=interceptors)
 
     # Log security status
     sec = shield_status()

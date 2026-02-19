@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import secrets
+
 from contextcore import get_context_unit_logger
 
 from contextrouter.core import get_core_config
 from contextrouter.service.decorators import grpc_error_handler
-from contextrouter.service.helpers import check_security_scopes, make_response, parse_unit
+from contextrouter.service.helpers import make_response, parse_unit
 from contextrouter.service.payloads import DeregisterToolsPayload, RegisterToolsPayload
 from contextrouter.service.tool_factory import create_tool_from_config
 
@@ -27,7 +29,12 @@ class RegistrationMixin:
         """
         unit = parse_unit(request)
 
-        if not check_security_scopes(unit, required_write=["tools:register"]):
+        # Accept both generic "tools:register" and project-specific "tools:register:{id}"
+        unit_write = set(unit.security.write or []) if unit.security else set()
+        has_scope = any(
+            w == "tools:register" or w.startswith("tools:register:") for w in unit_write
+        )
+        if not has_scope:
             config = get_core_config()
             if config.security.enabled:
                 raise PermissionError("Missing 'tools:register' write scope")
@@ -36,6 +43,69 @@ class RegistrationMixin:
             params = RegisterToolsPayload(**unit.payload)
         except Exception as e:
             raise ValueError(f"Invalid RegisterTools payload: {e}") from e
+
+        # ── VULN-5: Validate graph config (prompt injection defense) ──
+        if params.graph and hasattr(params.graph, "config"):
+            cfg = params.graph.config if isinstance(params.graph.config, dict) else {}
+            prompt = cfg.get("planner_prompt", "")
+            if isinstance(prompt, str) and len(prompt) > 10_000:
+                raise ValueError(
+                    f"planner_prompt exceeds maximum length (10,000 chars, "
+                    f"got {len(prompt)}). Reduce prompt size to prevent "
+                    f"context window exhaustion."
+                )
+
+        # ── Three-layer registration security ──────────────
+        # Layer A: token.allowed_tenants — is this tenant mine?
+        # Layer B: tools:register:{project_id} — granular permission
+        # Layer C: Redis project registry — server-side ownership
+        config = get_core_config()
+        if config.security.enabled:
+            from contextcore import extract_token_from_grpc_metadata
+            from contextcore.permissions import has_registration_access
+
+            token = extract_token_from_grpc_metadata(context)
+            if token is not None:
+                # Layer A: Tenant binding
+                allowed = getattr(token, "allowed_tenants", ()) or ()
+                if allowed and params.project_id not in allowed:
+                    raise PermissionError(
+                        f"Tenant ownership violation: cannot register tools for "
+                        f"project '{params.project_id}'. Token allows: {list(allowed)}"
+                    )
+
+                # Layer B: Granular registration permission
+                perms = getattr(token, "permissions", ()) or ()
+                if not has_registration_access(perms, params.project_id):
+                    raise PermissionError(
+                        f"Missing registration permission for project "
+                        f"'{params.project_id}'. Need 'tools:register' or "
+                        f"'tools:register:{params.project_id}'"
+                    )
+
+                # Layer C: Redis project registry
+                # Use project_id as canonical owner identity
+                owner_tenant = params.project_id
+                from contextcore.discovery import register_project, verify_project_owner
+
+                if not verify_project_owner(params.project_id, owner_tenant):
+                    raise PermissionError(
+                        f"Project '{params.project_id}' is already registered by "
+                        f"a different owner. Cannot hijack."
+                    )
+                register_project(
+                    params.project_id,
+                    owner_tenant,
+                    tools=[t.name for t in params.tools],
+                )
+            else:
+                # Fail-closed: no token → reject registration
+                raise PermissionError(
+                    "No token in gRPC metadata for RegisterTools — "
+                    f"cannot verify tenant ownership for project '{params.project_id}'. "
+                    "Provide a ContextToken with allowed_tenants and "
+                    "tools:register permission."
+                )
 
         # Idempotent re-registration
         if params.project_id in self._project_tools:
@@ -54,7 +124,7 @@ class RegistrationMixin:
                 from contextrouter.modules.tools import register_tool
 
                 for tool_instance in tools:
-                    register_tool(tool_instance)
+                    register_tool(tool_instance, tenant=params.project_id)
                     registered_tools.append(tool_instance.name)
                     logger.info(
                         "Registered tool '%s' for project '%s'",
@@ -78,6 +148,14 @@ class RegistrationMixin:
 
         await self._persist_registration(params.project_id, unit.payload)
 
+        # ── Per-registration stream secret (one-time use) ──────────
+        # Generated here, stored in Router memory, returned to project.
+        # Consumed (deleted) on first stream connect → one-time use.
+        # Enterprise deployments can additionally use Shield for audit.
+        stream_secret = secrets.token_urlsafe(32)
+        with self._stream_secrets_lock:
+            self._stream_secrets[params.project_id] = stream_secret
+
         logger.info(
             "Project '%s' registered: %d tools, graph=%s",
             params.project_id,
@@ -85,12 +163,15 @@ class RegistrationMixin:
             graph_name or "none",
         )
 
+        response_payload = {
+            "registered_tools": registered_tools,
+            "graph": graph_name,
+            "status": "ok",
+            "stream_secret": stream_secret,
+        }
+
         return make_response(
-            payload={
-                "registered_tools": registered_tools,
-                "graph": graph_name,
-                "status": "ok",
-            },
+            payload=response_payload,
             trace_id=str(unit.trace_id),
             provenance=list(unit.provenance) + ["router:register_tools"],
             security=unit.security,
@@ -98,10 +179,19 @@ class RegistrationMixin:
 
     @grpc_error_handler
     async def DeregisterTools(self, request, context):
-        """Deregister project tools and graph."""
+        """Deregister project tools and graph.
+
+        Security: Enforces tenant ownership — only the project owner
+        can deregister their own tools.
+        """
         unit = parse_unit(request)
 
-        if not check_security_scopes(unit, required_write=["tools:register"]):
+        # Accept both generic and project-specific scopes
+        unit_write = set(unit.security.write or []) if unit.security else set()
+        has_scope = any(
+            w == "tools:register" or w.startswith("tools:register:") for w in unit_write
+        )
+        if not has_scope:
             config = get_core_config()
             if config.security.enabled:
                 raise PermissionError("Missing 'tools:register' write scope")
@@ -111,8 +201,41 @@ class RegistrationMixin:
         except Exception as e:
             raise ValueError(f"Invalid DeregisterTools payload: {e}") from e
 
+        # ── Ownership check (mirrors RegisterTools layers A+B) ──
+        config = get_core_config()
+        if config.security.enabled:
+            from contextcore import extract_token_from_grpc_metadata
+            from contextcore.permissions import has_registration_access
+
+            token = extract_token_from_grpc_metadata(context)
+            if token is None:
+                raise PermissionError(
+                    "No token in gRPC metadata for DeregisterTools — "
+                    f"cannot verify ownership for project '{params.project_id}'."
+                )
+
+            # Layer A: Tenant binding
+            allowed = getattr(token, "allowed_tenants", ()) or ()
+            if allowed and params.project_id not in allowed:
+                raise PermissionError(
+                    f"Tenant ownership violation: cannot deregister tools for "
+                    f"project '{params.project_id}'. Token allows: {list(allowed)}"
+                )
+
+            # Layer B: Granular permission
+            perms = getattr(token, "permissions", ()) or ()
+            if not has_registration_access(perms, params.project_id):
+                raise PermissionError(
+                    f"Missing registration permission for deregistering "
+                    f"project '{params.project_id}'."
+                )
+
         deregistered = self._deregister_project(params.project_id)
         await self._remove_persisted_registration(params.project_id)
+
+        # Clean up stream secret (thread-safe)
+        with self._stream_secrets_lock:
+            self._stream_secrets.pop(params.project_id, None)
 
         return make_response(
             payload={"deregistered": deregistered, "status": "ok"},
@@ -189,16 +312,14 @@ class RegistrationMixin:
 
     def _deregister_project(self, project_id: str) -> list[str]:
         """Remove all tools and graph for a project."""
-        from contextrouter.modules.tools import _tool_registry
+        from contextrouter.modules.tools import deregister_tool
 
         deregistered: list[str] = []
 
         tool_names = self._project_tools.pop(project_id, [])
         for name in tool_names:
-            if name in _tool_registry:
-                del _tool_registry[name]
+            if deregister_tool(name):
                 deregistered.append(name)
-                logger.info("Deregistered tool '%s' (project '%s')", name, project_id)
 
         graph_name = self._project_graphs.pop(project_id, None)
         if graph_name:

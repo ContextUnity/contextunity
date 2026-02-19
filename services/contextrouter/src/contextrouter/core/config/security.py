@@ -34,6 +34,7 @@ class SecurityConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     enabled: bool = False  # Disabled by default; enable in production
+    environment: str = "development"  # "development", "staging", "production"
     policies: SecurityPoliciesConfig = Field(default_factory=SecurityPoliciesConfig)
 
     # Basic token settings

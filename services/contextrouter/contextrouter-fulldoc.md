@@ -175,7 +175,7 @@ SQL tools are executed remotely in the project's process via a **bidirectional g
 ### Registration Flow
 
 ```
-Project (NSZU)                         Router
+Project (Acme)                         Router
      │                                    │
      ├── RegisterTools ────────────────►  │  ← Creates tool shell (no DSN)
      │   payload: {project_id, tools,     │
@@ -232,8 +232,8 @@ from contextrouter.service.stream_executors import get_stream_executor_manager
 manager = get_stream_executor_manager()
 
 # Check if project stream is connected
-if manager.is_available("nszu", "execute_medical_sql"):
-    result = await manager.execute("nszu", "execute_medical_sql", {"sql": "..."})
+if manager.is_available("acme", "execute_analytics_sql"):
+    result = await manager.execute("acme", "execute_analytics_sql", {"sql": "..."})
 ```
 
 ### Security
