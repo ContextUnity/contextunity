@@ -84,17 +84,9 @@ AGENTS = [
         "allowed_tools": [],
         "config": {},
     },
-    # NSZU project agents
-    {
-        "agent_id": "nszu:medical_analyst",
-        "agent_name": "NSZU Medical Analyst",
-        "service": "nszu",
-        "agent_type": "analyst",
-        "status": "active",
-        "permissions": ["brain:read", "router:execute"],
-        "allowed_tools": ["*"],
-        "config": {"project": "nszu-helsi-contextmed"},
-    },
+    # NOTE: External project agents (e.g. NSZU, Traverse) self-register
+    # dynamically via Router's RegisterTools gRPC call on project startup.
+    # Do NOT add project-specific entries here — this file must stay platform-agnostic.
 ]
 
 

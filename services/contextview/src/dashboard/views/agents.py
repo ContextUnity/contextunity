@@ -38,8 +38,8 @@ def agents_list(request):
     def _match_agent_traces(registered_id: str) -> dict:
         """Match registered agent_id against trace agent_ids.
 
-        Tries: exact match → segment overlap (e.g. 'nszu:medical_analyst' matches
-        'router:nszu' because both contain the segment 'nszu').
+        Tries: exact match → segment overlap (e.g. 'project:analyst' matches
+        'router:project' because both contain the segment 'project').
         """
         if registered_id in trace_by_agent:
             return trace_by_agent[registered_id]

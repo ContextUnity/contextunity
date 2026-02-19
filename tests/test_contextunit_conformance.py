@@ -18,6 +18,7 @@ Run:
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -28,10 +29,11 @@ import pytest
 MONOREPO_ROOT = Path(__file__).resolve().parent.parent
 SERVICES_DIR = MONOREPO_ROOT / "services"
 
-# External projects (may not exist in all environments)
-EXTERNAL_PROJECTS = [
-    Path("/home/oleksii/Projects/cu-projects/nszu/src"),
-]
+# External projects to scan (optional — configure via CU_EXTERNAL_SCAN_DIRS env var)
+# Format: colon-separated absolute paths, e.g.:
+#   CU_EXTERNAL_SCAN_DIRS=/home/user/Projects/cu-projects/myproject/src:/home/user/Projects/cu-projects/other/src
+_ext_dirs_env = os.environ.get("CU_EXTERNAL_SCAN_DIRS", "")
+EXTERNAL_PROJECTS = [Path(p) for p in _ext_dirs_env.split(":") if p.strip() and Path(p.strip()).exists()]
 
 # Files that are ALLOWED to use raw pb2 constructors.
 # These are proto layer tests that verify protobuf field structure.

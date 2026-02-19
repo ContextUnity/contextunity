@@ -1,6 +1,6 @@
 """EnvSecretStore — in-memory + env-var fallback for development.
 
-Path convention: "nszu/db/connection_string" → NSZU_DB_CONNECTION_STRING
+Path convention: "{project}/{key}" → "{PROJECT}_{KEY}" (e.g. "myapp/db/url" → "MYAPP_DB_URL")
 
 For dev/local use only. Supports PutSecret (in-memory) + GetSecret
 (in-memory first, then env var fallback).
@@ -32,7 +32,7 @@ class EnvSecretStore:
     def _env_key(self, path: str) -> str:
         """Convert secret path to env var name.
 
-        "nszu/db/connection_string" → "NSZU_DB_CONNECTION_STRING"
+        e.g. "myapp/db/url" → "MYAPP_DB_URL"
         """
         return path.replace("/", "_").upper()
 

@@ -120,14 +120,16 @@ class RLMDataLoader:
     def __init__(
         self,
         brain_url: str | None = None,
-        tenant_id: str = "traverse",
+        tenant_id: str = "",
     ):
         """Initialize data loader.
 
         Args:
             brain_url: ContextBrain gRPC URL. Uses default if not specified.
-            tenant_id: Tenant ID for filtering data.
+            tenant_id: Tenant ID for filtering data. Must be provided by caller — no default.
         """
+        if not tenant_id:
+            raise ValueError("tenant_id must be provided to RLMDataLoader — it is project-specific")
         self._brain_url = brain_url or "localhost:50051"
         self._tenant_id = tenant_id
 
@@ -323,13 +325,13 @@ class RLMDataLoader:
 
 async def load_taxonomy_for_rlm(
     brain_url: str | None = None,
-    tenant_id: str = "traverse",
+    tenant_id: str = "",
 ) -> dict[str, Any]:
     """Load taxonomy data formatted for RLM variable injection.
 
     Args:
         brain_url: ContextBrain gRPC URL.
-        tenant_id: Tenant ID for filtering.
+        tenant_id: Tenant ID for filtering (required — project-specific, no default).
 
     Returns:
         Dict with taxonomy lookups suitable for RLM variables.
@@ -341,13 +343,13 @@ async def load_taxonomy_for_rlm(
 
 async def load_knowledge_graph_for_rlm(
     brain_url: str | None = None,
-    tenant_id: str = "traverse",
+    tenant_id: str = "",
 ) -> dict[str, Any]:
     """Load KG data formatted for RLM variable injection.
 
     Args:
         brain_url: ContextBrain gRPC URL.
-        tenant_id: Tenant ID for filtering.
+        tenant_id: Tenant ID for filtering (required — project-specific, no default).
 
     Returns:
         Dict with KG lookups suitable for RLM variables.

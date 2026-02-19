@@ -268,7 +268,7 @@ def _discover_or_fallback(
 
 
 # ── Multi-Service Configuration ───────────────────────────────────
-# Static: BRAIN_CONFIGS="shared=localhost:50051,nszu=localhost:50053"
+# Static: BRAIN_CONFIGS="shared=localhost:50051,project_a=localhost:50053"
 # Auto-discovery: services register in Redis, View discovers them.
 # Fallback: single CONTEXT_*_URL from env.
 
