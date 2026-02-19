@@ -93,7 +93,7 @@ def main():
             sys.exit(0)
     else:
         # --- gRPC service mode (default) ---
-        from .service import serve
+        from .server import serve
 
         asyncio.run(serve())
 

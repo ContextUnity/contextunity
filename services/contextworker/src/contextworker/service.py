@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import signal
-
 import grpc
 from contextcore import ContextUnit, extract_token_from_grpc_metadata, get_context_unit_logger
 
@@ -47,7 +44,13 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc els
         self.temporal_host = temporal_host or cfg.temporal_host
         self.brain_endpoint = brain_endpoint or cfg.brain_endpoint
         self._client = None
-        self._executor = SubAgentExecutor(brain_endpoint=self.brain_endpoint)
+
+        from .core.brain_token import get_brain_service_token
+
+        self._executor = SubAgentExecutor(
+            brain_endpoint=self.brain_endpoint,
+            token=get_brain_service_token(),
+        )
 
     async def get_client(self):
         """Get or create Temporal client."""
@@ -391,74 +394,4 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer if worker_pb2_grpc els
             return error_unit.to_protobuf()
 
 
-async def serve():
-    """Start the gRPC server for Worker Service."""
-    from contextcore import (
-        get_context_unit_logger,
-        load_shared_config_from_env,
-        setup_logging,
-    )
-    from contextcore.security import get_security_interceptors, shield_status
-
-    if worker_pb2_grpc is None:
-        logger.error("worker_pb2_grpc not found. Run compile_protos.sh in contextcore to generate.")
-        return
-
-    config = load_shared_config_from_env()
-    setup_logging(config=config, service_name="contextworker")
-    svc_logger = get_context_unit_logger(__name__)
-
-    server = grpc.aio.server(interceptors=get_security_interceptors())
-
-    # Log security status
-    sec = shield_status()
-    sec_log = svc_logger.info if sec["security_enabled"] else svc_logger.warning
-    sec_log(
-        "Security: enabled=%s, shield=%s",
-        sec["security_enabled"],
-        "active" if sec["shield_active"] else "not installed",
-    )
-
-    # Register Worker Service
-    worker_service = WorkerService()
-    worker_pb2_grpc.add_WorkerServiceServicer_to_server(worker_service, server)
-    svc_logger.info("Worker Service registered")
-
-    port = get_config().worker_port
-
-    from contextcore.grpc_utils import create_server_credentials
-
-    tls_creds = create_server_credentials()
-    if tls_creds:
-        server.add_secure_port(f"[::]:{port}", tls_creds)
-        svc_logger.info("Worker Service starting on :%s with TLS", port)
-    else:
-        server.add_insecure_port(f"[::]:{port}")
-        svc_logger.info("Worker Service starting on :%s (ContextUnit Protocol)", port)
-    await server.start()
-
-    # Graceful shutdown on SIGINT/SIGTERM
-    loop = asyncio.get_running_loop()
-    stop_event = asyncio.Event()
-
-    def _shutdown_handler():
-        svc_logger.info("Shutdown signal received, stopping Worker...")
-        stop_event.set()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, _shutdown_handler)
-
-    await stop_event.wait()
-    svc_logger.info("Stopping gRPC server (5s grace)...")
-    await server.stop(grace=5)
-    svc_logger.info("Worker server stopped.")
-
-
-if __name__ == "__main__":
-    import asyncio
-
-    # Config (and .env) loaded via get_config() when serve() runs
-    asyncio.run(serve())
-
-
-__all__ = ["WorkerService", "serve"]
+__all__ = ["WorkerService"]

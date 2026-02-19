@@ -50,8 +50,10 @@ async def run_retention(
     """
     from contextcore import BrainClient
 
+    from contextworker.core.brain_token import get_brain_service_token
+
     start = datetime.now()
-    brain = BrainClient(host=brain_endpoint, mode="grpc")
+    brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
 
     # 1. Get stats before
     stats_before = await brain.get_episode_stats(tenant_id=tenant_id)
