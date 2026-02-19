@@ -1,33 +1,9 @@
-"""Unified security integration for ContextUnity services.
+"""Security guard — configuration, guard result, and unified check entrypoint.
 
-This module provides a single integration point that services use for:
-1. **Token validation** (always available via contextcore)
-2. **Shield firewall** (auto-activates when contextshield is installed)
-
-Architecture:
-    contextcore.security provides gRPC interceptors and helpers.
-    When contextshield is installed, it automatically activates the
-    firewall (prompt injection, PII, RAG validation). When not
-    installed, only basic token validation runs.
-
-Usage (in any service):
-    from contextcore.security import get_security_interceptors
-
-    server = grpc.aio.server(interceptors=get_security_interceptors())
-
-    # Or use the guard directly in a handler:
-    from contextcore.security import security_guard
-
-    async def MyMethod(self, request, context):
-        token = security_guard.validate_token(context)
-        result = await security_guard.check_input(user_input)
-        if result.blocked:
-            context.abort(grpc.StatusCode.PERMISSION_DENIED, result.reason)
-
-Configuration (env vars):
-    CONTEXT_SECURITY_ENABLED=true       # Master switch (default: false)
-    CONTEXTSHIELD_ENABLED=true          # Shield firewall (default: true if installed)
-    CONTEXTSHIELD_FAIL_OPEN=false       # Allow on Shield errors (default: false)
+Provides:
+- ``SecurityConfig`` — dataclass for security switches (token, shield, fail-open).
+- ``GuardResult`` — result from security checks (allowed/blocked).
+- ``SecurityGuard`` — unified guard that combines token validation and Shield firewall.
 """
 
 from __future__ import annotations
@@ -36,15 +12,12 @@ import importlib.util
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Optional
 
 import grpc
 
-from .token_utils import extract_token_from_grpc_metadata
-from .tokens import ContextToken
-
-if TYPE_CHECKING:
-    pass
+from ..token_utils import extract_token_from_grpc_metadata
+from ..tokens import ContextToken
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +25,7 @@ logger = logging.getLogger(__name__)
 _SHIELD_AVAILABLE = importlib.util.find_spec("contextshield") is not None
 
 
-# =========================================
-# Configuration
-# =========================================
+# ── Configuration ────────────────────────────────────────────────
 
 
 @dataclass
@@ -99,9 +70,7 @@ class SecurityConfig:
             self.fail_open = env_fail.lower() in _TRUTHY
 
 
-# =========================================
-# Guard Result
-# =========================================
+# ── Guard Result ─────────────────────────────────────────────────
 
 
 @dataclass
@@ -118,9 +87,7 @@ class GuardResult:
         return not self.allowed
 
 
-# =========================================
-# Security Guard — unified check entrypoint
-# =========================================
+# ── Security Guard ───────────────────────────────────────────────
 
 
 class SecurityGuard:
@@ -259,121 +226,9 @@ class SecurityGuard:
         return result
 
 
-# =========================================
-# gRPC Interceptor — server-side auth
-# =========================================
-
-
-class TokenValidationInterceptor(grpc.aio.ServerInterceptor):
-    """gRPC server interceptor for automatic token validation.
-
-    Extracts ContextToken from metadata and validates it.
-    Aborts with UNAUTHENTICATED if security is enabled and token is
-    missing/expired. Skips methods listed in skip_methods.
-
-    Usage:
-        interceptor = TokenValidationInterceptor(config)
-        server = grpc.aio.server(interceptors=[interceptor])
-    """
-
-    def __init__(self, config: SecurityConfig | None = None) -> None:
-        self._config = config or SecurityConfig()
-
-    async def intercept_service(self, continuation, handler_call_details) -> grpc.RpcMethodHandler:
-        """Intercept incoming gRPC calls for token validation."""
-        if not self._config.security_enabled:
-            return await continuation(handler_call_details)
-
-        # Skip health checks and other exempt methods
-        method = handler_call_details.method or ""
-        for skip in self._config.skip_methods:
-            if skip in method:
-                return await continuation(handler_call_details)
-
-        return await continuation(handler_call_details)
-
-
-# =========================================
-# Factory — one-liner for services
-# =========================================
-
-# Module-level singleton (lazily created)
-_guard: SecurityGuard | None = None
-
-
-def get_security_guard(config: SecurityConfig | None = None) -> SecurityGuard:
-    """Get or create the singleton SecurityGuard.
-
-    Args:
-        config: Security configuration (used only on first call).
-
-    Returns:
-        SecurityGuard instance.
-    """
-    global _guard
-    if _guard is None:
-        _guard = SecurityGuard(config)
-    return _guard
-
-
-def reset_security_guard() -> None:
-    """Reset the singleton (for testing)."""
-    global _guard
-    _guard = None
-
-
-def get_security_interceptors(
-    config: SecurityConfig | None = None,
-) -> list[grpc.aio.ServerInterceptor]:
-    """Get gRPC server interceptors for security.
-
-    Returns a list of interceptors to pass to grpc.aio.server().
-    Currently returns TokenValidationInterceptor.
-
-    Args:
-        config: Security configuration.
-
-    Returns:
-        List of gRPC interceptors.
-
-    Usage:
-        server = grpc.aio.server(interceptors=get_security_interceptors())
-    """
-    cfg = config or SecurityConfig()
-    interceptors: list[grpc.aio.ServerInterceptor] = []
-
-    if cfg.security_enabled:
-        interceptors.append(TokenValidationInterceptor(cfg))
-
-    return interceptors
-
-
-def shield_status() -> dict[str, Any]:
-    """Get current Shield integration status.
-
-    Returns:
-        Dict with shield_installed, shield_active, security_enabled.
-    """
-    guard = get_security_guard()
-    return {
-        "shield_installed": _SHIELD_AVAILABLE,
-        "shield_active": guard.shield_active,
-        "security_enabled": guard._config.security_enabled,
-        "fail_open": guard._config.fail_open,
-    }
-
-
 __all__ = [
-    # Config
-    "SecurityConfig",
-    # Guard
-    "SecurityGuard",
     "GuardResult",
-    "get_security_guard",
-    "reset_security_guard",
-    # Interceptors
-    "TokenValidationInterceptor",
-    "get_security_interceptors",
-    # Status
-    "shield_status",
+    "SecurityConfig",
+    "SecurityGuard",
+    "_SHIELD_AVAILABLE",
 ]

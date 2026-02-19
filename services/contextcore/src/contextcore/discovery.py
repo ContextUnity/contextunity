@@ -18,9 +18,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Optional
+
+from .config import load_shared_config_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -48,14 +49,23 @@ class ServiceInfo:
 
 
 def _get_prefix() -> str:
-    return os.getenv("SERVICE_DISCOVERY_PREFIX", DEFAULT_PREFIX)
+    """Get service discovery key prefix from shared config."""
+    config = load_shared_config_from_env()
+    return getattr(config, "service_discovery_prefix", None) or DEFAULT_PREFIX
 
 
 def _get_ttl() -> int:
-    try:
-        return int(os.getenv("SERVICE_DISCOVERY_TTL", str(DEFAULT_TTL)))
-    except ValueError:
-        return DEFAULT_TTL
+    """Get service discovery TTL from shared config."""
+    config = load_shared_config_from_env()
+    ttl = getattr(config, "service_discovery_ttl", None)
+    return int(ttl) if ttl else DEFAULT_TTL
+
+
+def _get_redis_url(redis_url: str | None) -> str | None:
+    """Resolve Redis URL from explicit arg or shared config."""
+    if redis_url:
+        return redis_url
+    return load_shared_config_from_env().redis_url
 
 
 def _redis_key(service: str, instance: str) -> str:
@@ -94,7 +104,7 @@ async def register_service(
         logger.debug("redis not installed — service discovery registration skipped")
         return None
 
-    url = redis_url or os.getenv("REDIS_URL")
+    url = _get_redis_url(redis_url)
     if not url:
         logger.debug("REDIS_URL not set — service discovery registration skipped")
         return None
@@ -150,7 +160,7 @@ async def deregister_service(
     except ImportError:
         return
 
-    url = redis_url or os.getenv("REDIS_URL")
+    url = _get_redis_url(redis_url)
     if not url:
         return
 
@@ -192,7 +202,7 @@ def discover_services(
         logger.debug("redis not installed — service discovery unavailable")
         return []
 
-    url = redis_url or os.getenv("REDIS_URL")
+    url = _get_redis_url(redis_url)
     if not url:
         return []
 
@@ -255,10 +265,202 @@ def discover_endpoints(
     }
 
 
+# ── Project Registry (VULN-4 Layer C: server-side ownership) ────────
+
+
+PROJECTS_PREFIX = "contextunity:projects"
+
+
+def _project_key(project_id: str) -> str:
+    return f"{PROJECTS_PREFIX}:{project_id}"
+
+
+def register_project(
+    project_id: str,
+    owner_tenant: str,
+    *,
+    tools: list[str] | None = None,
+    redis_url: str | None = None,
+) -> bool:
+    """Register a project in the global project registry.
+
+    Called during RegisterTools. Stores who owns the project so Router
+    can verify ownership on subsequent requests.
+
+    If project is already registered by a DIFFERENT owner, returns False
+    (ownership conflict). Same owner re-registering is idempotent.
+
+    Args:
+        project_id: Project identifier (e.g. "nszu")
+        owner_tenant: Tenant that owns this project (from token.allowed_tenants)
+        tools: List of tool names being registered
+        redis_url: Redis URL (defaults to REDIS_URL env var)
+
+    Returns:
+        True if registered successfully, False if ownership conflict.
+    """
+    try:
+        import redis as redis_sync
+    except ImportError:
+        logger.warning(
+            "Project registry: redis not installed — ownership enforcement DISABLED for '%s'. "
+            "Install redis to enable project hijack protection.",
+            project_id,
+        )
+        return True  # Graceful degradation — visible in logs
+
+    url = _get_redis_url(redis_url)
+    if not url:
+        logger.warning(
+            "Project registry: REDIS_URL not configured — ownership enforcement DISABLED for '%s'. "
+            "Set REDIS_URL to enable project hijack protection.",
+            project_id,
+        )
+        return True  # Graceful degradation — visible in logs
+
+    key = _project_key(project_id)
+    try:
+        r = redis_sync.from_url(url, decode_responses=True)
+        existing = r.get(key)
+
+        if existing:
+            data = json.loads(existing)
+            existing_owner = data.get("owner_tenant", "")
+            if existing_owner and existing_owner != owner_tenant:
+                logger.warning(
+                    "Project registry: ownership conflict for '%s' — registered owner='%s', attempted owner='%s'",
+                    project_id,
+                    existing_owner,
+                    owner_tenant,
+                )
+                r.close()
+                return False
+
+        # Register or update
+        value = json.dumps(
+            {
+                "project_id": project_id,
+                "owner_tenant": owner_tenant,
+                "tools": tools or [],
+            }
+        )
+        r.set(key, value)  # No TTL — projects are permanent until deregistered
+        r.close()
+
+        logger.info(
+            "Project registry: registered '%s' owner='%s' tools=%s",
+            project_id,
+            owner_tenant,
+            tools or [],
+        )
+        return True
+
+    except Exception as e:
+        logger.warning("Project registry failed: %s", e)
+        return True  # Graceful degradation
+
+
+def verify_project_owner(
+    project_id: str,
+    claimed_tenant: str,
+    *,
+    redis_url: str | None = None,
+) -> bool:
+    """Verify that claimed_tenant owns project_id.
+
+    Returns True if:
+    - Project is registered and owned by claimed_tenant
+    - Project is not registered (first-time registration allowed)
+    - Redis is unavailable (graceful degradation)
+
+    Returns False if:
+    - Project is registered but owned by a DIFFERENT tenant
+
+    Args:
+        project_id: Project to verify
+        claimed_tenant: Tenant claiming ownership
+        redis_url: Redis URL override
+    """
+    try:
+        import redis as redis_sync
+    except ImportError:
+        logger.warning(
+            "Project ownership check: redis not installed — SKIPPING verification for '%s:%s'. "
+            "Install redis to enable project hijack protection.",
+            project_id,
+            claimed_tenant,
+        )
+        return True  # Graceful degradation — visible in logs
+
+    url = _get_redis_url(redis_url)
+    if not url:
+        logger.warning(
+            "Project ownership check: REDIS_URL not configured — SKIPPING verification for '%s:%s'. "
+            "Set REDIS_URL to enable project hijack protection.",
+            project_id,
+            claimed_tenant,
+        )
+        return True  # Graceful degradation — visible in logs
+
+    try:
+        r = redis_sync.from_url(url, decode_responses=True)
+        raw = r.get(_project_key(project_id))
+        r.close()
+
+        if not raw:
+            return True  # First-time registration allowed
+
+        data = json.loads(raw)
+        owner = data.get("owner_tenant", "")
+        return not owner or owner == claimed_tenant
+
+    except Exception as e:
+        logger.warning("Project ownership verification failed: %s", e)
+        return True  # Graceful degradation
+
+
+def get_registered_projects(
+    redis_url: str | None = None,
+) -> list[dict]:
+    """List all registered projects. Used by ContextView admin dashboard.
+
+    Returns:
+        List of project registry entries.
+    """
+    try:
+        import redis as redis_sync
+    except ImportError:
+        return []
+
+    url = _get_redis_url(redis_url)
+    if not url:
+        return []
+
+    try:
+        r = redis_sync.from_url(url, decode_responses=True)
+        keys = r.keys(f"{PROJECTS_PREFIX}:*")
+        projects = []
+        for key in keys:
+            raw = r.get(key)
+            if raw:
+                try:
+                    projects.append(json.loads(raw))
+                except json.JSONDecodeError:
+                    pass
+        r.close()
+        return projects
+    except Exception as e:
+        logger.warning("Project registry list failed: %s", e)
+        return []
+
+
 __all__ = [
     "ServiceInfo",
     "register_service",
     "deregister_service",
     "discover_services",
     "discover_endpoints",
+    "register_project",
+    "verify_project_owner",
+    "get_registered_projects",
 ]

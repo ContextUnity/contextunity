@@ -193,6 +193,54 @@ uv run pytest tests/ -v
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
 - Doc site: [contextcore.dev](https://contextcore.dev)
 
+## Security
+
+ContextCore provides the security primitives used by all ContextUnity services.
+See [Security Architecture](../../docs/security_architecture.md) for the full model.
+
+### ContextToken
+
+Capability-based access tokens with:
+- **`permissions`** — capability strings (`brain:read`, `tools:register:project_id`, `admin:all`)
+- **`allowed_tenants`** — tenant isolation (empty = admin access to all)
+- **`user_id` / `agent_id`** — identity tracking
+- **`exp_unix`** — TTL-based expiration
+
+### Permission Model
+
+Hierarchical permission format: `{domain}:{action}[:{resource}]`
+
+```python
+from contextcore.permissions import Permissions, has_registration_access
+
+# Static constants
+Permissions.BRAIN_READ         # "brain:read"
+Permissions.TOOLS_REGISTER     # "tools:register" (any project)
+
+# Builders
+Permissions.register("acme")   # "tools:register:acme" (project-specific)
+Permissions.tool("sql", "read") # "tool:sql:read"
+
+# Checks
+has_registration_access(("tools:register:acme",), "acme")  # True
+has_registration_access(("tools:register:acme",), "other")  # False
+has_registration_access(("tools:register",), "anything")   # True (generic)
+```
+
+### Service Discovery & Project Registry
+
+Redis-based infrastructure in `discovery.py`:
+
+| Function | Purpose |
+|----------|---------|
+| `register_service()` | Service heartbeat registration |
+| `discover_services()` | Find running service instances |
+| `register_project()` | Store project ownership in Redis |
+| `verify_project_owner()` | Check if tenant owns a project |
+| `get_registered_projects()` | List all registered projects |
+
+All functions degrade gracefully when Redis is unavailable.
+
 ## ContextUnity Ecosystem
 
 ContextCore is the kernel of the [ContextUnity](https://contextunity.dev) service mesh:

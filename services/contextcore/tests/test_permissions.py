@@ -17,6 +17,7 @@ from contextcore import (
     expand_permissions,
     extract_tool_names,
     has_graph_access,
+    has_registration_access,
     has_tool_access,
     has_tool_scope_access,
 )
@@ -697,3 +698,62 @@ class TestDefaultToolPolicies:
 
     def test_cmd_has_denied_patterns(self) -> None:
         assert len(DEFAULT_TOOL_POLICIES["execute_cmd"].denied_patterns) > 0
+
+
+class TestRegistrationPermissions:
+    """Tests for registration permission builder and access check."""
+
+    def test_register_builder(self) -> None:
+        """Permissions.register() creates tools:register:{id} permission."""
+        assert Permissions.register("nszu") == "tools:register:nszu"
+        assert Permissions.register("traverse") == "tools:register:traverse"
+
+    def test_register_constant(self) -> None:
+        """TOOLS_REGISTER constant is the generic form."""
+        assert Permissions.TOOLS_REGISTER == "tools:register"
+
+    def test_generic_grants_all(self) -> None:
+        """Generic tools:register grants registration for any project."""
+        perms = (Permissions.TOOLS_REGISTER,)
+        assert has_registration_access(perms, "nszu") is True
+        assert has_registration_access(perms, "traverse") is True
+        assert has_registration_access(perms, "anything") is True
+
+    def test_project_specific_grants_only_that_project(self) -> None:
+        """Project-specific permission grants only that project."""
+        perms = (Permissions.register("nszu"),)
+        assert has_registration_access(perms, "nszu") is True
+        assert has_registration_access(perms, "traverse") is False
+        assert has_registration_access(perms, "acme") is False
+
+    def test_admin_all_grants_registration(self) -> None:
+        """admin:all grants registration for any project."""
+        perms = (Permissions.ADMIN_ALL,)
+        assert has_registration_access(perms, "nszu") is True
+        assert has_registration_access(perms, "anything") is True
+
+    def test_no_registration_permission(self) -> None:
+        """Non-registration permissions don't grant registration."""
+        perms = (Permissions.BRAIN_READ, Permissions.MEMORY_WRITE)
+        assert has_registration_access(perms, "nszu") is False
+
+    def test_empty_permissions(self) -> None:
+        """Empty permissions deny registration."""
+        assert has_registration_access((), "nszu") is False
+
+    def test_multiple_project_permissions(self) -> None:
+        """Multiple project-specific permissions work independently."""
+        perms = (Permissions.register("nszu"), Permissions.register("traverse"))
+        assert has_registration_access(perms, "nszu") is True
+        assert has_registration_access(perms, "traverse") is True
+        assert has_registration_access(perms, "acme") is False
+
+    def test_with_token(self) -> None:
+        """Registration permission works with ContextToken."""
+        token = ContextToken(
+            token_id="test",
+            permissions=(Permissions.register("nszu"),),
+            allowed_tenants=("nszu",),
+        )
+        assert has_registration_access(token.permissions, "nszu") is True
+        assert has_registration_access(token.permissions, "acme") is False
