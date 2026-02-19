@@ -775,17 +775,22 @@ ansible-vault encrypt nszu/deploy/ansible/group_vars/all/secrets.yml
 | `plans/zero/done/high_pii_masking_gateway.md` | ContextZero architecture, session lifecycle | ✅ Done |
 | `plans/zero/done/high_privacy_proxy_persona_engine.md` | Ephemeral key design | ✅ Done |
 
-### Консолідація планів
+### Консолідація планів (✅ виконана 2026-02-19)
 
-Наступні плани можна **об'єднати** в цей документ або позначити як `superseded`:
-- `plans/shield/done/high_rag_chatbot_security_hardening.md` → Розділ 2 цього плану
-- `plans/shield/done/high_rag_security_hardening.md` → Розділ 2 (дублюється)
-- `plans/infra/medium_mtls_grpc.md` → Статус "Done" + посилання
+| Файл | Дія | Статус |
+|------|-----|--------|
+| `plans/shield/done/high_rag_security_hardening.md` | **SUPERSEDED** — поглинуто §2 цього плану | ✅ Done |
+| `plans/shield/done/high_rag_chatbot_security_hardening.md` | **CONSOLIDATED** — зберігається як детальний implementation reference, стратегія тут | ✅ Done |
+| `plans/infra/medium_mtls_grpc.md` | Статус оновлено на **Done** + deployment summary | ✅ Done |
 
 **НЕ об'єднуємо** (занадто детальні, залишаємо окремо):
-- `plans/shield/high_secrets_vault_and_encryption.md` — 1199 рядків, конкретна реалізація
-- `plans/router/high_runtime_dispatcher_and_sandboxes.md` — детальна архітектура sandbox
-- `plans/token-enforcement-plan.md` — окремий домен, детальний tracking
+
+| Файл | Причина |
+|------|---------|
+| `plans/shield/high_secrets_vault_and_encryption.md` | ~1200 рядків, конкретна реалізація PgSecretStore + KMS |
+| `plans/router/high_runtime_dispatcher_and_sandboxes.md` | Детальна архітектура sandbox, Temporal workflows |
+| `plans/token-enforcement-plan.md` | Окремий домен (mesh auth), детальний step-by-step tracking |
+| `plans/unity/high_platform_security_and_licensing.md` | Нутка компіляція + license signing — окрема тема |
 
 ---
 

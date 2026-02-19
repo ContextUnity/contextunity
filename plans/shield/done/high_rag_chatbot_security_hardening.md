@@ -1,5 +1,11 @@
 # RAG / Chatbot Security Hardening (Prompt Injection, RAG Isolation, Monitoring)
 
+> 📌 **CONSOLIDATED** — Strategy and status are tracked in:
+> `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` §2 (Шар 1 — RAG Poisoning)
+>
+> This file is the **detailed implementation reference** (Phases 1–7, code examples).
+> Read this when you are implementing, not when you are planning.
+
 This plan adds defense-in-depth controls for a **LangGraph + RAG** system running on **Google Cloud Vertex AI**, with **Langfuse** observability.
 
 It complements (does not replace) `../archive/high_contextrouter_rag_security.md` (internal authorization / least-privilege tool access).

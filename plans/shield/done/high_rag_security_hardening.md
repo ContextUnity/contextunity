@@ -1,5 +1,9 @@
 # Security Hardening for RAG (Enterprise)
 
+> ⚠️ **SUPERSEDED** — This document is absorbed into the Master Plan.
+> See: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` §2 (RAG Poisoning / Шар 1)
+> Original content preserved below for historical reference.
+
 ## Summary
 
 This plan is the **enterprise baseline** for:

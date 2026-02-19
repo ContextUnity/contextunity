@@ -1,7 +1,17 @@
 # mTLS for Internal gRPC Services
 
-## Status: PLANNED
-## Priority: MEDIUM (all services already on private network 192.168.77.x)
+## Status: ✅ DONE (deployed 2026-02-19)
+## Priority: MEDIUM (all services on private network 192.168.77.x)
+
+> **Summary of deployment:**
+> - `grpc_tls_enabled: true` в `infrastructure/ansible/inventory/group_vars/all/vars.yml`
+> - `roles/cu_service/tasks/tls.yml` — deploys CA, service cert, client cert per service
+> - All services use `create_channel()` / `create_channel_sync()` (TLS-aware)
+> - All servers use `create_server_credentials()` toggle
+> - NSZU: `grpc_tls_enabled: true` у `nszu/deploy/ansible/inventory/hosts.yml`
+>
+> Tracked in: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` (L4 — Transport layer ✅)
+> Verification audit: `plans/router/high_secure_tool_enforcement.md` § "Audit Findings (2026-02-19)"
 
 ## Overview
 
