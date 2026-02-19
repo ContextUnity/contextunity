@@ -231,6 +231,42 @@ uv run pytest tests/ -v
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
 - Doc site: [contextbrain.dev](https://contextbrain.dev)
 
+## Security
+
+ContextBrain enforces multi-layer tenant isolation.
+See [Security Architecture](../../docs/security_architecture.md) for the full model.
+
+### Token Verification
+
+Every gRPC call is verified via `TokenValidationInterceptor`:
+- Signature verification (Ed25519 / UnsignedBackend)
+- `token.allowed_tenants` must include the requested `tenant_id`
+- `BrainPermissionInterceptor` enforces domain-level permissions (`brain:read`, `brain:write`)
+
+### Database-Level Isolation (RLS)
+
+PostgreSQL Row-Level Security ensures that even if application-level checks are bypassed,
+data cannot leak between tenants:
+
+```sql
+-- Every query is scoped by:
+SET LOCAL app.current_tenant = '{tenant_id}';
+
+-- RLS policy on all 10 tenant tables:
+USING (tenant_id = current_setting('app.current_tenant', true))
+```
+
+- `brain_app` role: RLS enforced (used by service)
+- `brain_admin` role: BYPASSRLS (used by ContextView dashboard)
+- Wildcard `'*'` for admin access (ContextView)
+
+### Storage Layer
+
+`tenant_connection()` context manager:
+- Sets `app.current_tenant` on every connection from the pool
+- Fails closed — empty `tenant_id` raises `ValueError`
+- All store mixins use this for every database operation
+
 ## ContextUnity Ecosystem
 
 ContextBrain is the semantic memory layer of the [ContextUnity](https://contextunity.dev) service mesh:

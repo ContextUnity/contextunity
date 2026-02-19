@@ -23,8 +23,7 @@ class GraphMixin:
         if not tenant_id:
             raise ValueError("tenant_id is required")
 
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             async with conn.transaction():
                 for node in nodes:
                     await execute(
@@ -94,8 +93,7 @@ class GraphMixin:
         """
         from ..kg_queries import graph_search as _graph_search
 
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             return await _graph_search(
                 conn=conn,
                 tenant_id=tenant_id,

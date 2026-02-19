@@ -43,7 +43,7 @@ async def serve():
     from .interceptors import BrainPermissionInterceptor
 
     interceptors = list(get_security_interceptors())
-    interceptors.append(BrainPermissionInterceptor(security_enabled=brain_config.security.enabled))
+    interceptors.append(BrainPermissionInterceptor())
 
     server = grpc.aio.server(interceptors=interceptors)
 

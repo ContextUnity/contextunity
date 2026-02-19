@@ -22,8 +22,7 @@ class EpisodesMixin:
         session_id: str | None = None,
     ) -> None:
         """Add an episodic event."""
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             await execute(
                 conn,
                 """
@@ -45,8 +44,7 @@ class EpisodesMixin:
         self, *, user_id: str, tenant_id: str, limit: int = 5
     ) -> List[dict]:
         """Get recent episodes for a user."""
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             return await fetch_all(
                 conn,
                 """
@@ -68,8 +66,7 @@ class EpisodesMixin:
         source_id: str | None = None,
     ) -> None:
         """Upsert a user fact."""
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             await execute(
                 conn,
                 """
@@ -99,17 +96,16 @@ class EpisodesMixin:
 
         Returns list of dicts with: fact_key, fact_value, confidence, updated_at.
         """
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             return await fetch_all(
                 conn,
                 """
                 SELECT fact_key, fact_value, confidence, updated_at
                 FROM user_facts
-                WHERE user_id = %(user_id)s
+                WHERE tenant_id = %(tenant_id)s AND user_id = %(user_id)s
                 ORDER BY updated_at DESC
             """,
-                {"user_id": user_id},
+                {"tenant_id": tenant_id, "user_id": user_id},
             )
 
     # ── Retention & Distillation ──
@@ -125,8 +121,7 @@ class EpisodesMixin:
 
         Returns list of dicts with: id, user_id, content, metadata, created_at.
         """
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             return await fetch_all(
                 conn,
                 """
@@ -151,8 +146,7 @@ class EpisodesMixin:
 
         Returns count of deleted rows.
         """
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             if episode_ids:
                 # Delete specific episodes (after distillation)
                 cur = await conn.execute(
@@ -180,8 +174,7 @@ class EpisodesMixin:
         tenant_id: str = "default",
     ) -> dict:
         """Get episode count and date range for a tenant."""
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             rows = await fetch_all(
                 conn,
                 """

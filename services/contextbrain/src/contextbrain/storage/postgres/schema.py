@@ -324,6 +324,105 @@ def _constraint_upgrades() -> List[str]:
     ]
 
 
+def _rls_policies() -> List[str]:
+    """Row-Level Security policies for tenant isolation.
+
+    Defence-in-depth (Layer 2): even if application-level tenant checks
+    are bypassed, PostgreSQL itself blocks cross-tenant data access.
+
+    Architecture:
+        - ``brain_app`` role: used by gRPC handlers, RLS enforced
+        - ``brain_admin`` role: used by ContextView dashboard, bypasses RLS
+        - Every query sets ``SET LOCAL app.current_tenant = '<tenant_id>'``
+          before executing — this is done in the Brain gRPC interceptor.
+
+    All statements are idempotent (IF NOT EXISTS / OR REPLACE / DROP IF EXISTS).
+    """
+    # All tables that have tenant_id column
+    tenant_tables = [
+        "knowledge_nodes",
+        "knowledge_edges",
+        "knowledge_aliases",
+        "episodic_events",
+        "user_facts",
+        "agent_traces",
+        "catalog_taxonomy",
+        "news_raw",
+        "news_facts",
+        "news_posts",
+    ]
+
+    stmts: list[str] = []
+
+    # 1. Create app role (non-superuser, no BYPASSRLS)
+    stmts.append("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                CREATE ROLE brain_app NOLOGIN;
+                RAISE NOTICE 'Created role brain_app';
+            END IF;
+        END
+        $$;
+    """)
+
+    # 2. Create admin role (bypasses RLS for ContextView dashboard)
+    stmts.append("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
+                CREATE ROLE brain_admin NOLOGIN BYPASSRLS;
+                RAISE NOTICE 'Created role brain_admin';
+            END IF;
+        END
+        $$;
+    """)
+
+    # 3. Enable RLS and create policies for each tenant table
+    for table in tenant_tables:
+        policy_name = f"{table}_tenant_isolation"
+
+        # Enable RLS (idempotent — no-op if already enabled)
+        stmts.append(f"ALTER TABLE IF EXISTS {table} ENABLE ROW LEVEL SECURITY;")
+
+        # Force RLS even for table owner (important!)
+        stmts.append(f"ALTER TABLE IF EXISTS {table} FORCE ROW LEVEL SECURITY;")
+
+        # Drop old policy (idempotent) then create
+        stmts.append(f"DROP POLICY IF EXISTS {policy_name} ON {table};")
+
+        # Policy: rows visible only when tenant_id matches session variable
+        # current_setting('app.current_tenant', true) returns NULL if not set,
+        # which means NO rows visible (fail-closed).
+        stmts.append(f"""
+            CREATE POLICY {policy_name} ON {table}
+                USING (
+                    tenant_id = current_setting('app.current_tenant', true)
+                    OR current_setting('app.current_tenant', true) = '*'
+                )
+                WITH CHECK (
+                    tenant_id = current_setting('app.current_tenant', true)
+                );
+        """)
+
+        # Grant table access to brain_app role
+        stmts.append(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO brain_app;")
+
+        # Grant full access to brain_admin (bypasses RLS via BYPASSRLS flag)
+        stmts.append(f"GRANT ALL ON {table} TO brain_admin;")
+
+    return stmts
+
+
+def build_rls_sql() -> Sequence[str]:
+    """Return RLS policy statements for tenant isolation.
+
+    Called as a separate step in ensure_schema AFTER table creation.
+    Requires the connection user to be a superuser or table owner.
+    """
+    return _rls_policies()
+
+
 def build_extension_sql() -> Sequence[str]:
     """Return CREATE EXTENSION statements (require superuser)."""
     return _extension_statements()
@@ -374,4 +473,4 @@ def build_column_backfill_sql() -> Sequence[str]:
     return stmts
 
 
-__all__ = ["build_extension_sql", "build_schema_sql", "build_column_backfill_sql"]
+__all__ = ["build_extension_sql", "build_schema_sql", "build_column_backfill_sql", "build_rls_sql"]

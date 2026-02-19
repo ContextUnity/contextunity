@@ -32,8 +32,7 @@ class TracesMixin:
             Generated trace UUID.
         """
         trace_id = str(uuid.uuid4())
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             await execute(
                 conn,
                 """
@@ -101,8 +100,7 @@ class TracesMixin:
 
         where = " AND ".join(conditions)
 
-        pool = await self._get_pool()
-        async with pool.connection() as conn:
+        async with await self.tenant_connection(tenant_id) as conn:
             return await fetch_all(
                 conn,
                 f"""

@@ -5,12 +5,11 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from contextcore import ContextToken
+from contextcore.security import check_permission
+from contextcore.security.interceptors import _extract_rpc_name, _should_skip
 
 from contextbrain.service.interceptors import (
     RPC_PERMISSION_MAP,
-    _extract_rpc_name,
-    _should_skip,
-    check_permission,
 )
 
 # ── _extract_rpc_name ──
