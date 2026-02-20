@@ -38,7 +38,7 @@ class SubAgentOrchestrator:
         Returns:
             Aggregated results
         """
-        logger.info(f"Orchestrating {len(tasks)} sub-agents with strategy: {strategy}")
+        logger.info("Orchestrating %s sub-agents with strategy: %s", len(tasks), strategy)
 
         if strategy == "parallel":
             return await self._orchestrate_parallel(
@@ -177,7 +177,7 @@ class SubAgentOrchestrator:
         """Wait for sub-agents to complete."""
         # TODO: Implement actual monitoring via Worker gRPC
         # For now, return placeholder
-        logger.info(f"Waiting for {len(subagent_ids)} sub-agents to complete")
+        logger.info("Waiting for %s sub-agents to complete", len(subagent_ids))
 
         # Placeholder: would call Worker GetSubAgentStatus
         return [

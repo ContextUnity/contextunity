@@ -62,7 +62,7 @@ class DispatcherService:
                         checkpointer = RedisCheckpointSaver()
                         logger.info("Checkpointing enabled with Redis")
                 except Exception as e:
-                    logger.warning(f"Failed to initialize checkpointing: {e}")
+                    logger.warning("Failed to initialize checkpointing: %s", e)
 
             self._graph = compile_dispatcher_graph(checkpointer=checkpointer)
             self._initialized = True

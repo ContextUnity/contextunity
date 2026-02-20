@@ -77,7 +77,7 @@ def cli(ctx, verbose, config_path):
             scan(Path(plugin_path))
         except Exception as e:
             logger = logging.getLogger(__name__)
-            logger.warning(f"Failed to scan plugin directory {plugin_path}: {e}")
+            logger.warning("Failed to scan plugin directory %s: %s", plugin_path, e)
 
 
 # Register builtin commands (side-effect imports)

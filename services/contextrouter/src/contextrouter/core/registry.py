@@ -288,7 +288,7 @@ def scan(plugin_dir: Path) -> list[Any]:
         List of loaded PluginContext instances.
     """
     if not plugin_dir.exists() or not plugin_dir.is_dir():
-        logger.debug(f"Plugin directory does not exist: {plugin_dir}")
+        logger.debug("Plugin directory does not exist: %s", plugin_dir)
         return []
 
     loaded: list[Any] = []
@@ -309,7 +309,7 @@ def scan(plugin_dir: Path) -> list[Any]:
             if ctx is not None:
                 loaded.append(ctx)
         except Exception as e:
-            logger.error(f"Failed to load plugin from {subdir}: {e}")
+            logger.error("Failed to load plugin from %s: %s", subdir, e)
 
     return loaded
 

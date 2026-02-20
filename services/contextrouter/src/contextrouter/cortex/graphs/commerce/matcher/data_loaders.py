@@ -204,12 +204,14 @@ class RLMDataLoader:
                             data.genders[kw.lower()] = value
 
         except Exception as e:
-            logger.error(f"Failed to load taxonomy from Brain: {e}")
+            logger.error("Failed to load taxonomy from Brain: %s", e)
 
         logger.info(
-            f"Loaded taxonomy: {len(data.categories)} categories, "
-            f"{len(data.colors)} colors, {len(data.sizes)} sizes, "
-            f"{len(data.genders)} genders"
+            "Loaded taxonomy: %s categories, %s colors, %s sizes, %s genders",
+            len(data.categories),
+            len(data.colors),
+            len(data.sizes),
+            len(data.genders),
         )
 
         return data
@@ -306,13 +308,15 @@ class RLMDataLoader:
                     data.product_attributes[product_id]["technologies"].append(tech)
 
         except Exception as e:
-            logger.error(f"Failed to load KG from Brain: {e}")
+            logger.error("Failed to load KG from Brain: %s", e)
 
         logger.info(
-            f"Loaded KG: {len(data.brand_products)} brands, "
-            f"{len(data.color_products)} colors, {len(data.gender_products)} genders, "
-            f"{len(data.technology_products)} technologies, "
-            f"{len(data.product_attributes)} products with attributes"
+            "Loaded KG: %s brands, %s colors, %s genders, %s technologies, %s products with attributes",
+            len(data.brand_products),
+            len(data.color_products),
+            len(data.gender_products),
+            len(data.technology_products),
+            len(data.product_attributes),
         )
 
         return data

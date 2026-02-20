@@ -91,7 +91,7 @@ async def spawn_subagent(
         )
 
         logger.info(
-            f"Spawned sub-agent {subagent_id} for task: {task.get('description', 'unknown')}"
+            "Spawned sub-agent %s for task: %s", subagent_id, task.get("description", "unknown")
         )
 
         return {
@@ -103,7 +103,7 @@ async def spawn_subagent(
         }
 
     except Exception as e:
-        logger.error(f"Failed to spawn sub-agent: {e}", exc_info=True)
+        logger.exception("Failed to spawn sub-agent: %s", e)
         return {
             "subagent_id": None,
             "status": "error",

@@ -100,5 +100,5 @@ async def link_or_queue_node(state: Dict[str, Any]) -> Dict[str, Any]:
         else:
             queued += 1
 
-    logger.info(f"Matcher: {auto_linked} auto-linked, {queued} queued for review")
+    logger.info("Matcher: %s auto-linked, %s queued for review", auto_linked, queued)
     return {"auto_linked": auto_linked, "queued": queued}

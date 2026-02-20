@@ -107,8 +107,9 @@ async def run_gardener_batch(
                     trace_id=trace_id,
                 )
                 fallback_count += 1
+                confidence_str = format(confidence, ".2f")
                 logger.info(
-                    f"Product {product_id} queued for agentic (confidence={confidence:.2f})"
+                    "Product %s queued for agentic (confidence=%s)", product_id, confidence_str
                 )
 
     # Complete batch
@@ -253,7 +254,7 @@ async def queue_for_manual_review(
         },
     )
 
-    logger.info(f"Product {product_id} queued for manual review: {reason}")
+    logger.info("Product %s queued for manual review: %s", product_id, reason)
 
     return {
         "status": "queued",

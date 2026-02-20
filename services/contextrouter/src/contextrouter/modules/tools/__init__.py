@@ -31,14 +31,14 @@ def _index_tool_in_brain(tool_instance: BaseTool) -> None:
     from contextrouter.core import get_core_config
 
     if not get_core_config().router.brain_index_tools:
-        logger.debug(f"Brain tool indexing disabled, skipping {tool_instance.name}")
+        logger.debug("Brain tool indexing disabled, skipping %s", tool_instance.name)
         return
 
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         # No running event loop (e.g., during tests) — skip async indexing
-        logger.debug(f"No event loop, skipping Brain indexing for {tool_instance.name}")
+        logger.debug("No event loop, skipping Brain indexing for %s", tool_instance.name)
         return
 
     # Run async indexing in background (coroutine created inside create_task)
@@ -111,10 +111,10 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
             source_type="procedural",
             metadata=metadata,
         )
-        logger.info(f"Indexed tool {tool_name} in Brain Procedural Memory (id: {item_id})")
+        logger.info("Indexed tool %s in Brain Procedural Memory (id: %s)", tool_name, item_id)
 
     except Exception as e:
-        logger.warning(f"Failed to index tool {tool_instance.name} in Brain: {e}", exc_info=True)
+        logger.warning("Failed to index tool %s in Brain: %s", tool_instance.name, e, exc_info=True)
 
 
 def register_tool(
@@ -202,9 +202,9 @@ def discover_all_tools() -> list[SecureTool]:
                         instance = obj()
                         tools.append(instance)
                     except Exception as e:
-                        logger.debug(f"Could not instantiate tool {name}: {e}")
+                        logger.debug("Could not instantiate tool %s: %s", name, e)
     except ImportError as e:
-        logger.debug(f"Could not import connector modules: {e}")
+        logger.debug("Could not import connector modules: %s", e)
 
     # Discover tools from commerce modules
     try:
@@ -276,7 +276,7 @@ def discover_all_tools() -> list[SecureTool]:
             ]
         )
     except ImportError as e:
-        logger.debug(f"Could not import Redis memory tools: {e}")
+        logger.debug("Could not import Redis memory tools: %s", e)
 
     # Discover Brain memory tools (persistent episodic + entity memory)
     try:
@@ -296,7 +296,7 @@ def discover_all_tools() -> list[SecureTool]:
             ]
         )
     except ImportError as e:
-        logger.debug(f"Could not import Brain memory tools: {e}")
+        logger.debug("Could not import Brain memory tools: %s", e)
 
     # Discover SQL tools (if configured)
     try:
@@ -305,7 +305,7 @@ def discover_all_tools() -> list[SecureTool]:
         # SQL tools require project-specific config, so only add if registered
         # Projects register their SQL tools via register_tool()
     except ImportError as e:
-        logger.debug(f"Could not import SQL tools: {e}")
+        logger.debug("Could not import SQL tools: %s", e)
 
     # Discover ContextZero privacy tools (optional — requires contextzero package)
     try:
@@ -340,7 +340,7 @@ def discover_all_tools() -> list[SecureTool]:
         # Tools are auto-registered when module is imported
         logger.debug("Brain trace tools loaded")
     except ImportError as e:
-        logger.debug(f"Could not import Brain trace tools: {e}")
+        logger.debug("Could not import Brain trace tools: %s", e)
 
     # Add all tools that were registered via register_tool()
     # (by module imports above: privacy_tools, security_tools, etc.)

@@ -179,7 +179,7 @@ class Config(BaseModel):
                 config.loaded_from.append(toml_path)
             except Exception as e:
                 logger = logging.getLogger(__name__)
-                logger.warning(f"Failed to load TOML config from {toml_path}: {e}")
+                logger.warning("Failed to load TOML config from %s: %s", toml_path, e)
 
         # Override with environment variables
         config._apply_env_overrides()

@@ -39,7 +39,7 @@ async def check_agent_status_node(state: SelfHealingState) -> Dict[str, Any]:
     agent_id = state.get("agent_id")
 
     if agent_id:
-        logger.info(f"Checking status of agent {agent_id}...")
+        logger.info("Checking status of agent %s...", agent_id)
 
         # Get agent activity
         activity_result = await admin_client.get_agent_activity(agent_id=agent_id, hours=1)
@@ -184,7 +184,7 @@ async def apply_healing_tool_node(state: SelfHealingState) -> Dict[str, Any]:
         if tool_name in tool_map:
             tool = tool_map[tool_name]
             try:
-                logger.info(f"Applying tool {tool_name} with params {tool_params}")
+                logger.info("Applying tool %s with params %s", tool_name, tool_params)
                 result = await tool.ainvoke(tool_params)
 
                 healing_results.append(
@@ -197,7 +197,7 @@ async def apply_healing_tool_node(state: SelfHealingState) -> Dict[str, Any]:
                     }
                 )
             except Exception as e:
-                logger.error(f"Failed to apply tool {tool_name}: {e}")
+                logger.error("Failed to apply tool %s: %s", tool_name, e)
                 healing_results.append(
                     {
                         "error": error,
@@ -208,7 +208,7 @@ async def apply_healing_tool_node(state: SelfHealingState) -> Dict[str, Any]:
                     }
                 )
         else:
-            logger.warning(f"Tool {tool_name} not found")
+            logger.warning("Tool %s not found", tool_name)
             healing_results.append(
                 {
                     "error": error,
@@ -276,7 +276,7 @@ async def evaluate_result_node(state: SelfHealingState) -> Dict[str, Any]:
                             }
                         )
                 except Exception as e:
-                    logger.error(f"Failed to evaluate result: {e}")
+                    logger.error("Failed to evaluate result: %s", e)
 
             # Check if orchestration is needed (critical errors)
             error = result.get("error", {})
@@ -351,7 +351,7 @@ async def orchestrate_agents_node(state: SelfHealingState) -> Dict[str, Any]:
                 }
             )
         except Exception as e:
-            logger.error(f"Failed to orchestrate agents: {e}")
+            logger.error("Failed to orchestrate agents: %s", e)
             orchestration_results.append(
                 {
                     "error": error,

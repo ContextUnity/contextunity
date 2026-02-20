@@ -36,9 +36,9 @@ class RedisProvider:
             )
             try:
                 await self._client.ping()
-                logger.info(f"Connected to Redis at {self.host}:{self.port}")
+                logger.info("Connected to Redis at %s:%s", self.host, self.port)
             except Exception as e:
-                logger.error(f"Failed to connect to Redis: {e}")
+                logger.error("Failed to connect to Redis: %s", e)
                 self._client = None
 
     async def get(self, key: str) -> Optional[str]:

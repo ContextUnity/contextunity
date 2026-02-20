@@ -59,7 +59,7 @@ class MemoryManager:
                 if chunks:
                     context_parts.append(f"### Relevant Knowledge\n{chunks}")
         except Exception as e:
-            logger.error(f"Failed to fetch semantic memory: {e}")
+            logger.error("Failed to fetch semantic memory: %s", e)
 
         # 2. Episodic Memory (Recent conversation episodes)
         try:
@@ -78,7 +78,7 @@ class MemoryManager:
                 if episode_lines:
                     context_parts.append("### Recent History\n" + "\n".join(episode_lines))
         except Exception as e:
-            logger.error(f"Failed to fetch episodic memory: {e}")
+            logger.error("Failed to fetch episodic memory: %s", e)
 
         # 3. Entity Memory (User Facts)
         try:
@@ -90,7 +90,7 @@ class MemoryManager:
                 fact_lines = [f"- {k}: {v}" for k, v in facts.items()]
                 context_parts.append("### User Facts\n" + "\n".join(fact_lines))
         except Exception as e:
-            logger.error(f"Failed to fetch entity memory: {e}")
+            logger.error("Failed to fetch entity memory: %s", e)
 
         return "\n\n".join(context_parts) if context_parts else ""
 
@@ -122,10 +122,10 @@ class MemoryManager:
                 session_id=session_id,
                 metadata=metadata,
             )
-            logger.info(f"Recorded episode {episode_id} for user {user_id}")
+            logger.info("Recorded episode %s for user %s", episode_id, user_id)
             return episode_id
         except Exception as e:
-            logger.error(f"Failed to record episode: {e}")
+            logger.error("Failed to record episode: %s", e)
             return ""
 
     async def upsert_user_fact(
@@ -153,6 +153,6 @@ class MemoryManager:
                 value=value,
                 confidence=confidence,
             )
-            logger.info(f"Upserted fact {key}={value} for user {user_id}")
+            logger.info("Upserted fact %s=%s for user %s", key, value, user_id)
         except Exception as e:
-            logger.error(f"Failed to upsert fact: {e}")
+            logger.error("Failed to upsert fact: %s", e)

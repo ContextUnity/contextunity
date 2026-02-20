@@ -137,7 +137,7 @@ class SubAgentSpawner:
             subagent_id=subagent_id,
         )
 
-        logger.info(f"Spawning sub-agent {subagent_id} for parent {parent_agent_id}")
+        logger.info("Spawning sub-agent %s for parent %s", subagent_id, parent_agent_id)
 
         # Generate system prompt/manifest from Brain
         try:
@@ -150,9 +150,11 @@ class SubAgentSpawner:
             if config is None:
                 config = {}
             config["system_prompt"] = manifest
-            logger.debug(f"Generated manifest for sub-agent {subagent_id} (length={len(manifest)})")
+            logger.debug(
+                "Generated manifest for sub-agent %s (length=%s)", subagent_id, len(manifest)
+            )
         except Exception as e:
-            logger.warning(f"Failed to generate manifest for sub-agent {subagent_id}: {e}")
+            logger.warning("Failed to generate manifest for sub-agent %s: %s", subagent_id, e)
             # Continue without manifest - sub-agent will use default prompt
 
         # Send spawn request to Worker with token
@@ -208,9 +210,11 @@ class SubAgentSpawner:
             response = await client.start_workflow(unit)
 
             logger.info(
-                f"Spawned sub-agent {subagent_id} via Worker: {response.payload.get('workflow_id')}"
+                "Spawned sub-agent %s via Worker: %s",
+                subagent_id,
+                response.payload.get("workflow_id"),
             )
 
         except Exception as e:
-            logger.error(f"Failed to send spawn request to Worker: {e}")
+            logger.error("Failed to send spawn request to Worker: %s", e)
             raise

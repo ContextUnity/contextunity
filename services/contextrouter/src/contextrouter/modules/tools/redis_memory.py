@@ -115,7 +115,7 @@ async def store_memory(
         }
 
         await redis.set(memory_key, json.dumps(data), ex=ttl_seconds)
-        logger.debug(f"Stored memory: {memory_key}")
+        logger.debug("Stored memory: %s", memory_key)
 
         return {
             "success": True,
@@ -124,7 +124,7 @@ async def store_memory(
             "ttl_seconds": ttl_seconds,
         }
     except Exception as e:
-        logger.error(f"Failed to store memory: {e}")
+        logger.error("Failed to store memory: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -155,7 +155,7 @@ async def retrieve_memory(
             return {"success": False, "found": False, "key": key}
 
         data = json.loads(data_str)
-        logger.debug(f"Retrieved memory: {memory_key}")
+        logger.debug("Retrieved memory: %s", memory_key)
 
         return {
             "success": True,
@@ -165,7 +165,7 @@ async def retrieve_memory(
             "timestamp": data.get("timestamp"),
         }
     except Exception as e:
-        logger.error(f"Failed to retrieve memory: {e}")
+        logger.error("Failed to retrieve memory: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -208,7 +208,7 @@ async def cache_query_result(
         }
 
         await redis.set(cache_key, json.dumps(data), ex=ttl_seconds)
-        logger.debug(f"Cached query result: {cache_key}")
+        logger.debug("Cached query result: %s", cache_key)
 
         return {
             "success": True,
@@ -216,7 +216,7 @@ async def cache_query_result(
             "ttl_seconds": ttl_seconds,
         }
     except Exception as e:
-        logger.error(f"Failed to cache query result: {e}")
+        logger.error("Failed to cache query result: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -245,7 +245,7 @@ async def get_cached_query(
             return {"success": False, "found": False, "query": query}
 
         data = json.loads(data_str)
-        logger.debug(f"Retrieved cached query: {cache_key}")
+        logger.debug("Retrieved cached query: %s", cache_key)
 
         return {
             "success": True,
@@ -255,7 +255,7 @@ async def get_cached_query(
             "timestamp": data.get("timestamp"),
         }
     except Exception as e:
-        logger.error(f"Failed to get cached query: {e}")
+        logger.error("Failed to get cached query: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -289,7 +289,7 @@ async def get_session_data(
             }
 
         data = json.loads(data_str)
-        logger.debug(f"Retrieved session data: {session_key}")
+        logger.debug("Retrieved session data: %s", session_key)
 
         return {
             "success": True,
@@ -298,7 +298,7 @@ async def get_session_data(
             "data": data,
         }
     except Exception as e:
-        logger.error(f"Failed to get session data: {e}")
+        logger.error("Failed to get session data: %s", e)
         return {"success": False, "error": str(e)}
 
 
@@ -330,7 +330,7 @@ async def clear_memory(
             # Clear specific key
             memory_key = _make_memory_key(key, session_id, tenant_id)
             await redis.delete(memory_key)
-            logger.debug(f"Cleared memory: {memory_key}")
+            logger.debug("Cleared memory: %s", memory_key)
             return {"success": True, "cleared": key}
         elif session_id:
             # Clear all session memory (would need pattern matching)
@@ -345,7 +345,7 @@ async def clear_memory(
                 "error": "Either key+session_id or session_id required",
             }
     except Exception as e:
-        logger.error(f"Failed to clear memory: {e}")
+        logger.error("Failed to clear memory: %s", e)
         return {"success": False, "error": str(e)}
 
 

@@ -48,7 +48,7 @@ async def check_agent_status(agent_id: str) -> dict:
             "config": config,
         }
     except Exception as e:
-        logger.error(f"Failed to check agent status: {e}")
+        logger.error("Failed to check agent status: %s", e)
         return {
             "agent_id": agent_id,
             "status": "unknown",
@@ -157,7 +157,7 @@ async def analyze_error(error_id: str | None = None, service_endpoint: str | Non
             "total_errors": len(errors),
         }
     except Exception as e:
-        logger.error(f"Failed to analyze error: {e}")
+        logger.error("Failed to analyze error: %s", e)
         return {
             "errors": [],
             "recommendations": [],
@@ -179,7 +179,7 @@ async def restart_service(service_endpoint: str) -> dict:
         result = await service_healer.restart_service(service_endpoint)
         return result
     except Exception as e:
-        logger.error(f"Failed to restart service: {e}")
+        logger.error("Failed to restart service: %s", e)
         return {
             "success": False,
             "error": str(e),
@@ -201,7 +201,7 @@ async def scale_service(service_endpoint: str, replicas: str) -> dict:
         result = await service_healer.scale_service(service_endpoint, replicas)
         return result
     except Exception as e:
-        logger.error(f"Failed to scale service: {e}")
+        logger.error("Failed to scale service: %s", e)
         return {
             "success": False,
             "error": str(e),
@@ -223,7 +223,7 @@ async def get_service_logs(service_endpoint: str, lines: int = 100) -> dict:
         result = await admin_client.get_service_logs(service_endpoint, lines=lines)
         return result.payload
     except Exception as e:
-        logger.error(f"Failed to get service logs: {e}")
+        logger.error("Failed to get service logs: %s", e)
         return {
             "logs": [],
             "error": str(e),
@@ -245,7 +245,7 @@ async def fix_code_error(error: str, file_path: str) -> dict:
         result = await code_fixer.fix_error(error, file_path)
         return result
     except Exception as e:
-        logger.error(f"Failed to fix code error: {e}")
+        logger.error("Failed to fix code error: %s", e)
         return {
             "success": False,
             "error": str(e),
@@ -310,7 +310,7 @@ async def evaluate_healing_result(healing_action: str, service_endpoint: str) ->
             "recommendations": recommendations,
         }
     except Exception as e:
-        logger.error(f"Failed to evaluate healing result: {e}")
+        logger.error("Failed to evaluate healing result: %s", e)
         return {
             "success": False,
             "error": str(e),
@@ -367,7 +367,7 @@ async def orchestrate_agents(agent_ids: list[str], action: str) -> dict:
             "results": results,
         }
     except Exception as e:
-        logger.error(f"Failed to orchestrate agents: {e}")
+        logger.error("Failed to orchestrate agents: %s", e)
         return {
             "success": False,
             "error": str(e),

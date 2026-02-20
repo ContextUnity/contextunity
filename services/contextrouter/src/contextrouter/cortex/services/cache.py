@@ -63,7 +63,7 @@ class InMemoryCache:
                     )
                     return data["value"]
             except Exception as e:
-                logger.debug(f"Redis get failed for {key}: {e}")
+                logger.debug("Redis get failed for %s: %s", key, e)
 
         return None
 
@@ -85,7 +85,7 @@ class InMemoryCache:
                 data = {"value": value, "ttl_seconds": ttl_seconds}
                 await self._redis.set(key, json.dumps(data), ex=ttl_seconds)
             except Exception as e:
-                logger.debug(f"Redis set failed for {key}: {e}")
+                logger.debug("Redis set failed for %s: %s", key, e)
 
     async def delete(self, key: str) -> None:
         """Delete key from cache."""
@@ -94,7 +94,7 @@ class InMemoryCache:
             try:
                 await self._redis.delete(key)
             except Exception as e:
-                logger.debug(f"Redis delete failed for {key}: {e}")
+                logger.debug("Redis delete failed for %s: %s", key, e)
 
     def clear(self) -> None:
         """Clear all cache entries."""

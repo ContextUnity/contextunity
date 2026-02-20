@@ -109,7 +109,7 @@ async def fetch_pending_node(state: GardenerState) -> dict:
         for p in products_data
     ]
 
-    logger.info(f"Fetched {len(products)} products from queue for enrichment via Brain gRPC")
+    logger.info("Fetched %s products from queue for enrichment via Brain gRPC", len(products))
     return {"products": products}
 
 
@@ -162,7 +162,7 @@ async def classify_taxonomy_node(state: GardenerState) -> dict:
             )
 
     except Exception as e:
-        logger.error(f"Taxonomy classification failed: {e}")
+        logger.error("Taxonomy classification failed: %s", e)
         return {"errors": state.get("errors", []) + [f"taxonomy: {str(e)}"]}
 
     step_trace = {
@@ -227,7 +227,7 @@ async def extract_ner_node(state: GardenerState) -> dict:
             )
 
     except Exception as e:
-        logger.error(f"NER extraction failed: {e}")
+        logger.error("NER extraction failed: %s", e)
         return {"errors": state.get("errors", []) + [f"ner: {str(e)}"]}
 
     step_trace = {
@@ -314,7 +314,7 @@ async def update_kg_node(state: GardenerState) -> dict:
             )
         )
 
-    logger.info(f"Created {relations_created} KG relations")
+    logger.info("Created %s KG relations", relations_created)
 
     step_trace = {
         "step": "kg",
@@ -387,10 +387,10 @@ async def write_results_node(state: GardenerState) -> dict:
             products_updated += 1
 
         except Exception as e:
-            logger.error(f"Failed to write results for product {product_id}: {e}")
+            logger.error("Failed to write results for product %s: %s", product_id, e)
             errors.append(f"write:{product_id}:{str(e)}")
 
-    logger.info(f"Updated {products_updated} products")
+    logger.info("Updated %s products", products_updated)
 
     step_trace = {
         "step": "write",

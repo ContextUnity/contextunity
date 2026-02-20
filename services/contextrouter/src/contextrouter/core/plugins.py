@@ -146,7 +146,7 @@ class PluginContext:
         register_tool(tool_instance)
         tool_name = getattr(tool_instance, "name", str(tool_instance))
         self._registered_tools.append(tool_name)
-        logger.info(f"[Plugin:{self.name}] Registered tool: {tool_name}")
+        logger.info("[Plugin:%s] Registered tool: %s", self.name, tool_name)
 
     def register_graph(self, name: str, builder: Any) -> None:
         """Register a graph builder (requires 'graphs' capability)."""
@@ -156,7 +156,7 @@ class PluginContext:
 
         graph_registry.register(name, builder)
         self._registered_graphs.append(name)
-        logger.info(f"[Plugin:{self.name}] Registered graph: {name}")
+        logger.info("[Plugin:%s] Registered graph: %s", self.name, name)
 
     def register_connector(self, name: str, cls: Any) -> None:
         """Register a connector class (requires 'connectors' capability)."""
@@ -167,7 +167,7 @@ class PluginContext:
         # Call the decorator function directly
         register_connector(name)(cls)
         self._registered_connectors.append(name)
-        logger.info(f"[Plugin:{self.name}] Registered connector: {name}")
+        logger.info("[Plugin:%s] Registered connector: %s", self.name, name)
 
     def register_provider(self, name: str, cls: Any) -> None:
         """Register a provider class (requires 'providers' capability)."""
@@ -177,7 +177,7 @@ class PluginContext:
 
         register_provider(name)(cls)
         self._registered_providers.append(name)
-        logger.info(f"[Plugin:{self.name}] Registered provider: {name}")
+        logger.info("[Plugin:%s] Registered provider: %s", self.name, name)
 
     def register_transformer(self, name: str, cls: Any) -> None:
         """Register a transformer class (requires 'transformers' capability)."""
@@ -187,7 +187,7 @@ class PluginContext:
 
         register_transformer(name)(cls)
         self._registered_transformers.append(name)
-        logger.info(f"[Plugin:{self.name}] Registered transformer: {name}")
+        logger.info("[Plugin:%s] Registered transformer: %s", self.name, name)
 
     # ---- Introspection -----------------------------------------------------
 
@@ -250,7 +250,7 @@ def _check_version_compatibility(manifest: PluginManifest) -> None:
         current = Version(get_version("contextrouter"))
     except Exception:
         # If we can't determine version, skip check
-        logger.debug(f"Could not determine contextrouter version for plugin {manifest.name}")
+        logger.debug("Could not determine contextrouter version for plugin %s", manifest.name)
         return
 
     # Parse requirement like ">=0.9.0"
@@ -288,12 +288,12 @@ def load_plugin(plugin_dir: Path) -> PluginContext | None:
         return None
 
     if not manifest.enabled:
-        logger.info(f"Plugin '{manifest.name}' is disabled, skipping")
+        logger.info("Plugin '%s' is disabled, skipping", manifest.name)
         return None
 
     # Check for duplicate
     if manifest.name in _loaded_plugins:
-        logger.warning(f"Plugin '{manifest.name}' already loaded, skipping duplicate")
+        logger.warning("Plugin '%s' already loaded, skipping duplicate", manifest.name)
         return _loaded_plugins[manifest.name]
 
     # Version check
@@ -321,13 +321,15 @@ def load_plugin(plugin_dir: Path) -> PluginContext | None:
     if callable(on_load):
         on_load(ctx)
     else:
-        logger.debug(f"Plugin '{manifest.name}' has no on_load() function, loaded module only")
+        logger.debug("Plugin '%s' has no on_load() function, loaded module only", manifest.name)
 
     # Register
     _loaded_plugins[manifest.name] = ctx
     logger.info(
-        f"Loaded plugin '{manifest.name}' v{manifest.version} "
-        f"(capabilities: {[c.value for c in ctx.capabilities]})"
+        "Loaded plugin '%s' v%s (capabilities: %s)",
+        manifest.name,
+        manifest.version,
+        [c.value for c in ctx.capabilities],
     )
 
     return ctx

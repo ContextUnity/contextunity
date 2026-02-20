@@ -122,7 +122,7 @@ class SerperSearchConnector:
         else:
             results = data.get("organic", [])
 
-        logger.debug(f"Serper returned {len(results)} results for '{self.query}'")
+        logger.debug("Serper returned %s results for '%s'", len(results), self.query)
         return results
 
     async def search(self) -> list[dict[str, str]]:

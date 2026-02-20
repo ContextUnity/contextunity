@@ -139,7 +139,7 @@ class OpenAILLM(BaseModel):
             if hasattr(part, "text"):
                 input_text += "\n" + part.text
 
-        logger.info(f"OpenAI Responses API request with web_search (model={self._model_name})")
+        logger.info("OpenAI Responses API request with web_search (model=%s)", self._model_name)
 
         try:
             response = await self._openai_client.responses.create(
@@ -170,7 +170,7 @@ class OpenAILLM(BaseModel):
                         text = content.text
                         break
 
-        logger.info(f"OpenAI Responses API returned {len(text)} chars")
+        logger.info("OpenAI Responses API returned %s chars", len(text))
 
         # Extract usage if available
         usage = None
@@ -263,9 +263,9 @@ class OpenAILLM(BaseModel):
             text = "".join(text_parts)
 
         if not text:
-            logger.warning(f"OpenAI returned empty content. Full response: {msg}")
+            logger.warning("OpenAI returned empty content. Full response: %s", msg)
             if hasattr(msg, "refusal") and msg.refusal:
-                logger.warning(f"OpenAI REFUSED to respond: {msg.refusal}")
+                logger.warning("OpenAI REFUSED to respond: %s", msg.refusal)
 
         usage = self._extract_usage(msg)
 

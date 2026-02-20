@@ -45,7 +45,7 @@ class SubAgentPromptGenerator:
         Returns:
             System prompt/manifest string for the sub-agent
         """
-        logger.info(f"Generating manifest for agent_type={agent_type}, tenant_id={tenant_id}")
+        logger.info("Generating manifest for agent_type=%s, tenant_id=%s", agent_type, tenant_id)
 
         # Extract task description
         task_description = task.get("description", "")
@@ -79,7 +79,7 @@ class SubAgentPromptGenerator:
             procedural_knowledge=procedural_knowledge,
         )
 
-        logger.debug(f"Generated manifest (length={len(manifest)}) for agent_type={agent_type}")
+        logger.debug("Generated manifest (length=%s) for agent_type=%s", len(manifest), agent_type)
         return manifest
 
     async def _query_semantic_memory(
@@ -119,11 +119,11 @@ class SubAgentPromptGenerator:
                     }
                 )
 
-            logger.debug(f"Retrieved {len(results)} semantic memory chunks")
+            logger.debug("Retrieved %s semantic memory chunks", len(results))
             return results
 
         except Exception as e:
-            logger.warning(f"Failed to query semantic memory: {e}")
+            logger.warning("Failed to query semantic memory: %s", e)
             return []
 
     async def _query_procedural_memory(
@@ -168,11 +168,11 @@ class SubAgentPromptGenerator:
                     }
                 )
 
-            logger.debug(f"Retrieved {len(results)} procedural memory chunks")
+            logger.debug("Retrieved %s procedural memory chunks", len(results))
             return results
 
         except Exception as e:
-            logger.warning(f"Failed to query procedural memory: {e}")
+            logger.warning("Failed to query procedural memory: %s", e)
             return []
 
     def _build_manifest(

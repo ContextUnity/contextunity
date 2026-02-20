@@ -17,7 +17,7 @@ def grpc_error_handler(func):
         try:
             return await func(self, request, context)
         except ValueError as e:
-            logger.error(f"Validation error in {func.__name__}: {e}")
+            logger.error("Validation error in %s: %s", func.__name__, e)
             context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
             context.set_details(str(e))
             unit = parse_unit(request)
@@ -28,7 +28,7 @@ def grpc_error_handler(func):
                 security=unit.security,
             )
         except PermissionError as e:
-            logger.warning(f"Permission denied in {func.__name__}: {e}")
+            logger.warning("Permission denied in %s: %s", func.__name__, e)
             context.set_code(grpc.StatusCode.PERMISSION_DENIED)
             context.set_details(str(e))
             unit = parse_unit(request)
@@ -40,7 +40,7 @@ def grpc_error_handler(func):
             )
         except Exception as e:
             err_msg = str(e) or repr(e)
-            logger.error(f"Unexpected error in {func.__name__}: {err_msg}", exc_info=True)
+            logger.exception("Unexpected error in %s: %s", func.__name__, err_msg)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(f"Internal error: {err_msg}")
             unit = parse_unit(request)
@@ -62,7 +62,7 @@ def grpc_stream_error_handler(func):
             async for item in func(self, request, context):
                 yield item
         except ValueError as e:
-            logger.error(f"Validation error in {func.__name__}: {e}")
+            logger.error("Validation error in %s: %s", func.__name__, e)
             context.set_code(grpc.StatusCode.INVALID_ARGUMENT)
             context.set_details(str(e))
             unit = parse_unit(request)
@@ -73,7 +73,7 @@ def grpc_stream_error_handler(func):
                 security=unit.security,
             )
         except PermissionError as e:
-            logger.warning(f"Permission denied in {func.__name__}: {e}")
+            logger.warning("Permission denied in %s: %s", func.__name__, e)
             context.set_code(grpc.StatusCode.PERMISSION_DENIED)
             context.set_details(str(e))
             unit = parse_unit(request)
@@ -85,7 +85,7 @@ def grpc_stream_error_handler(func):
             )
         except Exception as e:
             err_msg = str(e) or repr(e)
-            logger.error(f"Unexpected error in {func.__name__}: {err_msg}", exc_info=True)
+            logger.exception("Unexpected error in %s: %s", func.__name__, err_msg)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details(f"Internal error: {err_msg}")
             unit = parse_unit(request)

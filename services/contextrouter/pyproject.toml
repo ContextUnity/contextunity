@@ -143,8 +143,11 @@ target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
+select = ["E", "F", "W", "I", "G"]
 ignore = ["E501"]
+# G004: Logging statement uses f-string — enforced for the message (first arg).
+# Note: ruff G004 only checks the message argument, not subsequent args.
+# Prefer lazy % formatting throughout: logger.info("x=%s", x) not logger.info(f"x={x}")
 
 [dependency-groups]
 dev = [
