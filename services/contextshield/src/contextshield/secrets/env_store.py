@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from contextshield.secrets.models import SecretMeta, SecretValue
 
@@ -47,7 +47,7 @@ class EnvSecretStore:
         if key in self._store:
             sv = self._store[key]
             # Check expiration
-            if sv.expires_at and sv.expires_at < datetime.utcnow():
+            if sv.expires_at and sv.expires_at < datetime.now(timezone.utc):
                 logger.warning("Secret '%s' expired", path)
                 del self._store[key]
                 return None
@@ -86,7 +86,7 @@ class EnvSecretStore:
         current = self._store.get(key)
         new_version = (current.version + 1) if current else 1
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         expires_at = (now + timedelta(seconds=ttl_seconds)) if ttl_seconds > 0 else None
 
         sv = SecretValue(

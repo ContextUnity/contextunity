@@ -36,9 +36,9 @@ class TestCatalogueSignals:
     @pytest.mark.asyncio
     async def test_sync_product_creates_workflow_id(self, mock_product):
         """Signal should create a unique workflow ID."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        workflow_id = f"sync-product-{mock_product.pk}-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}"
+        workflow_id = f"sync-product-{mock_product.pk}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
 
         assert "sync-product-42" in workflow_id
         assert len(workflow_id) > 20
