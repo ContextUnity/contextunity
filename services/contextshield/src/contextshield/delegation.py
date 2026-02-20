@@ -10,7 +10,7 @@ Wire format: base64(JSON array of blocks)
 
 Usage:
     chain = DelegationChain(signer=Ed25519Backend(...))
-    root = chain.mint_root(permissions=["admin:*"], tenants=["traverse"], ttl=3600)
+    root = chain.mint_root(permissions=["admin:*"], tenants=["tenant-id"], ttl=3600)
     delegated = chain.attenuate(root, permissions=["brain:read"], ttl=300)
 
     # Verify (any service with public key)

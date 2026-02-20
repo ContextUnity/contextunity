@@ -133,7 +133,7 @@ class TokenBuilder:
             ttl_s: Time-to-live in seconds
             allowed_tenants: Tenant IDs this token can access.
                              None or empty = admin (all tenants).
-                             Example: ["traverse", "pinkpony"]
+                             Example: ["tenant-a", "tenant-b"]
             user_id: Identity of the human user making the request.
                      This is the source of truth — agents cannot override it.
             agent_id: Identity of the agent executing the request.

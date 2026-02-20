@@ -65,11 +65,12 @@ class ImageUploader:
         """
         try:
             logger.info(f"Downloading image from {original_url}")
+            user_agent = getattr(settings, "HARVESTER_USER_AGENT", "Mozilla/5.0 (compatible; ContextCommerceBot/1.0)")
             response = requests.get(
                 original_url,
                 timeout=timeout,
                 stream=True,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; TraverseBot/1.0)"},
+                headers={"User-Agent": user_agent},
             )
             response.raise_for_status()
 
