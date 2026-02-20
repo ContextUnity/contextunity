@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -254,7 +253,8 @@ def _make_token_metadata(token: ContextToken) -> list[tuple[str, str]]:
 class TestServicePermissionInterceptor:
     """Tests for the unified ServicePermissionInterceptor."""
 
-    def test_disabled_passes_through(self):
+    @pytest.mark.asyncio
+    async def test_disabled_passes_through(self):
         """Security off → all RPCs pass through."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -266,10 +266,11 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/test.Service/Search")
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 
-    def test_health_check_skipped(self):
+    @pytest.mark.asyncio
+    async def test_health_check_skipped(self):
         """Health check RPCs bypass security even when enforced."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -281,10 +282,11 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/grpc.health.v1.Health/Check")
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 
-    def test_reflection_skipped(self):
+    @pytest.mark.asyncio
+    async def test_reflection_skipped(self):
         """Reflection RPCs bypass security."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -296,10 +298,11 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/grpc.reflection.v1.ServerReflection/ServerReflectionInfo")
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 
-    def test_unmapped_rpc_denied(self):
+    @pytest.mark.asyncio
+    async def test_unmapped_rpc_denied(self):
         """Unknown/unmapped RPC → PERMISSION_DENIED (fail-closed)."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -314,12 +317,13 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/test.Service/UnknownRPC", metadata)
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         # Returns a handler that will abort with PERMISSION_DENIED
         assert result is not None
         assert result != "handler"
 
-    def test_no_token_unauthenticated(self):
+    @pytest.mark.asyncio
+    async def test_no_token_unauthenticated(self):
         """No token in metadata → UNAUTHENTICATED."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -331,12 +335,13 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/test.Service/Search", [])
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         # Returns handler that will abort
         assert result is not None
         assert result != "handler"
 
-    def test_valid_token_allowed(self):
+    @pytest.mark.asyncio
+    async def test_valid_token_allowed(self):
         """Valid token with correct permission → passes through."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -351,10 +356,11 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/test.Service/Search", metadata)
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 
-    def test_wrong_permission_denied(self):
+    @pytest.mark.asyncio
+    async def test_wrong_permission_denied(self):
         """Token with wrong permission → PERMISSION_DENIED."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -370,11 +376,12 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/test.Service/Search", metadata)
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result is not None
         assert result != "handler"
 
-    def test_inherited_permission_allowed(self):
+    @pytest.mark.asyncio
+    async def test_inherited_permission_allowed(self):
         """Token with zero:anonymize → allowed for zero:deanonymize via inheritance."""
         # Use a Zero RPC map for this test
         zero_rpc_map = {"Deanonymize": Permissions.ZERO_DEANONYMIZE}
@@ -392,7 +399,7 @@ class TestServicePermissionInterceptor:
             return "handler"
 
         details = _make_handler_call_details("/test.Service/Deanonymize", metadata)
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
 
     def test_constructor_defaults(self):
@@ -402,7 +409,8 @@ class TestServicePermissionInterceptor:
         assert interceptor._service_name == "Service"
         assert interceptor._rpc_map == {}
 
-    def test_warn_mode_logs_but_allows(self):
+    @pytest.mark.asyncio
+    async def test_warn_mode_logs_but_allows(self):
         """Warn mode → denied RPC still passes through."""
         interceptor = ServicePermissionInterceptor(
             _TEST_RPC_MAP,
@@ -415,5 +423,5 @@ class TestServicePermissionInterceptor:
 
         # No token → would be denied in enforce, but warn lets it through
         details = _make_handler_call_details("/test.Service/Search", [])
-        result = asyncio.get_event_loop().run_until_complete(interceptor.intercept_service(_continuation, details))
+        result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
