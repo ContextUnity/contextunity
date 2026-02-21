@@ -127,6 +127,57 @@ service ZeroService {
 }
 ```
 
+### CommerceService
+
+```protobuf
+service CommerceService {
+    rpc GetProduct(ContextUnit) returns (ContextUnit);
+    rpc UpdateProduct(ContextUnit) returns (ContextUnit);
+    rpc GetProducts(ContextUnit) returns (stream ContextUnit);
+    rpc UpsertDealerProduct(ContextUnit) returns (ContextUnit);
+    rpc UpdateEnrichment(ContextUnit) returns (ContextUnit);
+    rpc TriggerHarvest(ContextUnit) returns (ContextUnit);
+    rpc GetPendingVerifications(ContextUnit) returns (stream ContextUnit);
+    rpc SubmitVerification(ContextUnit) returns (ContextUnit);
+}
+```
+
+### AdminService (ContextView)
+
+```protobuf
+service AdminService {
+    // Health & Monitoring
+    rpc GetServiceHealth(ContextUnit) returns (ContextUnit);
+    rpc GetServiceMetrics(ContextUnit) returns (ContextUnit);
+    rpc CheckServiceConnectivity(ContextUnit) returns (ContextUnit);
+
+    // Memory
+    rpc GetMemoryStats(ContextUnit) returns (ContextUnit);
+    rpc GetMemoryLayerStats(ContextUnit) returns (ContextUnit);
+
+    // Agent Management
+    rpc ListAgents(ContextUnit) returns (ContextUnit);
+    rpc GetAgentConfig(ContextUnit) returns (ContextUnit);
+    rpc UpdateAgentPermissions(ContextUnit) returns (ContextUnit);
+    rpc UpdateAgentTools(ContextUnit) returns (ContextUnit);
+    rpc GetAgentActivity(ContextUnit) returns (ContextUnit);
+
+    // Traces & Debugging
+    rpc GetTraceDetails(ContextUnit) returns (ContextUnit);
+    rpc SearchTraces(ContextUnit) returns (ContextUnit);
+    rpc GetTraceChainOfThought(ContextUnit) returns (ContextUnit);
+
+    // Analytics
+    rpc GetSystemAnalytics(ContextUnit) returns (ContextUnit);
+    rpc GetErrorAnalytics(ContextUnit) returns (ContextUnit);
+
+    // Self-Healing
+    rpc DetectSystemErrors(ContextUnit) returns (ContextUnit);
+    rpc TriggerSelfHealing(ContextUnit) returns (ContextUnit);
+    rpc GetHealingStatus(ContextUnit) returns (ContextUnit);
+}
+```
+
 ## Connecting to Services
 
 ```python

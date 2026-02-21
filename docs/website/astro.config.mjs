@@ -68,6 +68,9 @@ export default defineConfig({
 					items: [
 						{ label: 'Overview', link: '/core/' },
 						{ label: 'SDK Reference', link: '/core/sdk/' },
+						{ label: 'BrainClient SDK', link: '/core/brain-client/' },
+						{ label: 'Permissions', link: '/core/permissions/' },
+						{ label: 'Security Integration', link: '/core/security/' },
 						{ label: 'Configuration', link: '/core/configuration/' },
 					],
 				},
