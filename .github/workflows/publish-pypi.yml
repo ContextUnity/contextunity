@@ -2,8 +2,11 @@
 name: Publish to PyPI
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+    branches: [main]
   workflow_dispatch:
     inputs:
       package:
@@ -13,6 +16,7 @@ on:
 
 jobs:
   publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,8 +36,6 @@ jobs:
       - name: Install workspace and twine
         run: uv sync --all-packages && uv add --dev twine
 
-      - name: Test package
-        run: uv run pytest services/${{ matrix.package }}/tests/ -v --tb=short
 
       - name: Build package
         run: uv build --package ${{ matrix.package }}
