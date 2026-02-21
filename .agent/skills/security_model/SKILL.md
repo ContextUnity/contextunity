@@ -174,45 +174,46 @@ channel = grpc.insecure_channel(router_url)
 
 When writing tools (especially those handling memory, state, or sensitive external APIs), **never trust `tenant_id`, `user_id`, or `permissions` arguments provided by the LLM.** The LLM can easily be manipulated via prompt injection to provide a different `tenant_id`.
 
-**Rules for Secure Tools:**
-1. Always extract the authoritative `tenant_id` from the active access token.
-2. **Fail closed** if no active token is present.
-3. Use the token's `permissions` and `token_id` instead of accepting them as arguments.
+**Rules for Secure Tools ("Secure by Default"):**
+1. **Never manually call `get_current_access_token()` inside the tool to enforce permissions or tenant isolation.** The `SecureTool` wrapper at the system level automatically extracts the authoritative `tenant_id`, `user_id`, `permissions`, and `token_id` from the active access token and overwrites any LLM-provided kwargs with those verified values.
+2. **Accept `tenant_id` as an argument:** Your tool should accept `tenant_id` (and other context vars) in its signature. `SecureTool` will inject the correct value before execution.
+3. **Fail closed on ImportError:** Never wrap security or context imports in `try/except ImportError: pass`. If a security module is missing, the system must loudly crash (`Fail Fast / Loud`) rather than failing open. (e.g., `raise PermissionError` instead).
 
 ### ✅ Secure Tool Pattern
 
 ```python
 from langchain_core.tools import tool
-from contextrouter.cortex.runtime_context import get_current_access_token
 
 @tool
 async def my_secure_tool(data: str, tenant_id: str = "default") -> dict:
-    # 1. Get authoritative token
-    active_token = get_current_access_token()
+    # 1. NO manual token checking!
+    # The SecureTool wrapper has ALREADY verified the user and injected 
+    # the authoritative `tenant_id` into the arguments, overwriting 
+    # whatever the LLM requested.
     
-    # 2. FAIL CLOSED if no token (Unauthenticated Bypass prevention)
-    if not active_token:
-        return {"error": "No active access token found in runtime context."}
-        
-    # 3. Securely check/override LLM-provided tenant_id
-    if not active_token.can_access_tenant(tenant_id):
-        if hasattr(active_token, "allowed_tenants") and active_token.allowed_tenants:
-            tenant_id = active_token.allowed_tenants[0]
-        else:
-            return {"error": f"Access denied: unauthorized for tenant '{tenant_id}'."}
-            
-    # 4. Proceed securely with the resolved tenant_id
+    # 2. Proceed securely with the guaranteed-safe tenant_id
     return db.save(data, tenant_id=tenant_id)
-
 ```
 
-### ❌ Vulnerable Tool Pattern (DO NOT USE)
+### ❌ Vulnerable Tool Patterns (DO NOT USE)
 
 ```python
+# 1. Manual check duplication (Antipattern)
 @tool
-async def vulnerable_tool(data: str, tenant_id: str) -> dict:
-    # VULNERABLE: An attacker can prompt the LLM to pass tenant_id="admin" or another user's ID
+async def redundant_tool(data: str, tenant_id: str) -> dict:
+    # WRONG: Do not do this. SecureTool already does it!
+    from contextrouter.cortex.runtime_context import get_current_access_token
+    token = get_current_access_token()
+    if not token.can_access_tenant(tenant_id):
+        return {"error": "..."}
     return db.save(data, tenant_id=tenant_id)
+
+# 2. Silent bypass of security features
+# WRONG: NEVER fail open if security libraries are missing
+try:
+    from contextcore.permissions import has_tool_access
+except ImportError:
+    pass # CRITICAL VULNERABILITY: Silent Security Bypass
 ```
 
 ### SQL Sandboxing
