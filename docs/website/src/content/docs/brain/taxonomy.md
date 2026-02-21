@@ -29,29 +29,33 @@ Stored as ltree paths: `Electronics.Smartphones.Apple`
 ### Upserting Taxonomy
 
 ```python
-stub.UpsertTaxonomy(brain_pb2.UpsertTaxonomyRequest(
-    tenant_id="my_project",
-    domain="products",
-    entries=[
-        brain_pb2.TaxonomyEntry(
-            path="Electronics.Smartphones.Apple",
-            label="Apple",
-            canonical_name="Apple iPhone",
-        ),
+from contextcore import ContextUnit, context_unit_pb2
+
+unit = ContextUnit(payload={
+    "tenant_id": "my_project",
+    "domain": "products",
+    "entries": [
+        {
+            "path": "Electronics.Smartphones.Apple",
+            "label": "Apple",
+            "canonical_name": "Apple iPhone",
+        },
     ],
-))
+})
+stub.UpsertTaxonomy(unit.to_protobuf(context_unit_pb2))
 ```
 
 ### Querying Taxonomy
 
 ```python
-response = stub.GetTaxonomy(brain_pb2.GetTaxonomyRequest(
-    tenant_id="my_project",
-    domain="products",
-))
+unit = ContextUnit(payload={
+    "tenant_id": "my_project",
+    "domain": "products",
+})
 
-for entry in response.entries:
-    print(f"{entry.path} → {entry.label}")
+for entry_pb in stub.GetTaxonomy(unit.to_protobuf(context_unit_pb2)):
+    entry = ContextUnit.from_protobuf(entry_pb)
+    print(entry.payload)
 ```
 
 ## Knowledge Graph Relations
@@ -59,13 +63,14 @@ for entry in response.entries:
 Brain stores typed relationships between entities:
 
 ```python
-stub.CreateKGRelation(brain_pb2.CreateKGRelationRequest(
-    tenant_id="my_project",
-    source="Positive Mental Attitude",
-    target="Success",
-    relation_type="CAUSES",
-    metadata={"confidence": 0.92},
-))
+unit = ContextUnit(payload={
+    "tenant_id": "my_project",
+    "source": "Positive Mental Attitude",
+    "target": "Success",
+    "relation_type": "CAUSES",
+    "metadata": {"confidence": 0.92},
+})
+stub.CreateKGRelation(unit.to_protobuf(context_unit_pb2))
 ```
 
 Relations are used during RAG retrieval to inject background facts into the generation prompt (see [Cortex Pipeline](/router/cortex/)).

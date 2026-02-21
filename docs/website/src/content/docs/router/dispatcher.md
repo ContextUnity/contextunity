@@ -9,17 +9,24 @@ The Dispatcher is ContextRouter's gRPC service layer — it receives incoming re
 
 ```protobuf
 service RouterService {
-    rpc Route(ContextUnit) returns (ContextUnit);
-    rpc StreamRoute(ContextUnit) returns (stream ContextUnit);
-    rpc ToolExecutorStream(stream ToolMessage) returns (stream ToolMessage);
+    rpc ExecuteAgent(ContextUnit) returns (ContextUnit);
+    rpc StreamAgent(ContextUnit) returns (stream ContextUnit);
+    rpc ExecuteDispatcher(ContextUnit) returns (ContextUnit);
+    rpc StreamDispatcher(ContextUnit) returns (stream ContextUnit);
+    rpc RegisterTools(ContextUnit) returns (ContextUnit);
+    rpc DeregisterTools(ContextUnit) returns (ContextUnit);
+    rpc ToolExecutorStream(stream ContextUnit) returns (stream ContextUnit);
 }
 ```
 
-### Route
-Synchronous request → response. Dispatches to the appropriate graph and returns the final result.
+### ExecuteAgent / StreamAgent
+Execute a specific agent graph by name. `StreamAgent` returns intermediate reasoning steps as they happen.
 
-### StreamRoute
-Server-side streaming. Returns intermediate reasoning steps as they happen — ideal for UIs showing progress.
+### ExecuteDispatcher / StreamDispatcher
+Dispatch to the central dispatcher graph, which selects the appropriate agent based on intent. `StreamDispatcher` provides streaming output.
+
+### RegisterTools / DeregisterTools
+Register and deregister external tools for LLM function calling.
 
 ### ToolExecutorStream
 Bi-directional streaming for external tool execution. External projects connect to Router via persistent bidi-streams, allowing the agent to invoke tools on the client side (e.g., SQL queries on a local database) without exposing credentials.
@@ -35,11 +42,11 @@ sequenceDiagram
     participant Agent as LangGraph Agent
 
     Client->>Interceptor: gRPC call + Bearer token
-    Interceptor->>Interceptor: Verify signature (Ed25519)
+    Interceptor->>Interceptor: Verify token
     Interceptor->>Interceptor: Check expiration
     
     opt Shield enabled
-        Interceptor->>Shield: ValidateToken RPC
+        Interceptor->>Shield: VerifyToken RPC
         Shield-->>Interceptor: Validation result
     end
     
@@ -51,33 +58,25 @@ sequenceDiagram
 
 ## Token Validation
 
-Every gRPC call passes through the `TokenValidationInterceptor`:
+Every gRPC call passes through the interceptor chain (`service/interceptors.py`):
 
 1. Extract `authorization` header from metadata
-2. Verify Ed25519 signature (or delegate to ContextShield)
-3. Check token expiration
-4. Validate tenant scoping
+2. Verify token (Ed25519 signature or Shield delegation)
+3. Check `is_expired()`
+4. Validate `can_access_tenant(tenant_id)`
 5. Inject validated token into the request context
-
-```python
-# Token is available in service handlers via context
-token = context.auth_token
-tenant_id = token.allowed_tenants[0]
-```
 
 ## Shield Client Integration
 
-When ContextShield is configured, Router delegates security checks:
+When ContextShield is configured, Router delegates security checks via `service/shield_client.py`:
 
 ```python
 from contextrouter.service.shield_client import ShieldClient
 
 shield = ShieldClient(host="localhost:50054")
 
-# Validate before processing
-result = await shield.validate_token(token)
-if not result.valid:
-    raise PermissionDeniedError(result.reason)
+# Verify token
+result = await shield.verify_token(token)
 
 # Scan input for prompt injection
 scan_result = await shield.scan(user_input)

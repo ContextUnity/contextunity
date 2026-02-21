@@ -19,24 +19,48 @@ contextcore/protos/
 └── zero.proto           # ZeroService RPCs
 ```
 
+## Key Design: Unified Envelope
+
+All RPCs use `ContextUnit` as both input and output. Domain-specific data goes in the `payload` field:
+
+```protobuf
+rpc QueryMemory(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
+```
+
+This means every call carries provenance, security scopes, and tracing metadata automatically.
+
 ## Service Definitions
 
 ### BrainService
 
 ```protobuf
 service BrainService {
-    rpc QueryMemory(QueryMemoryRequest) returns (QueryMemoryResponse);
-    rpc Upsert(UpsertRequest) returns (ContextUnit);
-    rpc AddEpisode(AddEpisodeRequest) returns (ContextUnit);
-    rpc UpsertFact(UpsertFactRequest) returns (ContextUnit);
-    rpc UpsertTaxonomy(UpsertTaxonomyRequest) returns (ContextUnit);
-    rpc GetTaxonomy(GetTaxonomyRequest) returns (GetTaxonomyResponse);
-    rpc CreateKGRelation(CreateKGRelationRequest) returns (ContextUnit);
-    rpc GetProducts(GetProductsRequest) returns (GetProductsResponse);
-    rpc UpdateEnrichment(UpdateEnrichmentRequest) returns (ContextUnit);
-    rpc UpsertNewsItem(UpsertNewsItemRequest) returns (ContextUnit);
-    rpc GetNewsItems(GetNewsItemsRequest) returns (GetNewsItemsResponse);
-    rpc UpsertNewsPost(UpsertNewsPostRequest) returns (ContextUnit);
+    // Knowledge
+    rpc Search(ContextUnit) returns (stream ContextUnit);
+    rpc Upsert(ContextUnit) returns (ContextUnit);
+    rpc QueryMemory(ContextUnit) returns (stream ContextUnit);
+    rpc GraphSearch(ContextUnit) returns (ContextUnit);
+    rpc CreateKGRelation(ContextUnit) returns (ContextUnit);
+
+    // Memory
+    rpc AddEpisode(ContextUnit) returns (ContextUnit);
+    rpc GetRecentEpisodes(ContextUnit) returns (stream ContextUnit);
+    rpc UpsertFact(ContextUnit) returns (ContextUnit);
+    rpc GetUserFacts(ContextUnit) returns (stream ContextUnit);
+
+    // News
+    rpc UpsertNewsItem(ContextUnit) returns (ContextUnit);
+    rpc GetNewsItems(ContextUnit) returns (stream ContextUnit);
+    rpc UpsertNewsPost(ContextUnit) returns (ContextUnit);
+    rpc CheckNewsPostExists(ContextUnit) returns (ContextUnit);
+
+    // Traces
+    rpc LogTrace(ContextUnit) returns (ContextUnit);
+    rpc GetTraces(ContextUnit) returns (stream ContextUnit);
+
+    // Taxonomy
+    rpc UpsertTaxonomy(ContextUnit) returns (ContextUnit);
+    rpc GetTaxonomy(ContextUnit) returns (stream ContextUnit);
 }
 ```
 
@@ -44,9 +68,13 @@ service BrainService {
 
 ```protobuf
 service RouterService {
-    rpc Route(ContextUnit) returns (ContextUnit);
-    rpc StreamRoute(ContextUnit) returns (stream ContextUnit);
-    rpc ToolExecutorStream(stream ToolMessage) returns (stream ToolMessage);
+    rpc ExecuteAgent(ContextUnit) returns (ContextUnit);
+    rpc StreamAgent(ContextUnit) returns (stream ContextUnit);
+    rpc ExecuteDispatcher(ContextUnit) returns (ContextUnit);
+    rpc StreamDispatcher(ContextUnit) returns (stream ContextUnit);
+    rpc RegisterTools(ContextUnit) returns (ContextUnit);
+    rpc DeregisterTools(ContextUnit) returns (ContextUnit);
+    rpc ToolExecutorStream(stream ContextUnit) returns (stream ContextUnit);
 }
 ```
 
@@ -54,8 +82,48 @@ service RouterService {
 
 ```protobuf
 service WorkerService {
-    rpc TriggerWorkflow(TriggerWorkflowRequest) returns (ContextUnit);
-    rpc GetWorkflowStatus(WorkflowStatusRequest) returns (ContextUnit);
+    rpc StartWorkflow(ContextUnit) returns (ContextUnit);
+    rpc GetTaskStatus(ContextUnit) returns (ContextUnit);
+    rpc ExecuteCode(ContextUnit) returns (ContextUnit);   // Planned (currently UNIMPLEMENTED)
+}
+```
+
+### ShieldService
+
+```protobuf
+service ShieldService {
+    // Core security
+    rpc Scan(ContextUnit) returns (ContextUnit);
+    rpc EvaluatePolicy(ContextUnit) returns (ContextUnit);
+    rpc CheckCompliance(ContextUnit) returns (ContextUnit);
+    rpc RecordAudit(ContextUnit) returns (ContextUnit);
+    rpc MintToken(ContextUnit) returns (ContextUnit);
+    rpc VerifyToken(ContextUnit) returns (ContextUnit);
+    rpc RevokeToken(ContextUnit) returns (ContextUnit);
+    rpc GetStats(ContextUnit) returns (ContextUnit);
+
+    // Secrets management
+    rpc GetSecret(ContextUnit) returns (ContextUnit);
+    rpc PutSecret(ContextUnit) returns (ContextUnit);
+    rpc ListSecrets(ContextUnit) returns (ContextUnit);
+    rpc RotateSecret(ContextUnit) returns (ContextUnit);
+
+    // Encryption
+    rpc Encrypt(ContextUnit) returns (ContextUnit);
+    rpc Decrypt(ContextUnit) returns (ContextUnit);
+}
+```
+
+### ZeroService
+
+```protobuf
+service ZeroService {
+    rpc Anonymize(ContextUnit) returns (ContextUnit);
+    rpc Deanonymize(ContextUnit) returns (ContextUnit);
+    rpc ScanPII(ContextUnit) returns (ContextUnit);
+    rpc ProcessPrompt(ContextUnit) returns (ContextUnit);
+    rpc DestroySession(ContextUnit) returns (ContextUnit);
+    rpc GetStats(ContextUnit) returns (ContextUnit);
 }
 ```
 
@@ -96,7 +164,7 @@ cd services/contextcore
 Authorization tokens are passed via gRPC metadata:
 
 ```python
-metadata = [("authorization", f"Bearer {token.serialize()}")]
+metadata = [("authorization", f"Bearer {token_data}")]
 response = stub.QueryMemory(request, metadata=metadata)
 ```
 

@@ -30,40 +30,53 @@ json_data = unit.model_dump()
 ```python
 from contextcore.tokens import ContextToken, TokenBuilder
 
-# Build a token
-token = TokenBuilder(
+# Create a builder
+builder = TokenBuilder(enabled=True)
+
+# Mint a root token
+token = builder.mint_root(
+    user_ctx={},
+    permissions=["brain:read", "brain:write"],
+    ttl_s=3600,
     allowed_tenants=["my_project"],
-    permissions=("brain:read", "brain:write"),
-).build()
+    user_id="user_123",
+)
 
-# Serialize for transmission
-serialized = token.serialize()
+# Validate
+token.has_permission("brain:read")    # True
+token.can_access_tenant("my_project") # True
+token.is_expired()                    # False
 
-# Deserialize
-token = ContextToken.deserialize(serialized)
+# Attenuate (delegate with fewer permissions)
+child = builder.attenuate(
+    token,
+    permissions=["brain:read"],  # Subset only
+    agent_id="sub-agent",
+)
 
-# Check permissions
-if token.can("brain:read"):
-    # proceed
-    ...
+# Verify (raises PermissionError if invalid)
+builder.verify(token, required_permission="brain:read")
 ```
 
 ## SharedConfig
 
-All configuration via Pydantic `BaseSettings` with `.env` support:
+Configuration via Pydantic `BaseModel` with `load_shared_config_from_env()`:
 
 ```python
-from contextcore.config import SharedConfig
+from contextcore.config import SharedConfig, load_shared_config_from_env
 
-config = SharedConfig()
+# Load from environment variables
+config = load_shared_config_from_env()
 
 # Access validated settings
-print(config.brain_host)
-print(config.log_level)
+print(config.log_level)       # LogLevel.INFO
+print(config.redis_url)       # None or "redis://..."
+print(config.otel_enabled)    # False
+print(config.security.enabled) # False
 ```
 
 :::note
-Never use `os.environ.get()` directly. Always use `SharedConfig` to ensure validation and documentation.
+Never use `os.environ.get()` directly. Use `load_shared_config_from_env()` or extend `SharedConfig` — it provides validation and documentation.
 :::
 
 ## Logging
@@ -92,25 +105,22 @@ from contextcore import brain_pb2_grpc
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 ```
 
-## Service Discovery
-
-```python
-from contextcore.discovery import ServiceDiscovery
-
-discovery = ServiceDiscovery()
-
-# Find a service by name
-brain_address = discovery.resolve("brain")
-router_address = discovery.resolve("router")
-```
-
 ## Exception Types
 
 ```python
 from contextcore.exceptions import (
-    ContextUnitError,          # Base exception
-    TokenValidationError,      # Invalid or expired token
-    PermissionDeniedError,     # Missing required permission
-    TenantIsolationError,      # Tenant boundary violation
+    ContextUnityError,          # Base exception for all ContextUnity errors
+    ConfigurationError,         # Invalid configuration
+    SecurityError,              # Security/auth failures
+    RetrievalError,             # Knowledge retrieval failures
+    ProviderError,              # LLM/storage provider failures
+    ConnectorError,             # Data source connector failures
+    ModelError,                 # LLM model errors
+    TransformerError,           # Data transformer failures
+    IngestionError,             # Data ingestion failures
+    StorageError,               # Storage backend failures
+    DatabaseConnectionError,    # Database connection failures
+    GraphBuilderError,          # Graph construction failures
+    IntentDetectionError,       # Intent classification failures
 )
 ```

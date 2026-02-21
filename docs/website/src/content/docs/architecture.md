@@ -99,4 +99,4 @@ sequenceDiagram
 - **Task Engine:** Temporal.io
 - **LLM Providers:** OpenAI, Anthropic Claude, Google Vertex AI, Groq, Perplexity
 - **Package Management:** uv
-- **Configuration:** Pydantic BaseSettings with `.env` files
+- **Configuration:** Pydantic BaseModel with `load_shared_config_from_env()`

@@ -87,7 +87,7 @@ child_token = chain.attenuate(
 )
 ```
 
-## gRPC Service (8 RPCs)
+## gRPC Service (14 RPCs)
 
 | RPC | Description |
 |-----|-------------|
@@ -99,6 +99,12 @@ child_token = chain.attenuate(
 | `VerifyToken` | Verify token signature and validity |
 | `RevokeToken` | Add to revocation list |
 | `GetStats` | Security metrics and statistics |
+| `GetSecret` | Retrieve a secret |
+| `PutSecret` | Store a secret |
+| `ListSecrets` | List stored secrets |
+| `RotateSecret` | Rotate a secret |
+| `Encrypt` | Encrypt data |
+| `Decrypt` | Decrypt data |
 
 ## CLI
 

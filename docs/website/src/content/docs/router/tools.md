@@ -38,20 +38,23 @@ sequenceDiagram
 ### Client-Side Implementation
 
 ```python
-from contextcore import router_pb2_grpc, router_pb2
+from contextcore import ContextUnit, create_channel_sync, context_unit_pb2
+from contextcore import router_pb2_grpc
 
 async def tool_executor():
     channel = create_channel_sync("router:50052")
     stub = router_pb2_grpc.RouterServiceStub(channel)
 
-    async for message in stub.ToolExecutorStream(request_stream()):
+    async for message_pb in stub.ToolExecutorStream(request_stream()):
+        message = ContextUnit.from_protobuf(message_pb)
         # Execute tool locally
-        if message.tool_name == "sql_query":
-            result = await run_sql(message.arguments["query"])
-            yield router_pb2.ToolMessage(
-                result=result,
-                tool_call_id=message.tool_call_id,
+        tool_name = message.payload.get("tool_name")
+        if tool_name == "sql_query":
+            result = await run_sql(message.payload["arguments"]["query"])
+            response = ContextUnit(
+                payload={"result": result, "tool_call_id": message.payload["tool_call_id"]},
             )
+            yield response.to_protobuf(context_unit_pb2)
 ```
 
 ## Tool Registration

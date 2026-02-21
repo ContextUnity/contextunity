@@ -71,19 +71,25 @@ The ingestion pipeline in `contextbrain/ingestion/rag/` handles:
 Brain also supports a specialised news engine:
 
 ```python
-# Store news fact
-stub.UpsertNewsItem(brain_pb2.UpsertNewsItemRequest(
-    tenant_id="my_project",
-    title="AI Breakthrough",
-    content="Researchers achieved...",
-    category="technology",
-    source_url="https://...",
-))
+from contextcore import ContextUnit, context_unit_pb2
 
-# Retrieve news
-response = stub.GetNewsItems(brain_pb2.GetNewsItemsRequest(
-    tenant_id="my_project",
-    category="technology",
-    limit=10,
-))
+# Store news fact
+unit = ContextUnit(payload={
+    "tenant_id": "my_project",
+    "title": "AI Breakthrough",
+    "content": "Researchers achieved...",
+    "category": "technology",
+    "source_url": "https://...",
+})
+stub.UpsertNewsItem(unit.to_protobuf(context_unit_pb2))
+
+# Retrieve news (streaming)
+unit = ContextUnit(payload={
+    "tenant_id": "my_project",
+    "category": "technology",
+    "limit": 10,
+})
+for item_pb in stub.GetNewsItems(unit.to_protobuf(context_unit_pb2)):
+    item = ContextUnit.from_protobuf(item_pb)
+    print(item.payload)
 ```

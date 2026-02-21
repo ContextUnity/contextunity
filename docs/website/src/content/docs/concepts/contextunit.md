@@ -39,7 +39,7 @@ Every service that touches the data **extends the provenance** — never replace
 Always use the Pydantic wrapper, never raw Protobuf constructors:
 
 ```python
-from contextcore import ContextUnit
+from contextcore import ContextUnit, context_unit_pb2
 
 # ✅ Correct — Pydantic model with type safety
 unit = ContextUnit(
@@ -48,7 +48,7 @@ unit = ContextUnit(
 )
 
 # Serialize for gRPC transport
-proto = unit.to_protobuf(brain_pb2)
+proto = unit.to_protobuf(context_unit_pb2)
 
 # Deserialize from gRPC response
 unit = ContextUnit.from_protobuf(response_proto)

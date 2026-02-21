@@ -60,36 +60,48 @@ src/contextbrain/
 
 | Method | Description |
 |--------|-------------|
+| `Search` | Streaming knowledge search |
 | `QueryMemory` | Hybrid search (vector + text) for knowledge retrieval |
 | `Upsert` | Store knowledge with embeddings |
+| `GraphSearch` | Search the Knowledge Graph |
+| `CreateKGRelation` | Create Knowledge Graph relations |
 | `AddEpisode` | Add conversation turn to episodic memory |
+| `GetRecentEpisodes` | Retrieve recent episodes for a session |
 | `UpsertFact` | Store entity facts (user preferences, etc.) |
+| `GetUserFacts` | Retrieve user entity facts |
 | `UpsertTaxonomy` | Sync taxonomy entries |
 | `GetTaxonomy` | Export taxonomy for a domain |
-| `GetProducts` | Get products for enrichment |
-| `UpdateEnrichment` | Update product enrichment data |
-| `CreateKGRelation` | Create Knowledge Graph relations |
+| `LogTrace` | Record an execution trace |
+| `GetTraces` | Retrieve traces for analysis |
 | `UpsertNewsItem` | Store news facts |
 | `GetNewsItems` | Retrieve news by criteria |
 | `UpsertNewsPost` | Store generated posts |
+| `CheckNewsPostExists` | Check for duplicate news posts |
 
 ## Quick Start
 
 ```python
 # As gRPC client
-from contextcore import brain_pb2, brain_pb2_grpc, create_channel_sync
+from contextcore import ContextUnit, create_channel_sync
+from contextcore import brain_pb2_grpc, context_unit_pb2
 
 channel = create_channel_sync("localhost:50051")
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 
-response = stub.QueryMemory(brain_pb2.QueryMemoryRequest(
-    tenant_id="my_app",
-    query="How does PostgreSQL work?",
-    top_k=5,
-))
+# All RPCs use ContextUnit as the envelope
+unit = ContextUnit(
+    payload={
+        "tenant_id": "my_app",
+        "query": "How does PostgreSQL work?",
+        "top_k": 5,
+    },
+    provenance=["client:search"],
+)
 
-for result in response.results:
-    print(result.content)
+# QueryMemory returns a stream of ContextUnit
+for result_pb in stub.QueryMemory(unit.to_protobuf(context_unit_pb2)):
+    result = ContextUnit.from_protobuf(result_pb)
+    print(result.payload)
 ```
 
 ## Links

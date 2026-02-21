@@ -3,64 +3,92 @@ title: ContextToken Security
 description: Capability-based authorization tokens for zero-trust inter-service communication.
 ---
 
-**ContextToken** is the authorization mechanism for the entire ContextUnity ecosystem. It implements a **capability-based** security model where each token carries specific permissions, tenant scoping, and cryptographic signatures.
+**ContextToken** is the authorization mechanism for the entire ContextUnity ecosystem. It implements a **capability-based** security model where each token carries specific permissions, tenant scoping, and identity information.
 
 ## Token Structure
 
-```mermaid
-graph TB
-    subgraph "ContextToken"
-        ID["token_id (UUID)"]
-        Tenant["allowed_tenants: [tenant_a, tenant_b]"]
-        Perms["permissions: (brain:read, brain:write, router:dispatch)"]
-        Sig["signature: Ed25519 / KMS"]
-        Exp["expires_at: timestamp"]
-    end
-    
-    subgraph "Validation Flow"
-        V1["1. Verify signature"]
-        V2["2. Check expiration"]
-        V3["3. Match tenant_id"]
-        V4["4. Check permissions"]
-    end
-    
-    ID --> V1
-    Sig --> V1
-    Exp --> V2
-    Tenant --> V3
-    Perms --> V4
+`ContextToken` is a frozen dataclass:
+
+```python
+from contextcore.tokens import ContextToken
+
+@dataclass(frozen=True)
+class ContextToken:
+    token_id: str                          # Unique identifier for audit trails
+    permissions: tuple[str, ...] = ()      # Capabilities (e.g., "catalog:read")
+    allowed_tenants: tuple[str, ...] = ()  # Tenant IDs (empty = admin/all)
+    exp_unix: float | None = None          # Expiration timestamp
+    revocation_id: str | None = None       # For instant revocation
+    user_id: str | None = None             # Human user identity
+    agent_id: str | None = None            # Executing agent identity
+    user_namespace: str = "default"        # Access tier: free, pro, admin, system
 ```
 
 ## Creating Tokens
 
+Tokens are created via `TokenBuilder.mint_root()`:
+
 ```python
-from contextcore.tokens import ContextToken, TokenBuilder
+from contextcore.tokens import TokenBuilder
 
-# Build a token with specific capabilities
-token = TokenBuilder(
+builder = TokenBuilder(enabled=True, private_key_path="/path/to/key")
+
+token = builder.mint_root(
+    user_ctx={},
+    permissions=["brain:read", "brain:write", "router:dispatch"],
+    ttl_s=3600,
     allowed_tenants=["my_project"],
-    permissions=("brain:read", "brain:write", "router:dispatch"),
-).build()
+    user_id="user_123",
+    agent_id="rag-agent",
+    user_namespace="pro",
+)
+```
 
-# Token is now signed and ready for use
-print(token.token_id)        # UUID
-print(token.allowed_tenants)  # ["my_project"]
-print(token.permissions)      # ("brain:read", "brain:write", "router:dispatch")
+## Token Validation
+
+```python
+# Check specific permission
+token.has_permission("brain:read")  # True
+
+# Check tenant access
+token.can_access_tenant("my_project")  # True
+token.can_access_tenant("other")       # False
+
+# Check expiration
+token.is_expired()  # False (if TTL hasn't elapsed)
+
+# Check against ContextUnit security scopes
+token.can_read(unit.security)   # Checks read scopes
+token.can_write(unit.security)  # Checks write scopes
+```
+
+## Token Attenuation (Delegation)
+
+Child tokens can only have **fewer** permissions than the parent:
+
+```python
+child_token = builder.attenuate(
+    token,
+    permissions=["brain:read"],    # Subset of parent's permissions
+    ttl_s=600,                     # Shorter TTL
+    agent_id="tool-agent",         # New agent identity
+)
+# user_id, user_namespace, allowed_tenants are inherited and CANNOT be expanded
 ```
 
 ## Permission Model
 
-Permissions follow the `service:action` or `service:domain:action` format:
+Permissions follow the `service:action` or `domain:action` format:
 
 | Permission | Description |
 |-----------|-------------|
 | `brain:read` | Query knowledge, memory, taxonomy |
 | `brain:write` | Upsert knowledge, add episodes |
-| `router:dispatch` | Send requests to Router dispatcher |
-| `commerce:read` | Read product catalog |
-| `commerce:write` | Modify product data |
-| `worker:trigger` | Trigger Temporal workflows |
-| `admin:*` | Full administrative access |
+| `catalog:read` | Read product catalog |
+| `product:write` | Modify product data |
+| `router:dispatch` | Send requests to Router |
+| `data:read` | Default read permission |
+| `data:write` | Default write permission |
 
 ## Three-Layer Security Model
 
@@ -70,12 +98,12 @@ ContextUnity enforces security at three independent layers:
 graph TD
     Request["Incoming gRPC Request"]
     
-    L1["Layer 1: Token Validation Interceptor<br/>Signature verification (Ed25519)"]
-    L2["Layer 2: Permission Interceptor<br/>Service-specific permission checks"]
+    L1["Layer 1: Token Validation Interceptor<br/>Signature verification"]
+    L2["Layer 2: Permission Check<br/>has_permission() + can_access_tenant()"]
     L3["Layer 3: Database RLS<br/>PostgreSQL Row-Level Security"]
     
     Request --> L1
-    L1 -->|Valid signature| L2
+    L1 -->|Valid| L2
     L1 -->|Invalid| Reject1["❌ UNAUTHENTICATED"]
     L2 -->|Has permission| L3
     L2 -->|Missing permission| Reject2["❌ PERMISSION_DENIED"]
@@ -86,78 +114,51 @@ graph TD
 ### Layer 1 — Token Validation Interceptor
 Every gRPC call must include a valid token in metadata. The interceptor:
 - Extracts the token from gRPC metadata
-- Verifies the cryptographic signature (Ed25519 or KMS)
-- Checks token expiration
-- Rejects unsigned/expired/malformed tokens immediately
+- Verifies the cryptographic signature (Ed25519 or KMS via ContextShield)
+- Checks `is_expired()`
+- Rejects unsigned/expired/malformed tokens
 
-### Layer 2 — Permission Interceptor
-Each service defines required permissions per RPC method:
-- ContextBrain requires `brain:read` for `QueryMemory`, `brain:write` for `Upsert`
-- ContextRouter requires `router:dispatch` for `Route`
-- The interceptor validates `token.permissions` contains the required scope
+### Layer 2 — Permission Check
+Each service validates permissions per RPC method:
+- `has_permission("brain:read")` for `QueryMemory`
+- `can_access_tenant(tenant_id)` for tenant scoping
+- `can_read(unit.security)` / `can_write(unit.security)` for ContextUnit access
 
 ### Layer 3 — Database Row-Level Security
-PostgreSQL RLS ensures data isolation even if application logic is bypassed:
+PostgreSQL RLS ensures data isolation even if application logic is bypassed.
 
-```sql
--- Every query is scoped by tenant
-SET LOCAL app.current_tenant = '{tenant_id}';
-
--- RLS policy on all tenant tables
-CREATE POLICY tenant_isolation ON knowledge
-    USING (tenant_id = current_setting('app.current_tenant', true));
-```
-
-## Token in gRPC Calls
-
-Tokens are transmitted via gRPC metadata:
+## Multi-Tenant Isolation
 
 ```python
-from contextcore import ContextToken, create_channel_sync
-
-# Create token
-token = ContextToken(
-    allowed_tenants=["my_project"],
-    permissions=("brain:read",),
+# Token scoped to specific tenants
+token = builder.mint_root(
+    user_ctx={},
+    permissions=["brain:read"],
+    ttl_s=3600,
+    allowed_tenants=["project_alpha", "project_beta"],
 )
 
-# Attach to gRPC call
-metadata = [("authorization", f"Bearer {token.serialize()}")]
-response = stub.QueryMemory(request, metadata=metadata)
+token.can_access_tenant("project_alpha")  # ✅ True
+token.can_access_tenant("project_gamma")  # ❌ False
+
+# Admin token (empty allowed_tenants = access all)
+admin_token = builder.mint_root(
+    user_ctx={},
+    permissions=["brain:read"],
+    ttl_s=3600,
+    allowed_tenants=[],  # Admin — unrestricted
+)
+admin_token.can_access_tenant("any_tenant")  # ✅ True
 ```
 
 ## Signing Backends
 
-| Backend | Use Case | Key Storage |
-|---------|----------|-------------|
-| **Ed25519** | Development, self-hosted | Local file / env var |
-| **Unsigned** | Testing only | N/A |
-| **Cloud KMS** | Production (via ContextShield) | Google Cloud KMS, AWS KMS, HSM |
+| Backend | Use Case | Configuration |
+|---------|----------|---------------|
+| **Ed25519** | Production, self-hosted | `SIGNING_BACKEND=ed25519`, key file paths |
+| **Cloud KMS** | Enterprise (via ContextShield) | `SIGNING_BACKEND=kms`, `KMS_KEY_RESOURCE` |
+| **Disabled** | Testing only | `SECURITY_ENABLED=false` |
 
 :::caution
-The `UnsignedBackend` should **never** be used in production. It accepts any token without verification.
+When `SECURITY_ENABLED=false`, all access checks are bypassed. Never use this in production.
 :::
-
-## Multi-Tenant Isolation
-
-Tokens enforce tenant boundaries:
-
-```python
-# Token scoped to specific tenants
-token = TokenBuilder(
-    allowed_tenants=["project_alpha", "project_beta"],
-    permissions=("brain:read",),
-).build()
-
-# This call will succeed (tenant matches)
-response = stub.QueryMemory(QueryMemoryRequest(
-    tenant_id="project_alpha",
-    query="...",
-))
-
-# This call will fail (tenant not in allowed_tenants)
-response = stub.QueryMemory(QueryMemoryRequest(
-    tenant_id="project_gamma",  # ❌ Not allowed
-    query="...",
-))
-```

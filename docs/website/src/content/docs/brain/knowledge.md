@@ -44,30 +44,38 @@ class PostgresKnowledgeStore(
 ## Upserting Knowledge
 
 ```python
-from contextcore import brain_pb2, brain_pb2_grpc
+from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
 
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 
-# Store knowledge with automatic embedding
-response = stub.Upsert(brain_pb2.UpsertRequest(
-    tenant_id="my_project",
-    content="PostgreSQL is a relational database...",
-    source_type="document",
-    metadata={"source": "docs", "page": 42},
-))
+# Store knowledge — domain data goes in payload
+unit = ContextUnit(
+    payload={
+        "tenant_id": "my_project",
+        "content": "PostgreSQL is a relational database...",
+        "source_type": "document",
+        "metadata": {"source": "docs", "page": 42},
+    },
+    provenance=["client:upsert"],
+)
+response_pb = stub.Upsert(unit.to_protobuf(context_unit_pb2))
 ```
 
 ## Querying
 
 ```python
-response = stub.QueryMemory(brain_pb2.QueryMemoryRequest(
-    tenant_id="my_project",
-    query="How does PostgreSQL handle concurrency?",
-    top_k=10,
-))
+unit = ContextUnit(
+    payload={
+        "tenant_id": "my_project",
+        "query": "How does PostgreSQL handle concurrency?",
+        "top_k": 10,
+    },
+)
 
-for result in response.results:
-    print(f"Score: {result.score}, Content: {result.content}")
+# QueryMemory returns a stream of ContextUnit
+for result_pb in stub.QueryMemory(unit.to_protobuf(context_unit_pb2)):
+    result = ContextUnit.from_protobuf(result_pb)
+    print(result.payload)
 ```
 
 ## Embedding Providers
