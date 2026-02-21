@@ -10,70 +10,30 @@ Usage:
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 from contextzero.masking.config import EntityRule, MaskingConfig
 
-# ── Ukrainian PII Patterns ────────────────────────────────────────
+logger = logging.getLogger(__name__)
 
-UKRAINIAN_NAME = EntityRule(
-    entity_type="person",
-    prefix="PER",
-    # Прізвище Ім'я По-батькові (2 or 3 words, Cyrillic)
-    pattern=r"[А-ЯІЇЄҐ][а-яіїєґ']{1,20}\s+[А-ЯІЇЄҐ][а-яіїєґ']{1,20}(?:\s+[А-ЯІЇЄҐ][а-яіїєґ']{1,20})?",
-)
+# ── Load Default Config from YAML ─────────────────────────────────
 
-LATIN_NAME = EntityRule(
-    entity_type="person",
-    prefix="PER",
-    pattern=r"[A-Z][a-z]{1,20}\s+[A-Z][a-z]{1,20}",
-)
+_DEFAULTS_YAML = Path(__file__).parent / "rules" / "defaults.yaml"
 
-UKRAINIAN_PHONE = EntityRule(
-    entity_type="phone",
-    prefix="PHN",
-    pattern=r"\+?380\d{9}",
-)
+try:
+    DEFAULT_MASKING_CONFIG = MaskingConfig.from_yaml(_DEFAULTS_YAML)
+except Exception as e:
+    logger.warning("Failed to load default MaskingConfig from YAML: %s", e)
+    DEFAULT_MASKING_CONFIG = MaskingConfig()
 
-INTERNATIONAL_PHONE = EntityRule(
-    entity_type="phone",
-    prefix="PHN",
-    pattern=r"\+\d{10,13}",
-)
+ALL_TEXT_RULES: list[EntityRule] = DEFAULT_MASKING_CONFIG.text_entity_rules
 
-EMAIL = EntityRule(
-    entity_type="email",
-    prefix="EML",
-    pattern=r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-)
-
-RNOKPP = EntityRule(
-    entity_type="rnokpp",
-    prefix="RNO",
-    # Ukrainian national ID (РНОКПП) — exactly 10 digits
-    pattern=r"\b\d{10}\b",
-)
-
-# ── Composed Configs ──────────────────────────────────────────────
-
-ALL_TEXT_RULES: list[EntityRule] = [
-    UKRAINIAN_NAME,
-    LATIN_NAME,
-    UKRAINIAN_PHONE,
-    INTERNATIONAL_PHONE,
-    EMAIL,
-    RNOKPP,
-]
-
-DEFAULT_MASKING_CONFIG = MaskingConfig(
-    text_entity_rules=ALL_TEXT_RULES,
-)
+# Export specific rules for backward compatibility if needed
+# Note: they are not directly exposed as global variables anymore,
+# relying on ALL_TEXT_RULES instead.
 
 __all__ = [
-    "UKRAINIAN_NAME",
-    "LATIN_NAME",
-    "UKRAINIAN_PHONE",
-    "INTERNATIONAL_PHONE",
-    "EMAIL",
-    "RNOKPP",
     "ALL_TEXT_RULES",
     "DEFAULT_MASKING_CONFIG",
 ]

@@ -1,0 +1,55 @@
+---
+title: ContextView
+description: Unified AI Observability Dashboard
+template: splash
+hero:
+  tagline: ContextView is the central operations hub serving observability metrics, visual graph debugging, agent conversation traces, and administrative controls.
+  actions:
+    - text: Technical Reference (Fulldoc)
+      link: /view/core/
+      icon: right-arrow
+      variant: primary
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<div style="background-color: #ffd7001a; border-left: 4px solid #f59e0b; padding: 1rem; margin-bottom: 2rem;">
+  <strong>🔒 Enterprise Feature:</strong> ContextView is a paid, commercial service requiring an enterprise license. It builds upon the open-source ContextUnity foundation.
+</div>
+
+## What is ContextView?
+
+ContextView is the "eyes" of the administrative team over the executing cluster. When `ContextUnit` provenance chains emit traces across systems (Router -> Brain -> Worker), View aggregates and displays the logical flow in real-time.
+
+<CardGrid>
+  <Card title="Agent Observability" icon="eye">
+    A visual rendering of LangGraph states indicating LLM paths, reasoning latency, API error states, and token consumption graphs natively integrated.
+  </Card>
+  <Card title="Worker Telemetry" icon="server">
+    Direct interfacing with Temporal metrics monitoring stalled asynchronous queues, scheduled Harvester executions, and Python sandboxed errors.
+  </Card>
+  <Card title="System Topography" icon="node">
+    Live service map displaying registered nodes via ContextCore discovery protocols allowing dynamic control of scaled workers and gateway load balancing.
+  </Card>
+</CardGrid>
+
+---
+
+## Status & Roadmap
+
+As the administrative pane of glass, View aggregates cross-cutting data pipelines targeting operational simplicity.
+
+### 🟢 Implemented (Done)
+- **Baseline Dashboard Interface:** Launching single-pane metrics consuming system configurations, component versions, open RPC connections over standard secure port configurations natively through Django templating.
+- **RPC Telemetry Visualizer:** Streaming direct payload representations across all defined Mesh edges logging latency constraints visually.
+
+### 🟡 Planned (In Progress)
+- **Retry Trace (Rerun from Failure):** Executing '↻ Rerun' commands allowing interrupted agents to pick up exactly where they crashed (e.g., bypassing a failed SQL client execution natively).
+- **Interactive Node State Editor:** An Admin UI interface directly updating memory dictionaries inside active LangGraph sessions allowing dynamic state correction mid-flight.
+- **Human-in-the-Loop (HITL) Inbox:** Delivering a dedicated UI tab surfacing pending `ToolRisk.CONFIRM` transactions across the cluster for 1-click administrative authorization.
+- **Enterprise Analytics Topologies:** High-level executive reporting tracking infrastructure cost mappings tied inherently to LLM provider calls per tenant entity.
+- **Deep Langfuse Integrations:** Rendering direct step-by-step LLM trace logic debugging dynamically directly from specific `ContextUnit` query execution logs inside the Django UI.
+
+---
+
+> Monitor platform topologies dynamically via the [View Instrumentation Guide](/view/getting-started/).

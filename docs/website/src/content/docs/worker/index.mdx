@@ -1,0 +1,51 @@
+---
+title: ContextWorker
+description: The Open-Source Code Execution and Workflow Engine
+template: splash
+hero:
+  tagline: ContextWorker hosts Temporal.io durable workflows, code execution, crawling, and heavy async jobs ensuring distributed reliability across ContextUnity tasks.
+  actions:
+    - text: Technical Reference (Fulldoc)
+      link: /worker/guides/workflows/
+      icon: right-arrow
+      variant: primary
+    - text: Open Source Repository
+      link: https://github.com/ContextUnity/contextworker
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## What is ContextWorker?
+
+ContextWorker orchestrates asynchronous infrastructure under the **Apache 2.0 Open-Source License**. It ensures complex multi-step processes started by the Agents do not fail abruptly, preserving task memory over system restarts.
+
+<CardGrid>
+  <Card title="Durable Workflows" icon="clock">
+    Temporal.io workflows defining distributed tasks that span hours or days, ensuring retries upon crashes.
+  </Card>
+  <Card title="Cron Scheduling" icon="calendar">
+    Configurable recurrent job scheduling managing API polling, catalog synchronizations, and system sweeps.
+  </Card>
+  <Card title="Isolated Environments" icon="terminal">
+    Interpreters handling dynamically generated Python scripts directly authored by the Router agents inside hermetic sandboxes.
+  </Card>
+</CardGrid>
+
+---
+
+## Status & Roadmap
+
+ContextWorker maintains maximum availability configurations allowing agents robust job dispatches.
+
+### 🟢 Implemented (Done)
+- **Baseline Temporal Infrastructure:** Complete setup of the Temporal-backed Activity and Workflow worker engine wrapping `ContextUnit` protocols.
+- **Harvester Implementations:** Specialized data-extraction jobs migrating external payloads seamlessly.
+
+### 🟡 Planned (In Progress)
+- **Ephemeral Docker Sandboxes:** A durable Temporal workflow (`RunSandboxWorkflow`) launching completely isolated, network-disabled `python:3.13-slim` containers. It safely executes arbitrary Python logic produced by agents without exposing the host OS.
+- **Native ContextToken Expiry Overrides:** Integrating prolonged worker execution token refreshes independent of initial caller lifespan securely interfacing with `ContextShield`.
+
+---
+
+> Refer to deeper execution architectures via the [Technical Reference Content](/worker/getting-started/).

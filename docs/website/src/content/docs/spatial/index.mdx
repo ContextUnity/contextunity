@@ -1,0 +1,40 @@
+---
+title: ContextSpatial
+description: Voice-AI and WebRTC Telephony 
+template: splash
+hero:
+  tagline: ContextSpatial provides ultra-low latency Voice-AI interactions connecting native browser WebRTC streams to the ContextUnity agent mesh.
+  actions:
+    - text: Read the Roadmap
+      link: /core/roadmap/
+      icon: right-arrow
+      variant: primary
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## What is ContextSpatial?
+
+ContextSpatial expands the ContextUnity agent pipeline into the voice domain. It serves as the primary gateway for real-time auditory interactions, acting as a bidirectional streaming proxy.
+
+<CardGrid>
+  <Card title="LiveKit Telephony" icon="microphone">
+    Utilizes LiveKit as a Session Forwarding Unit (SFU) to connect browser and mobile microphones directly to an ongoing session without polling overhead.
+  </Card>
+  <Card title="Native Voice LLMs" icon="comment">
+    Seamlessly binds audio packets directly to OpenAI Realtime or Gemini Bidi-streams, bypassing traditional and slow Speech-to-Text-to-Speech (STT → LLM → TTS) stacks.
+  </Card>
+  <Card title="Semantic Interrupts" icon="rocket">
+    Maintains active conversational state with ContextRouter. A voice agent can immediately fire tool operations that lookup memory via ContextBrain or manipulate DBs.
+  </Card>
+</CardGrid>
+
+---
+
+## Roadmap
+
+ContextSpatial is an active area of architectural expansion on our roadmap.
+
+### 🟡 Planned (Upcoming Features)
+- **Voice-AI & LiveKit Telephony:** A fully implemented real-time proxy converting browser WebRTC into executing ContextRouter states, natively binding function tools directly into the audio loop.
+- **Google ADK Bidi-streaming:** Direct native support for Gemini Live API for multmodal data ingestion over an open WebSocket.

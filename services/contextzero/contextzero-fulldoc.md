@@ -67,30 +67,29 @@ ContextZero sits between your application and any LLM provider, ensuring persona
 
 ## Core Components
 
-### Default Entity Rules (`masking/defaults.py`)
+### Default Entity Rules (`masking/rules/defaults.yaml`)
 
-Zero ships with `DEFAULT_MASKING_CONFIG` — a set of named rule constants:
+Zero ships with a `defaults.yaml` file defining the core PII extraction logic. The `MaskingConfig` class automatically loads these regular expressions during startup:
 
-| Constant | Prefix | Detects |
-|----------|--------|---------|
-| `UKRAINIAN_NAME` | `PER` | Прізвище Ім'я По-батькові (Cyrillic) |
-| `LATIN_NAME` | `PER` | First Last (Latin) |
-| `UKRAINIAN_PHONE` | `PHN` | +380XXXXXXXXX |
-| `INTERNATIONAL_PHONE` | `PHN` | +NNNNNNNNNNN (10-13 digits) |
-| `EMAIL` | `EML` | user@domain.tld |
-| `RNOKPP` | `RNO` | 10-digit national ID |
+```yaml
+rules:
+  - entity_type: "name"
+    prefix: "PER"
+    pattern: "(?i)[А-ЯІЇЄҐ][a-яіїєґ']+\\s+[А-ЯІЇЄҐ][a-яіїєґ']+"
+  - entity_type: "phone"
+    prefix: "PHN"
+    pattern: "\\+380\\d{9}"
+  # ... email, ID numbers, etc.
+```
 
-Rules are individually importable for cherry-picking:
+Rules are dynamically parsed into `EntityRule` instances and mounted in `DEFAULT_MASKING_CONFIG`.
 
 ```python
-from contextzero.masking.defaults import UKRAINIAN_NAME, EMAIL, DEFAULT_MASKING_CONFIG
-from contextzero.masking import MaskingConfig, EntityRule
+from contextzero.masking.defaults import DEFAULT_MASKING_CONFIG
+from contextzero.proxy import ProxyService
 
-# Use all defaults
+# Launch the proxy using the YAML-driven defaults
 proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
-
-# Or compose a custom config
-custom = MaskingConfig(text_entity_rules=[UKRAINIAN_NAME, EMAIL])
 ```
 
 ### ProxyService
@@ -261,3 +260,7 @@ Optional:
 ---
 
 *Last updated: February 2026*
+
+
+---
+

@@ -9,6 +9,7 @@ and their token prefixes.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -53,3 +54,17 @@ class MaskingConfig(BaseModel):
     drop_columns: list[str] = Field(default_factory=list)
     transform_columns: dict[str, str] = Field(default_factory=dict)
     token_style: Literal["random_hex", "uuid", "sequential"] = "random_hex"
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> MaskingConfig:
+        """Load configuration from a YAML file."""
+        import yaml
+
+        with open(path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+
+        rules = []
+        for r in data.get("rules", []):
+            rules.append(EntityRule(**r))
+
+        return cls(text_entity_rules=rules)

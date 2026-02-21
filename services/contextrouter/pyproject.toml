@@ -1,6 +1,6 @@
 [project]
 name = "contextrouter"
-version = "0.17.0"
+version = "0.18.0"
 description = "The Mind of ContextUnity — modular LangGraph agent orchestration, plugin architecture, multi-model routing, and RAG pipeline coordination"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -36,7 +36,7 @@ dependencies = [
     "litellm>=1.0.0",
     "psycopg[binary]>=3.1.0",
     "psycopg-pool>=3.2.0",
-    "contextcore>=0.4.2",
+    "contextcore>=0.6.0",
 ]
 
 [project.urls]
@@ -103,11 +103,11 @@ hf-embeddings = [
 ]
 # Privacy proxy (ContextZero)
 privacy = [
-    "contextzero>=0.2.2",
+    "contextzero>=0.4.0",
 ]
 # Security framework (ContextShield)
 security = [
-    "contextshield>=0.4.2",
+    "contextshield>=0.5.0",
 ]
 # Everything (for development/testing)
 all = [

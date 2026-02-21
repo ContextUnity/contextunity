@@ -1,0 +1,77 @@
+---
+title: ContextUnity Ecosystem
+description: The Unified Architecture for Context-Aware AI Systems
+template: splash
+hero:
+  tagline: A modular, scalable, and secure architecture for orchestrating AI agents, managing knowledge, and deploying business logic.
+  image:
+    file: ../../assets/core-image.jpg
+    alt: ContextUnity Ecosystem
+  actions:
+    - text: Getting Started
+      link: /core/getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: GitHub Organization
+      link: https://github.com/ContextUnity
+      icon: external
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Open Source Foundation
+
+The core infrastructure of ContextUnity is completely open-source (Apache 2.0). These foundational services provide everything you need to build scalable, multi-agent AI applications.
+
+<CardGrid>
+  <Card title="ContextCore" icon="puzzle">
+    The kernel of the ecosystem. Defines the shared `ContextUnit` language, types, gRPC contracts, and zero-trust tokens.
+    **[View Docs](/core/)**
+  </Card>
+  <Card title="ContextRouter" icon="random">
+    Modular Agent Framework & Dispatcher. Orchestrates LangGraph sub-agents, tools, and execution contexts.
+    **[View Docs](/router/)**
+  </Card>
+  <Card title="ContextBrain" icon="document">
+    Unified Vector & Graph Knowledge Store. Provides native RAG, taxonomy ingestion, and semantic analysis.
+    **[View Docs](/brain/)**
+  </Card>
+  <Card title="ContextWorker" icon="setting">
+    Temporal.io Job Orchestrator. Manages long-running workflows, distributed scraping, and background tasks.
+    **[View Docs](/worker/)**
+  </Card>
+</CardGrid>
+
+---
+
+## Enterprise Services (Paid) 🔒
+
+For production environments, high-compliance requirements, and advanced business logic, we provide **enterprise-grade commercial services**. These are specifically designed for privacy, commerce, and advanced observability.
+
+<CardGrid>
+  <Card title="ContextShield" icon="warning">
+    **Paid Service.** AI Firewall & Request Signing. Enforces PII rules, detects prompt injections, and manages mTLS certificates.
+    **[View Docs](/shield/)**
+  </Card>
+  <Card title="ContextZero" icon="eye-closed">
+    **Paid Service.** Privacy Proxy & Masking. Automatically anonymizes and masquerades PII (names, emails) before LLM interactions.
+    **[View Docs](/zero/)**
+  </Card>
+  <Card title="ContextCommerce" icon="shop">
+    **Paid Service.** Advanced PIM & E-commerce pipeline. Includes deep product matching, headless integrations, and taxonomy synchronization.
+    **[View Docs](/commerce/)**
+  </Card>
+  <Card title="ContextView" icon="laptop">
+    **Paid Service.** The unified Admin Dashboard. Provides real-time insights, Temporal workflow monitoring, and tracing.
+    **[View Docs](/view/)**
+  </Card>
+</CardGrid>
+
+---
+
+## Getting Started
+
+<CardGrid stagger>
+  <LinkCard title="Read the Architecture" href="/core/architecture/" description="Understand how the ecosystem components connect." />
+  <LinkCard title="Security Model" href="/core/security/" description="Learn about ContextToken and Zero-Trust." />
+</CardGrid>

@@ -23,53 +23,49 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 from typing import Literal
 
 from contextshield.firewall.validators import Severity, ValidatorResult
 
 logger = logging.getLogger(__name__)
 
-
 # ── Pattern-Based PII Detection ──────────────────────────────────
 
-_PII_PATTERNS: list[tuple[str, str, Severity]] = [
-    # Ukrainian IPN (taxpayer ID) — 10 digits
-    (r"\b\d{10}\b", "ipn", Severity.HIGH),
-    # Ukrainian passport (two letters + 6 digits)
-    (r"\b[А-ЯІЇЄҐA-Z]{2}\d{6}\b", "passport", Severity.HIGH),
-    # Phone numbers (Ukrainian +380, international)
-    (
-        r"\+?\d{1,3}[-.\s]?\(?\d{2,3}\)?[-.\s]?\d{3}[-.\s]?\d{2}[-.\s]?\d{2}\b",
-        "phone",
-        Severity.MEDIUM,
-    ),
-    # Email addresses
-    (r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b", "email", Severity.MEDIUM),
-    # Credit card numbers (Visa, Mastercard, etc.)
-    (
-        r"\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13})\b",
-        "credit_card",
-        Severity.CRITICAL,
-    ),
-    # IBAN (international bank account, UA-specific or general)
-    (r"\b[A-Z]{2}\d{2}[A-Z0-9]{4}\d{7}([A-Z0-9]?){0,16}\b", "iban", Severity.HIGH),
-    # SSN (US-style, for completeness)
-    (r"\b\d{3}-\d{2}-\d{4}\b", "ssn", Severity.CRITICAL),
-    # Date of birth patterns (DD.MM.YYYY or DD/MM/YYYY)
-    (
-        r"\b(?:0[1-9]|[12][0-9]|3[01])[./](?:0[1-9]|1[0-2])[./](?:19|20)\d{2}\b",
-        "date_of_birth",
-        Severity.MEDIUM,
-    ),
-    # IP addresses (IPv4)
-    (
-        r"\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b",
-        "ip_address",
-        Severity.LOW,
-    ),
-]
 
-_COMPILED_PII = [(re.compile(p, re.UNICODE), name, sev) for p, name, sev in _PII_PATTERNS]
+def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern, str, Severity]]:
+    """Load PII patterns from a YAML file."""
+    if not yaml_path:
+        yaml_path = Path(__file__).parent / "rules" / "pii.yaml"
+
+    compiled_rules: list[tuple[re.Pattern, str, Severity]] = []
+
+    try:
+        import yaml
+
+        with open(yaml_path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+
+        for rule in data.get("rules", []):
+            pattern = rule.get("pattern")
+            name = rule.get("name")
+            severity_str = rule.get("severity", "MEDIUM")
+
+            if not pattern or not name:
+                continue
+
+            severity = getattr(Severity, severity_str.upper(), Severity.MEDIUM)
+            compiled_rules.append((re.compile(pattern, re.UNICODE), name, severity))
+    except Exception as e:
+        logger.warning("Failed to load PII rules from %s: %s", yaml_path, e)
+
+    return compiled_rules
+
+
+_COMPILED_PII = load_pii_rules()
+
+
+# _PII_PATTERNS list is now dynamically loaded from rules/pii.yaml
 
 
 class PIIValidator:
@@ -85,6 +81,7 @@ class PIIValidator:
         min_severity: Minimum severity to trigger detection.
         entity_denylist: PII types to block (None = block all).
         entity_allowlist: PII types to allow (overrides denylist).
+        rules_path: Optional path to a custom YAML rules file.
     """
 
     name = "pii"
@@ -98,6 +95,7 @@ class PIIValidator:
         min_severity: Severity = Severity.MEDIUM,
         entity_denylist: set[str] | None = None,
         entity_allowlist: set[str] | None = None,
+        rules_path: str | Path | None = None,
     ) -> None:
         self._strategy = strategy
         self._language = language
@@ -106,6 +104,7 @@ class PIIValidator:
         self._denylist = entity_denylist
         self._allowlist = entity_allowlist or set()
         self._presidio = None
+        self._compiled_pii = load_pii_rules(rules_path) if rules_path else _COMPILED_PII
 
         if strategy in ("presidio", "both"):
             try:
@@ -173,7 +172,7 @@ class PIIValidator:
     def _check_patterns(self, text: str) -> list[dict]:
         """Fast regex-based PII detection."""
         results = []
-        for pattern, entity_name, severity in _COMPILED_PII:
+        for pattern, entity_name, severity in self._compiled_pii:
             matches = pattern.findall(text)
             if matches:
                 results.append(

@@ -1,0 +1,59 @@
+---
+title: ContextCore
+description: The Open-Source Kernel of ContextUnity
+template: splash
+hero:
+  tagline: The Open-Source source of truth for the entire ContextUnity ecosystem. Defines the shared language, types, interfaces, and protocols ensuring all services remain synchronized and interoperable.
+  image:
+    file: ../../../../assets/core-image.jpg
+  actions:
+    - text: Technical Reference (Fulldoc)
+      link: /core/bisquit/
+      icon: right-arrow
+      variant: primary
+    - text: Open Source Repository
+      link: https://github.com/ContextUnity/contextcore
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## What is ContextCore?
+
+ContextCore is the foundational protocol layer of ContextUnity, distributed under the **Apache 2.0 Open-Source License**. It provides the core data structures (`ContextUnit`) and security tokens (`ContextToken`) required to build zero-trust AI architectures.
+
+<CardGrid>
+  <Card title="ContextUnit Protocol" icon="puzzle">
+    The atomic unit of data exchange across all services, ensuring consistent, traceable communication with full provenance tracking.
+  </Card>
+  <Card title="ContextToken" icon="approve-check">
+    Zero-trust capability-based authorization tokens handling identity, tenant isolation, and graph access.
+  </Card>
+  <Card title="gRPC Contracts" icon="laptop">
+    Strict Protocol Buffer service boundaries defining the RPC mechanisms for Brain, Router, Commerce, and Worker.
+  </Card>
+  <Card title="Shared Configuration" icon="setting">
+    Pydantic-based unified environment variables to ensure configuration parity across the entire ecosystem.
+  </Card>
+</CardGrid>
+
+---
+
+## Status & Roadmap
+
+ContextCore is highly stable. The primary focus is maintaining backward compatibility for the ecosystem.
+
+### 🟢 Implemented (Done)
+- **Token Authorization (ADR-001):** Full implementation of `ContextToken` authorization with Ed25519 signing, ensuring verifiable inter-service communication.
+- **ContextUnit Unification:** Standardization of the `ContextUnit` message schema across all gRPC stubs.
+- **Tenant Isolation:** Implementation of multi-tenant security layers via token scopes, preventing cross-tenant data leaks.
+- **Centralized Protos:** Unified compilation of Brain, Commerce, Router, and Worker schemas.
+
+### 🟡 Planned (In Progress)
+- **Tailscale Service Mesh:** Enforcing a secure, managed network topology using MagicDNS to unify intra-node connection mappings natively, deprecating `.env` IP hardcodes and scaling dynamic Health Checks over unified mTLS layers.
+- **Advanced Delegation Chains:** Expand token delegation capabilities to allow complex multi-hop agent architectures without sharing root credentials.
+- **Extended Telemetry:** Provide deeper, native OpenTelemetry trace extraction tools inside `ContextUnit`.
+
+---
+
+> Go deeper: Detailed specifications of protocols, security scopes, and interfaces are available in the [Architecture & Technical Documentation](/core/boilerplate/).

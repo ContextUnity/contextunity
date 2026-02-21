@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contextzero"
-version = "0.3.0"
+version = "0.4.0"
 description = "Privacy Proxy for ContextUnity — PII detection, data anonymization, persona engine, and privacy-preserving AI pipelines"
 requires-python = ">=3.11"
 dependencies = [
@@ -12,7 +12,8 @@ dependencies = [
     "pydantic-settings>=2.0",
     "grpcio>=1.60.0",
     "cryptography>=42.0",
-    "contextcore>=0.4.2",
+    "contextcore>=0.6.0",
+    "pyyaml>=6.0.1",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,58 @@
+---
+title: ContextRouter
+description: The Open-Source Modular Agent Gateway
+template: splash
+hero:
+  tagline: ContextRouter orchestrates complex Language Model agents (LangGraph), routes LLM requests dynamically, and manages tool execution flows in a centralized, secure gateway.
+  image:
+    file: ../../../../assets/cr-image-big.jpg
+  actions:
+    - text: Technical Reference (Fulldoc)
+      link: /router/reference/
+      icon: right-arrow
+      variant: primary
+    - text: Open Source Repository
+      link: https://github.com/ContextRouter/contextrouter
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## What is ContextRouter?
+
+ContextRouter is the core reasoning and routing engine of ContextUnity, distributed under the **Apache 2.0 Open-Source License**. It manages agent orchestration, routes logic over various tools, and ensures zero-trust validation before processing inputs.
+
+<CardGrid>
+  <Card title="Agent Orchestration" icon="rocket">
+    Hosts and manages sophisticated LangGraph agents interacting transparently with ContextBrain for memory, rendering them context-aware over time.
+  </Card>
+  <Card title="Secure Dispatcher" icon="shield">
+    Provides boundary enforcement for incoming gRPC request streams with zero-trust validation utilizing `ContextCore` capability tokens.
+  </Card>
+  <Card title="Agentic Observability" icon="eye">
+    Full visual and operational transparency with detailed lifecycle tracking mapped to OpenTelemetry and Langfuse backends.
+  </Card>
+</CardGrid>
+
+---
+
+## Status & Roadmap
+
+As the control plane of execution, ContextRouter receives frequent architectural enhancements for agent stability.
+
+### 🟢 Implemented (Done)
+- **Gardener Architecture:** Fully production-ready data enrichment agent handling autonomous semantic completion.
+- **Secure Dispatcher Implementation:** Tokenized gRPC endpoints that assert identity claims, scope access controls, and inject proper Multi-Tenant isolations into Graph states.
+- **Bi-directional gRPC Tool Streams:** External projects connect to Router via persistent bidi-streams (`ToolExecutorStream`), dynamically executing native tools (like SQL) locally on the client without exposing Database credentials or network perimeters.
+- **Unified Tool Dispatching:** Centralized generic tool executor bridging LLM intent to code execution streams.
+- **Trace Handling Architecture:** Mapped LangGraph steps dynamically into standard OpenTelemetry traces using `ContextUnit` semantics.
+
+### 🟡 Planned (In Progress)
+- **Plugin Architecture:** Decoupling embedded Router nodes into a robust, YAML-manifest-driven module registry, with full `PluginContext` capability sandboxing for third-party extensions.
+- **Always-On Dispatcher & Sandboxes:** Shifting to persistent WebSockets for real-time voice and delegating LLM-generated code execution to ephemeral, isolated Docker containers via ContextWorker.
+- **Config Sweep Framework for RAG:** Implement LLM-as-a-Judge infrastructure for hyperparameter optimization across dense/sparse retrievers embedded directly in the router pipeline.
+- **ToolExecutor CLI Backends:** Mapping native Terminal CLI invocations directly to Dispatcher endpoints for zero-latency local development via Bisquit protocol mapping.
+
+---
+
+> Dive deep into graph architectures and execution flows in the [Technical Reference Content](/router/models/llm/).

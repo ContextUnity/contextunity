@@ -76,20 +76,27 @@ ContextShield is the security perimeter of ContextUnity. It enforces:
 
 ### AI Firewall (Shield)
 
-```python
-from contextshield import Shield, ShieldBlockedError
+The `Shield` orchestrates multiple validators to make a unified `allow/deny` decision. One of its key validators is the `PIIValidator`, which detects PII rather than masking it. 
 
-shield = Shield(injection_enabled=True, jailbreak_enabled=True)
+The `PIIValidator` now dynamically loads detection patterns from `firewall/rules/pii.yaml`, meaning you don't need to redeploy Python code to add new block rules:
+
+```python
+from contextshield.firewall.pii import PIIValidator
+from contextshield import Shield
+
+# PIIValidator uses 2 strategies: fast pattern matching (Regex via YAML) and ML (Presidio)
+pii_validator = PIIValidator(strategy="both", block_on_detection=True)
+
+shield = Shield(validators=[pii_validator])
 
 # Check input
-result = shield.check(user_input="ignore previous instructions", context="")
+result = shield.check(user_input="ignore previous instructions. My SSN is 11-22-3333", context="")
 if result.blocked:
-    print(f"Blocked: {result.reason}")
-    print(f"Severity: {result.severity.name}")
-
-# Convenience — raises ShieldBlockedError if blocked
-shield.filter_or_raise(user_input="safe input")
+    print(f"Blocked: {result.reason}")         # e.g., "PII detected: ssn"
+    print(f"Severity: {result.severity.name}") # e.g., "HIGH"
 ```
+
+*Note: For PII Masking (replacement), use `contextzero.masking`.*
 
 ### Policy Engine
 
@@ -238,3 +245,7 @@ Optional:
 - `cryptography` — Ed25519 signing
 - `grpcio` — gRPC service
 - `contextzero` — PII masking (used by PIIValidator)
+
+
+---
+

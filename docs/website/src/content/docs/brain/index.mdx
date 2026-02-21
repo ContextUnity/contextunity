@@ -1,0 +1,52 @@
+---
+title: ContextBrain
+description: The Open-Source Knowledge Store
+template: splash
+hero:
+  tagline: ContextBrain is the central knowledge base of ContextUnity. It manages dense vector embeddings, hybrid semantic queries, graph databases, and entity taxonomies.
+  actions:
+    - text: Technical Reference (Fulldoc)
+      link: /brain/ingestion/
+      icon: right-arrow
+      variant: primary
+    - text: Open Source Repository
+      link: https://github.com/ContextBrain/contextbrain
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## What is ContextBrain?
+
+ContextBrain functions as the memory organ, distributed under the **Apache 2.0 Open-Source License**. It enables LLM agents to maintain persistent states, recall user contexts, and query embedded data across organizations.
+
+<CardGrid>
+  <Card title="Vector Databases" icon="data">
+    Seamlessly manages multi-dimensional vectors for semantic matches across products, documents, and historical contexts.
+  </Card>
+  <Card title="Graph Relationships" icon="network">
+    Extracts, stores, and evaluates knowledge graphs representing factual relationship topologies supporting intricate, multi-hop RAG architectures.
+  </Card>
+  <Card title="Agent Memory System" icon="history">
+    Offers partitioned historical episodic memory mapped explicitly to a `ContextToken` entity namespace, enabling highly personalizable AI experiences.
+  </Card>
+</CardGrid>
+
+---
+
+## Status & Roadmap
+
+As the stateful layer, ContextBrain holds multiple architectural iterations prioritizing data durability and query speed.
+
+### 🟢 Implemented (Done)
+- **Agent Memory System:** Persistent user-centric episodic log management allowing agents to summarize previous interactions seamlessly over gRPC boundaries.
+- **RAG Architecture Initialization:** Hardened Retrieval-Augmented Generation ingestion pipelines connecting PDFs, SQL queries, and API logs into vector nodes.
+- **Unified Knowledge Graph Setup:** Base relationships implemented, providing graph-native traversals for deep deductive analysis.
+
+### 🟡 Planned (In Progress)
+- **Enhanced Scale Reranking Models:** Expanding hybrid keyword+vector search optimization using cross-encoder relevance models immediately prior to Router generation execution.
+- **Continuous Taxonomic Evolution:** Dynamic, background re-classification pipelines triggered organically when incoming documentation mismatches the global standard representation.
+
+---
+
+> Dive deep into graph architectures and execution flows in the [Technical Reference Content](/brain/models/).
