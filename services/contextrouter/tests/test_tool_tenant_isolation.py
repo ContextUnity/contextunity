@@ -5,7 +5,8 @@ from contextrouter.cortex.runtime_context import (
     reset_current_access_token,
     set_current_access_token,
 )
-from contextrouter.modules.tools import get_tool
+from contextrouter.modules.tools.secure import SecureTool
+from contextrouter.modules.tools.security_tools import check_policy
 
 
 @pytest.mark.asyncio
@@ -13,7 +14,7 @@ async def test_tool_tenant_isolation_no_token():
     """Test that tool fails closed when no active access token is present."""
     # Ensure no token is set in runtime context
     token_ref = set_current_access_token(None)
-    secure_check_policy = get_tool("check_policy")
+    secure_check_policy = SecureTool.wrap(check_policy)
     try:
         # PII checking, security, etc should fail closed when no token present
         # the LLM might try to provide tenant_id="admin"
@@ -40,7 +41,7 @@ async def test_tool_tenant_isolation_overrides_llm():
 
     token_ref = set_current_access_token(token)
     try:
-        secure_check_policy = get_tool("check_policy")
+        secure_check_policy = SecureTool.wrap(check_policy)
         # LLM maliciously tries to check policy for "target_tenant"
         # for a completely unrelated resource (needs secret:write or admin:*)
         result = await secure_check_policy.ainvoke(
