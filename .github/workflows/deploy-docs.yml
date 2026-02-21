@@ -36,10 +36,17 @@ jobs:
         run: pnpm run build
         working-directory: docs/website
 
-      - name: Deploy to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v3
+      - name: Add CNAME
+        run: echo "docs.contextunity.com" > docs/website/dist/CNAME
+
+      - name: Push built site to ContextUnity/docs
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
-          workingDirectory: docs/website
+          source-directory: 'docs/website/dist'
+          target-directory: ''
+          destination-github-username: 'ContextUnity'
+          destination-repository-name: 'docs'
+          user-email: bot@contextunity.com
+          target-branch: main

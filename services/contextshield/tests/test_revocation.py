@@ -1,5 +1,7 @@
 """Tests for RevocationStore."""
 
+import asyncio
+
 import pytest
 
 
@@ -43,10 +45,15 @@ class TestRevocationStoreAsync:
     async def store(self):
         from contextshield.revocation import RevocationStore
 
-        store = RevocationStore(redis_url="redis://localhost:6379/15")
+        store = RevocationStore(
+            redis_url="redis://localhost:6379/15",
+            socket_connect_timeout=2,
+        )
         try:
             r = await store._get_redis()
-            await r.ping()
+            # Hard timeout: covers broken Docker networking where TCP connects
+            # but data never reaches Redis (docker-proxy accepts, bridge is down).
+            await asyncio.wait_for(r.ping(), timeout=3)
         except Exception:
             pytest.skip("Redis not available")
         # Clean test keys

@@ -3,7 +3,7 @@ import starlight from '@astrojs/starlight';
 import rehypeMermaid from 'rehype-mermaid';
 
 export default defineConfig({
-	site: 'https://contextunity.com',
+	site: 'https://docs.contextunity.com',
 	markdown: {
 		rehypePlugins: [[rehypeMermaid, { strategy: 'inline-svg', dark: true }]],
 	},

@@ -9,24 +9,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  mirror-docs:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Push docs to ContextUnity/docs
-        uses: cpina/github-action-push-to-another-repository@main
-        env:
-          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
-        with:
-          source-directory: 'docs/website'
-          target-directory: ''
-          destination-github-username: 'ContextUnity'
-          destination-repository-name: 'docs'
-          user-email: bot@contextunity.com
-          target-branch: main
-
   mirror-services:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest

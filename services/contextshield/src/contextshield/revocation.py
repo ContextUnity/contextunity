@@ -39,9 +39,11 @@ class RevocationStore:
         *,
         redis_url: str = "redis://localhost:6379/0",
         key_prefix: str = REVOCATION_KEY_PREFIX,
+        socket_connect_timeout: int = 5,
     ) -> None:
         self._redis_url = redis_url
         self._key_prefix = key_prefix
+        self._socket_connect_timeout = socket_connect_timeout
         self._redis = None
 
     async def _get_redis(self):
@@ -51,7 +53,11 @@ class RevocationStore:
                 import redis.asyncio as aioredis
             except ImportError:
                 raise ImportError("RevocationStore requires redis[async]. Install with: pip install redis[async]")
-            self._redis = aioredis.from_url(self._redis_url, decode_responses=True)
+            self._redis = aioredis.from_url(
+                self._redis_url,
+                decode_responses=True,
+                socket_connect_timeout=self._socket_connect_timeout,
+            )
         return self._redis
 
     async def revoke(
@@ -140,7 +146,7 @@ class RevocationStore:
     async def close(self) -> None:
         """Close Redis connection."""
         if self._redis:
-            await self._redis.close()
+            await self._redis.aclose()
             self._redis = None
 
 
