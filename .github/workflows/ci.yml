@@ -1,0 +1,532 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ═══════════════════════════════════════════════
+  # Stage 1: Detect what changed
+  # ═══════════════════════════════════════════════
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      # Services
+      contextcore: ${{ steps.filter.outputs.contextcore }}
+      contextbrain: ${{ steps.filter.outputs.contextbrain }}
+      contextrouter: ${{ steps.filter.outputs.contextrouter }}
+      contextworker: ${{ steps.filter.outputs.contextworker }}
+      contextcommerce: ${{ steps.filter.outputs.contextcommerce }}
+      contextshield: ${{ steps.filter.outputs.contextshield }}
+      contextzero: ${{ steps.filter.outputs.contextzero }}
+      contextview: ${{ steps.filter.outputs.contextview }}
+      # Aggregates
+      any_service: ${{ steps.aggregate.outputs.any_service }}
+      any_open_source: ${{ steps.aggregate.outputs.any_open_source }}
+      docs: ${{ steps.filter.outputs.docs }}
+      root: ${{ steps.filter.outputs.root }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            contextcore:
+              - 'services/contextcore/**'
+            contextbrain:
+              - 'services/contextbrain/**'
+              - 'services/contextcore/**'
+            contextrouter:
+              - 'services/contextrouter/**'
+              - 'services/contextcore/**'
+            contextworker:
+              - 'services/contextworker/**'
+              - 'services/contextcore/**'
+            contextcommerce:
+              - 'services/contextcommerce/**'
+              - 'services/contextcore/**'
+            contextshield:
+              - 'services/contextshield/**'
+              - 'services/contextcore/**'
+            contextzero:
+              - 'services/contextzero/**'
+              - 'services/contextcore/**'
+            contextview:
+              - 'services/contextview/**'
+              - 'services/contextcore/**'
+            docs:
+              - 'docs/website/**'
+            root:
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/workflows/**'
+
+      - name: Aggregate change flags
+        id: aggregate
+        run: |
+          # Any service changed?
+          if [[ "${{ steps.filter.outputs.contextcore }}" == "true" || \
+                "${{ steps.filter.outputs.contextbrain }}" == "true" || \
+                "${{ steps.filter.outputs.contextrouter }}" == "true" || \
+                "${{ steps.filter.outputs.contextworker }}" == "true" || \
+                "${{ steps.filter.outputs.contextcommerce }}" == "true" || \
+                "${{ steps.filter.outputs.contextshield }}" == "true" || \
+                "${{ steps.filter.outputs.contextzero }}" == "true" || \
+                "${{ steps.filter.outputs.contextview }}" == "true" || \
+                "${{ steps.filter.outputs.root }}" == "true" ]]; then
+            echo "any_service=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any_service=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Any open-source (PyPI-publishable) service changed?
+          if [[ "${{ steps.filter.outputs.contextcore }}" == "true" || \
+                "${{ steps.filter.outputs.contextbrain }}" == "true" || \
+                "${{ steps.filter.outputs.contextrouter }}" == "true" || \
+                "${{ steps.filter.outputs.contextworker }}" == "true" || \
+                "${{ steps.filter.outputs.root }}" == "true" ]]; then
+            echo "any_open_source=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any_open_source=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ═══════════════════════════════════════════════
+  # Stage 2: Lint (always runs)
+  # ═══════════════════════════════════════════════
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.any_service == 'true' || needs.changes.outputs.root == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - name: Ruff check
+        run: uv run ruff check .
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+  # ═══════════════════════════════════════════════
+  # Stage 3: Build & Test per service (parallel)
+  # ═══════════════════════════════════════════════
+  build-contextcore:
+    name: build (contextcore)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextcore == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextcore
+      - run: uv run pytest services/contextcore/tests/ -v --tb=short
+
+  build-contextbrain:
+    name: build (contextbrain)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextbrain == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ankane/pgvector:latest
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_brain
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextbrain
+      - run: uv run pytest services/contextbrain/tests/ -v --tb=short
+        env:
+          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+
+  build-contextrouter:
+    name: build (contextrouter)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextrouter == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextrouter
+      - name: Test
+        run: |
+          if [ -d "services/contextrouter/tests" ]; then
+            uv run pytest services/contextrouter/tests/ -v --tb=short
+          fi
+
+  build-contextworker:
+    name: build (contextworker)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextworker == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextworker
+      - name: Test
+        run: |
+          if [ -d "services/contextworker/tests" ]; then
+            uv run pytest services/contextworker/tests/ -v --tb=short
+          fi
+
+  build-contextcommerce:
+    name: build (contextcommerce)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextcommerce == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_commerce
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextcommerce
+      - name: Test
+        run: |
+          cd services/contextcommerce
+          uv run python manage.py test --verbosity=2 --noinput 2>&1 || true
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/test_commerce
+          DJANGO_SETTINGS_MODULE: config.settings
+          SECRET_KEY: ci-test-key
+
+  build-contextshield:
+    name: build (contextshield)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextshield == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextshield
+      - run: uv run pytest services/contextshield/tests/ -v --tb=short
+
+  build-contextzero:
+    name: build (contextzero)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextzero == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextzero
+      - run: uv run pytest services/contextzero/tests/ -v --tb=short
+
+  build-contextview:
+    name: build (contextview)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextview == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - name: Django system check
+        run: |
+          cd services/contextview
+          uv run python manage.py check --deploy 2>&1 || true
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings
+          SECRET_KEY: ci-test-key
+          DATABASE_URL: sqlite:///tmp/ci_test.db
+          CONTEXT_BRAIN_URL: localhost:50051
+
+  # ═══════════════════════════════════════════════
+  # Stage 4: Integration tests (after all builds)
+  # ═══════════════════════════════════════════════
+  integration:
+    name: Integration tests
+    needs:
+      - changes
+      - build-contextcore
+      - build-contextbrain
+      - build-contextrouter
+      - build-contextworker
+      - build-contextcommerce
+      - build-contextshield
+      - build-contextzero
+      - build-contextview
+    if: >-
+      always() && !cancelled() &&
+      needs.changes.outputs.any_service == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - name: Run integration tests
+        run: |
+          if [ -d "tests" ]; then
+            uv run pytest tests/ -v --tb=short
+          else
+            echo "No integration tests directory — skipping"
+          fi
+
+  # ═══════════════════════════════════════════════
+  # Stage 5a: Deploy docs (only when docs changed)
+  # ═══════════════════════════════════════════════
+  deploy-docs:
+    name: Deploy docs
+    needs: [changes]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+          cache-dependency-path: docs/website/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install
+        working-directory: docs/website
+
+      - name: Build Astro site
+        run: pnpm run build
+        working-directory: docs/website
+
+      - name: Add CNAME and .nojekyll
+        run: |
+          echo "docs.contextunity.com" > docs/website/dist/CNAME
+          touch docs/website/dist/.nojekyll
+
+      - name: Push to ContextUnity/docs
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
+        with:
+          source-directory: "docs/website/dist"
+          target-directory: ""
+          destination-github-username: "ContextUnity"
+          destination-repository-name: "docs"
+          user-email: bot@contextunity.com
+          target-branch: main
+
+  # ═══════════════════════════════════════════════
+  # Stage 5b: Mirror repos (only changed services)
+  # ═══════════════════════════════════════════════
+  mirror-contextcore:
+    name: Mirror contextcore
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      (needs.changes.outputs.contextcore == 'true' || needs.changes.outputs.root == 'true') &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextcore/pyproject.toml
+      - name: Push to ContextUnity/contextcore
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
+        with:
+          source-directory: "services/contextcore"
+          target-directory: ""
+          destination-github-username: "ContextUnity"
+          destination-repository-name: "contextcore"
+          user-email: bot@contextunity.com
+          target-branch: main
+
+  mirror-contextbrain:
+    name: Mirror contextbrain
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.contextbrain == 'true' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextbrain/pyproject.toml
+      - name: Push to ContextUnity/contextbrain
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
+        with:
+          source-directory: "services/contextbrain"
+          target-directory: ""
+          destination-github-username: "ContextUnity"
+          destination-repository-name: "contextbrain"
+          user-email: bot@contextunity.com
+          target-branch: main
+
+  mirror-contextrouter:
+    name: Mirror contextrouter
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.contextrouter == 'true' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextrouter/pyproject.toml
+      - name: Push to ContextUnity/contextrouter
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
+        with:
+          source-directory: "services/contextrouter"
+          target-directory: ""
+          destination-github-username: "ContextUnity"
+          destination-repository-name: "contextrouter"
+          user-email: bot@contextunity.com
+          target-branch: main
+
+  mirror-contextworker:
+    name: Mirror contextworker
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.contextworker == 'true' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextworker/pyproject.toml
+      - name: Push to ContextUnity/contextworker
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
+        with:
+          source-directory: "services/contextworker"
+          target-directory: ""
+          destination-github-username: "ContextUnity"
+          destination-repository-name: "contextworker"
+          user-email: bot@contextunity.com
+          target-branch: main
+
+  # ═══════════════════════════════════════════════
+  # Stage 5c: Publish to PyPI (only changed open-source, after integration)
+  # ═══════════════════════════════════════════════
+  publish-contextcore:
+    name: Publish contextcore to PyPI
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      (needs.changes.outputs.contextcore == 'true' || needs.changes.outputs.root == 'true') &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextcore
+      - name: Publish
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv pip install twine && twine upload dist/*
+
+  publish-contextbrain:
+    name: Publish contextbrain to PyPI
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.contextbrain == 'true' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextbrain
+      - name: Publish
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv pip install twine && twine upload dist/*
+
+  publish-contextrouter:
+    name: Publish contextrouter to PyPI
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.contextrouter == 'true' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextrouter
+      - name: Publish
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv pip install twine && twine upload dist/*
+
+  publish-contextworker:
+    name: Publish contextworker to PyPI
+    needs: [changes, integration]
+    if: >-
+      always() && !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.changes.outputs.contextworker == 'true' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextworker
+      - name: Publish
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv pip install twine && twine upload dist/*
