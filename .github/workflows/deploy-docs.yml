@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'docs/website/**'
+      - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
 jobs:
@@ -36,8 +37,10 @@ jobs:
         run: pnpm run build
         working-directory: docs/website
 
-      - name: Add CNAME
-        run: echo "docs.contextunity.com" > docs/website/dist/CNAME
+      - name: Add CNAME and .nojekyll
+        run: |
+          echo "docs.contextunity.com" > docs/website/dist/CNAME
+          touch docs/website/dist/.nojekyll
 
       - name: Push built site to ContextUnity/docs
         uses: cpina/github-action-push-to-another-repository@main
