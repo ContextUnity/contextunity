@@ -56,8 +56,7 @@ Register tools at startup, dispatch messages for AI execution:
 
 ```python
 # Registration (apps.py or startup hook)
-import grpc
-from contextcore import context_unit_pb2, router_pb2_grpc
+from contextcore import context_unit_pb2, router_pb2_grpc, create_channel_sync
 from contextcore.tokens import ContextToken
 from contextcore.token_utils import create_grpc_metadata_with_token
 
@@ -82,7 +81,8 @@ payload = {
     },
 }
 
-stub = router_pb2_grpc.RouterServiceStub(grpc.insecure_channel(ROUTER_URL))
+channel = create_channel_sync(ROUTER_URL)
+stub = router_pb2_grpc.RouterServiceStub(channel)
 ```
 
 ```python
@@ -129,10 +129,9 @@ item_id = await brain.upsert(tenant_id="my_tenant", content="...", source_type="
 ### Pattern C: Direct gRPC (Advanced)
 
 ```python
-import grpc
-from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2, create_channel
 
-channel = grpc.aio.insecure_channel("localhost:50051")
+channel = create_channel("localhost:50051")
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 
 unit = ContextUnit(

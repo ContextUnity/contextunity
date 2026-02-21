@@ -129,10 +129,9 @@ asyncio.run(main())
 ### As gRPC Service
 
 ```python
-import grpc
-from contextcore import brain_pb2, brain_pb2_grpc
+from contextcore import brain_pb2, brain_pb2_grpc, create_channel_sync
 
-channel = grpc.insecure_channel("localhost:50051")
+channel = create_channel_sync("localhost:50051")
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 
 # Query memory

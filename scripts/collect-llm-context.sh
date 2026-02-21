@@ -58,15 +58,17 @@ for ex in "${EXCLUDES[@]}"; do
     FIND_EXCLUDES+=(-not -path "*/${ex}/*")
 done
 
+# ── Clean target directory BEFORE find (prevents including old files) ──
+echo "🧹 Cleaning output directory..."
+rm -rf "$OUTPUT_DIR"
+mkdir -p "$OUTPUT_DIR"
+
+
 # ── Collect files ─────────────────────────────────────────────
 cd "$REPO_ROOT"
 mapfile -t files < <(find . -name '*.md' "${FIND_EXCLUDES[@]}" -type f | sort)
 
 echo "📚 Collecting ${#files[@]} .md files → $OUTPUT_DIR"
-
-# Recreate output directory
-rm -rf "$OUTPUT_DIR"
-mkdir -p "$OUTPUT_DIR"
 
 created=0
 for file in "${files[@]}"; do

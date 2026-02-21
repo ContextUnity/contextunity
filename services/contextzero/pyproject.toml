@@ -12,7 +12,7 @@ dependencies = [
     "pydantic-settings>=2.0",
     "grpcio>=1.60.0",
     "cryptography>=42.0",
-    "contextcore>=0.4.2",
+    "contextcore>=0.5.1",
 ]
 
 [project.optional-dependencies]

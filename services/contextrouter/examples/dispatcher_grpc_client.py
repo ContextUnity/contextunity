@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 
 import grpc
-from contextcore import ContextUnit, SecurityScopes, router_pb2_grpc
+from contextcore import ContextUnit, SecurityScopes, create_channel, router_pb2_grpc
 
 
 async def example_execute_dispatcher() -> None:
@@ -17,7 +17,7 @@ async def example_execute_dispatcher() -> None:
     print("=== Example: Execute Dispatcher via gRPC ===\n")
 
     # Create gRPC channel
-    channel = grpc.aio.insecure_channel("localhost:50050")
+    channel = create_channel("localhost:50050")
     stub = router_pb2_grpc.RouterServiceStub(channel)
 
     # Create ContextUnit with SecurityScopes
@@ -53,7 +53,7 @@ async def example_stream_dispatcher() -> None:
     print("=== Example: Stream Dispatcher via gRPC ===\n")
 
     # Create gRPC channel
-    channel = grpc.aio.insecure_channel("localhost:50050")
+    channel = create_channel("localhost:50050")
     stub = router_pb2_grpc.RouterServiceStub(channel)
 
     # Create ContextUnit
@@ -85,7 +85,7 @@ async def example_without_permission() -> None:
     """Example: What happens without required permission."""
     print("=== Example: Missing Permission ===\n")
 
-    channel = grpc.aio.insecure_channel("localhost:50050")
+    channel = create_channel("localhost:50050")
     stub = router_pb2_grpc.RouterServiceStub(channel)
 
     # Create ContextUnit WITHOUT required scope
