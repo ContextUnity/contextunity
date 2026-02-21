@@ -107,6 +107,7 @@ from contextcore import (
     SigningBackend,    # Protocol (abstract interface)
     SignedPayload,     # Wire format (kid + algorithm + signature + payload)
     UnsignedBackend,   # Development: no signing
+    HmacBackend,       # Open Source: basic symmetric HMAC-SHA256
     get_signing_backend,
 )
 
@@ -124,7 +125,8 @@ payload = backend.verify(token_str)  # Returns bytes or None
 | Backend | Package | Use Case |
 |---------|---------|----------|
 | `UnsignedBackend` | `contextcore` | Development (no deps) |
-| `Ed25519Backend` | `contextshield` | Production |
+| `HmacBackend` | `contextcore` | Open Source (single-server Basic) |
+| `Ed25519Backend` | `contextshield` | Production (Pro) |
 | `KMSBackend` | `contextshield` | Enterprise (Cloud KMS) |
 
 ## Service Discovery

@@ -99,7 +99,7 @@ ContextUnity enforces security at three independent layers:
 ### Layer 1 — Token Validation Interceptor
 Every gRPC call must include a valid token in metadata. The interceptor:
 - Extracts the token from gRPC metadata
-- Verifies the cryptographic signature (Ed25519 or KMS via ContextShield)
+- Verifies the cryptographic signature (Ed25519 or KMS via ContextShield, or HMAC via ContextCore)
 - Checks `is_expired()`
 - Rejects unsigned/expired/malformed tokens
 
@@ -140,6 +140,7 @@ admin_token.can_access_tenant("any_tenant")  # ✅ True
 
 | Backend | Use Case | Configuration |
 |---------|----------|---------------|
+| **HMAC** | OpenSource, single-server | `SIGNING_BACKEND=hmac`, `SIGNING_SHARED_SECRET` |
 | **Ed25519** | Production, self-hosted | `SIGNING_BACKEND=ed25519`, key file paths |
 | **Cloud KMS** | Enterprise (via ContextShield) | `SIGNING_BACKEND=kms`, `KMS_KEY_RESOURCE` |
 | **Disabled** | Testing only | `SECURITY_ENABLED=false` |

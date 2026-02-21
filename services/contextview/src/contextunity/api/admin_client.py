@@ -23,7 +23,12 @@ class AdminClient:
     def __init__(self, endpoint: str, mode: str = "grpc", token=None):
         self.endpoint = endpoint
         self.mode = mode
-        self._token = token
+        if token is None:
+            from contextunity.api.admin_token import get_view_admin_token
+
+            self._token = get_view_admin_token()
+        else:
+            self._token = token
         self._channel = None
         self._stub = None
 

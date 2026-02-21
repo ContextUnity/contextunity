@@ -12,7 +12,7 @@ Usage::
 
 from __future__ import annotations
 
-from functools import lru_cache
+import time
 
 from contextcore.permissions import Permissions
 from contextcore.tokens import ContextToken
@@ -20,9 +20,11 @@ from contextcore.tokens import ContextToken
 __all__ = ["get_view_admin_token"]
 
 
-@lru_cache(maxsize=1)
 def get_view_admin_token() -> ContextToken:
-    """Return a cached ContextToken for ContextView → Admin/Brain calls.
+    """Return a fresh ContextToken for ContextView → Admin/Brain calls.
+
+    Generates a new token with a 5-minute TTL on each call to prevent
+    immortal tokens from being cached or leaked.
 
     Grants the minimal set of permissions needed by the View service:
     - brain:read       — read traces, agents, facts for dashboard rendering
@@ -36,4 +38,5 @@ def get_view_admin_token() -> ContextToken:
             Permissions.TRACE_READ,
             Permissions.ADMIN_READ,
         ),
+        exp_unix=time.time() + 300,  # 5 minutes TTL
     )

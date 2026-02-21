@@ -31,12 +31,13 @@ config = load_shared_config_from_env()
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SECURITY_ENABLED` | `false` | Enable security enforcement |
-| `SIGNING_BACKEND` | `ed25519` | Signing backend type (`ed25519` or `kms`) |
+| `SIGNING_BACKEND` | `ed25519` | Signing backend type (`ed25519`, `kms`, or `hmac`) |
 | `SIGNING_KEY_ID` | `ed25519-001` | Active key identifier (`kid`) for token signing |
 | `SIGNING_ALLOWED_KIDS` | — | Comma-separated kid allowlist for rotation |
 | `SIGNING_PRIVATE_KEY_PATH` | — | Ed25519 private key file path (signer only) |
 | `SIGNING_PUBLIC_KEY_PATH` | — | Ed25519 public key file path (verifier) |
 | `KMS_KEY_RESOURCE` | — | Cloud KMS key resource name |
+| `SIGNING_SHARED_SECRET` | — | Symmetric shared secret for `hmac` backend |
 | `TOKEN_TTL_SECONDS` | `3600` | Default token TTL in seconds |
 | `TOKEN_ISSUER` | — | Token issuer identifier |
 

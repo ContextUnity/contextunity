@@ -42,6 +42,9 @@ cu_configure_firewall: true
 # -- gRPC TLS --
 grpc_tls_enabled: true
 
+# -- Security --
+security_enforcement: enforce
+
 # -- Per-service uv extras (exclude torch/CUDA) --
 cu_service_extras:
   brain:
