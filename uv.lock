@@ -677,7 +677,7 @@ wheels = [
 
 [[package]]
 name = "contextbrain"
-version = "0.17.0"
+version = "0.16.0"
 source = { editable = "services/contextbrain" }
 dependencies = [
     { name = "click" },
@@ -1033,7 +1033,7 @@ dev = [
 
 [[package]]
 name = "contextcore"
-version = "0.6.0"
+version = "0.5.0"
 source = { editable = "services/contextcore" }
 dependencies = [
     { name = "grpcio" },
@@ -1079,7 +1079,7 @@ dev = [
 
 [[package]]
 name = "contextrouter"
-version = "0.18.0"
+version = "0.17.0"
 source = { editable = "services/contextrouter" }
 dependencies = [
     { name = "click" },
@@ -1291,7 +1291,7 @@ dev = [
 
 [[package]]
 name = "contextshield"
-version = "0.5.0"
+version = "0.4.3"
 source = { editable = "services/contextshield" }
 dependencies = [
     { name = "contextcore" },
@@ -1300,7 +1300,6 @@ dependencies = [
     { name = "grpcio" },
     { name = "protobuf" },
     { name = "pydantic" },
-    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -1338,7 +1337,6 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
-    { name = "pyyaml", specifier = ">=6.0.1" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=5.0" },
 ]
 provides-extras = ["kms", "presidio", "telemetry", "redis", "dev"]
@@ -1374,7 +1372,7 @@ dev = [
 
 [[package]]
 name = "contextunity"
-version = "0.4.0"
+version = "0.3.1"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -1448,7 +1446,7 @@ dev = [
 
 [[package]]
 name = "contextworker"
-version = "0.6.0"
+version = "0.5.0"
 source = { editable = "services/contextworker" }
 dependencies = [
     { name = "contextcore" },
@@ -1518,7 +1516,7 @@ dev = [
 
 [[package]]
 name = "contextzero"
-version = "0.4.0"
+version = "0.3.0"
 source = { editable = "services/contextzero" }
 dependencies = [
     { name = "contextcore" },
@@ -1526,7 +1524,6 @@ dependencies = [
     { name = "grpcio" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
-    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -1562,7 +1559,6 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
-    { name = "pyyaml", specifier = ">=6.0.1" },
 ]
 provides-extras = ["presidio", "graph", "dev"]
 
