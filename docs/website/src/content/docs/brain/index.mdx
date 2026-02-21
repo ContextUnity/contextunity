@@ -1,52 +1,102 @@
 ---
 title: ContextBrain
-description: The Open-Source Knowledge Store
-template: splash
-hero:
-  tagline: ContextBrain is the central knowledge base of ContextUnity. It manages dense vector embeddings, hybrid semantic queries, graph databases, and entity taxonomies.
-  actions:
-    - text: Technical Reference (Fulldoc)
-      link: /brain/ingestion/
-      icon: right-arrow
-      variant: primary
-    - text: Open Source Repository
-      link: https://github.com/ContextBrain/contextbrain
-      icon: external
+description: Knowledge Storage and RAG Service — vectors, memory, taxonomy, and semantic search.
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## What is ContextBrain?
-
-ContextBrain functions as the memory organ, distributed under the **Apache 2.0 Open-Source License**. It enables LLM agents to maintain persistent states, recall user contexts, and query embedded data across organizations.
+ContextBrain is the **"Memory"** of the ContextUnity ecosystem. It stores and retrieves knowledge using PostgreSQL + pgvector, providing hybrid semantic search, episodic memory, and taxonomy management.
 
 <CardGrid>
-  <Card title="Vector Databases" icon="data">
-    Seamlessly manages multi-dimensional vectors for semantic matches across products, documents, and historical contexts.
+  <Card title="Vector Storage" icon="document">
+    PostgreSQL + pgvector for multi-dimensional embeddings supporting semantic similarity search.
   </Card>
-  <Card title="Graph Relationships" icon="network">
-    Extracts, stores, and evaluates knowledge graphs representing factual relationship topologies supporting intricate, multi-hop RAG architectures.
+  <Card title="Hybrid Search" icon="magnifier">
+    Combines vector similarity with full-text search and cross-encoder reranking.
   </Card>
-  <Card title="Agent Memory System" icon="history">
-    Offers partitioned historical episodic memory mapped explicitly to a `ContextToken` entity namespace, enabling highly personalizable AI experiences.
+  <Card title="Memory System" icon="history">
+    Semantic, episodic, and entity memory types for AI agent context management.
+  </Card>
+  <Card title="Taxonomy" icon="list-format">
+    ltree-based hierarchical classification with AI-powered categorization.
   </Card>
 </CardGrid>
 
----
+## Architecture
 
-## Status & Roadmap
+```
+src/contextbrain/
+├── service/                       # gRPC service (modular)
+│   ├── server.py                  # Server setup
+│   ├── brain_service.py           # Main service class
+│   ├── commerce_service.py        # Commerce operations
+│   ├── embedders.py               # Embedding providers
+│   └── handlers/                  # Domain-specific handlers
+│       ├── knowledge.py           # Knowledge management
+│       ├── memory.py              # Episodic memory
+│       ├── taxonomy.py            # Taxonomy operations
+│       ├── commerce.py            # Commerce handlers
+│       └── news.py                # News engine handlers
+│
+├── storage/
+│   ├── postgres/                  # PostgreSQL + pgvector (primary)
+│   │   ├── store/                 # Modular store (mixin pattern)
+│   │   │   ├── base.py            # Base connection handling
+│   │   │   ├── search.py          # Vector search operations
+│   │   │   ├── graph.py           # Graph CRUD operations
+│   │   │   ├── episodes.py        # Episodic memory
+│   │   │   └── taxonomy.py        # Taxonomy operations
+│   │   ├── news.py                # News post storage
+│   │   └── schema.py              # Database schema
+│   └── duckdb_store.py            # Testing backend
+│
+├── payloads.py                    # Pydantic validation models
+├── ingestion/
+│   └── rag/                       # RAG pipeline, processors
+└── core/                          # Config, registry, interfaces
+```
 
-As the stateful layer, ContextBrain holds multiple architectural iterations prioritizing data durability and query speed.
+## gRPC API
 
-### 🟢 Implemented (Done)
-- **Agent Memory System:** Persistent user-centric episodic log management allowing agents to summarize previous interactions seamlessly over gRPC boundaries.
-- **RAG Architecture Initialization:** Hardened Retrieval-Augmented Generation ingestion pipelines connecting PDFs, SQL queries, and API logs into vector nodes.
-- **Unified Knowledge Graph Setup:** Base relationships implemented, providing graph-native traversals for deep deductive analysis.
+| Method | Description |
+|--------|-------------|
+| `QueryMemory` | Hybrid search (vector + text) for knowledge retrieval |
+| `Upsert` | Store knowledge with embeddings |
+| `AddEpisode` | Add conversation turn to episodic memory |
+| `UpsertFact` | Store entity facts (user preferences, etc.) |
+| `UpsertTaxonomy` | Sync taxonomy entries |
+| `GetTaxonomy` | Export taxonomy for a domain |
+| `GetProducts` | Get products for enrichment |
+| `UpdateEnrichment` | Update product enrichment data |
+| `CreateKGRelation` | Create Knowledge Graph relations |
+| `UpsertNewsItem` | Store news facts |
+| `GetNewsItems` | Retrieve news by criteria |
+| `UpsertNewsPost` | Store generated posts |
 
-### 🟡 Planned (In Progress)
-- **Enhanced Scale Reranking Models:** Expanding hybrid keyword+vector search optimization using cross-encoder relevance models immediately prior to Router generation execution.
-- **Continuous Taxonomic Evolution:** Dynamic, background re-classification pipelines triggered organically when incoming documentation mismatches the global standard representation.
+## Quick Start
 
----
+```python
+# As gRPC client
+from contextcore import brain_pb2, brain_pb2_grpc, create_channel_sync
 
-> Dive deep into graph architectures and execution flows in the [Technical Reference Content](/brain/models/).
+channel = create_channel_sync("localhost:50051")
+stub = brain_pb2_grpc.BrainServiceStub(channel)
+
+response = stub.QueryMemory(brain_pb2.QueryMemoryRequest(
+    tenant_id="my_app",
+    query="How does PostgreSQL work?",
+    top_k=5,
+))
+
+for result in response.results:
+    print(result.content)
+```
+
+## Links
+
+- [Knowledge Store](/brain/knowledge/) — vector storage and semantic search
+- [Memory System](/brain/memory/) — episodic and entity memory
+- [Taxonomy & Ontology](/brain/taxonomy/) — hierarchical classification
+- [RAG Pipeline](/brain/rag/) — retrieval-augmented generation
+- [Configuration](/brain/configuration/) — environment variables
+- [GitHub Repository](https://github.com/ContextUnity/contextbrain)

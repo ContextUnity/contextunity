@@ -1,51 +1,68 @@
 ---
 title: ContextWorker
-description: The Open-Source Code Execution and Workflow Engine
-template: splash
-hero:
-  tagline: ContextWorker hosts Temporal.io durable workflows, code execution, crawling, and heavy async jobs ensuring distributed reliability across ContextUnity tasks.
-  actions:
-    - text: Technical Reference (Fulldoc)
-      link: /worker/guides/workflows/
-      icon: right-arrow
-      variant: primary
-    - text: Open Source Repository
-      link: https://github.com/ContextUnity/contextworker
-      icon: external
+description: Temporal-based durable workflows, scheduled jobs, and background agent execution.
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## What is ContextWorker?
-
-ContextWorker orchestrates asynchronous infrastructure under the **Apache 2.0 Open-Source License**. It ensures complex multi-step processes started by the Agents do not fail abruptly, preserving task memory over system restarts.
+ContextWorker is the **"Hands"** of the ContextUnity ecosystem. It provides durable workflow infrastructure, scheduled jobs, and sub-agent execution — all built on [Temporal.io](https://temporal.io/).
 
 <CardGrid>
   <Card title="Durable Workflows" icon="clock">
-    Temporal.io workflows defining distributed tasks that span hours or days, ensuring retries upon crashes.
+    Temporal.io workflows that survive restarts and failures, with automatic retries and state persistence.
   </Card>
-  <Card title="Cron Scheduling" icon="calendar">
-    Configurable recurrent job scheduling managing API polling, catalog synchronizations, and system sweeps.
+  <Card title="Scheduled Jobs" icon="calendar">
+    Cron-based recurring tasks — harvesting, enrichment, catalog sync, data retention.
   </Card>
-  <Card title="Isolated Environments" icon="terminal">
-    Interpreters handling dynamically generated Python scripts directly authored by the Router agents inside hermetic sandboxes.
+  <Card title="gRPC Service" icon="laptop">
+    Trigger and monitor workflows from other services via ContextUnit protocol.
+  </Card>
+  <Card title="Sub-Agent System" icon="setting">
+    Isolated execution environments for agent-generated code with Brain recording.
   </Card>
 </CardGrid>
 
----
+## Architecture
 
-## Status & Roadmap
+```
+src/contextworker/
+├── __main__.py          # CLI: gRPC service (default) or --temporal
+├── config.py            # WorkerConfig (Pydantic settings)
+├── service.py           # gRPC WorkerService
+├── server.py            # gRPC server setup
+├── schedules.py         # Temporal schedule management
+├── interceptors.py      # gRPC interceptors
+│
+├── core/
+│   ├── registry.py      # WorkerRegistry, ModuleConfig, plugin discovery
+│   └── worker.py        # Temporal client setup and worker creation
+│
+├── subagents/           # Sub-agent execution framework
+│   ├── executor.py      # SubAgentExecutor (orchestrator)
+│   ├── isolation.py     # IsolationManager, IsolationContext
+│   ├── brain_integration.py  # Step recording to Brain
+│   ├── local_compute.py # Sandboxed Python execution
+│   ├── rlm_tool.py      # RLM tool integration
+│   └── monitor.py       # Execution monitoring
+│
+└── jobs/
+    └── retention.py     # Data retention policies
+```
 
-ContextWorker maintains maximum availability configurations allowing agents robust job dispatches.
+## Key Design Principle
 
-### 🟢 Implemented (Done)
-- **Baseline Temporal Infrastructure:** Complete setup of the Temporal-backed Activity and Workflow worker engine wrapping `ContextUnit` protocols.
-- **Harvester Implementations:** Specialized data-extraction jobs migrating external payloads seamlessly.
+> **Worker contains NO business logic.** It provides infrastructure only.
 
-### 🟡 Planned (In Progress)
-- **Ephemeral Docker Sandboxes:** A durable Temporal workflow (`RunSandboxWorkflow`) launching completely isolated, network-disabled `python:3.13-slim` containers. It safely executes arbitrary Python logic produced by agents without exposing the host OS.
-- **Native ContextToken Expiry Overrides:** Integrating prolonged worker execution token refreshes independent of initial caller lifespan securely interfacing with `ContextShield`.
+Business logic lives in domain packages:
+- Commerce harvesting → **ContextCommerce** (registers workflows)
+- AI enrichment → **ContextRouter** (runs agents)
 
----
+Modules register themselves via the `WorkerRegistry` and are discovered at startup.
 
-> Refer to deeper execution architectures via the [Technical Reference Content](/worker/getting-started/).
+## Links
+
+- [Workflows & Activities](/worker/workflows/) — Temporal workflow patterns
+- [Schedules](/worker/schedules/) — Cron-based job management
+- [Agent System](/worker/agents/) — Sub-agent execution framework
+- [Configuration](/worker/configuration/) — Environment variables
+- [GitHub Repository](https://github.com/ContextUnity/contextworker)

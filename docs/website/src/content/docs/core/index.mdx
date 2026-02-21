@@ -1,59 +1,68 @@
 ---
 title: ContextCore
-description: The Open-Source Kernel of ContextUnity
-template: splash
-hero:
-  tagline: The Open-Source source of truth for the entire ContextUnity ecosystem. Defines the shared language, types, interfaces, and protocols ensuring all services remain synchronized and interoperable.
-  image:
-    file: ../../../../assets/core-image.jpg
-  actions:
-    - text: Technical Reference (Fulldoc)
-      link: /core/bisquit/
-      icon: right-arrow
-      variant: primary
-    - text: Open Source Repository
-      link: https://github.com/ContextUnity/contextcore
-      icon: external
+description: The shared kernel of ContextUnity — types, protocols, gRPC contracts, and security tokens.
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## What is ContextCore?
-
-ContextCore is the foundational protocol layer of ContextUnity, distributed under the **Apache 2.0 Open-Source License**. It provides the core data structures (`ContextUnit`) and security tokens (`ContextToken`) required to build zero-trust AI architectures.
+ContextCore is the **kernel** of the ContextUnity ecosystem. It contains zero business logic — only shared types, protocols, and infrastructure used by every other service.
 
 <CardGrid>
-  <Card title="ContextUnit Protocol" icon="puzzle">
-    The atomic unit of data exchange across all services, ensuring consistent, traceable communication with full provenance tracking.
+  <Card title="ContextUnit SDK" icon="puzzle">
+    Atomic data exchange format with provenance tracking, Pydantic validation, and gRPC serialization.
   </Card>
   <Card title="ContextToken" icon="approve-check">
-    Zero-trust capability-based authorization tokens handling identity, tenant isolation, and graph access.
+    Capability-based authorization tokens with Ed25519 signing, tenant isolation, and permission scoping.
   </Card>
   <Card title="gRPC Contracts" icon="laptop">
-    Strict Protocol Buffer service boundaries defining the RPC mechanisms for Brain, Router, Commerce, and Worker.
+    Protocol Buffer definitions for Brain, Router, Worker, Commerce, Shield, and View services.
   </Card>
-  <Card title="Shared Configuration" icon="setting">
-    Pydantic-based unified environment variables to ensure configuration parity across the entire ecosystem.
+  <Card title="SharedConfig" icon="setting">
+    Pydantic-based configuration with `.env` support ensuring consistency across all services.
   </Card>
 </CardGrid>
 
----
+## Architecture
 
-## Status & Roadmap
+```
+contextcore/
+├── sdk/                    # ContextUnit, BrainClient, WorkerClient
+│   └── context_unit.py     # ContextUnit model and serialization
+├── security/               # Token signing backends
+├── permissions/            # Permission definitions
+├── tokens.py               # ContextToken, TokenBuilder
+├── config.py               # SharedConfig, LogLevel
+├── logging.py              # Structured logging with secret redaction
+├── interfaces.py           # IRead, IWrite abstract interfaces
+├── discovery.py            # Service discovery
+├── grpc_utils.py           # gRPC channel helpers
+├── exceptions.py           # Shared exception types
+├── signing.py              # Ed25519 signing utilities
+├── token_utils.py          # Token serialization helpers
+├── *_pb2.py                # Generated gRPC stubs (DO NOT EDIT)
+└── *_pb2_grpc.py           # Generated gRPC stubs (DO NOT EDIT)
+```
 
-ContextCore is highly stable. The primary focus is maintaining backward compatibility for the ecosystem.
+## Installation
 
-### 🟢 Implemented (Done)
-- **Token Authorization (ADR-001):** Full implementation of `ContextToken` authorization with Ed25519 signing, ensuring verifiable inter-service communication.
-- **ContextUnit Unification:** Standardization of the `ContextUnit` message schema across all gRPC stubs.
-- **Tenant Isolation:** Implementation of multi-tenant security layers via token scopes, preventing cross-tenant data leaks.
-- **Centralized Protos:** Unified compilation of Brain, Commerce, Router, and Worker schemas.
+```bash
+pip install contextcore
+```
 
-### 🟡 Planned (In Progress)
-- **Tailscale Service Mesh:** Enforcing a secure, managed network topology using MagicDNS to unify intra-node connection mappings natively, deprecating `.env` IP hardcodes and scaling dynamic Health Checks over unified mTLS layers.
-- **Advanced Delegation Chains:** Expand token delegation capabilities to allow complex multi-hop agent architectures without sharing root credentials.
-- **Extended Telemetry:** Provide deeper, native OpenTelemetry trace extraction tools inside `ContextUnit`.
+**Dependencies** (kept intentionally minimal):
+- `grpcio` — gRPC runtime
+- `protobuf` — Protocol Buffer serialization
+- `pydantic` — validation and settings
 
----
+## Key Principle
 
-> Go deeper: Detailed specifications of protocols, security scopes, and interfaces are available in the [Architecture & Technical Documentation](/core/boilerplate/).
+> **Zero business logic.** ContextCore provides only infrastructure: types, protocols, contracts, configuration, and logging.
+
+## Links
+
+- [ContextUnit Protocol](/concepts/contextunit/) — the universal data envelope
+- [ContextToken Security](/concepts/contexttoken/) — authorization and permissions
+- [gRPC Contracts](/concepts/grpc/) — proto definitions and service stubs
+- [SDK Reference](/core/sdk/) — Python API reference
+- [Configuration](/core/configuration/) — SharedConfig options
+- [GitHub Repository](https://github.com/ContextUnity/contextcore)

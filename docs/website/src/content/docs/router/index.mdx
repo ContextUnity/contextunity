@@ -1,58 +1,85 @@
 ---
 title: ContextRouter
-description: The Open-Source Modular Agent Gateway
-template: splash
-hero:
-  tagline: ContextRouter orchestrates complex Language Model agents (LangGraph), routes LLM requests dynamically, and manages tool execution flows in a centralized, secure gateway.
-  image:
-    file: ../../../../assets/cr-image-big.jpg
-  actions:
-    - text: Technical Reference (Fulldoc)
-      link: /router/reference/
-      icon: right-arrow
-      variant: primary
-    - text: Open Source Repository
-      link: https://github.com/ContextRouter/contextrouter
-      icon: external
+description: AI Gateway and Agent Orchestration — LangGraph, LLM routing, tool dispatch.
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## What is ContextRouter?
-
-ContextRouter is the core reasoning and routing engine of ContextUnity, distributed under the **Apache 2.0 Open-Source License**. It manages agent orchestration, routes logic over various tools, and ensures zero-trust validation before processing inputs.
+ContextRouter is the **"Mind"** of the ContextUnity ecosystem. It receives requests from various protocols (Telegram, Web, API), orchestrates LangGraph agents, routes to LLM providers, and delegates memory to Brain.
 
 <CardGrid>
   <Card title="Agent Orchestration" icon="rocket">
-    Hosts and manages sophisticated LangGraph agents interacting transparently with ContextBrain for memory, rendering them context-aware over time.
+    LangGraph state machines for complex multi-step reasoning workflows with full provenance tracking.
   </Card>
-  <Card title="Secure Dispatcher" icon="shield">
-    Provides boundary enforcement for incoming gRPC request streams with zero-trust validation utilizing `ContextCore` capability tokens.
+  <Card title="LLM Provider Routing" icon="random">
+    13 LLM providers with automatic fallback: OpenAI, Anthropic, Vertex AI, Groq, Perplexity, and more.
   </Card>
-  <Card title="Agentic Observability" icon="eye">
-    Full visual and operational transparency with detailed lifecycle tracking mapped to OpenTelemetry and Langfuse backends.
+  <Card title="Tool Integration" icon="puzzle">
+    Exposes Brain (search), Commerce (products), and custom tools for LLM function calling.
+  </Card>
+  <Card title="Observability" icon="eye">
+    Full OpenTelemetry tracing and Langfuse integration for agent step visibility.
   </Card>
 </CardGrid>
 
----
+## Architecture
 
-## Status & Roadmap
+```
+src/contextrouter/
+├── modules/                      # Capability modules
+│   ├── models/                   # LLM providers (13 backends)
+│   │   ├── registry.py           # Model registry with fallback
+│   │   ├── llm/
+│   │   │   ├── openai.py         # OpenAI (GPT-5, o1, o3)
+│   │   │   ├── anthropic.py      # Anthropic (Claude Sonnet/Haiku)
+│   │   │   ├── vertex.py         # Google Vertex AI (Gemini 2.x)
+│   │   │   ├── perplexity.py     # Perplexity (Sonar)
+│   │   │   ├── groq.py           # Groq (ultra-fast Llama)
+│   │   │   ├── rlm.py            # RLM (Recursive Language Model)
+│   │   │   └── ...               # HuggingFace, OpenRouter, LiteLLM, etc.
+│   │   └── embeddings/           # Embedding providers
+│   ├── connectors/               # Data source connectors (Web, RSS, API, File)
+│   ├── transformers/             # NER, taxonomy, summarization, ontology
+│   ├── providers/storage/        # Brain, Postgres, Vertex, GCS
+│   ├── tools/                    # LLM tool registry
+│   ├── retrieval/rag/            # RAG pipeline
+│   └── observability/            # OpenTelemetry tracing
+│
+├── cortex/                       # AI orchestration core
+│   ├── graphs/                   # LangGraph agent definitions
+│   │   ├── dispatcher.py         # Central graph router
+│   │   ├── rag_retrieval/        # RAG pipeline graph
+│   │   ├── commerce/gardener/    # Taxonomy classifier
+│   │   ├── commerce/matcher/     # Product linking (RLM-based)
+│   │   ├── news_engine/          # Multi-stage news pipeline
+│   │   └── analytics/            # Data analytics graphs
+│   ├── services/graph/           # Graph execution service
+│   ├── subagents/                # Sub-agent orchestration
+│   ├── prompting/                # Prompt templates
+│   └── runners/                  # Stream/invoke helpers
+│
+├── core/                         # Configuration, registry, plugins
+│   ├── registry.py               # Module registry
+│   ├── plugins.py                # Plugin architecture
+│   ├── interfaces.py             # Base classes for Connector/Transformer/Provider
+│   ├── memory.py                 # Agent memory management
+│   └── tokens.py                 # Token utilities
+│
+├── service/                      # gRPC service
+│   ├── server.py                 # gRPC server setup
+│   ├── dispatcher_service.py     # Dispatcher RPC handler
+│   ├── stream_executors.py       # Bi-directional stream handling
+│   └── security.py               # Shield client integration
+│
+├── api/                          # REST/protocol adapters
+└── cli/                          # CLI utilities
+```
 
-As the control plane of execution, ContextRouter receives frequent architectural enhancements for agent stability.
+## Links
 
-### 🟢 Implemented (Done)
-- **Gardener Architecture:** Fully production-ready data enrichment agent handling autonomous semantic completion.
-- **Secure Dispatcher Implementation:** Tokenized gRPC endpoints that assert identity claims, scope access controls, and inject proper Multi-Tenant isolations into Graph states.
-- **Bi-directional gRPC Tool Streams:** External projects connect to Router via persistent bidi-streams (`ToolExecutorStream`), dynamically executing native tools (like SQL) locally on the client without exposing Database credentials or network perimeters.
-- **Unified Tool Dispatching:** Centralized generic tool executor bridging LLM intent to code execution streams.
-- **Trace Handling Architecture:** Mapped LangGraph steps dynamically into standard OpenTelemetry traces using `ContextUnit` semantics.
-
-### 🟡 Planned (In Progress)
-- **Plugin Architecture:** Decoupling embedded Router nodes into a robust, YAML-manifest-driven module registry, with full `PluginContext` capability sandboxing for third-party extensions.
-- **Always-On Dispatcher & Sandboxes:** Shifting to persistent WebSockets for real-time voice and delegating LLM-generated code execution to ephemeral, isolated Docker containers via ContextWorker.
-- **Config Sweep Framework for RAG:** Implement LLM-as-a-Judge infrastructure for hyperparameter optimization across dense/sparse retrievers embedded directly in the router pipeline.
-- **ToolExecutor CLI Backends:** Mapping native Terminal CLI invocations directly to Dispatcher endpoints for zero-latency local development via Bisquit protocol mapping.
-
----
-
-> Dive deep into graph architectures and execution flows in the [Technical Reference Content](/router/models/llm/).
+- [Agent Orchestration](/router/agents/) — LangGraph graphs and Cortex pipeline
+- [Dispatcher & Security](/router/dispatcher/) — gRPC service and token validation
+- [Cortex Pipeline](/router/cortex/) — RAG retrieval, intent detection, generation
+- [Tool System](/router/tools/) — Tool registration and bi-directional streams
+- [Configuration](/router/configuration/) — Environment variables and settings
+- [GitHub Repository](https://github.com/ContextUnity/contextrouter)

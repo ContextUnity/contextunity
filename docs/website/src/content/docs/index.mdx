@@ -1,77 +1,79 @@
 ---
-title: ContextUnity Ecosystem
-description: The Unified Architecture for Context-Aware AI Systems
+title: ContextUnity
+description: Modular AI Infrastructure — Agents, Memory, Workflows
 template: splash
 hero:
-  tagline: A modular, scalable, and secure architecture for orchestrating AI agents, managing knowledge, and deploying business logic.
+  tagline: A modular, open-source infrastructure for building production AI systems. Orchestrate agents, manage knowledge, and run durable workflows — all connected through a unified protocol.
   image:
-    file: ../../assets/core-image.jpg
+    file: ../../assets/contextunity.jpg
     alt: ContextUnity Ecosystem
   actions:
-    - text: Getting Started
-      link: /core/getting-started/
+    - text: Get Started
+      link: /quickstart/
       icon: right-arrow
       variant: primary
-    - text: GitHub Organization
+    - text: GitHub
       link: https://github.com/ContextUnity
       icon: external
 ---
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Open Source Foundation
+## Open-Source Core
 
-The core infrastructure of ContextUnity is completely open-source (Apache 2.0). These foundational services provide everything you need to build scalable, multi-agent AI applications.
+Four foundational services — all Apache 2.0 licensed.
 
 <CardGrid>
   <Card title="ContextCore" icon="puzzle">
-    The kernel of the ecosystem. Defines the shared `ContextUnit` language, types, gRPC contracts, and zero-trust tokens.
-    **[View Docs](/core/)**
+    The kernel. Defines `ContextUnit`, `ContextToken`, gRPC contracts, and shared configuration used by every service.
+    **[Read Docs →](/core/)**
   </Card>
   <Card title="ContextRouter" icon="random">
-    Modular Agent Framework & Dispatcher. Orchestrates LangGraph sub-agents, tools, and execution contexts.
-    **[View Docs](/router/)**
+    The mind. Orchestrates LangGraph agents, routes LLM requests, manages tools via a secure gRPC dispatcher.
+    **[Read Docs →](/router/)**
   </Card>
   <Card title="ContextBrain" icon="document">
-    Unified Vector & Graph Knowledge Store. Provides native RAG, taxonomy ingestion, and semantic analysis.
-    **[View Docs](/brain/)**
+    The memory. PostgreSQL + pgvector knowledge store with hybrid RAG, episodic memory, and taxonomy management.
+    **[Read Docs →](/brain/)**
   </Card>
   <Card title="ContextWorker" icon="setting">
-    Temporal.io Job Orchestrator. Manages long-running workflows, distributed scraping, and background tasks.
-    **[View Docs](/worker/)**
+    The hands. Temporal.io-based durable workflows, scheduled jobs, and background agent execution.
+    **[Read Docs →](/worker/)**
   </Card>
 </CardGrid>
 
 ---
 
-## Enterprise Services (Paid) 🔒
+## Enterprise Services
 
-For production environments, high-compliance requirements, and advanced business logic, we provide **enterprise-grade commercial services**. These are specifically designed for privacy, commerce, and advanced observability.
+Production-grade commercial extensions for security, privacy, commerce, and observability.
 
 <CardGrid>
-  <Card title="ContextShield" icon="warning">
-    **Paid Service.** AI Firewall & Request Signing. Enforces PII rules, detects prompt injections, and manages mTLS certificates.
-    **[View Docs](/shield/)**
+  <Card title="ContextShield 🔒" icon="warning">
+    AI Firewall — token signing (Ed25519/KMS), prompt injection detection, PII scanning.
+    **[Read Docs →](/shield/)**
   </Card>
-  <Card title="ContextZero" icon="eye-closed">
-    **Paid Service.** Privacy Proxy & Masking. Automatically anonymizes and masquerades PII (names, emails) before LLM interactions.
-    **[View Docs](/zero/)**
+  <Card title="ContextZero 🔒" icon="moon">
+    Privacy Proxy — PII masking, persona engine, database obfuscation before LLM calls.
+    **[Read Docs →](/zero/)**
   </Card>
-  <Card title="ContextCommerce" icon="shop">
-    **Paid Service.** Advanced PIM & E-commerce pipeline. Includes deep product matching, headless integrations, and taxonomy synchronization.
-    **[View Docs](/commerce/)**
+  <Card title="ContextCommerce 🔒" icon="star">
+    E-commerce PIM — Django/Oscar product management, AI enrichment, taxonomy sync.
+    **[Read Docs →](/commerce/)**
   </Card>
-  <Card title="ContextView" icon="laptop">
-    **Paid Service.** The unified Admin Dashboard. Provides real-time insights, Temporal workflow monitoring, and tracing.
-    **[View Docs](/view/)**
+  <Card title="ContextView 🔒" icon="laptop">
+    Admin Dashboard — agent observability, Temporal monitoring, trace visualization.
+    **[Read Docs →](/view/)**
   </Card>
 </CardGrid>
 
 ---
 
-## Getting Started
+## Quick Links
 
-<CardGrid stagger>
-  <LinkCard title="Read the Architecture" href="/core/architecture/" description="Understand how the ecosystem components connect." />
-  <LinkCard title="Security Model" href="/core/security/" description="Learn about ContextToken and Zero-Trust." />
+<CardGrid>
+  <LinkCard title="Architecture" href="/architecture/" description="How the services connect and communicate." />
+  <LinkCard title="ContextUnit Protocol" href="/concepts/contextunit/" description="The universal data envelope for all gRPC calls." />
+  <LinkCard title="Security Model" href="/concepts/contexttoken/" description="Capability-based tokens and zero-trust authorization." />
+  <LinkCard title="Quick Start" href="/quickstart/" description="Install and run your first agent in minutes." />
 </CardGrid>

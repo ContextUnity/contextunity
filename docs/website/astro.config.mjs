@@ -1,14 +1,18 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import rehypeMermaid from 'rehype-mermaid';
 
 export default defineConfig({
 	site: 'https://contextunity.com',
+	markdown: {
+		rehypePlugins: [[rehypeMermaid, { strategy: 'inline-svg', dark: true }]],
+	},
 	integrations: [
 		starlight({
-			title: 'ContextUnity Ecosystem',
-			description: 'The Unified Architecture for Context-Aware AI Systems',
+			title: 'ContextUnity',
+			description: 'Modular AI Infrastructure — Agents, Memory, Workflows',
 			logo: {
-				src: './src/assets/core-image.jpg',
+				src: './src/assets/contextunity.jpg',
 				replacesTitle: false,
 			},
 			social: {
@@ -43,35 +47,84 @@ export default defineConfig({
 			],
 			sidebar: [
 				{
-					label: 'Welcome',
-					link: '/',
-				},
-				{
-					label: 'Open Source Foundations',
+					label: 'Getting Started',
 					items: [
-						{ label: 'ContextCore', autogenerate: { directory: 'core' } },
-						{ label: 'ContextRouter', autogenerate: { directory: 'router' } },
-						{ label: 'ContextBrain', autogenerate: { directory: 'brain' } },
-						{ label: 'ContextWorker', autogenerate: { directory: 'worker' } },
+						{ label: 'Overview', link: '/' },
+						{ label: 'Architecture', link: '/architecture/' },
+						{ label: 'Quick Start', link: '/quickstart/' },
 					],
 				},
 				{
-					label: 'Enterprise Services (Paid)',
+					label: 'Core Concepts',
 					items: [
-						{ label: 'ContextShield', autogenerate: { directory: 'shield' } },
-						{ label: 'ContextZero', autogenerate: { directory: 'zero' } },
-						{ label: 'ContextCommerce', autogenerate: { directory: 'commerce' } },
-						{ label: 'ContextView', autogenerate: { directory: 'view' } },
+						{ label: 'ContextUnit Protocol', link: '/concepts/contextunit/' },
+						{ label: 'ContextToken Security', link: '/concepts/contexttoken/' },
+						{ label: 'gRPC Contracts', link: '/concepts/grpc/' },
 					],
 				},
 				{
-					label: 'Other Projects',
+					label: 'ContextCore',
+					collapsed: true,
 					items: [
-						{ label: 'ContextSpatial', autogenerate: { directory: 'spatial' } },
-						{ label: 'ContextWorkshop', autogenerate: { directory: 'workshop' } },
-						{ label: 'Unity Integrations', autogenerate: { directory: 'unity' } },
+						{ label: 'Overview', link: '/core/' },
+						{ label: 'SDK Reference', link: '/core/sdk/' },
+						{ label: 'Configuration', link: '/core/configuration/' },
 					],
-				}
+				},
+				{
+					label: 'ContextRouter',
+					collapsed: true,
+					items: [
+						{ label: 'Overview', link: '/router/' },
+						{ label: 'Agent Orchestration', link: '/router/agents/' },
+						{ label: 'Dispatcher & Security', link: '/router/dispatcher/' },
+						{ label: 'Cortex Pipeline', link: '/router/cortex/' },
+						{ label: 'Tool System', link: '/router/tools/' },
+						{ label: 'Configuration', link: '/router/configuration/' },
+					],
+				},
+				{
+					label: 'ContextBrain',
+					collapsed: true,
+					items: [
+						{ label: 'Overview', link: '/brain/' },
+						{ label: 'Knowledge Store', link: '/brain/knowledge/' },
+						{ label: 'Memory System', link: '/brain/memory/' },
+						{ label: 'Taxonomy & Ontology', link: '/brain/taxonomy/' },
+						{ label: 'RAG Pipeline', link: '/brain/rag/' },
+						{ label: 'Configuration', link: '/brain/configuration/' },
+					],
+				},
+				{
+					label: 'ContextWorker',
+					collapsed: true,
+					items: [
+						{ label: 'Overview', link: '/worker/' },
+						{ label: 'Workflows & Activities', link: '/worker/workflows/' },
+						{ label: 'Schedules', link: '/worker/schedules/' },
+						{ label: 'Agent System', link: '/worker/agents/' },
+						{ label: 'Configuration', link: '/worker/configuration/' },
+					],
+				},
+				{
+					label: 'Enterprise Services',
+					collapsed: true,
+					badge: { text: 'Paid', variant: 'caution' },
+					items: [
+						{ label: 'ContextShield', link: '/shield/' },
+						{ label: 'ContextZero', link: '/zero/' },
+						{ label: 'ContextCommerce', link: '/commerce/' },
+						{ label: 'ContextView', link: '/view/' },
+					],
+				},
+				{
+					label: 'Roadmap',
+					collapsed: true,
+					items: [
+						{ label: 'ContextSpatial', link: '/roadmap/spatial/' },
+						{ label: 'ContextWorkshop', link: '/roadmap/workshop/' },
+					],
+				},
 			],
 		}),
 	],
