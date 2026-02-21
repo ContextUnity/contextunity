@@ -77,14 +77,4 @@ Modules are discovered at startup and can be filtered via `--modules` flag.
 
 ## Workflow Pattern
 
-```mermaid
-graph TD
-    Trigger["gRPC: StartWorkflow"] --> Create["Create Temporal Workflow"]
-    Create --> A1["Activity: Fetch Data"]
-    A1 --> A2["Activity: Transform"]
-    A2 --> A3["Activity: Store in Brain"]
-    A3 --> Complete["Workflow Complete"]
-    
-    A1 -.->|Failure| Retry["Auto-Retry<br/>(configurable)"]
-    Retry --> A1
-```
+![worker-workflows](../../../assets/diagrams/worker-workflows.svg)

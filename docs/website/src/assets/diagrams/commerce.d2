@@ -1,0 +1,21 @@
+direction: down
+
+commerce: "ContextCommerce" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#f59e0b"
+
+  Cat: "Catalogue\nProducts, Categories" { style.fill: "#2d2d44" }
+  Harv: "Harvester\nSupplier Ingestion" { style.fill: "#2d2d44" }
+  PIM: "PIM Admin\nDashboard Views" { style.fill: "#2d2d44" }
+  MCP: "MCP Server\n17 AI Tools" { style.fill: "#2d2d44" }
+  Temp: "Temporal Workflows\nBrain Sync" { style.fill: "#2d2d44" }
+}
+
+Brain: "ContextBrain" { style.fill: "#1a1a2e"; style.stroke: "#4ade80" }
+Router: "ContextRouter\n(Gardener, Matcher)" { style.fill: "#1a1a2e"; style.stroke: "#4ade80" }
+
+commerce.Harv -> commerce.Cat: "Import data"
+commerce.PIM -> commerce.Cat: "Admin UI"
+commerce.MCP -> commerce.Cat: "AI queries"
+commerce.Temp -> Brain: gRPC
+commerce.Cat -> Router: "Enrichment"

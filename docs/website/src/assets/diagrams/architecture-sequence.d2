@@ -1,0 +1,19 @@
+shape: sequence_diagram
+
+Client
+Router: ContextRouter
+Brain: ContextBrain
+Worker: ContextWorker
+
+Client -> Router: "ContextUnit (query + token)"
+Router -> Router: "Validate ContextToken"
+Router -> Brain: "QueryMemory (RAG retrieval)"
+Brain -> Router: "Results with provenance"
+Router -> Router: "LLM reasoning (LangGraph)"
+Router -> Worker: "TriggerWorkflow" {
+  style.stroke-dash: 3
+}
+Worker -> Router: "Workflow started" {
+  style.stroke-dash: 3
+}
+Router -> Client: "ContextUnit (response + full provenance)"

@@ -28,15 +28,7 @@ for r in results:
 
 BrainClient is composed of mixins, each providing a domain of operations:
 
-```mermaid
-graph TD
-    BC["BrainClient"]
-    BC --> KM["KnowledgeMixin<br/>search, upsert, create_kg_relation, graph_search"]
-    BC --> MM["MemoryMixin<br/>add_episode, get_recent_episodes, upsert_fact, get_user_facts"]
-    BC --> NM["NewsMixin<br/>upsert_news_item, get_news_items, upsert_news_post, check_news_post_exists"]
-    BC --> CM["CommerceMixin<br/>get_products, update_enrichment, upsert_dealer_product"]
-    BC --> TM["TracesMixin<br/>log_trace, get_traces"]
-```
+![core-brainclient](../../../assets/diagrams/core-brainclient.svg)
 
 ## Knowledge Operations
 

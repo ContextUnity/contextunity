@@ -1,0 +1,29 @@
+direction: down
+
+cortex: "ContextRouter (Cortex)" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#4ade80"
+
+  Query: "User Query" { style.fill: "#2d2d44" }
+  Intent: "Intent Detection" { style.fill: "#2d2d44" }
+  Gen: "Generation (LLM)" { style.fill: "#2d2d44" }
+}
+
+brain: "ContextBrain" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#8b5cf6"
+
+  VS: "Vector Search\n(pgvector)" { style.fill: "#2d2d44" }
+  FTS: "Full-Text Search\n(tsvector)" { style.fill: "#2d2d44" }
+  RR: "Reranking" { style.fill: "#2d2d44" }
+  KG: "Knowledge Graph Facts" { style.fill: "#2d2d44" }
+}
+
+cortex.Query -> cortex.Intent
+cortex.Intent -> brain.VS: "retrieval_queries"
+cortex.Intent -> brain.FTS: "retrieval_queries"
+cortex.Intent -> brain.KG: "taxonomy_concepts"
+brain.VS -> brain.RR
+brain.FTS -> brain.RR
+brain.RR -> cortex.Gen
+brain.KG -> cortex.Gen

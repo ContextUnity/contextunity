@@ -28,23 +28,7 @@ ContextShield is the **security perimeter** of ContextUnity. It provides declara
 
 ## Architecture
 
-```mermaid
-graph TD
-    subgraph "ContextShield"
-        FW["AI Firewall<br/>Shield + Validators"]
-        PE["Policy Engine<br/>ABAC Rules"]
-        DC["Delegation Chain<br/>Permission Attenuation"]
-        RS["Revocation Store<br/>Instant Invalidation"]
-        CO["Compliance Checker<br/>SOC2/GDPR/HIPAA/PCI"]
-        AU["Audit Trail<br/>JSON-lines Logging"]
-    end
-    
-    Router["ContextRouter"] -->|Scan input| FW
-    Router -->|Validate token| PE
-    FW --> AU
-    PE --> AU
-    DC --> RS
-```
+![shield](../../assets/diagrams/shield.svg)
 
 ## Key Components
 

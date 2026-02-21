@@ -7,30 +7,7 @@ ContextBrain provides the retrieval backend for RAG. ContextRouter's [Cortex Pip
 
 ## RAG Architecture
 
-```mermaid
-graph TD
-    subgraph "ContextRouter (Cortex)"
-        Query["User Query"]
-        Intent["Intent Detection"]
-        Gen["Generation (LLM)"]
-    end
-    
-    subgraph "ContextBrain"
-        VS["Vector Search<br/>(pgvector)"]
-        FTS["Full-Text Search<br/>(tsvector)"]
-        RR["Reranking"]
-        KG["Knowledge Graph Facts"]
-    end
-    
-    Query --> Intent
-    Intent -->|retrieval_queries| VS
-    Intent -->|retrieval_queries| FTS
-    Intent -->|taxonomy_concepts| KG
-    VS --> RR
-    FTS --> RR
-    RR --> Gen
-    KG --> Gen
-```
+![brain-rag](../../../assets/diagrams/brain-rag.svg)
 
 ## Hybrid Search
 

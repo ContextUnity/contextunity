@@ -24,13 +24,7 @@ message ContextUnit {
 
 ## Data Flow
 
-```mermaid
-graph LR
-    A["Client Request"] --> B["ContextUnit<br/>provenance: [client:api]"]
-    B --> C["Router Processing<br/>provenance: [client:api, router:dispatch]"]
-    C --> D["Brain Query<br/>provenance: [client:api, router:dispatch, brain:query]"]
-    D --> E["Response<br/>Full provenance chain"]
-```
+![concepts-contextunit](../../../assets/diagrams/concepts-contextunit.svg)
 
 Every service that touches the data **extends the provenance** — never replaces it. This creates a complete audit trail across the entire system.
 

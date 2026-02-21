@@ -28,10 +28,4 @@ Model Context Protocol server for technical documentation ingestion into Context
 
 ## Architecture Concept
 
-```mermaid
-graph TD
-    YAML["Pipeline YAML<br/>Declarative Blueprint"] --> Compiler["ContextWorkshop<br/>Meta-Compiler"]
-    Compiler --> Code["Generated Python<br/>Temporal Workflows"]
-    Compiler --> Deploy["Deployment Artifacts<br/>Docker / Pulumi"]
-    Code --> Worker["ContextWorker<br/>(Execution)"]
-```
+![roadmap-workshop](../../../assets/diagrams/roadmap-workshop.svg)

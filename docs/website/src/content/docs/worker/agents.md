@@ -7,15 +7,7 @@ ContextWorker's sub-agent system provides logically isolated execution environme
 
 ## Architecture
 
-```mermaid
-graph TD
-    Router["ContextRouter<br/>(Agent request)"] -->|gRPC| Worker["ContextWorker<br/>(SubAgentExecutor)"]
-    Worker --> Isolation["IsolationManager<br/>(Logical isolation)"]
-    Worker --> Brain["BrainIntegration<br/>(Step recording)"]
-    Isolation --> Compute["LocalComputeAgent<br/>(Python execution)"]
-    Isolation --> RLM["RLM Tool<br/>(Recursive LM)"]
-    Brain -->|gRPC| BrainStore["ContextBrain<br/>(Persistent storage)"]
-```
+![worker-agents](../../../assets/diagrams/worker-agents.svg)
 
 ## Components
 

@@ -25,23 +25,7 @@ ContextZero sits between your application and external LLM providers, ensuring p
 
 ## Architecture
 
-```mermaid
-sequenceDiagram
-    participant App as Application
-    participant Zero as ContextZero
-    participant Router as ContextRouter
-    participant LLM as External LLM
-
-    App->>Zero: Request (with PII)
-    Zero->>Zero: 1. PII Detection & Masking
-    Zero->>Zero: 2. Persona Injection
-    Zero->>Router: Anonymized Request
-    Router->>LLM: Clean Request
-    LLM-->>Router: Response (with tokens)
-    Router-->>Zero: Response
-    Zero->>Zero: 3. PII Restoration
-    Zero-->>App: Clean Response
-```
+![zero](../../assets/diagrams/zero.svg)
 
 ## Quick Start
 

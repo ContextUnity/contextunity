@@ -1,12 +1,8 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import rehypeMermaid from 'rehype-mermaid';
 
 export default defineConfig({
 	site: 'https://docs.contextunity.com',
-	markdown: {
-		rehypePlugins: [[rehypeMermaid, { strategy: 'inline-svg', dark: true }]],
-	},
 	integrations: [
 		starlight({
 			title: 'ContextUnity',

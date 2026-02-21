@@ -28,22 +28,7 @@ ContextCommerce provides the commerce domain for ContextUnity — a Django/Oscar
 
 ## Architecture
 
-```mermaid
-graph TD
-    subgraph "ContextCommerce"
-        Cat["Catalogue<br/>Products, Categories"]
-        Harv["Harvester<br/>Supplier Ingestion"]
-        PIM["PIM Admin<br/>Dashboard Views"]
-        MCP["MCP Server<br/>17 AI Tools"]
-        Temp["Temporal Workflows<br/>Brain Sync"]
-    end
-    
-    Harv -->|"Import data"| Cat
-    PIM -->|"Admin UI"| Cat
-    MCP -->|"AI queries"| Cat
-    Temp -->|"gRPC"| Brain["ContextBrain"]
-    Cat -->|"Enrichment"| Router["ContextRouter<br/>(Gardener, Matcher)"]
-```
+![commerce](../../assets/diagrams/commerce.svg)
 
 ## Key Modules
 

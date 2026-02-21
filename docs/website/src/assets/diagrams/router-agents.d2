@@ -1,0 +1,19 @@
+direction: down
+
+Start: "Start" { shape: oval }
+Extract: "extract_query" { style.fill: "#2d2d44" }
+Intent: "detect_intent" { style.fill: "#2d2d44" }
+Route: "should_retrieve?" { shape: diamond; style.fill: "#1a1a2e"; style.stroke: "#f59e0b" }
+Retrieve: "retrieve (RAG)" { style.fill: "#2d2d44" }
+Suggest: "suggest" { style.fill: "#2d2d44" }
+Generate: "generate" { style.fill: "#2d2d44" }
+End: "End" { shape: oval }
+
+Start -> Extract
+Extract -> Intent
+Intent -> Route
+Route -> Retrieve: "Yes"
+Route -> Suggest: "No"
+Retrieve -> Suggest
+Suggest -> Generate
+Generate -> End

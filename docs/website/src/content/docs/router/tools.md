@@ -20,20 +20,7 @@ ContextRouter exposes tools for LLM function calling. Tools allow agents to inte
 
 The `ToolExecutorStream` RPC enables **bi-directional tool execution**. External projects connect to Router via persistent gRPC bidi-streams, allowing agents to invoke tools on the client side without exposing credentials.
 
-```mermaid
-sequenceDiagram
-    participant Agent as LangGraph Agent
-    participant Router as ContextRouter
-    participant Client as External Project
-
-    Client->>Router: ToolExecutorStream (connect)
-    
-    Agent->>Router: "Execute SQL: SELECT * FROM products"
-    Router->>Client: ToolMessage (execute)
-    Client->>Client: Run SQL locally
-    Client-->>Router: ToolMessage (result)
-    Router-->>Agent: Tool result
-```
+![router-tools](../../../assets/diagrams/router-tools.svg)
 
 ### Client-Side Implementation
 

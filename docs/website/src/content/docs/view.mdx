@@ -28,27 +28,7 @@ ContextView is the **observability and admin hub** for ContextUnity — a Django
 
 ## Architecture
 
-```mermaid
-graph TD
-    subgraph "ContextView (Django)"
-        Dash["Dashboard UI"]
-        Traces["Trace Views"]
-        Agents["Agent CRUD"]
-        Memory["Memory Browser"]
-        Events["Event Log"]
-        MCP["MCP Server (7 tools)"]
-    end
-    
-    subgraph "gRPC AdminService (11 RPCs)"
-        Admin["AdminService"]
-    end
-    
-    Dash --> Admin
-    Traces --> Admin
-    Admin -->|gRPC| Router["ContextRouter"]
-    Admin -->|gRPC| Worker["ContextWorker"]
-    Admin -->|gRPC| Brain["ContextBrain"]
-```
+![view](../../assets/diagrams/view.svg)
 
 ## Dashboard Views
 

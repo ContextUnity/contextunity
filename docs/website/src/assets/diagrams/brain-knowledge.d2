@@ -1,0 +1,23 @@
+direction: down
+
+db: "PostgreSQL Database" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#4ade80"
+
+  KS: "Knowledge Store\n(pgvector embeddings)" { style.fill: "#2d2d44" }
+  FTS: "Full-Text Search\n(tsvector)" { style.fill: "#2d2d44" }
+  KG: "Knowledge Graph\n(ltree relations)" { style.fill: "#2d2d44" }
+  EP: "Episodes\n(conversation history)" { style.fill: "#2d2d44" }
+  TX: "Taxonomy\n(hierarchical categories)" { style.fill: "#2d2d44" }
+}
+
+providers: "Embedding Providers" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#8b5cf6"
+
+  OAI: "OpenAI\ntext-embedding-3-small\n1536 dims" { style.fill: "#2d2d44" }
+  Local: "SentenceTransformers\n768 dims" { style.fill: "#2d2d44" }
+}
+
+providers.OAI -> db.KS
+providers.Local -> db.KS

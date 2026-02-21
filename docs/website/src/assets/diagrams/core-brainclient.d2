@@ -1,0 +1,20 @@
+direction: down
+
+BC: "BrainClient" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#4ade80"
+}
+
+KM: "KnowledgeMixin\nstore, query, search, delete" { style.fill: "#2d2d44" }
+MM: "MemoryMixin\nupsert_episode, query_memory, upsert_fact" { style.fill: "#2d2d44" }
+TaxM: "TaxonomyMixin\ncreate_concept, search_taxonomy, classify" { style.fill: "#2d2d44" }
+NM: "NewsMixin\nupsert_news_item, get_news_items" { style.fill: "#2d2d44" }
+CM: "CommerceMixin\nget_products, update_enrichment" { style.fill: "#2d2d44" }
+TM: "TracesMixin\nlog_trace, get_traces" { style.fill: "#2d2d44" }
+
+BC -> KM
+BC -> MM
+BC -> TaxM
+BC -> NM
+BC -> CM
+BC -> TM

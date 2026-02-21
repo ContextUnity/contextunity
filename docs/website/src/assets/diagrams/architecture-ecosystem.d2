@@ -1,0 +1,102 @@
+direction: down
+
+# ── Layer 1: Kernel ──
+Core: "⚙️ ContextCore\nKernel & Types" {
+  shape: rectangle
+  style.fill: "#0f2918"
+  style.stroke: "#22c55e"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+# ── Layer 2: Central hub ──
+Router: "🧠 ContextRouter\nAgent Orchestration" {
+  shape: rectangle
+  style.fill: "#0c1929"
+  style.stroke: "#3b82f6"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+# ── Layer 3: Backend services ──
+Brain: "💾 ContextBrain\nKnowledge Store" {
+  shape: rectangle
+  style.fill: "#190d2e"
+  style.stroke: "#8b5cf6"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+Worker: "⚡ ContextWorker\nTemporal Workflows" {
+  shape: rectangle
+  style.fill: "#1a1508"
+  style.stroke: "#f59e0b"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+Shield: "🛡️ ContextShield\nAI Firewall" {
+  shape: rectangle
+  style.fill: "#1f0808"
+  style.stroke: "#ef4444"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+# ── Layer 4: Consumers ──
+Zero: "🔒 ContextZero\nPrivacy Proxy" {
+  shape: rectangle
+  style.fill: "#1a0d2e"
+  style.stroke: "#a78bfa"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+Commerce: "🛒 ContextCommerce\nE-Commerce PIM" {
+  shape: rectangle
+  style.fill: "#1a1508"
+  style.stroke: "#f59e0b"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+View: "📊 ContextView\nAdmin Dashboard" {
+  shape: rectangle
+  style.fill: "#081a1f"
+  style.stroke: "#06b6d4"
+  style.stroke-width: 2
+  style.font-color: "#e2e8f0"
+  style.font-size: 16
+  style.bold: true
+}
+
+# ── Flow: Core distributes types ──
+Core -> Router: types {style.stroke: "#22c55e"; style.opacity: 0.5}
+Core -> Brain: types {style.stroke: "#22c55e"; style.opacity: 0.5}
+Core -> Worker: types {style.stroke: "#22c55e"; style.opacity: 0.5}
+
+# ── Flow: Router connects to services ──
+Router -> Brain: QueryMemory {style.stroke: "#8b5cf6"; style.font-size: 13}
+Router -> Worker: TriggerWorkflow {style.stroke: "#f59e0b"; style.font-size: 13}
+Router -> Shield: ValidateToken {style.stroke: "#ef4444"; style.font-size: 13}
+
+# ── Flow: Enterprise connects in ──
+Zero -> Router: intercept {style.stroke: "#a78bfa"; style.stroke-dash: 3; style.font-size: 13}
+Commerce -> Brain: gRPC {style.stroke: "#f59e0b"; style.font-size: 13}
+Commerce -> Router: gRPC {style.stroke: "#f59e0b"; style.opacity: 0.5; style.font-size: 13}
+View -> Router: gRPC {style.stroke: "#06b6d4"; style.font-size: 13}
+View -> Worker: gRPC {style.stroke: "#06b6d4"; style.opacity: 0.5; style.font-size: 13}

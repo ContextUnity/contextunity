@@ -1,0 +1,16 @@
+direction: down
+
+Router: "ContextRouter\n(Agent request)" { style.fill: "#2d2d44" }
+Worker: "ContextWorker\n(SubAgentExecutor)" { style.fill: "#2d2d44" }
+Isolation: "IsolationManager\n(Logical isolation)" { style.fill: "#2d2d44" }
+BrainInt: "BrainIntegration\n(Step recording)" { style.fill: "#2d2d44" }
+Compute: "LocalComputeAgent\n(Python execution)" { style.fill: "#2d2d44" }
+RLM: "RLM Tool\n(Recursive LM)" { style.fill: "#2d2d44" }
+BrainStore: "ContextBrain\n(Persistent storage)" { style.fill: "#1a1a2e"; style.stroke: "#4ade80" }
+
+Router -> Worker: gRPC
+Worker -> Isolation
+Worker -> BrainInt
+Isolation -> Compute
+Isolation -> RLM
+BrainInt -> BrainStore: gRPC

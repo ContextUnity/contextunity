@@ -7,24 +7,7 @@ ContextBrain's knowledge store uses PostgreSQL with pgvector for dense vector em
 
 ## Storage Architecture
 
-```mermaid
-graph TD
-    subgraph "PostgreSQL Database"
-        KS["Knowledge Store<br/>(pgvector embeddings)"]
-        FTS["Full-Text Search<br/>(tsvector)"]
-        KG["Knowledge Graph<br/>(ltree relations)"]
-        EP["Episodes<br/>(conversation history)"]
-        TX["Taxonomy<br/>(hierarchical categories)"]
-    end
-    
-    subgraph "Embedding Providers"
-        OAI["OpenAI<br/>text-embedding-3-small<br/>1536 dims"]
-        Local["SentenceTransformers<br/>768 dims"]
-    end
-    
-    OAI --> KS
-    Local --> KS
-```
+![brain-knowledge](../../../assets/diagrams/brain-knowledge.svg)
 
 ## Mixin-Based Store
 

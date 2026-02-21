@@ -1,0 +1,12 @@
+shape: sequence_diagram
+
+Agent: "LangGraph Agent"
+Router: "ContextRouter"
+Client: "External Project"
+
+Client -> Router: "ToolExecutorStream (connect)"
+Agent -> Router: "Execute SQL: SELECT * FROM products"
+Router -> Client: "ToolMessage (execute)"
+Client -> Client: "Run SQL locally"
+Client -> Router: "ToolMessage (result)"
+Router -> Agent: "Tool result"

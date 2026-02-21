@@ -94,22 +94,7 @@ Permissions follow the `service:action` or `domain:action` format:
 
 ContextUnity enforces security at three independent layers:
 
-```mermaid
-graph TD
-    Request["Incoming gRPC Request"]
-    
-    L1["Layer 1: Token Validation Interceptor<br/>Signature verification"]
-    L2["Layer 2: Permission Check<br/>has_permission() + can_access_tenant()"]
-    L3["Layer 3: Database RLS<br/>PostgreSQL Row-Level Security"]
-    
-    Request --> L1
-    L1 -->|Valid| L2
-    L1 -->|Invalid| Reject1["❌ UNAUTHENTICATED"]
-    L2 -->|Has permission| L3
-    L2 -->|Missing permission| Reject2["❌ PERMISSION_DENIED"]
-    L3 -->|Tenant match| Success["✅ Data returned"]
-    L3 -->|No match| Empty["⚠️ Empty result set"]
-```
+![concepts-contexttoken](../../../assets/diagrams/concepts-contexttoken.svg)
 
 ### Layer 1 — Token Validation Interceptor
 Every gRPC call must include a valid token in metadata. The interceptor:

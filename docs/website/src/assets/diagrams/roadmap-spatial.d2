@@ -1,0 +1,14 @@
+direction: right
+
+Browser: "Browser\n(WebRTC)" { style.fill: "#2d2d44" }
+LiveKit: "LiveKit SFU" { style.fill: "#2d2d44" }
+Spatial: "ContextSpatial" { style.fill: "#1a1a2e"; style.stroke: "#f59e0b" }
+Router: "ContextRouter\n(Agent State)" { style.fill: "#2d2d44" }
+Brain: "ContextBrain\n(Memory)" { style.fill: "#2d2d44" }
+Voice: "Voice LLM\n(OpenAI Realtime / Gemini Live)" { style.fill: "#2d2d44" }
+
+Browser -> LiveKit
+LiveKit -> Spatial
+Spatial -> Router
+Router -> Brain
+Spatial -> Voice

@@ -1,0 +1,26 @@
+direction: down
+
+extract: "extract_query" { style.fill: "#2d2d44" }
+intent: "detect_intent" { style.fill: "#2d2d44" }
+route: "should_retrieve?" { shape: diamond; style.fill: "#1a1a2e"; style.stroke: "#f59e0b" }
+suggest: "suggest" { style.fill: "#2d2d44" }
+generate: "generate" { style.fill: "#2d2d44" }
+
+retrieve: "retrieve" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#4ade80"
+
+  vector: "Path A: Vector Search\n(Vertex AI Search)" { style.fill: "#2d2d44" }
+  graph: "Path B: Graph Facts\n(Brain Knowledge Graph)" { style.fill: "#2d2d44" }
+  rerank: "Reranking\n(Vertex AI Ranking API)" { style.fill: "#2d2d44" }
+
+  vector -> rerank
+  graph -> rerank
+}
+
+extract -> intent
+intent -> route
+route -> retrieve: "intent = rag_and_web"
+route -> suggest: "intent = translate/summarize"
+retrieve -> suggest
+suggest -> generate

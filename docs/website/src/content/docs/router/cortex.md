@@ -7,26 +7,7 @@ The **Cortex** is the shared LangGraph pipeline used by all Router agents. It pr
 
 ## Pipeline Flow
 
-```mermaid
-graph TD
-    A["extract_query"] --> B["detect_intent"]
-    B --> C{"should_retrieve?"}
-    
-    C -->|"intent = rag_and_web"| D["retrieve"]
-    C -->|"intent = translate/summarize/rewrite"| E["suggest"]
-    C -->|"intent = identity"| E
-    
-    D --> E
-    E --> F["generate"]
-    
-    subgraph "retrieve"
-        D1["Path A: Vector Search<br/>(Vertex AI Search)"]
-        D2["Path B: Graph Facts<br/>(Brain Knowledge Graph)"]
-        D3["Reranking<br/>(Vertex AI Ranking API)"]
-        D1 --> D3
-        D2 --> D3
-    end
-```
+![router-cortex](../../../assets/diagrams/router-cortex.svg)
 
 ## Nodes
 

@@ -33,28 +33,7 @@ Bi-directional streaming for external tool execution. External projects connect 
 
 ## Security Flow
 
-```mermaid
-sequenceDiagram
-    participant Client
-    participant Interceptor as TokenValidationInterceptor
-    participant Shield as ContextShield (optional)
-    participant Dispatcher as DispatcherService
-    participant Agent as LangGraph Agent
-
-    Client->>Interceptor: gRPC call + Bearer token
-    Interceptor->>Interceptor: Verify token
-    Interceptor->>Interceptor: Check expiration
-    
-    opt Shield enabled
-        Interceptor->>Shield: VerifyToken RPC
-        Shield-->>Interceptor: Validation result
-    end
-    
-    Interceptor->>Dispatcher: Validated request
-    Dispatcher->>Agent: Execute graph
-    Agent-->>Dispatcher: Result
-    Dispatcher-->>Client: ContextUnit response
-```
+![router-dispatcher](../../../assets/diagrams/router-dispatcher.svg)
 
 ## Token Validation
 

@@ -42,17 +42,7 @@ response = await model.generate(request)
 
 Agent graphs are defined in `cortex/graphs/` as LangGraph `StateGraph` instances:
 
-```mermaid
-graph TD
-    Start["Start"] --> Extract["extract_query"]
-    Extract --> Intent["detect_intent"]
-    Intent --> Route{"should_retrieve?"}
-    Route -->|Yes| Retrieve["retrieve (RAG)"]
-    Route -->|No| Suggest["suggest"]
-    Retrieve --> Suggest
-    Suggest --> Generate["generate"]
-    Generate --> End["End"]
-```
+![router-agents](../../../assets/diagrams/router-agents.svg)
 
 ### Built-in Graphs
 

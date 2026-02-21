@@ -25,11 +25,4 @@ Native support for Gemini Live API with multimodal data ingestion over WebSocket
 
 ## Architecture Concept
 
-```mermaid
-graph LR
-    Browser["Browser<br/>(WebRTC)"] --> LiveKit["LiveKit SFU"]
-    LiveKit --> Spatial["ContextSpatial"]
-    Spatial --> Router["ContextRouter<br/>(Agent State)"]
-    Router --> Brain["ContextBrain<br/>(Memory)"]
-    Spatial --> Voice["Voice LLM<br/>(OpenAI Realtime / Gemini Live)"]
-```
+![roadmap-spatial](../../../assets/diagrams/roadmap-spatial.svg)

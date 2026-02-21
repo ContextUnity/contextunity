@@ -1,0 +1,21 @@
+direction: right
+
+semantic: "Semantic Memory" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#4ade80"
+  SM: "Long-term knowledge\nDocuments, facts, articles" { style.fill: "#2d2d44" }
+}
+
+episodic: "Episodic Memory" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#8b5cf6"
+  EM: "Conversation history\nTurn-by-turn interactions" { style.fill: "#2d2d44" }
+}
+
+entity: "Entity Memory" {
+  style.fill: "#1a1a2e"
+  style.stroke: "#f59e0b"
+  FM: "User facts & preferences\nName, language, preferences" { style.fill: "#2d2d44" }
+}
+
+semantic -- episodic -- entity
