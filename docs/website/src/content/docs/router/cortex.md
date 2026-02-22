@@ -11,6 +11,8 @@ The **Cortex** is the shared LangGraph pipeline used by all Router agents. It pr
 
 ## Nodes
 
+Each node in the LangGraph DAG represents an immutable state transition. By breaking the RAG process into distinct steps rather than a single massive LLM prompt, Cortex achieves higher determinism, allows for conditional loops, and produces transparent execution traces for the observability dashboard.
+
 ### `extract_query`
 Reads the latest `HumanMessage` from state, sets `user_query`, `should_retrieve`, and initializes defaults.
 

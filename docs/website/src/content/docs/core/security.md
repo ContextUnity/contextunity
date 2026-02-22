@@ -3,9 +3,11 @@ title: Security Integration
 description: SecurityGuard, token interceptors, signing backends, and service discovery.
 ---
 
-## SecurityGuard
+## SecurityGuard & Shield AI Firewall
 
-The `SecurityGuard` unifies token validation and Shield firewall into a single entrypoint used by all services:
+The `SecurityGuard` is the central policy enforcement point (PEP) for ContextUnity. It unifies two critical functions into a single system:
+1. **Token Validation**: Verifies the cryptographically signed `ContextToken` (see [Security Scope](./security-scope/)).
+2. **Shield AI Firewall**: An active, runtime content moderation engine that intercepts AI inputs and outputs. It protects against Prompt Injection, jailbreaks, PII leakage, and malicious code execution before it reaches the backend orchestration layers.
 
 ```python
 from contextcore import SecurityGuard, SecurityConfig
@@ -98,9 +100,9 @@ headers = create_http_headers_with_token(token)
 token = extract_token_from_http_request(request)
 ```
 
-## Signing Backends
+Cryptographic signing ensures that tokens cannot be tampered with. The `ContextToken` uses these backends to prove its identity and access rights.
 
-Cryptographic signing for token integrity:
+For a conceptual overview of when to use which backend, read the [ContextUnity Security Scope](./security-scope/).
 
 ```python
 from contextcore import (
@@ -129,55 +131,15 @@ payload = backend.verify(token_str)  # Returns bytes or None
 | `Ed25519Backend` | `contextshield` | Production (Pro) |
 | `KMSBackend` | `contextshield` | Enterprise (Cloud KMS) |
 
-## Service Discovery
+## Service Discovery & Project Registry
 
-Redis-based service registration and discovery:
+To prevent tenant spoofing ("Tenant B claiming to be Project A's owner"), ContextUnity uses a centralized Redis registry. 
 
-```python
-from contextcore import (
-    ServiceInfo,
-    register_service,
-    deregister_service,
-    discover_services,
-    discover_endpoints,
-)
+This infrastructure provides two essential features:
+1. **Service Verification (Anti-Spoofing)**: Enforces that the incoming `ContextToken.tenant_id` legally owns the `project_id`.
+2. **Service Discovery**: Allows gRPC nodes to find each other dynamically without hardcoded IPs.
 
-# Register on startup (starts heartbeat thread)
-register_service(
-    service="brain",
-    instance="default",
-    endpoint="brain:50051",
-    tenants=["project_a", "project_b"],
-    metadata={"version": "1.0"},
-)
-
-# Discover running services
-services = discover_services(service_type="brain")
-for svc in services:
-    print(f"{svc.service}/{svc.instance} → {svc.endpoint}")
-
-# Discover endpoints (dict)
-endpoints = discover_endpoints("brain", tenant_id="project_a")
-# {"default": "brain:50051", "nszu": "brain-nszu:50051"}
-```
-
-### Project Registry
-
-Server-side project ownership tracking (prevents spoofing):
-
-```python
-from contextcore import register_project, verify_project_owner
-
-# Register project ownership
-register_project(
-    project_id="nszu",
-    owner_tenant="nszu_tenant",
-    tools=["search_products", "get_patient"],
-)
-
-# Verify before processing
-is_owner = verify_project_owner("nszu", "nszu_tenant")  # True
-```
+For the full implementation guide, fallback mechanisms, and Redis configuration, see [Project Registry & Discovery](./discovery/).
 
 ## gRPC TLS
 

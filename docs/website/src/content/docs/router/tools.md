@@ -16,9 +16,14 @@ ContextRouter exposes tools for LLM function calling. Tools allow agents to inte
 | File Connector | `modules/connectors/file.py` | Local file reading |
 | API Connector | `modules/connectors/api.py` | Generic HTTP API calls |
 
-## ToolExecutorStream
+## ToolExecutorStream (Bi-Directional Binding)
 
-The `ToolExecutorStream` RPC enables **bi-directional tool execution**. External projects connect to Router via persistent gRPC bidi-streams, allowing agents to invoke tools on the client side without exposing credentials.
+In typical LLM applications, the orchestrator (Router) needs direct access to databases or APIs to execute tools. This creates a massive security liability, as the central Mind would need the passwords for every connected project (the Confused Deputy problem).
+
+To solve this, ContextRouter introduced the **Bi-Directional Tool Binding** via the `ToolExecutorStream`. 
+External projects connect to the Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `sql_query`, the Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes the query securely inside its own VPC, and streams the result back up to the LLM.
+
+*See also: [ContextUnity Security Scope](../../core/security-scope/)*
 
 ![router-tools](../../../assets/diagrams/router-tools.svg)
 

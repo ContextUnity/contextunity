@@ -5,9 +5,11 @@ description: LangGraph-based agent definition and LLM provider routing.
 
 ContextRouter uses [LangGraph](https://github.com/langchain-ai/langgraph) for agent orchestration. Each agent is a state machine that processes requests through a series of nodes with conditional routing.
 
-## Model Registry
+## Model Registry & Fallbacks
 
-All LLM usage goes through the central registry with automatic fallback:
+ContextRouter never hardcodes LLM provider clients (like `openai.ChatCompletion`). Instead, all AI generation is routed through a unified **Model Registry**. 
+
+This registry ensures high availability. If the primary model (e.g., `openai/gpt-5-mini`) experiences a rate limit or a 500 error from the provider, the registry automatically retries against the configured `fallback_keys` (e.g., Anthropic or Vertex) without failing the user request.
 
 ```python
 from contextrouter.modules.models import model_registry
@@ -38,9 +40,14 @@ response = await model.generate(request)
 | **Local** | Ollama, vLLM (OpenAI-compat) | `local_openai.py` |
 | **RunPod** | Serverless inference | `runpod.py` |
 
-## Agent Graphs
+## Agent Graphs (State Machines)
 
-Agent graphs are defined in `cortex/graphs/` as LangGraph `StateGraph` instances:
+To handle complex, multi-step workflows (like verifying news, parsing catalogs, or resolving medical anomalies), ContextRouter represents processes as Directed Acyclic Graphs (DAGs).
+
+These Agent graphs are defined in `cortex/graphs/` using LangGraph's `StateGraph`. This allows agents to:
+1. Have a defined, immutable state at each step.
+2. Route conditionally (e.g., if a tool fails, route back to the LLM to fix the arguments).
+3. Produce deterministic execution traces for the [ContextView](../concepts/glossary/#contextview) dashboard.
 
 ![router-agents](../../../assets/diagrams/router-agents.svg)
 
@@ -58,7 +65,9 @@ Agent graphs are defined in `cortex/graphs/` as LangGraph `StateGraph` instances
 
 ## Plugin Architecture
 
-Router supports a plugin system for extending functionality:
+Because ContextRouter acts as the central brain for multiple distinct projects (like `ContextCommerce` or Medical systems), it cannot contain domain-specific logic in its core.
+
+The Router supports a dynamic plugin system. When the router boots, it discovers plugins which inject specific domain knowledge into the global context, allowing the router to adapt its capabilities based on the connected tenant.
 
 ```python
 from contextrouter.core.plugins import PluginManager

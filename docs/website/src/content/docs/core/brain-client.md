@@ -30,7 +30,11 @@ BrainClient is composed of mixins, each providing a domain of operations:
 
 ![core-brainclient](../../../assets/diagrams/core-brainclient.svg)
 
-## Knowledge Operations
+## Knowledge Operations (Semantic Search)
+
+The Knowledge Store is designed for Retrieval-Augmented Generation (RAG). It allows you to store documents, index them using vector embeddings (`pgvector`), and relate them using a semantic Knowledge Graph.
+
+The `BrainClient` abstracts away the complex gRPC protobuf construction, allowing you to easily perform semantic search, upsert chunks, and traverse Knowledge Graph relations natively in Python.
 
 ```python
 # Search
@@ -70,7 +74,13 @@ graph_result = await client.graph_search(
 )
 ```
 
-## Memory Operations
+## Memory Operations (Tracking the User)
+
+While the Knowledge Store holds static, tenant-level information (like product catalogs or company policies), the Memory Store is designed for dynamic, user-specific data.
+
+It is split into two concepts:
+1. **Episodic Memory**: A rolling transcript of past interactions/chats (Session history).
+2. **User Facts**: Extracted, long-term traits about a specific user (e.g., "User prefers Ukrainian language", "User is allergic to peanuts").
 
 ```python
 # Add episode

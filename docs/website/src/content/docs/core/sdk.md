@@ -5,7 +5,9 @@ description: Python API reference for ContextCore's public modules.
 
 ## ContextUnit
 
-The atomic unit of data exchange. See [ContextUnit Protocol](/concepts/contextunit/) for full specification.
+The [ContextUnit](../concepts/glossary/#contextunit) is the atomic unit of data exchange across the entire ContextUnity mesh. Instead of passing fragmented strings or dicts between services, every request and response is wrapped in a `ContextUnit`.
+
+This ensures that metadata (like `provenance` tracing) travels alongside the `payload`, enabling full observability.
 
 ```python
 from contextcore import ContextUnit
@@ -26,6 +28,12 @@ json_data = unit.model_dump()
 ```
 
 ## ContextToken & TokenBuilder
+
+The [ContextToken](../concepts/glossary/#contexttoken) provides stateless authentication. Rather than hitting a database to check if a request is authorized, the `TokenBuilder` cryptographically signs the token. 
+
+- **Minting**: Creates a root token for a tenant with specific permissions.
+- **Validation**: Ensures the token is mathematically valid, not expired, and has the required permission (used extensively by the `SecurityGuard`).
+- **Attenuation**: Allows a service to create a "lesser" token (delegation) for a background worker, restricting its permissions to only what is strictly necessary.
 
 ```python
 from contextcore.tokens import ContextToken, TokenBuilder
@@ -60,7 +68,9 @@ builder.verify(token, required_permission="brain:read")
 
 ## SharedConfig
 
-Configuration via Pydantic `BaseModel` with `load_shared_config_from_env()`:
+To prevent "hidden" environmental variables spread across the codebase, ContextCore enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup. 
+
+If a required variable is missing or malformed, the application fails fast during boot rather than crashing later in production.
 
 ```python
 from contextcore.config import SharedConfig, load_shared_config_from_env
@@ -80,6 +90,10 @@ Never use `os.environ.get()` directly. Use `load_shared_config_from_env()` or ex
 :::
 
 ## Logging
+
+All ContextUnity services must use structured, unified logging. The `get_context_unit_logger` ensures logs are formatted correctly for DataDog or ELK stacks.
+
+More importantly, it forces the use of `safe_log_value()` to prevent accidental leakage of API Keys, LLM Provider tokens, or PII into the observability stack.
 
 ```python
 from contextcore.logging import get_context_unit_logger, safe_log_value

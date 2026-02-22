@@ -3,7 +3,7 @@ title: Permissions & Access Control
 description: Permission constants, tool policies, namespace profiles, and access enforcement.
 ---
 
-ContextCore provides a comprehensive permission system for controlling access to tools, graphs, and service operations.
+ContextCore provides a comprehensive permission system for controlling access to tools, graphs, and service operations. This system acts as the Application-Level Authorization layer within the [ContextUnity Security Scope](./security-scope/).
 
 ## Permission Format
 
@@ -20,6 +20,8 @@ Permissions.ADMIN_ALL      # "admin:all"
 ```
 
 ## Access Check Helpers
+
+These helper methods are primarily used inside Python orchestrator tools and `gRPC Interceptors` to validate whether a calling tenant has the right to invoke a specific action.
 
 ### Tool Access
 

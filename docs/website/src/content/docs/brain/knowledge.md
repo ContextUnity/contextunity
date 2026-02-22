@@ -11,7 +11,7 @@ ContextBrain's knowledge store uses PostgreSQL with pgvector for dense vector em
 
 ## Mixin-Based Store
 
-The storage layer uses a **mixin pattern** for modularity:
+Instead of creating massive, monolithic classes to handle all Postgres operations, ContextBrain utilizes a **mixin pattern**. This allows developers to easily extend the database capabilities (e.g., adding a new `AnalyticsMixin`) without modifying the core connection pool logic.
 
 ```python
 class PostgresKnowledgeStore(
@@ -46,6 +46,8 @@ response_pb = stub.Upsert(unit.to_protobuf(context_unit_pb2))
 
 ## Querying
 
+When querying, ContextBrain expects a `ContextUnit`. It performs dense vector comparisons (Cosine Similarity) via `pgvector` and returns a stream of highly relevant context chunks that the Router can inject into the LLM prompt.
+
 ```python
 unit = ContextUnit(
     payload={
@@ -75,15 +77,17 @@ Database schema dimensions must match your embedder. After changing providers, r
 
 ## Multi-Tenant Isolation
 
-Every store operation is scoped by `tenant_id` using PostgreSQL Row-Level Security:
+Security is enforced physically at the database level. As defined in the [ContextUnity Security Scope](../../core/security-scope/), ContextBrain sets PostgreSQL session variables to enforce Row-Level Security (RLS). 
+
+Even if a malicious query escapes string formatting, the Postgres Kernel will drop any rows that do not match the required `tenant_id` and `user_id`.
 
 ```python
-async with store.tenant_connection(tenant_id) as conn:
-    # All queries automatically filtered by tenant
+async with store.tenant_connection(tenant_id, user_id) as conn:
+    # All queries automatically filtered by tenant and user
     results = await conn.search(query_embedding, limit=10)
 ```
 
 The `tenant_connection()` context manager:
-- Sets `app.current_tenant` on every connection from the pool
+- Sets `app.current_tenant` and `app.current_user` on every connection from the pool
 - Fails closed — empty `tenant_id` raises `ValueError`
-- Enforced at the database level via RLS policies
+- Enforced at the database level via dual-dimensional RLS policies

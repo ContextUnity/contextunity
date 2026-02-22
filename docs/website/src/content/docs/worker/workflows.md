@@ -7,7 +7,9 @@ ContextWorker uses [Temporal.io](https://temporal.io/) for durable workflow exec
 
 ## Dual-Mode Operation
 
-Worker runs in two modes:
+Unlike stateless HTTP requests, background tasks (like downloading 100,000 product catalogs) can take hours and are subject to network drops or pod evictions. ContextWorker uses HashiCorp/Temporal to guarantee that if a worker dies, the workflow will resume exactly where it left off on another machine.
+
+Worker runs in two distinct processes:
 
 ### 1. gRPC Service (default)
 ```bash
@@ -59,7 +61,7 @@ Query workflow execution status by `workflow_id`.
 
 ## Module Registry
 
-Modules register workflows and activities via the `WorkerRegistry`:
+To keep the Worker codebase decoupled and clean, it uses a modular registry. You don't dump all your code into a massive `tasks.py` file. Instead, domain-specific plugins (like `commerce` or `medical`) register their temporal workflows and activities dynamically at boot.
 
 ```python
 from contextworker.core.registry import WorkerRegistry, ModuleConfig

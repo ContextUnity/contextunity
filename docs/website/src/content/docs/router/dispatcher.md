@@ -7,6 +7,8 @@ The Dispatcher is ContextRouter's gRPC service layer — it receives incoming re
 
 ## gRPC Service
 
+The Dispatcher exposes the core operations of the Router. The primary methods take a [ContextUnit](../../concepts/glossary/#contextunit) and return one or stream them back.
+
 ```protobuf
 service RouterService {
     rpc ExecuteAgent(ContextUnit) returns (ContextUnit);
@@ -20,10 +22,10 @@ service RouterService {
 ```
 
 ### ExecuteAgent / StreamAgent
-Execute a specific agent graph by name. `StreamAgent` returns intermediate reasoning steps as they happen.
+Used when you force the execution of a specific graph (e.g., you explicitly want the `gardener` or `matcher` agent to run, bypassing intent detection).
 
 ### ExecuteDispatcher / StreamDispatcher
-Dispatch to the central dispatcher graph, which selects the appropriate agent based on intent. `StreamDispatcher` provides streaming output.
+Used for open-ended interactions. Passes the request to a central routing graph. The `detect_intent` node will analyze the user's prompt and automatically decide which sub-agent is best suited to handle it.
 
 ### RegisterTools / DeregisterTools
 Register and deregister external tools for LLM function calling.
@@ -35,9 +37,11 @@ Bi-directional streaming for external tool execution. External projects connect 
 
 ![router-dispatcher](../../../assets/diagrams/router-dispatcher.svg)
 
-## Token Validation
+## Token Validation & Shield
 
-Every gRPC call passes through the interceptor chain (`service/interceptors.py`):
+Before any gRPC request reaches the logic layer, it must survive the Interceptor chain. 
+
+As detailed in the [Security Integration](../../core/security/) guide, the Router verifies the `ContextToken` mathematically. 
 
 1. Extract `authorization` header from metadata
 2. Verify token (Ed25519 signature or Shield delegation)
@@ -45,7 +49,7 @@ Every gRPC call passes through the interceptor chain (`service/interceptors.py`)
 4. Validate `can_access_tenant(tenant_id)`
 5. Inject validated token into the request context
 
-## Shield Client Integration
+## Shield Client Integration (AI Firewall)
 
 When ContextShield is configured, Router delegates security checks via `service/shield_client.py`:
 

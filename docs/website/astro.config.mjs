@@ -51,8 +51,16 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Infrastructure',
+					items: [
+						{ label: 'Infrastructure Services', link: '/infra/services/' },
+						{ label: 'Deployment Principles', link: '/infra/deployment/' },
+					],
+				},
+				{
 					label: 'Core Concepts',
 					items: [
+						{ label: 'Glossary', link: '/concepts/glossary/' },
 						{ label: 'ContextUnit Protocol', link: '/concepts/contextunit/' },
 						{ label: 'ContextToken Security', link: '/concepts/contexttoken/' },
 						{ label: 'gRPC Contracts', link: '/concepts/grpc/' },
@@ -66,6 +74,8 @@ export default defineConfig({
 						{ label: 'SDK Reference', link: '/core/sdk/' },
 						{ label: 'BrainClient SDK', link: '/core/brain-client/' },
 						{ label: 'Permissions', link: '/core/permissions/' },
+						{ label: 'Project Registry & Discovery', link: '/core/discovery/' },
+						{ label: 'ContextUnity Security Scope', link: '/core/security-scope/' },
 						{ label: 'Security Integration', link: '/core/security/' },
 						{ label: 'Configuration', link: '/core/configuration/' },
 					],
