@@ -12,31 +12,30 @@ Usage::
 
 from __future__ import annotations
 
-import time
-
 from contextcore.permissions import Permissions
-from contextcore.tokens import ContextToken
+from contextcore.tokens import mint_service_token
 
 __all__ = ["get_view_admin_token"]
 
+_PERMISSIONS = (
+    Permissions.BRAIN_READ,
+    Permissions.TRACE_READ,
+    Permissions.ADMIN_READ,
+)
 
-def get_view_admin_token() -> ContextToken:
-    """Return a fresh ContextToken for ContextView → Admin/Brain calls.
 
-    Generates a new token with a 5-minute TTL on each call to prevent
-    immortal tokens from being cached or leaked.
+def get_view_admin_token():
+    """Return a cached ContextToken for ContextView → Admin/Brain calls.
 
     Grants the minimal set of permissions needed by the View service:
     - brain:read       — read traces, agents, facts for dashboard rendering
     - trace:read       — trace detail views
     - admin:read       — health, metrics, service status
+
+    Token has a 5-minute TTL (shorter than default for admin operations).
     """
-    return ContextToken(
-        token_id="view-admin-service",
-        permissions=(
-            Permissions.BRAIN_READ,
-            Permissions.TRACE_READ,
-            Permissions.ADMIN_READ,
-        ),
-        exp_unix=time.time() + 300,  # 5 minutes TTL
+    return mint_service_token(
+        "view-admin-service",
+        permissions=_PERMISSIONS,
+        ttl_s=300,  # 5 minutes — shorter for admin operations
     )

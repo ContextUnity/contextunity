@@ -4,7 +4,9 @@ from concurrent import futures
 
 import grpc
 from contextcore import shield_pb2_grpc
+from contextcore.security import get_security_interceptors
 from contextshield.config import load_shield_config
+from contextshield.service.interceptors import ShieldPermissionInterceptor
 from contextshield.service.shield_service import ShieldService
 
 logger = logging.getLogger(__name__)
@@ -21,7 +23,14 @@ async def serve(port: int = 50054, max_workers: int = 10):
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
 
-    server = grpc.aio.server(futures.ThreadPoolExecutor(max_workers=max_workers))
+    # Security interceptors (token validation + enforcement)
+    interceptors = get_security_interceptors()
+    interceptors.append(ShieldPermissionInterceptor())
+
+    server = grpc.aio.server(
+        futures.ThreadPoolExecutor(max_workers=max_workers),
+        interceptors=interceptors,
+    )
 
     # Add Shield Service
     shield_service = ShieldService(config)
@@ -37,9 +46,14 @@ async def serve(port: int = 50054, max_workers: int = 10):
         logger.info("Starting ContextShield Service on %s with TLS", listen_addr)
     else:
         server.add_insecure_port(listen_addr)
-        logger.info("Starting ContextShield Service on %s", listen_addr)
-    logger.info(f"Secret Backend: {config.shield_secret_backend}")
-    logger.info(f"Encryption Backend: {config.shield_encryption_backend}")
+        logger.info("Starting ContextShield Service on %s (insecure)", listen_addr)
+
+    logger.info("Secret Backend: %s", config.shield_secret_backend)
+    logger.info("Encryption Backend: %s", config.shield_encryption_backend)
+    logger.info(
+        "Security: interceptors=%d (ShieldPermissionInterceptor active)",
+        len(interceptors),
+    )
 
     await server.start()
 

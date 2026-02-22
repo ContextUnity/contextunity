@@ -12,27 +12,25 @@ Usage::
 
 from __future__ import annotations
 
-from functools import lru_cache
-
 from contextcore.permissions import Permissions
-from contextcore.tokens import ContextToken
+from contextcore.tokens import mint_service_token
 
 __all__ = ["get_brain_service_token"]
 
+_PERMISSIONS = (
+    Permissions.BRAIN_READ,
+    Permissions.MEMORY_READ,
+    Permissions.TRACE_READ,
+)
 
-@lru_cache(maxsize=1)
-def get_brain_service_token() -> ContextToken:
+
+def get_brain_service_token():
     """Return a cached ContextToken for View → Brain calls.
 
     Grants read-only permissions needed by the dashboard:
     - brain:read — traces, knowledge lookups
     - memory:read — episode stats, recent episodes
+
+    Token has a 1-hour TTL (managed by ``mint_service_token``).
     """
-    return ContextToken(
-        token_id="view-brain-service",
-        permissions=(
-            Permissions.BRAIN_READ,
-            Permissions.MEMORY_READ,
-            Permissions.TRACE_READ,
-        ),
-    )
+    return mint_service_token("view-brain-service", permissions=_PERMISSIONS)

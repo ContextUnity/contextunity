@@ -9,14 +9,11 @@ import asyncio
 import signal
 
 import grpc
-from contextcore import get_context_unit_logger
+
+# Fail-closed: service MUST NOT start without gRPC contracts.
+from contextcore import get_context_unit_logger, worker_pb2_grpc
 
 from .config import get_config
-
-try:
-    from contextcore import worker_pb2_grpc
-except ImportError:
-    worker_pb2_grpc = None
 
 logger = get_context_unit_logger(__name__)
 
@@ -29,10 +26,6 @@ async def serve() -> None:
         setup_logging,
     )
     from contextcore.security import get_security_interceptors, shield_status
-
-    if worker_pb2_grpc is None:
-        logger.error("worker_pb2_grpc not found. Run compile_protos.sh in contextcore to generate.")
-        return
 
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextworker")

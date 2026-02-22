@@ -9,14 +9,9 @@ from contextcore import ContextUnit
 from contextcore.security import get_security_guard
 
 logger = logging.getLogger(__name__)
-
-# Import generated protobuf stubs
-try:
-    from contextcore import admin_pb2_grpc, context_unit_pb2
-except ImportError:
-    admin_pb2_grpc = None
-    context_unit_pb2 = None
-    logger.warning("admin_pb2_grpc not found. Run compile_protos.sh to generate.")
+# Fail-closed: admin service MUST NOT start without gRPC contracts.
+# Run compile_protos.sh in contextcore to generate.
+from contextcore import admin_pb2_grpc, context_unit_pb2  # noqa: E402
 
 from ..data.brain_client import BrainDataClient  # noqa: E402
 from ..models import Agent  # noqa: E402

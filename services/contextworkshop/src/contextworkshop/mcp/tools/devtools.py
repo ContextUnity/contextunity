@@ -145,6 +145,14 @@ def register(mcp: FastMCP) -> None:
         svc_path = _service_path(service)
         cmd = ["uv", "run", "--package", service, "pytest", "-v"]
         if path:
+            # Path traversal prevention: reject '..' and absolute paths
+            if ".." in path or path.startswith("/"):
+                return {
+                    "exit_code": -1,
+                    "stdout": "",
+                    "stderr": f"Invalid path: '{path}' — path traversal not allowed.",
+                    "service": service,
+                }
             cmd.append(path)
 
         logger.info("Running tests for %s (path=%s)", service, path)

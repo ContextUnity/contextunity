@@ -132,7 +132,7 @@ from .token_utils import (
     reset_default_backend,
     serialize_token,
 )
-from .tokens import ContextToken, TokenBuilder
+from .tokens import ContextToken, TokenBuilder, mint_service_token
 
 __all__ = [
     # Logging
@@ -180,6 +180,7 @@ __all__ = [
     # Tokens
     "ContextToken",
     "TokenBuilder",
+    "mint_service_token",
     # Permissions
     "Permissions",
     "UserNamespace",

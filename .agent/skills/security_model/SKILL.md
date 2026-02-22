@@ -261,17 +261,13 @@ grep -r "SECURITY_ENFORCEMENT" infrastructure/ansible/
 
 ---
 
-## GAPs Remaining (2026-02-19)
+## Known GAPs
 
 | # | GAP | Service | Priority |
 |---|-----|---------|---------|
-| GAP-2 | `admin_client.py` sends no token | ContextView | ⚠️ Open |
-| GAP-3 | Router has no gRPC interceptor (only validate_dispatcher_access) | Router | ⚠️ Open |
-| GAP-4 | Worker→Brain/Router send no token | Worker | ⚠️ Open |
 | GAP-5 | NSZU read-only DB user not configured | NSZU | ⚠️ Open |
 
-See: `plans/token-enforcement-plan.md` for full tracking.
-See: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` for risk mitigation.
+See: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` for full tracking.
 
 ---
 

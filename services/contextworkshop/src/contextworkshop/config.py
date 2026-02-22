@@ -69,13 +69,11 @@ class WorkshopConfig(BaseSettings):
     def get_system_token(self):
         """Create a service identity token for Brain calls."""
         try:
-            from contextcore import ContextToken
+            from contextcore.tokens import mint_service_token
 
-            return ContextToken(
-                token_id="contextworkshop",
+            return mint_service_token(
+                "contextworkshop",
                 permissions=("brain:read", "brain:write", "memory:read", "memory:write"),
-                allowed_tenants=(self.brain_tenant,),
-                agent_id="contextworkshop",
             )
         except ImportError:
             return None
