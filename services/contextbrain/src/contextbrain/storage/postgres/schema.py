@@ -403,14 +403,19 @@ def _rls_policies() -> List[str]:
         user_condition = user_isolated_tables.get(table)
 
         if user_condition:
-            # Policy: rows visible only when BOTH tenant_id AND user_id match session variables
-            # '*' bypasses the specific check (for admins or backend tasks)
-            # NULL current_user blocks all access unless user condition inherently allows it
+            # Policy: rows visible/writable only when BOTH tenant_id AND user_id match session variables
+            # '*' bypasses the specific user check (for admins or backend tasks)
             using_clause = f"""
                 (tenant_id = current_setting('app.current_tenant', true) OR current_setting('app.current_tenant', true) = '*')
                 AND (
                     current_setting('app.current_user', true) = '*'
-                    OR current_setting('app.current_user', true) IS NULL
+                    OR ({user_condition})
+                )
+            """
+            check_clause = f"""
+                (tenant_id = current_setting('app.current_tenant', true) OR current_setting('app.current_tenant', true) = '*')
+                AND (
+                    current_setting('app.current_user', true) = '*'
                     OR ({user_condition})
                 )
             """
@@ -420,6 +425,7 @@ def _rls_policies() -> List[str]:
                 tenant_id = current_setting('app.current_tenant', true)
                 OR current_setting('app.current_tenant', true) = '*'
             """
+            check_clause = using_clause
 
         stmts.append(f"""
             CREATE POLICY {policy_name} ON {table}
@@ -427,7 +433,7 @@ def _rls_policies() -> List[str]:
                     {using_clause}
                 )
                 WITH CHECK (
-                    tenant_id = current_setting('app.current_tenant', true)
+                    {check_clause}
                 );
         """)
 

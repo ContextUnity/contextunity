@@ -57,8 +57,24 @@ async def serve(port: int = 50054, max_workers: int = 10):
 
     await server.start()
 
+    # Register in Redis for service discovery
+    import os
+
+    from contextcore import register_service
+
+    instance_name = os.getenv("SHIELD_INSTANCE_NAME", "default")
+    heartbeat_task = await register_service(
+        service="shield",
+        instance=instance_name,
+        endpoint=f"localhost:{port}",
+        tenants=[],
+        metadata={"port": port},
+    )
+
     try:
         await server.wait_for_termination()
     except asyncio.CancelledError:
         logger.info("Shutting down Shield Service...")
         await server.stop(5)
+        if heartbeat_task:
+            heartbeat_task.cancel()

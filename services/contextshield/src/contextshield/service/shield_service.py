@@ -4,6 +4,7 @@ import logging
 import time
 
 from contextcore import context_unit_pb2, shield_pb2_grpc
+from contextcore.token_utils import extract_token_from_grpc_metadata
 from contextshield.config import ShieldConfig
 from contextshield.firewall import Shield
 from contextshield.secrets.factory import create_secret_backend
@@ -12,6 +13,24 @@ from contextshield.service.handlers.secrets import SecretsHandler
 logger = logging.getLogger(__name__)
 
 ContextUnit = context_unit_pb2.ContextUnit
+
+
+def _validate_tenant_access(context, tenant_id: str) -> None:
+    """Validate that the caller token has access to the requested tenant."""
+    if not tenant_id:
+        return
+
+    token = extract_token_from_grpc_metadata(context)
+    if not token:
+        # If no token, we assume ServicePermissionInterceptor already denied it unless security is OFF.
+        # But if security is OFF, token is None, so we pass. If it's ON and we have a token, we check.
+        # Actually safer to check if token exists and has can_access_tenant:
+        return
+
+    if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
+        import grpc
+
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Tenant access denied: {tenant_id}")
 
 
 def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUnit:
@@ -102,6 +121,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         if not path:
             return make_response({"error": "validation", "message": "Missing 'path'"})
 
+        _validate_tenant_access(context, tenant_id)
+
         secret = await self.secrets._backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:
             return make_response({"error": "not_found", "message": f"Secret '{path}' not found"})
@@ -130,6 +151,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         if not path or not value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
 
+        _validate_tenant_access(context, tenant_id)
+
         logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
 
         meta = await self.secrets._backend.put(
@@ -154,6 +177,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         payload = self._parse_payload(request)
         prefix = payload.get("prefix", "")
         tenant_id = payload.get("tenant_id", "")
+
+        _validate_tenant_access(context, tenant_id)
 
         metas = await self.secrets._backend.list(prefix, tenant_id=tenant_id)
         return make_response(
@@ -180,6 +205,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
         if not path or not new_value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
+
+        _validate_tenant_access(context, tenant_id)
 
         old_ver, new_ver = await self.secrets._backend.rotate(
             path,

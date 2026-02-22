@@ -57,6 +57,18 @@ async def serve():
         logger.info("ContextUnity Admin Service starting on :%s", port)
     await server.start()
 
+    # Register in Redis for service discovery
+    from contextcore import register_service
+
+    instance_name = os.getenv("ADMIN_INSTANCE_NAME", "default")
+    heartbeat_task = await register_service(
+        service="admin",
+        instance=instance_name,
+        endpoint=f"localhost:{port}",
+        tenants=[],
+        metadata={"port": port},
+    )
+
     # Graceful shutdown on SIGINT/SIGTERM
     loop = asyncio.get_running_loop()
     stop_event = asyncio.Event()
@@ -71,6 +83,8 @@ async def serve():
     await stop_event.wait()
     logger.info("Stopping gRPC server (5s grace)...")
     await server.stop(grace=5)
+    if heartbeat_task:
+        heartbeat_task.cancel()
     logger.info("Admin Service stopped.")
 
 

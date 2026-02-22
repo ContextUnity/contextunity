@@ -35,7 +35,7 @@ def _get_brain_client():
     global _brain_client
     if _brain_client is None:
         from contextcore.permissions import Permissions
-        from contextcore.sdk import BrainClient
+        from contextcore.sdk import SmartBrainClient
         from contextcore.tokens import mint_service_token
 
         from contextrouter.core import get_core_config
@@ -50,7 +50,7 @@ def _get_brain_client():
                 Permissions.MEMORY_READ,
             ),
         )
-        _brain_client = BrainClient(host=brain_host, mode="grpc", token=token)
+        _brain_client = SmartBrainClient(tenant_id=None, host=brain_host, token=token)
     return _brain_client
 
 

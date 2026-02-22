@@ -138,18 +138,16 @@ def get_traces(
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
             params.append(limit)
 
-            cur.execute(
-                f"""
-                SELECT id, tenant_id, agent_id, session_id, user_id,
-                       graph_name, tool_calls, token_usage, timing_ms,
-                       security_flags, metadata, provenance, created_at
-                FROM brain.agent_traces
-                {where}
-                ORDER BY created_at DESC
-                LIMIT %s
-                """,
-                params,
-            )
+            query = [
+                "SELECT id, tenant_id, agent_id, session_id, user_id,",
+                "       graph_name, tool_calls, token_usage, timing_ms,",
+                "       security_flags, metadata, provenance, created_at",
+                "FROM brain.agent_traces",
+                where,
+                "ORDER BY created_at DESC",
+                "LIMIT %s",
+            ]
+            cur.execute("\n".join(query), params)
             columns = [col.name for col in cur.description]
             return [_format_row(row, columns) for row in cur.fetchall()]
     except Exception as e:
@@ -195,15 +193,14 @@ def get_filter_options() -> dict[str, list[str]]:
         with connection.cursor() as cur:
             result: dict[str, list[str]] = {}
             for col in ("agent_id", "tenant_id", "graph_name", "user_id"):
-                cur.execute(
-                    f"""
-                    SELECT DISTINCT {col}
-                    FROM brain.agent_traces
-                    WHERE {col} IS NOT NULL AND {col} != ''
-                    ORDER BY {col}
-                    LIMIT 100
-                    """
-                )
+                query = [
+                    "SELECT DISTINCT " + col,
+                    "FROM brain.agent_traces",
+                    "WHERE " + col + " IS NOT NULL AND " + col + " != ''",
+                    "ORDER BY " + col,
+                    "LIMIT 100",
+                ]
+                cur.execute("\n".join(query))
                 result[f"{col}s"] = [row[0] for row in cur.fetchall()]
             return result
     except Exception as e:
@@ -233,17 +230,15 @@ def get_episodic_events(
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
             params.append(limit)
 
-            cur.execute(
-                f"""
-                SELECT id, tenant_id, user_id, session_id,
-                       content, metadata, created_at
-                FROM brain.episodic_events
-                {where}
-                ORDER BY created_at DESC
-                LIMIT %s
-                """,
-                params,
-            )
+            query = [
+                "SELECT id, tenant_id, user_id, session_id,",
+                "       content, metadata, created_at",
+                "FROM brain.episodic_events",
+                where,
+                "ORDER BY created_at DESC",
+                "LIMIT %s",
+            ]
+            cur.execute("\n".join(query), params)
             columns = [col.name for col in cur.description]
             return [_format_row(row, columns) for row in cur.fetchall()]
     except Exception as e:
@@ -261,31 +256,28 @@ def get_knowledge_stats(tenant_id: str | None = None) -> dict[str, Any]:
             where = "WHERE tenant_id = %s" if tenant_id else ""
             params = [tenant_id] if tenant_id else []
 
-            cur.execute(f"SELECT COUNT(*) FROM brain.knowledge_nodes {where}", params)
+            query = ["SELECT COUNT(*) FROM brain.knowledge_nodes", where]
+            cur.execute("\n".join(query), params)
             total = cur.fetchone()[0]
 
-            cur.execute(
-                f"""
-                SELECT COALESCE(node_kind, 'unknown'), COUNT(*)
-                FROM brain.knowledge_nodes
-                {where}
-                GROUP BY node_kind
-                ORDER BY COUNT(*) DESC
-                """,
-                params,
-            )
+            query_kind = [
+                "SELECT COALESCE(node_kind, 'unknown'), COUNT(*)",
+                "FROM brain.knowledge_nodes",
+                where,
+                "GROUP BY node_kind",
+                "ORDER BY COUNT(*) DESC",
+            ]
+            cur.execute("\n".join(query_kind), params)
             by_kind = {row[0]: row[1] for row in cur.fetchall()}
 
-            cur.execute(
-                f"""
-                SELECT COALESCE(source_type, 'unknown'), COUNT(*)
-                FROM brain.knowledge_nodes
-                {where}
-                GROUP BY source_type
-                ORDER BY COUNT(*) DESC
-                """,
-                params,
-            )
+            query_source = [
+                "SELECT COALESCE(source_type, 'unknown'), COUNT(*)",
+                "FROM brain.knowledge_nodes",
+                where,
+                "GROUP BY source_type",
+                "ORDER BY COUNT(*) DESC",
+            ]
+            cur.execute("\n".join(query_source), params)
             by_source = {row[0]: row[1] for row in cur.fetchall()}
 
             return {"total": total, "by_kind": by_kind, "by_source": by_source}
@@ -314,19 +306,17 @@ def get_knowledge_nodes(
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
             params.append(limit)
 
-            cur.execute(
-                f"""
-                SELECT id, node_kind, source_type, title,
-                       LEFT(content, 200) AS content_preview,
-                       content AS full_content,
-                       tenant_id, created_at
-                FROM brain.knowledge_nodes
-                {where}
-                ORDER BY created_at DESC
-                LIMIT %s
-                """,
-                params,
-            )
+            query = [
+                "SELECT id, node_kind, source_type, title,",
+                "       LEFT(content, 200) AS content_preview,",
+                "       content AS full_content,",
+                "       tenant_id, created_at",
+                "FROM brain.knowledge_nodes",
+                where,
+                "ORDER BY created_at DESC",
+                "LIMIT %s",
+            ]
+            cur.execute("\n".join(query), params)
             columns = [col.name for col in cur.description]
             results = []
             for row in cur.fetchall():
@@ -430,13 +420,12 @@ def get_episode_stats(tenant_id: str | None = None) -> dict[str, Any]:
             where = "WHERE tenant_id = %s" if tenant_id else ""
             params = [tenant_id] if tenant_id else []
 
-            cur.execute(f"SELECT COUNT(*) FROM brain.episodic_events {where}", params)
+            query = ["SELECT COUNT(*) FROM brain.episodic_events", where]
+            cur.execute("\n".join(query), params)
             total = cur.fetchone()[0]
 
-            cur.execute(
-                f"SELECT MIN(created_at), MAX(created_at) FROM brain.episodic_events {where}",
-                params,
-            )
+            query = ["SELECT MIN(created_at), MAX(created_at) FROM brain.episodic_events", where]
+            cur.execute("\n".join(query), params)
             row = cur.fetchone()
             oldest = row[0].isoformat() if row[0] else None
             newest = row[1].isoformat() if row[1] else None

@@ -3,8 +3,6 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from contextcore import BrainClient
-
 logger = logging.getLogger(__name__)
 
 
@@ -19,22 +17,31 @@ class BrainDataClient:
 
     def __init__(
         self,
-        brain_endpoint: str,
+        brain_endpoint: str = "",
         redis_url: str = "",
         cache_ttl: int = 60,
         key_prefix: str = "contextview:cache:",
+        tenant_id: Optional[str] = None,
     ):
         """Initialize BrainDataClient.
 
         Args:
-            brain_endpoint: Brain gRPC endpoint (e.g., "localhost:50051")
-            redis_url: Redis connection URL (unused for now)
+            brain_endpoint: Brain gRPC endpoint (legacy fallback)
+            redis_url: Redis connection URL
             cache_ttl: Cache TTL in seconds
             key_prefix: Prefix for cache keys
+            tenant_id: Tenant to discover (if None, discovers shared/any)
         """
+        from contextcore import SmartBrainClient
+
         from contextunity.core.brain_token import get_brain_service_token
 
-        self.brain = BrainClient(host=brain_endpoint, mode="grpc", token=get_brain_service_token())
+        self.brain = SmartBrainClient(
+            tenant_id=tenant_id,
+            redis_url=redis_url,
+            host=brain_endpoint if brain_endpoint else None,
+            token=get_brain_service_token(),
+        )
 
     async def get_agent_executions(
         self,

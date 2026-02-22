@@ -55,6 +55,7 @@ BRAIN_CLIENT_TOKEN_ALLOWLIST = {
     # SDK definition itself
     "contextcore/sdk/brain/__init__.py",
     "contextcore/sdk/brain/base.py",
+    "contextcore/sdk/smart_client.py",
     # Test files — test isolation, mocks
     "core/tests.py",
     # brain_token.py modules — they CREATE the token + client pair
@@ -169,6 +170,7 @@ class TestWorkerClientTokenCompliance:
         # Allow the SDK definition itself
         allowlist = {
             "contextcore/sdk/worker_client.py",
+            "contextcore/sdk/smart_client.py",
         }
 
         for filepath in _get_all_src_files():

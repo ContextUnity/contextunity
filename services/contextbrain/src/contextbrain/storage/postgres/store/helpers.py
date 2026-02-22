@@ -57,7 +57,7 @@ async def set_tenant_context(conn, tenant_id: str, user_id: str | None = None) -
     )
 
     # Set app.current_user for fine-grained user-level RLS inside the tenant
-    actual_user = user_id if user_id else "*"
+    actual_user = user_id if user_id is not None else "*"
     await conn.execute(
         "SELECT set_config('app.current_user', %s, true)",
         [actual_user],

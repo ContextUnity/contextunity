@@ -68,6 +68,23 @@ async def serve() -> None:
         svc_logger.info("Worker Service starting on :%s (ContextUnit Protocol)", port)
     await server.start()
 
+    # Register in Redis for service discovery
+    import os
+
+    from contextcore import register_service
+
+    instance_name = os.getenv("WORKER_INSTANCE_NAME", "default")
+    tenants_raw = os.getenv("WORKER_TENANTS", "")
+    tenants = [t.strip() for t in tenants_raw.split(",") if t.strip()] if tenants_raw else []
+
+    heartbeat_task = await register_service(
+        service="worker",
+        instance=instance_name,
+        endpoint=f"localhost:{port}",
+        tenants=tenants,
+        metadata={"port": int(port)},
+    )
+
     # Graceful shutdown on SIGINT/SIGTERM
     loop = asyncio.get_running_loop()
     stop_event = asyncio.Event()
@@ -82,6 +99,8 @@ async def serve() -> None:
     await stop_event.wait()
     svc_logger.info("Stopping gRPC server (5s grace)...")
     await server.stop(grace=5)
+    if heartbeat_task:
+        heartbeat_task.cancel()
     svc_logger.info("Worker server stopped.")
 
 

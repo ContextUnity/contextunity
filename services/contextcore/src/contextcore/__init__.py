@@ -101,6 +101,8 @@ from .sdk import (
     CotStep,
     SearchResult,
     SecurityScopes,
+    SmartBrainClient,
+    SmartWorkerClient,
     UnitMetrics,
     WorkerClient,
 )
@@ -153,6 +155,8 @@ __all__ = [
     "ContextUnit",
     "BrainClient",
     "WorkerClient",
+    "SmartBrainClient",
+    "SmartWorkerClient",
     "SecurityScopes",
     "CotStep",
     "UnitMetrics",

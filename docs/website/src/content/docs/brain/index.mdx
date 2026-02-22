@@ -5,14 +5,14 @@ description: Knowledge Storage and RAG Service — vectors, memory, taxonomy, an
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-ContextBrain is the **"Memory"** of the ContextUnity ecosystem. It stores and retrieves knowledge using PostgreSQL + pgvector, providing hybrid semantic search, episodic memory, and taxonomy management.
+ContextBrain is the **"Memory"** of the ContextUnity ecosystem. It stores and retrieves knowledge using PostgreSQL + pgvector for long-term storage, and leverages DuckDB for in-memory analytical workloads.
 
 <CardGrid>
   <Card title="Vector Storage" icon="document">
     PostgreSQL + pgvector for multi-dimensional embeddings supporting semantic similarity search.
   </Card>
-  <Card title="Hybrid Search" icon="magnifier">
-    Combines vector similarity with full-text search and cross-encoder reranking.
+  <Card title="DuckDB Analytical Engine" icon="laptop">
+    In-memory OLAP engine for zero-network-latency aggregations, isolated data analysis, and agent reflection loops.
   </Card>
   <Card title="Memory System" icon="history">
     Semantic, episodic, and entity memory types for AI agent context management.
@@ -48,7 +48,7 @@ src/contextbrain/
 │   │   │   └── taxonomy.py        # Taxonomy operations
 │   │   ├── news.py                # News post storage
 │   │   └── schema.py              # Database schema
-│   └── duckdb_store.py            # Testing backend
+│   └── duckdb_store.py            # In-Memory analytical engine
 │
 ├── payloads.py                    # Pydantic validation models
 ├── ingestion/
