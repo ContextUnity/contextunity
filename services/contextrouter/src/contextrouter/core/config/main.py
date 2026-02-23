@@ -184,7 +184,53 @@ class Config(BaseModel):
         # Override with environment variables
         config._apply_env_overrides()
 
+        # Resolve all service endpoints once (env → Redis → defaults)
+        config._resolve_service_endpoints()
+
         return config
+
+    def _resolve_service_endpoints(self) -> None:
+        """Resolve all external service endpoints once at startup.
+
+        Strategy per service (env var → Redis auto-discovery → default):
+          - brain:  BRAIN_GRPC_ENDPOINT / CONTEXT_BRAIN_URL → Redis "brain" → localhost:50051
+          - worker: CONTEXT_WORKER_URL → Redis "worker" → localhost:50052
+          - zero:   CONTEXTZERO_GRPC_HOST → Redis "zero" → "" (optional)
+          - shield: CONTEXTSHIELD_GRPC_HOST → Redis "shield" → "" (optional)
+        """
+        from contextcore.discovery import resolve_service_endpoint
+
+        logger = logging.getLogger(__name__)
+
+        self.brain.grpc_endpoint = resolve_service_endpoint(
+            "brain",
+            configured_host=self.brain.grpc_endpoint,
+            default_host="localhost:50051",
+        )
+
+        self.router.worker_grpc_endpoint = resolve_service_endpoint(
+            "worker",
+            configured_host=self.router.worker_grpc_endpoint,
+            default_host="localhost:50052",
+        )
+
+        self.router.contextzero_grpc_host = resolve_service_endpoint(
+            "zero",
+            configured_host=self.router.contextzero_grpc_host,
+        )
+
+        self.router.contextshield_grpc_host = resolve_service_endpoint(
+            "shield",
+            configured_host=self.router.contextshield_grpc_host,
+        )
+
+        logger.info(
+            "Service endpoints resolved: brain=%s, worker=%s, zero=%s, shield=%s",
+            self.brain.grpc_endpoint or "(none)",
+            self.router.worker_grpc_endpoint or "(none)",
+            self.router.contextzero_grpc_host or "(disabled)",
+            self.router.contextshield_grpc_host or "(disabled)",
+        )
 
     def _apply_env_overrides(self) -> None:
         """Apply environment variable overrides to config."""

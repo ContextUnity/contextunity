@@ -320,7 +320,7 @@ class OpenAILLM(BaseModel):
                         input_tokens=int(u.get("prompt_tokens") or 0),
                         output_tokens=int(u.get("completion_tokens") or 0),
                         total_tokens=int(u.get("total_tokens") or 0),
-                    )
+                    ).estimate_cost(self._model_name)
 
             # 2. LangChain usage_metadata (works for both APIs)
             um = getattr(msg, "usage_metadata", None)
@@ -329,7 +329,7 @@ class OpenAILLM(BaseModel):
                     input_tokens=int(um.get("input_tokens") or 0),
                     output_tokens=int(um.get("output_tokens") or 0),
                     total_tokens=int(um.get("total_tokens") or 0),
-                )
+                ).estimate_cost(self._model_name)
         except Exception:
             pass
         return None

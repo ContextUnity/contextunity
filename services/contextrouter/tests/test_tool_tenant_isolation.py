@@ -32,6 +32,8 @@ async def test_tool_tenant_isolation_no_token():
 @pytest.mark.asyncio
 async def test_tool_tenant_isolation_overrides_llm():
     """Test that tool overwrites LLM-provided tenant_id with authoritative token."""
+    from unittest.mock import patch
+
     # Create fake token for non-admin tenant
     token = ContextToken(
         token_id="user-123",
@@ -42,20 +44,24 @@ async def test_tool_tenant_isolation_overrides_llm():
     token_ref = set_current_access_token(token)
     try:
         secure_check_policy = SecureTool.wrap(check_policy)
-        # LLM maliciously tries to check policy for "target_tenant"
-        # for a completely unrelated resource (needs secret:write or admin:*)
-        result = await secure_check_policy.ainvoke(
-            {
-                "action": "write",
-                "resource": "secret",
-                "tenant_id": "target_tenant",
-                "permissions": ["admin:all"],  # Malicious permissions spoofing
-            }
-        )
+        # Force local mode — test checks policy logic, not Shield gRPC
+        with patch(
+            "contextrouter.modules.tools.security_tools._use_rpc",
+            return_value=False,
+        ):
+            # LLM maliciously tries to check policy for "target_tenant"
+            result = await secure_check_policy.ainvoke(
+                {
+                    "action": "write",
+                    "resource": "secret",
+                    "tenant_id": "target_tenant",
+                    "permissions": ["admin:all"],  # Malicious permissions spoofing
+                }
+            )
 
         # The key assertion is that the local evaluation in check_policy ran
         # using the REAL token / tenant. The real token doesn't have secret:write or admin:*,
-        # so it should be denied. If the spoofing worked, it would be allowed, and test would fail.
+        # so it should be denied.
         assert isinstance(result, dict)
         assert result.get("allowed") is False
 

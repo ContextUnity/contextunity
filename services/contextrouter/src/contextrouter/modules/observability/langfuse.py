@@ -50,6 +50,14 @@ def _ensure_initialized() -> None:
         return
 
     try:
+        # Set OTEL_SERVICE_NAME before any OTel/Langfuse initialization.
+        # Without this, Langfuse v3 (OTel-native) shows "unknown_service".
+        import os
+
+        service_name = _get_service_name()
+        if service_name and not os.environ.get("OTEL_SERVICE_NAME"):
+            os.environ["OTEL_SERVICE_NAME"] = service_name
+
         try:
             from opentelemetry.instrumentation.threading import (  # type: ignore[import-not-found]
                 ThreadingInstrumentor,
@@ -68,7 +76,7 @@ def _ensure_initialized() -> None:
         if not lf.auth_check():
             logger.warning("Langfuse auth_check failed; traces may not be exported")
         else:
-            logger.info("Langfuse initialized successfully")
+            logger.info("Langfuse initialized (service=%s)", service_name)
         _initialized = True
     except Exception:
         logger.exception("Langfuse initialization failed")
@@ -172,8 +180,6 @@ def trace_context(
             logger.warning("Invalid trace_id for Langfuse (must be 32 hex chars): %s", trace_id)
 
     environment = _get_environment()
-    service_name = _get_service_name()
-    _ = service_name
 
     # Build tags: tenant, agent, graph (filterable in Langfuse UI)
     if trace_tags is None:

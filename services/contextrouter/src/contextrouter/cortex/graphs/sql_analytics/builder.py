@@ -20,7 +20,6 @@ from langgraph.graph import END, StateGraph
 from contextrouter.cortex.graphs.sql_analytics.nodes import (
     make_execute_node,
     make_planner_node,
-    make_reflect_node,
     make_verifier_node,
     make_visualizer_node,
 )
@@ -66,8 +65,27 @@ def build_sql_analytics_graph(config: dict) -> Any:
         anonymize_tool = all_tools.get("anonymize_text")
         deanonymize_tool = all_tools.get("deanonymize_text")
         if not anonymize_tool or not deanonymize_tool:
-            logger.warning("pii_masking=True but privacy tools not found — PII masking disabled")
+            logger.error("pii_masking=True but privacy tools not found — PII masking disabled")
             pii_masking = False
+        else:
+            # Check if Zero backend is reachable (resolved at config startup)
+            from contextrouter.modules.tools.privacy_tools import _get_grpc_stub
+
+            if _get_grpc_stub() is not None:
+                logger.info("PII masking enabled (gRPC mode)")
+            else:
+                # Fallback: local mode — check if contextzero package is importable
+                try:
+                    import contextzero  # noqa: F401
+
+                    logger.info("PII masking enabled (local mode)")
+                except ImportError:
+                    logger.warning(
+                        "pii_masking=True but ContextZero unreachable: "
+                        "no endpoint resolved at startup (env/Redis/default) "
+                        "and contextzero package not installed. PII masking DISABLED."
+                    )
+                    pii_masking = False
 
     if sql_tool:
         logger.info("SQL tool resolved: %s", sql_tool.name)
@@ -107,7 +125,6 @@ def build_sql_analytics_graph(config: dict) -> Any:
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
     )
-    reflect = make_reflect_node()
 
     # 4. Graph structure
     workflow = StateGraph(SqlAnalyticsState)
@@ -116,14 +133,13 @@ def build_sql_analytics_graph(config: dict) -> Any:
     workflow.add_node("execute_sql", executor)
     workflow.add_node("verifier", verifier)
     workflow.add_node("visualizer", visualizer)
-    workflow.add_node("reflect", reflect)
 
     workflow.set_entry_point("planner")
 
     # 5. Edges and routing
     def after_planner(state):
         if state.get("error") and not state.get("sql"):
-            return "reflect"
+            return END
         return "execute_sql"
 
     def after_execute(state):
@@ -133,7 +149,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
                 sql_result = state.get("sql_result") or {}
                 if isinstance(sql_result, dict) and sql_result.get("rows"):
                     return "visualizer"
-                return "reflect"
+                return END
             return "planner"
         return "verifier"
 
@@ -149,8 +165,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     workflow.add_conditional_edges("planner", after_planner)
     workflow.add_conditional_edges("execute_sql", after_execute)
     workflow.add_conditional_edges("verifier", after_verifier)
-    workflow.add_edge("visualizer", "reflect")
-    workflow.add_edge("reflect", END)
+    workflow.add_edge("visualizer", END)
 
     return workflow.compile()
 

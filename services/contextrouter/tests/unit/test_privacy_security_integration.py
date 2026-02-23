@@ -219,19 +219,25 @@ class TestToolDiscovery:
         assert hasattr(security_tools, "_grpc_call")
         assert callable(security_tools._use_rpc)
 
-    def test_rpc_mode_disabled_by_default(self):
-        """Without env vars, tools should use local mode."""
-        import os
+    def test_rpc_mode_disabled_when_no_endpoint(self):
+        """_use_rpc() returns False when no gRPC endpoint is configured."""
+        from unittest.mock import patch
 
-        # Ensure env vars are not set
-        os.environ.pop("CONTEXTZERO_GRPC_HOST", None)
-        os.environ.pop("CONTEXTSHIELD_GRPC_HOST", None)
+        with (
+            patch(
+                "contextrouter.modules.tools.privacy_tools._get_grpc_stub",
+                return_value=None,
+            ),
+            patch(
+                "contextrouter.modules.tools.security_tools._get_grpc_stub",
+                return_value=None,
+            ),
+        ):
+            from contextrouter.modules.tools.privacy_tools import _use_rpc as z_rpc
+            from contextrouter.modules.tools.security_tools import _use_rpc as s_rpc
 
-        from contextrouter.modules.tools.privacy_tools import _use_rpc as z_rpc
-        from contextrouter.modules.tools.security_tools import _use_rpc as s_rpc
-
-        assert not z_rpc()
-        assert not s_rpc()
+            assert not z_rpc()
+            assert not s_rpc()
 
 
 # ============================================================================
