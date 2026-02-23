@@ -37,6 +37,7 @@ class ZeroConfig(BaseSettings):
     token_ttl_seconds: int = Field(default=3600, description="Ephemeral token TTL")
     audit_enabled: bool = Field(default=True, description="Log anonymization events")
     security_enabled: bool = Field(default=False, description="Enforce gRPC token permissions")
+    grpc_reuse_port: bool = Field(default=True, description="Enable SO_REUSEPORT for gRPC")
 
 
 _config: ZeroConfig | None = None

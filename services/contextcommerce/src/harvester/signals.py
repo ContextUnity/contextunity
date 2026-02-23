@@ -24,10 +24,10 @@ async def _check_temporal_available() -> bool:
     global _temporal_available
     if _temporal_available is None:
         try:
+            from core.endpoints import get_temporal_url
             from temporalio.client import Client
 
-            temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
-            client = await Client.connect(temporal_url)
+            client = await Client.connect(get_temporal_url())
             _temporal_available = True
             await client.close()
         except Exception:
@@ -47,10 +47,10 @@ async def _get_temporal_client():
     """Get or create Temporal client singleton."""
     global _temporal_client
     if _temporal_client is None:
+        from core.endpoints import get_temporal_url
         from temporalio.client import Client
 
-        temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
-        _temporal_client = await Client.connect(temporal_url)
+        _temporal_client = await Client.connect(get_temporal_url())
     return _temporal_client
 
 

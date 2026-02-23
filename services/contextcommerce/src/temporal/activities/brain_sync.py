@@ -6,11 +6,11 @@ data fetch, embedding generation, and Brain upsert operations.
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from contextcore import get_context_unit_logger
 from contextcore.sdk import BrainClient
+from core.endpoints import get_brain_endpoint
 from temporalio import activity
 
 logger = get_context_unit_logger(__name__)
@@ -94,7 +94,7 @@ async def generate_embedding(content: str) -> list[float]:
     """
     try:
         # Try to use Brain's embedder if available
-        brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+        brain_url = get_brain_endpoint()
         from core.brain_token import get_brain_service_token
 
         BrainClient(host=brain_url, token=get_brain_service_token())
@@ -119,7 +119,7 @@ async def upsert_to_brain(data: dict[str, Any]) -> dict[str, str]:
         Dict with id of the created/updated record.
     """
     try:
-        brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+        brain_url = get_brain_endpoint()
         from core.brain_token import get_brain_service_token
 
         client = BrainClient(host=brain_url, token=get_brain_service_token())

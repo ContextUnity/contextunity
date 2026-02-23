@@ -18,6 +18,10 @@ def main():
     parser.add_argument("--log-level", default="INFO", help="Log level (default: INFO)")
     args = parser.parse_args()
 
+    from dotenv import load_dotenv
+
+    load_dotenv(override=False)
+
     from contextcore import load_shared_config_from_env, setup_logging
 
     config = load_shared_config_from_env()

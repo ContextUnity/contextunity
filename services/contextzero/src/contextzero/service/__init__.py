@@ -14,8 +14,6 @@ Usage:
 
 from __future__ import annotations
 
-import asyncio
-import signal
 import uuid
 from typing import Any
 
@@ -153,6 +151,13 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                 )
             )
 
+            logger.info(
+                "Anonymize: session=%s, entities=%d, latency=%.1fms",
+                resp.session_id,
+                resp.entities_masked,
+                resp.latency_ms,
+            )
+
             return self._build_response(
                 {
                     "anonymized_text": resp.anonymized_prompt,
@@ -187,6 +192,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
                 return self._build_error("Missing fields", "zero:deanonymize:error", req_unit)
 
             restored = self._proxy.deanonymize(DeanonymizeRequest(text=text, session_id=session_id))
+            logger.info("Deanonymize: session=%s, text_len=%d→%d", session_id, len(text), len(restored))
 
             return self._build_response(
                 {"restored_text": restored},
@@ -344,56 +350,19 @@ async def serve(
 
     cfg = config or get_config()
     interceptor = ZeroPermissionInterceptor()
-    server = grpc.aio.server(interceptors=[interceptor])
+    server = grpc.aio.server(
+        interceptors=[interceptor],
+        options=(("grpc.so_reuseport", 1 if cfg.grpc_reuse_port else 0),),
+    )
 
     servicer = ZeroServicer(config=cfg)
     zero_pb2_grpc.add_ZeroServiceServicer_to_server(servicer, server)
 
-    bind_addr = f"[::]:{port}"
+    from contextcore.grpc_utils import graceful_shutdown, start_grpc_server
 
-    from contextcore.grpc_utils import create_server_credentials
+    heartbeat_task = await start_grpc_server(server, "zero", port)
 
-    tls_creds = create_server_credentials()
-    if tls_creds:
-        server.add_secure_port(bind_addr, tls_creds)
-        logger.info("ContextZero gRPC server starting on %s with TLS", bind_addr)
-    else:
-        server.add_insecure_port(bind_addr)
-        logger.info("ContextZero gRPC server starting on %s", bind_addr)
-    await server.start()
-    logger.info("ContextZero gRPC server running on %s", bind_addr)
-
-    # Register in Redis for service discovery
-    import os
-
-    from contextcore import register_service
-
-    instance_name = os.getenv("ZERO_INSTANCE_NAME", "default")
-    heartbeat_task = await register_service(
-        service="zero",
-        instance=instance_name,
-        endpoint=f"localhost:{port}",
-        tenants=[],
-        metadata={"port": port},
-    )
-
-    # Graceful shutdown on SIGINT/SIGTERM
-    loop = asyncio.get_running_loop()
-    stop_event = asyncio.Event()
-
-    def _shutdown_handler():
-        logger.info("Shutdown signal received, stopping ContextZero...")
-        stop_event.set()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, _shutdown_handler)
-
-    await stop_event.wait()
-    logger.info("Stopping gRPC server (5s grace)...")
-    await server.stop(grace=5)
-    if heartbeat_task:
-        heartbeat_task.cancel()
-    logger.info("ContextZero server stopped.")
+    await graceful_shutdown(server, "Zero", heartbeat_task=heartbeat_task)
 
 
 __all__ = ["ZeroServicer", "serve"]

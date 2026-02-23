@@ -42,8 +42,10 @@ class BrainTaxonomyClient:
     """
 
     def __init__(self, mode: str = None):
+        from core.endpoints import get_brain_endpoint
+
         self.mode = mode or getattr(settings, "BRAIN_CLIENT_MODE", "db")
-        self.brain_url = getattr(settings, "CONTEXT_BRAIN_URL", "localhost:50051")
+        self.brain_url = get_brain_endpoint()
         self.brain_db_url = getattr(settings, "BRAIN_DATABASE_URL", "")
         self.tenant_id = getattr(settings, "TENANT_ID", "default")
         self.embedding_model = getattr(settings, "EMBEDDING_MODEL", "nomic-embed-text")

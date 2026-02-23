@@ -44,9 +44,11 @@ TASK_QUEUE = "commerce-tasks"
 
 async def main():
     """Start the Commerce Temporal worker."""
-    temporal_url = os.getenv("TEMPORAL_URL", "localhost:7233")
+    from core.endpoints import get_temporal_url
 
-    logger.info(f"Connecting to Temporal at {temporal_url}...")
+    temporal_url = get_temporal_url()
+
+    logger.info("Connecting to Temporal at %s...", temporal_url)
     client = await Client.connect(temporal_url)
 
     # Register all activities
