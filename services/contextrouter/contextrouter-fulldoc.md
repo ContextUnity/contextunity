@@ -653,13 +653,14 @@ This eliminates token-payload conflicts and prevents privilege escalation via pa
 - NER and transformer composition guidance remains part of service reference.
 - New transformer additions should follow modular registration and envelope-based enrichment patterns.
 
-### Trace Reflection Nodes
+### Trace Reflection Nodes & Hierarchical AutoTracer
 
 - Both RAG and Dispatcher graphs have `reflect` END nodes that log execution traces.
+- **BrainAutoTracer** (introduced in Feb 2026) captures hierarchical execution traces (`nested_steps`), correctly mapping LangGraph node execution (`is_group=True`) and LLM token usage inside them.
 - `reflect_interaction` (RAG) captures tool_calls, token_usage, timing, and records episodes via `brain.add_episode()` and `brain.log_trace()`.
 - `reflect_dispatcher` (Dispatcher) captures similar data with dispatcher-specific metadata (iterations, message count).
 - Both reflect nodes enrich traces with `security_flags` from state — blocked tools, HITL events, and permission denials are visible in trace metadata.
-- Reflection nodes never block — errors are caught and logged.
+- Reflection nodes never block — errors are caught and logged. The AutoTracer explicitly resolves phantom Langfuse errors and prevents token leakage in test environments.
 
 ### Brain Memory Tools
 
