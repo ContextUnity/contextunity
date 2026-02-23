@@ -51,7 +51,7 @@
         <a href="{% url 'dashboard:trace_detail' st.id %}"
             class="mono {% if st.is_current %}session-link-current{% else %}session-link{% endif %}">
             {{st.short_id}}
-            {% if st.timing_ms %}<span style="color:var(--cm-muted); font-size:0.65rem; margin-left:0.2rem">{{st.timing_ms|format_ms}}</span>{% endif %}
+            {% if st.timing_ms %}<span style="font-size:0.65rem; margin-left:0.2rem" class="{% if st.timing_ms > 15000 %}cu-timing-slow{% elif st.timing_ms > 5000 %}cu-timing-mid{% else %}cu-timing-fast{% endif %}">{{st.timing_ms|format_ms}}</span>{% endif %}
         </a>
         {% endfor %}
     </div>

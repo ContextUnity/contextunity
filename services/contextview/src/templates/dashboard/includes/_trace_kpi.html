@@ -119,7 +119,7 @@
             </svg>
         </div>
         <div>
-            <div class="td-kpi-val">{{trace.graph_name|default:"-"}}</div>
+            <div class="td-kpi-val" title="{{trace.graph_name}}">{{trace.graph_display|default:"-"}}</div>
             <div class="td-kpi-lbl">Graph <span style="color:var(--cm-accent);font-size:0.55rem">ⓘ</span></div>
         </div>
     </div>
@@ -173,7 +173,7 @@
         <div>
             {% if trace.timing_ms %}
             <div class="td-kpi-val">
-                <span class="{% if trace.timing_ms > 30000 %}cu-badge-rose{% elif trace.timing_ms > 10000 %}cu-badge-amber{% elif trace.timing_ms > 3000 %}cu-badge-slate{% else %}cu-badge-emerald{% endif %}" style="padding:0.1rem 0.35rem; border-radius:5px; font-size:0.82rem">{{trace.timing_ms|format_ms}}</span>
+                <span class="{% if trace.timing_ms > 15000 %}cu-badge-rose{% elif trace.timing_ms > 5000 %}cu-badge-amber{% else %}cu-badge-emerald{% endif %}" style="padding:0.1rem 0.35rem; border-radius:5px; font-size:0.82rem">{{trace.timing_ms|format_ms}}</span>
             </div>
             {% else %}<div style="color:var(--cm-muted)">—</div>{% endif %}
             <div class="td-kpi-lbl">Duration</div>
@@ -190,7 +190,7 @@
         </div>
         <div>
             <div class="td-kpi-val" style="color:#fbbf24">${{cost_usd}}</div>
-            <div class="td-kpi-lbl">Est. Cost</div>
+            <div class="td-kpi-lbl">Cost</div>
         </div>
     </div>
     {% endif %}

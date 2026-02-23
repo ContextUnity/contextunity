@@ -172,21 +172,18 @@ class BrainDataClient:
 
 
 def get_brain_client() -> BrainDataClient:
-    """Factory: create BrainDataClient from Django settings.
+    """Factory: create BrainDataClient from resolved endpoints.
 
-    Reads CONTEXT_BRAIN_URL and REDIS_URL from Django settings.
+    Uses centralized endpoint resolution (settings → Redis → default).
     """
     from django.conf import settings
 
-    brain_endpoint = settings.CONTEXT_BRAIN_URL
-    brain_configs = getattr(settings, "BRAIN_CONFIGS", {})
-    if brain_configs:
-        brain_endpoint = list(brain_configs.values())[0]
+    from contextunity.core.endpoints import get_brain_endpoint
 
     redis_url = getattr(settings, "REDIS_URL", "redis://localhost:6379/0")
 
     return BrainDataClient(
-        brain_endpoint=brain_endpoint,
+        brain_endpoint=get_brain_endpoint(),
         redis_url=redis_url,
         key_prefix="contextview:cache:",
     )

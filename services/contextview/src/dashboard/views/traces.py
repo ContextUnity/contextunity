@@ -60,13 +60,69 @@ def traces_search(request):
         inp = int(tu.get("input_tokens") or 0)
         out = int(tu.get("output_tokens") or 0)
         total = inp + out
-        t["tokens_display"] = f"{total:,}" if total else ""
-        t["tokens_detail"] = f"{inp:,} in / {out:,} out" if total else ""
 
-        # Cost estimation
         meta = t.get("metadata") or {}
         model_key = meta.get("model_key", "")
-        t["cost_usd"] = brain_db.estimate_trace_cost(t)
+
+        # If no top-level usage, try to sum from nested steps (backward compatibility)
+        calculated_usd = 0.0
+        if total == 0:
+            import re
+
+            steps = meta.get("steps", [])
+
+            def count_steps_tokens(node_list):
+                nonlocal inp, out, total, calculated_usd
+                for step in node_list:
+                    step_in = step.get("tokens_in", 0)
+                    step_out = step.get("tokens_out", 0)
+                    step_tok = step.get("tokens", 0)
+
+                    if not step_in and not step_out and not step_tok:
+                        res_str = step.get("result_json", "")
+                        if res_str and isinstance(res_str, str):
+                            m_in = re.search(
+                                r"['\"]?(?:input|prompt)_tokens['\"]?\s*:\s*(\d+)", res_str
+                            )
+                            m_out = re.search(
+                                r"['\"]?(?:output|completion)_tokens['\"]?\s*:\s*(\d+)", res_str
+                            )
+                            if m_in or m_out:
+                                step_in = int(m_in.group(1)) if m_in else 0
+                                step_out = int(m_out.group(1)) if m_out else 0
+
+                    if step_in or step_out:
+                        inp += step_in
+                        out += step_out
+                        total += step_in + step_out
+                        if not step.get("is_group"):
+                            calculated_usd += brain_db.estimate_trace_cost(
+                                {
+                                    "token_usage": {
+                                        "input_tokens": step_in,
+                                        "output_tokens": step_out,
+                                    },
+                                    "metadata": {"model_key": model_key},
+                                }
+                            )
+                    elif step_tok and isinstance(step_tok, int):
+                        total += step_tok
+
+                    if step.get("children"):
+                        count_steps_tokens(step["children"])
+
+            count_steps_tokens(steps)
+
+        t["tokens_display"] = f"{total:,}" if total else ""
+        t["tokens_detail"] = f"{inp:,} in / {out:,} out" if total and (inp or out) else ""
+
+        # Cost estimation
+        if calculated_usd > 0:
+            t["cost_usd"] = f"{calculated_usd:.6f}"
+        else:
+            est = brain_db.estimate_trace_cost(t)
+            t["cost_usd"] = f"{est:.6f}" if est > 0 else ""
+
         t["model_key"] = model_key
         t["platform"] = meta.get("platform", "")
         t["iterations"] = meta.get("iterations", 0)
@@ -76,6 +132,10 @@ def traces_search(request):
         t["agent_display"] = (
             agent_id.split(":")[-1].replace("_", " ").title() if ":" in agent_id else agent_id
         )
+
+        # Graph shorter display name
+        graph_name = t.get("graph_name", "")
+        t["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
 
         # Tool names summary
         tool_names = [tc.get("tool", "") for tc in tools if tc.get("tool")]
@@ -174,6 +234,10 @@ def trace_detail(request, trace_id):
         )
         trace["agent_service"] = agent_id.split(":")[0] if ":" in agent_id else ""
 
+        # Graph shorter display name
+        graph_name = trace.get("graph_name", "")
+        trace["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
+
         # Provenance — ContextUnit data journey labels
         # Stored in metadata.provenance or trace.provenance (list of strings like
         # "contextmed:chat", "router:dispatcher:execute", "sdk:brain_client:log_trace")
@@ -183,304 +247,129 @@ def trace_detail(request, trace_id):
         else:
             trace["provenance"] = None
 
-        # ── Build Graph Journey ──
-        # New format: use detailed `steps` from metadata (if present)
-        # Fallback: reconstruct from tool_calls for old traces
-        meta_steps = meta.get("steps")
-        tool_calls = trace.get("tool_calls") or []
+        # ── Walk auto_tracer Steps Tree ──
+        nested_steps = meta.get("steps", [])
 
-        if meta_steps and isinstance(meta_steps, list):
-            # ── New detailed steps format ──
-            # Each step has: type, content/args/result, tokens, tool, etc.
-            # We merge tool_call + tool_result by tool_call_id into unified steps.
+        def enrich_steps(steps):
+            import ast
+            import json
 
-            # First pass: index tool_results by tool_call_id for merging
-            _result_by_call_id = {}
-            for s in meta_steps:
-                if s.get("type") == "tool_result" and s.get("tool_call_id"):
-                    _result_by_call_id[s["tool_call_id"]] = s
+            total_steps = 0
+            agg_tokens = 0
+            agg_usd = 0.0
 
-            _seen_call_ids = set()  # track merged tool_results
-            step_counter = 0
+            for s in steps:
+                s["display_name"] = (
+                    s.get("tool") or s.get("node") or s.get("name") or s.get("type") or "Unknown"
+                )
 
-            for s in meta_steps:
-                step_type = s.get("type", "unknown")
-                it_num = int(s.get("iteration", 0))
-
-                # Skip tool_results that were merged into their tool_call
-                tc_id = s.get("tool_call_id", "")
-                if step_type == "tool_result" and tc_id in _seen_call_ids:
-                    continue
-
-                step_counter += 1
-
-                if step_type == "system":
-                    journey_steps.append(
-                        {
-                            "num": step_counter,
-                            "iteration": it_num,
-                            "tool": "System Prompt",
-                            "type": "system",
-                            "status": "info",
-                            "args_summary": str(s.get("content", ""))[:200],
-                            "args_json": s.get("content", ""),
-                            "result_json": "",
-                            "has_result": False,
-                            "tokens": 0,
-                            "cost_usd": 0,
-                            "timing_ms": 0,
-                        }
-                    )
-                elif step_type == "user":
-                    journey_steps.append(
-                        {
-                            "num": step_counter,
-                            "iteration": it_num,
-                            "tool": "User Request",
-                            "type": "user",
-                            "status": "info",
-                            "args_summary": str(s.get("content", ""))[:200],
-                            "args_json": s.get("content", ""),
-                            "result_json": "",
-                            "has_result": False,
-                            "tokens": 0,
-                            "cost_usd": 0,
-                            "timing_ms": 0,
-                        }
-                    )
-                elif step_type == "assistant":
-                    msg_tokens = s.get("tokens") or {}
-                    step_tokens = int(
-                        (msg_tokens.get("input", 0) or 0) + (msg_tokens.get("output", 0) or 0)
-                    )
-                    # Cost estimation
-                    step_cost_usd = 0.0
-                    if step_tokens > 0:
-                        step_cost_usd = brain_db.estimate_trace_cost(
-                            {
-                                "token_usage": {"total_tokens": step_tokens},
-                                "metadata": {"model_key": trace.get("model_key")},
-                            }
-                        )
-
-                    journey_steps.append(
-                        {
-                            "num": step_counter,
-                            "iteration": it_num,
-                            "tool": "LLM Response",
-                            "type": "assistant",
-                            "status": "ok",
-                            "args_summary": str(s.get("content", ""))[:200],
-                            "args_json": s.get("content", ""),
-                            "result_json": "",
-                            "has_result": False,
-                            "tokens": step_tokens,
-                            "cost_usd": step_cost_usd,
-                            "timing_ms": int(s.get("timing_ms") or 0),
-                        }
-                    )
-                elif step_type == "tool_call":
-                    args = s.get("args") or {}
-                    args_parts = []
-                    for k, v in args.items():
-                        val_str = str(v)
-                        if len(val_str) > 80:
-                            val_str = val_str[:80] + "…"
-                        args_parts.append(f"{k}={val_str}")
-                    msg_tokens = s.get("tokens") or {}
-                    step_tokens = int(
-                        (msg_tokens.get("input", 0) or 0) + (msg_tokens.get("output", 0) or 0)
-                    )
-
-                    # Merge with matching tool_result by tool_call_id
-                    result_json = ""
-                    result_status = "call"
-                    result_step = _result_by_call_id.get(tc_id)
-                    if result_step:
-                        _seen_call_ids.add(tc_id)
-                        result_content = result_step.get("result", "")
-                        result_status = result_step.get("status", "ok")
-                        if result_content:
-                            try:
-                                parsed = (
-                                    _json.loads(result_content)
-                                    if isinstance(result_content, str)
-                                    else result_content
-                                )
-                                result_json = _json.dumps(
-                                    parsed, indent=2, ensure_ascii=False, default=str
-                                )
-                            except (ValueError, TypeError):
-                                result_json = str(result_content)
-
-                    # Timing: prefer tool_result timing (execution) over tool_call (gap)
-                    exec_ms = 0
-                    gap_ms = int(s.get("timing_ms") or 0)
-                    if result_step:
-                        exec_ms = int(result_step.get("timing_ms") or 0)
-
-                    journey_steps.append(
-                        {
-                            "num": step_counter,
-                            "iteration": it_num,
-                            "tool": s.get("tool", "unknown"),
-                            "type": "tool",
-                            "status": result_status,
-                            "args_summary": ", ".join(args_parts),
-                            "args_json": _json.dumps(
-                                args, indent=2, ensure_ascii=False, default=str
-                            ),
-                            "result_json": result_json,
-                            "has_result": bool(result_json),
-                            "tokens": step_tokens,
-                            "cost_usd": 0,
-                            "timing_ms": exec_ms,
-                            "gap_ms": gap_ms,
-                            "tool_call_id": tc_id,
-                        }
-                    )
-                elif step_type == "tool_result" and tc_id not in _seen_call_ids:
-                    # Standalone tool_result (no matching tool_call)
-                    result_content = s.get("result", "")
-                    result_json = ""
-                    if result_content:
+                # Format JSON strings
+                for key in ["args_json", "result_json"]:
+                    val_str = s.get(key, "")
+                    if val_str and isinstance(val_str, str):
                         try:
-                            parsed = (
-                                _json.loads(result_content)
-                                if isinstance(result_content, str)
-                                else result_content
-                            )
-                            result_json = _json.dumps(
-                                parsed, indent=2, ensure_ascii=False, default=str
-                            )
-                        except (ValueError, TypeError):
-                            result_json = str(result_content)
-                    journey_steps.append(
+                            # Try JSON first
+                            val = json.loads(val_str)
+                            s[key] = json.dumps(val, indent=2, ensure_ascii=False)
+                        except Exception:
+                            try:
+                                # Try Python repr string
+                                val = ast.literal_eval(val_str)
+                                s[key] = json.dumps(val, indent=2, ensure_ascii=False)
+                            except Exception:
+                                pass  # Keep original string
+
+                # Backward compatibility: extract tokens from old AIMessage repr strings
+                if not s.get("tokens_in") and not s.get("tokens_out") and not s.get("tokens"):
+                    import re
+
+                    res_str = s.get("result_json", "")
+                    m_in = re.search(r"['\"]?(?:input|prompt)_tokens['\"]?\s*:\s*(\d+)", res_str)
+                    m_out = re.search(
+                        r"['\"]?(?:output|completion)_tokens['\"]?\s*:\s*(\d+)", res_str
+                    )
+                    if m_in or m_out:
+                        s["tokens_in"] = int(m_in.group(1)) if m_in else 0
+                        s["tokens_out"] = int(m_out.group(1)) if m_out else 0
+                # Tokens and Costs for UI
+                in_tok = s.get("tokens_in", 0)
+                out_tok = s.get("tokens_out", 0)
+                tok_val = s.get("tokens", 0)
+                tot_tok = in_tok + out_tok or int(
+                    tok_val if not isinstance(tok_val, dict) else sum((tok_val or {}).values())
+                )
+
+                s["tokens"] = tot_tok
+
+                step_usd = 0.0
+                if tot_tok > 0 and not s.get("is_group"):
+                    step_usd = brain_db.estimate_trace_cost(
                         {
-                            "num": step_counter,
-                            "iteration": it_num,
-                            "tool": s.get("tool", "unknown"),
-                            "type": "tool",
-                            "status": s.get("status", "ok"),
-                            "args_summary": f"Result: {str(result_content)[:150]}"
-                            if result_content
-                            else "",
-                            "args_json": "",
-                            "result_json": result_json,
-                            "has_result": bool(result_json),
-                            "tokens": 0,
-                            "cost_usd": 0,
-                            "timing_ms": int(s.get("timing_ms") or 0),
-                            "tool_call_id": tc_id,
+                            "token_usage": {"input_tokens": in_tok, "output_tokens": out_tok},
+                            "metadata": {"model_key": trace.get("model_key")},
                         }
                     )
+                    s["cost_usd"] = step_usd
 
-        # Find first User Request for the summary
-        trace["user_query"] = next(
-            (s["args_json"] for s in journey_steps if s["type"] == "user"), ""
-        )
+                step_agg_tokens = tot_tok
+                step_agg_usd = step_usd
+                step_count = 0 if s.get("ignore") else 1
 
-        # Legacy fallback reconstruction improvement
-        if not journey_steps:
-            total_steps = max(1, len(tool_calls) // 2) if tool_calls else 0
-            cost_per_step = round(cost_usd / total_steps, 6) if total_steps else 0
-            tokens_per_step = tu["total_tokens"] // total_steps if total_steps else 0
-            timing_per_step = ms // total_steps if total_steps else 0
+                if s.get("children"):
+                    child_count, child_tokens, child_usd = enrich_steps(s["children"])
+                    if s.get("is_group"):
+                        step_count += (
+                            child_count - 1
+                        )  # Groups count as 1 macro step, but we want all their visible children
+                    else:
+                        step_count += child_count
 
-            step_num = 0
-            i = 0
-            while i < len(tool_calls):
-                tc = tool_calls[i]
-                if "status" not in tc:
-                    tc["status"] = "call" if "args" in tc else "ok"
+                    step_agg_tokens = max(step_agg_tokens, child_tokens)
+                    step_agg_usd = max(step_agg_usd, child_usd)
 
-                if tc["status"] == "call":
-                    step_num += 1
-                    args = tc.get("args") or {}
-                    tool_name = tc.get("tool", "unknown")
+                if s.get("is_group"):
+                    s["cumulative_tokens"] = step_agg_tokens
+                    s["cumulative_usd"] = step_agg_usd
 
-                    args_summary_parts = []
-                    for k, v in args.items():
-                        val_str = str(v)
-                        if len(val_str) > 80:
-                            val_str = val_str[:80] + "…"
-                        args_summary_parts.append(f"{k}={val_str}")
-                    args_summary = ", ".join(args_summary_parts)
-                    args_json = _json.dumps(args, indent=2, ensure_ascii=False, default=str)
+                total_steps += step_count
+                agg_tokens += step_agg_tokens
+                agg_usd += step_agg_usd
 
-                    result_status = "pending"
-                    result_json = ""
-                    result_preview = ""
-                    if i + 1 < len(tool_calls):
-                        next_tc = tool_calls[i + 1]
-                        if next_tc.get("tool") == tool_name and "args" not in next_tc:
-                            result_status = next_tc.get("status", "ok")
-                            result_data = next_tc.get("result", "")
-                            if result_data:
-                                if isinstance(result_data, (dict, list)):
-                                    result_json = _json.dumps(
-                                        result_data,
-                                        indent=2,
-                                        ensure_ascii=False,
-                                        default=str,
-                                    )
-                                    result_preview = result_json[:200]
-                                else:
-                                    result_json = str(result_data)
-                                    result_preview = result_json[:200]
-                            i += 1
+            return total_steps, agg_tokens, agg_usd
 
-                    step = {
-                        "num": step_num,
-                        "tool": tool_name,
-                        "type": "tool_call",
-                        "status": result_status,
-                        "args_summary": args_summary,
-                        "args_json": args_json,
-                        "result_json": result_json,
-                        "result_preview": result_preview,
-                        "has_result": bool(result_json),
-                        "tokens": tokens_per_step,
-                        "cost_usd": cost_per_step,
-                        "timing_ms": timing_per_step,
-                        "iteration_num": step_num,
-                        "iteration_start": True,
-                    }
-                    journey_steps.append(step)
-                else:
-                    step_num += 1
-                    journey_steps.append(
-                        {
-                            "num": step_num,
-                            "tool": tc.get("tool", "unknown"),
-                            "type": "tool_result",
-                            "status": tc.get("status", "ok"),
-                            "args_summary": "",
-                            "args_json": "",
-                            "result_json": _json.dumps(
-                                tc.get("result", ""),
-                                indent=2,
-                                ensure_ascii=False,
-                                default=str,
-                            )
-                            if tc.get("result")
-                            else "",
-                            "result_preview": str(tc.get("result", ""))[:200],
-                            "has_result": bool(tc.get("result")),
-                            "tokens": tokens_per_step,
-                            "cost_usd": cost_per_step,
-                            "timing_ms": timing_per_step,
-                            "iteration_num": step_num,
-                            "iteration_start": True,
-                        }
-                    )
-                i += 1
+        if isinstance(nested_steps, list):
+            total_count, total_tok, total_usd = enrich_steps(nested_steps)
+            trace["total_steps"] = total_count
+            trace["total_tokens"] = total_tok
+            trace["total_usd"] = total_usd
 
-        trace["journey_steps"] = journey_steps
-        trace["total_steps"] = len(journey_steps)
+            trace["nested_steps"] = nested_steps
+
+            # Extract top-level graph path for provenance display (fallback only)
+            # Router now sends full provenance — only use steps if provenance is empty
+            if not trace.get("provenance"):
+                graph_path = [
+                    n.get("node") or n.get("display_name")
+                    for n in nested_steps
+                    if n.get("is_group")
+                ]
+                if graph_path:
+                    trace["provenance"] = graph_path
+
+            # If token usage was absent, backfill from aggregated total so KPI cards work
+            trace["token_usage"] = trace.get("token_usage") or {}
+            if trace["token_usage"].get("total_tokens", 0) == 0 and total_tok > 0:
+                trace["token_usage"]["total_tokens"] = total_tok
+            if total_usd > 0:
+                cost_usd = total_usd
+                trace["cost_usd"] = total_usd
+        else:
+            trace["total_steps"] = 0
+            trace["nested_steps"] = []
 
         # User prompt — extract from first tool call args if available
         trace["user_prompt"] = ""
+        tool_calls = trace.get("tool_calls") or []
         for tc in tool_calls:
             args = tc.get("args") or {}
             if "sql" in args:
@@ -566,21 +455,22 @@ def trace_detail(request, trace_id):
             ]
 
         # ── Conversation Flow Reconstruction ──
-        # When we have full step data, use it directly; otherwise reconstruct
         messages_flow = []
         msg_count = trace.get("message_count", 0)
 
-        if meta_steps and isinstance(meta_steps, list):
-            # Direct mapping from detailed steps
-            for step in journey_steps:
+        def walk_flow(steps):
+            for step in steps:
+                if step.get("is_group") and step.get("children"):
+                    walk_flow(step["children"])
+                    continue
+
                 step_type = step.get("type", "")
-                it_label = f" (It {step['iteration']})" if step.get("iteration") else ""
 
                 if step_type == "system":
                     messages_flow.append(
                         {
                             "role": "system",
-                            "label": f"System Context{it_label}",
+                            "label": "System Context",
                             "content": step.get("args_json", ""),
                             "icon": "🔧",
                         }
@@ -594,11 +484,11 @@ def trace_detail(request, trace_id):
                             "icon": "👤",
                         }
                     )
-                elif step_type == "tool":
+                elif step_type == "tool_call":
                     messages_flow.append(
                         {
                             "role": "assistant",
-                            "label": f"Tool Call: {step['tool']}{it_label}",
+                            "label": f"Tool Call: {step.get('tool', 'tool')}",
                             "content": step.get("args_json", ""),
                             "icon": "🤖",
                         }
@@ -608,95 +498,44 @@ def trace_detail(request, trace_id):
                         messages_flow.append(
                             {
                                 "role": "tool",
-                                "label": f"Tool Result: {step['tool']}{it_label}",
+                                "label": f"Tool Result: {step.get('tool', 'tool')}",
                                 "content": res if len(res) < 10000 else res[:10000] + "...",
                                 "icon": "⚙️",
                             }
                         )
-                elif step_type == "tool_call":
-                    messages_flow.append(
-                        {
-                            "role": "assistant",
-                            "label": f"Tool Call: {step['tool']}{it_label}",
-                            "content": step.get("args_json", ""),
-                            "icon": "🤖",
-                        }
-                    )
-                elif step_type == "tool_result":
-                    res = step.get("result_json", "")
-                    messages_flow.append(
-                        {
-                            "role": "tool",
-                            "label": f"Tool Result: {step['tool']}{it_label}",
-                            "content": res if len(res) < 10000 else res[:10000] + "...",
-                            "icon": "⚙️",
-                        }
-                    )
                 elif step_type == "assistant":
                     messages_flow.append(
                         {
                             "role": "assistant",
-                            "label": f"Assistant Response{it_label}",
+                            "label": "Assistant Response",
                             "content": step.get("args_json", ""),
                             "icon": "🤖",
                         }
                     )
+
+        if trace.get("nested_steps"):
+            walk_flow(trace["nested_steps"])
         else:
-            # Legacy reconstruction
             messages_flow.append(
                 {
                     "role": "system",
                     "label": "System Prompt",
                     "content": f"Graph: {trace.get('graph_name', '—')} | "
-                    f"Model: {trace.get('model_key', '—')} | "
-                    f"Allowed tools: {', '.join(trace.get('allowed_tools_list', []) or ['—'])}",
+                    f"Model: {trace.get('model_key', '—')}",
                     "icon": "🔧",
                 }
             )
-
-            user_prompt = trace.get("user_prompt", "")
-            if user_prompt:
-                messages_flow.append(
-                    {
-                        "role": "user",
-                        "label": "User Request",
-                        "content": user_prompt,
-                        "icon": "👤",
-                    }
-                )
-            elif msg_count > 2:
+            if msg_count:
                 messages_flow.append(
                     {
                         "role": "user",
                         "label": "User Request",
                         "content": "(prompt not captured — "
                         + str(msg_count)
-                        + " messages exchanged via "
-                        + trace.get("platform", "unknown")
-                        + ")",
+                        + " messages exchanged)",
                         "icon": "👤",
                     }
                 )
-
-            for step in journey_steps:
-                messages_flow.append(
-                    {
-                        "role": "assistant",
-                        "label": f"Tool Call: {step['tool']}",
-                        "content": step.get("args_summary", ""),
-                        "icon": "🤖",
-                    }
-                )
-                if step.get("has_result"):
-                    result_preview = step.get("result_preview", "")
-                    messages_flow.append(
-                        {
-                            "role": "tool",
-                            "label": f"Tool Response: {step['tool']}",
-                            "content": result_preview if result_preview else "(result returned)",
-                            "icon": "⚙️",
-                        }
-                    )
 
             if msg_count > len(messages_flow):
                 messages_flow.append(

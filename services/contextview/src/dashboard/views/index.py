@@ -38,18 +38,7 @@ def index(request):
             active_agents = Agent.objects.filter(status="active").count()
             logger.info("Auto-synced %d agents from Brain traces", synced)
 
-    # Service breakdown
     services = {}
-    agents_by_service = Agent.objects.values("service").distinct()
-    for svc in agents_by_service:
-        svc_name = svc["service"]
-        svc_agents = Agent.objects.filter(service=svc_name)
-        services[svc_name] = {
-            "total_agents": svc_agents.count(),
-            "active_agents": svc_agents.filter(status="active").count(),
-            "total_requests": sum(a.request_count for a in svc_agents),
-            "total_errors": sum(a.error_count for a in svc_agents),
-        }
 
     # Per-agent trace breakdown
     agent_trace_breakdown = trace_stats.get("by_agent", {})
