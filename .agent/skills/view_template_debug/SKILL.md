@@ -1,11 +1,11 @@
 ---
 name: View Template Debug
-description: How to debug and fix Django template rendering issues in ContextView dashboard
+description: How to debug and fix Django template rendering issues in Django projects
 ---
 
 # View Template Debug Skill
 
-Use this skill when Django templates in ContextView render incorrectly — showing literal `{{ }}` tags, broken layouts, or template parse errors.
+Use this skill when Django templates in render incorrectly — showing literal `{{ }}` tags, broken layouts, or template parse errors.
 
 ## Root Cause: Tailwind Browser CDN
 
