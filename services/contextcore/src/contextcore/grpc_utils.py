@@ -284,17 +284,22 @@ async def start_grpc_server(
 
     # Log discovered service mesh peers
     try:
+        from .config import load_shared_config_from_env
         from .discovery import discover_services
 
-        peers = discover_services()
-        if peers:
-            peer_list = ", ".join(f"{p.service}={p.endpoint}" for p in peers if p.service != service_type)
-            if peer_list:
-                logger.info("Service mesh: %s", peer_list)
-            else:
-                logger.info("Service mesh: no other services registered yet")
+        _cfg = load_shared_config_from_env()
+        if not _cfg.redis_url:
+            logger.warning("Service mesh: REDIS_URL not set — discovery DISABLED")
         else:
-            logger.info("Service mesh: Redis discovery unavailable")
+            peers = discover_services()
+            if peers:
+                peer_list = ", ".join(f"{p.service}={p.endpoint}" for p in peers if p.service != service_type)
+                if peer_list:
+                    logger.info("Service mesh: %s", peer_list)
+                else:
+                    logger.info("Service mesh: no other services registered yet")
+            else:
+                logger.info("Service mesh: Redis reachable, no peers yet (normal on first start)")
     except Exception:
         pass  # Don't fail startup over discovery logging
 

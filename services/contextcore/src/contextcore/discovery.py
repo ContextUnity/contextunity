@@ -101,12 +101,20 @@ async def register_service(
     try:
         import redis.asyncio as aioredis
     except ImportError:
-        logger.debug("redis not installed — service discovery registration skipped")
+        logger.warning(
+            "Service registration DISABLED: 'redis' package not installed in this venv. "
+            "Install it via the [redis] extra: uv pip install 'context%s[redis]'",
+            service,
+        )
         return None
 
     url = _get_redis_url(redis_url)
     if not url:
-        logger.debug("REDIS_URL not set — service discovery registration skipped")
+        logger.warning(
+            "Service registration DISABLED: REDIS_URL is not set. Service '%s/%s' will NOT appear in the service mesh.",
+            service,
+            instance,
+        )
         return None
 
     key = _redis_key(service, instance)
@@ -199,11 +207,12 @@ def discover_services(
     try:
         import redis as redis_sync
     except ImportError:
-        logger.debug("redis not installed — service discovery unavailable")
+        logger.warning("Service discovery DISABLED: 'redis' package not installed in this venv.")
         return []
 
     url = _get_redis_url(redis_url)
     if not url:
+        logger.warning("Service discovery DISABLED: REDIS_URL is not set.")
         return []
 
     prefix = _get_prefix()
