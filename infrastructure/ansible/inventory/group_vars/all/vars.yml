@@ -58,6 +58,8 @@ cu_service_extras:
   shield:
     - telemetry
     - redis
+  zero:
+    - redis
 
 # -- Service config (drives the generic cu_service role) --
 cu_service_config:
