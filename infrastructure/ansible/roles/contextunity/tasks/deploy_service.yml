@@ -65,7 +65,7 @@
 - name: "{{ svc }} - Remove workspace-only dependency lines"
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
-    regexp: '^\s*"(contextzero|contextshield)",?\s*$'
+    regexp: '^\s*"(contextzero|contextshield)[^"]*",?\s*$'
     state: absent
   tags: [sync]
 
