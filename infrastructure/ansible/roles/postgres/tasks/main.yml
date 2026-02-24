@@ -92,3 +92,24 @@
     name: ltree
     db: contextunity
     state: present
+
+# ── RLS roles — provisioned once by superuser ──────────────────────────
+# The brain service (as table owner) can run GRANT/CREATE POLICY itself,
+# but CREATE ROLE requires CREATEROLE which we do NOT give to brain.
+# Provisioning here keeps brain at minimum privilege.
+
+- name: Create brain_app role (used by gRPC handlers, RLS enforced)
+  become_user: postgres
+  community.postgresql.postgresql_user:
+    name: brain_app
+    role_attr_flags: NOLOGIN
+    state: present
+    db: contextunity
+
+- name: Create brain_admin role (used by ContextView dashboard, bypasses RLS)
+  become_user: postgres
+  community.postgresql.postgresql_user:
+    name: brain_admin
+    role_attr_flags: NOLOGIN,BYPASSRLS
+    state: present
+    db: contextunity
