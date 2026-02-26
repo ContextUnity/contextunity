@@ -1,0 +1,902 @@
+<script>
+    let _matcherRef = null;
+
+    function matcherApp() {
+        return {
+            openActionPanel: false,
+            openDebugPanel: false,
+            dispatching: false,
+            runningStage: false,
+            stageLogs: 'Awaiting execution...\n',
+            rlmPrompt: '',
+            rowCount: 0,
+            gridOptions: null,
+            currentStatus: 'unmatched',
+            
+            dealerFilter: '',
+            brandFilter: '',
+            searchFilter: '',
+            filtersLoaded: false,
+            
+            // Assign Oscar Product variables (Dealer -> Oscar)
+            assignModalOpen: false,
+            assignQuery: '',
+            assignResults: [],
+            assignLoading: false,
+            assignDealerProductId: null,
+            
+            // ─── Product Detail Modal State ───
+            productModalOpen: false,
+            get modalOpen() { return this.productModalOpen; },
+            set modalOpen(v) { this.productModalOpen = v; },
+            p: {},
+            tab: 'info',
+            lang: 'uk',
+            expandedVar: null,
+            editing: false,
+            saving: false,
+            syncing: false,
+            draft: {},
+            options: { brands: [], categories: [], product_classes: [], attributes: [] },
+            optionsLoaded: false,
+            newAttrId: '',
+            newAttrVal: '',
+            ckUk: null,
+            ckEn: null,
+            ckSyncStatus: '',
+            uploadProgress: null,
+            showUrlUpload: null,
+            draggingImageId: null,
+            draggingFromId: null,
+            dragOverTarget: null,
+            lightboxOpen: false,
+            lightboxImages: [],
+            lightboxIndex: 0,
+            lightboxActions: [],
+            lightboxOwnerId: null,
+
+            get variantAttrKeys() {
+                if (!this.p.children) return [];
+                const keys = new Set();
+                this.p.children.forEach(c => Object.keys(c.attributes || {}).forEach(k => keys.add(k)));
+                return [...keys];
+            },
+
+            openProductDetail(id) {
+                this.productModalOpen = true;
+                this.p = {};
+                this.tab = 'info';
+                this.expandedVar = null;
+                this.editing = false;
+                fetch(`/pim/products/api/${id}/`)
+                    .then(r => r.json())
+                    .then(data => {
+                        this.p = data;
+                        this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+                    });
+            },
+            openDetail(id) { this.openProductDetail(id); },
+            
+            refreshDetail(id) {
+                const pid = id || this.p.id;
+                if (!pid) return;
+                fetch(`/pim/products/api/${pid}/`)
+                    .then(r => r.json())
+                    .then(data => {
+                        this.p = data;
+                        this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+                    });
+            },
+
+            closeProductModal() {
+                this.destroyCk();
+                this.productModalOpen = false;
+                this.editing = false;
+            },
+            closeModal() { this.closeProductModal(); },
+
+            // ─── Editing ───
+            startEdit() {
+                if (!this.optionsLoaded) {
+                    fetch('/pim/products/api/options/')
+                        .then(r => r.json())
+                        .then(data => { this.options = data; this.optionsLoaded = true; });
+                }
+                this.draft = {
+                    title: this.p.title, title_en: this.p.title_en || '',
+                    upc: this.p.upc || '', description: this.p.description || '', description_en: this.p.description_en || '',
+                    brand_id: this.p.brand_id || '', product_class_id: this.p.product_class_id || '',
+                    is_public: !!this.p.is_public,
+                    category_ids: (this.p.categories || []).map(c => String(c.id)),
+                    attr_values: JSON.parse(JSON.stringify(this.p.attr_values || [])),
+                    deleted_attrs: [], new_attrs: [],
+                    meta_title: this.p.meta_title || '', meta_title_en: this.p.meta_title_en || '',
+                    meta_description: this.p.meta_description || '', meta_description_en: this.p.meta_description_en || '',
+                    slug: this.p.slug || '',
+                };
+                this.editing = true;
+                this.$nextTick(() => { this.initCk(); if (window.lucide) lucide.createIcons(); });
+            },
+            cancelEdit() {
+                this.destroyCk();
+                if (this.p.children) this.p.children.forEach(c => c._pendingDelete = false);
+                this.editing = false;
+            },
+            async saveEdit() {
+                this.saving = true;
+                try {
+                    this.syncCk();
+                    const body = {
+                        title: this.draft.title, title_en: this.draft.title_en, upc: this.draft.upc,
+                        description: this.draft.description, description_en: this.draft.description_en,
+                        brand_id: this.draft.brand_id ? Number(this.draft.brand_id) : null,
+                        product_class_id: this.draft.product_class_id ? Number(this.draft.product_class_id) : null,
+                        is_public: this.draft.is_public,
+                        category_ids: this.draft.category_ids.map(Number),
+                        seo: { meta_title: this.draft.meta_title || '', meta_description: this.draft.meta_description || '', slug: this.draft.slug || '' },
+                        seo_en: { meta_title: this.draft.meta_title_en || '', meta_description: this.draft.meta_description_en || '' },
+                        attr_updates: [
+                            ...this.draft.attr_values.filter(a => a.id).map(a => ({ action: 'update', id: a.id, value: a.value })),
+                            ...this.draft.deleted_attrs.map(id => ({ action: 'delete', id })),
+                            ...this.draft.new_attrs.map(a => ({ action: 'add', attribute_id: a.attribute_id, value: a.value })),
+                        ],
+                    };
+                    const res = await fetch(`/pim/products/api/${this.p.id}/save/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                    if (res.ok) {
+                        const toDelete = (this.p.children || []).filter(c => c._pendingDelete);
+                        for (const child of toDelete) { try { await fetch(`/pim/products/api/${child.id}/variant/delete/`, { method: 'POST', headers: { 'Content-Type': 'application/json' } }); } catch (e) {} }
+                        this.destroyCk(); this.editing = false; this.openDetail(this.p.id);
+                    } else { alert('Save failed: ' + res.status); }
+                } catch (e) { alert('Save error: ' + e.message); } finally { this.saving = false; }
+            },
+            addAttr() {
+                if (!this.newAttrId || !this.newAttrVal) return;
+                const attr = this.options.attributes.find(a => a.id == this.newAttrId);
+                if (!attr) return;
+                const isClassAttr = !!(this.draft.product_class_id && attr.product_class_id == this.draft.product_class_id);
+                this.draft.attr_values.push({ id: null, attribute_id: attr.id, name: attr.name, value: this.newAttrVal, type: attr.type, is_class_attr: isClassAttr });
+                this.draft.new_attrs.push({ attribute_id: attr.id, value: this.newAttrVal });
+                this.newAttrId = ''; this.newAttrVal = '';
+            },
+            onProductClassChange() {
+                const classId = this.draft.product_class_id;
+                if (!classId) return;
+                const classAttrIds = this.options.attributes.filter(a => a.product_class_id == classId).map(a => a.id);
+                for (const av of this.draft.attr_values) av.is_class_attr = classAttrIds.includes(av.attribute_id);
+                const classAttrs = this.options.attributes.filter(a => a.product_class_id == classId);
+                for (const attr of classAttrs) {
+                    if (!this.draft.attr_values.find(av => av.attribute_id == attr.id || av.name == attr.name)) {
+                        this.draft.attr_values.push({ id: null, attribute_id: attr.id, name: attr.name, value: '', type: attr.type, is_class_attr: true });
+                        this.draft.new_attrs.push({ attribute_id: attr.id, value: '' });
+                    }
+                }
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+            async createNewAttribute(name) {
+                if (!name || !name.trim()) return;
+                const body = { name: name.trim(), type: 'text' };
+                if (this.draft.product_class_id) body.product_class_id = Number(this.draft.product_class_id);
+                const res = await fetch('/pim/products/api/attributes/create/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                const data = await res.json();
+                if (data.ok && data.attribute) { this.options.attributes.push(data.attribute); this.newAttrId = data.attribute.id; this.newAttrVal = ''; }
+            },
+            async assignAttrToClass(attributeId) {
+                if (!this.draft.product_class_id || !attributeId) return;
+                const res = await fetch('/pim/products/api/attributes/assign-class/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attribute_id: attributeId, product_class_id: Number(this.draft.product_class_id) }) });
+                const data = await res.json();
+                if (data.ok) { const optRes = await fetch('/pim/products/api/options/'); this.options = await optRes.json(); }
+            },
+
+            // ─── Images ───
+            async uploadFiles(event, productId) {
+                const files = event.target.files;
+                if (!files || !files.length) return;
+                const fd = new FormData();
+                for (const f of files) fd.append('images', f);
+                this.uploadProgress = 0;
+                const xhr = new XMLHttpRequest();
+                xhr.upload.addEventListener('progress', (e) => { if (e.lengthComputable) this.uploadProgress = Math.round((e.loaded / e.total) * 100); });
+                xhr.onload = () => { this.uploadProgress = null; if (xhr.status === 200) this.refreshDetail(); };
+                xhr.onerror = () => { this.uploadProgress = null; };
+                xhr.open('POST', `/pim/products/api/${productId}/images/upload/`); xhr.send(fd);
+            },
+            handleFileDrop(event, productId) { this.uploadFiles({ target: { files: event.dataTransfer.files } }, productId); },
+            async uploadImageFromUrl(productId, url) {
+                const res = await fetch(`/pim/products/api/${productId}/images/upload-url/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+                const data = await res.json();
+                if (data.ok) this.refreshDetail();
+            },
+            async deleteImage(productId, imageId) {
+                if (!confirm('Delete this image?')) return;
+                const res = await fetch(`/pim/products/api/${productId}/images/delete/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_id: imageId }) });
+                if (res.ok) this.refreshDetail();
+            },
+            async reorderImages(productId, imageIds) {
+                const res = await fetch(`/pim/products/api/${productId}/images/reorder/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_ids: imageIds }) });
+                if (res.ok) this.refreshDetail();
+            },
+            async moveImage(imageId, targetProductId) {
+                const res = await fetch(`/pim/products/api/${this.p.id}/images/move/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_id: imageId, target_product_id: targetProductId }) });
+                const data = await res.json();
+                if (data.ok) this.refreshDetail();
+            },
+            handleImageDrop(targetProductId) {
+                if (!this.draggingImageId || this.draggingFromId === targetProductId) return;
+                this.moveImage(this.draggingImageId, targetProductId);
+                this.draggingImageId = null; this.draggingFromId = null; this.dragOverTarget = null;
+            },
+
+            // ─── Lightbox ───
+            openLightbox(images, index, ownerId, ownerLabel) {
+                this.lightboxImages = images; this.lightboxIndex = index; this.lightboxOwnerId = ownerId;
+                const actions = []; const self = this;
+                if (ownerId !== this.p.id) actions.push({ label: '↑ Move to Parent', icon: 'arrow-up', action(img) { self.moveImage(img.id, self.p.id); self.lightboxClose(); } });
+                if (this.p.children) for (const child of this.p.children) { if (child.id !== ownerId) actions.push({ label: '→ ' + child.title, icon: 'arrow-right', action(img) { self.moveImage(img.id, child.id); self.lightboxClose(); } }); }
+                this.lightboxActions = actions; this.lightboxOpen = true;
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+            lightboxPrev() { if (this.lightboxImages.length) this.lightboxIndex = (this.lightboxIndex - 1 + this.lightboxImages.length) % this.lightboxImages.length; },
+            lightboxNext() { if (this.lightboxImages.length) this.lightboxIndex = (this.lightboxIndex + 1) % this.lightboxImages.length; },
+            lightboxClose() { this.lightboxOpen = false; this.lightboxActions = []; },
+
+            // ─── Variants ───
+            async addVariant(opts) {
+                if (typeof opts === 'string') opts = { title: opts };
+                if (!opts) opts = {};
+                let title = opts.title || prompt('Variant title:', `${this.p.title} — variant`);
+                if (!title) return;
+                const body = { title }; if (opts.upc) body.upc = opts.upc; if (opts.dealer_product_id) body.dealer_product_id = opts.dealer_product_id;
+                const res = await fetch(`/pim/products/api/${this.p.id}/variant/add/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                const data = await res.json();
+                if (data.ok) this.openDetail(this.p.id);
+            },
+            deleteVariant(childId) { const child = this.p.children.find(c => c.id === childId); if (child) child._pendingDelete = !child._pendingDelete; },
+            async syncWithSite() { this.syncing = true; try { await new Promise(r => setTimeout(r, 1000)); alert('Sync triggered (integration pending)'); } finally { this.syncing = false; } },
+            async syncVariant(childId) { const child = this.p.children.find(c => c.id === childId); if (child) child._syncing = true; try { await new Promise(r => setTimeout(r, 800)); } finally { if (child) child._syncing = false; } },
+            async unlinkStock(productId, dealerProductId) {
+                const res = await fetch(`/pim/products/api/${productId}/stock-link/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dealer_product_id: dealerProductId, action: 'unlink' }) });
+                const data = await res.json();
+                if (data.ok) this.openDetail(this.p.id);
+            },
+
+            // ─── CKEditor ───
+            initCk() {
+                const self = this;
+                const ukEl = document.getElementById('ck-description-uk');
+                const enEl = document.getElementById('ck-description-en');
+                if (ukEl && !this.ckUk && typeof ClassicEditor !== 'undefined') ClassicEditor.create(ukEl, window.CK_CONFIG || {}).then(ed => { self.ckUk = ed; ed.setData(self.draft.description || ''); self.ckSyncStatus = 'synced'; }).catch(() => {});
+                if (enEl && !this.ckEn && typeof ClassicEditor !== 'undefined') ClassicEditor.create(enEl, window.CK_CONFIG || {}).then(ed => { self.ckEn = ed; ed.setData(self.draft.description_en || ''); }).catch(() => {});
+            },
+            syncCk() { this.ckSyncStatus = 'syncing'; if (this.ckUk) this.draft.description = this.ckUk.getData(); if (this.ckEn) this.draft.description_en = this.ckEn.getData(); this.ckSyncStatus = 'synced'; },
+            destroyCk() { if (this.ckUk) { try { this.ckUk.destroy(); } catch (e) {} this.ckUk = null; } if (this.ckEn) { try { this.ckEn.destroy(); } catch (e) {} this.ckEn = null; } this.ckSyncStatus = ''; },
+            
+            setStatus(status) {
+                this.currentStatus = status;
+                if(this.gridOptions && this.gridOptions.api) {
+                    this.gridOptions.api.setGridOption('columnDefs', this.getColumnDefs());
+                    this.gridOptions.api.setDatasource(this.getInfiniteDatasource());
+                }
+            },
+            
+            onFilterChanged() {
+                const df = document.getElementById('shared-dealer-filter');
+                const bf = document.getElementById('shared-brand-filter');
+                const sf = document.getElementById('shared-search-input');
+                this.dealerFilter = df ? df.value : '';
+                this.brandFilter = bf ? bf.value : '';
+                this.searchFilter = sf ? sf.value : '';
+                
+                if (this._filterTimeout) clearTimeout(this._filterTimeout);
+                this._filterTimeout = setTimeout(() => {
+                    if (this.gridOptions && this.gridOptions.api) {
+                        this.gridOptions.api.setDatasource(this.getInfiniteDatasource());
+                    }
+                    this.fetchStats();
+                }, 300);
+            },
+            
+            fetchStats() {
+                if (!this.brandFilter) {
+                    document.getElementById('matcher-stats-container').style.display = 'none';
+                    return;
+                }
+                const url = new URL('/pim/matcher/api/stats/', window.location.origin);
+                url.searchParams.append('brand', this.brandFilter);
+                fetch(url)
+                    .then(r => r.json())
+                    .then(data => {
+                        document.getElementById('matcher-stats-container').style.display = 'flex';
+                        document.getElementById('stat-supplier').innerText = data.supplier_count;
+                        document.getElementById('stat-site').innerText = data.site_count;
+                        document.getElementById('stat-matched').innerText = data.matched_count;
+                        document.getElementById('stat-percent').innerText = data.percent + '%';
+                    });
+            },
+            
+            init() {
+                _matcherRef = this;
+                window._matcherRef = this;
+                
+                // Attach event listener for custom filters
+                window.addEventListener('pim-filters-changed', () => {
+                    this.onFilterChanged();
+                });
+                
+                window.addEventListener('manual-assign', (e) => {
+                    this.manualAssign(e.detail);
+                });
+                
+                window.addEventListener('manual-assign-supplier', (e) => {
+                    this.manualAssignSupplier(e.detail);
+                });
+                
+                this.loadFilters();
+                
+                this.gridOptions = {
+                    columnDefs: this.getColumnDefs(),
+                    rowModelType: "infinite",
+                    cacheBlockSize: 100,
+                    rowHeight: 28,
+                    enableCellTextSelection: true,
+                    ensureDomOrder: true,
+                    rowSelection: "multiple",
+                    onCellClicked: (e) => {
+                        if (!e.data) return;
+                        // Click on Oscar Product title → open product detail modal
+                        if (e.column.colId === 'suggested_product' && this.currentStatus !== 'unmatched') {
+                            const sp = e.data.suggested_product;
+                            if (sp && sp.id) this.openProductDetail(sp.id);
+                        }
+                        if (e.column.colId === 'product_name' && this.currentStatus === 'unmatched' && e.data.row_type === 'oscar') {
+                            if (e.data.id) this.openProductDetail(e.data.id);
+                        }
+                    },
+                    onGridReady: (params) => {
+                        const datasource = this.getInfiniteDatasource();
+                        params.api.setDatasource(datasource);
+                    }
+                };
+
+                const gridDiv = document.querySelector('#matcherGrid');
+                new agGrid.Grid(gridDiv, this.gridOptions);
+            },
+            
+            _renderInlineLinker(type, baseId) {
+                const isOscar = type === 'oscar';
+                const searchUrl = isOscar 
+                    ? '/pim/products/api/?startRow=0&endRow=20&search=' 
+                    : '/pim/stock/api/?startRow=0&endRow=20&search=';
+                const placeholder = isOscar ? '+ link oscar product…' : '+ link stock…';
+
+                const container = document.createElement('div');
+                container.className = 'h-full flex items-center justify-center px-2';
+
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.placeholder = placeholder;
+                input.className = 'h-6 w-[160px] text-[10px] bg-transparent border border-dashed border-gray-300 dark:border-gray-600 rounded px-1.5 outline-none text-gray-500 dark:text-gray-400 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:border-indigo-400 focus:bg-white dark:focus:bg-[#181825] focus:w-[250px] transition-all text-center';
+                container.appendChild(input);
+
+                // Dropdown lives in body to escape AG Grid overflow clipping
+                const dropdown = document.createElement('div');
+                dropdown.className = 'fixed z-[99999] w-[400px] max-h-48 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-[#181825] shadow-xl text-left';
+                dropdown.style.display = 'none';
+                document.body.appendChild(dropdown);
+
+                const positionDropdown = () => {
+                    const rect = input.getBoundingClientRect();
+                    dropdown.style.top = (rect.bottom + 4) + 'px';
+                    dropdown.style.left = Math.max(0, rect.right - 400) + 'px';
+                };
+
+                let debounceTimer = null;
+                
+                input.addEventListener('input', () => {
+                    clearTimeout(debounceTimer);
+                    const q = input.value.trim();
+                    if (q.length < 2) {
+                        dropdown.style.display = 'none';
+                        dropdown.innerHTML = '';
+                        return;
+                    }
+                    debounceTimer = setTimeout(() => {
+                        fetch(searchUrl + encodeURIComponent(q))
+                            .then(r => r.json())
+                            .then(d => {
+                                let rows = d.rows || [];
+                                if (!isOscar) rows = rows.filter(r => !r.canonical_pk);
+                                dropdown.innerHTML = '';
+                                if (!rows.length) {
+                                    dropdown.innerHTML = '<div class="px-2.5 py-2 text-[10px] text-gray-400 text-center">No results</div>';
+                                    positionDropdown();
+                                    dropdown.style.display = 'block';
+                                    return;
+                                }
+                                rows.forEach(dp => {
+                                    const row = document.createElement('div');
+                                    row.className = 'flex items-center gap-2 px-2.5 py-1.5 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-500/10 border-b border-gray-50 dark:border-gray-700 last:border-0 cursor-pointer';
+                                    
+                                    const info = document.createElement('div');
+                                    info.className = 'flex-1 min-w-0';
+                                    
+                                    const title = document.createElement('div');
+                                    title.className = 'truncate text-gray-700 dark:text-gray-300 font-medium';
+                                    title.textContent = dp.title || dp.name || '—';
+                                    info.appendChild(title);
+                                    
+                                    const meta = document.createElement('div');
+                                    meta.className = 'flex gap-2 text-[10px] text-gray-400 mt-0.5';
+                                    if (isOscar) {
+                                        meta.innerHTML = `<span>ID: ${dp.id}</span><span>UPC: ${dp.upc||'N/A'}</span><span class="truncate">Cat: ${dp.category||'N/A'}</span>`;
+                                    } else {
+                                        meta.innerHTML = `<span class="font-medium text-gray-500">${dp.dealer_name||''}</span><span>SKU: ${dp.sku||'—'}</span>${dp.price_retail_uah ? '<span>₴'+dp.price_retail_uah+'</span>' : ''}`;
+                                    }
+                                    info.appendChild(meta);
+                                    row.appendChild(info);
+                                    
+                                    const btn = document.createElement('button');
+                                    btn.className = 'px-2.5 py-1 rounded text-[10px] font-semibold bg-indigo-500 text-white hover:bg-indigo-600 transition-colors shrink-0';
+                                    btn.textContent = 'Link';
+                                    row.appendChild(btn);
+                                    
+                                    row.addEventListener('click', () => {
+                                        dropdown.style.display = 'none';
+                                        if (isOscar) {
+                                            _matcherRef && _matcherRef.confirmAssignInline(baseId, dp.id);
+                                        } else {
+                                            _matcherRef && _matcherRef.confirmAssignInline(dp.id, baseId);
+                                        }
+                                    });
+                                    
+                                    dropdown.appendChild(row);
+                                });
+                                positionDropdown();
+                                dropdown.style.display = 'block';
+                            })
+                            .catch(e => console.error('inline search error', e));
+                    }, 300);
+                });
+
+                input.addEventListener('focus', () => {
+                    if (dropdown.children.length) {
+                        positionDropdown();
+                        dropdown.style.display = 'block';
+                    }
+                });
+                
+                document.addEventListener('click', (e) => {
+                    if (!container.contains(e.target) && !dropdown.contains(e.target)) {
+                        dropdown.style.display = 'none';
+                    }
+                });
+
+                return container;
+            },
+            
+            getColumnDefs() {
+                const titleLinkRenderer = (params) => {
+                    if (!params.value) return '';
+                    return `<span style="font-weight:500;cursor:pointer;color:#818cf8" class="product-name-link">${params.value.replace(/</g, '&lt;')}</span>`;
+                };
+                const stockRenderer = (params) => {
+                    if (params.value === undefined || params.value === null) return '';
+                    return params.value > 0 ? `<span style="color:#10b981;font-weight:600">${params.value}</span>` : `<span style="color:#94a3b8">0</span>`;
+                };
+                const statusRenderer = (params) => {
+                    if (!params.value) return '';
+                    const cfg = {
+                        pending_review: { color: '#d97706', label: 'Pending' },
+                        matched:        { color: '#059669', label: 'Matched' },
+                        unmatched:      { color: '#6b7280', label: 'Unmatched' },
+                    }[params.value] || { color: '#6b7280', label: params.value };
+                    let html = `<span style="color:${cfg.color};font-weight:600">${cfg.label}</span>`;
+                    if (params.data && params.data.matching_confidence != null) {
+                        html += ` <span style="color:#9ca3af;font-size:10px">${(params.data.matching_confidence * 100).toFixed(0)}%</span>`;
+                    }
+                    return html;
+                };
+
+                if (this.currentStatus === 'unmatched') {
+                    return [
+                        { headerName: "ID", field: "id", width: 55, pinned: 'left' },
+                        { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
+                        { headerName: "Brand", field: "brand", width: 100, filter: true },
+                        { headerName: "Category", field: "category", width: 140, filter: true },
+                        { headerName: "Product", field: "name", flex: 1, minWidth: 220, filter: true },
+                        { headerName: "SKU", field: "sku", width: 130, filter: true },
+                        { headerName: "Variant", field: "variant", width: 110, filter: true },
+                        { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
+                        { headerName: "Price ₴", field: "price_retail_uah", width: 80 },
+                        { 
+                            headerName: "Quick Match", field: "_match", flex: 1, minWidth: 200,
+                            cellRenderer: (params) => {
+                                if (!params.data) return '';
+                                return this._renderInlineLinker('oscar', params.data.id);
+                            }
+                        }
+                    ];
+                }
+                return [
+                    { headerName: "ID", field: "id", width: 55, pinned: 'left' },
+                    { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
+                    { headerName: "Brand", field: "brand", width: 90, filter: true },
+                    { headerName: "Oscar UPC", field: "suggested_product", width: 130,
+                        valueGetter: (params) => {
+                            const sp = params.data && params.data.suggested_product;
+                            return sp ? sp.upc : '';
+                        }
+                    },
+                    { headerName: "Oscar Product", field: "suggested_product", flex: 1, minWidth: 200, 
+                        cellRenderer: titleLinkRenderer,
+                        valueGetter: (params) => {
+                            const sp = params.data && params.data.suggested_product;
+                            return sp ? sp.title : '';
+                        },
+                        tooltipValueGetter: (params) => {
+                            const sp = params.data && params.data.suggested_product;
+                            return sp ? `${sp.title} | UPC: ${sp.upc || 'N/A'} | Cat: ${sp.category || 'N/A'}` : '';
+                        }
+                    },
+                    { headerName: "Status", field: "matching_status", width: 130, cellRenderer: statusRenderer, checkboxSelection: true, headerCheckboxSelection: true },
+                    { headerName: "SKU", field: "sku", width: 130, filter: true },
+                    { headerName: "Supplier Product", field: "name", flex: 1, minWidth: 180, filter: true,
+                        cellRenderer: (params) => {
+                            if (!params.value || !params.data) return '';
+                            const oscarId = params.data.suggested_product && params.data.suggested_product.id;
+                            if (!oscarId) return params.value.replace(/</g, '&lt;');
+                            
+                            const container = document.createElement('div');
+                            container.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;min-width:0';
+                            
+                            // Normal State Wrapper
+                            const textState = document.createElement('div');
+                            textState.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;min-width:0';
+                            
+                            const nameSpan = document.createElement('span');
+                            nameSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0';
+                            nameSpan.textContent = params.value;
+                            textState.appendChild(nameSpan);
+                            
+                            // Reassign pencil button
+                            const editBtn = document.createElement('button');
+                            editBtn.style.cssText = 'background:none;border:none;cursor:pointer;color:#9ca3af;font-size:11px;padding:0 2px;flex-shrink:0;line-height:1';
+                            editBtn.title = 'Reassign supplier product';
+                            editBtn.textContent = '✎';
+                            editBtn.addEventListener('mouseenter', () => editBtn.style.color = '#d97706');
+                            editBtn.addEventListener('mouseleave', () => editBtn.style.color = '#9ca3af');
+                            
+                            // Unlink cross button
+                            const unlinkBtn = document.createElement('button');
+                            unlinkBtn.style.cssText = 'background:none;border:none;cursor:pointer;color:#ef4444;font-size:12px;padding:0 2px;flex-shrink:0;line-height:1';
+                            unlinkBtn.title = 'Unlink match';
+                            unlinkBtn.innerHTML = '✕';
+                            unlinkBtn.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                if(!confirm('Are you sure you want to unlink this product? It will go to the Unmatched tab.')) return;
+                                this.confirmAssignInline(params.data.id, null);
+                            });
+                            
+                            textState.appendChild(unlinkBtn);
+                            textState.appendChild(editBtn);
+                            container.appendChild(textState);
+                            
+                            let linkerContainer = null;
+                            
+                            editBtn.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                textState.style.display = 'none';
+                                
+                                if (!linkerContainer) {
+                                    linkerContainer = document.createElement('div');
+                                    linkerContainer.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;';
+                                    
+                                    const linker = this._renderInlineLinker('supplier', oscarId);
+                                    linkerContainer.appendChild(linker);
+                                    
+                                    const cancelBtn = document.createElement('button');
+                                    cancelBtn.style.cssText = 'background:none;border:none;cursor:pointer;color:#9ca3af;font-size:11px;padding:0 4px;flex-shrink:0;line-height:1';
+                                    cancelBtn.title = 'Cancel';
+                                    cancelBtn.textContent = '✕ cancel';
+                                    cancelBtn.addEventListener('click', (ev) => {
+                                        ev.stopPropagation();
+                                        linkerContainer.style.display = 'none';
+                                        textState.style.display = 'flex';
+                                    });
+                                    
+                                    linkerContainer.appendChild(cancelBtn);
+                                    container.appendChild(linkerContainer);
+                                } else {
+                                    linkerContainer.style.display = 'flex';
+                                }
+                                
+                                const inp = linkerContainer.querySelector('input');
+                                if (inp) { inp.style.width = '100%'; setTimeout(() => inp.focus(), 50); }
+                            });
+                            
+                            return container;
+                        }
+                    },
+                    { headerName: "Variant", field: "variant", width: 110, filter: true },
+                    { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
+                    { headerName: "Price ₴", field: "price_retail_uah", width: 80 }
+                ];
+            },
+
+            getInfiniteDatasource() {
+                return {
+                    getRows: (params) => {
+                        const url = new URL('/pim/matcher/api/pending/', window.location.origin);
+                        url.searchParams.append('startRow', params.startRow);
+                        url.searchParams.append('endRow', params.endRow);
+                        url.searchParams.append('status', this.currentStatus);
+                        
+                        // Custom external filters
+                        if (this.dealerFilter) url.searchParams.append('dealer', this.dealerFilter);
+                        if (this.brandFilter) url.searchParams.append('brand', this.brandFilter);
+                        if (this.searchFilter) url.searchParams.append('search', this.searchFilter);
+                        
+                        // Basic filtering from AG Grid columns
+                        if (params.filterModel && Object.keys(params.filterModel).length > 0) {
+                             const filterKey = Object.keys(params.filterModel)[0];
+                             const filterVal = params.filterModel[filterKey].filter;
+                             if(filterVal && !this.searchFilter) url.searchParams.append('search', filterVal);
+                        }
+
+                        fetch(url)
+                            .then(response => response.json())
+                            .then(data => {
+                                document.getElementById('row-count').textContent = data.totalRowCount.toLocaleString();
+                                params.successCallback(data.rows, data.lastRow);
+                            })
+                            .catch(error => {
+                                console.error('Error fetching rows:', error);
+                                params.failCallback();
+                            });
+                    }
+                };
+            },
+
+            apiPost(url, payload) {
+                return fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': this.getCookie('csrftoken')
+                    },
+                    body: JSON.stringify(payload)
+                }).then(res => res.json());
+            },
+
+            refreshGrid() {
+                if (this.gridOptions && this.gridOptions.api) {
+                    if (this.gridOptions.api.purgeServerSideCache) {
+                        this.gridOptions.api.purgeServerSideCache();
+                    } else {
+                        this.gridOptions.api.setDatasource(this.getInfiniteDatasource());
+                    }
+                    this.fetchStats();
+                }
+            },
+
+            approveSelected() {
+                const selectedRows = this.gridOptions.api.getSelectedRows();
+                if (selectedRows.length === 0) {
+                    alert('Select rows to approve.');
+                    return;
+                }
+                
+                const ids = selectedRows.map(row => row.id);
+                
+                this.apiPost('/pim/matcher/api/approve/', { ids: ids })
+                .then(data => {
+                    this.refreshGrid();
+                }).catch(err => alert("Request failed: " + err));
+            },
+
+            dispatchWorkflow() {
+                if(this.dispatching) return;
+                this.dispatching = true;
+                
+                this.apiPost('/pim/matcher/api/dispatch/', { 
+                    custom_prompt: this.rlmPrompt,
+                    dealer_code: this.dealerFilter,
+                    target_brand: this.brandFilter
+                })
+                .then(data => {
+                    this.dispatching = false;
+                    this.openActionPanel = false;
+                    this.rlmPrompt = '';
+                    alert('Temporal Workflow Dispatched Successfully.\nStatus: ' + data.message);
+                })
+                .catch(err => {
+                    this.dispatching = false;
+                    alert('Dispatch Failed: ' + err);
+                });
+            },
+
+            runStage(stageName) {
+                if(this.runningStage) return;
+                this.runningStage = true;
+                this.stageLogs = `[${new Date().toLocaleTimeString()}] Starting stage: ${stageName}...\n` + this.stageLogs;
+                
+                this.apiPost('/pim/matcher/api/run_stage/', { 
+                    stage: stageName, 
+                    tenant_id: 'traverse',
+                    dealer_code: this.dealerFilter,
+                    target_brand: this.brandFilter,
+                    search_query: this.searchFilter
+                })
+                .then(data => {
+                    this.runningStage = false;
+                    const resultStr = JSON.stringify(data.result, null, 2)
+                    this.stageLogs = `[${new Date().toLocaleTimeString()}] Stage ${stageName} Finished.\nStatus: ${data.message}\nResult:\n${resultStr}\n\n` + this.stageLogs;
+                    // Trigger AG-Grid refresh
+                    this.init(); // Soft reset on data changed is simpler or we can just try refreshServerSide
+                })
+                .catch(err => {
+                    this.runningStage = false;
+                    this.stageLogs = `[${new Date().toLocaleTimeString()}] Stage ${stageName} Failed: ${err}\n\n` + this.stageLogs;
+                });
+            },
+            
+            loadFilters() {
+                fetch('/pim/stock/api/filters/')
+                    .then(r => r.json())
+                    .then(data => {
+                        const ds = document.getElementById('shared-dealer-filter');
+                        if (ds) {
+                            ds.innerHTML = '<option value="">All Dealers</option>';
+                            data.dealers.forEach(d => { const o = document.createElement('option'); o.value = d.code; o.textContent = d.name; ds.appendChild(o); });
+                        }
+                        const bs = document.getElementById('shared-brand-filter');
+                        if (bs) {
+                            bs.innerHTML = '<option value="">All Brands</option>';
+                            data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
+                        }
+                        
+                        // Restore from global filters
+                        if (window.pimRestoreSharedFilters) window.pimRestoreSharedFilters();
+                        this.onFilterChanged();
+                    });
+            },
+            
+            manualAssign(dealerProductId) {
+                this.assignDealerProductId = dealerProductId;
+                this.assignQuery = '';
+                this.assignResults = [];
+                this.assignModalOpen = true;
+                this.$nextTick(() => { if(window.lucide) window.lucide.createIcons(); });
+            },
+
+            searchOscarProducts() {
+                if (this.assignQuery.length < 2) {
+                    this.assignResults = [];
+                    return;
+                }
+                this.assignLoading = true;
+                fetch('/pim/products/api/?startRow=0&endRow=20&search=' + encodeURIComponent(this.assignQuery))
+                    .then(r => r.json())
+                    .then(data => {
+                        this.assignResults = data.rows || [];
+                        this.assignLoading = false;
+                    })
+                    .catch(e => {
+                        this.assignLoading = false;
+                        console.error('Oscar search error', e);
+                    });
+            },
+
+            confirmAssign(oscarId) {
+                if (!this.assignDealerProductId || !oscarId) return;
+                
+                this.apiPost('/pim/matcher/api/assign/', { 
+                    dealer_product_id: this.assignDealerProductId,
+                    oscar_product_id: parseInt(oscarId)
+                })
+                .then(data => {
+                    if (data.status === 'ok') {
+                        this.assignModalOpen = false;
+                        this.refreshGrid();
+                    } else {
+                        alert("Error: " + data.message);
+                    }
+                })
+                .catch(err => alert("Request failed: " + err));
+            },
+            
+            manualAssignSupplier(oscarProductId) {
+                this.assignOscarProductId = oscarProductId;
+                this.assignSupplierQuery = '';
+                this.assignSupplierResults = [];
+                this.assignSupplierModalOpen = true;
+                this.$nextTick(() => { if(window.lucide) window.lucide.createIcons(); });
+            },
+
+            searchSupplierProducts() {
+                if (this.assignSupplierQuery.length < 2) {
+                    this.assignSupplierResults = [];
+                    return;
+                }
+                this.assignSupplierLoading = true;
+                // use stock API to search for unmapped dealer products
+                fetch('/pim/stock/api/?startRow=0&endRow=20&search=' + encodeURIComponent(this.assignSupplierQuery))
+                    .then(r => r.json())
+                    .then(data => {
+                        this.assignSupplierResults = (data.rows || []).filter(r => !r.canonical_pk);
+                        this.assignSupplierLoading = false;
+                    })
+                    .catch(e => {
+                        this.assignSupplierLoading = false;
+                        console.error('Supplier search error', e);
+                    });
+            },
+
+            confirmAssignSupplier(dealerId) {
+                if (!this.assignOscarProductId || !dealerId) return;
+                
+                this.apiPost('/pim/matcher/api/assign/', { 
+                    dealer_product_id: parseInt(dealerId),
+                    oscar_product_id: this.assignOscarProductId
+                })
+                .then(data => {
+                    if (data.status === 'ok') {
+                        this.assignSupplierModalOpen = false;
+                        this.refreshGrid();
+                    } else {
+                        alert("Error: " + data.message);
+                    }
+                })
+                .catch(err => alert("Request failed: " + err));
+            },
+            
+            confirmAssignSupplierInline(oscarId, dealerId) {
+                if (!oscarId || !dealerId) return;
+                
+                this.apiPost('/pim/matcher/api/assign/', { 
+                    dealer_product_id: parseInt(dealerId),
+                    oscar_product_id: parseInt(oscarId)
+                })
+                .then(data => {
+                    if (data.status === 'ok') {
+                        this.refreshGrid();
+                    } else {
+                        alert("Error: " + data.message);
+                    }
+                })
+                .catch(err => alert("Request failed: " + err));
+            },
+            
+            confirmAssignInline(dealerId, oscarId) {
+                if (!dealerId) return;
+                
+                this.apiPost('/pim/matcher/api/assign/', { 
+                    dealer_product_id: parseInt(dealerId),
+                    oscar_product_id: oscarId ? parseInt(oscarId) : null
+                })
+                .then(data => {
+                    if (data.status === 'ok') {
+                        this.refreshGrid();
+                    } else {
+                        alert("Error: " + data.message);
+                    }
+                })
+                .catch(err => alert("Request failed: " + err));
+            },
+            
+            getCookie(name) {
+                let cookieValue = null;
+                if (document.cookie && document.cookie !== '') {
+                    const cookies = document.cookie.split(';');
+                    for (let i = 0; i < cookies.length; i++) {
+                        const cookie = cookies[i].trim();
+                        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                            cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                            break;
+                        }
+                    }
+                }
+                return cookieValue;
+            }
+        };
+    }
+</script>

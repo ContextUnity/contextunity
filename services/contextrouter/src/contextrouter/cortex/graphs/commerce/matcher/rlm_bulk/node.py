@@ -32,6 +32,54 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
     site_products = state.get("site_products", [])
     confidence_threshold = state.get("confidence_threshold", 0.7)
     environment = state.get("rlm_environment", "docker")
+    dealer_code = state.get("dealer_code", "")
+    target_brand = state.get("target_brand", "")
+
+    if not supplier_products or not site_products:
+        logger.info("Product arrays not in state (bypassing Temporal limit). Fetching via BiDi...")
+        from contextrouter.service.stream_executors import get_stream_executor_manager
+        manager = get_stream_executor_manager()
+
+        try:
+            if not supplier_products:
+                logger.info("Executing export_unmatched_products via BiDi")
+                res = await manager.execute(
+                    "traverse",
+                    "export_unmatched_products",
+                    {"dealer": dealer_code, "brand": target_brand, "limit": 50000},
+                    timeout=120
+                )
+                supplier_products = res.get("products", [])
+
+            if not site_products:
+                logger.info("Executing export_site_products via BiDi")
+                res = await manager.execute(
+                    "traverse",
+                    "export_site_products",
+                    {"limit": 50000},
+                    timeout=120
+                )
+                site_products = res.get("products", [])
+
+            logger.info("Executing export_taxonomies via BiDi")
+            tax_res = await manager.execute(
+                "traverse", "export_taxonomies", {}, timeout=30
+            )
+            taxonomies = tax_res if isinstance(tax_res, dict) else {}
+
+            logger.info("Executing export_manual_matches via BiDi")
+            man_res = await manager.execute(
+                "traverse", "export_manual_matches", {"limit": 1000}, timeout=30
+            )
+            manual_matches = man_res.get("pairs", [])
+
+        except Exception as e:
+            logger.error("BiDi fetch failed: %s", e)
+            return {
+                "matches": [],
+                "match_stats": {"error": f"bidi_fetch_failed: {str(e)}"},
+                "unmatched": [],
+            }
 
     if not supplier_products:
         logger.warning("No supplier products to match")
@@ -49,31 +97,58 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
             "unmatched": supplier_products,
         }
 
-    matcher = RLMBulkMatcher(environment=environment)
+    matcher = RLMBulkMatcher(environment="local", verbose=True)
     result = await matcher.match_all(
         supplier_products,
         site_products,
         confidence_threshold=confidence_threshold,
+        taxonomies=state.get("taxonomies", locals().get("taxonomies", {})),
+        manual_matches=state.get("manual_matches", locals().get("manual_matches", [])),
     )
 
-    # Convert matches to dicts for state serialization
-    matches_as_dicts = [
-        {
-            "supplier_id": m.supplier_id,
-            "supplier_name": m.supplier_name,
-            "site_id": m.site_id,
-            "site_name": m.site_name,
-            "confidence": m.confidence,
-            "match_type": m.match_type,
-            "factors_matched": m.factors_matched,
-            "factors_mismatched": m.factors_mismatched,
-            "notes": m.notes,
-        }
-        for m in result.matches
-    ]
+    logger.info("Uploading %s AI match candidates to Commerce via BiDi...", len(result.matches))
+    try:
+        matches_payload = [
+            {
+                "dealer_product_id": int(float(m.supplier_id)) if m.supplier_id else None,
+                "oscar_product_id": int(float(m.site_id)) if m.site_id else None,
+                "confidence": m.confidence,
+                "notes": f"RLM {m.match_type}: {m.notes}" if hasattr(m, "notes") else f"RLM {m.match_type}",
+            }
+            for m in result.matches
+        ]
 
-    return {
-        "matches": matches_as_dicts,
-        "match_stats": result.stats,
-        "unmatched": result.unmatched,
-    }
+        save_stats = {}
+        if matches_payload:
+            from contextrouter.service.stream_executors import get_stream_executor_manager
+            manager = get_stream_executor_manager()
+
+            save_response = await manager.execute(
+                "traverse",
+                "bulk_link_products",
+                {"matches": matches_payload, "mode": "candidate"},
+                timeout=120
+            )
+            save_stats = {
+                "linked": save_response.get("linked", 0),
+                "errors": save_response.get("errors", 0),
+                "status_set": save_response.get("status_set", "pending_review"),
+            }
+        else:
+            save_stats = {"linked": 0, "errors": 0}
+
+        return {
+            "matches": [],
+            "match_stats": {
+                **result.stats,
+                "saved_via_bidi": save_stats,
+            },
+            "unmatched": [],
+        }
+    except Exception as e:
+        logger.error("Failed to upload matches via BiDi: %s", e)
+        return {
+            "matches": [],
+            "match_stats": {**result.stats, "saved_via_bidi_error": str(e)},
+            "unmatched": [],
+        }

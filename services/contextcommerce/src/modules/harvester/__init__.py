@@ -9,7 +9,7 @@ Temporal workflow for importing vendor data:
 
 from .activities import (
     fetch_vendor_data,
-    save_to_brain,
+    save_to_catalog,
     transform_raw_data,
 )
 from .workflow import HarvestWorkflow
@@ -23,7 +23,7 @@ def register(registry) -> None:
         name="harvester",
         queue=TASK_QUEUE,
         workflows=[HarvestWorkflow],
-        activities=[fetch_vendor_data, transform_raw_data, save_to_brain],
+        activities=[fetch_vendor_data, transform_raw_data, save_to_catalog],
     )
 
 
@@ -31,7 +31,7 @@ __all__ = [
     "HarvestWorkflow",
     "fetch_vendor_data",
     "transform_raw_data",
-    "save_to_brain",
+    "save_to_catalog",
     "register",
     "TASK_QUEUE",
 ]

@@ -30,6 +30,8 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 # Application definition
 INSTALLED_APPS = [
+    # Core (must be before jazzmin to override template for hotfixes)
+    "src.core.apps.CoreConfig",
     # Jazzmin - Modern admin UI with tabs (MUST be before django.contrib.admin)
     "jazzmin",
     "django.contrib.admin",
@@ -103,7 +105,6 @@ INSTALLED_APPS = [
     "wagtail_ai",  # AI content generation for Wagtail
     "src.harvester",  # Staging app
     "src.pim.apps.PimConfig",  # PIM — Product Information Management
-    "src.core.apps.CoreConfig",  # Core utilities and translations
     "src.wiki",  # Wiki: Brands, Technologies, Content
     "src.api",  # API endpoints (AI Enrich, GraphQL)
 ]
@@ -240,6 +241,11 @@ CLOUDFLARE_R2_SECRET_ACCESS_KEY = env("CLOUDFLARE_R2_SECRET_ACCESS_KEY", default
 CLOUDFLARE_R2_BUCKET_NAME = env("CLOUDFLARE_R2_BUCKET_NAME", default="product-images")
 CLOUDFLARE_R2_PUBLIC_URL = env("CLOUDFLARE_R2_PUBLIC_URL", default="https://cdn.example.com")
 S3_API_URL = env("S3_API_URL", default=None)  # Optional custom endpoint
+AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL", default=S3_API_URL)
+AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME", default="contextunity")
+AWS_S3_ACCESS_KEY_ID = env("AWS_S3_ACCESS_KEY_ID", default="")
+AWS_S3_SECRET_ACCESS_KEY = env("AWS_S3_SECRET_ACCESS_KEY", default="")
+AWS_S3_REGION_NAME = env("AWS_S3_REGION_NAME", default="auto")
 
 # =====================================================
 # Image Sync Worker Configuration

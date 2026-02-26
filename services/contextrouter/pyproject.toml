@@ -123,7 +123,7 @@ all_experimental = [
 # Used for deep product matching, bulk taxonomy classification
 # Ref: https://arxiv.org/abs/2512.24601
 rlm = [
-    "rlms>=0.1.0",
+    "rlms>=0.1.1",
 ]
 
 [project.scripts]

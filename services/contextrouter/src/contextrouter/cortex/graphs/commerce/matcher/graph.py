@@ -80,6 +80,10 @@ def create_matcher_subgraph():
     return graph.compile()
 
 
+from contextrouter.core.registry import register_graph
+
+
+@register_graph("rlm_bulk_matcher")
 def create_rlm_bulk_matcher_subgraph():
     """Create RLM Bulk Matcher subgraph for large-scale matching.
 

@@ -192,6 +192,16 @@ class SharedConfig(BaseModel):
         description="Advertised gRPC host for service discovery (e.g., 'localhost', '0.0.0.0', 'brain.prod.local')",
     )
 
+    # Service endpoints (resolved via env → Redis discovery → defaults)
+    router_url: str = Field(
+        default="localhost:50051",
+        description="ContextRouter gRPC endpoint",
+    )
+    brain_url: str = Field(
+        default="localhost:50051",
+        description="ContextBrain gRPC endpoint",
+    )
+
     # Security — unified config, replaces per-service SecurityConfig
     security: SharedSecurityConfig = Field(
         default_factory=SharedSecurityConfig,
@@ -286,8 +296,26 @@ def load_shared_config_from_env() -> SharedConfig:
         service_version=os.getenv("SERVICE_VERSION"),
         tenant_id=os.getenv("TENANT_ID"),
         grpc_host=os.getenv("GRPC_HOST", "localhost"),
+        router_url=os.getenv("CONTEXT_ROUTER_URL", "localhost:50051"),
+        brain_url=os.getenv("CONTEXT_BRAIN_URL", "localhost:50051"),
         security=security,
     )
+
+
+# Singleton cached config
+_core_config: SharedConfig | None = None
+
+
+def get_core_config() -> SharedConfig:
+    """Get or create the singleton SharedConfig.
+
+    Loads from environment on first call, caches for subsequent calls.
+    SDK clients (RouterClient, BrainClient) use this to resolve endpoints.
+    """
+    global _core_config
+    if _core_config is None:
+        _core_config = load_shared_config_from_env()
+    return _core_config
 
 
 __all__ = [
@@ -296,4 +324,5 @@ __all__ = [
     "SigningBackendType",
     "LogLevel",
     "load_shared_config_from_env",
+    "get_core_config",
 ]

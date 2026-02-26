@@ -925,6 +925,7 @@ dependencies = [
     { name = "contextcore" },
     { name = "contextrouter" },
     { name = "contextworker" },
+    { name = "contextworkshop" },
     { name = "django" },
     { name = "django-ckeditor-5" },
     { name = "django-countries" },
@@ -984,6 +985,7 @@ requires-dist = [
     { name = "contextcore", editable = "services/contextcore" },
     { name = "contextrouter", editable = "services/contextrouter" },
     { name = "contextworker", editable = "services/contextworker" },
+    { name = "contextworkshop", editable = "services/contextworkshop" },
     { name = "django", specifier = ">=5.0.0" },
     { name = "django-ckeditor-5", specifier = ">=0.2.15" },
     { name = "django-countries", specifier = ">=8.2.0" },
@@ -1264,7 +1266,7 @@ requires-dist = [
     { name = "python-telegram-bot", marker = "extra == 'integrations'", specifier = ">=21.0" },
     { name = "redis", specifier = ">=5.0.0" },
     { name = "rich", specifier = ">=13.0.0" },
-    { name = "rlms", marker = "extra == 'rlm'", specifier = ">=0.1.0" },
+    { name = "rlms", marker = "extra == 'rlm'", specifier = ">=0.1.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14.0" },
     { name = "sentence-transformers", marker = "extra == 'hf-embeddings'", specifier = ">=3.0.0" },
     { name = "sqlalchemy", marker = "extra == 'storage'", specifier = ">=2.0.0" },
@@ -5868,7 +5870,7 @@ wheels = [
 
 [[package]]
 name = "rlms"
-version = "0.1.0"
+version = "0.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anthropic" },
@@ -5880,9 +5882,9 @@ dependencies = [
     { name = "requests" },
     { name = "rich" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ea/08/2bc28a6a0ccfe8a9f98f79cae57dc4b89fb87e5a88f99d657b1e94cecd26/rlms-0.1.0.tar.gz", hash = "sha256:6c3bb64c75f701cc5bfc2a2430a66071023706a850f56084b20bc675f96d2983", size = 61167, upload-time = "2026-02-07T22:19:16.405Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/64/09/13fd4abcf935fbbfe33c06f14d2c814513ee43d4ff1e40f6aee51f8b2039/rlms-0.1.1.tar.gz", hash = "sha256:926487e3512526f27505a8306bcc2e20648991f99b232d9be6c5b76e8fec8731", size = 86341, upload-time = "2026-02-18T21:08:37.644Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1a/b6/26d4a1af57d97c9eedac9ece5e479983cebde0a2dfbf8178d0b8b4c45bda/rlms-0.1.0-py3-none-any.whl", hash = "sha256:8347d90565a0f0d9d042b0cb0f2b8322148ba81628fd9663c72d2dacba075f5b", size = 64148, upload-time = "2026-02-07T22:19:15.03Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/a9/6538aec016b4e056c5553336a1b42134c108a9305db3e4ca8945dc00cebd/rlms-0.1.1-py3-none-any.whl", hash = "sha256:3dff7d40013065ef62d57deb50e2578ba658045829ed340f94de9b59a49d5369", size = 84370, upload-time = "2026-02-18T21:08:35.855Z" },
 ]
 
 [[package]]

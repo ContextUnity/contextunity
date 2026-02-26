@@ -10,7 +10,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    from .activities import fetch_vendor_data, save_to_brain, transform_raw_data
+    from .activities import fetch_vendor_data, save_to_catalog, transform_raw_data
 
 
 DEFAULT_RETRY = RetryPolicy(
@@ -60,9 +60,9 @@ class HarvestWorkflow:
             retry_policy=DEFAULT_RETRY,
         )
 
-        # 3. Save to Brain
+        # 3. Save to Catalog
         save_result = await workflow.execute_activity(
-            save_to_brain,
+            save_to_catalog,
             args=[transform_result["items"], supplier_code, tenant_id],
             start_to_close_timeout=timedelta(minutes=10),
             retry_policy=DEFAULT_RETRY,

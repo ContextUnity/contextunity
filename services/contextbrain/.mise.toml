@@ -46,7 +46,7 @@ run = "mise run lint && mise run test-unit"
 # Server Commands
 # =============================================================================
 
-[tasks.serve]
+[tasks.brain]
 description = "Start Brain gRPC service (port from BRAIN_PORT env, default 50051)"
 run = "uv run python -m contextbrain"
 

@@ -52,6 +52,8 @@ class RLMBulkMatcher:
         *,
         confidence_threshold: float = 0.7,
         max_output_tokens: int = 50000,
+        taxonomies: dict[str, Any] | None = None,
+        manual_matches: list[dict[str, Any]] | None = None,
     ) -> BulkMatchResult:
         """
         Match all supplier products to site products using RLM.
@@ -90,7 +92,7 @@ class RLMBulkMatcher:
             )
 
         # Prepare RLM prompt with data
-        prompt = self._build_prompt(supplier_products, site_products)
+        prompt = self._build_prompt(supplier_products, site_products, taxonomies, manual_matches)
 
         # Execute RLM matching
         logger.info("Executing RLM deep matching...")
@@ -106,6 +108,9 @@ class RLMBulkMatcher:
                 max_output_tokens=max_output_tokens,
             )
         )
+
+        with open("/tmp/rlm_last_response.txt", "w") as f:
+            f.write(response.text)
 
         # Parse results
         matches = self._parse_response(response.text)
@@ -152,9 +157,29 @@ class RLMBulkMatcher:
         self,
         supplier_products: list[dict[str, Any]],
         site_products: list[dict[str, Any]],
+        taxonomies: dict[str, Any] | None = None,
+        manual_matches: list[dict[str, Any]] | None = None,
     ) -> str:
         """Build RLM prompt with embedded data."""
-        # For RLM, we embed a sample and tell it the full data is available
+        import json
+        import uuid
+
+        # Save full data to disk so REPL can load it
+        run_id = uuid.uuid4().hex[:8]
+        sup_path = f"/tmp/supplier_products_{run_id}.json"
+        site_path = f"/tmp/site_products_{run_id}.json"
+        tax_path = f"/tmp/taxonomies_{run_id}.json"
+        man_path = f"/tmp/manual_matches_{run_id}.json"
+
+        with open(sup_path, "w") as f:
+            json.dump(supplier_products, f, ensure_ascii=False)
+        with open(site_path, "w") as f:
+            json.dump(site_products, f, ensure_ascii=False)
+        with open(tax_path, "w") as f:
+            json.dump(taxonomies or {}, f, ensure_ascii=False)
+        with open(man_path, "w") as f:
+            json.dump(manual_matches or [], f, ensure_ascii=False)
+
         supplier_sample = supplier_products[:5]
         site_sample = site_products[:5]
 
@@ -163,52 +188,79 @@ class RLMBulkMatcher:
 
 ## DATA AVAILABLE
 
-The following variables are preloaded and available in your REPL environment:
+The full datasets have been saved to disk as JSON files for your REPL environment:
+- `{sup_path}` ({len(supplier_products)} supplier products)
+- `{site_path}` ({len(site_products)} site products)
+- `{tax_path}` (Taxonomies: sizes, colors)
+- `{man_path}` ({len(manual_matches or [])} manual human matches for few-shot learning)
 
-`supplier_products` = {json.dumps(supplier_sample, ensure_ascii=False, indent=2)}
-... # Total: {len(supplier_products)} items (access full list via the variable)
+Here is how you MUST load them at the beginning of your script:
+```python
+import json
+with open('{sup_path}') as f: supplier_products = json.load(f)
+with open('{site_path}') as f: site_products = json.load(f)
+with open('{tax_path}') as f: taxonomies = json.load(f)
+with open('{man_path}') as f: manual_matches = json.load(f)
+```
 
-`site_products` = {json.dumps(site_sample, ensure_ascii=False, indent=2)}
-... # Total: {len(site_products)} items (access full list via the variable)
+Samples of what the data looks like:
+Supplier sample:
+{json.dumps(supplier_sample, ensure_ascii=False, indent=2)}
+
+Site catalog sample:
+{json.dumps(site_sample, ensure_ascii=False, indent=2)}
+
 
 ## YOUR TASK
 
 1. Build indexes on site_products
 2. Extract factors for all products
 3. Match each supplier_product to best site_product (or mark unmatched)
-4. Return final matches as JSON
+4. Return final matches as JSON array
 
-Begin writing code to perform the matching.
+Begin writing code to perform the matching. Do not try to answer without running the code.
 """
 
     def _parse_response(self, response_text: str) -> list[ProductMatch]:
         """Parse RLM response into ProductMatch objects."""
         matches = []
+        import ast
+        import re
 
         try:
-            # Try to extract JSON from response
-            # RLM typically returns FINAL_VAR(matches) = [...]
-            import re
-
-            # Find JSON array in response
+            # Try to extract JSON array from response
+            # LLMs sometimes output Python lists instead of valid JSON
             json_match = re.search(r"\[[\s\S]*\]", response_text)
             if json_match:
-                data = json.loads(json_match.group())
-                for item in data:
-                    matches.append(
-                        ProductMatch(
-                            supplier_id=str(item.get("supplier_id", "")),
-                            supplier_name=item.get("supplier_name", ""),
-                            site_id=item.get("site_id"),
-                            site_name=item.get("site_name"),
-                            confidence=float(item.get("confidence", 0)),
-                            match_type=item.get("match_type", "unknown"),
-                            factors_matched=item.get("factors_matched", []),
-                            factors_mismatched=item.get("factors_mismatched", []),
-                            notes=item.get("notes", ""),
+                extracted = json_match.group()
+                try:
+                    # literal_eval elegantly handles trailing commas and single quotes
+                    data = ast.literal_eval(extracted)
+                except (ValueError, SyntaxError):
+                    # Fallback to JSON loads just in case
+                    try:
+                        data = json.loads(extracted)
+                    except json.JSONDecodeError:
+                        # Sometimes single quotes are used
+                        extracted = extracted.replace("'", '"')
+                        data = json.loads(extracted)
+
+                if isinstance(data, list):
+                    for item in data:
+                        matches.append(
+                            ProductMatch(
+                                supplier_id=str(item.get("supplier_id", "")),
+                                supplier_name=item.get("supplier_name", ""),
+                                site_id=item.get("site_id"),
+                                site_name=item.get("site_name"),
+                                confidence=float(item.get("confidence", 0)),
+                                match_type=item.get("match_type", "unknown"),
+                                factors_matched=item.get("factors_matched", []),
+                                factors_mismatched=item.get("factors_mismatched", []),
+                                notes=item.get("notes", ""),
+                            )
                         )
-                    )
-        except (json.JSONDecodeError, KeyError, TypeError) as e:
+        except Exception as e:
             logger.error("Failed to parse RLM response: %s", e)
             logger.debug("Response was: %s", response_text[:500])
 

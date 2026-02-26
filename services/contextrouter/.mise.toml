@@ -43,7 +43,7 @@ run = "mise run lint && mise run security && mise run test-unit"
 # Server Commands
 # =============================================================================
 
-[tasks.serve]
+[tasks.router]
 description = "Start Router gRPC service"
 run = "uv run python -m contextrouter"
 

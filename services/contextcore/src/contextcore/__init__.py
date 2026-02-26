@@ -26,6 +26,7 @@ from .config import (
     SharedConfig,
     SharedSecurityConfig,
     SigningBackendType,
+    get_core_config,
     load_shared_config_from_env,
 )
 
@@ -103,6 +104,7 @@ from .sdk import (
     BrainClient,
     ContextUnit,
     CotStep,
+    RouterClient,
     SearchResult,
     SecurityScopes,
     SmartBrainClient,
@@ -158,6 +160,7 @@ __all__ = [
     # SDK
     "ContextUnit",
     "BrainClient",
+    "RouterClient",
     "WorkerClient",
     "SmartBrainClient",
     "SmartWorkerClient",

@@ -92,28 +92,12 @@ description = "Import taxonomy from YAML file"
 run = "uv run python manage.py import_taxonomy_yaml"
 
 # =============================================================================
-# Worker Commands (Temporal — runs inside Commerce context)
+# Worker NOTE: ContextWorker is a SEPARATE service at services/contextworker.
+# Launch it from there:
+#   cd services/contextworker
+#   mise run worker     # gRPC service
+#   mise run temporal   # Temporal worker (discovers Commerce modules via importlib)
 # =============================================================================
-
-[tasks.worker]
-description = "Start Temporal worker (all modules)"
-run = "uv run python -m contextworker"
-
-[tasks."worker:harvester"]
-description = "Start Temporal worker (harvester only)"
-run = "uv run python -m contextworker --modules harvester"
-
-[tasks."worker:gardener"]
-description = "Start Temporal worker (gardener only)"
-run = "uv run python -m contextworker --modules gardener"
-
-[tasks."schedules:create"]
-description = "Create Temporal schedules"
-run = "uv run python -m contextworker.schedules create --tenant-id ${TENANT_ID:-default}"
-
-[tasks."schedules:list"]
-description = "List Temporal schedules"
-run = "uv run python -m contextworker.schedules list"
 
 # =============================================================================
 # MCP Server (Product Catalog for AI assistants)

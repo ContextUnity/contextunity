@@ -1,0 +1,58 @@
+{% extends "admin/base.html" %}
+
+{% block extrahead %}
+    {{ block.super }}
+    <!-- HOTFIX FOR JAZZMIN 3.0.2 + BOOTSTRAP 5 -->
+    <!-- Jazzmin loads Bootstrap 5.3.3 but forgets Popper.js v2, breaking all dropdowns -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/2.11.8/umd/popper.min.js"></script>
+{% endblock %}
+
+{% block extrajs %}
+    {{ block.super }}
+    <script>
+        // HOTFIX: Jazzmin 3.0.2 uses Bootstrap 5.3.3 but its templates still use Bootstrap 4's
+        // `data-toggle` attributes instead of `data-bs-toggle`. This breaks all interactive UI.
+        document.addEventListener('DOMContentLoaded', function() {
+            // Fix Dropdowns
+            document.querySelectorAll('[data-toggle="dropdown"]').forEach(function(el) {
+                el.setAttribute('data-bs-toggle', 'dropdown');
+                if (typeof bootstrap !== 'undefined') {
+                    new bootstrap.Dropdown(el);
+                }
+            });
+            
+            // Fix Tabs
+            document.querySelectorAll('[data-toggle="tab"], [data-toggle="pill"], .nav-tabs .nav-link').forEach(function(el) {
+                if (el.hasAttribute('data-toggle')) {
+                    el.setAttribute('data-bs-toggle', 'tab');
+                }
+                // Optional: bind click for manual trigger if Bootstrap 5 misses it
+                el.addEventListener('click', function(e) {
+                    if (typeof bootstrap !== 'undefined') {
+                        e.preventDefault();
+                        var tab = new bootstrap.Tab(this);
+                        tab.show();
+                    }
+                });
+            });
+
+            // Fix Collapses (Accordions/Sidebar)
+            document.querySelectorAll('[data-toggle="collapse"]').forEach(function(el) {
+                el.setAttribute('data-bs-toggle', 'collapse');
+                let target = el.getAttribute('href') || el.getAttribute('data-target');
+                if (target) {
+                    el.setAttribute('data-bs-target', target);
+                }
+            });
+
+            // Fix Modals
+            document.querySelectorAll('[data-toggle="modal"]').forEach(function(el) {
+                el.setAttribute('data-bs-toggle', 'modal');
+                let target = el.getAttribute('data-target');
+                if (target) {
+                    el.setAttribute('data-bs-target', target);
+                }
+            });
+        });
+    </script>
+{% endblock %}

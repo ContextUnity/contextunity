@@ -13,10 +13,17 @@ from pydantic import BaseModel, Field  # pyright: ignore[reportMissingImports]
 
 
 class SourceConfig(BaseModel):
-    """Configuration for a single data source within a supplier."""
+    """Configuration for a single data source within a supplier.
+
+    Core fields are defined explicitly. Additional fields (for auth,
+    scraping, IMAP filters, etc.) are passed through via extra='allow'
+    and forwarded to the fetcher/transformer as config.
+    """
+
+    model_config = {"extra": "allow"}
 
     id: str
-    type: str = "http"  # http, imap, scraper, api
+    type: str = "http"  # http, http_basic_auth, api_key, form_login, cookie_session, imap
     url: str = ""
     format: str = "xlsx"
     brands: list[str] = Field(default_factory=list)
@@ -118,19 +125,24 @@ def load_supplier_config(supplier_code: str, config_dir: Path | None = None) -> 
     sources = []
 
     for src in supplier_data.get("sources", []):
-        sources.append(
-            SourceConfig(
-                id=src.get("id", "default"),
-                type=src.get("type", "http"),
-                url=src.get("url", ""),
-                format=src.get("format", "xlsx"),
-                brands=src.get("brands", []),
-                currency=src.get("currency", "UAH"),
-                category_whitelist=src.get("category_whitelist", {}),
-                category_blacklist=src.get("category_blacklist", {}),
-                cleanup_files=src.get("cleanup_files", False),
-            )
-        )
+        # Pass entire source dict to SourceConfig — extra fields (auth params,
+        # IMAP filters, etc.) are preserved via model_config extra='allow'
+        source_data = {
+            "id": src.get("id", "default"),
+            "type": src.get("type", "http"),
+            "url": src.get("url", ""),
+            "format": src.get("format", "xlsx"),
+            "brands": src.get("brands", []),
+            "currency": src.get("currency", "UAH"),
+            "category_whitelist": src.get("category_whitelist", {}),
+            "category_blacklist": src.get("category_blacklist", {}),
+            "cleanup_files": src.get("cleanup_files", False),
+        }
+        # Merge any additional fields (auth, IMAP, scraper config)
+        for key, val in src.items():
+            if key not in source_data:
+                source_data[key] = val
+        sources.append(SourceConfig(**source_data))
 
     return SupplierConfig(
         name=supplier_data.get("name", supplier_code),

@@ -32,6 +32,9 @@ def products_view(request):
         "dealer_products": DealerProduct.objects.count(),
         "matched": DealerProduct.objects.filter(canonical_product__isnull=False).count(),
     }
+    stats["catalog"] = stats["standalone"] + stats["parents"]
+    stats["with_price"] = Product.objects.filter(stockrecords__isnull=False).distinct().count()
+    stats["price_pct"] = round(stats["with_price"] * 100 / stats["total"]) if stats["total"] else 0
 
     return render(
         request,

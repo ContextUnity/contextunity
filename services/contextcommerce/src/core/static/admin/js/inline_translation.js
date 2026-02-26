@@ -1,6 +1,19 @@
 /**
  * Django Admin Inline Translation Toggle
  * 
+ * --- HOTFIX FOR JAZZMIN DROPDOWNS ---
+ * Jazzmin 3.0.2 (AdminLTE + Bootstrap 5.3) does not bundle Popper.js properly.
+ * This script injects Popper.js v2 into the DOM dynamically so that header dropdowns work.
+ */
+if (typeof window.Popper === 'undefined') {
+    let script = document.createElement('script');
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/popper.js/2.11.8/umd/popper.min.js";
+    script.async = false;
+    document.head.appendChild(script);
+}
+
+/**
+ * 
  * Language-agnostic multi-language support:
  * - Primary language from LanguageSettings (default: Ukrainian)
  * - Translations stored for OTHER languages (en, de, fr, etc.)

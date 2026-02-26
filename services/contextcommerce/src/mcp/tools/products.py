@@ -460,3 +460,75 @@ def register(mcp):
             }
 
         return await sync_to_async(_stats)()
+
+    @mcp.tool(tags={"products", "export"})
+    async def export_site_products(
+        limit: int = 50000,
+    ) -> dict:
+        """Export canonical Site products (Oscar) for RLM matching.
+
+        Args:
+            limit: Max results (default 50000).
+
+        Returns:
+            dict with 'total_exported' and 'products' list.
+        """
+
+        def _export():
+            from django.apps import apps
+
+            Product = apps.get_model("catalogue", "Product")
+
+            qs = Product.objects.all().select_related("parent").order_by("-date_updated")[:limit]
+
+            results = []
+            for p in qs:
+                results.append(
+                    {
+                        "id": p.id,
+                        "title": p.title,
+                        "parent_title": p.parent.title if p.parent else None,
+                        "upc": p.upc or "",
+                        "structure": p.structure,
+                    }
+                )
+
+            return {"total_exported": len(results), "products": results}
+
+        return await sync_to_async(_export)()
+
+    @mcp.tool(tags={"products", "export"})
+    async def export_taxonomies() -> dict:
+        """Export system taxonomies (colors, sizes, brands) for RLM to normalize terms."""
+        def _export():
+            from src.harvester.models import TaxonomyTerm
+            terms = TaxonomyTerm.objects.all()
+            res = {"colors": [], "sizes": [], "brands": [], "categories": []}
+            for t in terms:
+                if t.domain in res:
+                    res[t.domain].append({"slug": t.slug, "name": t.name})
+            return res
+        return await sync_to_async(_export)()
+
+    @mcp.tool(tags={"products", "export"})
+    async def export_manual_matches(limit: int = 1000) -> dict:
+        """Export manually approved/linked matches to find transformation patterns (Few-Shot)."""
+        def _export():
+            from src.harvester.models import DealerProduct
+            qs = DealerProduct.objects.filter(
+                matching_status__in=["manual", "approved"],
+                canonical_product__isnull=False
+            ).select_related("canonical_product", "dealer")[:limit]
+
+            pairs = []
+            for dp in qs:
+                pairs.append({
+                    "supplier_sku": dp.sku,
+                    "supplier_name": dp.name,
+                    "supplier_dealer": dp.dealer.code if dp.dealer else "",
+                    "oscar_upc": dp.canonical_product.upc,
+                    "oscar_title": dp.canonical_product.title,
+                    "oscar_id": dp.canonical_product.id
+                })
+            return {"total": len(pairs), "pairs": pairs}
+        return await sync_to_async(_export)()

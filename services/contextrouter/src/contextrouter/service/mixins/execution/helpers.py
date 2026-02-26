@@ -86,6 +86,10 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
         (resolved_graph_name, compiled_graph)
     """
     if not graph_registry.has(graph_name):
+        # Built-in graphs use @register_graph decorators — trigger import
+        _ensure_builtin_graphs_loaded()
+
+    if not graph_registry.has(graph_name):
         mapped_name = project_graphs.get(tenant_id)
         if mapped_name and mapped_name == graph_name:
             pass
@@ -106,6 +110,30 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
 
     builder = graph_registry.get(graph_name)
     return graph_name, builder()
+
+
+_builtin_loaded = False
+
+
+def _ensure_builtin_graphs_loaded():
+    """Import built-in graph modules so @register_graph decorators execute."""
+    global _builtin_loaded
+    if _builtin_loaded:
+        return
+    _builtin_loaded = True
+
+    _graph_modules = [
+        "contextrouter.cortex.graphs.commerce.graph",
+        "contextrouter.cortex.graphs.tool_executor.graph",
+    ]
+    import importlib
+
+    for mod_name in _graph_modules:
+        try:
+            importlib.import_module(mod_name)
+            logger.info("Loaded graph module: %s", mod_name)
+        except ImportError as e:
+            logger.warning("Failed to load graph module %s: %s", mod_name, e)
 
 
 def prepare_execution(
@@ -210,6 +238,7 @@ async def log_execution_trace(
     error: str = "",
 ) -> None:
     """Log execution trace to Brain via the log_execution_trace tool."""
+    import contextrouter.modules.tools.brain_trace_tools  # noqa
     from contextrouter.modules.tools import get_tool
 
     trace_tool = get_tool("log_execution_trace")

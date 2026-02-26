@@ -254,17 +254,43 @@ def register(mcp):
         return await sync_to_async(_unlink)()
 
     @mcp.tool(tags={"matching", "mutate"})
-    async def bulk_link_products(matches: list[dict]) -> dict:
+    async def bulk_link_products(
+        matches: list[dict] | None = None,
+        mode: str = "candidate",
+        action: str = "",
+        product_ids: list[int] | None = None,
+    ) -> dict:
         """Link multiple supplier products to Oscar products in bulk.
 
         Args:
-            matches: List of dicts, each with 'dealer_product_id' and 'oscar_product_id'.
-                     Example: [{"dealer_product_id": 1, "oscar_product_id": 100}]
+            matches: List of dicts, each with:
+                - dealer_product_id: int
+                - oscar_product_id: int
+                - confidence: float (0.0-1.0, optional)
+                - notes: str (optional, e.g. "brand+model exact, size fuzzy")
+            mode: "exact" — auto-link (DuckDB high-confidence), sets status="matched"
+                  "candidate" — AI proposal, sets status="pending_review" for human approval
 
         Returns:
             Summary of successful and failed links.
         """
-        await log_info(f"Bulk linking {len(matches)} product pairs...")
+        # ── Fast path: set_pending_review (no Oscar linking needed) ──
+        if action == "set_pending_review" and product_ids:
+            def _set_pending():
+                from src.harvester.models import DealerProduct
+                updated = DealerProduct.objects.filter(
+                    pk__in=product_ids,
+                ).update(matching_status="pending_review")
+                return {"ok": True, "updated": updated, "action": action}
+
+            result = await sync_to_async(_set_pending)()
+            await log_info(f"Set {result['updated']} products to pending_review")
+            return result
+
+        if not matches:
+            return {"ok": False, "error": "No matches provided", "linked": 0, "errors": 0}
+
+        await log_info(f"Bulk linking {len(matches)} pairs (mode={mode})...")
 
         def _bulk():
             from django.apps import apps
@@ -276,54 +302,237 @@ def register(mcp):
             success = []
             errors = []
 
+            # Determine status based on mode
+            if mode == "exact":
+                status = "matched"      # DuckDB exact → auto-linked, no review needed
+            else:
+                status = "pending_review"  # AI candidate → human must approve
+
             for m in matches:
                 dp_id = m.get("dealer_product_id")
                 oscar_id = m.get("oscar_product_id")
 
-                if not dp_id or not oscar_id:
-                    errors.append(
-                        {
-                            "input": m,
-                            "error": "Missing dealer_product_id or oscar_product_id",
-                        }
-                    )
+                if not dp_id:
+                    errors.append({"input": m, "error": "Missing dealer_product_id"})
                     continue
 
                 try:
                     dp = DealerProduct.objects.get(pk=dp_id)
                 except DealerProduct.DoesNotExist:
-                    errors.append(
-                        {
-                            "dealer_product_id": dp_id,
-                            "error": "DealerProduct not found",
-                        }
-                    )
+                    errors.append({"dealer_product_id": dp_id, "error": "DealerProduct not found"})
                     continue
 
-                try:
-                    Product.objects.get(pk=oscar_id)
-                except Product.DoesNotExist:
-                    errors.append(
-                        {
-                            "oscar_product_id": oscar_id,
-                            "error": "Product not found",
-                        }
-                    )
-                    continue
+                item_status = status
+                if oscar_id:
+                    # Validate Oscar product exists
+                    try:
+                        Product.objects.get(pk=oscar_id)
+                    except Product.DoesNotExist:
+                        errors.append({"oscar_product_id": oscar_id, "error": "Product not found"})
+                        continue
+                else:
+                    item_status = "unmatched"
+                    oscar_id = None
 
                 dp.canonical_product_id = oscar_id
-                dp.matching_status = "manual"
-                dp.save(update_fields=["canonical_product", "matching_status"])
-                success.append({"dealer_product_id": dp_id, "oscar_product_id": oscar_id})
+                dp.matching_status = item_status
+                dp.matching_confidence = m.get("confidence")
+                dp.matching_notes = m.get("notes", "")
+                dp.save(update_fields=[
+                    "canonical_product", "matching_status",
+                    "matching_confidence", "matching_notes",
+                ])
+                success.append({"dealer_product_id": dp_id, "oscar_product_id": oscar_id, "status": item_status})
 
             return {
                 "ok": True,
                 "linked": len(success),
                 "errors": len(errors),
+                "mode": mode,
+                "status_set": status,
                 "success": success,
                 "error_details": errors,
             }
 
         result = await sync_to_async(_bulk)()
-        await log_info(f"Bulk link complete: {result['linked']} linked, {result['errors']} errors")
+        await log_info(f"Bulk link done: {result['linked']} {mode}, {result['errors']} errors")
         return result
+
+    @mcp.tool(tags={"matching", "query"})
+    async def heuristic_semantic_match(tenant_id: str = "", dealer: str = "", brand: str = "", search_query: str = "") -> dict:
+        """Fast Python memory matching of exact/fuzzy factors before RLM."""
+
+        def _execute():
+            import re
+
+            from django.apps import apps
+            from django.db.models import Q
+
+            from src.harvester.models import DealerProduct, TaxonomyTerm
+
+            Product = apps.get_model("catalogue", "Product")
+
+            def extract_taxonomy_terms(text, term_dict):
+                if not text:
+                    return set()
+                text_padded = f" {str(text).lower()} "
+                tokens = {w.lower() for w in re.split(r'[^a-zA-Z0-9]+', str(text)) if w}
+                found = set()
+                for term in term_dict:
+                    name_lower = term['name'].lower()
+                    slug_lower = term['slug'].lower()
+                    if slug_lower in tokens or name_lower in tokens:
+                        found.add(slug_lower)
+                    elif f" {name_lower} " in text_padded:
+                        found.add(slug_lower)
+                return found
+
+            def normalize_brand(text, brands_list):
+                if not text:
+                    return None
+                text_lower = str(text).lower()
+                for b in brands_list:
+                    if b.lower() in text_lower:
+                        return b.lower()
+                return None
+
+            # Load taxonomies
+            terms = TaxonomyTerm.objects.all()
+            tax = {"colors": [], "sizes": [], "brands": [], "categories": []}
+            for t in terms:
+                if t.domain in tax:
+                    tax[t.domain].append({"slug": t.slug, "name": t.name})
+            brands_list = [b['name'] for b in tax['brands']]
+
+            # Load supplier products — skip already matched
+            sup_qs = DealerProduct.objects.filter(
+                canonical_product__isnull=True,
+            ).exclude(
+                matching_status__in=["matched", "pending_review"]
+            )
+            if dealer:
+                sup_qs = sup_qs.filter(dealer__code=dealer)
+            if brand:
+                sup_qs = sup_qs.filter(brand__name__iexact=brand)
+            if search_query:
+                sup_qs = sup_qs.filter(
+                    Q(name__icontains=search_query) | Q(sku__icontains=search_query)
+                )
+            sup_qs = sup_qs.select_related("brand")
+
+            supplier_products = []
+            for dp in sup_qs:
+                brand_name = dp.brand.name if dp.brand else ""
+                supplier_products.append({
+                    "id": dp.id,
+                    "sku": dp.sku or "",
+                    "name": dp.name,
+                    "brand": brand_name,
+                    "obj": dp
+                })
+                if brand_name and brand_name not in brands_list:
+                    brands_list.append(brand_name)
+
+            if not supplier_products:
+                return {"matched": 0, "total": 0}
+
+            # Load site products matching the brands we are looking at
+            target_brands = {p["brand"].lower() for p in supplier_products if p["brand"]}
+            site_qs = Product.objects.all().select_related("parent").order_by("-date_updated")
+            site_products = []
+            for p in site_qs:
+                site_products.append({
+                    "id": p.id,
+                    "title": p.title,
+                    "parent_title": p.parent.title if p.parent else "",
+                    "upc": p.upc or "",
+                    "obj": p
+                })
+
+            # Enrich supplier products
+            sup_enriched = []
+            for sup in supplier_products:
+                combined = f"{sup['name']} {sup['sku']}"
+                sup_enriched.append({
+                    "id": sup["id"],
+                    "name": sup["name"],
+                    "sku": sup["sku"],
+                    "colors": extract_taxonomy_terms(combined, tax['colors']),
+                    "sizes": extract_taxonomy_terms(combined, tax['sizes']),
+                    "brand": sup["brand"].lower(),
+                    "obj": sup["obj"]
+                })
+
+            matched_count = 0
+            updates = []
+
+            # Precompute target site products constraints for speed
+            target_site_products = []
+            for site in site_products:
+                combined = f"{site['title']} {site['upc']} {site['parent_title']}"
+                site_brand = normalize_brand(combined, brands_list)
+
+                site_tokens = {w for w in re.split(r'[\s\-_/()]+', combined.lower()) if len(w) > 2}
+                colors = extract_taxonomy_terms(combined, tax['colors'])
+                sizes = extract_taxonomy_terms(combined, tax['sizes'])
+
+                target_site_products.append({
+                    "obj": site["obj"],
+                    "brand": site_brand,
+                    "tokens": site_tokens,
+                    "colors": colors,
+                    "sizes": sizes
+                })
+
+            # Match: For each supplier product, find the BEST matching canonical site product
+            for cand in sup_enriched:
+                cand_tokens = {w for w in re.split(r'[\s\-_/()]+', cand['name'].lower() + " " + cand['sku'].lower()) if len(w) > 2}
+
+                best_match = None
+                best_score = 0.0
+
+                if not cand_tokens:
+                    continue
+
+                for site in target_site_products:
+                    # 1. Brand match
+                    if cand["brand"] and site["brand"] and cand["brand"] != site["brand"]:
+                        continue
+
+                    # 2. Taxonomy attributes match (strict)
+                    if cand['colors']:
+                        if not site['colors'] or not cand['colors'].intersection(site['colors']):
+                            continue
+                    if cand['sizes']:
+                        if not site['sizes'] or not cand['sizes'].intersection(site['sizes']):
+                            continue
+
+                    # 3. Jaccard similarity score
+                    intersection = len(cand_tokens.intersection(site["tokens"]))
+                    union = len(cand_tokens.union(site["tokens"]))
+
+                    score = intersection / union if union > 0 else 0
+
+                    # We only want to auto-match very strong heuristic matches (confidence > 0.45)
+                    if score > best_score and score > 0.45:
+                        best_score = score
+                        best_match = site
+
+                if best_match:
+                    cand["obj"].canonical_product = best_match["obj"]
+                    cand["obj"].matching_status = "pending_review"
+                    cand["obj"].matching_confidence = float(best_score)
+                    cand["obj"].matching_notes = f"Heuristic match (jaccard {best_score:.2f})"
+                    updates.append(cand["obj"])
+                    matched_count += 1
+
+            if updates:
+                DealerProduct.objects.bulk_update(
+                    updates,
+                    ["canonical_product", "matching_status", "matching_confidence", "matching_notes"],
+                    batch_size=500
+                )
+
+            return {"matched": matched_count, "total": len(supplier_products)}
+
+        return await sync_to_async(_execute)()

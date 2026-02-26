@@ -32,7 +32,6 @@ RUN mkdir -p /deps
 # Copy application code
 COPY src/ ./src/
 COPY config/ ./config/
-COPY harvester/ ./harvester/
 COPY manage.py ./
 
 # Install dependencies (will use mounted deps in dev)

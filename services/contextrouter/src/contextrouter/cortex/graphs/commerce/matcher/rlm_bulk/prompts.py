@@ -6,161 +6,147 @@
 # ============================================================================
 
 DEEP_MATCHING_INSTRUCTIONS = """
-## TASK: Deep Product Matching
+## CRITICAL INSTRUCTION
+YOU ARE AN AUTONOMOUS AGENT. DO NOT ASK QUESTIONS. DO NOT WAIT FOR CONFIRMATION.
+YOU MUST WRITE AND EXECUTE THE PYTHON CODE IMMEDIATELY.
+Produce the final JSON array directly in this execution.
 
-You have access to two datasets as Python variables:
-- `supplier_products`: List[dict] — supplier products to match
-- `site_products`: List[dict] — site catalog products (target)
+## TASK: Inverted Deep Product Matching (Site -> Supplier)
 
-Each product dict has fields like: id, sku, name, brand, category, params, description
+Your primary goal is to find Supplier matches for existing Site (Oscar) variants.
+The matching MUST respect variants (specific colors, sizes, SKUs).
 
-## PHASE 1: INDEX SITE PRODUCTS
+You have access to 4 datasets as JSON files:
+- `site_products`: List[dict] — site catalog variants. Each has: `id`, `title`, `parent_title`, `upc`, `structure`, `brand`, `product_type`, `category`, `manufacturer_sku`.
+- `supplier_products`: List[dict] — raw supplier products. Each has: `id`, `name`, `sku`, `ean`, `brand`, `category`, `params`, `description`.
+- `taxonomies`: dict with "colors", "sizes", "brands", and "categories" lists.
+- `manual_matches`: List[dict] — previously human-approved matches.
 
-Build multiple indexes for O(1) lookup:
+## PHASE 1: FEW-SHOT ANALYSIS (MANUAL MATCHES)
+Before matching, analyze `manual_matches` to:
+1. Deduce vendor-specific SKU formatting rules (e.g., "Supplier adds 'U' at the end").
+2. Deduce Product Type mappings (e.g., "Supplier 'Намет' = Site 'Tents & Shelters'").
+3. Learn how brand names differ between sides.
+Build a normalization function based on these deductions.
+
+## PHASE 2: PRODUCT TYPE GATE (HARD FILTER)
+CRITICAL: A "Намет" (Tent) MUST NEVER match a "Спальний мішок" (Sleeping Bag).
+Both sides now have explicit product type information:
+- Site products: `product_type` field (Oscar ProductClass name)
+- Supplier products: `category` field
+Build a Product Type mapping table from manual_matches, then ONLY compare products of compatible types.
+
+## PHASE 3: NAME DECOMPOSITION
+For both Site and Supplier products, decompose the product name into structured components:
+
+```
+Full name: "Tramp Rock 2 V2 сірий/червоний TRT-027"
+             │       │      │           │
+             ▼       ▼      ▼           ▼
+       Brand: Tramp  │   Color       SKU suffix
+                     ▼
+        Model: "Rock 2 V2"  ← THIS IS THE KEY SIGNAL
+```
+
+Algorithm:
+1. Remove **brand** (already available as a field — use it to strip from name)
+2. Remove **product type** keywords (from product_type/category field and taxonomy categories)
+3. Remove **colors** found via `taxonomies["colors"]`
+4. Remove **sizes** found via `taxonomies["sizes"]`
+5. Remove common filler words ("для", "з", "та", "and", "with", "для туризму", etc.)
+6. What remains = **MODEL IDENTIFIER** — this is your primary matching signal
+
 ```python
-from collections import defaultdict
-
-sku_index = {}      # normalized_sku → site_product
-brand_index = defaultdict(list)  # brand_lower → list[site_product]
-name_tokens_index = defaultdict(list)  # word → list[site_product]
-
-for p in site_products:
-    sku_norm = normalize_sku(p.get('sku', ''))
-    if sku_norm:
-        sku_index[sku_norm] = p
-
-    brand = (p.get('brand') or '').lower().strip()
+def decompose_name(name, brand, product_type, taxonomies):
+    import re
+    text = str(name).lower().strip()
+    
+    # Strip brand
     if brand:
-        brand_index[brand].append(p)
-
-    for token in tokenize_name(p.get('name', '')):
-        name_tokens_index[token].append(p)
+        text = text.replace(brand.lower(), '').strip()
+    
+    # Strip product type keywords
+    if product_type:
+        for word in product_type.lower().split():
+            if len(word) > 2:
+                text = re.sub(r'\\b' + re.escape(word) + r'\\b', '', text)
+    
+    # Strip taxonomy colors
+    for c in taxonomies.get('colors', []):
+        text = re.sub(r'\\b' + re.escape(c['name'].lower()) + r'\\b', '', text)
+        text = re.sub(r'\\b' + re.escape(c['slug'].lower()) + r'\\b', '', text)
+    
+    # Strip taxonomy sizes
+    for s in taxonomies.get('sizes', []):
+        text = re.sub(r'\\b' + re.escape(s['name'].lower()) + r'\\b', '', text)
+        text = re.sub(r'\\b' + re.escape(s['slug'].lower()) + r'\\b', '', text)
+    
+    # Clean up
+    text = re.sub(r'[()\\[\\]/,]+', ' ', text)
+    text = re.sub(r'\\s+', ' ', text).strip()
+    return text  # This is the MODEL identifier
 ```
 
-## PHASE 2: FACTOR DECOMPOSITION
+## PHASE 3.5: INTELLIGENT MODEL EXTRACTION (NER)
 
-For each product, extract normalized factors:
-```python
-def extract_factors(product):
-    return {
-        'brand': normalize_brand(product.get('brand', '')),
-        'model': extract_model(product.get('name', '')),
-        'product_type': extract_type(product.get('category', '')),
-        'size': normalize_size(product.get('params', {}).get('size', '')),
-        'color': normalize_color(product.get('params', {}).get('color', '')),
-        'sku_normalized': normalize_sku(product.get('sku', '')),
-        'name_tokens': set(tokenize_name(product.get('name', ''))),
-    }
+After mechanical decomposition, the remainder may still be noisy — containing:
+- Descriptive words ("двошаровий", "полегшений", "Professional", "Premium")
+- Material specs ("Gore-Tex", "Cordura 500D")
+- Weight/volume ("2.5 кг", "60L")
+- Unrecognized variant codes embedded in the name
+
+**Your job**: from the decomposed remainder, identify the **actual model name**.
+Model names typically look like:
+- Alphanumeric codes: "Rock 2", "TRC-023", "Terbo XT 50+10"
+- Series + version: "Fjord Nansen 3 V2", "Spark HD"
+- Named product lines: "Nishe", "Utrail", "Chinook"
+
+Build a `extract_model(remainder)` function that:
+1. Keeps tokens that look like model identifiers (alphanumeric, roman numerals, version markers like V2/MK3)
+2. Drops purely descriptive adjectives and specs
+3. Returns the clean model string
+
+When comparing: if **full remainder** match fails (token overlap < 50%), try comparing the **extracted models** instead. Log both the raw remainder and the extracted model in the `notes` field for debugging.
+
+Example:
+```
+Remainder: "rock 2 v2 двошаровий полегшений trt-027"
+Extracted model: "rock 2 v2"
+→ Compare "rock 2 v2" ↔ "rock 2 v2" = perfect match
 ```
 
-## PHASE 3: CANDIDATE SELECTION (for each supplier product)
+## PHASE 4: MATCHING BY DECOMPOSED MODEL
 
-1. **Exact SKU match** → confidence 1.0, match_type = "sku_exact"
-2. **Brand + Model match** → confidence 0.9, match_type = "brand_model"
-3. **Brand + ProductType + overlapping tokens** → confidence 0.7-0.85
-4. **Token overlap scoring** → for remaining
+1. **GROUP BY BRAND**: Pre-group BOTH catalogs by brand.
+2. **FILTER BY PRODUCT TYPE**: Only compare compatible product types.
+3. **ITERATE SITE (OSCAR) PRODUCTS**: For each Oscar product, search through the supplier products of the same brand and type.
+4. **COMPARE MODELS**: First try full remainder overlap. If low overlap, fall back to extracted model comparison (Phase 3.5).
+5. **VERIFY COLOR/SIZE**: Extracted colors and sizes must match between site and supplier variants.
+6. Apply rules from Phase 1 (manual_matches patterns).
 
-```python
-def find_candidates(supplier_factors, indexes):
-    # Try SKU first
-    if supplier_factors['sku_normalized'] in sku_index:
-        return [(sku_index[supplier_factors['sku_normalized']], 1.0, 'sku_exact')]
+## OUTPUT FORMAT
 
-    # Try brand + model
-    candidates = []
-    brand_matches = brand_index.get(supplier_factors['brand'], [])
-    for site in brand_matches:
-        site_factors = extract_factors(site)
-        if supplier_factors['model'] == site_factors['model']:
-            candidates.append((site, 0.9, 'brand_model'))
-
-    if candidates:
-        return candidates
-
-    # Token overlap scoring
-    ...
-```
-
-## PHASE 4: SEMANTIC DISAMBIGUATION
-
-For ambiguous cases (multiple candidates with score >= 0.7):
-```python
-# Use sub-LLM for tie-breaking
-answer = rlm.sub_completion(f'''
-Compare these two products:
-Supplier: {supplier['name']} - {supplier.get('description', '')[:200]}
-Site: {candidate['name']} - {candidate.get('description', '')[:200]}
-
-Are these the SAME product (just from different suppliers)?
-Answer: YES or NO with confidence (0.0-1.0)
-''')
-```
-
-## PHASE 5: OUTPUT FORMAT
-
-Return FINAL_VAR(matches) where matches is a JSON list:
 ```json
 [
   {
-    "supplier_id": "SUP-12345",
-    "supplier_name": "Куртка Arcteryx Beta AR XL",
-    "site_id": "SITE-67890",
-    "site_name": "Arcteryx Beta AR Jacket",
+    "supplier_id": "SUP-123",
+    "supplier_name": "Vendor Name Green XL",
+    "site_id": "SITE-456",
+    "site_name": "Oscar Base Model (Green, XL)",
     "confidence": 0.95,
-    "match_type": "brand_model",
-    "factors_matched": ["brand", "model", "product_type"],
-    "factors_mismatched": ["size"],
-    "notes": "Supplier has size XL, site is parent product"
-  },
-  {
-    "supplier_id": "SUP-99999",
-    "supplier_name": "Unknown Product",
-    "site_id": null,
-    "site_name": null,
-    "confidence": 0.0,
-    "match_type": "unmatched",
-    "factors_matched": [],
+    "match_type": "model_decomposition",
+    "factors_matched": ["brand", "model", "color", "size", "product_type"],
     "factors_mismatched": [],
-    "notes": "No matching brand in catalog"
+    "notes": "Model: Rock 2 V2 | Color: green | Size: XL"
   }
 ]
 ```
+Ensure you include any supplier product that successfully matched a site product.
+For supplier products that DID NOT match any site product, STILL add them with `site_id: null` and `match_type: "unmatched"`.
+CRITICAL: DO NOT use f-strings (like `f"{{}}"`) to construct JSON or dicts. Build native Python lists/dicts and serialize them.
 
-## HELPER FUNCTIONS TO IMPLEMENT
-
-```python
-def normalize_sku(sku: str) -> str:
-    \"\"\"Remove common prefixes, lowercase, strip non-alphanumeric.\"\"\"
-    import re
-    return re.sub(r'[^a-z0-9]', '', sku.lower())
-
-def normalize_brand(brand: str) -> str:
-    \"\"\"Lowercase, handle variations (arc'teryx → arcteryx).\"\"\"
-    return brand.lower().replace("'", "").replace("-", "").strip()
-
-def tokenize_name(name: str) -> list[str]:
-    \"\"\"Split name into searchable tokens.\"\"\"
-    import re
-    return [w.lower() for w in re.split(r'[\\s\\-_/]+', name) if len(w) > 2]
-
-def extract_model(name: str) -> str:
-    \"\"\"Extract model name from product name.\"\"\"
-    # Implement based on your naming conventions
-    pass
-
-def normalize_size(size: str) -> str:
-    \"\"\"Normalize size: 'XL', 'extra large' → 'xl'.\"\"\"
-    return size.lower().strip()
-
-def normalize_color(color: str) -> str:
-    \"\"\"Normalize color names.\"\"\"
-    return color.lower().strip()
-```
-
-## EXECUTION
-
-Iterate through ALL supplier products and build the complete matches list.
-Handle exceptions gracefully - if one product fails, log and continue.
+Your main loop MUST iterate over `site_products` to find matching `supplier_products` exactly as requested. Follow this inverted iteration logic precisely.
+Use `import duckdb` if you need high-performance JOINs, or just write optimized Python dict indexes.
 """
 
 

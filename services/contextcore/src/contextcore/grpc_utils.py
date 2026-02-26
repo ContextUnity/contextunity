@@ -208,10 +208,10 @@ def bind_server_port(
     tls_creds = create_server_credentials()
     instance_suffix = f" (instance={instance_name})" if instance_name else ""
     if tls_creds:
-        server.add_secure_port(f"[::]:{port}", tls_creds)
+        server.add_secure_port(f"0.0.0.0:{port}", tls_creds)
         logger.info("%s starting on :%s with TLS%s", service_name, port, instance_suffix)
     else:
-        server.add_insecure_port(f"[::]:{port}")
+        server.add_insecure_port(f"0.0.0.0:{port}")
         logger.info("%s starting on :%s%s", service_name, port, instance_suffix)
 
 

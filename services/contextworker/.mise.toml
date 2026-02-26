@@ -38,7 +38,7 @@ run = "mise run lint && mise run test"
 # Server Commands
 # =============================================================================
 
-[tasks.serve]
+[tasks.worker]
 description = "Start Worker gRPC service (default mode)"
 run = "uv run python -m contextworker"
 
@@ -46,7 +46,7 @@ run = "uv run python -m contextworker"
 description = "Start Worker gRPC service in dev mode"
 run = "uv run python -m contextworker"
 
-[tasks.worker]
+[tasks.temporal]
 description = "Start Temporal worker (all workflows)"
 run = "uv run python -m contextworker --temporal"
 

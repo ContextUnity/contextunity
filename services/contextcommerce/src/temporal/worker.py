@@ -23,6 +23,13 @@ import django
 django.setup()
 
 from contextcore import get_context_unit_logger  # noqa: E402
+from modules.matcher.activities import (  # noqa: E402
+    execute_duckdb_match,
+    execute_router_rlm_match,
+    export_catalogs,
+    save_exact_matches,
+)
+from modules.matcher.workflow import ProductMatchingWorkflow  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 from temporalio.worker import Worker  # noqa: E402
 
@@ -51,30 +58,50 @@ async def main():
     logger.info("Connecting to Temporal at %s...", temporal_url)
     client = await Client.connect(temporal_url)
 
-    # Register all activities
-    activities = [
+    # Register Commerce activities
+    commerce_activities = [
         fetch_product,
         fetch_dealer_product,
         generate_embedding,
         upsert_to_brain,
     ]
 
-    # Run worker
-    worker = Worker(
+    # Run commerce worker
+    commerce_worker = Worker(
         client,
         task_queue=TASK_QUEUE,
         workflows=[
             SyncProductToBrainWorkflow,
             SyncDealerProductToBrainWorkflow,
         ],
-        activities=activities,
+        activities=commerce_activities,
     )
 
-    logger.info(f"Commerce worker starting on queue '{TASK_QUEUE}'...")
-    logger.info("  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow")
-    logger.info(f"  Activities: {len(activities)} registered")
+    # Register Matcher activities
+    matcher_activities = [
+        export_catalogs,
+        execute_duckdb_match,
+        save_exact_matches,
+        execute_router_rlm_match,
+    ]
 
-    await worker.run()
+    # Run matcher worker
+    matcher_worker = Worker(
+        client,
+        task_queue="matcher-tasks",
+        workflows=[
+            ProductMatchingWorkflow,
+        ],
+        activities=matcher_activities,
+    )
+
+    logger.info(f"Commerce worker starting on queues: '{TASK_QUEUE}', 'matcher-tasks'...")
+    logger.info("  Workflows: SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow, ProductMatchingWorkflow")
+
+    await asyncio.gather(
+        commerce_worker.run(),
+        matcher_worker.run(),
+    )
 
 
 if __name__ == "__main__":

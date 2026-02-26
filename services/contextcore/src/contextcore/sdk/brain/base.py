@@ -97,5 +97,12 @@ class BrainClientBase:
         actual_token = self.token() if callable(self.token) else self.token
         return create_grpc_metadata_with_token(actual_token)
 
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self.channel:
+            await self.channel.close()
+
 
 __all__ = ["BrainClientBase", "get_context_unit_pb2", "logger"]

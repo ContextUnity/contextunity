@@ -596,9 +596,12 @@
 
                 const dataSource = {
                     getRows(params) {
-                        const search = document.getElementById('search-input').value;
+                        const search = document.getElementById('shared-search-input')?.value || '';
+                        const dealer = document.getElementById('shared-dealer-filter')?.value || '';
+                        const brand = document.getElementById('shared-brand-filter')?.value || '';
+                        const status = document.getElementById('shared-status-filter')?.value || '';
                         const qp = new URLSearchParams({
-                            startRow: params.startRow, endRow: params.endRow, search,
+                            startRow: params.startRow, endRow: params.endRow, search, dealer, brand, status,
                             sortField: params.sortModel.length ? params.sortModel[0].colId : 'title',
                             sortOrder: params.sortModel.length ? params.sortModel[0].sort : 'asc',
                         });
@@ -634,10 +637,15 @@
                 });
 
                 let searchTimeout;
-                document.getElementById('search-input').addEventListener('input', () => {
+                const refresh = () => {
                     clearTimeout(searchTimeout);
                     searchTimeout = setTimeout(() => { if (self.gridApi) self.gridApi.purgeInfiniteCache(); }, 300);
-                });
+                };
+                window.addEventListener('pim-filters-changed', refresh);
+                const searchEl = document.getElementById('shared-search-input');
+                if (searchEl) searchEl.addEventListener('input', refresh);
+                
+                this.loadFilters();
 
                 // ─── URL Deep Linking ───
                 // Open product from URL ?product=ID on page load
@@ -656,6 +664,32 @@
                         this.editing = false;
                     }
                 });
+            },
+            
+            loadFilters() {
+                fetch('/pim/stock/api/filters/')
+                    .then(r => r.json())
+                    .then(data => {
+                        const ds = document.getElementById('shared-dealer-filter');
+                        if (ds) {
+                            ds.innerHTML = '<option value="">All Dealers</option>';
+                            data.dealers.forEach(d => { const o = document.createElement('option'); o.value = d.code; o.textContent = d.name; ds.appendChild(o); });
+                        }
+                        const bs = document.getElementById('shared-brand-filter');
+                        if (bs) {
+                            bs.innerHTML = '<option value="">All Brands</option>';
+                            data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
+                        }
+                        const ss = document.getElementById('shared-status-filter');
+                        if (ss) {
+                            ss.innerHTML = '<option value="">All Statuses</option>';
+                            data.statuses.forEach(s => { const o = document.createElement('option'); o.value = s[0]; o.textContent = s[1]; ss.appendChild(o); });
+                        }
+                        
+                        // Restore from global filters
+                        if (window.pimRestoreSharedFilters) window.pimRestoreSharedFilters();
+                        if (this.gridApi) this.gridApi.purgeInfiniteCache();
+                    });
             }
         };
     }

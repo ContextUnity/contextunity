@@ -57,5 +57,96 @@ class CommerceHandlersMixin:
             provenance=["brain:submit_verification"],
         )
 
+    @grpc_error_handler
+    async def MatchDuckDB(self, request, context):
+        """Execute high-speed DuckDB string/fuzzy matching on Parquet files fetched from S3."""
+
+        import json
+
+        import duckdb
+
+        unit = parse_unit(request)
+        token = extract_token_from_context(context)
+        # Assuming matching requires write access or a specific scope
+        validate_token_for_write(unit, token, context)
+
+        url_unmatched = unit.payload.get("unmatched_url") or unit.payload.get("url_unmatched")
+        url_canonical = unit.payload.get("canonical_url") or unit.payload.get("url_canonical")
+        url_leftovers_put = unit.payload.get("leftovers_put_url") or unit.payload.get("url_leftovers_put")
+
+        if not url_unmatched or not url_canonical or not url_leftovers_put:
+            raise ValueError(
+                "unmatched_url, canonical_url, and leftovers_put_url are required in payload"
+            )
+
+        logger.info("Running MatchDuckDB on Presigned S3 URLs.")
+
+        try:
+            import httpx
+
+            # Local transient in-memory DB to avoid concurrency collisions
+            conn = duckdb.connect(":memory:")
+            conn.execute("INSTALL httpfs;")
+            conn.execute("LOAD httpfs;")
+
+            # 1. Exact Matches (SKU/EAN to UPC, or exact Title to Title)
+            query_exact = """
+                SELECT
+                    u.supplier_id,
+                    u.dealer_code,
+                    c.site_id,
+                    'exact' as match_type,
+                    1.0 as confidence
+                FROM read_parquet(?) as u
+                JOIN read_parquet(?) as c
+                ON (u.sku != '' AND u.sku = c.upc)
+                OR (u.ean != '' AND u.ean = c.upc)
+                OR (LOWER(u.name) = LOWER(c.title))
+            """
+            exact_matches = conn.execute(query_exact, [url_unmatched, url_canonical]).fetchdf()
+            matches_dict = exact_matches.to_dict("records")
+
+            # Find the unmatched UUIDs (leftovers)
+            query_leftovers = """
+                SELECT u.*
+                FROM read_parquet(?) as u
+                LEFT JOIN read_parquet(?) as c
+                ON (u.sku != '' AND u.sku = c.upc)
+                OR (u.ean != '' AND u.ean = c.upc)
+                OR (LOWER(u.name) = LOWER(c.title))
+                WHERE c.site_id IS NULL
+            """
+            leftovers_df = conn.execute(query_leftovers, [url_unmatched, url_canonical]).fetchdf()
+            leftovers_dict = leftovers_df.to_dict("records")
+
+            conn.close()
+
+            # Send the voluminous JSON list back to Cloudflare R2 using the Presigned PUT URL
+            async with httpx.AsyncClient() as client:
+                resp = await client.put(
+                    url_leftovers_put,
+                    content=json.dumps(leftovers_dict),
+                    headers={"Content-Type": "application/json"},
+                    timeout=300.0,
+                )
+                resp.raise_for_status()
+
+        except Exception as e:
+            logger.error(f"DuckDB Matching failed: {e}")
+            raise RuntimeError(f"DuckDB Matching failed: {e}")
+
+        logger.info(
+            f"MatchDuckDB found {len(matches_dict)} exact matches. Leftovers: {len(leftovers_dict)}."
+        )
+
+        return make_response(
+            payload={
+                "duckdb_matches": matches_dict,
+                "duckdb_leftovers_count": len(leftovers_dict),
+            },
+            parent_unit=unit,
+            provenance=["brain:commerce:match_duckdb"],
+        )
+
 
 __all__ = ["CommerceHandlersMixin"]

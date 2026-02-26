@@ -1,0 +1,44 @@
+    <!-- Debug Stages Panel -->
+    <div x-show="openDebugPanel" x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+        @keyup.escape.window="openDebugPanel = false">
+        
+        <div class="bg-white dark:bg-[#1e1e2e] w-[600px] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" 
+             @click.away="openDebugPanel = false"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0 scale-95"
+             x-transition:enter-end="opacity-100 scale-100">
+            
+            <div class="border-b border-gray-200 dark:border-gray-700 p-4 bg-gray-50 dark:bg-[#181825]">
+                <h3 class="text-md font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="bug" class="w-4 h-4 text-gray-500"></i>
+                    Debug Matcher Stages
+                </h3>
+            </div>
+            
+            <div class="p-4 space-y-4 flex-1 overflow-y-auto">
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                    Run individual matching stages manually to observe their outputs.
+                </p>
+                
+                <div class="flex flex-wrap gap-2">
+                    <button @click="runStage('heuristic')" :disabled="runningStage" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium rounded transition-colors disabled:opacity-50">0. Fast Heuristics</button>
+                    <button @click="runStage('export')" :disabled="runningStage" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded transition-colors disabled:opacity-50">1. Export to S3</button>
+                    <button @click="runStage('duckdb')" :disabled="runningStage" class="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-medium rounded transition-colors disabled:opacity-50">2. Run DuckDB</button>
+                    <button @click="runStage('save')" :disabled="runningStage" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-medium rounded transition-colors disabled:opacity-50">3. Save Exact Matches</button>
+                    <button @click="runStage('rlm')" :disabled="runningStage" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium rounded transition-colors disabled:opacity-50">4. Run RLM Model</button>
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Execution Log</label>
+                    <pre class="w-full bg-gray-900 text-green-400 p-2 text-xs rounded-md h-[40vh] overflow-auto" x-text="stageLogs"></pre>
+                </div>
+            </div>
+            
+            <div class="border-t border-gray-200 dark:border-gray-700 p-4 bg-gray-50 dark:bg-[#181825] flex justify-end gap-2">
+                <button @click="openDebugPanel = false" class="px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>

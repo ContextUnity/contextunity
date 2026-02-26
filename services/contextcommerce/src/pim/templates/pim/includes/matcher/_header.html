@@ -1,0 +1,32 @@
+    <!-- Top Action Bar -->
+    <div class="bg-white dark:bg-[#181825] border-b border-gray-200 dark:border-gray-700 px-4 py-3 flex items-center justify-between z-10">
+        <div>
+            <h1 class="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <i data-lucide="bot" class="w-5 h-5 text-indigo-500"></i>
+                AI Matcher Panel
+            </h1>
+            <p class="text-xs text-gray-500 mt-1">Review pending matches from Data Engineering, or trigger RLM Deep AI Matching.</p>
+        </div>
+        
+        <div class="flex gap-2 items-center">
+            <!-- TABS -->
+            <div class="flex bg-gray-100 dark:bg-[#2b2b3b] p-1 rounded-md text-sm shadow-inner items-center mr-2">
+                <button @click="setStatus('pending_review')" :class="currentStatus === 'pending_review' ? 'bg-white dark:bg-[#1e1e2e] shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'" class="px-3 py-1 font-medium rounded transition-colors">Pending</button>
+                <button @click="setStatus('matched')" :class="currentStatus === 'matched' ? 'bg-white dark:bg-[#1e1e2e] shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'" class="px-3 py-1 font-medium rounded transition-colors">Matched</button>
+                <button @click="setStatus('unmatched')" :class="currentStatus === 'unmatched' ? 'bg-white dark:bg-[#1e1e2e] shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'" class="px-3 py-1 font-medium rounded transition-colors">Unmatched</button>
+            </div>
+
+            <button @click="openDebugPanel = true"
+                class="px-3 py-1.5 bg-gray-600 hover:bg-gray-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
+                <i data-lucide="bug" class="w-4 h-4"></i> Debug Stages
+            </button>
+            <button @click="approveSelected()" x-show="currentStatus === 'pending_review'"
+                class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
+                <i data-lucide="check-circle" class="w-4 h-4"></i> Approve Selected
+            </button>
+            <button @click="openActionPanel = true"
+                class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
+                <i data-lucide="zap" class="w-4 h-4"></i> Run Deep Matcher
+            </button>
+        </div>
+    </div>

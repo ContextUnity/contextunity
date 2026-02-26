@@ -5,24 +5,26 @@
 {% endblock %}
 
 {% block pim_center %}
-<div class="flex items-center gap-2 mx-auto w-full max-w-md">
-    <div class="relative flex-1">
-        <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
-        <input type="text" id="search-input"
-            class="w-full h-7 pl-8 pr-3 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md focus:border-accent-500 focus:ring-1 focus:ring-accent-500/30 outline-none transition-colors dark:text-gray-200"
-            placeholder="Search products...">
-    </div>
+<div class="flex flex-col gap-1 mx-auto w-full max-w-3xl">
+    {% include "pim/shared/_filters_bar.html" with show_dealer_filter=True show_brand_filter=True show_status_filter=True %}
 </div>
 {% endblock %}
 
 {% block pim_right %}
 <span
-    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400 whitespace-nowrap">
-    <i data-lucide="box" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>{{ stats.total }}
+    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400 whitespace-nowrap"
+    title="Каталог: {{ stats.standalone }} самостійних + {{ stats.parents }} з варіантами = {{ stats.catalog }} позицій (всього {{ stats.total }} з children)">
+    <i data-lucide="box" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>{{ stats.catalog }}
 </span>
 <span
-    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400 whitespace-nowrap">
-    <i data-lucide="git-branch" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>{{ stats.parents }}
+    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 whitespace-nowrap"
+    title="{{ stats.parents }} батьківських товарів з {{ stats.children }} варіантами">
+    <i data-lucide="git-branch" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>{{ stats.parents }} <span class="opacity-60">/ {{ stats.children }}</span>
+</span>
+<span
+    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 whitespace-nowrap"
+    title="{{ stats.with_price }} товарів з ціною з {{ stats.total }} загалом ({{ stats.price_pct }}%)">
+    <i data-lucide="tag" class="w-3 h-3 inline-block mr-0.5 align-[-2px]"></i>{{ stats.with_price }} <span class="opacity-60">₴</span>
 </span>
 {% endblock %}
 

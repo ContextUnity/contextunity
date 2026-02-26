@@ -1,0 +1,146 @@
+<div class="flex items-center gap-2">
+    <div class="relative flex-1">
+        <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input type="text" id="shared-search-input"
+            class="w-full h-7 pl-8 pr-3 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md focus:border-accent-500 focus:ring-1 focus:ring-accent-500/30 outline-none transition-colors dark:text-gray-200"
+            placeholder="Space=AND  ,=OR  +=add  -=exclude  >/<=stock">
+    </div>
+    {% if show_dealer_filter %}
+    <select id="shared-dealer-filter"
+        class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
+        style="min-width:120px;">
+        <option value="">All Dealers</option>
+    </select>
+    {% endif %}
+    {% if show_brand_filter %}
+    <select id="shared-brand-filter"
+        class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
+        style="min-width:120px;">
+        <option value="">All Brands</option>
+    </select>
+    {% endif %}
+    {% if show_status_filter %}
+    <select id="shared-status-filter"
+        class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
+        style="min-width:110px;">
+        <option value="">All Statuses</option>
+    </select>
+    {% endif %}
+    <button id="shared-btn-save-search"
+        class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
+        title="Save current search">
+        <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
+    </button>
+    <button id="shared-btn-clear"
+        class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
+        title="Clear filters">
+        <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+    </button>
+</div>
+<div id="shared-saved-searches" class="flex flex-wrap gap-1 min-h-0 empty:hidden"></div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    const searchEl = document.getElementById("shared-search-input");
+    const dealerEl = document.getElementById("shared-dealer-filter");
+    const brandEl = document.getElementById("shared-brand-filter");
+    const statusEl = document.getElementById("shared-status-filter");
+    const clearBtn = document.getElementById("shared-btn-clear");
+
+    function getStorage(key) { return localStorage.getItem(key) || ""; }
+    function setStorage(key, val) { 
+        if (val) localStorage.setItem(key, val); 
+        else localStorage.removeItem(key);
+    }
+
+    if (searchEl) searchEl.value = getStorage("pim_search");
+    
+    // Defer selects restoring until options are actually populated by page AJAX, or restore immediately
+    function restoreSelects() {
+        if (dealerEl && getStorage("pim_dealer")) dealerEl.value = getStorage("pim_dealer");
+        if (brandEl && getStorage("pim_brand")) brandEl.value = getStorage("pim_brand");
+        if (statusEl && getStorage("pim_status")) statusEl.value = getStorage("pim_status");
+    }
+
+    // Call restore initially
+    restoreSelects();
+
+    // Trigger events when changed
+    const triggerChange = () => {
+        if (searchEl) setStorage("pim_search", searchEl.value);
+        if (dealerEl) setStorage("pim_dealer", dealerEl.value);
+        if (brandEl) setStorage("pim_brand", brandEl.value);
+        if (statusEl) setStorage("pim_status", statusEl.value);
+        window.dispatchEvent(new Event("pim-filters-changed"));
+    };
+
+    if (searchEl) searchEl.addEventListener("input", triggerChange);
+    if (dealerEl) dealerEl.addEventListener("change", triggerChange);
+    if (brandEl) brandEl.addEventListener("change", triggerChange);
+    if (statusEl) statusEl.addEventListener("change", triggerChange);
+
+    if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+            if (searchEl) searchEl.value = "";
+            if (dealerEl) dealerEl.value = "";
+            if (brandEl) brandEl.value = "";
+            if (statusEl) statusEl.value = "";
+            triggerChange();
+        });
+    }
+
+    const STORAGE_KEY = 'pim_saved_searches';
+    let savedSearches = [];
+    try { savedSearches = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch(e){}
+
+    function renderSavedSearches() {
+        const container = document.getElementById('shared-saved-searches');
+        if (!container) return;
+        container.innerHTML = '';
+        savedSearches.forEach((q, idx) => {
+            const el = document.createElement('div');
+            el.className = 'flex items-center gap-1 bg-white dark:bg-[#1e1e2e] border border-gray-200 dark:border-gray-600 rounded-md px-2 py-0.5 text-xs shadow-sm cursor-pointer hover:border-accent-400 transition-colors';
+            el.innerHTML = `
+                <span class="text-gray-700 dark:text-gray-300 truncate max-w-[150px]" title="${q.replace(/"/g, '&quot;')}">${q}</span>
+                <span class="delete text-gray-400 hover:text-red-500 ml-1">×</span>
+            `;
+            el.addEventListener('click', (e) => {
+                if (e.target.closest('.delete')) {
+                    savedSearches.splice(idx, 1);
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSearches));
+                    renderSavedSearches();
+                } else {
+                    if (searchEl) {
+                        searchEl.value = savedSearches[idx];
+                        searchEl.dispatchEvent(new Event('input')); 
+                    }
+                }
+            });
+            container.appendChild(el);
+        });
+    }
+
+    renderSavedSearches();
+    
+    const saveBtn = document.getElementById("shared-btn-save-search");
+    if(saveBtn) {
+        saveBtn.addEventListener('click', () => {
+            const q = (searchEl ? searchEl.value : '').trim();
+            if (q && !savedSearches.includes(q)) {
+                savedSearches.push(q);
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSearches));
+                renderSavedSearches();
+            }
+        });
+    }
+
+    // Expose method to re-apply after AJAX loads options
+    window.pimRestoreSharedFilters = restoreSelects;
+    window.pimGetSharedFilters = () => ({
+        search: searchEl ? searchEl.value : getStorage("pim_search"),
+        dealer: dealerEl ? dealerEl.value : getStorage("pim_dealer"),
+        brand: brandEl ? brandEl.value : getStorage("pim_brand"),
+        status: statusEl ? statusEl.value : getStorage("pim_status"),
+    });
+});
+</script>

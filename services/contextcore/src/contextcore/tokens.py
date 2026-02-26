@@ -320,6 +320,7 @@ _BRAIN_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
         Permissions.MEMORY_READ,
         Permissions.MEMORY_WRITE,
         Permissions.TRACE_WRITE,
+        Permissions.WORKER_EXECUTE,
     ),
     "worker": (
         Permissions.BRAIN_READ,
@@ -327,6 +328,7 @@ _BRAIN_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
         Permissions.MEMORY_READ,
         Permissions.MEMORY_WRITE,
         Permissions.TRACE_WRITE,
+        Permissions.WORKER_EXECUTE,
     ),
     "view": (
         Permissions.BRAIN_READ,
@@ -338,6 +340,7 @@ _BRAIN_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
         Permissions.BRAIN_WRITE,
         Permissions.MEMORY_READ,
         Permissions.TRACE_WRITE,
+        Permissions.WORKER_EXECUTE,
     ),
     "zero": (Permissions.TRACE_WRITE,),
 }

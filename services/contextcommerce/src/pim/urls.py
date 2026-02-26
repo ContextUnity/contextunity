@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from .views import matcher
 
 app_name = "pim"
 
@@ -114,4 +115,13 @@ urlpatterns = [
     path("dealers/api/", views.dealers_api, name="dealers_api"),
     path("dealers/<str:code>/", views.dealer_edit_view, name="dealer_edit"),
     path("dealers/<str:code>/api/", views.dealer_detail_api, name="dealer_detail_api"),
+    # AI Matcher (Human-In-The-Loop)
+    path("matcher/", matcher.matcher_view, name="matcher_view"),
+    path("matcher/api/pending/", matcher.pending_matches_api, name="matcher_pending_api"),
+    path("matcher/api/approve/", matcher.approve_matches_api, name="matcher_approve_api"),
+    path("matcher/api/reject/", matcher.reject_matches_api, name="matcher_reject_api"),
+    path("matcher/api/assign/", matcher.manual_assign_api, name="matcher_assign_api"),
+    path("matcher/api/dispatch/", matcher.dispatch_workflow_api, name="matcher_dispatch_api"),
+    path("matcher/api/run_stage/", matcher.run_stage_api, name="matcher_run_stage_api"),
+    path("matcher/api/stats/", matcher.matcher_stats_api, name="matcher_stats_api"),
 ]

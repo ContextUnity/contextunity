@@ -3,41 +3,7 @@
 
 {% block pim_center %}
 <div class="flex flex-col gap-1 mx-auto w-full max-w-3xl">
-    <div class="flex items-center gap-2">
-        <div class="relative flex-1">
-            <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
-            <input type="text" id="search-input"
-                class="w-full h-7 pl-8 pr-3 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md focus:border-accent-500 focus:ring-1 focus:ring-accent-500/30 outline-none transition-colors dark:text-gray-200"
-                placeholder="Space=AND  ,=OR  +=add  -=exclude  >/<=stock">
-        </div>
-        <select id="dealer-filter"
-            class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
-            style="min-width:120px;">
-            <option value="">All Dealers</option>
-        </select>
-        <select id="brand-filter"
-            class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
-            style="min-width:120px;">
-            <option value="">All Brands</option>
-        </select>
-        <select id="status-filter"
-            class="h-7 text-xs bg-transparent border border-gray-200 dark:border-gray-600 rounded-md px-2 focus:border-accent-500 outline-none dark:text-gray-200"
-            style="min-width:110px;">
-            <option value="">All Statuses</option>
-        </select>
-        <button id="btn-save-search"
-            class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
-            title="Save current search">
-            <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
-        </button>
-        <button id="btn-clear"
-            class="h-7 w-7 flex items-center justify-center rounded-md border border-gray-200 dark:border-gray-600 text-gray-400 hover:text-accent-500 hover:border-accent-400 transition-colors"
-            title="Clear filters">
-            <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
-        </button>
-    </div>
-    <!-- Saved searches -->
-    <div id="saved-searches" class="flex flex-wrap gap-1 min-h-0 empty:hidden"></div>
+    {% include "pim/shared/_filters_bar.html" with show_dealer_filter=True show_brand_filter=True show_status_filter=True %}
 </div>
 {% endblock %}
 
@@ -385,10 +351,10 @@
 
                 const dataSource = {
                     getRows(params) {
-                        const search = document.getElementById('search-input').value;
-                        const dealer = document.getElementById('dealer-filter').value;
-                        const brand = document.getElementById('brand-filter').value;
-                        const status = document.getElementById('status-filter').value;
+                        const search = document.getElementById('shared-search-input').value;
+                        const dealer = document.getElementById('shared-dealer-filter').value;
+                        const brand = document.getElementById('shared-brand-filter').value;
+                        const status = document.getElementById('shared-status-filter').value;
                         const qp = new URLSearchParams({
                             startRow: params.startRow, endRow: params.endRow,
                             search, dealer, brand, status,
@@ -436,78 +402,30 @@
 
                 let searchTimeout;
                 const refresh = () => { clearTimeout(searchTimeout); searchTimeout = setTimeout(() => { if (self.gridApi) self.gridApi.purgeInfiniteCache(); }, 300); };
-                document.getElementById('search-input').addEventListener('input', refresh);
-                document.getElementById('dealer-filter').addEventListener('change', refresh);
-                document.getElementById('brand-filter').addEventListener('change', refresh);
-                document.getElementById('status-filter').addEventListener('change', refresh);
-                document.getElementById('btn-clear').addEventListener('click', () => {
-                    document.getElementById('search-input').value = '';
-                    document.getElementById('dealer-filter').value = '';
-                    document.getElementById('brand-filter').value = '';
-                    document.getElementById('status-filter').value = '';
-                    refresh();
-                });
+                
+                window.addEventListener("pim-filters-changed", refresh);
+                
                 document.getElementById('btn-refresh').addEventListener('click', refresh);
                 document.getElementById('btn-export').addEventListener('click', () => {
                     if (self.gridApi) self.gridApi.exportDataAsCsv({ fileName: 'stock-export.csv' });
                 });
 
-                // ─── Saved Searches ───
-                const STORAGE_KEY = 'pim_stock_saved_searches';
-                let savedSearches = [];
-                try {
-                    const raw = localStorage.getItem(STORAGE_KEY);
-                    savedSearches = raw ? JSON.parse(raw) : [];
-                } catch (e) { savedSearches = []; }
-
-                function renderSavedSearches() {
-                    const container = document.getElementById('saved-searches');
-                    if (!container) return;
-                    container.innerHTML = '';
-                    savedSearches.forEach((q, idx) => {
-                        const chip = document.createElement('div');
-                        chip.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-accent-100 dark:bg-accent-500/20 text-accent-600 dark:text-accent-400 cursor-pointer hover:bg-accent-200 dark:hover:bg-accent-500/30 transition-colors';
-                        chip.dataset.index = idx;
-                        chip.innerHTML = `<span>${esc(q)}</span><button class="delete ml-0.5 text-accent-400 hover:text-red-500" data-action="delete"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>`;
-                        container.appendChild(chip);
-                    });
-                }
-                renderSavedSearches();
-
-                document.getElementById('btn-save-search').addEventListener('click', () => {
-                    const q = (document.getElementById('search-input').value || '').trim();
-                    if (q && !savedSearches.includes(q)) {
-                        savedSearches.push(q);
-                        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSearches));
-                        renderSavedSearches();
-                    }
-                });
-
-                document.getElementById('saved-searches').addEventListener('click', (e) => {
-                    const chip = e.target.closest('[data-index]');
-                    if (!chip) return;
-                    const idx = parseInt(chip.dataset.index, 10);
-                    if (e.target.closest('.delete')) {
-                        savedSearches.splice(idx, 1);
-                        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedSearches));
-                        renderSavedSearches();
-                    } else {
-                        document.getElementById('search-input').value = savedSearches[idx];
-                        refresh();
-                    }
-                });
+                // Saved Searches logic has been moved to _filters_bar.html
             },
 
             loadFilters() {
                 fetch('/pim/stock/api/filters/')
                     .then(r => r.json())
                     .then(data => {
-                        const ds = document.getElementById('dealer-filter');
-                        data.dealers.forEach(d => { const o = document.createElement('option'); o.value = d.code; o.textContent = d.name; ds.appendChild(o); });
-                        const bs = document.getElementById('brand-filter');
-                        data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
-                        const ss = document.getElementById('status-filter');
-                        data.statuses.forEach(s => { const o = document.createElement('option'); o.value = s[0]; o.textContent = s[1]; ss.appendChild(o); });
+                        const ds = document.getElementById('shared-dealer-filter');
+                        if (ds) data.dealers.forEach(d => { const o = document.createElement('option'); o.value = d.code; o.textContent = d.name; ds.appendChild(o); });
+                        const bs = document.getElementById('shared-brand-filter');
+                        if (bs) data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
+                        const ss = document.getElementById('shared-status-filter');
+                        if (ss) data.statuses.forEach(s => { const o = document.createElement('option'); o.value = s[0]; o.textContent = s[1]; ss.appendChild(o); });
+                        
+                        // Restore from global filters
+                        if (window.pimRestoreSharedFilters) window.pimRestoreSharedFilters();
                     });
             },
         };
