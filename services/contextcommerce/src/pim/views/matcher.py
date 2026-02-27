@@ -26,6 +26,7 @@ def _serialize_canonical_product(cp):
         "category": cat_name,
     }
 
+
 @require_http_methods(["GET"])
 def matcher_view(request):
     """Renders the HTML shell and AG-Grid container for the AI Matcher panel."""
@@ -53,12 +54,16 @@ def matcher_view(request):
         .order_by("brand__name")
     )
 
-    return render(request, "pim/matcher.html", {
-        "unmatched_count": unmatched_count,
-        "pending_review_count": pending_review_count,
-        "dealers": dealers,
-        "brands": brands,
-    })
+    return render(
+        request,
+        "pim/matcher.html",
+        {
+            "unmatched_count": unmatched_count,
+            "pending_review_count": pending_review_count,
+            "dealers": dealers,
+            "brands": brands,
+        },
+    )
 
 
 @api_view(["GET"])
@@ -103,30 +108,36 @@ def pending_matches_api(request):
         page = queryset[start_row:end_row]
 
         for dp in page:
-            rows.append({
-                "id": dp.id,
-                "dealer_name": dp.dealer.name if dp.dealer else str(dp.dealer_id),
-                "brand": str(dp.brand) if dp.brand else "",
-                "category": dp.category,
-                "name": dp.name,
-                "sku": dp.sku,
-                "variant": dp.variant,
-                "quantity": dp.quantity,
-                "price_retail_uah": str(dp.price_retail_uah) if dp.price_retail_uah else None,
-                "matching_status": "unmatched",
-            })
+            rows.append(
+                {
+                    "id": dp.id,
+                    "dealer_name": dp.dealer.name if dp.dealer else str(dp.dealer_id),
+                    "brand": str(dp.brand) if dp.brand else "",
+                    "category": dp.category,
+                    "name": dp.name,
+                    "sku": dp.sku,
+                    "variant": dp.variant,
+                    "quantity": dp.quantity,
+                    "price_retail_uah": str(dp.price_retail_uah) if dp.price_retail_uah else None,
+                    "matching_status": "unmatched",
+                }
+            )
 
-        return JsonResponse({
-            "rows": rows,
-            "lastRow": total if len(rows) < limit else -1,
-            "totalRowCount": total,
-        })
-
+        return JsonResponse(
+            {
+                "rows": rows,
+                "lastRow": total if len(rows) < limit else -1,
+                "totalRowCount": total,
+            }
+        )
 
     # Default (pending_review, matched) uses DealerProduct
     if status_filter == "matched":
-        queryset = DealerProduct.objects.filter(matching_status="matched", canonical_product__isnull=False)
-    else: # pending_review
+        queryset = DealerProduct.objects.filter(
+            matching_status__in=["matched", "manual", "approved"],
+            canonical_product__isnull=False,
+        )
+    else:  # pending_review
         queryset = DealerProduct.objects.filter(matching_status="pending_review")
 
     if dealer_filter:
@@ -134,7 +145,28 @@ def pending_matches_api(request):
     if brand_filter:
         queryset = queryset.filter(brand__name__iexact=brand_filter)
 
-    queryset = queryset.select_related("canonical_product", "dealer").prefetch_related("canonical_product__categories").order_by("-matching_confidence", "id")
+    queryset = queryset.select_related("canonical_product", "dealer").prefetch_related("canonical_product__categories")
+
+    # ── Server-side sorting (AG Grid sends sortField + sortDir) ──
+    sort_field = request.GET.get("sortField", "")
+    sort_dir = request.GET.get("sortDir", "asc")
+    SORT_MAP = {
+        "matching_confidence": "matching_confidence",
+        "matching_status": "matching_status",
+        "name": "name",
+        "sku": "sku",
+        "dealer_name": "dealer__name",
+        "brand": "brand__name",
+        "quantity": "quantity",
+        "price_retail_uah": "price_retail_uah",
+    }
+    if sort_field in SORT_MAP:
+        order = SORT_MAP[sort_field]
+        if sort_dir == "desc":
+            order = f"-{order}"
+        queryset = queryset.order_by(order, "id")
+    else:
+        queryset = queryset.order_by("-matching_confidence", "id")
 
     # Search filter
     if search_query:
@@ -152,27 +184,46 @@ def pending_matches_api(request):
     for dp in page:
         suggested = _serialize_canonical_product(dp.canonical_product)
 
-        rows.append({
-            "id": dp.id,
-            "dealer_name": dp.dealer.name if dp.dealer else str(dp.dealer_id),
-            "sku": dp.sku,
-            "name": dp.name,
-            "variant": dp.variant,
-            "quantity": dp.quantity,
-            "brand": str(dp.brand) if dp.brand else "",
-            "category": dp.category,
-            "price_retail_uah": str(dp.price_retail_uah) if dp.price_retail_uah else None,
-            "matching_status": dp.matching_status,
-            "matching_confidence": dp.matching_confidence,
-            "matching_notes": dp.matching_notes,
-            "suggested_product": suggested,
-        })
+        # For pending_review: canonical_product is None, read proposed Oscar ID from notes
+        if not suggested and dp.matching_status == "pending_review" and dp.matching_notes:
+            import re as _re
 
-    return JsonResponse({
-        "rows": rows,
-        "lastRow": total if len(rows) < limit else -1,
-        "totalRowCount": total,
-    })
+            m = _re.search(r"proposed_oscar_id:(\d+)", dp.matching_notes)
+            if m:
+                from django.apps import apps
+
+                Product = apps.get_model("catalogue", "Product")
+                try:
+                    proposed = Product.objects.prefetch_related("categories").get(pk=int(m.group(1)))
+                    suggested = _serialize_canonical_product(proposed)
+                except Product.DoesNotExist:
+                    pass
+
+        rows.append(
+            {
+                "id": dp.id,
+                "dealer_name": dp.dealer.name if dp.dealer else str(dp.dealer_id),
+                "sku": dp.sku,
+                "name": dp.name,
+                "variant": dp.variant,
+                "quantity": dp.quantity,
+                "brand": str(dp.brand) if dp.brand else "",
+                "category": dp.category,
+                "price_retail_uah": str(dp.price_retail_uah) if dp.price_retail_uah else None,
+                "matching_status": dp.matching_status,
+                "matching_confidence": dp.matching_confidence,
+                "matching_notes": dp.matching_notes,
+                "suggested_product": suggested,
+            }
+        )
+
+    return JsonResponse(
+        {
+            "rows": rows,
+            "lastRow": total if len(rows) < limit else -1,
+            "totalRowCount": total,
+        }
+    )
 
 
 @api_view(["POST"])
@@ -180,27 +231,50 @@ def approve_matches_api(request):
     """
     Approve AI-suggested matches (pending_review → approved).
 
-    The canonical_product FK is already set by the AI matcher.
-    This just confirms the human's approval.
+    Reads the proposed Oscar product ID from matching_notes and sets canonical_product.
     """
     try:
-        body = json.loads(request.body)
+        body = request.data
         ids = body.get("ids", [])
         if not ids:
             return JsonResponse({"status": "error", "message": "No IDs provided."}, status=400)
 
-        updated = DealerProduct.objects.filter(
-            id__in=ids,
-        ).update(
-            matching_status="matched",
-            status="matched"
-        )
+        import re
 
-        return JsonResponse({
-            "status": "ok",
-            "message": f"Approved {updated} matches.",
-            "approved": updated,
-        })
+        from django.apps import apps
+
+        Product = apps.get_model("catalogue", "Product")
+        approved = 0
+        errors = []
+
+        for dp in DealerProduct.objects.filter(id__in=ids, matching_status="pending_review"):
+            # Extract proposed_oscar_id from matching_notes
+            oscar_id = None
+            if dp.matching_notes:
+                m = re.search(r"proposed_oscar_id:(\d+)", dp.matching_notes)
+                if m:
+                    oscar_id = int(m.group(1))
+
+            if oscar_id:
+                try:
+                    Product.objects.get(pk=oscar_id)
+                except Product.DoesNotExist:
+                    errors.append(f"Oscar product {oscar_id} not found for DP {dp.id}")
+                    continue
+                dp.canonical_product_id = oscar_id
+            dp.matching_status = "approved"
+            dp.status = "matched"
+            dp.save(update_fields=["canonical_product", "matching_status", "status", "updated_at"])
+            approved += 1
+
+        return JsonResponse(
+            {
+                "status": "ok",
+                "message": f"Approved {approved} matches.",
+                "approved": approved,
+                "errors": errors,
+            }
+        )
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
@@ -213,7 +287,7 @@ def reject_matches_api(request):
     Clears the canonical_product FK so the product goes back to unmatched.
     """
     try:
-        body = json.loads(request.body)
+        body = request.data
         ids = body.get("ids", [])
         if not ids:
             return JsonResponse({"status": "error", "message": "No IDs provided."}, status=400)
@@ -227,11 +301,13 @@ def reject_matches_api(request):
             canonical_product=None,
         )
 
-        return JsonResponse({
-            "status": "ok",
-            "message": f"Rejected {updated} matches.",
-            "rejected": updated,
-        })
+        return JsonResponse(
+            {
+                "status": "ok",
+                "message": f"Rejected {updated} matches.",
+                "rejected": updated,
+            }
+        )
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
@@ -240,13 +316,14 @@ def reject_matches_api(request):
 def manual_assign_api(request):
     """
     Manually assign an Oscar Product (canonical_product_id) to a DealerProduct.
-    Sets matching_status to 'matched'.
+    Sets matching_status to 'manual' so RLM can learn from human assignments.
     """
     from django.apps import apps
+
     Product = apps.get_model("catalogue", "Product")
 
     try:
-        body = json.loads(request.body)
+        body = request.data
         dealer_product_id = body.get("dealer_product_id")
         oscar_product_id = body.get("oscar_product_id")
 
@@ -258,7 +335,7 @@ def manual_assign_api(request):
         if oscar_product_id:
             cp = Product.objects.get(id=oscar_product_id)
             dp.canonical_product_id = cp.id
-            dp.matching_status = "matched"
+            dp.matching_status = "manual"
             dp.status = "matched"
             dp.matching_notes = "Manually assigned by operator."
             dp.matching_confidence = 1.0
@@ -266,13 +343,15 @@ def manual_assign_api(request):
         else:
             # Unlink explicit
             dp.canonical_product_id = None
-            dp.matching_status = "unmatched"
+            dp.matching_status = "pending"
             dp.status = "raw"
             dp.matching_notes = "Manually unlinked by operator."
             dp.matching_confidence = 0.0
             message = "Successfully unlinked."
 
-        dp.save(update_fields=["canonical_product_id", "matching_status", "status", "matching_notes", "matching_confidence"])
+        dp.save(
+            update_fields=["canonical_product_id", "matching_status", "status", "matching_notes", "matching_confidence"]
+        )
 
         return JsonResponse({"status": "ok", "message": message})
     except DealerProduct.DoesNotExist:
@@ -284,54 +363,148 @@ def manual_assign_api(request):
 
 
 @api_view(["POST"])
+def wrong_match_api(request):
+    """
+    Record a wrong match — stores the reason in matching_notes for RLM learning,
+    but resets the product to not_matched so it re-enters the matching pool.
+
+    The WRONG: prefix in matching_notes is used by export_manual_matches to
+    feed negative examples to the AI.
+    """
+    try:
+        body = request.data
+        ids = body.get("ids", [])
+        reason = body.get("reason", "").strip()
+
+        if not ids:
+            return JsonResponse({"status": "error", "message": "No IDs provided."}, status=400)
+        if not reason:
+            return JsonResponse({"status": "error", "message": "Please provide a reason."}, status=400)
+
+        products = DealerProduct.objects.filter(id__in=ids)
+        updated = 0
+        for dp in products:
+            old_match = dp.canonical_product.title if dp.canonical_product else "none"
+            dp.matching_status = "not_matched"
+            dp.matching_notes = f"WRONG: {reason} (was: {old_match})"
+            dp.canonical_product = None
+            dp.matching_confidence = 0.0
+            dp.save(update_fields=["matching_status", "matching_notes", "canonical_product", "matching_confidence"])
+            updated += 1
+
+        return JsonResponse(
+            {
+                "status": "ok",
+                "message": f"Marked {updated} as wrong match.",
+                "updated": updated,
+            }
+        )
+    except Exception as e:
+        return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
+
+@api_view(["POST"])
 def dispatch_workflow_api(request):
     """
     Triggers the Matcher graph via Router's ExecuteAgent gRPC.
 
-    Router runs the LangGraph matcher graph directly — no Worker needed.
-    The graph calls Commerce tools via BiDi stream and Brain via gRPC.
-
-    PIM is a trusted admin zone — generates a service token server-side.
+    Runs in a background thread — returns immediately with accepted status.
+    Progress is tracked via file-based store and polled by the PIM UI.
     """
+    import threading
+
     try:
-        body = json.loads(request.body)
+        body = request.data
         custom_prompt = body.get("custom_prompt", "")
         dealer_code = body.get("dealer_code", "")
         target_brand = body.get("target_brand", "")
+        force_not_matched = body.get("force_not_matched", False)
 
         # Try HTTP token first (API clients), fallback to service token (PIM UI)
         token = extract_token_from_http_request(request)
         if not token:
             from contextcore.tokens import get_brain_service_token
+
             token = get_brain_service_token("commerce")
 
         tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
 
-        async def _execute_graph():
-            from contextcore.sdk import RouterClient
+        def _run_in_background():
+            import asyncio
 
-            async with RouterClient(token=token) as client:
-                resp = await client.execute_agent(
-                    agent_name="matcher",
-                    payload={
-                        "tenant_id": tenant_id,
-                        "dealer_code": dealer_code,
-                        "target_brand": target_brand,
-                        "custom_prompt": custom_prompt,
-                    },
-                    target_project=tenant_id
-                )
-                return resp
+            async def _execute_graph():
+                from contextcore.sdk import RouterClient
 
-        result = async_to_sync(_execute_graph)()
+                async with RouterClient(token=token) as client:
+                    # Read project-scoped RLM config for the matcher
+                    from django.conf import settings
 
-        return JsonResponse({
-            "status": "accepted",
-            "message": "Matcher graph executed via Router.",
-            "result": result,
-        })
+                    rlm_api_key = getattr(settings, "MATCHER_RLM_API_KEY", "")
+                    rlm_model = getattr(settings, "MATCHER_RLM_MODEL", "")
+
+                    resp = await client.execute_agent(
+                        graph_name="rlm_bulk_matcher",
+                        payload={
+                            "tenant_id": tenant_id,
+                            "dealer_code": dealer_code,
+                            "target_brand": target_brand,
+                            "custom_prompt": custom_prompt,
+                            "rlm_api_key": rlm_api_key,
+                            "rlm_model": rlm_model,
+                            "force_not_matched": force_not_matched,
+                        },
+                        tenant_id=tenant_id,
+                    )
+                    return resp
+
+            loop = asyncio.new_event_loop()
+            try:
+                loop.run_until_complete(_execute_graph())
+            except Exception as exc:
+                import traceback
+
+                traceback.print_exc()
+                # Report error to progress store so UI stops spinning
+                try:
+                    import time
+
+                    from src.mcp.tools._matcher_progress import append_event, get_latest_run_id
+
+                    rid = get_latest_run_id()
+                    if rid:
+                        err_msg = str(exc)
+                        if "Cancelling all calls" in err_msg or "StatusCode.UNAVAILABLE" in err_msg:
+                            err_msg = "З'єднання з сервером перервано або скасовано (Router unavailable)."
+                        else:
+                            err_msg = f"Помилка: {err_msg[:200]}"
+
+                        append_event(
+                            rid,
+                            {
+                                "ts": time.time(),
+                                "event": "stage",
+                                "stage": "rlm",
+                                "status": "error",
+                                "message": err_msg,
+                            },
+                        )
+                except Exception:
+                    pass
+            finally:
+                loop.close()
+
+        thread = threading.Thread(target=_run_in_background, daemon=True)
+        thread.start()
+
+        return JsonResponse(
+            {
+                "status": "accepted",
+                "message": "Matcher started in the background.",
+            }
+        )
     except Exception as e:
         import traceback
+
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": f"Dispatch failed: {str(e)}"}, status=500)
 
@@ -343,17 +516,19 @@ def run_stage_api(request):
     State is persisted in /tmp/matcher_state.json.
     """
     try:
-        body = json.loads(request.body)
+        body = request.data
         stage = body.get("stage")
         tenant_id = body.get("tenant_id", "traverse")
         dealer_code = body.get("dealer_code", "")
         target_brand = body.get("target_brand", "")
         search_query = body.get("search_query", "")
+        force_not_matched = body.get("force_not_matched", False)
 
         state_file = "/tmp/matcher_state.json"
 
         def _load_state():
             import os
+
             if os.path.exists(state_file):
                 try:
                     with open(state_file, "r") as f:
@@ -372,6 +547,7 @@ def run_stage_api(request):
             # Bypass StreamExecutor/Router requirement for local debugging
             from src.mcp.tools import registry
             from src.modules.matcher.activities import execute_duckdb_match
+
             tools = registry.tools
 
             heuristic_semantic_match = tools.get("heuristic_semantic_match")
@@ -381,13 +557,17 @@ def run_stage_api(request):
             if stage == "heuristic":
                 if not heuristic_semantic_match:
                     return {"error": "heuristic_semantic_match tool not found in registry"}
-                res = await heuristic_semantic_match(tenant_id=tenant_id, dealer=dealer_code, brand=target_brand, search_query=search_query)
+                res = await heuristic_semantic_match(
+                    tenant_id=tenant_id, dealer=dealer_code, brand=target_brand, search_query=search_query
+                )
                 return res
 
             elif stage == "export":
                 if not export_catalogs_as_parquet:
                     return {"error": "export_catalogs_as_parquet tool not found in registry"}
-                res = await export_catalogs_as_parquet(dealer=dealer_code, brand=target_brand)
+                res = await export_catalogs_as_parquet(
+                    dealer=dealer_code, brand=target_brand, force_not_matched=force_not_matched
+                )
                 state.update(res)
                 _save_state(state)
                 return res
@@ -396,10 +576,7 @@ def run_stage_api(request):
                 if "unmatched_url" not in state:
                     return {"error": "No unmatched_url in state. Run 'export' stage first."}
                 res = await execute_duckdb_match(
-                    tenant_id,
-                    state["unmatched_url"],
-                    state["canonical_url"],
-                    state["leftovers_put_url"]
+                    tenant_id, state["unmatched_url"], state["canonical_url"], state["leftovers_put_url"]
                 )
                 filtered_res = {k: v for k, v in res.items() if k != "duckdb_matches"}
                 state["duckdb_matches"] = res.get("duckdb_matches", [])
@@ -423,29 +600,33 @@ def run_stage_api(request):
                     }
                     for m in matches
                 ]
-                import json as json_lib
                 if not bulk_link_products:
                     return {"error": "bulk_link_products tool not found in registry"}
-                # Call local tool directly
-                payload_str = json_lib.dumps(matches_payload)
-                result = await bulk_link_products(json_payload=payload_str, mode="exact")
+                result = await bulk_link_products(matches=matches_payload, mode="exact")
                 return result
 
+            elif stage == "rlm":
+                # RLM runs via dispatch_workflow_api (fire-and-forget), not here
+                return {"error": "Use /pim/matcher/api/dispatch/ for RLM matching"}
+
             else:
-                return {"error": "Invalid or rlm stage not supported via local-only endpoint"}
+                return {"error": f"Unknown stage: {stage}"}
 
         result = async_to_sync(_run_stage)()
 
         if "error" in result:
-             return JsonResponse({"status": "error", "message": result["error"]}, status=400)
+            return JsonResponse({"status": "error", "message": result["error"]}, status=400)
 
-        return JsonResponse({
-            "status": "ok",
-            "message": f"Stage '{stage}' executed successfully.",
-            "result": result,
-        })
+        return JsonResponse(
+            {
+                "status": "ok",
+                "message": f"Stage '{stage}' executed successfully.",
+                "result": result,
+            }
+        )
     except Exception as e:
         import traceback
+
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": f"Stage {stage} failed: {str(e)}"}, status=500)
 
@@ -458,6 +639,7 @@ def matcher_stats_api(request):
         return JsonResponse({"error": "Brand required"}, status=400)
 
     from django.apps import apps
+
     Product = apps.get_model("catalogue", "Product")
 
     supplier_total = DealerProduct.objects.filter(brand__name__iexact=brand).count()
@@ -469,9 +651,57 @@ def matcher_stats_api(request):
 
     percent = (matched / supplier_total * 100) if supplier_total > 0 else 0
 
-    return JsonResponse({
-        "supplier_count": supplier_total,
-        "site_count": site_total,
-        "matched_count": matched,
-        "percent": round(percent, 1)
-    })
+    return JsonResponse(
+        {
+            "supplier_count": supplier_total,
+            "site_count": site_total,
+            "matched_count": matched,
+            "percent": round(percent, 1),
+        }
+    )
+
+
+@api_view(["GET"])
+def matcher_progress_api(request):
+    """Poll matcher progress events.
+
+    Query params:
+        run_id: specific run (empty = latest)
+        since: event index to fetch from (for incremental polling)
+    """
+    from src.mcp.tools._matcher_progress import get_events
+
+    run_id = request.GET.get("run_id", "")
+    since = int(request.GET.get("since", 0))
+
+    resolved_run_id, events = get_events(run_id, since)
+
+    return JsonResponse(
+        {
+            "run_id": resolved_run_id,
+            "events": events,
+            "next_since": since + len(events),
+        }
+    )
+
+
+@api_view(["POST"])
+def matcher_progress_clear_api(request):
+    """Clear the current run's progress data."""
+    from src.mcp.tools._matcher_progress import clear_run, get_latest_run_id
+
+    run_id = get_latest_run_id()
+    if run_id:
+        clear_run(run_id)
+    return JsonResponse({"ok": True})
+
+
+@api_view(["POST"])
+def matcher_progress_abort_api(request):
+    """Signal an active matcher run to abort gracefully."""
+    from src.mcp.tools._matcher_progress import get_latest_run_id, set_abort
+
+    run_id = get_latest_run_id()
+    if run_id:
+        set_abort(run_id)
+    return JsonResponse({"ok": True})

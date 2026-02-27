@@ -120,8 +120,12 @@ urlpatterns = [
     path("matcher/api/pending/", matcher.pending_matches_api, name="matcher_pending_api"),
     path("matcher/api/approve/", matcher.approve_matches_api, name="matcher_approve_api"),
     path("matcher/api/reject/", matcher.reject_matches_api, name="matcher_reject_api"),
+    path("matcher/api/wrong/", matcher.wrong_match_api, name="matcher_wrong_match_api"),
     path("matcher/api/assign/", matcher.manual_assign_api, name="matcher_assign_api"),
     path("matcher/api/dispatch/", matcher.dispatch_workflow_api, name="matcher_dispatch_api"),
     path("matcher/api/run_stage/", matcher.run_stage_api, name="matcher_run_stage_api"),
     path("matcher/api/stats/", matcher.matcher_stats_api, name="matcher_stats_api"),
+    path("matcher/api/progress/", matcher.matcher_progress_api, name="matcher_progress_api"),
+    path("matcher/api/progress/clear/", matcher.matcher_progress_clear_api, name="matcher_progress_clear_api"),
+    path("matcher/api/progress/abort/", matcher.matcher_progress_abort_api, name="matcher_progress_abort_api"),
 ]

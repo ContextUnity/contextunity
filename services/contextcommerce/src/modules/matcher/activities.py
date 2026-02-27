@@ -68,7 +68,8 @@ async def execute_duckdb_match(
     """Call Brain to execute DuckDB matching over S3 Presigned Parquet URLs."""
     logger.info("[Matcher] execute_duckdb_match | tenant=%s", tenant_id)
 
-    async with BrainClient() as client:
+    token = get_brain_service_token("commerce")
+    async with BrainClient(token=token) as client:
         response = await client.match_duckdb(
             tenant_id=tenant_id,
             unmatched_url=unmatched_url,
@@ -137,7 +138,9 @@ async def execute_router_rlm_match(
                 resp.raise_for_status()
                 leftovers = resp.json()
         except Exception as e:
-            logger.warning("Failed to fetch leftovers from S3 (URL might be expired). Will use BiDi fallback. Error: %s", e)
+            logger.warning(
+                "Failed to fetch leftovers from S3 (URL might be expired). Will use BiDi fallback. Error: %s", e
+            )
             leftovers = []
 
     if not leftovers:

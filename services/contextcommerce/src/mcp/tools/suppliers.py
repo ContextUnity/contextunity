@@ -276,6 +276,7 @@ def register(mcp):
         dealer: str = "",
         brand: str = "",
         limit: int = 50000,
+        force_not_matched: bool = False,
     ) -> dict:
         """Export a large batch of unmatched supplier products for RLM matching.
 
@@ -286,27 +287,59 @@ def register(mcp):
             dealer: Filter by dealer code.
             brand: Filter by brand name.
             limit: Max results (default 50000).
+            force_not_matched: If True, include not_matched products regardless of skip logic.
 
         Returns:
             dict with 'total_exported' and 'products' list.
         """
 
         def _export():
+            from django.apps import apps
+            from django.db.models import Max
+
             from src.harvester.models import DealerProduct
 
-            qs = DealerProduct.objects.filter(
-                canonical_product__isnull=True, status__in=["raw", "enriched", "enriching", "error"]
-            ).select_related("dealer", "brand")
+            Product = apps.get_model("catalogue", "Product")
+
+            qs = (
+                DealerProduct.objects.filter(
+                    canonical_product__isnull=True,
+                )
+                .exclude(
+                    matching_status="pending_review",
+                )
+                .select_related("dealer", "brand")
+            )
 
             if dealer:
                 qs = qs.filter(dealer__code=dealer)
             if brand:
                 qs = qs.filter(brand__name__iexact=brand)
 
+            # Decide whether to skip not_matched products
+            # Skip ONLY if BOTH sides unchanged AND force_not_matched is False
+            skip_not_matched = False
+            if brand and not force_not_matched:
+                latest_oscar_date = Product.objects.filter(brand__name__iexact=brand).aggregate(
+                    max_date=Max("date_updated")
+                )["max_date"]
+
+                has_pending_suppliers = qs.filter(matching_status="pending").exists()
+
+                if latest_oscar_date and not has_pending_suppliers:
+                    oldest_not_matched = qs.filter(matching_status="not_matched").aggregate(oldest=Max("updated_at"))[
+                        "oldest"
+                    ]
+                    if oldest_not_matched and oldest_not_matched >= latest_oscar_date:
+                        skip_not_matched = True
+
             qs = qs.order_by("-updated_at")[:limit]
 
             results = []
             for dp in qs:
+                if skip_not_matched and dp.matching_status == "not_matched":
+                    continue
+
                 results.append(
                     {
                         "id": dp.id,
@@ -331,6 +364,7 @@ def register(mcp):
     async def export_catalogs_as_parquet(
         dealer: str = "",
         brand: str = "",
+        force_not_matched: bool = False,
     ) -> dict:
         """Export both the Canonical Catalog and Unmatched Dealer products to S3 as Parquet files.
 
@@ -376,17 +410,42 @@ def register(mcp):
             )
 
             # 1. Unmatched Dealer Products
-            qs_unmatched = DealerProduct.objects.filter(
-                canonical_product__isnull=True, status__in=["raw", "enriched", "enriching", "error"]
-            ).select_related("dealer", "brand")
+            from django.db.models import Max
+
+            qs_unmatched = (
+                DealerProduct.objects.filter(
+                    canonical_product__isnull=True,
+                )
+                .exclude(
+                    matching_status="pending_review",
+                )
+                .select_related("dealer", "brand")
+            )
 
             if dealer:
                 qs_unmatched = qs_unmatched.filter(dealer__code=dealer)
             if brand:
                 qs_unmatched = qs_unmatched.filter(brand__name__iexact=brand)
 
+            # Same bidirectional skip logic as export_unmatched_products
+            skip_not_matched = False
+            if brand and not force_not_matched:
+                latest_oscar_date = Product.objects.filter(brand__name__iexact=brand).aggregate(
+                    max_date=Max("date_updated")
+                )["max_date"]
+                has_pending = qs_unmatched.filter(matching_status="pending").exists()
+                if latest_oscar_date and not has_pending:
+                    oldest_nm = qs_unmatched.filter(matching_status="not_matched").aggregate(oldest=Max("updated_at"))[
+                        "oldest"
+                    ]
+                    if oldest_nm and oldest_nm >= latest_oscar_date:
+                        skip_not_matched = True
+
             unmatched_data = []
             for dp in qs_unmatched:
+                if skip_not_matched and dp.matching_status == "not_matched":
+                    continue
+
                 unmatched_data.append(
                     {
                         "id": dp.id,
@@ -410,8 +469,8 @@ def register(mcp):
                 ).to_parquet(b1, index=False)
             b1.seek(0)
 
-            # 2. Canonical Site Catalog
-            qs_canonical = Product.objects.all()
+            # 2. Canonical Site Catalog (exclude parent products — only standalone + child)
+            qs_canonical = Product.objects.exclude(structure="parent")
             canonical_data = []
             for p in qs_canonical:
                 canonical_data.append(
