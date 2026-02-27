@@ -1,32 +1,71 @@
     <!-- Top Action Bar -->
-    <div class="bg-white dark:bg-[#181825] border-b border-gray-200 dark:border-gray-700 px-4 py-3 flex items-center justify-between z-10">
-        <div>
+    <div class="bg-white dark:bg-[#181825] border-b border-gray-200 dark:border-gray-700 px-4 py-3 flex items-center z-10">
+        <!-- Left: Title -->
+        <div class="shrink-0">
             <h1 class="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                 <i data-lucide="bot" class="w-5 h-5 text-indigo-500"></i>
                 AI Matcher Panel
             </h1>
-            <p class="text-xs text-gray-500 mt-1">Review pending matches from Data Engineering, or trigger RLM Deep AI Matching.</p>
+            <p class="text-xs text-gray-500 mt-0.5">Review pending matches or trigger RLM Deep AI Matching.</p>
         </div>
         
-        <div class="flex gap-2 items-center">
-            <!-- TABS -->
+        <!-- Center: Action Buttons -->
+        <div class="flex-1 flex items-center justify-center gap-2">
+            <button @click="approveSelected()" x-show="currentStatus === 'pending_review'"
+                class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
+                <i data-lucide="check-circle" class="w-4 h-4"></i> Approve
+            </button>
+            <button @click="wrongMatchSelected()" x-show="currentStatus === 'pending_review' || currentStatus === 'matched'"
+                class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
+                <i data-lucide="x-octagon" class="w-4 h-4"></i> Wrong Match
+            </button>
+        </div>
+
+        <!-- Right: Tabs + Match Products -->
+        <div class="flex gap-2 items-center shrink-0">
             <div class="flex bg-gray-100 dark:bg-[#2b2b3b] p-1 rounded-md text-sm shadow-inner items-center mr-2">
                 <button @click="setStatus('pending_review')" :class="currentStatus === 'pending_review' ? 'bg-white dark:bg-[#1e1e2e] shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'" class="px-3 py-1 font-medium rounded transition-colors">Pending</button>
                 <button @click="setStatus('matched')" :class="currentStatus === 'matched' ? 'bg-white dark:bg-[#1e1e2e] shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'" class="px-3 py-1 font-medium rounded transition-colors">Matched</button>
                 <button @click="setStatus('unmatched')" :class="currentStatus === 'unmatched' ? 'bg-white dark:bg-[#1e1e2e] shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'" class="px-3 py-1 font-medium rounded transition-colors">Unmatched</button>
             </div>
 
-            <button @click="openDebugPanel = true"
-                class="px-3 py-1.5 bg-gray-600 hover:bg-gray-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
-                <i data-lucide="bug" class="w-4 h-4"></i> Debug Stages
-            </button>
-            <button @click="approveSelected()" x-show="currentStatus === 'pending_review'"
-                class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
-                <i data-lucide="check-circle" class="w-4 h-4"></i> Approve Selected
-            </button>
             <button @click="openActionPanel = true"
                 class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
-                <i data-lucide="zap" class="w-4 h-4"></i> Run Deep Matcher
+                <i data-lucide="sparkles" class="w-4 h-4"></i> Match Products
             </button>
+        </div>
+    </div>
+
+    <!-- Wrong Match Reason Modal -->
+    <div x-show="wrongMatchModalOpen" x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+        @keyup.escape.window="wrongMatchModalOpen = false">
+        <div class="bg-white dark:bg-[#1e1e2e] w-[440px] rounded-xl shadow-2xl overflow-hidden" @click.away="wrongMatchModalOpen = false"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0 scale-95"
+             x-transition:enter-end="opacity-100 scale-100">
+            <div class="border-b border-gray-200 dark:border-gray-700 p-4 bg-gray-50 dark:bg-[#181825]">
+                <h3 class="text-md font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="x-octagon" class="w-4 h-4 text-red-500"></i>
+                    Wrong Match
+                    <span class="text-xs font-normal text-gray-400" x-text="wrongMatchIds.length + ' selected'"></span>
+                </h3>
+            </div>
+            <div class="p-4 space-y-3">
+                <p class="text-sm text-gray-600 dark:text-gray-400">Опишіть, чому цей матч неправильний. RLM врахує це при наступному запуску.</p>
+                <textarea x-model="wrongMatchReason" rows="3" autofocus
+                    class="w-full bg-white dark:bg-[#181825] border border-gray-300 dark:border-gray-700 rounded-md p-2.5 text-sm text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none resize-none placeholder-gray-400"
+                    placeholder="Наприклад: 'Різні розміри — supplier XL, oscar L' або 'Зовсім інший продукт'"></textarea>
+            </div>
+            <div class="border-t border-gray-200 dark:border-gray-700 p-3 bg-gray-50 dark:bg-[#181825] flex justify-end gap-2">
+                <button @click="wrongMatchModalOpen = false"
+                    class="px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
+                    Скасувати
+                </button>
+                <button @click="submitWrongMatch()"
+                    class="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg shadow transition-colors">
+                    Підтвердити
+                </button>
+            </div>
         </div>
     </div>

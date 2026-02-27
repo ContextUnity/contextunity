@@ -4,11 +4,22 @@
     function matcherApp() {
         return {
             openActionPanel: false,
-            openDebugPanel: false,
             dispatching: false,
             runningStage: false,
-            stageLogs: 'Awaiting execution...\n',
+            runningStageType: '',
             rlmPrompt: '',
+            
+            // Pipeline stage toggles (checkboxes, default: on)
+            stageHeuristic: true,
+            stageDuckdb: true,
+            stageRlm: true,
+            forceNotMatched: false,
+            
+            // Progress polling
+            progressEvents: [],
+            progressRunId: '',
+            progressSince: 0,
+            _pollTimer: null,
             rowCount: 0,
             gridOptions: null,
             currentStatus: 'unmatched',
@@ -331,6 +342,7 @@
                 });
                 
                 this.loadFilters();
+                this.restoreProgress();
                 
                 this.gridOptions = {
                     columnDefs: this.getColumnDefs(),
@@ -343,7 +355,7 @@
                     onCellClicked: (e) => {
                         if (!e.data) return;
                         // Click on Oscar Product title → open product detail modal
-                        if (e.column.colId === 'suggested_product' && this.currentStatus !== 'unmatched') {
+                        if (e.column.colId === 'oscar_product' && this.currentStatus !== 'unmatched') {
                             const sp = e.data.suggested_product;
                             if (sp && sp.id) this.openProductDetail(sp.id);
                         }
@@ -487,13 +499,12 @@
                     const cfg = {
                         pending_review: { color: '#d97706', label: 'Pending' },
                         matched:        { color: '#059669', label: 'Matched' },
+                        manual:         { color: '#2563eb', label: 'Manual' },
+                        approved:       { color: '#059669', label: 'Approved' },
+                        wrong_match:    { color: '#ef4444', label: 'Wrong' },
                         unmatched:      { color: '#6b7280', label: 'Unmatched' },
                     }[params.value] || { color: '#6b7280', label: params.value };
-                    let html = `<span style="color:${cfg.color};font-weight:600">${cfg.label}</span>`;
-                    if (params.data && params.data.matching_confidence != null) {
-                        html += ` <span style="color:#9ca3af;font-size:10px">${(params.data.matching_confidence * 100).toFixed(0)}%</span>`;
-                    }
-                    return html;
+                    return `<span style="color:${cfg.color};font-weight:600">${cfg.label}</span>`;
                 };
 
                 if (this.currentStatus === 'unmatched') {
@@ -520,13 +531,7 @@
                     { headerName: "ID", field: "id", width: 55, pinned: 'left' },
                     { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
                     { headerName: "Brand", field: "brand", width: 90, filter: true },
-                    { headerName: "Oscar UPC", field: "suggested_product", width: 130,
-                        valueGetter: (params) => {
-                            const sp = params.data && params.data.suggested_product;
-                            return sp ? sp.upc : '';
-                        }
-                    },
-                    { headerName: "Oscar Product", field: "suggested_product", flex: 1, minWidth: 200, 
+                    { headerName: "Oscar Product", field: "suggested_product", colId: "oscar_product", flex: 1, minWidth: 200, 
                         cellRenderer: titleLinkRenderer,
                         valueGetter: (params) => {
                             const sp = params.data && params.data.suggested_product;
@@ -537,7 +542,21 @@
                             return sp ? `${sp.title} | UPC: ${sp.upc || 'N/A'} | Cat: ${sp.category || 'N/A'}` : '';
                         }
                     },
-                    { headerName: "Status", field: "matching_status", width: 130, cellRenderer: statusRenderer, checkboxSelection: true, headerCheckboxSelection: true },
+                    { headerName: "Oscar UPC", field: "suggested_product", colId: "oscar_upc", width: 130,
+                        valueGetter: (params) => {
+                            const sp = params.data && params.data.suggested_product;
+                            return sp ? sp.upc : '';
+                        }
+                    },
+                    { headerName: "Status", field: "matching_status", width: 100, cellRenderer: statusRenderer, checkboxSelection: true, headerCheckboxSelection: true },
+                    { headerName: "%", field: "matching_confidence", width: 60, sortable: true,
+                        cellRenderer: (params) => {
+                            if (params.value == null) return '';
+                            const pct = Math.round(params.value * 100);
+                            const color = pct >= 80 ? '#059669' : pct >= 50 ? '#d97706' : '#ef4444';
+                            return `<span style="color:${color};font-weight:600;font-size:11px">${pct}%</span>`;
+                        }
+                    },
                     { headerName: "SKU", field: "sku", width: 130, filter: true },
                     { headerName: "Supplier Product", field: "name", flex: 1, minWidth: 180, filter: true,
                         cellRenderer: (params) => {
@@ -565,18 +584,6 @@
                             editBtn.addEventListener('mouseenter', () => editBtn.style.color = '#d97706');
                             editBtn.addEventListener('mouseleave', () => editBtn.style.color = '#9ca3af');
                             
-                            // Unlink cross button
-                            const unlinkBtn = document.createElement('button');
-                            unlinkBtn.style.cssText = 'background:none;border:none;cursor:pointer;color:#ef4444;font-size:12px;padding:0 2px;flex-shrink:0;line-height:1';
-                            unlinkBtn.title = 'Unlink match';
-                            unlinkBtn.innerHTML = '✕';
-                            unlinkBtn.addEventListener('click', (e) => {
-                                e.stopPropagation();
-                                if(!confirm('Are you sure you want to unlink this product? It will go to the Unmatched tab.')) return;
-                                this.confirmAssignInline(params.data.id, null);
-                            });
-                            
-                            textState.appendChild(unlinkBtn);
                             textState.appendChild(editBtn);
                             container.appendChild(textState);
                             
@@ -635,6 +642,12 @@
                         if (this.brandFilter) url.searchParams.append('brand', this.brandFilter);
                         if (this.searchFilter) url.searchParams.append('search', this.searchFilter);
                         
+                        // Server-side sorting
+                        if (params.sortModel && params.sortModel.length > 0) {
+                            url.searchParams.append('sortField', params.sortModel[0].colId);
+                            url.searchParams.append('sortDir', params.sortModel[0].sort);
+                        }
+                        
                         // Basic filtering from AG Grid columns
                         if (params.filterModel && Object.keys(params.filterModel).length > 0) {
                              const filterKey = Object.keys(params.filterModel)[0];
@@ -664,7 +677,16 @@
                         'X-CSRFToken': this.getCookie('csrftoken')
                     },
                     body: JSON.stringify(payload)
-                }).then(res => res.json());
+                }).then(res => {
+                    if (!res.ok) {
+                        return res.text().then(text => {
+                            let msg = `HTTP ${res.status}`;
+                            try { msg = JSON.parse(text).message || msg; } catch(e) { msg += ': ' + text.substring(0, 200); }
+                            throw new Error(msg);
+                        });
+                    }
+                    return res.json();
+                });
             },
 
             refreshGrid() {
@@ -693,50 +715,307 @@
                 }).catch(err => alert("Request failed: " + err));
             },
 
-            dispatchWorkflow() {
-                if(this.dispatching) return;
-                this.dispatching = true;
-                
-                this.apiPost('/pim/matcher/api/dispatch/', { 
-                    custom_prompt: this.rlmPrompt,
-                    dealer_code: this.dealerFilter,
-                    target_brand: this.brandFilter
-                })
-                .then(data => {
-                    this.dispatching = false;
-                    this.openActionPanel = false;
-                    this.rlmPrompt = '';
-                    alert('Temporal Workflow Dispatched Successfully.\nStatus: ' + data.message);
-                })
-                .catch(err => {
-                    this.dispatching = false;
-                    alert('Dispatch Failed: ' + err);
-                });
+            // Wrong Match flow
+            wrongMatchIds: [],
+            wrongMatchReason: '',
+            wrongMatchModalOpen: false,
+
+            wrongMatchSelected() {
+                const selectedRows = this.gridOptions.api.getSelectedRows();
+                if (selectedRows.length === 0) {
+                    alert('Select rows first.');
+                    return;
+                }
+                this.wrongMatchIds = selectedRows.map(row => row.id);
+                this.wrongMatchReason = '';
+                this.wrongMatchModalOpen = true;
             },
 
-            runStage(stageName) {
-                if(this.runningStage) return;
-                this.runningStage = true;
-                this.stageLogs = `[${new Date().toLocaleTimeString()}] Starting stage: ${stageName}...\n` + this.stageLogs;
-                
-                this.apiPost('/pim/matcher/api/run_stage/', { 
+            submitWrongMatch() {
+                if (!this.wrongMatchReason.trim()) {
+                    alert('Please enter the reason.');
+                    return;
+                }
+                this.apiPost('/pim/matcher/api/wrong/', {
+                    ids: this.wrongMatchIds,
+                    reason: this.wrongMatchReason,
+                }).then(data => {
+                    this.wrongMatchModalOpen = false;
+                    this.refreshGrid();
+                }).catch(err => alert("Request failed: " + err));
+            },
+
+            // ─── Progress computed views ───
+            get stageEvents() {
+                const map = {};
+                for (const ev of this.progressEvents) {
+                    if (ev.event === 'stage') map[ev.stage] = ev;
+                }
+                return Object.values(map);
+            },
+            get brandEvents() {
+                const map = {};
+                for (const ev of this.progressEvents) {
+                    if (ev.event === 'brand') map[ev.brand] = ev;
+                }
+                return Object.values(map);
+            },
+            get brandsDoneCount() {
+                return this.brandEvents.filter(b => b.status === 'done' || b.status === 'skipped' || b.status === 'error').length;
+            },
+            get brandsTotalCount() {
+                // Get latest brands_total from any event
+                let total = 0;
+                for (const ev of this.progressEvents) {
+                    if (ev.brands_total > total) total = ev.brands_total;
+                }
+                return total;
+            },
+
+            dispatchWorkflow() {
+                this.runPipeline();
+            },
+
+            /** Run a local stage via API and return a Promise. */
+            _runStageApi(stageName) {
+                return this.apiPost('/pim/matcher/api/run_stage/', { 
                     stage: stageName, 
                     tenant_id: 'traverse',
                     dealer_code: this.dealerFilter,
                     target_brand: this.brandFilter,
-                    search_query: this.searchFilter
-                })
-                .then(data => {
-                    this.runningStage = false;
-                    const resultStr = JSON.stringify(data.result, null, 2)
-                    this.stageLogs = `[${new Date().toLocaleTimeString()}] Stage ${stageName} Finished.\nStatus: ${data.message}\nResult:\n${resultStr}\n\n` + this.stageLogs;
-                    // Trigger AG-Grid refresh
-                    this.init(); // Soft reset on data changed is simpler or we can just try refreshServerSide
-                })
-                .catch(err => {
-                    this.runningStage = false;
-                    this.stageLogs = `[${new Date().toLocaleTimeString()}] Stage ${stageName} Failed: ${err}\n\n` + this.stageLogs;
+                    search_query: this.searchFilter,
+                    force_not_matched: this.forceNotMatched,
                 });
+            },
+
+            /** Full stop and reset. */
+            stopRun() {
+                this._aborted = true;
+                this.stopPolling();
+                this.dispatching = false;
+                this.runningStage = false;
+                this.runningStageType = '';
+                
+                // Signal backend to stop processing via graceful abort
+                this.apiPost('/pim/matcher/api/progress/abort/', {}).catch(() => {});
+            },
+
+            /** Run all selected pipeline stages sequentially. */
+            async runPipeline() {
+                if (this.runningStage) return;
+                this.runningStage = true;
+                this.openActionPanel = true;
+                this.clearProgress();
+
+                this._aborted = false;
+
+                try {
+                    // 1. Heuristic (local)
+                    if (this.stageHeuristic) {
+                        this.runningStageType = 'heuristic';
+                        const idx = this._addLog('Попередній пошук…');
+                        const res = await this._runStageApi('heuristic');
+                        this._updateLog(idx, 'done', `Попередній пошук: ${res.message}`, res.result);
+                    }
+
+                    // 2. DuckDB pipeline: export → duckdb → save (single line)
+                    if (this.stageDuckdb) {
+                        this.runningStageType = 'duckdb';
+                        const idx = this._addLog('Глибокий пошук…');
+                        this._updateLog(idx, 'running', 'Глибокий пошук: експорт…');
+                        await this._runStageApi('export');
+                        this._updateLog(idx, 'running', 'Глибокий пошук: аналіз…');
+                        const duckRes = await this._runStageApi('duckdb');
+                        this._updateLog(idx, 'running', 'Глибокий пошук: збереження…');
+                        await this._runStageApi('save');
+                        this._updateLog(idx, 'done', `Глибокий пошук: ${duckRes.message}`, duckRes.result);
+                    }
+
+                    // 3. RLM AI (via Router, background)
+                    if (this.stageRlm) {
+                        this.runningStageType = 'rlm';
+                        this.startPolling();
+                        
+                        await this.apiPost('/pim/matcher/api/dispatch/', { 
+                            custom_prompt: this.rlmPrompt,
+                            dealer_code: this.dealerFilter,
+                            target_brand: this.brandFilter,
+                            force_not_matched: this.forceNotMatched,
+                        });
+                        // Dispatch accepted — polling handles the rest
+                        this.dispatching = true;
+                        this.runningStage = false;
+                        this.runningStageType = '';
+                        return;
+                    }
+
+                    this.refreshGrid();
+                } catch (err) {
+                    this.addLogEntry('error', `Помилка: ${err}`);
+                } finally {
+                    this.runningStage = false;
+                    this.runningStageType = '';
+                }
+            },
+
+            /** Add a running log entry. Returns its index for later update. */
+            _addLog(message) {
+                const idx = this.progressEvents.length;
+                this.progressEvents.push({
+                    ts: Date.now() / 1000,
+                    event: 'log',
+                    status: 'running',
+                    message: message,
+                    extra: '',
+                });
+                this._scrollLog();
+                return idx;
+            },
+
+            /** Update a log entry in-place by index. */
+            _updateLog(idx, status, message, data) {
+                if (idx >= 0 && idx < this.progressEvents.length) {
+                    const ev = this.progressEvents[idx];
+                    ev.status = status;
+                    ev.message = message;
+                    ev.extra = data ? JSON.stringify(data) : '';
+                    ev.ts = Date.now() / 1000;
+                }
+                this._scrollLog();
+            },
+
+            /** Legacy: add a standalone log entry (used by error handler). */
+            addLogEntry(status, message, data) {
+                this.progressEvents.push({
+                    ts: Date.now() / 1000,
+                    event: 'log',
+                    status: status,
+                    message: message,
+                    extra: data ? JSON.stringify(data) : '',
+                });
+                this._scrollLog();
+            },
+
+            _scrollLog() {
+                if (!this.openActionPanel) return;
+                this.$nextTick(() => {
+                    const el = document.getElementById('progress-scroll');
+                    if (el) {
+                        el.scrollTop = el.scrollHeight;
+                        if (window.lucide) lucide.createIcons({nodes: [el]});
+                    }
+                });
+            },
+
+            startPolling() {
+                this.stopPolling();
+                this._pollTimer = setInterval(() => this.pollProgress(), 5000);
+                // Pause when tab hidden
+                if (!this._visHandler) {
+                    this._visHandler = () => {
+                        if (document.hidden) {
+                            this.stopPolling();
+                        } else if (this.dispatching) {
+                            this.startPolling();
+                        }
+                    };
+                    document.addEventListener('visibilitychange', this._visHandler);
+                }
+            },
+            stopPolling() {
+                if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
+            },
+            _pollInFlight: false,
+            pollProgress() {
+                if (this._pollInFlight || document.hidden) return;
+                this._pollInFlight = true;
+
+                const url = new URL('/pim/matcher/api/progress/', window.location.origin);
+                if (this.progressRunId) url.searchParams.append('run_id', this.progressRunId);
+                url.searchParams.append('since', this.progressSince);
+                
+                fetch(url)
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.run_id && !this.progressRunId) this.progressRunId = data.run_id;
+                        if (data.events && data.events.length) {
+                            // Append in-place, cap at 200
+                            for (const ev of data.events) {
+                                this.progressEvents.push(ev);
+                            }
+                            if (this.progressEvents.length > 200) {
+                                this.progressEvents.splice(0, this.progressEvents.length - 200);
+                            }
+                            this.progressSince = data.next_since;
+                            // Only update DOM if panel is open
+                            if (this.openActionPanel) {
+                                this.$nextTick(() => {
+                                    const logEl = document.getElementById('progress-scroll');
+                                    if (logEl) {
+                                        logEl.scrollTop = logEl.scrollHeight;
+                                        if (window.lucide) lucide.createIcons({nodes: [logEl]});
+                                    }
+                                });
+                            }
+                        }
+                        // Detect completion
+                        const rlmStage = this.stageEvents.find(e => e.stage === 'rlm');
+                        if (rlmStage && (rlmStage.status === 'done' || rlmStage.status === 'error')) {
+                            this.stopPolling();
+                            this.dispatching = false;
+                            this.refreshGrid();
+                        }
+                        // Safety: stale timeout (no new events for 5 min → likely Router disconnect)
+                        if (data.events && data.events.length) {
+                            this._lastEventAt = Date.now();
+                        } else if (this._lastEventAt && (Date.now() - this._lastEventAt) > 300000) {
+                            this.stopPolling();
+                            this.dispatching = false;
+                            this.addLogEntry('error', 'Втрачено зв\'язок з Router: немає подій 5 хв. Перезапустіть.');
+                        }
+                    })
+                    .catch(() => {})
+                    .finally(() => { this._pollInFlight = false; });
+            },
+
+            /** Restore progress from server on page load. */
+            restoreProgress() {
+                const url = new URL('/pim/matcher/api/progress/', window.location.origin);
+                url.searchParams.append('since', '0');
+                
+                fetch(url)
+                    .then(r => r.json())
+                    .then(data => {
+                        if (!data.run_id || !data.events || !data.events.length) return;
+                        
+                        this.progressRunId = data.run_id;
+                        // Cap restored events at 200
+                        this.progressEvents = data.events.slice(-200);
+                        this.progressSince = data.next_since;
+                        
+                        // Check if run is still active
+                        const rlmStage = this.stageEvents.find(e => e.stage === 'rlm');
+                        if (rlmStage && rlmStage.status === 'running') {
+                            this.dispatching = true;
+                            this.startPolling();
+                        }
+                    })
+                    .catch(() => {});
+            },
+
+            clearProgress() {
+                this.progressEvents = [];
+                this.progressRunId = '';
+                this.progressSince = 0;
+            },
+            
+            clearLogs() {
+                this.stopRun();
+                this.clearProgress();
+                fetch('/pim/matcher/api/progress/clear/', {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]')?.value || ''},
+                }).catch(() => {});
             },
             
             loadFilters() {
