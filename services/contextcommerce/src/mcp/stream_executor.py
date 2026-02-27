@@ -1,7 +1,7 @@
 """Bidi stream executor — connects to Router's ToolExecutorStream.
 
 ContextCommerce registers as a remote tool executor via a bidirectional gRPC stream.
-When Router needs to execute tools (e.g. `export_unmatched_products`), it sends 
+When Router needs to execute tools (e.g. `export_unmatched_products`), it sends
 the request through the stream, Commerce executes locally, and returns results.
 
 Usage:
@@ -91,7 +91,8 @@ def _run_stream_loop(
             except Exception as e:
                 logger.warning(
                     "Re-registration failed (session #%d): %s — aborting session...",
-                    session, _format_grpc_error(e),
+                    session,
+                    _format_grpc_error(e),
                 )
                 time.sleep(delay)
                 delay = min(delay * 2, _RECONNECT_DELAY_MAX)
@@ -112,6 +113,7 @@ def _format_grpc_error(e: Exception) -> str:
     """Format gRPC error into a concise one-liner."""
     try:
         import grpc
+
         if isinstance(e, grpc.RpcError):
             code = e.code().name if hasattr(e.code(), "name") else str(e.code())
             details = e.details() or "no details"
@@ -206,7 +208,9 @@ def _run_stream(
             elif action == "_registered":
                 logger.info("Stream authenticated by Router (session #%d)", session)
             elif action == "error":
-                logger.warning("Router stream returned error (session #%d): %s", session, payload.get("error", "unknown"))
+                logger.warning(
+                    "Router stream returned error (session #%d): %s", session, payload.get("error", "unknown")
+                )
             else:
                 logger.warning("Unknown action '%s' (session #%d)", action, session)
 
@@ -257,13 +261,19 @@ def _handle_execute(
 
         logger.info(
             "Result (session #%d) | req=%s... time=%dms keys=%s",
-            session, request_id[:8], elapsed_ms, list(result.keys()),
+            session,
+            request_id[:8],
+            elapsed_ms,
+            list(result.keys()),
         )
     except Exception as e:
         elapsed_ms = int((time.time() - start) * 1000)
         logger.error(
             "Failed (session #%d) | req=%s... error=%s time=%dms",
-            session, request_id[:8], str(e), elapsed_ms,
+            session,
+            request_id[:8],
+            str(e),
+            elapsed_ms,
         )
         result = {
             "action": "error",

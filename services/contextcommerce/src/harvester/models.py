@@ -170,10 +170,11 @@ class DealerProduct(models.Model):
         ("pending", "Pending Matching"),
         ("pending_review", "Pending Human Review"),  # AI found candidate → awaiting approval
         ("matched", "Auto-matched (exact)"),
-        ("approved", "Approved by Operator"),         # Human confirmed AI candidate
+        ("approved", "Approved by Operator"),  # Human confirmed AI candidate
         ("manual", "Manually Linked"),
-        ("rejected", "Rejected by Operator"),         # Human rejected AI candidate
-        ("new_product", "New Product (no match)"),
+        ("rejected", "Rejected by Operator"),  # Human rejected AI candidate
+        ("wrong_match", "Wrong Match"),  # Human flagged as incorrect match
+        ("not_matched", "Not Matched"),
         ("conflict", "Multiple Matches"),
         ("skipped", "Skipped"),
     ]
@@ -441,11 +442,13 @@ class TaxonomyMapping(models.Model):
     def __str__(self):
         return f"'{self.raw_value}' -> {self.term.slug}"
 
+
 from django.db.models import BooleanField, CharField, DateTimeField, IntegerField, JSONField, OneToOneField
 
 
 class HoroshopSyncConfig(models.Model):
     """Конфігурація push-синхронізації Oscar → Horoshop."""
+
     class Meta:
         db_table = "harvester_horoshop_sync_config"
         verbose_name = "Horoshop Sync Config"
@@ -484,6 +487,7 @@ class HoroshopSyncConfig(models.Model):
 
 class HoroshopSyncLog(models.Model):
     """Журнал push-синхронізації."""
+
     class Meta:
         db_table = "harvester_horoshop_sync_log"
         ordering = ["-started_at"]
@@ -506,6 +510,7 @@ class HoroshopSyncLog(models.Model):
 
 class HoroshopProductSyncStatus(models.Model):
     """Статус синхронізації конкретного товару."""
+
     class Meta:
         db_table = "harvester_horoshop_product_sync"
 
@@ -515,4 +520,3 @@ class HoroshopProductSyncStatus(models.Model):
     last_push_error = models.TextField(blank=True)
     last_pushed_hash = CharField(max_length=64, blank=True)
     exclude_from_sync = BooleanField("Виключити", default=False)
-

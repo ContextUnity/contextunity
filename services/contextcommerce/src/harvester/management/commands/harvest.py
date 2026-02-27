@@ -73,14 +73,16 @@ class Command(BaseCommand):
 
         # Ensure registry has all built-in fetchers/transformers
         from src.harvester.registry import Registry
+
         Registry.autodiscover()
 
         if harvest_all:
             if not config_dir or not config_dir.exists():
-                self.stderr.write(self.style.ERROR(
-                    f"Suppliers dir not found. Set --project or HARVESTER_CONFIG_DIR. "
-                    f"Tried: {config_dir}"
-                ))
+                self.stderr.write(
+                    self.style.ERROR(
+                        f"Suppliers dir not found. Set --project or HARVESTER_CONFIG_DIR. Tried: {config_dir}"
+                    )
+                )
                 return
 
             suppliers_dir = config_dir / "suppliers"
@@ -112,9 +114,8 @@ class Command(BaseCommand):
 
             # Get or create dealer
             from src.harvester.models import Dealer
-            dealer, _ = Dealer.objects.get_or_create(
-                code=supplier_code, defaults={"name": config.name}
-            )
+
+            dealer, _ = Dealer.objects.get_or_create(code=supplier_code, defaults={"name": config.name})
 
             if not config.sources:
                 self.stderr.write(self.style.WARNING(f"No sources configured for {supplier_code}"))
@@ -183,6 +184,7 @@ class Command(BaseCommand):
         if not transformer_cls:
             try:
                 from harvester.registry import SupplierRegistry
+
                 SupplierRegistry.autodiscover()
                 source_key = source.id
                 legacy_loader, _ = SupplierRegistry.get_loader(supplier_code, source_key) or (None, None)
@@ -190,9 +192,7 @@ class Command(BaseCommand):
 
                 if legacy_loader and legacy_transformer:
                     self.stdout.write(f"  Using legacy transformer for {supplier_code}/{source_key}")
-                    transformer_cls = self._make_legacy_adapter(
-                        legacy_loader, legacy_transformer, config
-                    )
+                    transformer_cls = self._make_legacy_adapter(legacy_loader, legacy_transformer, config)
             except ImportError as e:
                 self.stdout.write(f"  Legacy transformers not available: {e}")
 
@@ -212,10 +212,12 @@ class Command(BaseCommand):
 
             items = result.get("items", [])
             meta = result.get("meta", {})
-            self.stdout.write(self.style.SUCCESS(
-                f"  Transformed {len(items)} items "
-                f"(meta: {meta.get('currency', 'N/A')}, date: {meta.get('date', 'N/A')})"
-            ))
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"  Transformed {len(items)} items "
+                    f"(meta: {meta.get('currency', 'N/A')}, date: {meta.get('date', 'N/A')})"
+                )
+            )
 
             # Normalize items to DB format
             items = self._normalize_items(items)
@@ -279,13 +281,28 @@ class Command(BaseCommand):
             price_sale = item.get("price_sale_uah") or item.get("price_sale")
 
             if not price_retail and prices:
-                retail_keys = ["РРЦ UAH", "РРЦ", "РРЦ (Аутдор)", "Розница UAH",
-                               "retail_price_uah", "RRP UAH", "Ціна",
-                               "Retail UAH", "Retail"]
+                retail_keys = [
+                    "РРЦ UAH",
+                    "РРЦ",
+                    "РРЦ (Аутдор)",
+                    "Розница UAH",
+                    "retail_price_uah",
+                    "RRP UAH",
+                    "Ціна",
+                    "Retail UAH",
+                    "Retail",
+                ]
                 price_retail = next((prices[k] for k in retail_keys if k in prices), None)
-                sale_keys = ["Дилер UAH", "Дилер", "price_dealer_uah",
-                             "Ціна дилера", "Акція UAH", "Dealer",
-                             "Discount Dealer", "Price UAH"]
+                sale_keys = [
+                    "Дилер UAH",
+                    "Дилер",
+                    "price_dealer_uah",
+                    "Ціна дилера",
+                    "Акція UAH",
+                    "Dealer",
+                    "Discount Dealer",
+                    "Price UAH",
+                ]
                 price_sale = next((prices[k] for k in sale_keys if k in prices), None)
 
                 if not price_retail and prices:
@@ -363,6 +380,7 @@ class Command(BaseCommand):
         w_brand_cache = {}
         try:
             from src.wiki.models import Brand as WikiBrand
+
             w_brand_cache = {b.name.lower(): b for b in WikiBrand.objects.all()}
         except Exception:
             pass
@@ -395,41 +413,44 @@ class Command(BaseCommand):
                 if wiki_brand:
                     wiki_brand_id = wiki_brand.id
 
-            rows.append((
-                dealer.id,
-                sku,
-                (item.get("name") or "")[:500],
-                item.get("category") or "",
-                item.get("url") or "",
-                item.get("quantity") or 0,
-                item.get("price_retail_uah"),
-                item.get("price_sale_uah"),
-                json.dumps(item.get("params") or {}, ensure_ascii=False),
-                json.dumps(item.get("metadata") or {}, ensure_ascii=False),
-                item.get("description") or "",
-                json.dumps(item.get("images") or [], ensure_ascii=False),
-                item.get("variant") or "",
-                item.get("ean") or None,
-                brand_id,
-                wiki_brand_id,
-                "raw",
-                # NOT NULL fields with defaults
-                "",  # normalized_category
-                "",  # normalized_size
-                "",  # normalized_color
-                "pending",  # matching_status
-                "",  # matching_notes
-                "",  # product_type
-                "",  # model_name
-                json.dumps({}),  # enrichment
-                "",  # enrichment_trace_id
-                now,  # created_at
-                now,  # updated_at
-            ))
+            rows.append(
+                (
+                    dealer.id,
+                    sku,
+                    (item.get("name") or "")[:500],
+                    item.get("category") or "",
+                    item.get("url") or "",
+                    item.get("quantity") or 0,
+                    item.get("price_retail_uah"),
+                    item.get("price_sale_uah"),
+                    json.dumps(item.get("params") or {}, ensure_ascii=False),
+                    json.dumps(item.get("metadata") or {}, ensure_ascii=False),
+                    item.get("description") or "",
+                    json.dumps(item.get("images") or [], ensure_ascii=False),
+                    item.get("variant") or "",
+                    item.get("ean") or None,
+                    brand_id,
+                    wiki_brand_id,
+                    "raw",
+                    # NOT NULL fields with defaults
+                    "",  # normalized_category
+                    "",  # normalized_size
+                    "",  # normalized_color
+                    "pending",  # matching_status
+                    "",  # matching_notes
+                    "",  # product_type
+                    "",  # model_name
+                    json.dumps({}),  # enrichment
+                    "",  # enrichment_trace_id
+                    now,  # created_at
+                    now,  # updated_at
+                )
+            )
 
         self.stdout.write(f"  Saving {len(rows)} items...")
 
         from src.harvester.models import DealerProduct
+
         table = DealerProduct._meta.db_table
 
         sql = f"""
@@ -460,11 +481,17 @@ class Command(BaseCommand):
                 brand_id = EXCLUDED.brand_id,
                 wiki_brand_id = EXCLUDED.wiki_brand_id,
                 status = EXCLUDED.status,
-                updated_at = EXCLUDED.updated_at
+                updated_at = EXCLUDED.updated_at,
+                matching_status = CASE
+                    WHEN {table}.name != EXCLUDED.name
+                      OR {table}.brand_id IS DISTINCT FROM EXCLUDED.brand_id
+                      OR {table}.ean IS DISTINCT FROM EXCLUDED.ean
+                    THEN 'pending'
+                    ELSE {table}.matching_status
+                END
         """
 
         with connection.cursor() as cursor:
             cursor.executemany(sql, rows)
 
         self.stdout.write(self.style.SUCCESS(f"  Saved {len(rows)} items"))
-

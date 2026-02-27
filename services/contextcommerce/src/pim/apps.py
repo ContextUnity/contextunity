@@ -30,6 +30,7 @@ class PimConfig(AppConfig):
         # Under Gunicorn with multiple workers, only one should register.
         if is_gunicorn:
             import fcntl
+
             lock_path = "/tmp/.contextcommerce_register.lock"
             try:
                 self._lock_fd = open(lock_path, "w")
@@ -42,6 +43,7 @@ class PimConfig(AppConfig):
             # Fallback: try SharedConfig
             try:
                 from contextcore.config import get_core_config
+
                 router_url = get_core_config().router_url
             except Exception:
                 pass
@@ -116,6 +118,18 @@ class PimConfig(AppConfig):
                     "config": {"project_id": project_id},
                 },
                 {
+                    "name": "export_matcher_brands",
+                    "type": "commerce",
+                    "description": "Return distinct Oscar brands for brand-by-brand matching",
+                    "config": {"project_id": project_id},
+                },
+                {
+                    "name": "report_matcher_progress",
+                    "type": "commerce",
+                    "description": "Report matcher progress for live UI updates",
+                    "config": {"project_id": project_id},
+                },
+                {
                     "name": "heuristic_semantic_match",
                     "type": "commerce",
                     "description": "Fast heuristic exact/fuzzy match before RLM",
@@ -169,7 +183,12 @@ class PimConfig(AppConfig):
                 {
                     "name": "ProductMatchingWorkflow",
                     "queue": "matcher-tasks",
-                    "activities": ["export_catalogs", "execute_duckdb_match", "save_exact_matches", "execute_router_rlm_match"],
+                    "activities": [
+                        "export_catalogs",
+                        "execute_duckdb_match",
+                        "save_exact_matches",
+                        "execute_router_rlm_match",
+                    ],
                 },
             ],
         }
@@ -204,7 +223,7 @@ class PimConfig(AppConfig):
                 tool_names = [t["name"] for t in payload["tools"]]
                 secret = str(result.get("stream_secret", ""))
 
-                logger.info("Registered ContextCommerce BiDi tools | tools=[%s]", ', '.join(tool_names))
+                logger.info("Registered ContextCommerce BiDi tools | tools=[%s]", ", ".join(tool_names))
                 return secret
             finally:
                 channel.close()

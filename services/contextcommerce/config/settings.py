@@ -229,6 +229,9 @@ WAGTAIL_CONTENT_LANGUAGES = LANGUAGES  # Use same as Django LANGUAGES
 # Haystack is no longer used but kept for Oscar compatibility
 HAYSTACK_CONNECTIONS = {"default": {}}
 
+# Oscar Configuration - Image Uploads
+OSCAR_IMAGE_FOLDER = "images/products/"
+
 # ContextCore Logging Configuration
 # Setup logging at Django startup (see manage.py and config/__init__.py)
 
@@ -247,6 +250,42 @@ AWS_S3_ACCESS_KEY_ID = env("AWS_S3_ACCESS_KEY_ID", default="")
 AWS_S3_SECRET_ACCESS_KEY = env("AWS_S3_SECRET_ACCESS_KEY", default="")
 AWS_S3_REGION_NAME = env("AWS_S3_REGION_NAME", default="auto")
 
+USE_S3 = env.bool("USE_S3", default=False)
+if USE_S3:
+    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
+    AWS_DEFAULT_ACL = "public-read"
+
+    # Auto-detect Cloudflare R2 vs Local Minio
+    is_minio = bool(S3_API_URL)
+
+    # Use signed URLs for local Minio to avoid 403 Forbidden,
+    # but use unsigned URLs for R2 custom domains
+    AWS_QUERYSTRING_AUTH = is_minio
+    AWS_S3_SIGNATURE_VERSION = "s3v4"
+
+    s3_options = {
+        "access_key": AWS_S3_ACCESS_KEY_ID if is_minio else CLOUDFLARE_R2_ACCESS_KEY_ID,
+        "secret_key": AWS_S3_SECRET_ACCESS_KEY if is_minio else CLOUDFLARE_R2_SECRET_ACCESS_KEY,
+        "bucket_name": AWS_STORAGE_BUCKET_NAME if is_minio else CLOUDFLARE_R2_BUCKET_NAME,
+        "endpoint_url": S3_API_URL if is_minio else f"https://{CLOUDFLARE_R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+        "region_name": AWS_S3_REGION_NAME if is_minio else "auto",
+    }
+
+    # Set custom domain only for public R2 endpoints
+    if not S3_API_URL and CLOUDFLARE_R2_PUBLIC_URL:
+        # Avoid scheme in custom_domain, just hostname
+        s3_options["custom_domain"] = CLOUDFLARE_R2_PUBLIC_URL.replace("https://", "").replace("http://", "")
+
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+            "OPTIONS": s3_options,
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 # =====================================================
 # Image Sync Worker Configuration
 # =====================================================
@@ -261,11 +300,40 @@ CONTEXT_ROUTER_API_KEY = env("CONTEXT_ROUTER_API_KEY", default="")
 CONTEXT_ROUTER_MODEL = env("CONTEXT_ROUTER_MODEL", default="google/gemini-2.0-flash-lite-preview-02-05")
 
 # =====================================================
+# Langfuse Observability Configuration
+# =====================================================
+# Controls whether this project's Router calls produce Langfuse traces.
+# None = not set (Router uses its own default/global setting).
+# false = disable tracing for this project entirely.
+# true = enable, optionally with a specific project_id and/or credentials.
+_lf_enabled_raw = env("LANGFUSE_ENABLED", default="")
+LANGFUSE_ENABLED: bool | None = (
+    None if not _lf_enabled_raw else _lf_enabled_raw.lower() not in ("0", "false", "no", "off")
+)
+LANGFUSE_PROJECT_ID = env("LANGFUSE_PROJECT_ID", default="")
+# Optional: project-specific credentials (falls back to Router-global if empty).
+# In future these will be fetched from ContextShield instead.
+LANGFUSE_SECRET_KEY = env("LANGFUSE_SECRET_KEY", default="")
+LANGFUSE_PUBLIC_KEY = env("LANGFUSE_PUBLIC_KEY", default="")
+
+
+# =====================================================
 # ContextBrain Configuration (Taxonomy & Knowledge)
 # =====================================================
 CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL", default="localhost:50051")
 BRAIN_DATABASE_URL = env("BRAIN_DATABASE_URL", default="")
 BRAIN_CLIENT_MODE = env("BRAIN_CLIENT_MODE", default="grpc")  # 'grpc' or 'db'
+
+# =====================================================
+# AI Matcher Configuration (RLM)
+# =====================================================
+# Project-scoped API key and model for the AI product matcher.
+# Model name determines the provider: "gemini-2.5-flash" → Google, "gpt-5-mini" → OpenAI.
+#
+# ⚠️  TEMPORARY: API key is passed via .env → settings → gRPC payload.
+#     The correct approach is ContextShield credential management (planned).
+MATCHER_RLM_API_KEY = env("MATCHER_RLM_API_KEY", default="")
+MATCHER_RLM_MODEL = env("MATCHER_RLM_MODEL", default="gemini-2.5-flash")
 
 # =====================================================
 # Wagtail Localize - Machine Translation

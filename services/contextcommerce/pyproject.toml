@@ -50,6 +50,7 @@ dependencies = [
     "django-jazzmin>=3.0.1",
     "fastmcp>=2.14.5",
     "contextworkshop",
+    "django-storages[s3]>=1.14.0",
 ]
 
 [project.urls]
