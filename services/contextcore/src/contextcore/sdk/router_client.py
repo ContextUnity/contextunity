@@ -139,32 +139,42 @@ class RouterClient:
         graph_name: str,
         payload: dict[str, Any] | None = None,
         tenant_id: str = "",
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Execute a LangGraph agent via Router.
-
-        Router runs the specified graph and returns the result.
 
         Args:
             graph_name: Name of the registered graph (e.g., "matcher", "commerce").
             payload: Graph input state (becomes the "input" field).
             tenant_id: Tenant identifier.
+            metadata: Key-value pairs merged into input.metadata on the Router side.
+                      Use this to pass per-call settings such as ``langfuse_enabled``,
+                      ``langfuse_project_id``, etc.  The caller is responsible for
+                      reading these from its own config layer.
 
         Returns:
             Graph execution result as a dict.
         """
-        # ExecuteAgentPayload: {agent_id, input, config}
+        input_payload = dict(payload or {})
+        if metadata:
+            existing_meta = input_payload.get("metadata", {})
+            if not isinstance(existing_meta, dict):
+                existing_meta = {}
+            # caller metadata merges on top of any payload-supplied metadata
+            input_payload["metadata"] = {**existing_meta, **metadata}
+
         unit = ContextUnit(
             tenant_id=tenant_id,
             payload={
                 "agent_id": graph_name,
-                "input": payload or {},
+                "input": input_payload,
             },
             provenance=["sdk:router_client:execute_agent"],
         )
 
         req = unit.to_protobuf(context_unit_pb2)
-        metadata = self._get_metadata()
-        response_pb = await self._stub.ExecuteAgent(req, metadata=metadata)
+        grpc_metadata = self._get_metadata()
+        response_pb = await self._stub.ExecuteAgent(req, metadata=grpc_metadata)
         response = ContextUnit.from_protobuf(response_pb)
         return dict(response.payload)
 
