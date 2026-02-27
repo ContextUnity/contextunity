@@ -8,6 +8,7 @@ from contextcore import get_context_unit_logger
 
 from contextrouter.core.registry import graph_registry
 from contextrouter.modules.observability import (
+    LangfuseRequestCtx,
     get_langfuse_callbacks,
 )
 from contextrouter.modules.observability.auto_tracer import BrainAutoTracer
@@ -124,6 +125,7 @@ def _ensure_builtin_graphs_loaded():
 
     _graph_modules = [
         "contextrouter.cortex.graphs.commerce.graph",
+        "contextrouter.cortex.graphs.commerce.matcher.graph",
         "contextrouter.cortex.graphs.tool_executor.graph",
     ]
     import importlib
@@ -164,10 +166,14 @@ def prepare_execution(
     if effective_user_id:
         metadata["user_id"] = effective_user_id
 
+    # Build per-request Langfuse context from project-supplied metadata
+    langfuse_ctx = LangfuseRequestCtx.from_metadata(metadata)
+
     callbacks = get_langfuse_callbacks(
         session_id=metadata.get("session_id", ""),
         user_id=effective_user_id,
         platform=metadata.get("platform", ""),
+        langfuse_ctx=langfuse_ctx,
     )
 
     auto_tracer = BrainAutoTracer()
@@ -176,7 +182,7 @@ def prepare_execution(
     else:
         callbacks.append(auto_tracer)
 
-    return execution_input, metadata, effective_user_id, callbacks, auto_tracer
+    return execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx
 
 
 def merge_token_usage(auto_tracer: BrainAutoTracer, state: dict) -> dict[str, int]:

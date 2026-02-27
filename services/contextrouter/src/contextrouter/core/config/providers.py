@@ -22,6 +22,19 @@ class VertexConfig(BaseModel):
     credentials_path: str = ""
 
 
+class GeminiConfig(BaseModel):
+    """Google AI Studio (Gemini) API configuration.
+
+    Uses google-genai SDK with API key auth (not Vertex AI / service account).
+    Get a key at https://aistudio.google.com/apikey
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    api_key: str = ""
+    default_model: str = "gemini-2.5-flash"
+
+
 class PostgresConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -128,7 +141,7 @@ class LangfuseConfig(BaseModel):
     secret_key: str = ""
     public_key: str = ""
     host: str = "https://cloud.langfuse.com"
-    project_id: str = ""  # Langfuse project ID for dashboard URL construction
+    project_id: str = ""  # Default project ID for dashboard URL construction
     environment: str = "development"
     service_name: str = "contextrouter"
 

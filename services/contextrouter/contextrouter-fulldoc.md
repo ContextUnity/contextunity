@@ -275,6 +275,17 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Process: Multi-factor matching (name, brand, attributes)
 - Output: Matched pairs with confidence scores
 
+**RLM Model Selection**: The matcher accepts a project-scoped API key and model name
+via the LangGraph state (`rlm_api_key`, `rlm_model`). The model name determines the
+provider: `gemini-*` → `GEMINI_API_KEY`, `gpt-*` → `OPENAI_API_KEY`. If no project key
+is provided, the matcher falls back to Router's global `OPENAI_API_KEY`.
+
+> ⚠️ **TEMPORARY**: API key is passed as plaintext in the gRPC payload
+> (`.env → Django settings → execute_agent payload → LangGraph state`).
+> The correct approach is ContextShield credential management, where
+> the project registers its credentials once and Router fetches them
+> server-side at execution time.
+
 ### 4. News Engine (`news_engine/`)
 
 Multi-stage news curation pipeline:
@@ -386,6 +397,9 @@ PERPLEXITY_API_KEY="pplx-..."
 # Observability
 LANGFUSE_SECRET_KEY="..."
 LANGFUSE_PUBLIC_KEY="..."
+LANGFUSE_HOST="https://cloud.langfuse.com"
+LANGFUSE_PROJECT_ID="..."     # Router's own project (fallback)
+LANGFUSE_ENVIRONMENT="stage"
 ```
 
 ### Config Classes
@@ -396,6 +410,68 @@ from contextrouter.core.config import RouterConfig
 config = RouterConfig.from_env()
 # Access: config.models, config.brain, config.providers
 ```
+
+### Per-Project Langfuse Tracing
+
+Langfuse tracing is **disabled by default**. Projects opt-in by passing `langfuse_enabled: true`
+in request metadata. This isolates traces per-project without any hardcoded tenant config in Router.
+
+#### How It Works
+
+```
+Project .env                 Project code                  Router
+┌──────────────┐    ┌───────────────────────┐    ┌──────────────────────────────┐
+│LANGFUSE_      │    │ settings.LANGFUSE_*   │    │ LangfuseRequestCtx           │
+│ENABLED=true   │───►│ → metadata dict       │───►│   .from_metadata(metadata)   │
+│LANGFUSE_      │    │ → gRPC request        │    │ → _enabled(ctx)=True         │
+│PROJECT_ID=... │    │                       │    │ → trace to correct project   │
+└──────────────┘    └───────────────────────┘    └──────────────────────────────┘
+```
+
+1. **Project** sets `LANGFUSE_ENABLED=true` + `LANGFUSE_PROJECT_ID` in `.env`
+2. **Project settings** reads env via its config layer (Django settings, etc.)
+3. **Caller** injects `langfuse_enabled` and `langfuse_project_id` into `input.metadata`
+4. **Router** builds `LangfuseRequestCtx.from_metadata(metadata)` per-request
+5. If `ctx.enabled == False` → no tracing. If `True` → traces go to the right project.
+
+#### Metadata Keys
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `langfuse_enabled` | `bool` | `false` | Enable/disable tracing for this request |
+| `langfuse_project_id` | `str` | `""` | Langfuse project ID (for dashboard URL) |
+| `langfuse_secret_key` | `str` | `""` | Project-specific SK (falls back to Router global) |
+| `langfuse_public_key` | `str` | `""` | Project-specific PK (falls back to Router global) |
+| `langfuse_host` | `str` | `""` | Custom Langfuse host (falls back to Router global) |
+
+#### Project Examples
+
+**NSZU** (tracing enabled, shared credentials):
+```bash
+# nszu/.env
+LANGFUSE_ENABLED=true
+LANGFUSE_PROJECT_ID=cmlmgptn300s4ad07ev9xl13u
+```
+
+**Traverse** (tracing disabled — RLM calls too heavy):
+```bash
+# traverse/.env
+LANGFUSE_ENABLED=false
+```
+
+#### Adding Tracing to a New Project
+
+1. Set `LANGFUSE_ENABLED=true` and `LANGFUSE_PROJECT_ID=<id>` in project `.env`
+2. Read these in project settings (e.g., `django-environ`)
+3. Pass `{"langfuse_enabled": True, "langfuse_project_id": "..."}` in request metadata
+4. Router handles the rest — no Router config changes needed
+
+#### Future: Shield-Managed Credentials
+
+Currently project-specific credentials are passed in metadata. Future versions
+will use ContextShield to fetch credentials server-side, eliminating credential
+transit in request payloads.
+
 
 ---
 

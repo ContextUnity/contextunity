@@ -64,11 +64,13 @@ class AgentExecutionMixin:
             if guard_result.blocked:
                 raise PermissionError(f"Shield blocked: {guard_result.reason}")
 
-        execution_input, metadata, effective_user_id, callbacks, auto_tracer = prepare_execution(
-            params,
-            tenant_id,
-            token,
-            self._project_configs,
+        execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
+            prepare_execution(
+                params,
+                tenant_id,
+                token,
+                self._project_configs,
+            )
         )
 
         langfuse_trace_id = ""
@@ -89,9 +91,11 @@ class AgentExecutionMixin:
                 trace_id=str(unit.trace_id),
                 trace_input=execution_input,
                 trace_metadata=metadata,
+                tenant_id=tenant_id,
+                langfuse_ctx=langfuse_ctx,
             ):
                 langfuse_trace_id = get_langfuse_trace_id()
-                langfuse_trace_url = get_langfuse_trace_url()
+                langfuse_trace_url = get_langfuse_trace_url(langfuse_ctx=langfuse_ctx)
 
                 if langfuse_trace_id:
                     metadata["langfuse_trace_id"] = langfuse_trace_id
@@ -176,11 +180,13 @@ class AgentExecutionMixin:
             if guard_result.blocked:
                 raise PermissionError(f"Shield blocked: {guard_result.reason}")
 
-        execution_input, metadata, effective_user_id, callbacks, auto_tracer = prepare_execution(
-            params,
-            tenant_id,
-            token,
-            self._project_configs,
+        execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
+            prepare_execution(
+                params,
+                tenant_id,
+                token,
+                self._project_configs,
+            )
         )
 
         langfuse_trace_id = ""
@@ -201,9 +207,11 @@ class AgentExecutionMixin:
                 trace_id=str(unit.trace_id),
                 trace_input=execution_input,
                 trace_metadata=metadata,
+                tenant_id=tenant_id,
+                langfuse_ctx=langfuse_ctx,
             ):
                 langfuse_trace_id = get_langfuse_trace_id()
-                langfuse_trace_url = get_langfuse_trace_url()
+                langfuse_trace_url = get_langfuse_trace_url(langfuse_ctx=langfuse_ctx)
 
                 if langfuse_trace_id:
                     metadata["langfuse_trace_id"] = langfuse_trace_id
