@@ -46,6 +46,14 @@ class RLMBulkMatcherState(TypedDict):
     tenant_id: str
     confidence_threshold: float
     rlm_environment: str  # local, docker, modal, prime
+    dealer_code: str
+    target_brand: str
+    custom_prompt: str
+    force_not_matched: bool
+
+    # RLM model config (project-scoped, passed from Commerce payload)
+    rlm_api_key: str
+    rlm_model: str
 
     # Input products (can be very large)
     supplier_products: List[Dict[str, Any]]
