@@ -221,9 +221,14 @@ Langfuse is configured for the Router service via `.env`:
 LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
 LANGFUSE_HOST=https://cloud.langfuse.com
+LANGFUSE_PROJECT_ID=...           # Router's own project (fallback)
 LANGFUSE_ENVIRONMENT=stage
 LANGFUSE_SERVICE_NAME=contextrouter
 ```
+
+**Per-project tracing:** Router tracing is **disabled by default**. Projects opt-in
+by passing `langfuse_enabled: true` in request metadata. This ensures each project's
+traces are isolated — Router never traces without explicit project consent.
 
 Keys are stored in `all_secrets.yml` (vault-encrypted):
 - `vault_langfuse_public_key`

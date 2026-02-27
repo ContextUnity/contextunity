@@ -1,11 +1,18 @@
 # ContextUnity Plans — Active Inventory
 
-> **Updated**: 2026-02-20
+> **Updated**: 2026-02-27
 > Automatically aggregated plan inventory.
 
 ---
 
 ## Summary by Domain
+
+### Brain (2 active plans)
+
+| File | Title | Status |
+|------|-------|--------|
+| `plans/brain/duckdb_analytical_engine.md` | DuckDB Analytical Engine (In-Memory OLAP) | 📋 Planning |
+| `plans/brain/high_adaptive_agent_memory.md` | Adaptive Agent Memory (Core Memory, Distillation, Auto-Extract) | 📋 Planning |
 
 ### Commerce (1 active plans)
 

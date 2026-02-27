@@ -139,6 +139,12 @@ OPENAI_MODEL=openai/gpt-5-mini
 # ── ContextUnity Services ────────────────────────────────────────
 CONTEXTROUTER_URL=localhost:50050
 CONTEXT_BRAIN_URL=localhost:50051
+
+# ── Langfuse (per-project tracing) ───────────────────────────────
+# Set to true to enable Router tracing for this project.
+# Traces are disabled by default — Router only traces when project says so.
+LANGFUSE_ENABLED=false
+# LANGFUSE_PROJECT_ID=<your-langfuse-project-id>
 ```
 
 > **Important:** `OPENAI_API_KEY` lives in **Router's** `.env`, not yours.
@@ -318,6 +324,11 @@ def _call_router(messages: list[dict]) -> str:
         "messages": messages,
         "allowed_tools": ["execute_my_sql", "execute_my_sql_validate"],
         "model_key": os.environ.get("OPENAI_MODEL", "openai/gpt-5-mini"),
+        # Per-project Langfuse tracing (Router reads these from metadata)
+        "metadata": {
+            "langfuse_enabled": os.environ.get("LANGFUSE_ENABLED", "false").lower() in ("true", "1"),
+            "langfuse_project_id": os.environ.get("LANGFUSE_PROJECT_ID", ""),
+        },
     })
     unit.security.read.append("dispatcher:execute")
 
@@ -481,6 +492,8 @@ When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
 | `from contextcore.sdk import ...` | Use `from contextcore import BrainClient` (top-level re-export) |
 | `tools:register` without tenant suffix | Use `tools:register:{tenant}` for project-specific access |
 | Missing `allowed_tenants` in registration token | Layer A rejects the registration request |
+| Forgetting `langfuse_enabled` in metadata | Router **disables** tracing by default — must opt-in |
+| `LANGFUSE_*` keys in Router `.env` per-project | Per-project settings go in **project's** `.env`, not Router's |
 
 ---
 
@@ -493,3 +506,5 @@ When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
 - [ ] `MessageToDict` used for response parsing
 - [ ] Token permissions match required operations
 - [ ] `CONTEXTROUTER_URL` and `CONTEXT_BRAIN_URL` in example.env
+- [ ] `LANGFUSE_ENABLED` and `LANGFUSE_PROJECT_ID` in example.env
+- [ ] `langfuse_enabled` passed in request metadata (or Langfuse tracing will be off)

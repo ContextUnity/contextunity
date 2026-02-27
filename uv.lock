@@ -934,6 +934,7 @@ dependencies = [
     { name = "django-jazzmin" },
     { name = "django-jsoneditor" },
     { name = "django-oscar" },
+    { name = "django-storages", extra = ["s3"] },
     { name = "fastmcp" },
     { name = "grpcio" },
     { name = "langchain" },
@@ -994,6 +995,7 @@ requires-dist = [
     { name = "django-jazzmin", specifier = ">=3.0.1" },
     { name = "django-jsoneditor", specifier = ">=0.2.4" },
     { name = "django-oscar", specifier = ">=3.2.0" },
+    { name = "django-storages", extras = ["s3"], specifier = ">=1.14.0" },
     { name = "fastmcp", specifier = ">=2.14.5" },
     { name = "grpcio", specifier = ">=1.62.0" },
     { name = "httpx", marker = "extra == 'worker'", specifier = ">=0.28.0" },
@@ -2052,6 +2054,23 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/87/bf/8aa60c9834773b955dff1ddea842e361e8daaf6b0945d5bfc29fc66d53ab/django_phonenumber_field-8.4.0.tar.gz", hash = "sha256:2b83e843dac35eec6a69880a166487235b737a71a1e38c9a52e5ad67d6996083", size = 45512, upload-time = "2025-11-24T15:09:51.904Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/a3/f6b85a9246e22cf719752ad83f5e95aa9ba12419b2f9eff70f20d30e55df/django_phonenumber_field-8.4.0-py3-none-any.whl", hash = "sha256:7a1cb3a6456edb54d879f11ffa0acb227ded08c93b587035d0f28093f0e46511", size = 69528, upload-time = "2025-11-24T15:09:45.479Z" },
+]
+
+[[package]]
+name = "django-storages"
+version = "1.14.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ff/d6/2e50e378fff0408d558f36c4acffc090f9a641fd6e084af9e54d45307efa/django_storages-1.14.6.tar.gz", hash = "sha256:7a25ce8f4214f69ac9c7ce87e2603887f7ae99326c316bc8d2d75375e09341c9", size = 87587, upload-time = "2025-04-02T02:34:55.103Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/21/3cedee63417bc5553eed0c204be478071c9ab208e5e259e97287590194f1/django_storages-1.14.6-py3-none-any.whl", hash = "sha256:11b7b6200e1cb5ffcd9962bd3673a39c7d6a6109e8096f0e03d46fab3d3aabd9", size = 33095, upload-time = "2025-04-02T02:34:53.291Z" },
+]
+
+[package.optional-dependencies]
+s3 = [
+    { name = "boto3" },
 ]
 
 [[package]]
