@@ -83,10 +83,13 @@ class OpenAILLM(BaseModel):
         except Exception as e:  # pragma: no cover
             raise ImportError("OpenAILLM requires `contextrouter[models-openai]`.") from e
 
+        # Extract overriding api_key if provided in kwargs
+        api_key = kwargs.pop("api_key", self._cfg.openai.api_key or None)
+
         # Disable SDK retries - we handle fallback ourselves via FallbackModel
         self._langchain_model = ChatOpenAI(
             model=self._model_name,
-            api_key=(self._cfg.openai.api_key or None),
+            api_key=api_key,
             organization=self._cfg.openai.organization,
             max_retries=0,  # No SDK retries - fallback handles it
             **kwargs,

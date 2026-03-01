@@ -2164,6 +2164,17 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Process: Multi-factor matching (name, brand, attributes)
 - Output: Matched pairs with confidence scores
 
+**RLM Model Selection**: The matcher accepts a project-scoped API key and model name
+via the LangGraph state (`rlm_api_key`, `rlm_model`). The model name determines the
+provider: `gemini-*` → `GEMINI_API_KEY`, `gpt-*` → `OPENAI_API_KEY`. If no project key
+is provided, the matcher falls back to Router's global `OPENAI_API_KEY`.
+
+> ⚠️ **TEMPORARY**: API key is passed as plaintext in the gRPC payload
+> (`.env → Django settings → execute_agent payload → LangGraph state`).
+> The correct approach is ContextShield credential management, where
+> the project registers its credentials once and Router fetches them
+> server-side at execution time.
+
 ### 4. News Engine (`news_engine/`)
 
 Multi-stage news curation pipeline:
@@ -2260,7 +2271,10 @@ if is_reasoning_model:
 ```bash
 # Core
 CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.0-flash"
+# Optional list of global fallback models for the entire router
+CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
+# Whether to allow using global fallbacks when a specific graph doesn't provide its own
+CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
 
 # Brain connection
 BRAIN_MODE="grpc"
@@ -3002,6 +3016,8 @@ model = model_registry.get_llm_with_fallback(
 **Fallback Rules:**
 - Only models supporting **all required modalities** are considered
 - No automatic conversion (e.g., image → text description)
+- **Global vs Project Fallback:** By default, if a project (like a remote agent or downstream app) registers a graph but does NOT provide `fallback_keys`, the graph will fail if the primary model fails.
+- To allow the Router to use its own system-wide fallback list (`CONTEXTROUTER_FALLBACK_LLMS`) when projects omit their own, you MUST set `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK=true` in the Router's configuration.
 
 ### Fallback Strategies
 

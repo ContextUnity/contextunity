@@ -382,7 +382,10 @@ if is_reasoning_model:
 ```bash
 # Core
 CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.0-flash"
+# Optional list of global fallback models for the entire router
+CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
+# Whether to allow using global fallbacks when a specific graph doesn't provide its own
+CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
 
 # Brain connection
 BRAIN_MODE="grpc"
@@ -1124,6 +1127,8 @@ model = model_registry.get_llm_with_fallback(
 **Fallback Rules:**
 - Only models supporting **all required modalities** are considered
 - No automatic conversion (e.g., image → text description)
+- **Global vs Project Fallback:** By default, if a project (like a remote agent or downstream app) registers a graph but does NOT provide `fallback_keys`, the graph will fail if the primary model fails.
+- To allow the Router to use its own system-wide fallback list (`CONTEXTROUTER_FALLBACK_LLMS`) when projects omit their own, you MUST set `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK=true` in the Router's configuration.
 
 ### Fallback Strategies
 

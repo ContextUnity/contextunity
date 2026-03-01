@@ -140,6 +140,11 @@ OPENAI_MODEL=openai/gpt-5-mini
 CONTEXTROUTER_URL=localhost:50050
 CONTEXT_BRAIN_URL=localhost:50051
 
+# ── Router Fallback (Optional) ───────────────────────────────────
+# If the primary OPENAI_MODEL fails, router will try these in order.
+CONTEXTROUTER_FALLBACK_MODELS=anthropic/claude-3-haiku-20240307,vertex/gemini-2.5-flash
+CONTEXTROUTER_FALLBACK_MODELS_KEYS=sk-ant-...,...
+
 # ── Langfuse (per-project tracing) ───────────────────────────────
 # Set to true to enable Router tracing for this project.
 # Traces are disabled by default — Router only traces when project says so.
@@ -233,6 +238,8 @@ class ChatConfig(AppConfig):
                     "planner_prompt": SYSTEM_PROMPT,
                     "tool_bindings": ["execute_my_sql"],
                     "max_retries": 2,
+                    # Optional: Project-specific fallback models
+                    "fallback_models": os.environ.get("CONTEXTROUTER_FALLBACK_MODELS", ""),
                 },
             },
         }

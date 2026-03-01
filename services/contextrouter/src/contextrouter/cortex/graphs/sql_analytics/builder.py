@@ -41,6 +41,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     """
     tool_names = config.get("tool_bindings", [])
     default_model_key = config.get("model_key")
+    fallback_keys = config.get("fallback_keys")
     max_retries = config.get("max_retries", 2)
     pii_masking = config.get("pii_masking", False)
 
@@ -105,6 +106,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     planner = make_planner_node(
         planner_prompt=planner_prompt,
         default_model_key=default_model_key,
+        fallback_keys=fallback_keys,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
@@ -113,6 +115,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     verifier = make_verifier_node(
         verifier_prompt=verifier_prompt,
         default_model_key=default_model_key,
+        fallback_keys=fallback_keys,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
@@ -121,6 +124,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
         visualizer_prompt=visualizer_prompt,
         visualizer_sub_prompts=visualizer_sub_prompts,
         default_model_key=default_model_key,
+        fallback_keys=fallback_keys,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,

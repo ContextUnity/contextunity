@@ -23,7 +23,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # Default Shield endpoint — overridden by core config or env
-_DEFAULT_SHIELD_URL = "localhost:50060"
+_DEFAULT_SHIELD_URL = "localhost:50054"
 
 
 def _get_shield_url() -> str:
@@ -58,7 +58,13 @@ def _shield_metadata():
 
     token = mint_service_token(
         "router-shield-client",
-        permissions=("shield:check", "shield:scan", "shield:put_secret", "shield:get_secret"),
+        permissions=(
+            "shield:check",
+            "shield:scan",
+            "shield:put_secret",
+            "shield:get_secret",
+            "shield:secrets:read",
+        ),
     )
     return create_grpc_metadata_with_token(token)
 

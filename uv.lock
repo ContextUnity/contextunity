@@ -1083,7 +1083,7 @@ dev = [
 
 [[package]]
 name = "contextrouter"
-version = "0.17.1"
+version = "0.17.2"
 source = { editable = "services/contextrouter" }
 dependencies = [
     { name = "click" },

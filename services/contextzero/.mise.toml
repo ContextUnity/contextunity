@@ -34,7 +34,7 @@ run = "mise run lint && mise run test"
 # Server Commands
 # =============================================================================
 
-[tasks.serve]
+[tasks.zero]
 description = "Start Zero Privacy Proxy gRPC service (port 50053)"
 run = "uv run python -m contextzero"
 

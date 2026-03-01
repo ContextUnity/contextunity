@@ -72,6 +72,7 @@ def make_visualizer_node(
     visualizer_prompt: str | None,
     visualizer_sub_prompts: dict[str, str] | None = None,
     default_model_key: str | None,
+    fallback_keys: list[str] | None = None,
     pii_masking: bool = False,
     anonymize_tool: BaseTool | None = None,
     deanonymize_tool: BaseTool | None = None,
@@ -142,8 +143,7 @@ def make_visualizer_node(
         ) as pii:
             data_context = await pii.hide(data_context)
 
-            model_key = metadata.get("model_key") or default_model_key
-            llm = model_registry.get_llm_with_fallback(key=model_key)
+            llm = model_registry.get_llm_with_fallback(default_model_key, fallback_keys=fallback_keys)
 
             try:
                 if use_parallel:

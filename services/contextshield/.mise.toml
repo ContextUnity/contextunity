@@ -34,7 +34,7 @@ run = "mise run lint && mise run test"
 # Server Commands
 # =============================================================================
 
-[tasks.serve]
+[tasks.shield]
 description = "Start Shield gRPC service (port 50054)"
 run = "uv run python -m contextshield --service"
 

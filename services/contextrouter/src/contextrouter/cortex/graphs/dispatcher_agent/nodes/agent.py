@@ -21,9 +21,7 @@ async def agent_node(state: DispatcherState) -> dict[str, Any]:
     if not state.get("_start_ts"):
         updates["_start_ts"] = time.monotonic()
 
-    meta = state.get("metadata") or {}
-    model_key = meta.get("model_key")
-    llm = model_registry.get_llm_with_fallback(key=model_key)
+    llm = model_registry.get_llm_with_fallback()
 
     # Self-healing trigger
     if state.get("error_detected") and not state.get("healing_triggered"):
