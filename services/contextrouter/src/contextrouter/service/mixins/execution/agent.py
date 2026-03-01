@@ -55,6 +55,8 @@ class AgentExecutionMixin:
         # Extract user input for Shield
         last_user_msg = extract_last_user_msg(params.input)
         guard_result = None
+        metadata = {}
+        
         if last_user_msg:
             guard_result = await self._guard.check_input(
                 last_user_msg,
@@ -171,6 +173,8 @@ class AgentExecutionMixin:
         # Extract user input for Shield
         last_user_msg = extract_last_user_msg(params.input)
         guard_result = None
+        metadata = {}
+        
         if last_user_msg:
             guard_result = await self._guard.check_input(
                 last_user_msg,

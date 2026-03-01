@@ -28,6 +28,7 @@ def make_planner_node(
     *,
     planner_prompt: str,
     default_model_key: str | None,
+    fallback_keys: list[str] | None = None,
     pii_masking: bool,
     anonymize_tool: BaseTool | None,
     deanonymize_tool: BaseTool | None = None,
@@ -51,9 +52,7 @@ def make_planner_node(
             updates["_start_ts"] = time.monotonic()
 
         messages = state["messages"]
-        metadata = state.get("metadata") or {}
-        model_key = metadata.get("model_key") or default_model_key
-        llm = model_registry.get_llm_with_fallback(key=model_key)
+        llm = model_registry.get_llm_with_fallback(default_model_key, fallback_keys=fallback_keys)
 
         # Increment retry count if returning from error or failed validation
         current_retry = state.get("retry_count", 0)
@@ -67,6 +66,7 @@ def make_planner_node(
 
         # ── PII session: generate unique ID per graph execution ──
         # On first planner call, create a new session. On retries, reuse it.
+        metadata = state.get("metadata") or {}
         session_id = metadata.get("session_id", "")
         if pii_masking and not session_id:
             session_id = f"pii-{uuid.uuid4().hex[:12]}"

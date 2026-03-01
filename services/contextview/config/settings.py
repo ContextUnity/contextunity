@@ -222,7 +222,10 @@ JAZZMIN_UI_TWEAKS = {
 CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL")
 CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL")
 CONTEXT_WORKER_URL = env("CONTEXT_WORKER_URL")
-REDIS_URL = env("REDIS_URL")
+
+from contextcore.config import get_core_config
+_core_config = get_core_config()
+REDIS_URL = _core_config.redis_url or env("REDIS_URL")
 ADMIN_PORT = env("ADMIN_PORT")
 
 # ── Service Discovery Settings ────────────────────────────────────
