@@ -21,7 +21,7 @@
     <div class="mt-auto">
         <form hx-post="{% url 'pim:send_request' %}" hx-target="#ag-messages" hx-swap="beforeend">
             {% csrf_token %}
-            <input type="text" name="command" placeholder="Ask Overlord..." 
+            <input type="text" name="command" placeholder="Ask Overlord..."
                    class="w-full bg-gray-800 border border-gray-700 rounded p-2 text-sm focus:outline-none focus:border-blue-500">
         </form>
     </div>

@@ -123,7 +123,7 @@ class AIEnrichProductView(View):
             safe_description = escape(result.description)
 
             # Return success + OOB swaps for form fields
-            return HttpResponse(f'''
+            return HttpResponse(f"""
                 <div class="p-4 mb-4 rounded-lg bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800">
                     <div class="flex items-center gap-2">
                         <svg class="w-5 h-5 text-green-600 dark:text-green-400" fill="currentColor" viewBox="0 0 20 20">
@@ -159,7 +159,7 @@ class AIEnrichProductView(View):
                           hx-swap-oob="true"
                           class="vLargeTextField form-control"
                           rows="10">{safe_description}</textarea>
-            ''')
+            """)
         else:
             # Return error with retry button
             safe_error = escape(result.error)

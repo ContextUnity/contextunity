@@ -4,7 +4,7 @@ Events are appended by the `report_matcher_progress` BiDi tool
 and read by the PIM UI via `/pim/matcher/api/progress/`.
 
 Uses Redis when REDIS_URL is set (fast, shared across workers).
-Falls back to JSON files in /tmp/matcher_progress/ otherwise.
+Falls back to JSON files in the system temp directory (matcher_progress/) otherwise.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
 import threading
 
 logger = logging.getLogger(__name__)
@@ -80,7 +81,7 @@ def _redis_clear(run_id: str) -> None:
 # ── File fallback ────────────────────────────────────────────────────────────
 
 _file_lock = threading.Lock()
-_PROGRESS_DIR = "/tmp/matcher_progress"
+_PROGRESS_DIR = os.path.join(tempfile.gettempdir(), "matcher_progress")
 
 
 def _ensure_dir():

@@ -1,15 +1,15 @@
 /**
  * Wagtail Translation Toggle
- * 
+ *
  * Adds flag toggle buttons next to translatable fields.
- * 
+ *
  * For Brand/Technology pages:
  *   - name: 🇬🇧 EN ↔ 📝 Original
  *   - slug: 🇬🇧 EN ↔ 📝 Original
- * 
+ *
  * For description:
  *   - 🇺🇦 UK ↔ 🇬🇧 EN (and other configured languages)
- * 
+ *
  * Translations stored in hidden 'translations' JSONField.
  */
 

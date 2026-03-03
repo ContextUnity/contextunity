@@ -48,13 +48,13 @@ document.addEventListener("DOMContentLoaded", function() {
     const clearBtn = document.getElementById("shared-btn-clear");
 
     function getStorage(key) { return localStorage.getItem(key) || ""; }
-    function setStorage(key, val) { 
-        if (val) localStorage.setItem(key, val); 
+    function setStorage(key, val) {
+        if (val) localStorage.setItem(key, val);
         else localStorage.removeItem(key);
     }
 
     if (searchEl) searchEl.value = getStorage("pim_search");
-    
+
     // Defer selects restoring until options are actually populated by page AJAX, or restore immediately
     function restoreSelects() {
         if (dealerEl && getStorage("pim_dealer")) dealerEl.value = getStorage("pim_dealer");
@@ -112,7 +112,7 @@ document.addEventListener("DOMContentLoaded", function() {
                 } else {
                     if (searchEl) {
                         searchEl.value = savedSearches[idx];
-                        searchEl.dispatchEvent(new Event('input')); 
+                        searchEl.dispatchEvent(new Event('input'));
                     }
                 }
             });
@@ -121,7 +121,7 @@ document.addEventListener("DOMContentLoaded", function() {
     }
 
     renderSavedSearches();
-    
+
     const saveBtn = document.getElementById("shared-btn-save-search");
     if(saveBtn) {
         saveBtn.addEventListener('click', () => {

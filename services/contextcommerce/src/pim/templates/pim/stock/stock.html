@@ -402,9 +402,9 @@
 
                 let searchTimeout;
                 const refresh = () => { clearTimeout(searchTimeout); searchTimeout = setTimeout(() => { if (self.gridApi) self.gridApi.purgeInfiniteCache(); }, 300); };
-                
+
                 window.addEventListener("pim-filters-changed", refresh);
-                
+
                 document.getElementById('btn-refresh').addEventListener('click', refresh);
                 document.getElementById('btn-export').addEventListener('click', () => {
                     if (self.gridApi) self.gridApi.exportDataAsCsv({ fileName: 'stock-export.csv' });
@@ -423,7 +423,7 @@
                         if (bs) data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
                         const ss = document.getElementById('shared-status-filter');
                         if (ss) data.statuses.forEach(s => { const o = document.createElement('option'); o.value = s[0]; o.textContent = s[1]; ss.appendChild(o); });
-                        
+
                         // Restore from global filters
                         if (window.pimRestoreSharedFilters) window.pimRestoreSharedFilters();
                     });

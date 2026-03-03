@@ -2,10 +2,10 @@
     <div x-show="assignModalOpen" x-cloak
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
         @keyup.escape.window="assignModalOpen = false">
-        
-        <div class="bg-white dark:bg-[#1e1e2e] w-[600px] rounded-xl shadow-2xl flex flex-col max-h-[90vh]" 
+
+        <div class="bg-white dark:bg-[#1e1e2e] w-[600px] rounded-xl shadow-2xl flex flex-col max-h-[90vh]"
              @click.away="assignModalOpen = false">
-            
+
             <div class="border-b border-gray-200 dark:border-gray-700 p-4 shrink-0 flex items-center justify-between">
                 <h3 class="text-md font-bold text-gray-900 dark:text-white flex items-center gap-2">
                     <i data-lucide="link" class="w-4 h-4 text-indigo-500"></i>
@@ -15,7 +15,7 @@
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
-            
+
             <div class="p-4 shrink-0">
                 <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">
                     Search for an Oscar product below to map to this supplier product.
@@ -27,11 +27,11 @@
                         placeholder="Type title, UPC, or ID...">
                 </div>
             </div>
-            
+
             <div class="flex-1 overflow-y-auto p-4 border-t border-gray-200 dark:border-gray-700">
                 <div x-show="assignLoading" class="text-center py-4 text-gray-400 italic text-sm">Searching...</div>
                 <div x-show="!assignLoading && assignResults.length === 0 && assignQuery.length > 2" class="text-center py-4 text-gray-400 italic text-sm">No results found</div>
-                
+
                 <div class="flex flex-col gap-2">
                     <template x-for="res in assignResults" :key="res.id">
                         <div class="flex items-center justify-between p-3 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-indigo-400 dark:hover:border-indigo-500 bg-gray-50 dark:bg-[#181825] cursor-pointer transition-colors"

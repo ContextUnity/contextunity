@@ -86,7 +86,7 @@ class Migration(migrations.Migration):
         # 5. Add GIN index for enrichment JSON queries
         migrations.RunSQL(
             sql="""
-                CREATE INDEX IF NOT EXISTS idx_dealerproduct_enrichment_gin 
+                CREATE INDEX IF NOT EXISTS idx_dealerproduct_enrichment_gin
                 ON harvester_dealer_product USING GIN (enrichment);
             """,
             reverse_sql="DROP INDEX IF EXISTS idx_dealerproduct_enrichment_gin;",

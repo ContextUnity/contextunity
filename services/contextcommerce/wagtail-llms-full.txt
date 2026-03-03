@@ -15518,7 +15518,7 @@ class CustomAccessibilityItem(AccessibilityItem):
                 "help_text": _("Link text should describe the link destination."),
             },
         }
-    
+
    class Media:
         js = (
             "js/custom-checks.js",
@@ -51233,5 +51233,3 @@ from wagtail.coreutils import make_wagtail_template_fragment_key
 key = make_wagtail_template_fragment_key("hero", page, site)
 cache.delete(key)  # invalidates cached template fragment
 ```
-
-

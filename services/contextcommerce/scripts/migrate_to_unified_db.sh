@@ -129,12 +129,12 @@ fi
 if [ "$BACKUP" = true ]; then
     log_info "Creating backups..."
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-    
+
     if psql -h "$UNIFIED_HOST" -p "$UNIFIED_PORT" -U "$ADMIN_USER" -lqt | grep -qw "commerce"; then
         pg_dump -h "$UNIFIED_HOST" -p "$UNIFIED_PORT" -U "$ADMIN_USER" commerce > "backup_commerce_${TIMESTAMP}.sql"
         log_info "Commerce backup: backup_commerce_${TIMESTAMP}.sql"
     fi
-    
+
     if psql -h "$UNIFIED_HOST" -p "5433" -U "$ADMIN_USER" -lqt | grep -qw "brain"; then
         pg_dump -h "$UNIFIED_HOST" -p "5433" -U "$ADMIN_USER" brain > "backup_brain_${TIMESTAMP}.sql"
         log_info "Brain backup: backup_brain_${TIMESTAMP}.sql"

@@ -34,11 +34,11 @@ from wagtail.admin.panels import FieldPanel
 
 class TranslationPanel(FieldPanel):
     """Wagtail Panel with inline translation toggle (🇬🇧/📝)."""
-    
+
     def __init__(self, field_name, *args, **kwargs):
         self.is_translatable = True
         super().__init__(field_name, *args, **kwargs)
-    
+
     class BoundPanel(FieldPanel.BoundPanel):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
@@ -131,7 +131,7 @@ class BrandPage(Page):
     intro = TextField(...)
     content = RichTextField(...)
     translations = JSONField(default=dict)
-    
+
     content_panels = Page.content_panels + [
         TranslationPanel('intro'),
         TranslationPanel('content'),

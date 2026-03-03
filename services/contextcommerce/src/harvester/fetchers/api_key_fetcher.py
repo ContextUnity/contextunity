@@ -43,17 +43,13 @@ class ApiKeyFetcher(BaseFetcher):
 
         api_key = os.getenv(api_key_env, "")
         if not api_key:
-            raise ValueError(
-                f"API key not configured. Set {api_key_env} environment variable."
-            )
+            raise ValueError(f"API key not configured. Set {api_key_env} environment variable.")
 
         # Append API key to URL
         parsed = urllib.parse.urlparse(url)
         query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         query[api_key_param] = [api_key]
-        final_url = urllib.parse.urlunparse(
-            parsed._replace(query=urllib.parse.urlencode(query, doseq=True))
-        )
+        final_url = urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(query, doseq=True)))
 
         timeout = self.config.get("timeout", 30)
         max_size = self.config.get("max_size_mb", 50) * 1024 * 1024
@@ -72,8 +68,7 @@ class ApiKeyFetcher(BaseFetcher):
                 if attempt < retries:
                     delay = 5
                     logger.warning(
-                        f"Download attempt {attempt}/{retries} failed for {safe_url}: {e}. "
-                        f"Retrying in {delay}s..."
+                        f"Download attempt {attempt}/{retries} failed for {safe_url}: {e}. " f"Retrying in {delay}s..."
                     )
                     time.sleep(delay)
                 else:
@@ -82,11 +77,13 @@ class ApiKeyFetcher(BaseFetcher):
         raise ConnectionError(f"Failed to download {safe_url}: {last_error}")
 
     def _download_once(
-        self, url: str, dest_path: Path, timeout: int, max_size: int,
+        self,
+        url: str,
+        dest_path: Path,
+        timeout: int,
+        max_size: int,
     ) -> Optional[str]:
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "ContextCommerce-Harvester/1.0"}
-        )
+        req = urllib.request.Request(url, headers={"User-Agent": "ContextCommerce-Harvester/1.0"})
 
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:

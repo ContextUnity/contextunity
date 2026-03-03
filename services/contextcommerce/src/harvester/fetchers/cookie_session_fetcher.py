@@ -59,15 +59,17 @@ class CookieSessionFetcher(BaseFetcher):
         else:
             session.cookies.set(cookie_name, cookie_value)
 
-        session.headers.update({
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            ),
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.8",
-            "Referer": f"https://{cookie_domain}/" if cookie_domain else url,
-        })
+        session.headers.update(
+            {
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.8",
+                "Referer": f"https://{cookie_domain}/" if cookie_domain else url,
+            }
+        )
 
         logger.info(f"Downloading from {url}")
         logger.debug(f"Cookie: {cookie_name}={cookie_value[:8]}... (len={len(cookie_value)}, domain={cookie_domain})")
@@ -92,9 +94,7 @@ class CookieSessionFetcher(BaseFetcher):
 
         # Handle ZIP extraction
         if expect_zip or self._looks_like_zip(response.content):
-            return self._extract_from_zip(
-                response.content, dest_path, extract_format, url
-            )
+            return self._extract_from_zip(response.content, dest_path, extract_format, url)
 
         # Direct file write
         with dest_path.open("wb") as f:
@@ -118,7 +118,8 @@ class CookieSessionFetcher(BaseFetcher):
             if dealer.credential_expires_at and dealer.credential_expires_at < timezone.now():
                 logger.warning(
                     "Credential for %s expired at %s",
-                    dealer_code, dealer.credential_expires_at,
+                    dealer_code,
+                    dealer.credential_expires_at,
                 )
                 return ""
             return dealer.credential_value
@@ -130,7 +131,11 @@ class CookieSessionFetcher(BaseFetcher):
         return data[:4] == b"PK\x03\x04"
 
     def _extract_from_zip(
-        self, zip_data: bytes, dest_path: Path, extract_format: str, url: str,
+        self,
+        zip_data: bytes,
+        dest_path: Path,
+        extract_format: str,
+        url: str,
     ) -> str:
         """Extract a file from ZIP archive."""
         zip_path = dest_path.with_suffix(".zip")
@@ -166,10 +171,7 @@ class CookieSessionFetcher(BaseFetcher):
                     elif target_ext == ".xml":
                         exts = [".xml"]
 
-                    candidates = [
-                        n for n in zf.namelist()
-                        if any(n.lower().endswith(ext) for ext in exts)
-                    ]
+                    candidates = [n for n in zf.namelist() if any(n.lower().endswith(ext) for ext in exts)]
                 else:
                     candidates = [n for n in zf.namelist() if not n.endswith("/")]
 

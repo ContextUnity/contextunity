@@ -37,7 +37,7 @@
     </div>
     <div class="flex items-center gap-1 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-400 px-2 py-0.5 rounded leading-none">
         <span class="font-semibold hidden xl:inline">ЗМАТЧЕНО:</span>
-        <span id="stat-matched" class="font-bold">0</span> 
+        <span id="stat-matched" class="font-bold">0</span>
         (<span id="stat-percent" class="font-bold">0%</span>)
     </div>
 </div>
@@ -51,7 +51,7 @@
 {% block body %}
 <div class="matcher-container w-full flex flex-col relative" x-data="matcherApp()"
     @upload-url.window="uploadImageFromUrl($event.detail.productId, $event.detail.url)">
-    
+
     {% include "pim/includes/matcher/_header.html" %}
 
     <!-- AG-Grid Root -->
@@ -74,7 +74,7 @@
 
                 <!-- Tab Content -->
                 <div class="flex-1 overflow-y-auto px-5 py-4 min-h-0"
-                    :class="tab==='desc'&&editing?'flex flex-col overflow-hidden':''"> 
+                    :class="tab==='desc'&&editing?'flex flex-col overflow-hidden':''">
 
                     {% include "pim/products/_tab_info.html" %}
                     {% include "pim/products/_tab_attrs.html" %}

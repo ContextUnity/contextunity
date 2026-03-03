@@ -171,22 +171,22 @@ def create_materialized_view(apps, schema_editor):
                 WITH RECURSIVE category_hierarchy AS (
                     SELECT id, path FROM catalogue_category
                 )
-                SELECT DISTINCT 
+                SELECT DISTINCT
                     CONCAT(p.id, '-', parent_categories.id) AS id,
-                    p.id AS product_id, 
+                    p.id AS product_id,
                     parent_categories.id AS category_id
                 FROM catalogue_productcategory pc
                 JOIN catalogue_category child_categories ON pc.category_id = child_categories.id
-                JOIN catalogue_category parent_categories 
+                JOIN catalogue_category parent_categories
                     ON child_categories.path LIKE parent_categories.path || '%'
                 JOIN catalogue_product p ON p.id = pc.product_id;
-                
+
             """)
 
             # CONCURRENTLY cannot run inside a transaction, so use regular CREATE INDEX.
             # In production, the index can be created separately after migration.
             cursor.execute("""
-                CREATE UNIQUE INDEX IF NOT EXISTS catalogue_product_category_hierarchy_idx 
+                CREATE UNIQUE INDEX IF NOT EXISTS catalogue_product_category_hierarchy_idx
                 ON catalogue_product_category_hierarchy (product_id, category_id);
             """)
 

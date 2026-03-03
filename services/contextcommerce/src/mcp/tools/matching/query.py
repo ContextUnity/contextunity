@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+import logging
+
+from asgiref.sync import sync_to_async
+from fastmcp.exceptions import ToolError
+
+from src.mcp.tools.utils import log_info, safe_queryset
+
+logger = logging.getLogger(__name__)
+
+
+def register(mcp):
+    """Register matching query tools."""
+
+    @mcp.tool(tags={"matching", "query"})
+    async def find_match_candidates(
+        dealer_product_id: int,
+        limit: int = 10,
+    ) -> dict:
+        """Find Oscar Product candidates that could match a supplier product.
+
+        Uses multi-strategy matching: SKU exact → EAN → name keywords → brand+type.
+
+        Args:
+            dealer_product_id: DealerProduct ID to find matches for.
+            limit: Max candidates to return.
+
+        Returns:
+            dict with 'dealer_product' info and 'candidates' list sorted by confidence.
+        """
+
+        def _find():
+            from django.apps import apps
+            from django.db.models import Q
+
+            from src.harvester.models import DealerProduct
+
+            Product = apps.get_model("catalogue", "Product")
+            StockRecord = apps.get_model("partner", "StockRecord")
+
+            try:
+                dp = DealerProduct.objects.select_related("dealer", "brand").get(pk=dealer_product_id)
+            except DealerProduct.DoesNotExist:
+                raise ToolError(f"DealerProduct {dealer_product_id} not found")
+
+            candidates = []
+            seen_ids = set()
+
+            def _add(product, reason, confidence):
+                if product.id in seen_ids:
+                    return
+                seen_ids.add(product.id)
+                sr = StockRecord.objects.filter(product=product).first()
+                candidates.append(
+                    {
+                        "id": product.id,
+                        "title": product.title,
+                        "upc": product.upc or "",
+                        "structure": product.structure,
+                        "price": float(sr.price) if sr and sr.price else None,
+                        "stock": sr.num_in_stock if sr else 0,
+                        "match_reason": reason,
+                        "confidence": confidence,
+                    }
+                )
+
+            if dp.sku:
+                for p in safe_queryset(Product.objects.filter(Q(upc=dp.sku) | Q(upc__iexact=dp.sku)))[:limit]:
+                    _add(p, "sku_exact", 0.95)
+
+            if dp.ean and len(candidates) < limit:
+                for p in safe_queryset(Product.objects.filter(upc=dp.ean).exclude(id__in=seen_ids))[:limit]:
+                    _add(p, "ean_match", 0.90)
+
+            if len(candidates) < limit:
+                words = [w for w in dp.name.split() if len(w) > 3]
+                if words:
+                    name_q = Q()
+                    for word in words[:5]:
+                        name_q &= Q(title__icontains=word)
+                    for p in safe_queryset(
+                        Product.objects.filter(name_q).exclude(id__in=seen_ids).order_by("-date_updated")
+                    )[: limit - len(candidates)]:
+                        _add(p, "name_contains", 0.60)
+
+            if dp.brand and dp.product_type and len(candidates) < limit:
+                for p in safe_queryset(
+                    Product.objects.filter(Q(title__icontains=dp.brand.name) & Q(title__icontains=dp.product_type))
+                    .exclude(id__in=seen_ids)
+                    .order_by("-date_updated")
+                )[: limit - len(candidates)]:
+                    _add(p, "brand_type", 0.50)
+
+            candidates.sort(key=lambda x: x["confidence"], reverse=True)
+
+            return {
+                "dealer_product": {
+                    "id": dp.id,
+                    "dealer": dp.dealer.name,
+                    "sku": dp.sku or "",
+                    "ean": dp.ean or "",
+                    "name": dp.name,
+                    "brand": dp.brand.name if dp.brand else "",
+                    "category": dp.category,
+                    "price_retail": (float(dp.price_retail_uah) if dp.price_retail_uah else None),
+                },
+                "candidates": candidates[:limit],
+            }
+
+        result = await sync_to_async(_find)()
+        await log_info(f"Found {len(result['candidates'])} match candidates for: {result['dealer_product']['name']}")
+        return result
+
+    @mcp.tool(tags={"matching", "query"})
+    async def heuristic_semantic_match(
+        tenant_id: str = "", dealer: str = "", brand: str = "", search_query: str = ""
+    ) -> dict:
+        """Fast heuristic matching with brand pre-index. O(N×B) not O(N×M)."""
+
+        def _execute():
+            import re
+            from collections import defaultdict
+
+            from django.apps import apps
+            from django.db.models import Q
+
+            from src.harvester.models import DealerProduct, TaxonomyTerm
+
+            Product = apps.get_model("catalogue", "Product")
+            TOKEN_RE = re.compile(r"[^a-zA-Z0-9а-яА-ЯіІїЇєЄґҐ]+")
+            SPLIT_RE = re.compile(r"[\s\-_/()+]")
+
+            tax_colors = []
+            tax_sizes = []
+            for t in TaxonomyTerm.objects.values("domain", "slug", "name").iterator():
+                entry = {"slug": t["slug"].lower(), "name": t["name"].lower()}
+                if t["domain"] == "colors":
+                    tax_colors.append(entry)
+                elif t["domain"] == "sizes":
+                    tax_sizes.append(entry)
+
+            def _extract_terms(text, term_list):
+                if not text:
+                    return frozenset()
+                text_lower = str(text).lower()
+                tokens = set(TOKEN_RE.split(text_lower))
+                found = set()
+                for t in term_list:
+                    if t["slug"] in tokens or t["name"] in tokens:
+                        found.add(t["slug"])
+                return frozenset(found)
+
+            def _tokenize(text):
+                return frozenset(w for w in SPLIT_RE.split(text.lower()) if len(w) > 2)
+
+            sup_fields = ["id", "name", "sku", "ean", "brand__name"]
+            sup_qs = DealerProduct.objects.filter(
+                canonical_product__isnull=True,
+            ).exclude(matching_status__in=["matched", "pending_review"])
+            if dealer:
+                sup_qs = sup_qs.filter(dealer__code=dealer)
+            if brand:
+                sup_qs = sup_qs.filter(brand__name__iexact=brand)
+            if search_query:
+                sup_qs = sup_qs.filter(Q(name__icontains=search_query) | Q(sku__icontains=search_query))
+
+            def _norm_sku(v):
+                return re.sub(r"\s+", "", (v or "")).strip().lower()
+
+            sup_by_brand = defaultdict(list)
+            sup_total = 0
+            for row in sup_qs.values(*sup_fields).iterator(chunk_size=2000):
+                brand_name = (row["brand__name"] or "").lower()
+                combined = f"{row['name']} {row['sku'] or ''}"
+                sup_by_brand[brand_name].append(
+                    {
+                        "id": row["id"],
+                        "tokens": _tokenize(combined),
+                        "colors": _extract_terms(combined, tax_colors),
+                        "sizes": _extract_terms(combined, tax_sizes),
+                        "brand": brand_name,
+                        "sku_norm": _norm_sku(row["sku"]),
+                        "ean_norm": _norm_sku(row["ean"]),
+                    }
+                )
+                sup_total += 1
+
+            if not sup_by_brand:
+                return {"matched": 0, "total": 0}
+
+            site_fields = ["id", "title", "upc", "parent__title", "brand__name", "manufacturer_sku"]
+            site_by_brand = defaultdict(list)
+            site_no_brand = []
+
+            site_qs = Product.objects.exclude(structure="parent")
+            for row in site_qs.values(*site_fields).iterator(chunk_size=2000):
+                title = row["title"] or ""
+                parent_title = row["parent__title"] or ""
+                upc = row["upc"] or ""
+                msku = row.get("manufacturer_sku") or ""
+                combined = f"{title} {upc} {parent_title}"
+
+                entry = {
+                    "id": row["id"],
+                    "tokens": _tokenize(combined),
+                    "colors": _extract_terms(combined, tax_colors),
+                    "sizes": _extract_terms(combined, tax_sizes),
+                    "upc_norm": _norm_sku(upc),
+                    "msku_norm": _norm_sku(msku),
+                }
+
+                site_brand = (row["brand__name"] or "").lower()
+                if site_brand:
+                    site_by_brand[site_brand].append(entry)
+                else:
+                    site_no_brand.append(entry)
+
+            matched_count = 0
+            updates = []
+            brand_names = sorted(sup_by_brand.keys())
+            total_brands = len(brand_names)
+
+            for brand_idx, brand_key in enumerate(brand_names):
+                brand_suppliers = sup_by_brand[brand_key]
+                brand_sites = site_by_brand.get(brand_key, []) + site_no_brand
+                brand_matched = 0
+
+                for cand in brand_suppliers:
+                    if not cand["tokens"] and not cand["sku_norm"] and not cand["ean_norm"]:
+                        continue
+
+                    best_id = None
+                    best_score = 0.0
+
+                    if cand["sku_norm"] or cand["ean_norm"]:
+                        for site in brand_sites:
+                            if cand["sku_norm"] and (
+                                cand["sku_norm"] == site["upc_norm"] or cand["sku_norm"] == site["msku_norm"]
+                            ):
+                                best_id = site["id"]
+                                best_score = 0.95
+                                break
+                            if cand["ean_norm"] and (
+                                cand["ean_norm"] == site["upc_norm"] or cand["ean_norm"] == site["msku_norm"]
+                            ):
+                                best_id = site["id"]
+                                best_score = 0.95
+                                break
+
+                    if not best_id and cand["tokens"]:
+                        for site in brand_sites:
+                            if cand["colors"] and not cand["colors"] & site["colors"]:
+                                continue
+                            if cand["sizes"] and not cand["sizes"] & site["sizes"]:
+                                continue
+
+                            inter = len(cand["tokens"] & site["tokens"])
+                            if inter == 0:
+                                continue
+                            union = len(cand["tokens"] | site["tokens"])
+                            score = inter / union
+
+                            if score > best_score and score > 0.45:
+                                best_score = score
+                                best_id = site["id"]
+
+                    if best_id:
+                        updates.append((cand["id"], best_id, best_score))
+                        brand_matched += 1
+                        matched_count += 1
+
+                if brand_matched:
+                    logger.info(
+                        "Heuristic: %s — %d матчів [%d/%d]",
+                        brand_key or "(no brand)",
+                        brand_matched,
+                        brand_idx + 1,
+                        total_brands,
+                    )
+
+            if updates:
+                from django.db import connection
+
+                table = DealerProduct._meta.db_table
+                with connection.cursor() as cursor:
+                    for batch_start in range(0, len(updates), 500):
+                        batch = updates[batch_start : batch_start + 500]
+                        values_parts = []
+                        params = []
+                        for dp_id, oscar_id, conf in batch:
+                            values_parts.append("(%s, %s, %s)")
+                            params.extend([dp_id, oscar_id, conf])
+
+                        sql = f"""
+                            UPDATE {table} AS dp
+                            SET canonical_product_id = v.oscar_id,
+                                matching_status = 'pending_review',
+                                matching_confidence = v.conf,
+                                matching_notes = 'Heuristic (jaccard ' || ROUND(v.conf::numeric, 2)::text || ')'
+                            FROM (VALUES {",".join(values_parts)}) AS v(dp_id, oscar_id, conf)
+                            WHERE dp.id = v.dp_id
+                        """
+                        cursor.execute(sql, params)
+
+            return {"matched": matched_count, "total": sup_total, "brands": total_brands}
+
+        return await sync_to_async(_execute)()

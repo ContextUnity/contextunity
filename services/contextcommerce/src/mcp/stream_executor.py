@@ -42,7 +42,7 @@ def start_executor_stream(
     project_id: str,
     tool_names: list[str],
     register_fn: Callable[[], str | None] | None = None,
-    stream_secret: str = "",
+    stream_secret: str = "",  # nosec B107
 ) -> threading.Thread:
     """Start bidi stream executor in a background daemon thread."""
     thread = threading.Thread(
@@ -66,7 +66,7 @@ def _run_stream_loop(
     project_id: str,
     tool_names: list[str],
     register_fn: Callable[[], str | None] | None = None,
-    stream_secret: str = "",
+    stream_secret: str = "",  # nosec B107
 ):
     """Reconnect loop — keeps stream alive with exponential backoff."""
     delay = _RECONNECT_DELAY_MIN
@@ -128,7 +128,7 @@ def _run_stream(
     project_id: str,
     tool_names: list[str],
     session: int,
-    stream_secret: str = "",
+    stream_secret: str = "",  # nosec B107
 ):
     """Run a single stream session."""
     import grpc

@@ -644,7 +644,7 @@
                 window.addEventListener('pim-filters-changed', refresh);
                 const searchEl = document.getElementById('shared-search-input');
                 if (searchEl) searchEl.addEventListener('input', refresh);
-                
+
                 this.loadFilters();
 
                 // ─── URL Deep Linking ───
@@ -665,7 +665,7 @@
                     }
                 });
             },
-            
+
             loadFilters() {
                 fetch('/pim/stock/api/filters/')
                     .then(r => r.json())
@@ -685,7 +685,7 @@
                             ss.innerHTML = '<option value="">All Statuses</option>';
                             data.statuses.forEach(s => { const o = document.createElement('option'); o.value = s[0]; o.textContent = s[1]; ss.appendChild(o); });
                         }
-                        
+
                         // Restore from global filters
                         if (window.pimRestoreSharedFilters) window.pimRestoreSharedFilters();
                         if (this.gridApi) this.gridApi.purgeInfiniteCache();

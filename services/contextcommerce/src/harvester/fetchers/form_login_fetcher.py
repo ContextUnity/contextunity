@@ -52,9 +52,7 @@ class FormLoginFetcher(BaseFetcher):
         password = os.getenv(password_env, "")
 
         if not password:
-            raise ValueError(
-                f"Password not configured. Set {password_env} environment variable."
-            )
+            raise ValueError(f"Password not configured. Set {password_env} environment variable.")
 
         csrf_field = self.config.get("csrf_field", "_token")
         username_field = self.config.get("username_field", "email")
