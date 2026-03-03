@@ -22,14 +22,14 @@ await client.upsert_news_post(tenant_id="abc", headline="...", content="...")
 
 ## Other Mandatory Standards
 3. **Single-File Mandate**: Core logic for simple agents should be implementable in a single file when possible.
-4. **Security First**: 
+4. **Security First**:
    - No raw secrets in code. Use `core.config.Config` (no direct `os.environ`).
    - PII must be redacted via ContextZero before sending to external LLMs.
 
 ## Engineering Principles & Code Quality
 
 ### 1. Type Safety & Contracts
-- **Strict Typing**: Use Python type hints throughout. Avoid `Any` across boundaries. 
+- **Strict Typing**: Use Python type hints throughout. Avoid `Any` across boundaries.
 - **TypedDict vs Pydantic**:
   - Use **TypedDict** for lightweight JSON-shaped contracts (API payloads, UI schemas).
   - Use **Pydantic** for validated runtime entities and complex models.

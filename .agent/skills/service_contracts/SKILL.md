@@ -223,4 +223,3 @@ uv run --project services/contextcore pytest services/contextcore/tests/ -v
 6. **ContextUnit.from_protobuf** vs direct pb2 access: Always use SDK models when possible
 7. **Bare Exception subclass**: Service errors MUST inherit `ContextUnityError`, not `Exception`
 8. **Copy-pasted gRPC handlers**: Import `grpc_error_handler` from `contextcore.exceptions`
-

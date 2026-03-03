@@ -117,7 +117,7 @@ for fpath in glob.glob('src/templates/dashboard/*.html'):
     with open(fpath) as f:
         content = f.read()
     # Replace common selection patterns: if x == y or if x==y
-    new_content = re.sub(r'\{%\s*if\s+([a-zA-Z0-9._]+)\s*==\s*([a-zA-Z0-9._\"'\'']+)\s*%\}', 
+    new_content = re.sub(r'\{%\s*if\s+([a-zA-Z0-9._]+)\s*==\s*([a-zA-Z0-9._\"'\'']+)\s*%\}',
                          r'{% if \1|eq:\2 %}', content)
     if new_content != content:
         with open(fpath, 'w') as f:

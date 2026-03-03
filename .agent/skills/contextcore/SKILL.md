@@ -140,7 +140,7 @@ class BrainService:
 
 ### SecurityGuard (`security.py`)
 - **Token validation** — always available via contextcore
-- **Shield firewall** — auto-activates when `contextshield` is installed  
+- **Shield firewall** — auto-activates when `contextshield` is installed
 - **TokenValidationInterceptor** — gRPC server interceptor
 
 ### Token Utilities (`token_utils.py`)
