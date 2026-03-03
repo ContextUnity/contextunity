@@ -73,7 +73,7 @@ async def agent_node(state: DispatcherState) -> dict[str, Any]:
 
     from langchain_core.messages import SystemMessage
 
-    system_prompt = meta.get("system_prompt") or SYSTEM_PROMPT
+    system_prompt = (state.get("meta") or {}).get("system_prompt") or SYSTEM_PROMPT
     full_messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
 
     response = await llm_with_tools.ainvoke(full_messages)

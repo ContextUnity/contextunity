@@ -302,7 +302,7 @@ async def log_execution_trace(
         )
 
         admin_token = ContextToken(
-            token_id="internal-trace",
+            token_id="internal-trace",  # nosec B106 — service identity, not a password
             permissions=("admin", "tool:log_execution_trace"),
             allowed_tenants=(tenant_id,),
             user_id=effective_user_id or "",

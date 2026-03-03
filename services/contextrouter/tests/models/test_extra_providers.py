@@ -1,12 +1,10 @@
 """Tests for new model provider implementations."""
 
-import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 # Mock modules as needed via tests, do not mock globally.
-
 from contextrouter.modules.models.llm.groq import GroqLLM  # noqa: E402
 from contextrouter.modules.models.llm.hf_hub import HuggingFaceHubLLM  # noqa: E402
 from contextrouter.modules.models.llm.inception import InceptionLLM  # noqa: E402
@@ -62,6 +60,7 @@ class TestExtraProviders:
         mock_msg.content = "Groq response"
 
         from unittest.mock import AsyncMock
+
         mock_model.ainvoke = AsyncMock(return_value=mock_msg)
 
         # Patch the ChatOpenAI class that was mocked in sys.modules
@@ -85,6 +84,7 @@ class TestExtraProviders:
             mock_resp.choices[0].message.content = "HF Hub response"
 
             from unittest.mock import AsyncMock
+
             mock_client.chat_completion = AsyncMock(return_value=mock_resp)
 
             model = HuggingFaceHubLLM(mock_config)
@@ -112,6 +112,7 @@ class TestExtraProviders:
         mock_msg.content = "Mercury-2 response"
 
         from unittest.mock import AsyncMock
+
         mock_model.ainvoke = AsyncMock(return_value=mock_msg)
 
         with patch("langchain_openai.ChatOpenAI") as mock_chat:

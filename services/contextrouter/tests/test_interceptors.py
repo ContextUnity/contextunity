@@ -64,9 +64,9 @@ class TestRPCPermissionMap:
         exec_rpcs = ["ExecuteAgent", "StreamAgent", "ExecuteDispatcher", "StreamDispatcher"]
         for rpc in exec_rpcs:
             perm = RPC_PERMISSION_MAP[rpc]
-            assert ":invoke" in perm or ":execute" in perm, (
-                f"{rpc} should require invoke/execute, got {perm}"
-            )
+            assert (
+                ":invoke" in perm or ":execute" in perm
+            ), f"{rpc} should require invoke/execute, got {perm}"
 
     def test_registration_rpcs_require_register(self):
         """Registration RPCs should require register permission."""

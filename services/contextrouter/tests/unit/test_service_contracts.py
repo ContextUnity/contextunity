@@ -996,27 +996,27 @@ class TestExportConsistency:
         import contextcore
 
         for name in contextcore.__all__:
-            assert hasattr(contextcore, name), (
-                f"contextcore.__all__ lists '{name}' but it's not importable"
-            )
+            assert hasattr(
+                contextcore, name
+            ), f"contextcore.__all__ lists '{name}' but it's not importable"
 
     def test_contextshield_exports(self):
         """Every item in contextshield.__all__ must be importable."""
         import contextshield
 
         for name in contextshield.__all__:
-            assert hasattr(contextshield, name), (
-                f"contextshield.__all__ lists '{name}' but it's not importable"
-            )
+            assert hasattr(
+                contextshield, name
+            ), f"contextshield.__all__ lists '{name}' but it's not importable"
 
     def test_contextzero_exports(self):
         """Every item in contextzero.__all__ must be importable."""
         import contextzero
 
         for name in contextzero.__all__:
-            assert hasattr(contextzero, name), (
-                f"contextzero.__all__ lists '{name}' but it's not importable"
-            )
+            assert hasattr(
+                contextzero, name
+            ), f"contextzero.__all__ lists '{name}' but it's not importable"
 
     def test_contextrouter_exports(self):
         """contextrouter.__all__ must list all expected exports.
@@ -1125,9 +1125,9 @@ class TestTokenSPOTContract:
     def test_execute_agent_payload_has_no_tenant_id(self):
         from contextrouter.service.payloads import ExecuteAgentPayload
 
-        assert "tenant_id" not in ExecuteAgentPayload.model_fields, (
-            "ExecuteAgentPayload must not have tenant_id — Token is SPOT"
-        )
+        assert (
+            "tenant_id" not in ExecuteAgentPayload.model_fields
+        ), "ExecuteAgentPayload must not have tenant_id — Token is SPOT"
 
     def test_execute_agent_payload_required_fields_are_minimal(self):
         """Only agent_id and input are required. No identity fields."""
@@ -1136,9 +1136,10 @@ class TestTokenSPOTContract:
         required = {
             name for name, field in ExecuteAgentPayload.model_fields.items() if field.is_required()
         }
-        assert required == {"agent_id", "input"}, (
-            f"ExecuteAgentPayload required fields should be only agent_id+input, got {required}"
-        )
+        assert required == {
+            "agent_id",
+            "input",
+        }, f"ExecuteAgentPayload required fields should be only agent_id+input, got {required}"
 
     def test_execute_dispatcher_payload_required_fields(self):
         """Only messages is required. No identity fields."""
@@ -1149,9 +1150,9 @@ class TestTokenSPOTContract:
             for name, field in ExecuteDispatcherPayload.model_fields.items()
             if field.is_required()
         }
-        assert required == {"messages"}, (
-            f"ExecuteDispatcherPayload required fields should be only messages, got {required}"
-        )
+        assert required == {
+            "messages"
+        }, f"ExecuteDispatcherPayload required fields should be only messages, got {required}"
 
     def test_identity_fields_not_in_any_payload(self):
         """No payload should contain user_id or tenant_id as model fields."""
@@ -1210,9 +1211,9 @@ class TestTokenSPOTContract:
 
         sig = inspect.signature(_resolve_tenant_id)
         param_names = list(sig.parameters.keys())
-        assert param_names == ["token"], (
-            f"_resolve_tenant_id must accept only 'token', got {param_names}"
-        )
+        assert param_names == [
+            "token"
+        ], f"_resolve_tenant_id must accept only 'token', got {param_names}"
 
     # -- validate_dispatcher_access has no tenant_id --
 

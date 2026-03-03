@@ -80,7 +80,9 @@ def make_verifier_node(
 
             messages = [SystemMessage(content=verifier_prompt), HumanMessage(content=prompt)]
 
-            llm = model_registry.get_llm_with_fallback(default_model_key, fallback_keys=fallback_keys)
+            llm = model_registry.get_llm_with_fallback(
+                default_model_key, fallback_keys=fallback_keys
+            )
 
             try:
                 response, usage = await invoke_model(llm, messages)

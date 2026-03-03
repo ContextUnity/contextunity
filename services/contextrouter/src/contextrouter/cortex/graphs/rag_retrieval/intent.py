@@ -108,8 +108,6 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     intent_model_key = intent_cfg.model or "vertex/gemini-2.5-flash-lite"
     model = model_registry.get_llm_with_fallback(
         key=intent_model_key,
-        fallback_keys=fallback_keys,
-        strategy=strategy,
         config=core_cfg,
     )
 

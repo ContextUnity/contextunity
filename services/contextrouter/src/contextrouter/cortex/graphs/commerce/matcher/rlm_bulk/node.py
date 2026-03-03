@@ -5,56 +5,11 @@ import time
 import uuid
 from typing import Any
 
+from .bidi import BiDiClient
 from .matcher import RLMBulkMatcher
+from .utils import slim_products
 
 logger = logging.getLogger(__name__)
-
-# Fields to keep for matching — everything else is noise (images, urls, description...)
-# Supplier products use: name, sku, brand
-# Site (Oscar) products use: title, upc, parent_title, manufacturer_sku
-_KEEP_FIELDS = {
-    "id",
-    "name",
-    "title",
-    "parent_title",
-    "brand",
-    "sku",
-    "upc",
-    "ean",
-    "manufacturer_sku",
-    "category",
-    "normalized_category",
-    "price_retail_uah",
-    "product_type",
-    "structure",
-}
-_KEEP_PARAMS = {"color", "size"}
-
-
-def _slim_products(products: list[dict]) -> list[dict]:
-    """Strip heavy fields (images, urls, description) to reduce token usage."""
-    slim = []
-    for p in products:
-        item = {k: v for k, v in p.items() if k in _KEEP_FIELDS or k == "params"}
-        if "params" in item and isinstance(item["params"], dict):
-            item["params"] = {k: v for k, v in item["params"].items() if k in _KEEP_PARAMS and v}
-            if not item["params"]:
-                del item["params"]
-        slim.append(item)
-    return slim
-
-
-async def _report(manager, run_id: str, **kwargs) -> None:
-    """Fire-and-forget progress report via BiDi."""
-    try:
-        await manager.execute(
-            "traverse",
-            "report_matcher_progress",
-            {"run_id": run_id, **kwargs},
-            timeout=5,
-        )
-    except Exception:
-        pass  # non-critical
 
 
 async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -74,45 +29,25 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
     target_brand = state.get("target_brand", "")
     force_not_matched = state.get("force_not_matched", False)
 
-    from contextrouter.service.stream_executors import get_stream_executor_manager
-
-    manager = get_stream_executor_manager()
     run_id = uuid.uuid4().hex[:12]
+    client = BiDiClient(run_id)
 
     # ── Step 1: Fetch taxonomies and manual matches ──
-    await _report(
-        manager,
-        run_id,
+    await client.report(
         event="stage",
         stage="init",
         status="running",
         message="Завантаження таксономій та шаблонів…",
     )
+    
     try:
         logger.info("Fetching taxonomies via BiDi")
-        tax_res = await manager.execute("traverse", "export_taxonomies", {}, timeout=30)
-        taxonomies_raw = tax_res if isinstance(tax_res, dict) else {}
-        # Flatten taxonomy dicts → plain string lists for LLM code simplicity
-        # e.g. [{"slug": "blue", "name": "Blue"}] → ["Blue"]
-        taxonomies = {}
-        for key, items in taxonomies_raw.items():
-            if isinstance(items, list):
-                taxonomies[key] = [
-                    item.get("name", "") if isinstance(item, dict) else str(item)
-                    for item in items
-                    if (item.get("name") if isinstance(item, dict) else item)
-                ]
+        taxonomies = await client.export_taxonomies()
 
         logger.info("Fetching manual matches via BiDi")
-        man_res = await manager.execute(
-            "traverse", "export_manual_matches", {"limit": 1000}, timeout=30
-        )
-        manual_matches = man_res.get("pairs", [])
-        wrong_pairs = man_res.get("wrong_pairs", [])
+        manual_matches, wrong_pairs = await client.export_manual_matches()
 
-        await _report(
-            manager,
-            run_id,
+        await client.report(
             event="stage",
             stage="init",
             status="done",
@@ -125,47 +60,32 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         )
     except Exception as e:
         logger.error("Failed to fetch taxonomies/manual_matches: %s", e)
-        await _report(
-            manager,
-            run_id,
+        await client.report(
             event="stage",
             stage="init",
             status="error",
             message="Помилка: %s" % str(e),
         )
-        return {
-            "matches": [],
-            "match_stats": {"error": "bidi_fetch_failed: %s" % str(e)},
-            "unmatched": [],
-        }
+        return {"matches": [], "match_stats": {"error": f"bidi_fetch_failed: {e}"}, "unmatched": []}
 
     # ── Step 2: Fetch Oscar brands ──
-    await _report(
-        manager,
-        run_id,
+    await client.report(
         event="stage",
         stage="brands",
         status="running",
         message="Завантаження брендів Oscar…",
     )
+    
     try:
         if target_brand:
             brands_data = [{"brand": target_brand, "site_count": 0}]
             logger.info("Single-brand mode: '%s'", target_brand)
         else:
             logger.info("Fetching Oscar brands via BiDi")
-            brands_res = await manager.execute(
-                "traverse",
-                "export_matcher_brands",
-                {"dealer": dealer_code},
-                timeout=30,
-            )
-            brands_data = brands_res.get("brands", [])
-            logger.info("Found %d Oscar brands to match against", len(brands_data))
+            brands_data = await client.export_matcher_brands(dealer_code)
+            logger.info("Found %d Oscar brands", len(brands_data))
 
-        await _report(
-            manager,
-            run_id,
+        await client.report(
             event="stage",
             stage="brands",
             status="done",
@@ -174,40 +94,26 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         )
     except Exception as e:
         logger.error("Failed to fetch brands: %s", e)
-        await _report(
-            manager,
-            run_id,
+        await client.report(
             event="stage",
             stage="brands",
             status="error",
             message="Помилка: %s" % str(e),
         )
-        return {
-            "matches": [],
-            "match_stats": {"error": "bidi_brands_fetch_failed: %s" % str(e)},
-            "unmatched": [],
-        }
+        return {"matches": [], "match_stats": {"error": f"bidi_brands_fetch_failed: {e}"}, "unmatched": []}
 
     if not brands_data:
-        logger.warning("No common brands found between supplier and site products")
-        await _report(
-            manager,
-            run_id,
+        logger.warning("No common brands")
+        await client.report(
             event="stage",
             stage="brands",
             status="done",
             message="Немає спільних брендів для матчингу",
         )
-        return {
-            "matches": [],
-            "match_stats": {"error": "no_common_brands"},
-            "unmatched": [],
-        }
+        return {"matches": [], "match_stats": {"error": "no_common_brands"}, "unmatched": []}
 
     # ── Step 3: Iterate brand-by-brand ──
-    await _report(
-        manager,
-        run_id,
+    await client.report(
         event="stage",
         stage="rlm",
         status="running",
@@ -234,24 +140,13 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
     skipping_for_resume = bool(resume_brand_lower)
 
     for idx, brand_info in enumerate(brands_data):
-        try:
-            # Safely check via BiDi if the run was aborted from the PIM UI
-            abort_res = await manager.execute(
-                "traverse", "check_matcher_abort", {"run_id": run_id}, timeout=3
+        if await client.check_abort():
+            logger.info("RLM Bulk Matcher aborted.")
+            await client.report(
+                event="stage", stage="rlm", status="error", message="Скасовано користувачем."
             )
-            if abort_res and isinstance(abort_res, dict) and abort_res.get("aborted"):
-                logger.info("RLM Bulk Matcher aborted via BiDi check_matcher_abort.")
-                await _report(
-                    manager,
-                    run_id,
-                    event="stage",
-                    stage="rlm",
-                    status="error",
-                    message="Скасовано користувачем.",
-                )
-                break
-        except Exception:
-            pass  # ignoring BiDi timeout, just continue
+            break
+
         brand_name = brand_info["brand"]
         brand_start = time.time()
 
@@ -262,9 +157,7 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                 logger.info("Resuming: skipping brand '%s'", brand_name)
                 continue
 
-        await _report(
-            manager,
-            run_id,
+        await client.report(
             event="brand",
             brand=brand_name,
             status="fetching",
@@ -274,65 +167,36 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         )
 
         try:
-            # Fetch supplier products for this brand
-            sup_res = await manager.execute(
-                "traverse",
-                "export_unmatched_products",
-                {
-                    "dealer": dealer_code,
-                    "brand": brand_name,
-                    "limit": 50000,
-                    "force_not_matched": force_not_matched,
-                },
-                timeout=60,
+            brand_suppliers = await client.export_unmatched_products(
+                dealer_code, brand_name, force_not_matched
             )
-            brand_suppliers = sup_res.get("products", [])
-
-            # Fetch site products for this brand
-            site_res = await manager.execute(
-                "traverse",
-                "export_site_products",
-                {"brand": brand_name, "limit": 50000},
-                timeout=60,
-            )
-            brand_site = site_res.get("products", [])
+            brand_site = await client.export_site_products(brand_name)
 
             total_supplier += len(brand_suppliers)
             total_site += len(brand_site)
 
             if not brand_suppliers or not brand_site:
-                logger.info(
-                    "Brand '%s': skipping (suppliers=%d, site=%d)",
-                    brand_name,
-                    len(brand_suppliers),
-                    len(brand_site),
-                )
+                logger.info("Brand '%s': skipping", brand_name)
                 brand_stats[brand_name] = {
                     "supplier": len(brand_suppliers),
                     "site": len(brand_site),
                     "matched": 0,
                     "skipped": True,
                 }
-                elapsed = int((time.time() - brand_start) * 1000)
-                await _report(
-                    manager,
-                    run_id,
+                await client.report(
                     event="brand",
                     brand=brand_name,
                     status="skipped",
-                    message="Пропущено (supplier=%d, site=%d)"
-                    % (len(brand_suppliers), len(brand_site)),
+                    message="Пропущено",
                     suppliers=len(brand_suppliers),
                     site=len(brand_site),
-                    elapsed_ms=elapsed,
+                    elapsed_ms=int((time.time() - brand_start) * 1000),
                     brands_done=idx + 1,
                     brands_total=len(brands_data),
                 )
                 continue
 
-            await _report(
-                manager,
-                run_id,
+            await client.report(
                 event="brand",
                 brand=brand_name,
                 status="matching",
@@ -343,18 +207,9 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                 brands_total=len(brands_data),
             )
 
-            logger.info(
-                "RLM matching brand '%s': %d supplier → %d site",
-                brand_name,
-                len(brand_suppliers),
-                len(brand_site),
-            )
+            slim_suppliers = slim_products(brand_suppliers)
+            slim_site = slim_products(brand_site)
 
-            # Strip heavy fields (images, urls) to reduce token usage
-            slim_suppliers = _slim_products(brand_suppliers)
-            slim_site = _slim_products(brand_site)
-
-            # Run RLM matching for this brand
             result = await matcher.match_all(
                 slim_suppliers,
                 slim_site,
@@ -366,7 +221,6 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
             all_matches.extend(result.matches)
 
             matched_count = len({m.supplier_id for m in result.matches if m.site_id})
-            elapsed = int((time.time() - brand_start) * 1000)
             brand_stats[brand_name] = {
                 "supplier": len(brand_suppliers),
                 "site": len(brand_site),
@@ -374,15 +228,6 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                 "match_rate": result.stats.get("match_rate", 0),
             }
 
-            logger.info(
-                "Brand '%s' done: %d matched / %d suppliers (%.1f%%)",
-                brand_name,
-                matched_count,
-                len(brand_suppliers),
-                (matched_count / len(brand_suppliers) * 100) if brand_suppliers else 0,
-            )
-
-            # Upload this brand's matches via BiDi immediately
             brand_matches_payload = [
                 {
                     "dealer_product_id": int(float(m.supplier_id)) if m.supplier_id else None,
@@ -390,11 +235,9 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                     "confidence": m.confidence,
                     "notes": "RLM %s: %s" % (m.match_type, getattr(m, "notes", "")),
                 }
-                for m in result.matches
-                if m.supplier_id
+                for m in result.matches if m.supplier_id
             ]
 
-            # Append the explicitly unmatched products so their status updates to 'not_matched'
             for p in result.unmatched:
                 if p.get("id"):
                     brand_matches_payload.append(
@@ -406,27 +249,15 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                         }
                     )
 
-            saved = 0
             if brand_matches_payload:
                 try:
-                    save_res = await manager.execute(
-                        "traverse",
-                        "bulk_link_products",
-                        {"matches": brand_matches_payload, "mode": "candidate"},
-                        timeout=60,
-                    )
-                    saved = save_res.get("linked", 0)
+                    saved = await client.bulk_link_products(brand_matches_payload)
                     brand_stats[brand_name]["saved"] = saved
                 except Exception as save_err:
-                    logger.error("Failed to save matches for brand '%s': %s", brand_name, save_err)
+                    logger.error("Failed to save matches: %s", save_err)
                     brand_stats[brand_name]["save_error"] = str(save_err)
 
-            # Extract token usage from result stats
-            tokens_used = result.stats.get("total_tokens", 0)
-
-            await _report(
-                manager,
-                run_id,
+            await client.report(
                 event="brand",
                 brand=brand_name,
                 status="done",
@@ -434,8 +265,8 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                 suppliers=len(brand_suppliers),
                 site=len(brand_site),
                 matched=matched_count,
-                elapsed_ms=elapsed,
-                tokens=tokens_used,
+                elapsed_ms=int((time.time() - brand_start) * 1000),
+                tokens=result.stats.get("total_tokens", 0),
                 brands_done=idx + 1,
                 brands_total=len(brands_data),
             )
@@ -443,15 +274,12 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         except Exception as e:
             logger.error("RLM matching failed for brand '%s': %s", brand_name, e)
             brand_stats[brand_name] = {"error": str(e)}
-            elapsed = int((time.time() - brand_start) * 1000)
-            await _report(
-                manager,
-                run_id,
+            await client.report(
                 event="brand",
                 brand=brand_name,
                 status="error",
                 message="Помилка: %s" % str(e),
-                elapsed_ms=elapsed,
+                elapsed_ms=int((time.time() - brand_start) * 1000),
                 brands_done=idx + 1,
                 brands_total=len(brands_data),
             )
@@ -470,16 +298,13 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
     }
 
     logger.info(
-        "Brand-by-brand matching complete: %d/%d matched (%.1f%%), %d brands processed",
+        "Brand-by-brand matching complete: %d/%d (%.1f%%)",
         total_matched,
         total_supplier,
         overall_rate * 100,
-        len(brands_data),
     )
 
-    await _report(
-        manager,
-        run_id,
+    await client.report(
         event="stage",
         stage="rlm",
         status="done",
@@ -490,8 +315,4 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         brands_total=len(brands_data),
     )
 
-    return {
-        "matches": [],
-        "match_stats": aggregate_stats,
-        "unmatched": [],
-    }
+    return {"matches": [], "match_stats": aggregate_stats, "unmatched": []}

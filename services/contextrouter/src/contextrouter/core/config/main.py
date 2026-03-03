@@ -442,7 +442,7 @@ class Config(BaseModel):
         if log_level := get_env("CONTEXTROUTER_LOG_LEVEL"):
             self.log_level = log_level
         else:
-            self.log_level = getattr(shared_config.log_level, "value", shared_config.log_level)
+            self.log_level = shared_config.log_level
 
         # News Engine configuration
         if v := get_bool_env("NEWS_ENGINE_LANGUAGE_TOOL_ENABLED"):

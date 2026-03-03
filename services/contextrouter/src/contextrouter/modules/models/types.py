@@ -156,6 +156,8 @@ class UsageStats(BaseModel):
         "gemini-2.5-pro": (1.25, 10.0),
         # Groq  (groq.py default: llama-3.3-70b-versatile)
         "llama-3.3-70b-versatile": (0.59, 0.79),
+        # Mercury 2
+        "mercury-2": (0.25, 0.75),
     }
 
     def estimate_cost(self, model_name: str) -> "UsageStats":

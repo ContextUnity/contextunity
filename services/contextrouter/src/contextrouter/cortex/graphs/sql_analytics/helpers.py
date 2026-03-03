@@ -72,23 +72,37 @@ async def invoke_model(
     Extracts system prompt from SystemMessage, concatenates remaining
     messages into a single TextPart, and returns result as AIMessage.
     """
-    system = None
+    system_parts: list[str] = []
     parts_text: list[str] = []
 
     for msg in messages:
         if isinstance(msg, SystemMessage):
-            system = msg.content
+            if isinstance(msg.content, str):
+                system_parts.append(msg.content.strip())
+            elif isinstance(msg.content, list):
+                # Handle edge cases where content might be a list
+                system_parts.append(str(msg.content).strip())
         elif isinstance(msg, (HumanMessage, AIMessage)):
             role = "user" if isinstance(msg, HumanMessage) else "assistant"
             parts_text.append(f"{role}: {msg.content}")
         else:
             parts_text.append(str(msg.content))
 
+    system = "\n\n".join(system_parts) if system_parts else None
+
+    user_text = "\n\n".join(parts_text)
+    logger.info(
+        "invoke_model: system_len=%s, user_text_len=%d",
+        len(system) if system else 0,
+        len(user_text),
+    )
+
     request = ModelRequest(
-        parts=[TextPart(text="\n\n".join(parts_text))],
+        parts=[TextPart(text=user_text)],
         system=system,
         response_format="json_object",
     )
+    logger.info("invoke_model: request.system len=%s", len(request.system) if request.system else 0)
     response = await model.generate(request)
     usage = response.usage
     if usage:
@@ -103,7 +117,20 @@ async def invoke_model(
             "output_tokens": 0,
             "total_cost": 0.0,
         }
-    return AIMessage(content=response.text), usage_dict
+    return AIMessage(
+        content=response.text,
+        usage_metadata={
+            "input_tokens": usage_dict["input_tokens"],
+            "output_tokens": usage_dict["output_tokens"],
+            "total_tokens": usage_dict["input_tokens"] + usage_dict["output_tokens"],
+        },
+        response_metadata={
+            "model_name": response.raw_provider.model_name
+            if getattr(response, "raw_provider", None)
+            else "unknown",
+            "total_cost": usage_dict["total_cost"],
+        },
+    ), usage_dict
 
 
 def acc_tokens(state: dict, usage: dict) -> dict:

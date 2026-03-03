@@ -143,7 +143,9 @@ def make_visualizer_node(
         ) as pii:
             data_context = await pii.hide(data_context)
 
-            llm = model_registry.get_llm_with_fallback(default_model_key, fallback_keys=fallback_keys)
+            llm = model_registry.get_llm_with_fallback(
+                default_model_key, fallback_keys=fallback_keys
+            )
 
             try:
                 if use_parallel:
