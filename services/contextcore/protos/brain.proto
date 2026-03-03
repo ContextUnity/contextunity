@@ -120,7 +120,7 @@ service BrainService {
     // =========================================
     // DuckDB Operations
     // =========================================
-    
+
     // Execute high-speed DuckDB string/fuzzy matching on Parquet files
     // Request payload: {tenant_id, unmatched_uri, canonical_uri}
     // Response payload: {duckdb_matches: [...], duckdb_leftovers: [...]}

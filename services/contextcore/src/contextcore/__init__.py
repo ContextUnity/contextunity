@@ -153,6 +153,7 @@ __all__ = [
     "ContextUnitLoggerAdapter",
     # Config
     "load_shared_config_from_env",
+    "get_core_config",
     "SharedConfig",
     "SharedSecurityConfig",
     "SigningBackendType",
