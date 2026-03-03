@@ -14,6 +14,8 @@ from typing import Any, Dict, List, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from contextrouter.core.registry import register_graph
+
 from .nodes import fetch_unmatched_node, link_or_queue_node, match_products_node
 
 logger = logging.getLogger(__name__)
@@ -86,9 +88,6 @@ def create_matcher_subgraph():
     graph.add_edge("link_or_queue", END)
 
     return graph.compile()
-
-
-from contextrouter.core.registry import register_graph
 
 
 @register_graph("rlm_bulk_matcher")

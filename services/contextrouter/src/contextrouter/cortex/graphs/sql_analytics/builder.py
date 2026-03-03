@@ -42,6 +42,12 @@ def build_sql_analytics_graph(config: dict) -> Any:
     tool_names = config.get("tool_bindings", [])
     default_model_key = config.get("model_key")
     fallback_keys = config.get("fallback_keys")
+
+    # Per-node model overrides (falls back to default)
+    planner_model_key = config.get("planner_model_key") or default_model_key
+    verifier_model_key = config.get("verifier_model_key") or default_model_key
+    visualizer_model_key = config.get("visualizer_model_key") or default_model_key
+
     max_retries = config.get("max_retries", 2)
     pii_masking = config.get("pii_masking", False)
 
@@ -102,10 +108,18 @@ def build_sql_analytics_graph(config: dict) -> Any:
         pii_masking,
     )
 
+    if planner_model_key != default_model_key or visualizer_model_key != default_model_key:
+        logger.info(
+            "Per-node models: planner=%s, verifier=%s, visualizer=%s",
+            planner_model_key,
+            verifier_model_key,
+            visualizer_model_key,
+        )
+
     # 3. Create nodes — each LLM node handles PII atomically
     planner = make_planner_node(
         planner_prompt=planner_prompt,
-        default_model_key=default_model_key,
+        default_model_key=planner_model_key,
         fallback_keys=fallback_keys,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
@@ -114,7 +128,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     executor = make_execute_node(sql_tool=sql_tool, tool_names=tool_names)
     verifier = make_verifier_node(
         verifier_prompt=verifier_prompt,
-        default_model_key=default_model_key,
+        default_model_key=verifier_model_key,
         fallback_keys=fallback_keys,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
@@ -123,7 +137,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
     visualizer = make_visualizer_node(
         visualizer_prompt=visualizer_prompt,
         visualizer_sub_prompts=visualizer_sub_prompts,
-        default_model_key=default_model_key,
+        default_model_key=visualizer_model_key,
         fallback_keys=fallback_keys,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,

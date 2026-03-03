@@ -36,9 +36,9 @@ class TestSqlAnalyticsState:
             "_start_ts",
             "_token_usage",
         }
-        assert required.issubset(annotations.keys()), (
-            f"Missing keys: {required - annotations.keys()}"
-        )
+        assert required.issubset(
+            annotations.keys()
+        ), f"Missing keys: {required - annotations.keys()}"
 
 
 # ---------------------------------------------------------------------------

@@ -52,14 +52,16 @@ async def match_products_node(state: Dict[str, Any]) -> Dict[str, Any]:
     # All unmatched products → pending_review for HITL
     results = []
     for p in products:
-        results.append({
-            "id": p.get("id"),
-            "name": p.get("name", ""),
-            "brand": p.get("brand", ""),
-            "sku": p.get("sku", ""),
-            "ean": p.get("ean", ""),
-            "match_status": "pending_review",
-        })
+        results.append(
+            {
+                "id": p.get("id"),
+                "name": p.get("name", ""),
+                "brand": p.get("brand", ""),
+                "sku": p.get("sku", ""),
+                "ean": p.get("ean", ""),
+                "match_status": "pending_review",
+            }
+        )
 
     logger.info("Prepared %d products for review", len(results))
     return {"match_results": results}

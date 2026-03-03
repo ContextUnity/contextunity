@@ -66,6 +66,7 @@ def make_reflect_node():
         token_usage = {
             "input_tokens": token_usage_raw.get("input_tokens", 0),
             "output_tokens": token_usage_raw.get("output_tokens", 0),
+            "total_cost": token_usage_raw.get("total_cost", 0.0),
         }
 
         # ── Security context from runtime access token ──

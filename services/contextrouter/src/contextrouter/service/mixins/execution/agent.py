@@ -56,7 +56,7 @@ class AgentExecutionMixin:
         last_user_msg = extract_last_user_msg(params.input)
         guard_result = None
         metadata = {}
-        
+
         if last_user_msg:
             guard_result = await self._guard.check_input(
                 last_user_msg,
@@ -133,6 +133,9 @@ class AgentExecutionMixin:
                 execution_input=execution_input,
                 error=graph_error,
             )
+            from contextrouter.modules.observability import flush as langfuse_flush
+
+            langfuse_flush(langfuse_ctx)
 
         wall_ms = int((time.monotonic() - t0) * 1000)
 
@@ -174,7 +177,7 @@ class AgentExecutionMixin:
         last_user_msg = extract_last_user_msg(params.input)
         guard_result = None
         metadata = {}
-        
+
         if last_user_msg:
             guard_result = await self._guard.check_input(
                 last_user_msg,
@@ -290,6 +293,9 @@ class AgentExecutionMixin:
                 stream=True,
                 error=graph_error,
             )
+            from contextrouter.modules.observability import flush as langfuse_flush
+
+            langfuse_flush(langfuse_ctx)
 
         final_state = serialize_messages(final_state)
 

@@ -13,7 +13,6 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     acc_tokens,
     extract_json,
     invoke_model,
-    is_debug,
 )
 from contextrouter.cortex.graphs.sql_analytics.pii import (
     PiiSession,
@@ -61,6 +60,11 @@ def make_planner_node(
             current_retry += 1
 
         # Prepare context
+        logger.info(
+            "planner_node: planner_prompt len=%d, first_100=%s",
+            len(planner_prompt),
+            planner_prompt[:100],
+        )
         sys_msg = SystemMessage(content=planner_prompt)
         history = list(messages)
 
@@ -84,7 +88,11 @@ def make_planner_node(
             if state.get("error") and state.get("sql"):
                 history.append(
                     HumanMessage(
-                        content=f"Previous SQL failed:\nSQL: {state['sql']}\nError: {state['error']}\nFix it."
+                        content=(
+                            f"Previous SQL failed:\nSQL: {state['sql']}\nError: {state['error']}\n\n"
+                            "IMPORTANT: Use ONLY views from the schema above: "
+                            "vw_medical_analytics, vw_alarms_analytics. Fix the SQL."
+                        )
                     )
                 )
             elif validation and not validation.get("valid", True) and state.get("sql"):
@@ -101,18 +109,27 @@ def make_planner_node(
 
             try:
                 response, usage = await invoke_model(llm, [sys_msg, *history])
-                data = extract_json(response.content)
+                raw_content = response.content or ""
                 logger.info(
-                    "planner_node: keys=%s, sql_len=%d",
+                    "planner_node: raw LLM response len=%d, first_500=%s",
+                    len(raw_content),
+                    raw_content[:500],
+                )
+                data = extract_json(raw_content)
+                logger.info(
+                    "planner_node: parsed keys=%s, sql_len=%d",
                     list(data.keys())[:5],
                     len(data.get("sql", "")),
                 )
-                if is_debug():
-                    logger.debug("planner_node: LLM content[:500]=%s", response.content[:500])
 
                 token_acc = acc_tokens(state, usage)
 
                 if not data:
+                    logger.error(
+                        "planner_node: FAILED to parse JSON. Full content (%d chars): %s",
+                        len(raw_content),
+                        raw_content[:2000],
+                    )
                     return {
                         **updates,
                         "error": "Failed to parse JSON response from planner",

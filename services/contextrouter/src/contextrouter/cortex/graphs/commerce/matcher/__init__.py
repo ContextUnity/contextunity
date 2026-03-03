@@ -33,7 +33,6 @@ __all__ = [
     # Regular matcher
     "create_matcher_subgraph",
     "MatcherState",
-
     # RLM bulk matcher
     "create_rlm_bulk_matcher_subgraph",
     "RLMBulkMatcherState",

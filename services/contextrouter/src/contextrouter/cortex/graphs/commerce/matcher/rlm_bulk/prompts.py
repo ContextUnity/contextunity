@@ -1,6 +1,53 @@
 """Prompts and instructions for RLM Bulk Matcher."""
+from typing import Any
+from .types import ProductMatch
 
-DEEP_MATCHING_INSTRUCTIONS = """
+def build_matching_prompt(
+    supplier_products: list[dict[str, Any]],
+    site_products: list[dict[str, Any]],
+    taxonomies: dict[str, Any] | None = None,
+    manual_matches: list[dict[str, Any]] | None = None,
+    wrong_pairs: list[dict[str, Any]] | None = None,
+    out_path: str = "",
+) -> str:
+    """Build RLM prompt referencing pre-loaded REPL variables."""
+    import json
+
+    brand_name = ""
+    if supplier_products:
+        brand_name = supplier_products[0].get("brand", "")
+
+    # Compact samples — just 2 items, truncated
+    sup_sample = json.dumps(supplier_products[:2], ensure_ascii=False)[:400]
+    site_sample = json.dumps(site_products[:2], ensure_ascii=False)[:400]
+
+    # Wrong pairs info for negative examples
+    wrong_info = ""
+    if wrong_pairs:
+        wrong_sample = json.dumps(wrong_pairs[:5], ensure_ascii=False)[:600]
+        wrong_info = f"""
+## WRONG MATCHES (NEGATIVE EXAMPLES — DO NOT REPEAT):
+- {len(wrong_pairs)} pairs marked as wrong by human operator
+- Variable `wrong_pairs` has: supplier_name, wrong_oscar_title, reason
+- Before confirming a match, check if this supplier+site pair exists in wrong_pairs
+- Sample: {wrong_sample}
+"""
+
+    return f"""
+{DEEP_MATCHING_INSTRUCTIONS}
+
+## THIS BATCH: brand "{brand_name}"
+- {len(supplier_products)} supplier products
+- {len(site_products)} site products
+- out_path = "{out_path}"
+{wrong_info}
+Sample supplier: {sup_sample}
+Sample site: {site_sample}
+
+Execute your matching code NOW. Save results to out_path. Print "DONE".
+"""
+
+DEEP_MATCHING_INSTRUCTIONS = """\
 ## CRITICAL: ACT IMMEDIATELY
 You are an autonomous matching agent. DO NOT ask questions. DO NOT wait.
 Write Python code in the REPL and execute it NOW.

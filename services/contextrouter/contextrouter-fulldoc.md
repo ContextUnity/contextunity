@@ -258,7 +258,7 @@ Central graph router. Selects which agent graph to execute based on:
 
 Standard Retrieval-Augmented Generation pipeline:
 1. **Retrieve** — Query Brain for relevant context
-2. **Rerank** — Score and filter results  
+2. **Rerank** — Score and filter results
 3. **Generate** — LLM response with citations
 
 ### 3. Commerce Agents (`commerce/`)
@@ -269,7 +269,7 @@ Taxonomy classification and product enrichment.
 - Process: Semantic matching against Brain taxonomy
 - Output: Category assignments, attributes extraction
 
-#### Matcher Agent  
+#### Matcher Agent
 Supplier-to-catalog product linking with RLM support for massive datasets.
 - Input: Supplier products + catalog products
 - Process: Multi-factor matching (name, brand, attributes)
@@ -1385,4 +1385,3 @@ BRAIN_GRPC_ENDPOINT=10.0.0.5:50051
 
 
 ---
-
