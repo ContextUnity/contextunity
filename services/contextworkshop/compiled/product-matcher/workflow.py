@@ -4,7 +4,6 @@ from typing import Any, Dict
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-
     from .activities import fetch_unmatched_activity, rlm_matcher_activity, save_matches_activity
 
 

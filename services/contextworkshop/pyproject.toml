@@ -1,9 +1,9 @@
 [project]
 name = "contextworkshop"
-version = "0.2.1"
+version = "0.2.2"
 description = "CI/CD Toolkit & MCP Server for ContextUnity — documentation search, devtools, deployment automation"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = "==3.13.*"
 authors = [
     { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
 ]
@@ -43,6 +43,11 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# codegen.py embeds Jinja2 templates as Python string literals;
+# long lines inside those templates cannot be broken.
+"src/contextworkshop/compiler/codegen.py" = ["E501"]
 
 [tool.uv.sources]
 contextcore = { workspace = true }

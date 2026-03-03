@@ -2,9 +2,3 @@ name: contextrouter-gcloud
 runtime:
   name: python
 description: ContextRouter infrastructure as code using Pulumi
-
-
-
-
-
-

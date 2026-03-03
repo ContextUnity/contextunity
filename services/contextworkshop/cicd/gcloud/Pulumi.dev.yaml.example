@@ -15,9 +15,3 @@ config:
   contextrouter-gcloud:artifact_registry_repo: contextrouter-repo
   # Dynamic values (tag, skip_build, deployment_target, build_number) are set via
   # environment variables in deploy.sh to avoid committing them to git
-
-
-
-
-
-

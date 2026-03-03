@@ -35,41 +35,39 @@ class {{ pipeline_name }}Workflow:
         # Stage: {{ stage.name }}
         {{ stage.name }}_result = await workflow.execute_activity(
             {{ stage.name }}_activity,
-            args=[tenant_id, {% if stage.depends_on %}results.get("{{ stage.depends_on[0] }}"){% else %}kwargs{% endif %}],
+            args=[tenant_id, {% if stage.depends_on %}results.get("{{ stage.depends_on[0] }}"){% else %}kwargs{% endif %}],  # noqa: E501
             start_to_close_timeout=timedelta(minutes=5),
         )
         results["{{ stage.name }}"] = {{ stage.name }}_result
 {% endfor %}
         return results
 """,
-
     "source_postgres.py": """\
 @activity.defn
 async def {{ stage.name }}_activity(tenant_id: str, input_data: Any) -> Any:
     \"\"\"Source data from PostgreSQL.\"\"\"
     import os
     import psycopg
-    
+
     db_url = os.getenv("DATABASE_URL")
     if not db_url:
         raise ValueError("DATABASE_URL not set")
-        
+
     query = \"\"\"{{ config.query }}\"\"\"
-    
+
     # Simulating async DB fetch
     # In a real environment, this should properly use run_in_executor
     return [{"status": "fetched", "stage": "{{ stage.name }}"}]
 """,
-
     "agent_graph.py": """\
 @activity.defn
 async def {{ stage.name }}_activity(tenant_id: str, input_data: Any) -> Any:
     \"\"\"Invoke LangGraph agent '{{ graph }}'.\"\"\"
     import httpx
     import os
-    
+
     router_url = os.getenv("CONTEXT_ROUTER_URL", "http://localhost:8000")
-    
+
     payload = {
         "agent_id": "{{ graph }}",
         "config": {
@@ -82,30 +80,28 @@ async def {{ stage.name }}_activity(tenant_id: str, input_data: Any) -> Any:
             {"role": "user", "content": f"Execute stage {{ stage.name }} with input {input_data}"}
         ]
     }
-    
+
     async with httpx.AsyncClient(timeout=300) as client:
         # We would make the POST request here in real compiled code
         # response = await client.post(f"{router_url}/api/v1/agent/invoke", json=payload)
         pass
-        
+
     return {"status": "success", "agent": "{{ graph }}", "stage": "{{ stage.name }}"}
 """,
-
     "sink_postgres.py": """\
 @activity.defn
 async def {{ stage.name }}_activity(tenant_id: str, input_data: Any) -> Any:
     \"\"\"Sink data to PostgreSQL table '{{ config.table }}'.\"\"\"
     import os
     import psycopg
-    
+
     db_url = os.getenv("DATABASE_URL")
     if not db_url:
         raise ValueError("DATABASE_URL not set")
-        
+
     # Example logic to save data
     return {"status": "saved", "stage": "{{ stage.name }}"}
 """,
-
     "activities.py": """\
 import logging
 from typing import Any
@@ -116,8 +112,9 @@ logger = logging.getLogger(__name__)
 {% for source in activity_sources %}
 {{ source }}
 {% endfor %}
-"""
+""",
 }
+
 
 def _get_template_for_stage(stage: Stage) -> str:
     """Select the right template name based on stage type and provider."""
@@ -128,11 +125,16 @@ def _get_template_for_stage(stage: Stage) -> str:
     elif stage.type == "sink" and stage.provider == "postgres":
         return "sink_postgres.py"
     else:
-        raise ValueError(f"No template found for stage type: {stage.type} with provider: {stage.provider}")
+        raise ValueError(
+            f"No template found for stage type: {stage.type}" f" with provider: {stage.provider}"
+        )
+
 
 def generate_code(pipeline: Pipeline) -> Dict[str, str]:
     """Generate Python files from a Pipeline model."""
-    env = Environment(loader=DictLoader(TEMPLATES))
+    # autoescape=False is intentional here — we're generating Python source,
+    # not HTML. Templates contain Python/Jinja syntax, not user data. nosec B701
+    env = Environment(loader=DictLoader(TEMPLATES), autoescape=False)  # nosec B701
 
     # 1. Generate workflow.py
     workflow_template = env.get_template("workflow.py")
@@ -140,7 +142,7 @@ def generate_code(pipeline: Pipeline) -> Dict[str, str]:
     workflow_code = workflow_template.render(
         pipeline_name=pipeline.metadata.get("name", "Generated").replace("-", "").title(),
         pipeline_description=pipeline.metadata.get("description", "Generated pipeline"),
-        stages=pipeline.stages
+        stages=pipeline.stages,
     )
 
     # 2. Generate activities.py
@@ -150,17 +152,10 @@ def generate_code(pipeline: Pipeline) -> Dict[str, str]:
         stage_template = env.get_template(template_name)
 
         # Render the specific stage activity
-        activity_code = stage_template.render(
-            stage=stage,
-            config=stage.config,
-            graph=stage.graph
-        )
+        activity_code = stage_template.render(stage=stage, config=stage.config, graph=stage.graph)
         activities_sources.append(activity_code)
 
     activities_template = env.get_template("activities.py")
     activities_code = activities_template.render(activity_sources=activities_sources)
 
-    return {
-        "workflow.py": workflow_code,
-        "activities.py": activities_code
-    }
+    return {"workflow.py": workflow_code, "activities.py": activities_code}

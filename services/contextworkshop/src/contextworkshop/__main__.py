@@ -19,12 +19,15 @@ def setup_logging(level: str = "INFO"):
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
+
 def main():
     parser = argparse.ArgumentParser(description="ContextWorkshop — Pipeline Meta-Compiler")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # Command: compile
-    compile_parser = subparsers.add_parser("compile", help="Compile a YAML blueprint into Python code")
+    compile_parser = subparsers.add_parser(
+        "compile", help="Compile a YAML blueprint into Python code"
+    )
     compile_parser.add_argument("blueprint", help="Path to the YAML blueprint file")
     compile_parser.add_argument("--output", "-o", default="compiled", help="Output directory")
 
@@ -65,6 +68,7 @@ def main():
 
     else:
         parser.print_help()
+
 
 if __name__ == "__main__":
     main()

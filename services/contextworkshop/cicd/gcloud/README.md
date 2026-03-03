@@ -261,4 +261,3 @@ gcloud projects get-iam-policy YOUR_PROJECT_ID \
 ## License
 
 See parent repository license.
-

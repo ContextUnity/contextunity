@@ -13,19 +13,20 @@ stages:
     provider: postgres
     config:
       query: "SELECT * FROM harvester_dealer_product WHERE status='new'"
-  
+
   - name: rlm_matcher
     type: agent
     graph: matcher_graph
     config:
       brain_tenant: traverse
-      
+
   - name: save_matches
     type: sink
     provider: postgres
     config:
       table: harvester_dealer_product
 """
+
 
 def test_parse_valid_blueprint():
     pipeline = parse_blueprint(VALID_YAML)
@@ -43,6 +44,7 @@ def test_parse_valid_blueprint():
     assert stage_2.name == "rlm_matcher"
     assert stage_2.type == "agent"
     assert stage_2.graph == "matcher_graph"
+
 
 def test_parse_empty_content():
     with pytest.raises(ValueError):

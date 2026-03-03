@@ -116,9 +116,3 @@ echo ""
 echo "3. Test deployment:"
 echo "   cd $SCRIPT_DIR && pulumi preview --stack dev"
 echo ""
-
-
-
-
-
-

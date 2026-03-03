@@ -8,13 +8,13 @@ stages:
     provider: postgres
     config:
       query: "SELECT id, external_id, brand_name, category FROM harvester_dealer_product WHERE status='new' AND tenant_id='traverse' LIMIT 500"
-  
+
   - name: rlm_matcher
     type: agent
     graph: matcher
     config:
       brain_tenant: traverse
-      
+
   - name: save_matches
     type: sink
     provider: postgres
