@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import environ
+from contextcore.config import get_core_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SRC_DIR = BASE_DIR / "src"
@@ -223,7 +224,6 @@ CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL")
 CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL")
 CONTEXT_WORKER_URL = env("CONTEXT_WORKER_URL")
 
-from contextcore.config import get_core_config
 _core_config = get_core_config()
 REDIS_URL = _core_config.redis_url or env("REDIS_URL")
 ADMIN_PORT = env("ADMIN_PORT")
