@@ -106,11 +106,12 @@ class WorkerRegistry:
         # Base packages — only real importable Python packages
         KNOWN_PACKAGES = [
             "contextcommerce.modules",  # Commerce modules (pip/uv installed)
-            "contextworker.jobs",       # Native Worker jobs
+            "contextworker.jobs",  # Native Worker jobs
         ]
 
         # Prepend dynamic modules from env (highest priority)
         import os
+
         if env_modules := os.getenv("WORKER_MODULES"):
             custom = [m.strip() for m in env_modules.split(",") if m.strip()]
             KNOWN_PACKAGES = custom + KNOWN_PACKAGES
