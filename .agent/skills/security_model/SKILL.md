@@ -187,10 +187,10 @@ from langchain_core.tools import tool
 @tool
 async def my_secure_tool(data: str, tenant_id: str = "default") -> dict:
     # 1. NO manual token checking!
-    # The SecureTool wrapper has ALREADY verified the user and injected 
-    # the authoritative `tenant_id` into the arguments, overwriting 
+    # The SecureTool wrapper has ALREADY verified the user and injected
+    # the authoritative `tenant_id` into the arguments, overwriting
     # whatever the LLM requested.
-    
+
     # 2. Proceed securely with the guaranteed-safe tenant_id
     return db.save(data, tenant_id=tenant_id)
 ```
@@ -250,7 +250,7 @@ Each service has a canonical token in its `core/brain_token.py` or equivalent:
 # Check: token.allowed_tenants contains tool's bound_tenant
 
 # PermissionError at registration:
-# Layer A: project_id ∈ token.allowed_tenants? 
+# Layer A: project_id ∈ token.allowed_tenants?
 # Layer B: has_registration_access(perms, project_id)?
 # Layer C: Redis registry — is there already an owner?
 

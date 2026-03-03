@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start ContextUnity services
-# 
+#
 # Architecture:
 #   - services: Brain, Router, Worker (SHARED across all projects, start once)
 #   - infrastructure: PostgreSQL, Redis, Temporal (can be project-specific or shared)
@@ -50,7 +50,7 @@ echo "=================================="
 # Optionally can start project-specific Brain instance (e.g., for nszu)
 start_services() {
     local brain_project="${1:-}"  # Optional: project name for project-specific Brain
-    
+
     if [ -n "$brain_project" ]; then
         echo -e "${BLUE}🔧 Starting services with project-specific Brain for: ${GREEN}$brain_project${NC}${BLUE}...${NC}"
         start_brain "$brain_project"
@@ -60,7 +60,7 @@ start_services() {
         echo ""
         start_brain
     fi
-    
+
     start_router
     start_worker
 }
@@ -78,9 +78,9 @@ start_infrastructure() {
         fi
         exit 1
     fi
-    
+
     echo -e "${BLUE}📦 Starting infrastructure for project: ${GREEN}$PROJECT${NC}${BLUE}...${NC}"
-    
+
     # Check if .env exists in project or create minimal one
     ENV_FILE="$PROJECT_DIR/.env"
     if [ ! -f "$ENV_FILE" ]; then
@@ -136,7 +136,7 @@ EOF
         echo -e "${GREEN}✅ Created minimal .env file${NC}"
     fi
 
-    
+
     # Check if project has docker-compose.yml
     if [ -f "$PROJECT_DIR/docker-compose.yml" ]; then
         echo "Using project's docker-compose.yml"
@@ -149,7 +149,7 @@ EOF
         echo "You may need to start PostgreSQL, Redis, and Temporal manually."
         return
     fi
-    
+
     # Try to start common infrastructure services
     # Different projects may have different service names
     if docker compose ps 2>/dev/null | grep -qE "(temporal|redis|postgres|db)"; then
@@ -168,7 +168,7 @@ EOF
         else
             docker compose up -d 2>/dev/null || true
         fi
-        
+
         if [ $? -eq 0 ]; then
             echo -e "${GREEN}✅ Infrastructure started${NC}"
             echo "Waiting for services to be ready..."
@@ -186,7 +186,7 @@ start_brain() {
     local brain_port="${BRAIN_PORT:-50051}"
     local log_file="/tmp/brain.log"
     local pid_file="/tmp/brain.pid"
-    
+
     # For project-specific Brain (e.g., nszu), use different port and config.
     # All config comes from .env.services or pre-set env vars — no project .env sourced here.
     if [ -n "$brain_project" ] && [ "$brain_project" = "nszu_report_analyst" ]; then
@@ -201,19 +201,19 @@ start_brain() {
         export BRAIN_DATABASE_URL="${BRAIN_DATABASE_URL:-postgresql://brain:brain_dev@localhost:5432/contextunity}"
         export BRAIN_INSTANCE_NAME="${BRAIN_INSTANCE_NAME:-shared}"
     fi
-    
+
     cd "$CU_ROOT/services/contextbrain"
-    
+
     # Check if already running
     if lsof -Pi :$brain_port -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${YELLOW}⚠️  Brain already running on :$brain_port${NC}"
         return
     fi
-    
+
     # Set environment
     export BRAIN_PORT="$brain_port"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
-    
+
     # Start in background
     uv run python -m contextbrain > "$log_file" 2>&1 &
     BRAIN_PID=$!
@@ -228,18 +228,18 @@ start_brain() {
 start_router() {
     echo -e "${BLUE}🔄 Starting ContextRouter (gRPC :50050)...${NC}"
     cd "$CU_ROOT/services/contextrouter"
-    
+
     # Check if already running
     if lsof -Pi :50050 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${YELLOW}⚠️  Router already running on :50050${NC}"
         return
     fi
-    
+
     # Set environment
     export ROUTER_PORT="${ROUTER_PORT:-50050}"
     export CONTEXT_BRAIN_URL="${CONTEXT_BRAIN_URL:-localhost:50051}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
-    
+
     # Start in background
     uv run python -m contextrouter > /tmp/router.log 2>&1 &
     ROUTER_PID=$!
@@ -253,19 +253,19 @@ start_router() {
 start_worker() {
     echo -e "${BLUE}⚙️  Starting ContextWorker (gRPC :50052)...${NC}"
     cd "$CU_ROOT/services/contextworker"
-    
+
     # Check if already running
     if lsof -Pi :50052 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${YELLOW}⚠️  Worker already running on :50052${NC}"
         return
     fi
-    
+
     # Set environment
     export WORKER_PORT="${WORKER_PORT:-50052}"
     export TEMPORAL_HOST="${TEMPORAL_HOST:-localhost:7233}"
     export CONTEXT_BRAIN_URL="${CONTEXT_BRAIN_URL:-localhost:50051}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
-    
+
     # Start gRPC server
     uv run python -m contextworker > /tmp/worker.log 2>&1 &
     WORKER_PID=$!
@@ -280,44 +280,44 @@ check_status() {
     echo ""
     echo -e "${BLUE}📊 Service Status:${NC}"
     echo "=================="
-    
+
     if lsof -Pi :50051 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${GREEN}✅ Brain:50051 - RUNNING${NC}"
     else
         echo -e "${YELLOW}❌ Brain:50051 - NOT RUNNING${NC}"
     fi
-    
+
     if lsof -Pi :50050 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${GREEN}✅ Router:50050 - RUNNING${NC}"
     else
         echo -e "${YELLOW}❌ Router:50050 - NOT RUNNING${NC}"
     fi
-    
+
     if lsof -Pi :50052 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${GREEN}✅ Worker:50052 - RUNNING${NC}"
     else
         echo -e "${YELLOW}❌ Worker:50052 - NOT RUNNING${NC}"
     fi
-    
+
     # Check NSZU Brain (if running)
     if lsof -Pi :50053 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${GREEN}✅ Brain (NSZU):50053 - RUNNING${NC}"
     fi
-    
+
     # Check ContextView
     if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${GREEN}✅ ContextView:8300 - RUNNING${NC}"
     else
         echo -e "${YELLOW}❌ ContextView:8300 - NOT RUNNING${NC}"
     fi
-    
+
     # Check Redis (may be in different projects)
     if lsof -Pi :6379 -sTCP:LISTEN -t >/dev/null 2>&1 || docker compose ps 2>/dev/null | grep -q "redis.*Up"; then
         echo -e "${GREEN}✅ Redis:6379 - RUNNING${NC}"
     else
         echo -e "${YELLOW}❌ Redis:6379 - NOT RUNNING${NC}"
     fi
-    
+
     # Check Temporal (may be in different projects)
     if lsof -Pi :7233 -sTCP:LISTEN -t >/dev/null 2>&1 || docker compose ps 2>/dev/null | grep -q "temporal.*Up"; then
         echo -e "${GREEN}✅ Temporal:7233 - RUNNING${NC}"
@@ -330,13 +330,13 @@ check_status() {
 start_view() {
     echo -e "${BLUE}📊 Starting ContextView Dashboard...${NC}"
     cd "$CU_ROOT/services/contextview"
-    
+
     # Check if already running
     if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
         echo -e "${YELLOW}⚠️  ContextView already running on :8300${NC}"
         return
     fi
-    
+
     # ContextView reads its own config from settings.py + its own .env.
     # Service-level env already loaded from .env.services at script start.
 
@@ -346,14 +346,14 @@ start_view() {
     export CONTEXT_ROUTER_URL="${CONTEXT_ROUTER_URL:-localhost:50050}"
     export CONTEXT_WORKER_URL="${CONTEXT_WORKER_URL:-localhost:50052}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
-    
+
     # Run migrations if needed
     if [ ! -f "$CU_ROOT/services/contextview/.migrated" ]; then
         echo "Running migrations..."
         uv run python manage.py migrate --noinput 2>/dev/null || true
         touch "$CU_ROOT/services/contextview/.migrated"
     fi
-    
+
     # Start in background
     uv run python manage.py runserver 0.0.0.0:8300 > /tmp/contextview.log 2>&1 &
     VIEW_PID=$!

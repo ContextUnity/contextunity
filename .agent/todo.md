@@ -12,12 +12,12 @@ Commerce (Hands) registers tools via BiDi. Worker provides Temporal durability f
 ```
 Commerce (Django)             Router (Mind)                Worker (Durability)
 ──────────────────            ──────────────               ──────────────────
-                              
-1. Register tools ──────────► Stores tools                
-2. BiDi stream ─────────────► Can execute tools            
-                              3. Has LangGraph graphs      
-                              4. Orchestrates execution     
-                              5. Calls tools via BiDi       
+
+1. Register tools ──────────► Stores tools
+2. BiDi stream ─────────────► Can execute tools
+                              3. Has LangGraph graphs
+                              4. Orchestrates execution
+                              5. Calls tools via BiDi
                                                            6. Scheduled triggers
                                                            7. Calls Router:
                                                               ExecuteAgent(graph)
@@ -56,7 +56,7 @@ just generic gRPC stubs, the remaining work is:
   - Activities are now pure gRPC stubs → they belong in Worker, not Commerce
   - Workflow classes (`@workflow.defn`) also belong in Worker
   - `src/modules/__init__.py` with `register_all()` → REMOVE (Worker uses RouterClient)
-  
+
 - [ ] Step 2: Worker's role = scheduled triggers only
   - Worker has generic Temporal workflows that just call `RouterClient.execute_agent()`
   - Example: `ScheduledHarvestWorkflow` → once per 6h → `execute_agent("harvest")`

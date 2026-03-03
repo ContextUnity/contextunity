@@ -34,7 +34,7 @@ from contextworker.registry import register, BaseAgent
 @register("myagent")
 class MyAgent(BaseAgent):
     name = "myagent"
-    
+
     async def run(self):
         while self._running:
             items = await self.poll_for_work()

@@ -167,6 +167,25 @@ async def MyStream(self, request, context): yield ...
 5. **All public modules must have `__all__`** — explicit exports only
 6. **Architecture conformance**: `tests/test_architecture_conformance.py` enforces all rules
 
+## 🚫 7. Configuration Enums (use_enum_values=True)
+Because `SharedConfig` uses `use_enum_values = True`, accessing Enum-typed fields (like `log_level`) will **always return a raw `str`**, not an Enum instance.
+```python
+# ❌ FORBIDDEN: Will raise AttributeError ("str has no attribute value")
+self.log_level = shared_config.log_level.value
+
+# ❌ FORBIDDEN: "Magic" workarounds
+self.log_level = getattr(shared_config.log_level, "value", str(shared_config.log_level))
+
+# ✅ REQUIRED: Direct assignment (Pydantic already returned the raw string)
+self.log_level = shared_config.log_level
+```
+
+## 🚫 8. Native LLM SDKs (MANDATORY)
+**Never use `langchain-openai` (or similar heavy wrappers) inside LLM provider implementations.**
+Service providers (`inception.py`, `openai.py`, `local_openai.py`, etc.) MUST use the native `openai` / `langfuse.openai` SDK directly to avoid dependency conflicts, simplify Pydantic V2 upgrades, and maintain zero-overhead HTTP communication.
+- ALWAYS use `_openai_compat.build_native_openai_messages(request)` to parse `ContextUnit` into list of dicts.
+- ALWAYS rely on `AsyncOpenAI(api_key=..., base_url=...)` natively.
+
 ## Development Constraints
 - **Zero Business Logic**: Core contains only types, interfaces, and primitives
 - **SDK First**: Common operations go into SDK, not direct gRPC

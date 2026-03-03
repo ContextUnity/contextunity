@@ -57,7 +57,7 @@ Target files follow the pattern:
 Locate the section:
 `### 🟡 Planned (In Progress)`
 
-Append the new features to this list using bullet points. 
+Append the new features to this list using bullet points.
 - Ensure you do NOT duplicate the `### 🟡 Planned (In Progress)` header.
 - Ensure the description matches the feature exactly as described in the blueprint.
 

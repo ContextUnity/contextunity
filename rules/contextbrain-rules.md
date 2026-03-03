@@ -88,4 +88,3 @@ await client.upsert_news_item(tenant_id="abc", url="...", headline="...")
 - **Latency**: Vector retrieval < 1s, Reranking < 500ms.
 - **Persistence**: All writes must be idempotent.
 - **No Local DBs**: Projects should NEVER have their own database. Use Brain.
-

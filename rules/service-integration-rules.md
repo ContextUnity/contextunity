@@ -106,7 +106,7 @@ if match:
         if depth == 0:
             json_str = text[start:start+i+1]
             break
-    
+
     try:
         data = json.loads(json_str)
     except json.JSONDecodeError:
@@ -199,4 +199,3 @@ class MyError(Exception): pass  # WILL NOT be caught by gRPC handler!
 
 # ❌ FORBIDDEN: Copy-pasting ErrorRegistry or gRPC handler code
 ```
-

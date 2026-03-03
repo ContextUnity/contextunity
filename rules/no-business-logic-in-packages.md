@@ -43,7 +43,7 @@ TENANT_ID = "pinkpony"
 ```python
 class GardenerConfig:
     tenant_id: str = "traverse"  # Business-specific!
-    
+
 system_prompt = """
 product_type = Куртка, Штани, Рюкзак  # Domain-specific examples!
 """
@@ -53,7 +53,7 @@ product_type = Куртка, Штани, Рюкзак  # Domain-specific example
 ```python
 class GardenerConfig:
     tenant_id: str = ""  # Must be set via config
-    
+
 # Load prompts from external files
 prompt_path = config.paths.prompts / "ner_extraction.txt"
 system_prompt = prompt_path.read_text()
