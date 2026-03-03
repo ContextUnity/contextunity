@@ -109,4 +109,3 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 ## Communication
 
 - All services use **gRPC** and the **ContextUnit** protocol; protos in `services/contextcore/protos/`.
-

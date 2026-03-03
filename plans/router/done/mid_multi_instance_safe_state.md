@@ -64,4 +64,3 @@ When running multiple instances, any per-instance memory becomes:
 ## Related Plans
 
 - `/home/oleksii/Projects/contextrouter-plan/pro/mid-multi-instance-scaling.md` (detailed)
-

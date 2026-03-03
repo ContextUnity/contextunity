@@ -63,4 +63,3 @@ Move ContextUnity to a secure, consistent, and executable Agent-Native baseline 
 - implementation roadmap: `plans/implementation_roadmap.md` (✅ COMPLETE — DOD 30/30)
 - documentation alignment checklist: `docs/documentation_alignment.md`
 - documentation matrix: `plans/documentation_alignment_matrix.md`
-

@@ -228,29 +228,29 @@ _ENV_OVERRIDES = {
 @lru_cache(maxsize=16)
 def locate(service: str) -> str:
     """Resolve service endpoint: env override → DNS-SD → fallback.
-    
+
     Returns: "host:port" string ready for gRPC channel.
-    
+
     Usage:
         from contextcore.sdk import locate
         creds = grpc.ssl_channel_credentials(root_certificates=ca_cert)
         channel = grpc.secure_channel(locate("brain"), creds)
     """
     import os
-    
+
     # 1. Env override (backwards compat)
     env_key = _ENV_OVERRIDES.get(service)
     if env_key:
         val = os.environ.get(env_key)
         if val:
             return val
-    
+
     # 2. DNS-SD: try SRV record first
     try:
         answers = socket.getaddrinfo(
-            f"{service}.cu.local", 
-            None, 
-            socket.AF_INET, 
+            f"{service}.cu.local",
+            None,
+            socket.AF_INET,
             socket.SOCK_STREAM,
         )
         if answers:
@@ -259,7 +259,7 @@ def locate(service: str) -> str:
             return f"{ip}:{port}"
     except socket.gaierror:
         pass
-    
+
     # 3. Fallback: hardcoded
     port = _DEFAULT_PORTS.get(service, 50051)
     return f"localhost:{port}"
@@ -355,7 +355,7 @@ def locate(service: str) -> str:
 infrastructure/
 ├── ansible/
 │   ├── roles/
-│   │   └── dns/                          ← NEW 
+│   │   └── dns/                          ← NEW
 │   │       ├── tasks/main.yml
 │   │       ├── templates/
 │   │       │   ├── Corefile.j2

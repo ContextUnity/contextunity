@@ -86,4 +86,3 @@ Enterprise adoption depends on predictable integration:
 - `/home/oleksii/Projects/contextrouter-plan/pro/high-plugin-architecture.md`
 - `/home/oleksii/Projects/contextrouter-plan/security/high-enterprise-security-controls.md`
 - `contextrouter-plans/pro/high-observability-provenance-tracing.md`
-

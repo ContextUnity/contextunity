@@ -49,7 +49,7 @@ Temporal ──── Worker / Commerce
 
 ## Environment Configuration
 
-Each service reads its own `.env` via its config module (pydantic-settings or `load_dotenv`).  
+Each service reads its own `.env` via its config module (pydantic-settings or `load_dotenv`).
 Project `.env` is sourced by infrastructure scripts, not by service modules directly.
 
 See `services/<name>/.env.example` for available variables:

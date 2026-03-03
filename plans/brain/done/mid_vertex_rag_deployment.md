@@ -45,4 +45,3 @@ optional backend, without requiring Postgres+pgvector or advanced memory layers.
 
 Pro-only add-ons (memory layers + semantic cache) are tracked here:
 - `../pro/high-pro-postgres-memory-suite.md`
-

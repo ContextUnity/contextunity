@@ -42,11 +42,11 @@ This plan describes the implementation of a structured product classification sy
 def normalize_and_map(harv_product):
     category = harv_product.normalized_category
     product_class = TaxonomyMapping.objects.get(category=category).target_class
-    
+
     # Extract attributes from params
     color = harv_product.params.get('color')
     size = harv_product.params.get('size')
-        
+
     return product_class, color, size
 ```
 

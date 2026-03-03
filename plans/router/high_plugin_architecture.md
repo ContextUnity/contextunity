@@ -146,15 +146,15 @@ entry_point: plugin.py
 ```python
 class PluginContext:
     """Mediated access to ContextRouter services."""
-    
+
     def __init__(self, manifest: PluginManifest):
         self._capabilities = set(manifest.capabilities)
-    
+
     def register_tool(self, tool: BaseTool) -> None:
         if "tools" not in self._capabilities:
             raise PermissionError("Plugin lacks 'tools' capability")
         register_tool(tool)
-    
+
     def register_graph(self, name: str, graph: StateGraph) -> None:
         if "graphs" not in self._capabilities:
             raise PermissionError("Plugin lacks 'graphs' capability")

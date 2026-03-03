@@ -76,13 +76,13 @@ services:
   django:
     image: commerce:latest
     command: python manage.py runserver 0.0.0.0:8000
-    
+
   worker:
     image: commerce:latest  # SAME IMAGE
     command: python -m contextworker
     deploy:
       replicas: 3
-      
+
   temporal:
     image: temporalio/auto-setup:latest
 ```

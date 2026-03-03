@@ -61,7 +61,7 @@ def get_signing_backend(config: SharedSecurityConfig) -> SigningBackend | None:
     """Get signing backend. Returns None if security disabled."""
     if not config.enabled:
         return None
-    
+
     # Try importing from contextshield (Pro)
     try:
         from contextshield.signing import create_backend

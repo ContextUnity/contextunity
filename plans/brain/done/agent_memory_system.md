@@ -1,8 +1,8 @@
 # Agent Memory System — v2 Architecture Plan (Consolidated)
 
-> **Status**: PLAN  
-> **Created**: 2026-02-13  
-> **Scope**: Brain, Router, Core SDK  
+> **Status**: PLAN
+> **Created**: 2026-02-13
+> **Scope**: Brain, Router, Core SDK
 
 ---
 
@@ -199,44 +199,44 @@ CREATE TABLE IF NOT EXISTS agent_traces (
     tenant_id       TEXT NOT NULL,
     user_id         TEXT NULL,
     session_id      TEXT NULL,
-    
+
     -- What graph/agent ran
     graph_name      TEXT NOT NULL,              -- 'rag_retrieval', 'commerce', 'contextmed'
     agent_name      TEXT NULL,                  -- 'dispatcher', 'gardener', 'showrunner'
-    
+
     -- What happened (human-readable summaries)
     input_summary   TEXT NULL,                  -- User query (truncated 500 chars)
     output_summary  TEXT NULL,                  -- AI response (truncated 500 chars)
-    
+
     -- Machine-readable telemetry
     provenance      TEXT[] DEFAULT '{}',         -- ContextUnit.provenance snapshot
     chain_of_thought JSONB DEFAULT '[]',        -- ContextUnit.chain_of_thought snapshot
     tool_calls      JSONB DEFAULT '[]',         -- [{tool, args_summary, result_summary, latency_ms}]
     retrieval_info  JSONB DEFAULT '{}',         -- {queries: [], doc_count: int, sources: []}
-    
+
     -- Token/permission audit
     token_id        TEXT NULL,                  -- ContextToken.token_id
     permissions_used TEXT[] DEFAULT '{}',       -- Which permissions were actually exercised
-    
+
     -- Metrics
     token_usage     JSONB DEFAULT '{}',         -- {prompt_tokens, completion_tokens, model}
     duration_ms     INTEGER NULL,
     cost_usd        DOUBLE PRECISION DEFAULT 0.0,
-    
+
     -- Status
     status          TEXT NOT NULL DEFAULT 'running', -- running, completed, error
     error_message   TEXT NULL,
-    
+
     -- Security events (from Shield)
     security_flags  JSONB DEFAULT '[]',         -- [{flag, severity, decision}]
-    
+
     -- Links
     episode_id      UUID NULL,                  -- → episodic_events.id (if episode was created)
     langfuse_url    TEXT NULL,                  -- Direct link to Langfuse trace
-    
+
     -- Extensible
     metadata        JSONB DEFAULT '{}',
-    
+
     -- Timestamps
     started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     completed_at    TIMESTAMPTZ NULL
@@ -273,7 +273,7 @@ reflect_interaction() → 3 outputs:
 │   Audience: Agents (via compile_context + vector search)
 │   Embedding: YES (pgvector HNSW for semantic recall)
 │   Retention: Long-term (user memory)
-│   Example:  "User asked about metformin side effects. 
+│   Example:  "User asked about metformin side effects.
 │              Provided GI effects, lactic acidosis warning."
 │
 ├── 2. TRACE → agent_traces table
@@ -282,7 +282,7 @@ reflect_interaction() → 3 outputs:
 │   Audience: Admin/Ops (via gRPC GetTraces, Admin UI)
 │   Embedding: NO (SQL queries + indexes only)
 │   Retention: TTL-based (30–90 days)
-│   Example:  {graph: "rag_retrieval", tool_calls: [...], 
+│   Example:  {graph: "rag_retrieval", tool_calls: [...],
 │              token_id: "tok_abc", cost_usd: 0.002, ...}
 │
 └── 3. FACTS → user_facts table (optional, LLM-driven)

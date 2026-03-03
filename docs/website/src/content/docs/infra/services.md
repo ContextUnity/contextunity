@@ -22,7 +22,7 @@ export REDIS_URL="redis://localhost:6379/0"
 
 ### Production Setup (Ansible)
 In production, Redis is **mandatory** to enforce Zero-Trust anti-spoofing.
-Our Ansible playbooks (`infrastructure/ansible/roles/cu_service/templates/*.env.j2`) inject `REDIS_URL` automatically. 
+Our Ansible playbooks (`infrastructure/ansible/roles/cu_service/templates/*.env.j2`) inject `REDIS_URL` automatically.
 
 **TLS Requirement:** If your Redis is hosted on a managed cloud (e.g. AWS ElastiCache) or cross-VPC, you should explicitly set the `redis_url` variable in your Ansible inventory to use the secure scheme:
 ```yaml
@@ -45,7 +45,7 @@ export SYNC_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/brain"
 ```
 
 ### Production Setup
-Production environments run on heavily tuned instances (e.g. Google Cloud SQL or AWS RDS). 
+Production environments run on heavily tuned instances (e.g. Google Cloud SQL or AWS RDS).
 
 **Requirements for Prod:**
 - **pgvector**: Must be explicitly installed on the cloud provider.
@@ -80,7 +80,7 @@ Because Temporal traffic contains plain-text workflow arguments, **mTLS (Mutual 
 
 ---
 
-## 4. Shield Secrets Vault 
+## 4. Shield Secrets Vault
 
 Rather than baking API keys into agent code, [ContextShield](../shield/overview/) provides secure Secrets retrieval via its Vault gRPC API. The storage layer underneath Shield is swappable based on environment.
 

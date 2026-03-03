@@ -1,8 +1,8 @@
 # GAP-2: ContextView — Admin Client без автентифікації
 
-**Статус:** ✅ ЗАКРИТО (2026-02-20)  
-**Пріоритет:** High  
-**Сервіс:** ContextView  
+**Статус:** ✅ ЗАКРИТО (2026-02-20)
+**Пріоритет:** High
+**Сервіс:** ContextView
 
 ## Проблема
 
@@ -15,11 +15,11 @@
 class AdminClient:
     def __init__(self, endpoint: str, mode: str = "grpc"):
         ...
-    
+
     async def _ensure_connected(self):
         # Без токена, без TLS-aware channel
         self._channel = grpc.aio.insecure_channel(self.endpoint)
-    
+
     async def get_service_health(self):
         await self._ensure_connected()
         response = await self._stub.GetServiceHealth(unit.to_protobuf())  # без metadata

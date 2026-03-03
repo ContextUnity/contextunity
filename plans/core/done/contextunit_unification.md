@@ -1,8 +1,8 @@
 # ContextUnit Unification Plan
 
-**Status**: 🟢 Core Complete  
-**Priority**: HIGH  
-**Created**: 2026-01-30  
+**Status**: 🟢 Core Complete
+**Priority**: HIGH
+**Created**: 2026-01-30
 **Last Updated**: 2026-01-30
 
 ## Goal

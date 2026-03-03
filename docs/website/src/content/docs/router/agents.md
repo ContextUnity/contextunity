@@ -7,7 +7,7 @@ ContextRouter uses [LangGraph](https://github.com/langchain-ai/langgraph) for ag
 
 ## Model Registry & Fallbacks
 
-ContextRouter never hardcodes LLM provider clients (like `openai.ChatCompletion`). Instead, all AI generation is routed through a unified **Model Registry**. 
+ContextRouter never hardcodes LLM provider clients (like `openai.ChatCompletion`). Instead, all AI generation is routed through a unified **Model Registry**.
 
 This registry ensures high availability. If the primary model (e.g., `openai/gpt-5-mini`) experiences a rate limit or a 500 error from the provider, the registry automatically retries against the configured `fallback_keys` (e.g., Anthropic or Vertex) without failing the user request.
 

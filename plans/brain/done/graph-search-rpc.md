@@ -1,8 +1,8 @@
 # GraphSearch RPC
 
-**Status:** Phase 1-2 Complete ✅  
-**Service:** ContextBrain (gRPC)  
-**Priority:** Medium  
+**Status:** Phase 1-2 Complete ✅
+**Service:** ContextBrain (gRPC)
+**Priority:** Medium
 
 ## What
 

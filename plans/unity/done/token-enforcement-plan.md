@@ -169,7 +169,7 @@ ContextUnity token enforcement is broken:
   - `temporal/activities/brain_sync.py` — generate_embedding + upsert_to_brain (×2)
 - Depends on: ~~Phase 1~~ Done independently
 
-#### Step 2.6: Worker → Brain/Router  
+#### Step 2.6: Worker → Brain/Router
 - [x] ✅ **COMPLETED (2026-02-19)** — all Worker Brain calls now use `brain_token.py`
 - [x] Created `contextworker/core/brain_token.py` (same pattern as Router)
 - [x] Token: `worker-brain-service` with `brain:read, brain:write, memory:read, memory:write, trace:write`

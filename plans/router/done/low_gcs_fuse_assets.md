@@ -116,4 +116,3 @@ services:
 - [ ] Ingestion pipeline can update assets in GCS
 - [ ] Local dev works with volume mount
 - [ ] No image rebuild needed for asset updates
-

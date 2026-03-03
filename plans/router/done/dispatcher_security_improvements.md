@@ -37,7 +37,7 @@ from mcp.client.stdio import stdio_client
 
 class MCPToolWrapper(BaseTool):
     """Wrapper for MCP tools to LangChain BaseTool."""
-    
+
     def __init__(self, mcp_tool: Any, mcp_session: ClientSession):
         self.mcp_tool = mcp_tool
         self.mcp_session = mcp_session
@@ -46,7 +46,7 @@ class MCPToolWrapper(BaseTool):
             description=mcp_tool.description,
             args_schema=mcp_tool.inputSchema,
         )
-    
+
     async def _arun(self, **kwargs: Any) -> Any:
         """Execute MCP tool."""
         result = await self.mcp_session.call_tool(
@@ -59,7 +59,7 @@ async def discover_mcp_tools(
     mcp_configs: list[dict[str, Any]]
 ) -> list[BaseTool]:
     """Discover tools from MCP servers.
-    
+
     Args:
         mcp_configs: List of MCP server configs
         [
@@ -70,12 +70,12 @@ async def discover_mcp_tools(
                 "env": {...}
             }
         ]
-    
+
     Returns:
         List of MCP tools wrapped as LangChain tools
     """
     tools = []
-    
+
     for config in mcp_configs:
         try:
             server_params = StdioServerParameters(
@@ -83,21 +83,21 @@ async def discover_mcp_tools(
                 args=config.get("args", []),
                 env=config.get("env", {}),
             )
-            
+
             async with stdio_client(server_params) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    
+
                     # List tools
                     result = await session.list_tools()
-                    
+
                     for mcp_tool in result.tools:
                         wrapper = MCPToolWrapper(mcp_tool, session)
                         tools.append(wrapper)
-                        
+
         except Exception as e:
             logger.error(f"Failed to connect to MCP server {config['name']}: {e}")
-    
+
     return tools
 ```
 
@@ -108,7 +108,7 @@ async def discover_mcp_tools(
 
 class MCPConfig(BaseModel):
     """MCP server configuration."""
-    
+
     enabled: bool = False
     servers: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -125,14 +125,14 @@ class MCPConfig(BaseModel):
 
 def discover_all_tools() -> list[BaseTool]:
     tools = []
-    
+
     # ... existing discovery (connectors, commerce, news_engine, redis) ...
-    
+
     # Discover MCP tools (NEW - follows same pattern)
     try:
         from contextrouter.modules.tools.mcp_discovery import discover_mcp_tools
         from contextrouter.core import get_core_config
-        
+
         config = get_core_config()
         if hasattr(config, "mcp") and config.mcp.enabled:
             # Note: This is async, so we need to handle it properly
@@ -148,7 +148,7 @@ def discover_all_tools() -> list[BaseTool]:
                 logger.warning(f"Failed to discover MCP tools: {e}")
     except ImportError:
         logger.debug("MCP tools not available (mcp package not installed)")
-    
+
     logger.info(f"Discovered {len(tools)} tools total (including MCP)")
     return tools
 ```
@@ -180,14 +180,14 @@ logger = logging.getLogger(__name__)
 
 def validate_tool_input(tool: BaseTool, input_data: dict[str, Any]) -> dict[str, Any]:
     """Validate tool input against tool schema.
-    
+
     Args:
         tool: Tool instance
         input_data: Input data to validate
-        
+
     Returns:
         Validated input data
-        
+
     Raises:
         ValueError: If validation fails
     """
@@ -199,16 +199,16 @@ def validate_tool_input(tool: BaseTool, input_data: dict[str, Any]) -> dict[str,
         except ValidationError as e:
             logger.warning(f"Tool {tool.name} input validation failed: {e}")
             raise ValueError(f"Invalid input for tool {tool.name}: {e}") from e
-    
+
     return input_data
 
 def sanitize_tool_output(tool: BaseTool, output: Any) -> Any:
     """Sanitize tool output.
-    
+
     Args:
         tool: Tool instance
         output: Tool output
-        
+
     Returns:
         Sanitized output
     """
@@ -221,11 +221,11 @@ def sanitize_tool_output(tool: BaseTool, output: Any) -> Any:
             for k, v in output.items()
         }
         return sanitized
-    
+
     # Truncate very long outputs
     if isinstance(output, str) and len(output) > 10000:
         return output[:10000] + "... (truncated)"
-    
+
     return output
 ```
 
@@ -236,12 +236,12 @@ def sanitize_tool_output(tool: BaseTool, output: Any) -> Any:
 
 async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     # ... existing security checks ...
-    
+
     # Validate tool inputs
     for tool_call in allowed_calls:
         tool_name = tool_call.get("name")
         tool = get_tool(tool_name)
-        
+
         if tool:
             try:
                 # Validate input
@@ -306,7 +306,7 @@ class ToolMetadata:
     timeout: int = 30  # Execution timeout in seconds
     version: str = "1.0.0"
     description: str = ""
-    
+
     def __post_init__(self):
         if self.requires_scopes is None:
             self.requires_scopes = []
@@ -337,12 +337,12 @@ def get_tool_metadata(tool_name: str) -> ToolMetadata | None:
 ```python
 async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     # ... existing checks ...
-    
+
     # Check tool metadata
     for tool_call in allowed_calls:
         tool_name = tool_call.get("name")
         metadata = get_tool_metadata(tool_name)
-        
+
         if metadata:
             # Check security level
             if metadata.security_level == ToolSecurityLevel.ADMIN:
@@ -356,7 +356,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                         "reason": "insufficient_security_level",
                     })
                     continue
-            
+
             # Check required scopes
             if metadata.requires_scopes:
                 if not check_security_scopes(
@@ -388,11 +388,11 @@ import time
 
 class ToolRateLimiter:
     """Rate limiter for tool execution."""
-    
+
     def __init__(self, redis: RedisProvider):
         self.redis = redis
         self.rate_limiter = RateLimiter(redis)
-    
+
     async def check_rate_limit(
         self,
         tool_name: str,
@@ -400,12 +400,12 @@ class ToolRateLimiter:
         limit: int | None = None,
     ) -> bool:
         """Check if tool can be executed.
-        
+
         Args:
             tool_name: Tool name
             tenant_id: Tenant identifier
             limit: Rate limit (calls per minute)
-            
+
         Returns:
             True if allowed, False if rate limited
         """
@@ -417,7 +417,7 @@ class ToolRateLimiter:
             else:
                 # Default: no limit
                 return True
-        
+
         identifier = f"{tenant_id}:{tool_name}" if tenant_id else tool_name
         return await self.rate_limiter.is_allowed(
             identifier=identifier,
@@ -446,22 +446,22 @@ async def execute_tool_with_timeout(
     timeout: int | None = None,
 ) -> Any:
     """Execute tool with timeout.
-    
+
     Args:
         tool: Tool instance
         input_data: Tool input
         timeout: Timeout in seconds (from metadata if None)
-        
+
     Returns:
         Tool output
-        
+
     Raises:
         TimeoutError: If tool execution exceeds timeout
     """
     if timeout is None:
         metadata = get_tool_metadata(tool.name)
         timeout = metadata.timeout if metadata else 30
-    
+
     try:
         result = await asyncio.wait_for(
             tool.ainvoke(input_data),
@@ -504,9 +504,9 @@ def tool_execution_span(
     context_unit: ContextUnit | None = None,
 ) -> Generator[dict[str, Any], None, None]:
     """Create OpenTelemetry span for tool execution audit.
-    
+
     Follows same pattern as `retrieval_span` from observability module.
-    
+
     Usage:
         with tool_execution_span("tool_name", input_data, context_unit) as span_ctx:
             result = await tool.ainvoke(input_data)
@@ -518,7 +518,7 @@ def tool_execution_span(
         "success": False,
         "error": None,
     }
-    
+
     with tracer.start_as_current_span(
         f"tool.{tool_name}",
         attributes={
@@ -532,13 +532,13 @@ def tool_execution_span(
             tenant_id = context_unit.payload.get("tenant_id")
             if tenant_id:
                 span.set_attribute("tenant_id", tenant_id)
-        
+
         # Add input as span event
         span.add_event("tool.input", attributes={"input": str(input_data)[:500]})
-        
+
         try:
             yield span_ctx
-            
+
             # Add output as span event
             if span_ctx.get("success"):
                 span.set_status(Status(StatusCode.OK))
@@ -550,7 +550,7 @@ def tool_execution_span(
                 span.set_status(Status(StatusCode.ERROR))
                 if span_ctx.get("error"):
                     span.record_exception(Exception(span_ctx["error"]))
-                    
+
         except Exception as e:
             span.set_status(Status(StatusCode.ERROR, str(e)))
             span.record_exception(e)

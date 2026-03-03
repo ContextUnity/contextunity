@@ -77,7 +77,7 @@ Database schema dimensions must match your embedder. After changing providers, r
 
 ## Multi-Tenant Isolation
 
-Security is enforced physically at the database level. As defined in the [ContextUnity Security Scope](../../core/security-scope/), ContextBrain sets PostgreSQL session variables to enforce Row-Level Security (RLS). 
+Security is enforced physically at the database level. As defined in the [ContextUnity Security Scope](../../core/security-scope/), ContextBrain sets PostgreSQL session variables to enforce Row-Level Security (RLS).
 
 Even if a malicious query escapes string formatting, the Postgres Kernel will drop any rows that do not match the required `tenant_id` and `user_id`.
 

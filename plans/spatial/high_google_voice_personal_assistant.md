@@ -105,5 +105,3 @@ This plan is **ContextRouter core**: it defines **interfaces and orchestration**
 - Personal assistant answers are KG-aware and user-scoped.
 - No cross-user data access; resource limits prevent abuse.
 - Providers can be swapped via configuration/registry.
-
-
