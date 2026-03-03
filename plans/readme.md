@@ -79,4 +79,3 @@
 | File | Title | Status |
 |------|-------|--------|
 | `plans/workshop/high_pipeline_factory_and_compiler.md` | ContextWorkshop: Pipeline Factory & Meta-Compiler | 📋 Planning |
-

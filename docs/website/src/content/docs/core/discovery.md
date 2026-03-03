@@ -41,7 +41,7 @@ from contextcore import verify_project_owner
 # 2. We read the verified tenant_id from the interceptor's ContextToken.
 
 is_owner = verify_project_owner(
-    project_id=request.project_id, 
+    project_id=request.project_id,
     tenant_id=context_token.tenant_id
 )
 
@@ -90,9 +90,9 @@ Both the Project Registry and Service Discovery rely on Redis as their fast, cen
 
 ### Encryption in Transit (TLS)
 
-The connection between ContextUnity services and Redis is configured globally via the `REDIS_URL` environment variable. 
+The connection between ContextUnity services and Redis is configured globally via the `REDIS_URL` environment variable.
 
-By default, developers often use `redis://` for local, unencrypted testing. However, ContextCore's Pydantic configuration (`SharedConfig`) explicitly validates and supports **TLS Encrypted connections**. 
+By default, developers often use `redis://` for local, unencrypted testing. However, ContextCore's Pydantic configuration (`SharedConfig`) explicitly validates and supports **TLS Encrypted connections**.
 
 For production (especially in multi-cloud or cross-VPC setups), you MUST use the `rediss://` scheme:
 
@@ -111,12 +111,12 @@ ContextUnity is explicitly designed for a painless local development experience.
 
 If ContextCore attempts to register a project or verify an owner, and `redis` is missing (or fails to connect), the system **degrades gracefully**:
 
-1. **Logs a Warning**: The system prints a debug/warning log: 
+1. **Logs a Warning**: The system prints a debug/warning log:
    > *"Project registry: redis not installed — ownership enforcement DISABLED for 'nszu_portal'. Install redis to enable project hijack protection."*
 2. **Fails Open**: `verify_project_owner()` will automatically return `True`.
 
-**Why Fail-Open?** 
-When you are running a single script locally or prototyping a new agent, you shouldn't need to spin up a Dockerized Redis instance just to test your code. 
+**Why Fail-Open?**
+When you are running a single script locally or prototyping a new agent, you shouldn't need to spin up a Dockerized Redis instance just to test your code.
 
 **Production Requirement:**
 In production deployments, you MUST install the `redis` package and define `REDIS_URL`. ContextView health-checks will fail if the registry is unreachable in production environments, ensuring that project hijack protection is strictly enforced.

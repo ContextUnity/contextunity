@@ -292,5 +292,3 @@ To support the queries above and integrate results into sweep reports, implement
 - [ ] Variants and results are reproducible (seed + spec + git SHA).
 - [ ] Judge outputs strict JSON and is schema-validated.
 - [ ] Minimal smoke eval can run in CI (optional).
-
-

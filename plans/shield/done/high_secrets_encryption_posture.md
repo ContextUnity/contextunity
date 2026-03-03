@@ -99,4 +99,3 @@ Enterprise deployments need a consistent posture:
 
 - `high_enterprise_security_controls.md`
 - `../router/high_observability_provenance_tracing.md`
-

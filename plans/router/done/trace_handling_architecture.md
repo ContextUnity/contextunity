@@ -124,17 +124,17 @@ def _verify_and_log(self, token: ContextToken, permission: str, operation: str) 
     if token is None:
         logger.warning("No token for %s — running in unsigned mode", operation)
         return
-    
+
     if token.is_expired():
         raise PermissionError(f"Token expired for {operation}")
-    
+
     if not token.has_permission(permission):
         raise PermissionError(f"Missing {permission} for {operation}")
-    
+
     # Log to trace
     logger.info(
         "Token verified: op=%s perm=%s token_id=%s tenant=%s",
-        operation, permission, token.token_id[:12], 
+        operation, permission, token.token_id[:12],
         ",".join(token.allowed_tenants) or "admin"
     )
 ```
@@ -225,44 +225,44 @@ CREATE TABLE IF NOT EXISTS agent_traces (
     tenant_id       TEXT NOT NULL,
     user_id         TEXT NULL,
     session_id      TEXT NULL,
-    
+
     -- What graph/agent ran
     graph_name      TEXT NOT NULL,              -- 'rag_retrieval', 'commerce', 'contextmed'
     agent_name      TEXT NULL,                  -- 'dispatcher', 'gardener', 'showrunner'
-    
+
     -- What happened (human-readable summaries)
     input_summary   TEXT NULL,                  -- User query (truncated 500 chars)
     output_summary  TEXT NULL,                  -- AI response (truncated 500 chars)
-    
+
     -- Machine-readable telemetry
     provenance      TEXT[] DEFAULT '{}',         -- ContextUnit.provenance snapshot
     chain_of_thought JSONB DEFAULT '[]',        -- ContextUnit.chain_of_thought snapshot
     tool_calls      JSONB DEFAULT '[]',         -- [{tool, args_summary, result_summary, latency_ms}]
     retrieval_info  JSONB DEFAULT '{}',         -- {queries: [], doc_count: int, sources: []}
-    
+
     -- Token/permission audit
     token_id        TEXT NULL,                  -- ContextToken.token_id
     permissions_used TEXT[] DEFAULT '{}',       -- Which permissions were actually exercised
-    
+
     -- Metrics
     token_usage     JSONB DEFAULT '{}',         -- {prompt_tokens, completion_tokens, model}
     duration_ms     INTEGER NULL,
     cost_usd        DOUBLE PRECISION DEFAULT 0.0,
-    
+
     -- Status
     status          TEXT NOT NULL DEFAULT 'running', -- running, completed, error
     error_message   TEXT NULL,
-    
+
     -- Security events (from Shield)
     security_flags  JSONB DEFAULT '[]',         -- [{flag, severity, decision}]
-    
+
     -- Links
     episode_id      UUID NULL,                  -- → episodic_events.id (if episode was created)
     langfuse_url    TEXT NULL,                  -- Direct link to Langfuse trace (if available)
-    
+
     -- Extensible
     metadata        JSONB DEFAULT '{}',
-    
+
     -- Timestamps
     started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     completed_at    TIMESTAMPTZ NULL
@@ -316,17 +316,17 @@ See `../brain/agent_memory_system.md` Section 2.4 for the full analysis. Summary
 async def reflect_interaction(state: AgentState) -> dict:
     """
     Mandatory END node. Produces three outputs:
-    
+
     1. EPISODE → Brain.add_episode()
        - Curated summary for agent memory
        - Gets embedded, searchable by future queries
        - Visible to agents via compile_context()
-       
+
     2. TRACE → Brain.log_trace()
        - Full telemetry for ops/admin
        - NOT embedded, NOT searchable by agents
        - Visible via Admin gRPC + Langfuse link
-       
+
     3. FACTS → Brain.upsert_fact() (optional, LLM-driven)
        - Extracted user preferences/constraints
        - Persistent key-value store per user
@@ -335,11 +335,11 @@ async def reflect_interaction(state: AgentState) -> dict:
     token = state.get("access_token")
     tenant_id = _tenant_from_token(token)
     user_id = _user_from_state(state, token)
-    
+
     # ─── Build summaries ───
     last_user_msg = _extract_last_human(state.messages)
     last_ai_msg = _extract_last_ai(state.messages)
-    
+
     # ─── 1. EPISODE (agent memory) ───
     episode_summary = f"User: {last_user_msg[:200]}... Response: {last_ai_msg[:200]}..."
     episode_id = await manager.record_episode(
@@ -350,7 +350,7 @@ async def reflect_interaction(state: AgentState) -> dict:
         metadata={"intent": state.get("intent", ""), "query": last_user_msg[:500]},
         token=token,  # ← Token verified inside
     )
-    
+
     # ─── 2. TRACE (ops telemetry) ───
     await manager.log_trace(
         trace_id=trace_id,  # From ContextUnit or generated
@@ -371,10 +371,10 @@ async def reflect_interaction(state: AgentState) -> dict:
         status="completed",
         token=token,  # ← Token verified inside
     )
-    
+
     # ─── 3. FACTS (optional) ───
     # Phase 2: LLM-based fact extraction from conversation
-    
+
     return {}
 ```
 
@@ -382,7 +382,7 @@ async def reflect_interaction(state: AgentState) -> dict:
 
 ```
 ### Recent History
-- [2026-02-14 01:30] User: які побічні ефекти від метформіну?... 
+- [2026-02-14 01:30] User: які побічні ефекти від метформіну?...
   Response: Метформін може спричинити ШКТ побічні ефекти...
 
 ### User Facts

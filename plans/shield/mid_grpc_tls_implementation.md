@@ -97,7 +97,7 @@ openssl req -x509 -new -nodes \
 SERVICES=("brain" "router" "shield" "worker" "view" "zero" "client")
 for SVC in "${SERVICES[@]}"; do
     openssl genrsa -out "$CERT_DIR/$SVC.key" 2048
-    
+
     # Create CSR with SANs
     cat > "$CERT_DIR/$SVC.cnf" <<EOF
 [req]
@@ -123,7 +123,7 @@ EOF
         -key "$CERT_DIR/$SVC.key" \
         -config "$CERT_DIR/$SVC.cnf" \
         -out "$CERT_DIR/$SVC.csr"
-    
+
     openssl x509 -req \
         -in "$CERT_DIR/$SVC.csr" \
         -CA "$CERT_DIR/ca.crt" \
@@ -134,7 +134,7 @@ EOF
         -extensions v3_req \
         -extfile "$CERT_DIR/$SVC.cnf" \
         -out "$CERT_DIR/$SVC.crt"
-    
+
     # Cleanup CSR and config
     rm -f "$CERT_DIR/$SVC.csr" "$CERT_DIR/$SVC.cnf"
 done

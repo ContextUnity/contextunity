@@ -8,20 +8,20 @@ This glossary defines the foundational concepts and unified vocabulary used acro
 ## Architecture Elements
 
 ### B2B / Tenant Isolation
-The separation of data and operational scope between different organizations (Tenants) within the same centralized database/service. In ContextUnity, this is strictly enforced by PostgreSQL Row-Level Security (RLS) linked to the `ContextToken`. 
+The separation of data and operational scope between different organizations (Tenants) within the same centralized database/service. In ContextUnity, this is strictly enforced by PostgreSQL Row-Level Security (RLS) linked to the `ContextToken`.
 *See: [ContextUnity Security Scope](../core/security-scope/)*
 
 ### B2C / User Isolation
 The fine-grained separation of data between individual users *within* the same tenant (e.g. personal medical records inside a hospital's namespace). Enforced via dual-dimensional PostgreSQL RLS (`app.current_user`).
 
 ### mTLS (Mutual TLS)
-A zero-trust networking concept where **both** the client and the server cryptographically prove their identity using physical certificates before establishing a TCP connection. 
+A zero-trust networking concept where **both** the client and the server cryptographically prove their identity using physical certificates before establishing a TCP connection.
 *See: [Transport Security](../core/security-scope/#mutual-tls-mtls--zero-trust-contextshield)*
 
 ## Protocol & Execution
 
 ### ContextUnit
-The universal data transfer object (DTO) that flows between all ContextUnity services. It standardizes payloads, tracking metadata, trace provenance, and context states, acting as the single 'blood cell' of the platform's nervous system. 
+The universal data transfer object (DTO) that flows between all ContextUnity services. It standardizes payloads, tracking metadata, trace provenance, and context states, acting as the single 'blood cell' of the platform's nervous system.
 *See: [ContextUnit Protocol](./contextunit/)*
 
 ### ContextToken

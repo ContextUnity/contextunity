@@ -28,4 +28,3 @@ Recommended tier split:
 
 - Pro distribution documents the flags and requirements for enabling memory layers + cache.
 - Core contracts remain stable (SSE event shapes, citation schema).
-

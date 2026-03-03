@@ -61,11 +61,11 @@ GITHUB_ORG="ContextUnity"
 
 for svc in "${SERVICES[@]}"; do
     echo "=== Syncing $svc ==="
-    
+
     SVC_DIR="$MONOREPO_ROOT/services/$svc"
     TEMP_DIR=$(mktemp -d)
     REPO_URL="git@github.com:$GITHUB_ORG/$svc.git"
-    
+
     # Clone target repo
     git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null || {
         echo "Creating new repository for $svc"
@@ -74,10 +74,10 @@ for svc in "${SERVICES[@]}"; do
         git init
         git remote add origin "$REPO_URL"
     }
-    
+
     cd "$TEMP_DIR/repo"
     git checkout -B upstream-sync
-    
+
     # Sync service files (preserve .git)
     rsync -av --delete \
         --exclude='.git' \
@@ -87,16 +87,16 @@ for svc in "${SERVICES[@]}"; do
         --exclude='*.pyc' \
         --exclude='.ruff_cache' \
         "$SVC_DIR/" "$TEMP_DIR/repo/"
-    
+
     # Copy shared files from monorepo root
     cp "$MONOREPO_ROOT/LICENSE.md" "$TEMP_DIR/repo/" 2>/dev/null || true
-    
+
     # For non-core services, copy protos
     if [ "$svc" != "contextcore" ]; then
         mkdir -p "$TEMP_DIR/repo/protos"
         cp -r "$MONOREPO_ROOT/services/contextcore/protos/"* "$TEMP_DIR/repo/protos/"
     fi
-    
+
     # Rewrite pyproject.toml: remove workspace sources
     if [ -f "$TEMP_DIR/repo/pyproject.toml" ]; then
         python3 -c "
@@ -104,17 +104,17 @@ import re, sys
 content = open('$TEMP_DIR/repo/pyproject.toml').read()
 # Remove [tool.uv.sources] section
 content = re.sub(r'\[tool\.uv\.sources\].*?(?=\n\[|\Z)', '', content, flags=re.DOTALL)
-# Remove [tool.uv.workspace] section  
+# Remove [tool.uv.workspace] section
 content = re.sub(r'\[tool\.uv\.workspace\].*?(?=\n\[|\Z)', '', content, flags=re.DOTALL)
 open('$TEMP_DIR/repo/pyproject.toml', 'w').write(content.strip() + '\n')
 "
     fi
-    
+
     # Commit and push
     git add -A
     git commit -m "sync: upstream from monorepo $(date +%Y-%m-%d)" || echo "No changes"
     git push -u origin upstream-sync --force
-    
+
     # Cleanup
     rm -rf "$TEMP_DIR"
     echo "=== Done: $svc ==="

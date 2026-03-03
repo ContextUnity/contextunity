@@ -72,5 +72,3 @@ Core plans should reference this document instead of embedding enterprise assump
 - Secrets are not stored in config files or repo; secret reads are auditable.
 - Network perimeter blocks unexpected access paths by default.
 - Rotation procedures are documented and exercised.
-
-

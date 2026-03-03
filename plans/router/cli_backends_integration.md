@@ -86,7 +86,7 @@ logger = logging.getLogger(__name__)
 
 class CLIToolConfig(BaseModel):
     """Configuration for a CLI tool."""
-    
+
     name: str = Field(description="Tool name (used in dispatcher)")
     command: str = Field(description="CLI command to execute (e.g., 'codex-cli', 'openagent')")
     args: list[str] = Field(default_factory=list, description="Default arguments")
@@ -97,7 +97,7 @@ class CLIToolConfig(BaseModel):
     input_schema: dict[str, Any] | None = Field(None, description="JSON Schema for input validation")
     security_level: str = Field("read_only", description="Security level: read_only, write, admin")
     requires_scopes: list[str] = Field(default_factory=list, description="Required SecurityScopes")
-    
+
     # ContextUnity integration flags
     use_shield: bool = Field(True, description="Apply ContextShield filtering")
     use_zero: bool = Field(True, description="Apply ContextZero PII redaction")
@@ -109,7 +109,7 @@ class CLIToolConfig(BaseModel):
 
 class CLIToolWrapper(BaseTool):
     """Wrapper for CLI commands as LangChain tools with ContextUnity integration."""
-    
+
     def __init__(
         self,
         config: CLIToolConfig,
@@ -121,17 +121,17 @@ class CLIToolWrapper(BaseTool):
         self.base_command = base_command
         self.shield = shield
         self.zero_proxy = zero_proxy
-        
+
         # Build tool description
         description = config.description
         if config.input_schema:
             description += f"\n\nInput schema: {json.dumps(config.input_schema, indent=2)}"
-        
+
         super().__init__(
             name=f"cli_{config.name}",
             description=description,
         )
-    
+
     async def _arun(
         self,
         **kwargs: Any,
@@ -146,34 +146,34 @@ class CLIToolWrapper(BaseTool):
                 write=self.config.requires_scopes if self.config.security_level != "read_only" else [],
             ),
         )
-        
+
         # Apply ContextShield filtering if enabled
         if self.config.use_shield and self.shield:
             shield_result: ShieldResult = await self.shield.filter(
                 user_input=json.dumps(kwargs),
                 context=f"CLI tool execution: {self.config.name}",
             )
-            
+
             if not shield_result.allowed:
                 raise SecurityError(
                     f"ContextShield blocked CLI tool '{self.config.name}': {shield_result.reason}"
                 )
-            
+
             # Log security event
             logger.warning(
                 f"ContextShield flagged CLI tool '{self.config.name}': {shield_result.flags}"
             )
-        
+
         # Apply ContextZero PII redaction if enabled
         if self.config.use_zero and self.zero_proxy:
             anonymized_result: AnonymizationResult = await self.zero_proxy.redact(
                 text=json.dumps(kwargs),
             )
             kwargs = json.loads(anonymized_result.redacted_text)
-        
+
         # Build command
         cmd = [self.base_command] + self.config.command.split()[1:] + self.config.args
-        
+
         # Add kwargs as CLI arguments (sanitized)
         for key, value in kwargs.items():
             if value is not None:
@@ -186,19 +186,19 @@ class CLIToolWrapper(BaseTool):
                     # Sanitize string values to prevent command injection
                     sanitized_value = self._sanitize_value(str(value))
                     cmd.extend([f"--{key}", sanitized_value])
-        
+
         # Execute with timeout
         try:
             result = await asyncio.wait_for(
                 self._execute_cli(cmd, context_unit),
                 timeout=self.config.timeout,
             )
-            
+
             # Restore PII if ContextZero was used
             if self.config.use_zero and self.zero_proxy:
                 restored_result = await self.zero_proxy.restore(result)
                 result = restored_result.restored_text
-            
+
             return result
         except asyncio.TimeoutError:
             raise TimeoutError(
@@ -208,7 +208,7 @@ class CLIToolWrapper(BaseTool):
             raise RuntimeError(
                 f"CLI tool '{self.config.name}' failed: {e.stderr.decode() if e.stderr else str(e)}"
             )
-    
+
     def _sanitize_value(self, value: str) -> str:
         """Sanitize value to prevent command injection."""
         # Remove shell metacharacters
@@ -217,7 +217,7 @@ class CLIToolWrapper(BaseTool):
         for char in dangerous_chars:
             sanitized = sanitized.replace(char, '')
         return sanitized
-    
+
     async def _execute_cli(
         self,
         cmd: list[str],
@@ -227,7 +227,7 @@ class CLIToolWrapper(BaseTool):
         # Use execution environment if configured
         if self.config.execution_environment:
             return await self._execute_in_environment(cmd, context_unit)
-        
+
         # Direct execution
         process = await asyncio.create_subprocess_exec(
             *cmd,
@@ -236,9 +236,9 @@ class CLIToolWrapper(BaseTool):
             cwd=self.config.cwd,
             env={**os.environ, **self.config.env} if self.config.env else None,
         )
-        
+
         stdout, stderr = await process.communicate()
-        
+
         if process.returncode != 0:
             error_msg = stderr.decode() if stderr else "Unknown error"
             raise subprocess.CalledProcessError(
@@ -247,9 +247,9 @@ class CLIToolWrapper(BaseTool):
                 stdout=stdout.decode() if stdout else "",
                 stderr=error_msg,
             )
-        
+
         return stdout.decode() if stdout else ""
-    
+
     async def _execute_in_environment(
         self,
         cmd: list[str],
@@ -257,7 +257,7 @@ class CLIToolWrapper(BaseTool):
     ) -> str:
         """Execute CLI command in isolated environment (Docker/Pulumi/k3s)."""
         env_type = self.config.execution_environment
-        
+
         if env_type == "docker":
             return await self._execute_in_docker(cmd, context_unit)
         elif env_type == "pulumi":
@@ -266,7 +266,7 @@ class CLIToolWrapper(BaseTool):
             return await self._execute_in_k3s(cmd, context_unit)
         else:
             raise ValueError(f"Unknown execution environment: {env_type}")
-    
+
     async def _execute_in_docker(
         self,
         cmd: list[str],
@@ -274,19 +274,19 @@ class CLIToolWrapper(BaseTool):
     ) -> str:
         """Execute command in Docker container."""
         from contextrouter.modules.execution.docker import DockerExecutor
-        
+
         executor = DockerExecutor(
             image="python:3.11-slim",
             timeout=self.config.timeout,
         )
-        
+
         result = await executor.execute(
             command=cmd,
             context_unit=context_unit,
         )
-        
+
         return result.stdout
-    
+
     async def _execute_via_pulumi(
         self,
         cmd: list[str],
@@ -294,19 +294,19 @@ class CLIToolWrapper(BaseTool):
     ) -> str:
         """Execute command via Pulumi infrastructure."""
         from contextrouter.modules.execution.pulumi import PulumiExecutor
-        
+
         executor = PulumiExecutor(
             stack_name=f"cli-{self.config.name}",
             timeout=self.config.timeout,
         )
-        
+
         result = await executor.execute(
             command=cmd,
             context_unit=context_unit,
         )
-        
+
         return result.stdout
-    
+
     async def _execute_in_k3s(
         self,
         cmd: list[str],
@@ -314,17 +314,17 @@ class CLIToolWrapper(BaseTool):
     ) -> str:
         """Execute command in k3s cluster."""
         from contextrouter.modules.execution.k3s import K3sExecutor
-        
+
         executor = K3sExecutor(
             namespace=f"cli-{self.config.name}",
             timeout=self.config.timeout,
         )
-        
+
         result = await executor.execute(
             command=cmd,
             context_unit=context_unit,
         )
-        
+
         return result.stdout
 
 
@@ -334,17 +334,17 @@ def discover_cli_tools(
     zero_proxy: ZeroProxy | None = None,
 ) -> list[BaseTool]:
     """Discover CLI tools from configuration with ContextUnity integration.
-    
+
     Args:
         cli_configs: List of CLI tool configurations
         shield: ContextShield instance for security filtering
         zero_proxy: ContextZero proxy for PII redaction
-        
+
     Returns:
         List of CLI tools wrapped as LangChain BaseTool
     """
     tools: list[BaseTool] = []
-    
+
     for config in cli_configs:
         try:
             # Check if base command exists
@@ -352,7 +352,7 @@ def discover_cli_tools(
             if not base_cmd:
                 logger.warning(f"Invalid CLI config for '{config.name}': missing command")
                 continue
-            
+
             # Try to find command in PATH (skip for execution environments)
             if not config.execution_environment:
                 import shutil
@@ -362,15 +362,15 @@ def discover_cli_tools(
                         "Skipping."
                     )
                     continue
-            
+
             # Create wrapper with ContextUnity integration
             wrapper = CLIToolWrapper(config, base_cmd, shield, zero_proxy)
             tools.append(wrapper)
             logger.debug(f"Registered CLI tool: {config.name}")
-            
+
         except Exception as e:
             logger.error(f"Failed to register CLI tool '{config.name}': {e}")
-    
+
     return tools
 ```
 
@@ -381,13 +381,13 @@ def discover_cli_tools(
 
 class CLIConfig(BaseModel):
     """CLI backend configuration."""
-    
+
     enabled: bool = False
     tools: list[dict[str, Any]] = Field(
         default_factory=list,
         description="List of CLI tool configurations"
     )
-    
+
     # ContextUnity integration
     shield_enabled: bool = Field(True, description="Enable ContextShield filtering")
     zero_enabled: bool = Field(True, description="Enable ContextZero PII redaction")
@@ -400,9 +400,9 @@ class CLIConfig(BaseModel):
 
 def discover_all_tools() -> list[BaseTool]:
     tools = []
-    
+
     # ... existing discovery (connectors, commerce, news_engine, redis, mcp) ...
-    
+
     # Discover CLI tools (NEW - follows same pattern with ContextUnity integration)
     try:
         from contextrouter.modules.tools.cli_discovery import (
@@ -410,11 +410,11 @@ def discover_all_tools() -> list[BaseTool]:
             discover_cli_tools,
         )
         from contextrouter.core import get_core_config
-        
+
         # Initialize ContextUnity components
         shield = None
         zero_proxy = None
-        
+
         config = get_core_config()
         if hasattr(config, "cli") and config.cli.enabled:
             # Initialize ContextShield if enabled
@@ -424,7 +424,7 @@ def discover_all_tools() -> list[BaseTool]:
                     shield = Shield()
                 except ImportError:
                     logger.warning("ContextShield not available, CLI security filtering disabled")
-            
+
             # Initialize ContextZero if enabled
             if config.cli.zero_enabled:
                 try:
@@ -432,13 +432,13 @@ def discover_all_tools() -> list[BaseTool]:
                     zero_proxy = ZeroProxy()
                 except ImportError:
                     logger.warning("ContextZero not available, CLI PII redaction disabled")
-            
+
             # Parse CLI tool configs
             cli_configs = [
                 CLIToolConfig(**tool_config)
                 for tool_config in config.cli.tools
             ]
-            
+
             cli_tools = discover_cli_tools(cli_configs, shield, zero_proxy)
             tools.extend(cli_tools)
             logger.info(f"Discovered {len(cli_tools)} CLI tools")
@@ -446,7 +446,7 @@ def discover_all_tools() -> list[BaseTool]:
         logger.debug(f"CLI tools not available: {e}")
     except Exception as e:
         logger.warning(f"Failed to discover CLI tools: {e}")
-    
+
     logger.info(f"Discovered {len(tools)} tools total (including CLI)")
     return tools
 ```
@@ -483,7 +483,7 @@ tools = [
         use_shield = true
         use_zero = true
     },
-    
+
     # Agent orchestration
     {
         name = "openagent_run"
@@ -503,7 +503,7 @@ tools = [
         use_shield = true
         use_zero = true
     },
-    
+
     # Git operations
     {
         name = "git_status"
@@ -521,7 +521,7 @@ tools = [
         use_shield = true
         use_zero = false  # Git status doesn't need PII redaction
     },
-    
+
     # Code execution in Docker
     {
         name = "execute_python_docker"
@@ -542,7 +542,7 @@ tools = [
         use_shield = true
         use_zero = true
     },
-    
+
     # Infrastructure provisioning via Pulumi
     {
         name = "pulumi_deploy"
@@ -564,7 +564,7 @@ tools = [
         use_shield = true
         use_zero = false  # Infrastructure configs don't need PII redaction
     },
-    
+
     # Kubernetes operations via k3s
     {
         name = "k3s_deploy"
@@ -585,7 +585,7 @@ tools = [
         use_shield = true
         use_zero = false
     },
-    
+
     # Database operations
     {
         name = "psql_query"
@@ -606,7 +606,7 @@ tools = [
         use_shield = true
         use_zero = true  # Queries may contain PII
     },
-    
+
     # File operations
     {
         name = "file_read"
@@ -625,7 +625,7 @@ tools = [
         use_shield = true
         use_zero = true
     },
-    
+
     # System monitoring
     {
         name = "system_stats"
@@ -670,7 +670,7 @@ logger = logging.getLogger(__name__)
 
 class CodeExecutionAgent:
     """Agent that executes generated code in isolated environments."""
-    
+
     def __init__(
         self,
         execution_environment: str = "docker",
@@ -678,7 +678,7 @@ class CodeExecutionAgent:
     ):
         self.execution_environment = execution_environment
         self.timeout = timeout
-    
+
     async def execute_generated_code(
         self,
         code: str,
@@ -686,12 +686,12 @@ class CodeExecutionAgent:
         context_unit: ContextUnit | None = None,
     ) -> dict[str, Any]:
         """Execute generated code using dispatcher agent.
-        
+
         Args:
             code: Generated code to execute
             language: Programming language
             context_unit: ContextUnit for provenance and security
-            
+
         Returns:
             Execution result with stdout, stderr, return_code
         """
@@ -700,7 +700,7 @@ class CodeExecutionAgent:
             SystemMessage(content=self._build_system_prompt(language)),
             HumanMessage(content=f"Execute this {language} code:\n\n```{language}\n{code}\n```"),
         ]
-        
+
         # Invoke dispatcher with code execution tool
         result = await invoke_dispatcher(
             messages=messages,
@@ -713,9 +713,9 @@ class CodeExecutionAgent:
             allowed_tools=[f"cli_execute_{language}_{self.execution_environment}"],
             max_iterations=5,
         )
-        
+
         return self._parse_execution_result(result)
-    
+
     def _build_system_prompt(self, language: str) -> str:
         """Build system prompt for code execution."""
         return f"""You are a code execution agent. Your task is to execute {language} code safely.
@@ -733,11 +733,11 @@ Available tools:
 - cli_execute_rust_docker: Execute Rust code in Docker
 
 Always use the appropriate tool for the language."""
-    
+
     def _parse_execution_result(self, result: dict[str, Any]) -> dict[str, Any]:
         """Parse execution result from dispatcher response."""
         messages = result.get("messages", [])
-        
+
         # Extract tool execution results
         execution_result = {
             "stdout": "",
@@ -745,7 +745,7 @@ Always use the appropriate tool for the language."""
             "return_code": 0,
             "success": False,
         }
-        
+
         for message in messages:
             if hasattr(message, "content") and isinstance(message.content, str):
                 # Try to parse JSON result
@@ -757,7 +757,7 @@ Always use the appropriate tool for the language."""
                 except json.JSONDecodeError:
                     # Fallback to text content
                     execution_result["stdout"] = message.content
-        
+
         return execution_result
 
 
@@ -772,7 +772,7 @@ async def execute_code_via_dispatcher(
     agent = CodeExecutionAgent(
         execution_environment=execution_environment,
     )
-    
+
     return await agent.execute_generated_code(
         code=code,
         language=language,
@@ -799,7 +799,7 @@ logger = logging.getLogger(__name__)
 
 class DockerExecutor:
     """Execute commands in Docker containers."""
-    
+
     def __init__(
         self,
         image: str = "python:3.11-slim",
@@ -807,7 +807,7 @@ class DockerExecutor:
     ):
         self.image = image
         self.timeout = timeout
-    
+
     async def execute(
         self,
         command: list[str],
@@ -815,9 +815,9 @@ class DockerExecutor:
     ) -> dict[str, Any]:
         """Execute command in Docker container."""
         import docker
-        
+
         client = docker.from_env()
-        
+
         try:
             container = client.containers.run(
                 image=self.image,
@@ -828,12 +828,12 @@ class DockerExecutor:
                 cpu_period=100000,
                 cpu_quota=50000,  # 50% CPU
             )
-            
+
             # Wait for completion with timeout
             try:
                 result = container.wait(timeout=self.timeout)
                 logs = container.logs(stdout=True, stderr=True).decode()
-                
+
                 return {
                     "stdout": logs,
                     "stderr": "",
@@ -862,7 +862,7 @@ logger = logging.getLogger(__name__)
 
 class PulumiExecutor:
     """Execute commands via Pulumi infrastructure."""
-    
+
     def __init__(
         self,
         stack_name: str,
@@ -870,7 +870,7 @@ class PulumiExecutor:
     ):
         self.stack_name = stack_name
         self.timeout = timeout
-    
+
     async def execute(
         self,
         command: list[str],
@@ -878,21 +878,21 @@ class PulumiExecutor:
     ) -> dict[str, Any]:
         """Execute command via Pulumi stack."""
         import subprocess
-        
+
         # Run pulumi command
         cmd = ["pulumi", "up", "--stack", self.stack_name] + command
-        
+
         process = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        
+
         stdout, stderr = await asyncio.wait_for(
             process.communicate(),
             timeout=self.timeout,
         )
-        
+
         return {
             "stdout": stdout.decode() if stdout else "",
             "stderr": stderr.decode() if stderr else "",
@@ -916,7 +916,7 @@ logger = logging.getLogger(__name__)
 
 class K3sExecutor:
     """Execute commands in k3s cluster."""
-    
+
     def __init__(
         self,
         namespace: str = "default",
@@ -924,7 +924,7 @@ class K3sExecutor:
     ):
         self.namespace = namespace
         self.timeout = timeout
-    
+
     async def execute(
         self,
         command: list[str],
@@ -932,10 +932,10 @@ class K3sExecutor:
     ) -> dict[str, Any]:
         """Execute command in k3s cluster."""
         import subprocess
-        
+
         # Create job in k3s
         job_name = f"cli-exec-{context_unit.trace_id[:8]}" if context_unit else "cli-exec"
-        
+
         # Build kubectl command
         cmd = [
             "kubectl",
@@ -946,18 +946,18 @@ class K3sExecutor:
             f"--namespace={self.namespace}",
             "--",
         ] + command[1:]
-        
+
         process = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        
+
         stdout, stderr = await asyncio.wait_for(
             process.communicate(),
             timeout=self.timeout,
         )
-        
+
         return {
             "stdout": stdout.decode() if stdout else "",
             "stderr": stderr.decode() if stderr else "",
@@ -976,7 +976,7 @@ from contextshield import Shield, ShieldResult
 
 class CLIToolWrapper(BaseTool):
     # ... existing code ...
-    
+
     async def _arun(self, **kwargs: Any) -> str:
         """Execute CLI command with ContextShield security."""
         # Build ContextUnit
@@ -988,14 +988,14 @@ class CLIToolWrapper(BaseTool):
                 write=self.config.requires_scopes if self.config.security_level != "read_only" else [],
             ),
         )
-        
+
         # Apply ContextShield filtering
         if self.config.use_shield and self.shield:
             shield_result: ShieldResult = await self.shield.filter(
                 user_input=json.dumps(kwargs),
                 context=f"CLI tool execution: {self.config.name}",
             )
-            
+
             if not shield_result.allowed:
                 # Log security event
                 logger.warning(
@@ -1010,7 +1010,7 @@ class CLIToolWrapper(BaseTool):
                 raise SecurityError(
                     f"ContextShield blocked CLI tool '{self.config.name}': {shield_result.reason}"
                 )
-            
+
             # Log flagged but allowed requests
             if shield_result.flags:
                 logger.info(
@@ -1021,7 +1021,7 @@ class CLIToolWrapper(BaseTool):
                         "trace_id": context_unit.trace_id,
                     }
                 )
-        
+
         # ... rest of execution ...
 ```
 
@@ -1036,11 +1036,11 @@ from contextzero import ZeroProxy, AnonymizationResult
 
 class CLIToolWrapper(BaseTool):
     # ... existing code ...
-    
+
     async def _arun(self, **kwargs: Any) -> str:
         """Execute CLI command with ContextZero PII redaction."""
         # ... ContextShield filtering ...
-        
+
         # Apply ContextZero PII redaction
         original_kwargs = kwargs.copy()
         if self.config.use_zero and self.zero_proxy:
@@ -1048,7 +1048,7 @@ class CLIToolWrapper(BaseTool):
                 text=json.dumps(kwargs),
             )
             kwargs = json.loads(anonymized_result.redacted_text)
-            
+
             logger.debug(
                 f"ContextZero redacted PII for CLI tool '{self.config.name}'",
                 extra={
@@ -1057,14 +1057,14 @@ class CLIToolWrapper(BaseTool):
                     "trace_id": context_unit.trace_id,
                 }
             )
-        
+
         # ... execute command ...
-        
+
         # Restore PII in output if ContextZero was used
         if self.config.use_zero and self.zero_proxy:
             restored_result = await self.zero_proxy.restore(result)
             result = restored_result.restored_text
-            
+
             logger.debug(
                 f"ContextZero restored PII in output for CLI tool '{self.config.name}'",
                 extra={
@@ -1072,7 +1072,7 @@ class CLIToolWrapper(BaseTool):
                     "trace_id": context_unit.trace_id,
                 }
             )
-        
+
         return result
 ```
 
@@ -1093,7 +1093,7 @@ from contextcore import ContextUnit, SecurityScopes
 
 class CLIToolWrapper(BaseTool):
     # ... existing code ...
-    
+
     async def _arun(self, **kwargs: Any) -> str:
         """Execute CLI command with ContextUnit protocol."""
         # Build ContextUnit
@@ -1109,15 +1109,15 @@ class CLIToolWrapper(BaseTool):
                 "execution_environment": self.config.execution_environment or "direct",
             },
         )
-        
+
         # ... execution with ContextUnit ...
-        
+
         # Update metrics
         context_unit.metrics.update({
             "execution_time_ms": execution_time * 1000,
             "success": success,
         })
-        
+
         return result
 ```
 
@@ -1295,13 +1295,13 @@ async def test_code_execution_agent():
         provenance=["test"],
         security=SecurityScopes(read=["code:execute"]),
     )
-    
+
     result = await agent.execute_generated_code(
         code="print('Hello')",
         language="python",
         context_unit=context_unit,
     )
-    
+
     assert result["success"]
     assert "Hello" in result["stdout"]
 ```
@@ -1391,7 +1391,7 @@ logger = logging.getLogger(__name__)
 
 class A2AToolWrapper(BaseTool):
     """Wrapper for A2A agent tools as LangChain BaseTool."""
-    
+
     def __init__(
         self,
         agent_name: str,
@@ -1403,17 +1403,17 @@ class A2AToolWrapper(BaseTool):
         self.agent_name = agent_name
         self.agent_endpoint = agent_endpoint
         self.tool_name = tool_name
-        
+
         # Build tool description
         tool_description = description
         if input_schema:
             tool_description += f"\n\nInput schema: {json.dumps(input_schema, indent=2)}"
-        
+
         super().__init__(
             name=f"a2a_{agent_name}_{tool_name}",
             description=tool_description,
         )
-    
+
     async def _arun(self, **kwargs: Any) -> str:
         """Execute A2A tool by sending message to agent."""
         # Build A2A message
@@ -1422,7 +1422,7 @@ class A2AToolWrapper(BaseTool):
             provenance=["tool:a2a", f"agent:{self.agent_name}", f"tool:{self.tool_name}"],
             security=SecurityScopes(read=[], write=[]),
         )
-        
+
         a2a_message = A2AMessage(
             from_agent="dispatcher",
             to_agent=self.agent_name,
@@ -1430,17 +1430,17 @@ class A2AToolWrapper(BaseTool):
             token_id="",  # Will be set by A2A client
             delegation_type=self.tool_name,
         )
-        
+
         # Send via A2A client
         from contextrouter.modules.protocols.a2a_client import A2AClient
-        
+
         client = A2AClient(endpoint=self.agent_endpoint)
         response = await client.send(a2a_message)
-        
+
         # Extract result from response
         if response.payload:
             return json.dumps(response.payload.payload)
-        
+
         return ""
 
 
@@ -1448,7 +1448,7 @@ async def discover_a2a_tools(
     a2a_configs: list[dict[str, Any]]
 ) -> list[BaseTool]:
     """Discover tools from A2A agents.
-    
+
     Args:
         a2a_configs: List of A2A agent configs
         [
@@ -1464,18 +1464,18 @@ async def discover_a2a_tools(
                 ]
             }
         ]
-    
+
     Returns:
         List of A2A tools wrapped as LangChain BaseTool
     """
     tools: list[BaseTool] = []
-    
+
     for config in a2a_configs:
         try:
             agent_name = config["name"]
             agent_endpoint = config["endpoint"]
             agent_tools = config.get("tools", [])
-            
+
             # Create wrapper for each tool
             for tool_config in agent_tools:
                 wrapper = A2AToolWrapper(
@@ -1487,10 +1487,10 @@ async def discover_a2a_tools(
                 )
                 tools.append(wrapper)
                 logger.debug(f"Registered A2A tool: {agent_name}.{tool_config['name']}")
-                
+
         except Exception as e:
             logger.error(f"Failed to register A2A agent '{config.get('name', 'unknown')}': {e}")
-    
+
     return tools
 ```
 
@@ -1514,17 +1514,17 @@ logger = logging.getLogger(__name__)
 
 class A2AClient:
     """Client for Google A2A protocol communication."""
-    
+
     def __init__(self, endpoint: str, timeout: int = 30):
         self.endpoint = endpoint
         self.timeout = timeout
-    
+
     async def send(self, message: A2AMessage) -> A2AMessage:
         """Send A2A message to agent endpoint.
-        
+
         Args:
             message: A2A message to send
-            
+
         Returns:
             Response A2A message
         """
@@ -1538,20 +1538,20 @@ class A2AClient:
                     "token_id": message.token_id,
                     "delegation_type": message.delegation_type,
                 }
-                
+
                 # Send POST request
                 response = await client.post(
                     self.endpoint,
                     json=payload,
                     headers={"Content-Type": "application/json"},
                 )
-                
+
                 response.raise_for_status()
-                
+
                 # Parse response
                 response_data = response.json()
                 return A2AMessage(**response_data)
-                
+
             except httpx.HTTPError as e:
                 logger.error(f"A2A request failed: {e}")
                 raise RuntimeError(f"A2A communication failed: {e}") from e
@@ -1564,7 +1564,7 @@ class A2AClient:
 
 class A2AConfig(BaseModel):
     """A2A (Google Agent-to-Agent) protocol configuration."""
-    
+
     enabled: bool = False
     agents: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -1579,14 +1579,14 @@ class A2AConfig(BaseModel):
 
 def discover_all_tools() -> list[BaseTool]:
     tools = []
-    
+
     # ... existing discovery (connectors, commerce, news_engine, redis) ...
-    
+
     # Discover MCP tools
     try:
         from contextrouter.modules.tools.mcp_discovery import discover_mcp_tools
         from contextrouter.core import get_core_config
-        
+
         config = get_core_config()
         if hasattr(config, "mcp") and config.mcp.enabled:
             import asyncio
@@ -1597,12 +1597,12 @@ def discover_all_tools() -> list[BaseTool]:
                 logger.warning(f"Failed to discover MCP tools: {e}")
     except ImportError:
         logger.debug("MCP tools not available")
-    
+
     # Discover A2A tools (NEW - follows same pattern as MCP)
     try:
         from contextrouter.modules.tools.a2a_discovery import discover_a2a_tools
         from contextrouter.core import get_core_config
-        
+
         config = get_core_config()
         if hasattr(config, "a2a") and config.a2a.enabled:
             import asyncio
@@ -1614,9 +1614,9 @@ def discover_all_tools() -> list[BaseTool]:
                 logger.warning(f"Failed to discover A2A tools: {e}")
     except ImportError:
         logger.debug("A2A tools not available")
-    
+
     # ... CLI tools discovery ...
-    
+
     logger.info(f"Discovered {len(tools)} tools total (including MCP, A2A, CLI)")
     return tools
 ```

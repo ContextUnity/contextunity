@@ -269,5 +269,3 @@ We are intentionally building around these assumptions:
 - No system prompt / policy text is exposed in outputs in test suite.
 - Langfuse shows searchable traces for suspicious sessions (without sensitive content).
 - All controls are configurable, documented, and covered by tests.
-
-

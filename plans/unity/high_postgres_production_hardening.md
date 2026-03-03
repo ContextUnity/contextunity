@@ -36,7 +36,7 @@ Industry standard. Efficient, reliable, supports S3/MinIO/Local.
 graph LR
     PG[Postgres Primary] -->|Stream WAL continuously| Repo[Backup Repository]
     Repo -->|Daily Full Backup| S3[Cloud/NAS Storage]
-    
+
     subgraph "Recovery"
         S3 -->|Restore Backup| NewPG[New Instance]
         Repo -->|Replay WALs| NewPG
@@ -56,7 +56,7 @@ graph LR
     repo1-s3-key=...
     repo1-s3-region=auto
     repo1-retention-full=14 # Keep 2 weeks of full backups
-    
+
     [contextunity_stanza]
     pg1-path=/var/lib/postgresql/16/main
     ```

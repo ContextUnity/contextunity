@@ -168,17 +168,17 @@ Defined in `contextcore/protos/brain.proto`:
 service BrainService {
     // Semantic search
     rpc Search(SearchRequest) returns (stream SearchResult);
-    
+
     // Graph traversal
     rpc GraphSearch(GraphSearchRequest) returns (stream GraphSearchResult);
-    
+
     // Taxonomy operations
     rpc GetTaxonomy(TaxonomyRequest) returns (TaxonomyResponse);
     rpc SyncTaxonomy(stream TaxonomyNode) returns (SyncResult);
-    
+
     // Entity resolution
     rpc ResolveEntity(EntityRequest) returns (EntityResponse);
-    
+
     // Ingestion
     rpc IngestDocument(IngestRequest) returns (IngestResult);
 }
@@ -2147,7 +2147,7 @@ Central graph router. Selects which agent graph to execute based on:
 
 Standard Retrieval-Augmented Generation pipeline:
 1. **Retrieve** — Query Brain for relevant context
-2. **Rerank** — Score and filter results  
+2. **Rerank** — Score and filter results
 3. **Generate** — LLM response with citations
 
 ### 3. Commerce Agents (`commerce/`)
@@ -2158,7 +2158,7 @@ Taxonomy classification and product enrichment.
 - Process: Semantic matching against Brain taxonomy
 - Output: Category assignments, attributes extraction
 
-#### Matcher Agent  
+#### Matcher Agent
 Supplier-to-catalog product linking with RLM support for massive datasets.
 - Input: Supplier products + catalog products
 - Process: Multi-factor matching (name, brand, attributes)
@@ -3359,7 +3359,7 @@ ContextShield is the security perimeter of ContextUnity. It enforces:
 
 ### AI Firewall (Shield)
 
-The `Shield` orchestrates multiple validators to make a unified `allow/deny` decision. One of its key validators is the `PIIValidator`, which detects PII rather than masking it. 
+The `Shield` orchestrates multiple validators to make a unified `allow/deny` decision. One of its key validators is the `PIIValidator`, which detects PII rather than masking it.
 
 The `PIIValidator` now dynamically loads detection patterns from `firewall/rules/pii.yaml`, meaning you don't need to redeploy Python code to add new block rules:
 

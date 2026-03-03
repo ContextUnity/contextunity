@@ -265,10 +265,10 @@ openssl genpkey -algorithm Ed25519 -out private_key.pem
 
 ## Standards Compliance
 
-✅ Zero-Trust Architecture Principles  
-✅ Defense in Depth  
-✅ Least Privilege (via attenuation)  
-⚠️ Not a standard (unlike JWT RFC 7519)  
+✅ Zero-Trust Architecture Principles
+✅ Defense in Depth
+✅ Least Privilege (via attenuation)
+⚠️ Not a standard (unlike JWT RFC 7519)
 ⚠️ Requires custom policy definitions
 
 ---
@@ -280,4 +280,3 @@ openssl genpkey -algorithm Ed25519 -out private_key.pem
 - [Datalog Tutorial](https://www.biscuitsec.org/docs/datalog)
 - [OWASP Zero Trust Architecture](https://owasp.org/www-community/Zero_Trust_Architecture)
 - [OWASP LLM Top 10](https://owasp.org/www-project-top-10-for-large-language-model-applications/)
-

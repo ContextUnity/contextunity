@@ -20,7 +20,7 @@ including a security node.
 ### Current State Audit (7 Permission Touch Points)
 
 | # | Location | What it does | Problem |
-|---|----------|-------------|---------| 
+|---|----------|-------------|---------|
 | 1 | NSZU `router_client.py` ×2 (L57, L151) | Token: `permissions=("tool:*", ...)` | Wildcard = all tools pass |
 | 2 | NSZU `stream_executor.py` (L173) | Token: `permissions=("tool:execute_medical_sql", "stream:executor")` | ✅ Fixed — specific permissions |
 | 3 | NSZU `apps.py` (L90) | Token: `permissions=("tools:register:nszu",)` | ✅ Fixed — project-specific registration |
@@ -456,4 +456,3 @@ The `if not tls_enabled(): return grpc.aio.insecure_channel(target)` path in
 | GAP-2 | ContextView `admin_client.py` no token | ⚠️ Open | `token-enforcement-plan.md` |
 | GAP-3 | Router has no gRPC interceptor | ⚠️ Open | `token-enforcement-plan.md` Step 1.4 |
 | GAP-4 | Worker→Brain/Router no token | ⚠️ Open | `token-enforcement-plan.md` Step 2.6 |
-

@@ -20,7 +20,7 @@ Unified, extensible bidirectional communication architecture connecting frontend
 **Implementation Status**: ❌ Not implemented
 **Priority**: High (foundation for real-time features)
 
-### B. EventBus Orchestration Layer  
+### B. EventBus Orchestration Layer
 **Location**: `apps/api/src/core/event_bus.py`
 
 **Purpose**: Event routing and orchestration system for handling agent events between WebSocket connections and ContextRouter. Provides plugin-agnostic event processing and error handling.
@@ -32,7 +32,7 @@ Unified, extensible bidirectional communication architecture connecting frontend
 - Event sequencing guarantees
 - Circuit breaker pattern
 
-**Implementation Status**: ❌ Not implemented  
+**Implementation Status**: ❌ Not implemented
 **Priority**: High (core communication layer)
 
 ### C. Background Jobs & Cron System
@@ -96,7 +96,7 @@ Frontend (WebSocket) ↔ API (WebSocket Manager + EventBus) ↔ ContextRouter (G
 - [ ] Basic security measures (limits, timeouts)
 - [ ] Frontend WebSocket client integration
 
-### Phase 2: Advanced Features (Week 3-4)  
+### Phase 2: Advanced Features (Week 3-4)
 - [ ] Cron scheduler with database persistence
 - [ ] Event sequencing and ordering guarantees
 - [ ] Circuit breaker and retry logic
@@ -130,7 +130,7 @@ Frontend (WebSocket) ↔ API (WebSocket Manager + EventBus) ↔ ContextRouter (G
 - **Browser compatibility**: WebSocket support varies
 - **Network issues**: Handling unreliable connections
 
-### Business Risks  
+### Business Risks
 - **Over-engineering**: May be unnecessary for current use case
 - **Maintenance burden**: Additional infrastructure to maintain
 - **Testing complexity**: Harder to test real-time features
@@ -151,7 +151,7 @@ Frontend (WebSocket) ↔ API (WebSocket Manager + EventBus) ↔ ContextRouter (G
 Given the current stateless HTTP + SSE architecture works well, WebSocket adds significant complexity. Consider implementing only if:
 
 1. **Real-time collaboration** features are planned
-2. **Complex background workflows** are needed  
+2. **Complex background workflows** are needed
 3. **Mobile app** requires persistent connections
 4. **Performance requirements** demand it
 

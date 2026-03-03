@@ -20,7 +20,7 @@ This model is built-in to the open-source `contextcore` package and does not req
 
 ### The Trust Model (Internal Service Mesh)
 
-In this approach, there is no central registry of "which tenant belongs to which service." The Router assumes that any service possessing the `SIGNING_SHARED_SECRET` is fully trusted. 
+In this approach, there is no central registry of "which tenant belongs to which service." The Router assumes that any service possessing the `SIGNING_SHARED_SECRET` is fully trusted.
 
 **Risks**: Because the Store backend possesses the same master secret as the Router, there is a theoretical risk. Should the Store backend be compromised or its developers act maliciously, they could forge a token with a different tenant ID (e.g., `tenant_id="medical_records"`) and sign it. The Router will accept this token because the cryptographic signature is mathematically valid. Thus, this model operates on an "all in the family" trust basis.
 
@@ -39,13 +39,13 @@ ContextShield provides two asymmetric backends:
 ### How It Works (Example: KmsBackend)
 
 1. **Hardware Keys**: A cryptographic Key Pair is generated directly inside Google Cloud KMS (the Private Key never leaves the Hardware Security Module - HSM).
-2. **Key Designation (`kid`)**: The Router (or verifier) is configured to trust the KMS Public Key, identifying it via a Key ID (`kid`, e.g., `kms-001`). 
-3. **Signing**: 
+2. **Key Designation (`kid`)**: The Router (or verifier) is configured to trust the KMS Public Key, identifying it via a Key ID (`kid`, e.g., `kms-001`).
+3. **Signing**:
    * When a service needs to generate a token, it delegates the singing operation to the Cloud KMS API.
    * ContextShield sends the base64-encoded token payload to Google Cloud via the `google-cloud-kms` client.
    * KMS returns a cryptographic signature.
    * The final format becomes: `kid.payload_b64.signature_b64`.
-4. **Verification & Authorization**: 
+4. **Verification & Authorization**:
    * The receiving Router looks at the `kid` and retrieves the corresponding Public Key from the cloud provider (caching it locally to avoid round-trips).
    * It verifies the `ECDSA(SHA256)` math using the `cryptography` library locally.
    * If the signature is valid, the Router trusts the token's payload (e.g., the `tenant_id` requested).

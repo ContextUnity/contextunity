@@ -130,7 +130,7 @@ gardener:
     schedule: "*/15 * * * *"  # Every 15 minutes
     batch_size: 50
     confidence_threshold: 0.7  # Fallback to agentic if below
-    
+
   # Agentic mode settings
   agentic:
     enabled: true
@@ -141,7 +141,7 @@ gardener:
       - query_knowledge_graph
       - update_product_enrichment
       - request_human_review
-      
+
   # Manual review settings
   manual:
     queue_name: "gardener:manual_review"

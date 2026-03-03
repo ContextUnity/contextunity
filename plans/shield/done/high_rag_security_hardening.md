@@ -37,4 +37,3 @@ Use these as the detailed implementation references:
 - Known injection attempts are blocked or safely handled
 - No system prompt/policy leaks in outputs (regression tests)
 - Security signals are searchable in observability tooling
-

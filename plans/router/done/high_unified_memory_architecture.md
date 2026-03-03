@@ -144,4 +144,3 @@ Recommended surface:
 - [x] `MemoryManager.compile_context()` composes Semantic + Episodic + Entity memory into a stable context block
 - [x] Working memory uses Redis for LangGraph checkpointing
 - [x] No changes to frontend contracts or SSE event shapes
-

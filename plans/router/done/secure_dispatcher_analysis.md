@@ -157,19 +157,19 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     """Security guard node - checks tool permissions before execution."""
     messages = state["messages"]
     last_message = messages[-1]
-    
+
     # Get allowed tools from ContextUnit (passed via metadata)
     allowed_tools = state.get("metadata", {}).get("allowed_tools", [])
     security_scopes = state.get("metadata", {}).get("security_scopes", {})
-    
+
     # Check if agent wants to call tools
     if hasattr(last_message, "tool_calls") and last_message.tool_calls:
         blocked_calls = []
         allowed_calls = []
-        
+
         for tool_call in last_message.tool_calls:
             tool_name = tool_call.get("name")
-            
+
             # Check if tool exists
             tools = discover_all_tools()
             tool_names = [t.name for t in tools]
@@ -179,7 +179,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                     "reason": "tool_not_found",
                 })
                 continue
-            
+
             # Check permission
             if allowed_tools and tool_name not in allowed_tools and "*" not in allowed_tools:
                 blocked_calls.append({
@@ -187,16 +187,16 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                     "reason": "permission_denied",
                 })
                 continue
-            
+
             # Check SecurityScopes if tool requires specific scopes
             # (Future: tool-level scope requirements)
-            
+
             allowed_calls.append(tool_call)
-        
+
         # If any blocked, return error message
         if blocked_calls:
             from langchain_core.messages import ToolMessage
-            
+
             error_messages = []
             for blocked in blocked_calls:
                 error_messages.append(
@@ -205,9 +205,9 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
                         content=f"Security Violation: Access to {blocked['tool']} denied. Reason: {blocked['reason']}",
                     )
                 )
-            
+
             return {"messages": error_messages}
-    
+
     # All checks passed, continue
     return state
 ```
@@ -219,19 +219,19 @@ def build_dispatcher_graph() -> StateGraph:
     """Build dispatcher graph with security guard."""
     tools = discover_all_tools()
     tool_node = ToolNode(tools) if tools else None
-    
+
     workflow = StateGraph(DispatcherState)
-    
+
     # Add nodes
     workflow.add_node("agent", agent_node)
     workflow.add_node("security", security_guard_node)  # NEW
     if tool_node:
         workflow.add_node("tools", tool_node)
-    
+
     # Flow: agent -> security -> tools -> agent
     workflow.set_entry_point("agent")
     workflow.add_edge("agent", "security")
-    
+
     if tool_node:
         workflow.add_conditional_edges(
             "security",
@@ -245,7 +245,7 @@ def build_dispatcher_graph() -> StateGraph:
         workflow.add_edge("tools", "agent")
     else:
         workflow.add_edge("security", END)
-    
+
     return workflow
 ```
 
@@ -254,14 +254,14 @@ def build_dispatcher_graph() -> StateGraph:
 ```python
 class ExecuteDispatcherPayload(BaseModel):
     """Enhanced payload with tool permissions."""
-    
+
     tenant_id: str
     messages: list[MessagePayload]
     session_id: str = "default"
     platform: str = "grpc"
     max_iterations: int = 10
     metadata: dict[str, Any] = Field(default_factory=dict)
-    
+
     # NEW: Tool permissions
     allowed_tools: list[str] = Field(
         default_factory=list,
@@ -281,33 +281,33 @@ from contextrouter.modules.providers.redis import RedisProvider
 
 class RedisCheckpointSaver(BaseCheckpointSaver):
     """Redis-based checkpoint saver for LangGraph."""
-    
+
     def __init__(self, redis: RedisProvider):
         self.redis = redis
-    
+
     async def put(self, config, checkpoint, metadata):
         """Save checkpoint to Redis."""
         thread_id = config["configurable"]["thread_id"]
         key = f"checkpoint:dispatcher:{thread_id}"
-        
+
         # Serialize checkpoint
         import json
         data = json.dumps({
             "checkpoint": checkpoint,
             "metadata": metadata,
         })
-        
+
         await self.redis.set(key, data, ex=86400)  # 24 hours
-    
+
     async def get(self, config):
         """Get checkpoint from Redis."""
         thread_id = config["configurable"]["thread_id"]
         key = f"checkpoint:dispatcher:{thread_id}"
-        
+
         data_str = await self.redis.get(key)
         if not data_str:
             return None
-        
+
         import json
         data = json.loads(data_str)
         return data["checkpoint"]
@@ -329,7 +329,7 @@ class RedisCheckpointSaver(BaseCheckpointSaver):
 
 **Our Approach**: ✅ Redis primary, Brain optional
 
-**Reason**: 
+**Reason**:
 - Redis is faster for checkpointing
 - Already have Redis infrastructure
 - Brain can be used for long-term storage

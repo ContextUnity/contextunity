@@ -1,8 +1,8 @@
 # Lexicon: AI Content Generation for Products
 
-**Status:** Implemented (Phase 1)  
-**Service:** ContextRouter (Commerce subgraph)  
-**Priority:** Medium  
+**Status:** Implemented (Phase 1)
+**Service:** ContextRouter (Commerce subgraph)
+**Priority:** Medium
 
 ## What
 

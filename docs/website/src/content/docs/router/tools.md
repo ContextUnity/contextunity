@@ -20,7 +20,7 @@ ContextRouter exposes tools for LLM function calling. Tools allow agents to inte
 
 In typical LLM applications, the orchestrator (Router) needs direct access to databases or APIs to execute tools. This creates a massive security liability, as the central Mind would need the passwords for every connected project (the Confused Deputy problem).
 
-To solve this, ContextRouter introduced the **Bi-Directional Tool Binding** via the `ToolExecutorStream`. 
+To solve this, ContextRouter introduced the **Bi-Directional Tool Binding** via the `ToolExecutorStream`.
 External projects connect to the Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `sql_query`, the Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes the query securely inside its own VPC, and streams the result back up to the LLM.
 
 *See also: [ContextUnity Security Scope](../../core/security-scope/)*

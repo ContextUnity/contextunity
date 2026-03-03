@@ -29,7 +29,7 @@ json_data = unit.model_dump()
 
 ## ContextToken & TokenBuilder
 
-The [ContextToken](../concepts/glossary/#contexttoken) provides stateless authentication. Rather than hitting a database to check if a request is authorized, the `TokenBuilder` cryptographically signs the token. 
+The [ContextToken](../concepts/glossary/#contexttoken) provides stateless authentication. Rather than hitting a database to check if a request is authorized, the `TokenBuilder` cryptographically signs the token.
 
 - **Minting**: Creates a root token for a tenant with specific permissions.
 - **Validation**: Ensures the token is mathematically valid, not expired, and has the required permission (used extensively by the `SecurityGuard`).
@@ -68,7 +68,7 @@ builder.verify(token, required_permission="brain:read")
 
 ## SharedConfig
 
-To prevent "hidden" environmental variables spread across the codebase, ContextCore enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup. 
+To prevent "hidden" environmental variables spread across the codebase, ContextCore enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup.
 
 If a required variable is missing or malformed, the application fails fast during boot rather than crashing later in production.
 

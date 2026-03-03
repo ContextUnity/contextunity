@@ -1,7 +1,7 @@
 # ContextUnit Conformance Audit
 
-> Generated: 2026-02-16  
-> Scope: All services, graphs, SDK, and external projects (NSZU)  
+> Generated: 2026-02-16
+> Scope: All services, graphs, SDK, and external projects (NSZU)
 > Status: **✅ ALL ISSUES RESOLVED** (Feb 16, 2026)
 
 ## Executive Summary

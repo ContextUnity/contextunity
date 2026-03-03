@@ -98,4 +98,3 @@ Today, pieces exist (e.g., Langfuse spans in the RAG hardening plan), but there 
 - `../shield/high_rag_chatbot_security_hardening.md`
 - `../archive/high_contextrouter_rag_security.md`
 - `../shield/high_enterprise_security_controls.md`
-

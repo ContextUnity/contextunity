@@ -39,9 +39,9 @@ Bi-directional streaming for external tool execution. External projects connect 
 
 ## Token Validation & Shield
 
-Before any gRPC request reaches the logic layer, it must survive the Interceptor chain. 
+Before any gRPC request reaches the logic layer, it must survive the Interceptor chain.
 
-As detailed in the [Security Integration](../../core/security/) guide, the Router verifies the `ContextToken` mathematically. 
+As detailed in the [Security Integration](../../core/security/) guide, the Router verifies the `ContextToken` mathematically.
 
 1. Extract `authorization` header from metadata
 2. Verify token (Ed25519 signature or Shield delegation)

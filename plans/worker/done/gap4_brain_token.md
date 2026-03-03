@@ -1,8 +1,8 @@
 # GAP-4: Worker — виклики Brain/Router без токена
 
-**Статус:** ✅ ЗАКРИТО (раніше зафіксовано як GAP, фактично вже реалізовано)  
-**Пріоритет:** High  
-**Сервіс:** ContextWorker  
+**Статус:** ✅ ЗАКРИТО (раніше зафіксовано як GAP, фактично вже реалізовано)
+**Пріоритет:** High
+**Сервіс:** ContextWorker
 
 ## Проблема (як було зафіксовано)
 
@@ -53,7 +53,7 @@ await self.brain_client._stub.AddEpisode(req, metadata=metadata)
 
 Замість прямого виклику `_stub.AddEpisode` треба використовувати публічний метод `client.memory.add_episode(...)`.
 
-**TODO:** Рефакторинг `BrainIntegration.record_subagent_step` → використати `BrainClient.memory.add_episode()` 
+**TODO:** Рефакторинг `BrainIntegration.record_subagent_step` → використати `BrainClient.memory.add_episode()`
 Зараз не критично (token передається через `_get_metadata()`), але код крихкий.
 
 ## Що ще перевірити (Open Items)

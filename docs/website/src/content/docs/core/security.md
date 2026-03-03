@@ -133,7 +133,7 @@ payload = backend.verify(token_str)  # Returns bytes or None
 
 ## Service Discovery & Project Registry
 
-To prevent tenant spoofing ("Tenant B claiming to be Project A's owner"), ContextUnity uses a centralized Redis registry. 
+To prevent tenant spoofing ("Tenant B claiming to be Project A's owner"), ContextUnity uses a centralized Redis registry.
 
 This infrastructure provides two essential features:
 1. **Service Verification (Anti-Spoofing)**: Enforces that the incoming `ContextToken.tenant_id` legally owns the `project_id`.

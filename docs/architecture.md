@@ -22,7 +22,7 @@ ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands**
 
 ## Communication
 
-All inter-service communication uses **gRPC** with the **ContextUnit** protocol.  
+All inter-service communication uses **gRPC** with the **ContextUnit** protocol.
 Capability-based access control via **ContextToken** (see `docs/security_architecture.md`).
 
 ```
@@ -64,7 +64,7 @@ message ContextUnit {
 
 ### ContextToken
 
-Capability-based access token with signing, delegation chains, and instant revocation.  
+Capability-based access token with signing, delegation chains, and instant revocation.
 Full specification: `docs/security_architecture.md`.
 
 ## Configuration Stack

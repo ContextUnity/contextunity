@@ -3,7 +3,7 @@
 updated: 2026-02-14
 status: ✅ complete
 
-execution plan: `plans/execution_master_plan.md`  
+execution plan: `plans/execution_master_plan.md`
 service matrix: `plans/documentation_alignment_matrix.md`
 
 ## root docs
@@ -37,4 +37,3 @@ service matrix: `plans/documentation_alignment_matrix.md`
 
 - [x] every active doc path exists
 - [x] every major architecture claim has code evidence
-

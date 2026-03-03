@@ -39,22 +39,22 @@ def test_full_context_unit_lifecycle():
         permissions=["read:data", "write:data"],
         ttl_s=3600,
     )
-    
+
     # 2. Create unit with security scopes
     unit = ContextUnit(
         payload={"content": "test"},
         security=SecurityScopes(read=["read:data"], write=["write:data"]),
     )
-    
+
     # 3. Verify access
     builder.verify_unit_access(token, unit, operation="read")
-    
+
     # 4. Serialize to protobuf
     unit_pb = unit.to_protobuf(context_unit_pb2)
-    
+
     # 5. Deserialize back
     restored = ContextUnit.from_protobuf(unit_pb)
-    
+
     # 6. Verify integrity
     assert restored.payload == unit.payload
     assert restored.security.read == unit.security.read
@@ -81,7 +81,7 @@ import pytest
 def test_token_operations_performance(benchmark):
     """Benchmark token operations."""
     builder = TokenBuilder()
-    
+
     def mint_and_verify():
         token = builder.mint_root(
             user_ctx={},
@@ -89,7 +89,7 @@ def test_token_operations_performance(benchmark):
             ttl_s=3600,
         )
         builder.verify(token, required_permission="read:data")
-    
+
     # Run benchmark
     result = benchmark(mint_and_verify)
     assert result < 0.001  # Should be < 1ms

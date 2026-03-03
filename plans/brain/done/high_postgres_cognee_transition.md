@@ -157,4 +157,3 @@ Rollback:
 - [x] KG facts come from Postgres (no local pickle reads in runtime)
 - [x] Contracts preserved (SSE, citations, UI types)
 - [x] Migration reversible via flags
-

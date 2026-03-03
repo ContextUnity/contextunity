@@ -39,4 +39,3 @@ These exist already and should be treated as detailed references:
 - **Secrets**: all sensitive config is retrieved via Secret Manager; least-privilege IAM; rotation playbooks documented + tested
 - **RAG hardening**: context is treated as untrusted; injection guardrails exist; safe logging + monitoring hooks in place
 - **Integration**: `contextrouter` remains transport-agnostic; extensibility via plugins; no `apps/*` imports in the brain
-
