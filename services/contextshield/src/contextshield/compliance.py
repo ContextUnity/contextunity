@@ -45,7 +45,7 @@ class ComplianceStandard(str, Enum):
 class FindingSeverity(str, Enum):
     """Compliance finding severity."""
 
-    PASS = "pass"
+    PASS = "pass"  # nosec B105 — compliance status value, not a password
     INFO = "info"
     WARNING = "warning"
     CRITICAL = "critical"
