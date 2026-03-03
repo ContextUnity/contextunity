@@ -8,13 +8,13 @@
             runningStage: false,
             runningStageType: '',
             rlmPrompt: '',
-            
+
             // Pipeline stage toggles (checkboxes, default: on)
             stageHeuristic: true,
             stageDuckdb: true,
             stageRlm: true,
             forceNotMatched: false,
-            
+
             // Progress polling
             progressEvents: [],
             progressRunId: '',
@@ -23,19 +23,19 @@
             rowCount: 0,
             gridOptions: null,
             currentStatus: 'unmatched',
-            
+
             dealerFilter: '',
             brandFilter: '',
             searchFilter: '',
             filtersLoaded: false,
-            
+
             // Assign Oscar Product variables (Dealer -> Oscar)
             assignModalOpen: false,
             assignQuery: '',
             assignResults: [],
             assignLoading: false,
             assignDealerProductId: null,
-            
+
             // ─── Product Detail Modal State ───
             productModalOpen: false,
             get modalOpen() { return this.productModalOpen; },
@@ -87,7 +87,7 @@
                     });
             },
             openDetail(id) { this.openProductDetail(id); },
-            
+
             refreshDetail(id) {
                 const pid = id || this.p.id;
                 if (!pid) return;
@@ -280,7 +280,7 @@
             },
             syncCk() { this.ckSyncStatus = 'syncing'; if (this.ckUk) this.draft.description = this.ckUk.getData(); if (this.ckEn) this.draft.description_en = this.ckEn.getData(); this.ckSyncStatus = 'synced'; },
             destroyCk() { if (this.ckUk) { try { this.ckUk.destroy(); } catch (e) {} this.ckUk = null; } if (this.ckEn) { try { this.ckEn.destroy(); } catch (e) {} this.ckEn = null; } this.ckSyncStatus = ''; },
-            
+
             setStatus(status) {
                 this.currentStatus = status;
                 if(this.gridOptions && this.gridOptions.api) {
@@ -288,7 +288,7 @@
                     this.gridOptions.api.setDatasource(this.getInfiniteDatasource());
                 }
             },
-            
+
             onFilterChanged() {
                 const df = document.getElementById('shared-dealer-filter');
                 const bf = document.getElementById('shared-brand-filter');
@@ -296,7 +296,7 @@
                 this.dealerFilter = df ? df.value : '';
                 this.brandFilter = bf ? bf.value : '';
                 this.searchFilter = sf ? sf.value : '';
-                
+
                 if (this._filterTimeout) clearTimeout(this._filterTimeout);
                 this._filterTimeout = setTimeout(() => {
                     if (this.gridOptions && this.gridOptions.api) {
@@ -305,7 +305,7 @@
                     this.fetchStats();
                 }, 300);
             },
-            
+
             fetchStats() {
                 if (!this.brandFilter) {
                     document.getElementById('matcher-stats-container').style.display = 'none';
@@ -323,27 +323,27 @@
                         document.getElementById('stat-percent').innerText = data.percent + '%';
                     });
             },
-            
+
             init() {
                 _matcherRef = this;
                 window._matcherRef = this;
-                
+
                 // Attach event listener for custom filters
                 window.addEventListener('pim-filters-changed', () => {
                     this.onFilterChanged();
                 });
-                
+
                 window.addEventListener('manual-assign', (e) => {
                     this.manualAssign(e.detail);
                 });
-                
+
                 window.addEventListener('manual-assign-supplier', (e) => {
                     this.manualAssignSupplier(e.detail);
                 });
-                
+
                 this.loadFilters();
                 this.restoreProgress();
-                
+
                 this.gridOptions = {
                     columnDefs: this.getColumnDefs(),
                     rowModelType: "infinite",
@@ -372,11 +372,11 @@
                 const gridDiv = document.querySelector('#matcherGrid');
                 new agGrid.Grid(gridDiv, this.gridOptions);
             },
-            
+
             _renderInlineLinker(type, baseId) {
                 const isOscar = type === 'oscar';
-                const searchUrl = isOscar 
-                    ? '/pim/products/api/?startRow=0&endRow=20&search=' 
+                const searchUrl = isOscar
+                    ? '/pim/products/api/?startRow=0&endRow=20&search='
                     : '/pim/stock/api/?startRow=0&endRow=20&search=';
                 const placeholder = isOscar ? '+ link oscar product…' : '+ link stock…';
 
@@ -402,7 +402,7 @@
                 };
 
                 let debounceTimer = null;
-                
+
                 input.addEventListener('input', () => {
                     clearTimeout(debounceTimer);
                     const q = input.value.trim();
@@ -427,15 +427,15 @@
                                 rows.forEach(dp => {
                                     const row = document.createElement('div');
                                     row.className = 'flex items-center gap-2 px-2.5 py-1.5 text-[11px] hover:bg-indigo-50 dark:hover:bg-indigo-500/10 border-b border-gray-50 dark:border-gray-700 last:border-0 cursor-pointer';
-                                    
+
                                     const info = document.createElement('div');
                                     info.className = 'flex-1 min-w-0';
-                                    
+
                                     const title = document.createElement('div');
                                     title.className = 'truncate text-gray-700 dark:text-gray-300 font-medium';
                                     title.textContent = dp.title || dp.name || '—';
                                     info.appendChild(title);
-                                    
+
                                     const meta = document.createElement('div');
                                     meta.className = 'flex gap-2 text-[10px] text-gray-400 mt-0.5';
                                     if (isOscar) {
@@ -445,12 +445,12 @@
                                     }
                                     info.appendChild(meta);
                                     row.appendChild(info);
-                                    
+
                                     const btn = document.createElement('button');
                                     btn.className = 'px-2.5 py-1 rounded text-[10px] font-semibold bg-indigo-500 text-white hover:bg-indigo-600 transition-colors shrink-0';
                                     btn.textContent = 'Link';
                                     row.appendChild(btn);
-                                    
+
                                     row.addEventListener('click', () => {
                                         dropdown.style.display = 'none';
                                         if (isOscar) {
@@ -459,7 +459,7 @@
                                             _matcherRef && _matcherRef.confirmAssignInline(dp.id, baseId);
                                         }
                                     });
-                                    
+
                                     dropdown.appendChild(row);
                                 });
                                 positionDropdown();
@@ -475,7 +475,7 @@
                         dropdown.style.display = 'block';
                     }
                 });
-                
+
                 document.addEventListener('click', (e) => {
                     if (!container.contains(e.target) && !dropdown.contains(e.target)) {
                         dropdown.style.display = 'none';
@@ -484,7 +484,7 @@
 
                 return container;
             },
-            
+
             getColumnDefs() {
                 const titleLinkRenderer = (params) => {
                     if (!params.value) return '';
@@ -518,7 +518,7 @@
                         { headerName: "Variant", field: "variant", width: 110, filter: true },
                         { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
                         { headerName: "Price ₴", field: "price_retail_uah", width: 80 },
-                        { 
+                        {
                             headerName: "Quick Match", field: "_match", flex: 1, minWidth: 200,
                             cellRenderer: (params) => {
                                 if (!params.data) return '';
@@ -531,7 +531,7 @@
                     { headerName: "ID", field: "id", width: 55, pinned: 'left' },
                     { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
                     { headerName: "Brand", field: "brand", width: 90, filter: true },
-                    { headerName: "Oscar Product", field: "suggested_product", colId: "oscar_product", flex: 1, minWidth: 200, 
+                    { headerName: "Oscar Product", field: "suggested_product", colId: "oscar_product", flex: 1, minWidth: 200,
                         cellRenderer: titleLinkRenderer,
                         valueGetter: (params) => {
                             const sp = params.data && params.data.suggested_product;
@@ -563,19 +563,19 @@
                             if (!params.value || !params.data) return '';
                             const oscarId = params.data.suggested_product && params.data.suggested_product.id;
                             if (!oscarId) return params.value.replace(/</g, '&lt;');
-                            
+
                             const container = document.createElement('div');
                             container.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;min-width:0';
-                            
+
                             // Normal State Wrapper
                             const textState = document.createElement('div');
                             textState.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;min-width:0';
-                            
+
                             const nameSpan = document.createElement('span');
                             nameSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0';
                             nameSpan.textContent = params.value;
                             textState.appendChild(nameSpan);
-                            
+
                             // Reassign pencil button
                             const editBtn = document.createElement('button');
                             editBtn.style.cssText = 'background:none;border:none;cursor:pointer;color:#9ca3af;font-size:11px;padding:0 2px;flex-shrink:0;line-height:1';
@@ -583,23 +583,23 @@
                             editBtn.textContent = '✎';
                             editBtn.addEventListener('mouseenter', () => editBtn.style.color = '#d97706');
                             editBtn.addEventListener('mouseleave', () => editBtn.style.color = '#9ca3af');
-                            
+
                             textState.appendChild(editBtn);
                             container.appendChild(textState);
-                            
+
                             let linkerContainer = null;
-                            
+
                             editBtn.addEventListener('click', (e) => {
                                 e.stopPropagation();
                                 textState.style.display = 'none';
-                                
+
                                 if (!linkerContainer) {
                                     linkerContainer = document.createElement('div');
                                     linkerContainer.style.cssText = 'display:flex;align-items:center;gap:4px;width:100%;';
-                                    
+
                                     const linker = this._renderInlineLinker('supplier', oscarId);
                                     linkerContainer.appendChild(linker);
-                                    
+
                                     const cancelBtn = document.createElement('button');
                                     cancelBtn.style.cssText = 'background:none;border:none;cursor:pointer;color:#9ca3af;font-size:11px;padding:0 4px;flex-shrink:0;line-height:1';
                                     cancelBtn.title = 'Cancel';
@@ -609,17 +609,17 @@
                                         linkerContainer.style.display = 'none';
                                         textState.style.display = 'flex';
                                     });
-                                    
+
                                     linkerContainer.appendChild(cancelBtn);
                                     container.appendChild(linkerContainer);
                                 } else {
                                     linkerContainer.style.display = 'flex';
                                 }
-                                
+
                                 const inp = linkerContainer.querySelector('input');
                                 if (inp) { inp.style.width = '100%'; setTimeout(() => inp.focus(), 50); }
                             });
-                            
+
                             return container;
                         }
                     },
@@ -636,18 +636,18 @@
                         url.searchParams.append('startRow', params.startRow);
                         url.searchParams.append('endRow', params.endRow);
                         url.searchParams.append('status', this.currentStatus);
-                        
+
                         // Custom external filters
                         if (this.dealerFilter) url.searchParams.append('dealer', this.dealerFilter);
                         if (this.brandFilter) url.searchParams.append('brand', this.brandFilter);
                         if (this.searchFilter) url.searchParams.append('search', this.searchFilter);
-                        
+
                         // Server-side sorting
                         if (params.sortModel && params.sortModel.length > 0) {
                             url.searchParams.append('sortField', params.sortModel[0].colId);
                             url.searchParams.append('sortDir', params.sortModel[0].sort);
                         }
-                        
+
                         // Basic filtering from AG Grid columns
                         if (params.filterModel && Object.keys(params.filterModel).length > 0) {
                              const filterKey = Object.keys(params.filterModel)[0];
@@ -706,9 +706,9 @@
                     alert('Select rows to approve.');
                     return;
                 }
-                
+
                 const ids = selectedRows.map(row => row.id);
-                
+
                 this.apiPost('/pim/matcher/api/approve/', { ids: ids })
                 .then(data => {
                     this.refreshGrid();
@@ -778,8 +778,8 @@
 
             /** Run a local stage via API and return a Promise. */
             _runStageApi(stageName) {
-                return this.apiPost('/pim/matcher/api/run_stage/', { 
-                    stage: stageName, 
+                return this.apiPost('/pim/matcher/api/run_stage/', {
+                    stage: stageName,
                     tenant_id: 'traverse',
                     dealer_code: this.dealerFilter,
                     target_brand: this.brandFilter,
@@ -795,7 +795,7 @@
                 this.dispatching = false;
                 this.runningStage = false;
                 this.runningStageType = '';
-                
+
                 // Signal backend to stop processing via graceful abort
                 this.apiPost('/pim/matcher/api/progress/abort/', {}).catch(() => {});
             },
@@ -835,8 +835,8 @@
                     if (this.stageRlm) {
                         this.runningStageType = 'rlm';
                         this.startPolling();
-                        
-                        await this.apiPost('/pim/matcher/api/dispatch/', { 
+
+                        await this.apiPost('/pim/matcher/api/dispatch/', {
                             custom_prompt: this.rlmPrompt,
                             dealer_code: this.dealerFilter,
                             target_brand: this.brandFilter,
@@ -933,7 +933,7 @@
                 const url = new URL('/pim/matcher/api/progress/', window.location.origin);
                 if (this.progressRunId) url.searchParams.append('run_id', this.progressRunId);
                 url.searchParams.append('since', this.progressSince);
-                
+
                 fetch(url)
                     .then(r => r.json())
                     .then(data => {
@@ -982,17 +982,17 @@
             restoreProgress() {
                 const url = new URL('/pim/matcher/api/progress/', window.location.origin);
                 url.searchParams.append('since', '0');
-                
+
                 fetch(url)
                     .then(r => r.json())
                     .then(data => {
                         if (!data.run_id || !data.events || !data.events.length) return;
-                        
+
                         this.progressRunId = data.run_id;
                         // Cap restored events at 200
                         this.progressEvents = data.events.slice(-200);
                         this.progressSince = data.next_since;
-                        
+
                         // Check if run is still active
                         const rlmStage = this.stageEvents.find(e => e.stage === 'rlm');
                         if (rlmStage && rlmStage.status === 'running') {
@@ -1008,7 +1008,7 @@
                 this.progressRunId = '';
                 this.progressSince = 0;
             },
-            
+
             clearLogs() {
                 this.stopRun();
                 this.clearProgress();
@@ -1017,7 +1017,7 @@
                     headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]')?.value || ''},
                 }).catch(() => {});
             },
-            
+
             loadFilters() {
                 fetch('/pim/stock/api/filters/')
                     .then(r => r.json())
@@ -1032,13 +1032,13 @@
                             bs.innerHTML = '<option value="">All Brands</option>';
                             data.brands.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; bs.appendChild(o); });
                         }
-                        
+
                         // Restore from global filters
                         if (window.pimRestoreSharedFilters) window.pimRestoreSharedFilters();
                         this.onFilterChanged();
                     });
             },
-            
+
             manualAssign(dealerProductId) {
                 this.assignDealerProductId = dealerProductId;
                 this.assignQuery = '';
@@ -1067,8 +1067,8 @@
 
             confirmAssign(oscarId) {
                 if (!this.assignDealerProductId || !oscarId) return;
-                
-                this.apiPost('/pim/matcher/api/assign/', { 
+
+                this.apiPost('/pim/matcher/api/assign/', {
                     dealer_product_id: this.assignDealerProductId,
                     oscar_product_id: parseInt(oscarId)
                 })
@@ -1082,7 +1082,7 @@
                 })
                 .catch(err => alert("Request failed: " + err));
             },
-            
+
             manualAssignSupplier(oscarProductId) {
                 this.assignOscarProductId = oscarProductId;
                 this.assignSupplierQuery = '';
@@ -1112,8 +1112,8 @@
 
             confirmAssignSupplier(dealerId) {
                 if (!this.assignOscarProductId || !dealerId) return;
-                
-                this.apiPost('/pim/matcher/api/assign/', { 
+
+                this.apiPost('/pim/matcher/api/assign/', {
                     dealer_product_id: parseInt(dealerId),
                     oscar_product_id: this.assignOscarProductId
                 })
@@ -1127,11 +1127,11 @@
                 })
                 .catch(err => alert("Request failed: " + err));
             },
-            
+
             confirmAssignSupplierInline(oscarId, dealerId) {
                 if (!oscarId || !dealerId) return;
-                
-                this.apiPost('/pim/matcher/api/assign/', { 
+
+                this.apiPost('/pim/matcher/api/assign/', {
                     dealer_product_id: parseInt(dealerId),
                     oscar_product_id: parseInt(oscarId)
                 })
@@ -1144,11 +1144,11 @@
                 })
                 .catch(err => alert("Request failed: " + err));
             },
-            
+
             confirmAssignInline(dealerId, oscarId) {
                 if (!dealerId) return;
-                
-                this.apiPost('/pim/matcher/api/assign/', { 
+
+                this.apiPost('/pim/matcher/api/assign/', {
                     dealer_product_id: parseInt(dealerId),
                     oscar_product_id: oscarId ? parseInt(oscarId) : null
                 })
@@ -1161,7 +1161,7 @@
                 })
                 .catch(err => alert("Request failed: " + err));
             },
-            
+
             getCookie(name) {
                 let cookieValue = null;
                 if (document.cookie && document.cookie !== '') {

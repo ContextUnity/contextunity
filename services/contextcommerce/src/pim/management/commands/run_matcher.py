@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import tempfile
 
 from django.core.management.base import BaseCommand
 from modules.matcher.activities import (
@@ -8,7 +9,8 @@ from modules.matcher.activities import (
     execute_router_rlm_match,
 )
 
-STATE_FILE = "/tmp/matcher_state.json"
+STATE_FILE = os.path.join(tempfile.gettempdir(), "matcher_state.json")
+
 
 class Command(BaseCommand):
     help = "Run specific stages of the matcher pipeline manually for debugging."
@@ -59,28 +61,28 @@ class Command(BaseCommand):
         if stage in ["all", "export"]:
             self.stdout.write("Running: export_catalogs_as_parquet")
             from src.mcp.tools import registry
+
             export_tool = registry.tools.get("export_catalogs_as_parquet")
             result = await export_tool(dealer=dealer_code, brand=brand)
             self.stdout.write(json.dumps(result, indent=2))
             state.update(result)
             self.save_state(state)
-            if stage != "all": return
+            if stage != "all":
+                return
 
         if stage in ["all", "duckdb"]:
             self.stdout.write("Running: execute_duckdb_match")
             if "unmatched_url" not in state:
                 raise ValueError("No unmatched_url in state. Run 'export' stage first.")
             result = await execute_duckdb_match(
-                tenant_id,
-                state["unmatched_url"],
-                state["canonical_url"],
-                state["leftovers_put_url"]
+                tenant_id, state["unmatched_url"], state["canonical_url"], state["leftovers_put_url"]
             )
             self.stdout.write(json.dumps({k: v for k, v in result.items() if k != "duckdb_matches"}, indent=2))
             self.stdout.write(f"Lines of duckdb_matches: {len(result.get('duckdb_matches', []))}")
-            state["duckdb_matches"] = result.get('duckdb_matches', [])
+            state["duckdb_matches"] = result.get("duckdb_matches", [])
             self.save_state(state)
-            if stage != "all": return
+            if stage != "all":
+                return
 
         if stage in ["all", "save"]:
             self.stdout.write("Running: save_exact_matches")
@@ -89,9 +91,11 @@ class Command(BaseCommand):
             matches = state["duckdb_matches"]
             if not matches:
                 self.stdout.write("No exact matches to save.")
-                if stage != "all": return
+                if stage != "all":
+                    return
 
             from src.mcp.tools import registry
+
             bulk_link_products = registry.tools.get("bulk_link_products")
 
             matches_payload = [
@@ -105,7 +109,8 @@ class Command(BaseCommand):
             ]
             result = await bulk_link_products(matches=matches_payload, mode="exact")
             self.stdout.write(json.dumps(result, indent=2))
-            if stage != "all": return
+            if stage != "all":
+                return
 
         if stage in ["all", "rlm"]:
             self.stdout.write("Running: execute_router_rlm_match")

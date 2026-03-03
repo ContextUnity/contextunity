@@ -10,6 +10,7 @@ Usage:
 import logging
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
@@ -154,7 +155,7 @@ class Command(BaseCommand):
             return
 
         self.stdout.write(f"  Fetching from {url}...")
-        dest_path = Path(f"/tmp/harvest_{supplier_code}_{source.id}.{source.format}")
+        dest_path = Path(tempfile.gettempdir()) / f"harvest_{supplier_code}_{source.id}.{source.format}"
 
         try:
             result_path = fetcher.fetch(url, dest_path)
@@ -491,7 +492,7 @@ class Command(BaseCommand):
                 END
         """
 
-        with connection.cursor() as cursor:
+        with connection.cursor() as cursor:  # nosec B608 — table name from Django Meta, not user input
             cursor.executemany(sql, rows)
 
         self.stdout.write(self.style.SUCCESS(f"  Saved {len(rows)} items"))

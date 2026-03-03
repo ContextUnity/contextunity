@@ -57,7 +57,9 @@ class ProductMatchingWorkflow:
             start_to_close_timeout=timedelta(minutes=10),
             retry_policy=DEFAULT_RETRY,
         )
-        workflow.logger.info(f"Heuristic Match Phase complete: {heuristic_results.get('matched', 0)} matched out of {heuristic_results.get('total', 0)}.")
+        workflow.logger.info(
+            f"Heuristic Match Phase complete: {heuristic_results.get('matched', 0)} matched out of {heuristic_results.get('total', 0)}."
+        )
 
         # 1. Export Parquet Data Sink to S3
         catalogs = await workflow.execute_activity(

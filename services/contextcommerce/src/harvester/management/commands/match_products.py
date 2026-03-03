@@ -8,18 +8,19 @@ from harvester.models import DealerProduct
 
 logger = logging.getLogger(__name__)
 
+
 class Command(BaseCommand):
     help = "Bulk matches DealerProducts to canonical Oscar Products."
 
     def add_arguments(self, parser):
-        parser.add_argument('--dealer', type=int, help='Only match for specific dealer ID')
-        parser.add_argument('--limit', type=int, default=1000, help='Max products to process')
-        parser.add_argument('--use-agent', action='store_true', help='Use LangGraph agent for fuzzy/semantic matching')
+        parser.add_argument("--dealer", type=int, help="Only match for specific dealer ID")
+        parser.add_argument("--limit", type=int, default=1000, help="Max products to process")
+        parser.add_argument("--use-agent", action="store_true", help="Use LangGraph agent for fuzzy/semantic matching")
 
     def handle(self, *args, **options):
-        dealer_id = options['dealer']
-        limit = options['limit']
-        use_agent = options['use_agent']
+        dealer_id = options["dealer"]
+        limit = options["limit"]
+        use_agent = options["use_agent"]
 
         # Get pending dealer products
         qs = DealerProduct.objects.filter(matching_status="pending", canonical_product__isnull=True)
@@ -60,9 +61,7 @@ class Command(BaseCommand):
                 try:
                     # Call async match_product function via async_to_sync
                     result = async_to_sync(match_product)(
-                        name=dp.name,
-                        sku=dp.sku,
-                        brand=dp.brand.name if dp.brand else ""
+                        name=dp.name, sku=dp.sku, brand=dp.brand.name if dp.brand else ""
                     )
 
                     best_match = result.get("best_match")
@@ -73,7 +72,13 @@ class Command(BaseCommand):
                         if oscar_id:
                             try:
                                 agent_match = Product.objects.get(id=oscar_id)
-                                self._link_product(dp, agent_match, status="matched", confidence=confidence, note="LangGraph Semantic Match")
+                                self._link_product(
+                                    dp,
+                                    agent_match,
+                                    status="matched",
+                                    confidence=confidence,
+                                    note="LangGraph Semantic Match",
+                                )
                                 agent_matched_count += 1
                                 continue
                             except Product.DoesNotExist:
@@ -93,7 +98,9 @@ class Command(BaseCommand):
             # Usually we leave it pending for human review or explicitly mark it
             pass
 
-        self.stdout.write(self.style.SUCCESS(f"Finished. Auto-matched: {matched_count}. Agent-matched: {agent_matched_count}."))
+        self.stdout.write(
+            self.style.SUCCESS(f"Finished. Auto-matched: {matched_count}. Agent-matched: {agent_matched_count}.")
+        )
 
     def _link_product(self, dp: DealerProduct, oscar_product: Product, status: str, confidence: float, note: str):
         dp.canonical_product = oscar_product

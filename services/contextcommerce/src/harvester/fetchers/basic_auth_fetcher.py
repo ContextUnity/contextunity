@@ -49,8 +49,7 @@ class BasicAuthFetcher(BaseFetcher):
 
         if not username or not password:
             raise ValueError(
-                f"Credentials not configured. "
-                f"Set {username_env} and {password_env} environment variables."
+                f"Credentials not configured. " f"Set {username_env} and {password_env} environment variables."
             )
 
         timeout = self.config.get("timeout", 30)
@@ -68,8 +67,7 @@ class BasicAuthFetcher(BaseFetcher):
                 if attempt < retries:
                     delay = 5
                     logger.warning(
-                        f"Download attempt {attempt}/{retries} failed for {url}: {e}. "
-                        f"Retrying in {delay}s..."
+                        f"Download attempt {attempt}/{retries} failed for {url}: {e}. " f"Retrying in {delay}s..."
                     )
                     time.sleep(delay)
                 else:
@@ -78,8 +76,13 @@ class BasicAuthFetcher(BaseFetcher):
         raise ConnectionError(f"Failed to download {url}: {last_error}")
 
     def _download_once(
-        self, url: str, dest_path: Path, username: str, password: str,
-        timeout: int, max_size: int,
+        self,
+        url: str,
+        dest_path: Path,
+        username: str,
+        password: str,
+        timeout: int,
+        max_size: int,
     ) -> Optional[str]:
         credentials = f"{username}:{password}"
         encoded = base64.b64encode(credentials.encode("utf-8")).decode("utf-8")

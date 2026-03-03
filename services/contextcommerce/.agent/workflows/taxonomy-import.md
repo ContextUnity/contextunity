@@ -44,7 +44,7 @@ This workflow imports supplier products and queues unmatched taxonomy items for 
    INSERT INTO catalog_taxonomy (tenant_id, domain, path, name, keywords)
    SELECT 'default', item_type, proposal, proposal, ARRAY[raw_value]
    FROM gardener_pending WHERE id = 123;
-   
+
    UPDATE gardener_pending SET status = 'approved' WHERE id = 123;
    ```
 

@@ -47,9 +47,7 @@ class ImapFetcher(BaseFetcher):
         password = os.getenv(password_env, "")
 
         if not username or not password:
-            raise RuntimeError(
-                f"{username_env} and {password_env} environment variables are required"
-            )
+            raise RuntimeError(f"{username_env} and {password_env} environment variables are required")
 
         folder = self.config.get("folder", "INBOX")
         subject_filter = self.config.get("subject_filter") or self.config.get("email_subject")
@@ -139,9 +137,7 @@ class ImapFetcher(BaseFetcher):
                                 filename = decoded_fn.decode(errors="replace")
 
                             if expected_ext and not filename.lower().endswith(expected_ext):
-                                logger.debug(
-                                    f"Skipping attachment {filename}: extension mismatch"
-                                )
+                                logger.debug(f"Skipping attachment {filename}: extension mismatch")
                                 continue
 
                             logger.info(f"Found matching attachment: {filename}")

@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 from contextcore import get_context_unit_logger
 from django.apps import AppConfig
@@ -31,7 +32,7 @@ class PimConfig(AppConfig):
         if is_gunicorn:
             import fcntl
 
-            lock_path = "/tmp/.contextcommerce_register.lock"
+            lock_path = os.path.join(tempfile.gettempdir(), ".contextcommerce_register.lock")
             try:
                 self._lock_fd = open(lock_path, "w")
                 fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -198,7 +199,7 @@ class PimConfig(AppConfig):
             from contextcore.grpc_utils import create_channel_sync
 
             token = ContextToken(
-                token_id="commerce-service",
+                token_id="commerce-service",  # nosec B106 — service identity, not a password
                 permissions=(
                     "tools:register",
                     f"tools:register:{project_id}",

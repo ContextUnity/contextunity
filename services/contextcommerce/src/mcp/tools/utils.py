@@ -21,6 +21,7 @@ async def log_info(message: str) -> None:
     except Exception:
         logger.info(message)
 
+
 def log_info_sync(message: str) -> None:
     """Synchronous logging helper."""
     logger.info(message)

@@ -123,7 +123,7 @@ class ImageSyncWorker:
             if isinstance(img_data, str):
                 img_data = {
                     "url": img_data,
-                    "hash_orig": hashlib.md5(img_data.encode("utf-8")).hexdigest(),
+                    "hash_orig": hashlib.md5(img_data.encode("utf-8"), usedforsecurity=False).hexdigest(),
                     "status": "orig",
                     "cdn_url": None,
                     "error": None,
@@ -131,7 +131,7 @@ class ImageSyncWorker:
 
             # Ensure hash exists even for dicts
             if not img_data.get("hash_orig") and img_data.get("url"):
-                img_data["hash_orig"] = hashlib.md5(img_data["url"].encode("utf-8")).hexdigest()
+                img_data["hash_orig"] = hashlib.md5(img_data["url"].encode("utf-8"), usedforsecurity=False).hexdigest()
 
             status = img_data.get("status", "orig")
 
@@ -171,7 +171,7 @@ class ImageSyncWorker:
 
                 # Hash calc
                 if not img_data.get("hash_orig"):
-                    img_data["hash_orig"] = hashlib.md5(original_url.encode("utf-8")).hexdigest()
+                    img_data["hash_orig"] = hashlib.md5(original_url.encode("utf-8"), usedforsecurity=False).hexdigest()
 
                 self.stats["uploaded"] += 1
                 updated = True

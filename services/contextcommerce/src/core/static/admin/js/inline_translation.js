@@ -1,6 +1,6 @@
 /**
  * Django Admin Inline Translation Toggle
- * 
+ *
  * --- HOTFIX FOR JAZZMIN DROPDOWNS ---
  * Jazzmin 3.0.2 (AdminLTE + Bootstrap 5.3) does not bundle Popper.js properly.
  * This script injects Popper.js v2 into the DOM dynamically so that header dropdowns work.
@@ -13,16 +13,16 @@ if (typeof window.Popper === 'undefined') {
 }
 
 /**
- * 
+ *
  * Language-agnostic multi-language support:
  * - Primary language from LanguageSettings (default: Ukrainian)
  * - Translations stored for OTHER languages (en, de, fr, etc.)
  * - Toggle cycles through: Primary → Available translations
- * 
+ *
  * Supports two translation structures:
  * 1. Lang-first (preferred): {"en": {"title": "...", "description": "..."}}
  * 2. Field-first (legacy): {"title": {"en": "...", "uk": "..."}}
- * 
+ *
  * CKEditor 5 Support:
  * - Django-CKEditor-5 stores instances in `window.editors` object
  * - Access via `window.editors['id_' + fieldName]`

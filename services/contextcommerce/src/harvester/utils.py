@@ -6,7 +6,7 @@ def get_url_hash(url: str) -> str:
     """Generate MD5 hash for URL to track changes effectively."""
     if not url:
         return ""
-    return hashlib.md5(url.strip().encode("utf-8")).hexdigest()
+    return hashlib.md5(url.strip().encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def smart_sync_images(current_images: List[Any], new_urls: List[str]) -> List[Dict]:
