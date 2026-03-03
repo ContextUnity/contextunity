@@ -82,9 +82,3 @@ jobs:
           # WIF auth already sets up ADC, but we can also set project explicitly
           PROJECT_ID: ${{ env.PROJECT_ID }}
           REGION: ${{ env.REGION }}
-
-
-
-
-
-

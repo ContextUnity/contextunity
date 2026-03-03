@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import subprocess
+import subprocess  # nosec B404 — used only for git root detection
 from pathlib import Path
 
 from pydantic import Field
@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings
 def _detect_monorepo_root() -> str:
     """Auto-detect monorepo root via git."""
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607 — hardcoded git command, no user input
             ["git", "rev-parse", "--show-toplevel"],
             capture_output=True,
             text=True,

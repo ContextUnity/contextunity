@@ -11,16 +11,16 @@ async def fetch_unmatched_activity(tenant_id: str, input_data: Any) -> Any:
     """Source data from PostgreSQL."""
     import os
 
-
     db_url = os.getenv("DATABASE_URL")
     if not db_url:
         raise ValueError("DATABASE_URL not set")
 
-    query = """SELECT id, external_id, brand_name, category FROM harvester_dealer_product WHERE status='new' AND tenant_id='traverse' LIMIT 500"""
-
-    # Simulating async DB fetch
-    # In a real environment, this should properly use run_in_executor
+    # Simulating async DB fetch — query would be:
+    # SELECT id, external_id, brand_name, category
+    # FROM harvester_dealer_product
+    # WHERE status='new' AND tenant_id='traverse' LIMIT 500
     return [{"status": "fetched", "stage": "fetch_unmatched"}]
+
 
 @activity.defn
 async def rlm_matcher_activity(tenant_id: str, input_data: Any) -> Any:
@@ -29,33 +29,28 @@ async def rlm_matcher_activity(tenant_id: str, input_data: Any) -> Any:
 
     import httpx
 
-    router_url = os.getenv("CONTEXT_ROUTER_URL", "http://localhost:8000")
+    router_url = os.getenv("CONTEXT_ROUTER_URL", "http://localhost:8000")  # noqa: F841
 
-    payload = {
+    payload = {  # noqa: F841
         "agent_id": "matcher",
-        "config": {
-            "configurable": {
-                "tenant_id": tenant_id,
-                **{'brain_tenant': 'traverse'}
-            }
-        },
+        "config": {"configurable": {"tenant_id": tenant_id, **{"brain_tenant": "traverse"}}},
         "messages": [
             {"role": "user", "content": f"Execute stage rlm_matcher with input {input_data}"}
-        ]
+        ],
     }
 
-    async with httpx.AsyncClient(timeout=300) as client:
+    async with httpx.AsyncClient(timeout=300) as _client:
         # We would make the POST request here in real compiled code
-        # response = await client.post(f"{router_url}/api/v1/agent/invoke", json=payload)
+        # response = await _client.post(f"{router_url}/api/v1/agent/invoke", json=payload)
         pass
 
     return {"status": "success", "agent": "matcher", "stage": "rlm_matcher"}
+
 
 @activity.defn
 async def save_matches_activity(tenant_id: str, input_data: Any) -> Any:
     """Sink data to PostgreSQL table 'harvester_dealer_product'."""
     import os
-
 
     db_url = os.getenv("DATABASE_URL")
     if not db_url:

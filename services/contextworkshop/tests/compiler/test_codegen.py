@@ -12,19 +12,20 @@ stages:
     provider: postgres
     config:
       query: "SELECT * FROM harvester_dealer_product WHERE status='new'"
-  
+
   - name: rlm_matcher
     type: agent
     graph: matcher_graph
     config:
       brain_tenant: traverse
-      
+
   - name: save_matches
     type: sink
     provider: postgres
     config:
       table: harvester_dealer_product
 """
+
 
 def test_generate_code_valid_blueprint():
     pipeline = parse_blueprint(VALID_YAML)
