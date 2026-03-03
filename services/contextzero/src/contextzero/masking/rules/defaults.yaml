@@ -2,7 +2,7 @@ rules:
   - entity_type: "person"
     prefix: "PER"
     pattern: "[А-ЯІЇЄҐ][а-яіїєґ']{1,20}\\s+[А-ЯІЇЄҐ][а-яіїєґ']{1,20}(?:\\s+[А-ЯІЇЄҐ][а-яіїєґ']{1,20})?"
-  
+
   - entity_type: "person"
     prefix: "PER"
     pattern: "[A-Z][a-z]{1,20}\\s+[A-Z][a-z]{1,20}"

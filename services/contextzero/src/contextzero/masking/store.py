@@ -23,7 +23,7 @@ from contextzero.masking.tokens import TokenGenerator
 logger = logging.getLogger(__name__)
 
 # Token regex for safe unmask scanning
-TOKEN_PATTERN = r"[A-Z]{2,5}_[a-f0-9]{4,12}"
+TOKEN_PATTERN = r"[A-Z]{2,5}_[a-f0-9]{4,12}"  # nosec B105 — regex pattern, not a password
 
 
 class MappingStore:
@@ -43,7 +43,7 @@ class MappingStore:
         session_id: str,
         db_path: str | Path = ":memory:",
         encryption: EncryptionBackend | None = None,
-        token_style: str = "random_hex",
+        token_style: str = "random_hex",  # nosec B107 — token generation strategy name, not a password
     ) -> None:
         self.session_id = session_id
         self._db_path = str(db_path)
