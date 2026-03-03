@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 
-from contextbrain.modules.transformers.ner import NERTransformer
 from contextcore import ContextUnit
+
+from contextbrain.modules.transformers.ner import NERTransformer
 
 
 async def example_llm_ner():

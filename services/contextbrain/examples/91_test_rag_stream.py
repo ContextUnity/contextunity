@@ -13,8 +13,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from contextbrain.cortex import stream_agent
 from langchain_core.messages import HumanMessage
+
+from contextbrain.cortex import stream_agent
 
 
 async def main() -> None:

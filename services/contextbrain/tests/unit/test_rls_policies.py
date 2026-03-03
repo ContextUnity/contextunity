@@ -80,9 +80,9 @@ class TestRLSPolicies:
         sql_text = "\n".join(stmts)
 
         for table in self.EXPECTED_TENANT_TABLES:
-            assert f"ALTER TABLE IF EXISTS {table} FORCE ROW LEVEL SECURITY" in sql_text, (
-                f"Missing FORCE RLS for table: {table}"
-            )
+            assert (
+                f"ALTER TABLE IF EXISTS {table} FORCE ROW LEVEL SECURITY" in sql_text
+            ), f"Missing FORCE RLS for table: {table}"
 
     def test_rls_grants_to_brain_app(self):
         """brain_app gets SELECT/INSERT/UPDATE/DELETE on tenant tables."""
