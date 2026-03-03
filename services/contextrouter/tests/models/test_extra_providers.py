@@ -54,25 +54,23 @@ class TestExtraProviders:
 
     @pytest.mark.anyio
     async def test_groq_generate(self, mock_config):
-        # We need to mock the instance created inside GroqLLM
-        mock_model = MagicMock()
-        mock_msg = MagicMock()
-        mock_msg.content = "Groq response"
-
         from unittest.mock import AsyncMock
 
-        mock_model.ainvoke = AsyncMock(return_value=mock_msg)
+        mock_choice = MagicMock()
+        mock_choice.message.content = "Groq response"
+        mock_response = MagicMock()
+        mock_response.choices = [mock_choice]
 
-        # Patch the ChatOpenAI class that was mocked in sys.modules
-        with patch("langchain_openai.ChatOpenAI") as mock_chat:
-            mock_chat.return_value.bind.return_value = mock_model
+        model = GroqLLM(mock_config)
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
+        model._client = mock_client
 
-            model = GroqLLM(mock_config)
-            request = ModelRequest(parts=[TextPart(text="Hello")])
-            resp = await model.generate(request)
+        request = ModelRequest(parts=[TextPart(text="Hello")])
+        resp = await model.generate(request)
 
-            assert resp.text == "Groq response"
-            assert resp.raw_provider.provider == "groq"
+        assert resp.text == "Groq response"
+        assert resp.raw_provider.provider == "groq"
 
     @pytest.mark.anyio
     async def test_hf_hub_generate_text(self, mock_config):
@@ -107,21 +105,21 @@ class TestExtraProviders:
 
     @pytest.mark.anyio
     async def test_inception_generate(self, mock_config):
-        mock_model = MagicMock()
-        mock_msg = MagicMock()
-        mock_msg.content = "Mercury-2 response"
-
         from unittest.mock import AsyncMock
 
-        mock_model.ainvoke = AsyncMock(return_value=mock_msg)
+        mock_choice = MagicMock()
+        mock_choice.message.content = "Mercury-2 response"
+        mock_response = MagicMock()
+        mock_response.choices = [mock_choice]
 
-        with patch("langchain_openai.ChatOpenAI") as mock_chat:
-            mock_chat.return_value.bind.return_value = mock_model
+        model = InceptionLLM(mock_config)
+        mock_client = MagicMock()
+        mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
+        model._client = mock_client
 
-            model = InceptionLLM(mock_config)
-            request = ModelRequest(parts=[TextPart(text="Hello")])
-            resp = await model.generate(request)
+        request = ModelRequest(parts=[TextPart(text="Hello")])
+        resp = await model.generate(request)
 
-            assert resp.text == "Mercury-2 response"
-            assert resp.raw_provider.provider == "inception"
-            assert resp.raw_provider.model_name == "mercury-2"
+        assert resp.text == "Mercury-2 response"
+        assert resp.raw_provider.provider == "inception"
+        assert resp.raw_provider.model_name == "mercury-2"

@@ -169,6 +169,7 @@ addopts = [
     "-v",
     "--strict-markers",
     "--tb=short",
+    "-p", "no:django",
 ]
 
 markers = [

@@ -1292,6 +1292,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "psycopg-pool" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -1301,6 +1302,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "psycopg-pool", specifier = ">=3.3.0" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.23" },
     { name = "ruff", specifier = ">=0.8" },
