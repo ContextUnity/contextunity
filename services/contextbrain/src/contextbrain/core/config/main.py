@@ -309,6 +309,7 @@ class Config(BaseModel):
 
         # Use shared configuration from contextcore where applicable
         from contextcore.config import get_core_config as get_shared_core_config
+
         shared_config = get_shared_core_config()
 
         # Security configuration — uses unified SECURITY_ENABLED from contextcore
@@ -320,12 +321,12 @@ class Config(BaseModel):
         # Debug/Logging
         if debug_val := get_bool_env("CONTEXTBRAIN_DEBUG"):
             self.debug = debug_val
-            
+
         # ContextBrain specific log level overrides shared core log level
         if log_level := get_env("CONTEXTBRAIN_LOG_LEVEL"):
             self.log_level = log_level
         else:
-            self.log_level = shared_config.log_level.value
+            self.log_level = shared_config.log_level
 
         # Server / service settings
         if v := get_env("BRAIN_PORT"):
@@ -345,11 +346,11 @@ class Config(BaseModel):
             self.news_engine = True
         if v := get_env("EMBEDDER_TYPE"):
             self.embedder_type = v.lower()
-            
+
         # Redis config (from shared core)
         if shared_config.redis_url:
             self.redis_url = shared_config.redis_url
-            
+
         if v := get_env("CONTEXTBRAIN_PROJECT_PATH"):
             self.project_path = v
 

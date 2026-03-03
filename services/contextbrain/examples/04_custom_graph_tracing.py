@@ -15,10 +15,11 @@ Run:
 
 import asyncio
 
-from contextbrain.cortex.state import AgentState, InputState, OutputState
-from contextbrain.modules.observability import get_langfuse_callbacks, retrieval_span
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
+
+from contextbrain.cortex.state import AgentState, InputState, OutputState
+from contextbrain.modules.observability import get_langfuse_callbacks, retrieval_span
 
 
 def build_example_custom_graph():

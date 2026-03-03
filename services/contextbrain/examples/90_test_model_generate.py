@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 
+from contextbrain.core.config import Config
 from contextbrain.modules.models.registry import model_registry
 from contextbrain.modules.models.types import (
     FinalTextEvent,
@@ -20,8 +21,6 @@ from contextbrain.modules.models.types import (
     TextDeltaEvent,
     TextPart,
 )
-
-from contextbrain.core.config import Config
 
 
 async def main() -> None:

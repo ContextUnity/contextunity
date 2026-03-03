@@ -20,8 +20,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from contextbrain.cortex import stream_agent
 from langchain_core.messages import HumanMessage
+
+from contextbrain.cortex import stream_agent
 
 
 def run_ingestion(config_path: Path) -> None:
