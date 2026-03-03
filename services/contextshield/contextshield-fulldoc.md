@@ -76,7 +76,7 @@ ContextShield is the security perimeter of ContextUnity. It enforces:
 
 ### AI Firewall (Shield)
 
-The `Shield` orchestrates multiple validators to make a unified `allow/deny` decision. One of its key validators is the `PIIValidator`, which detects PII rather than masking it. 
+The `Shield` orchestrates multiple validators to make a unified `allow/deny` decision. One of its key validators is the `PIIValidator`, which detects PII rather than masking it.
 
 The `PIIValidator` now dynamically loads detection patterns from `firewall/rules/pii.yaml`, meaning you don't need to redeploy Python code to add new block rules:
 
@@ -248,4 +248,3 @@ Optional:
 
 
 ---
-

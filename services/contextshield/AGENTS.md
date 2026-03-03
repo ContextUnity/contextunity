@@ -9,7 +9,7 @@ Security layer: AI Firewall, Policy Engine, compliance checker, audit trail, and
 - **Tests**: run `uv run --package contextshield pytest` from the monorepo root.
 
 ## Architecture Context (Current Code State)
-- **AI Firewall (`firewall/`)**: Central validation framework. 
+- **AI Firewall (`firewall/`)**: Central validation framework.
   - `pii.py`: Contains the `PIIValidator`. Unlike ContextZero (which masks), Shield **detects and blocks** requests containing PII based on a configured `Severity` (e.g., `Severity.HIGH`).
   - **Rules**: PII patterns are dynamically loaded from `firewall/rules/pii.yaml`. The `PIIValidator` takes an optional `rules_path` allowing dynamic tenant-specific rule sets without Python redeploys.
   - **Presidio**: Optional ML integration (Strategy 2) alongside fast Regex matching (Strategy 1).

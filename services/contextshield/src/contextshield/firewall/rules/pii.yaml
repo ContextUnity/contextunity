@@ -2,7 +2,7 @@ rules:
   - name: "ipn"
     severity: "HIGH"
     pattern: "\\b\\d{10}\\b"
-    
+
   - name: "passport"
     severity: "HIGH"
     pattern: "\\b[А-ЯІЇЄҐA-Z]{2}\\d{6}\\b"

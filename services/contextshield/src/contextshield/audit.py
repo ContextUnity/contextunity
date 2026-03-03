@@ -31,10 +31,10 @@ class AuditEventType(str, Enum):
 
     SHIELD_CHECK = "shield.check"
     SHIELD_BLOCK = "shield.block"
-    TOKEN_MINT = "token.mint"
-    TOKEN_VERIFY = "token.verify"
-    TOKEN_VERIFY_FAIL = "token.verify_fail"
-    TOKEN_REVOKE = "token.revoke"
+    TOKEN_MINT = "token.mint"  # nosec B105 — event type name, not a password
+    TOKEN_VERIFY = "token.verify"  # nosec B105
+    TOKEN_VERIFY_FAIL = "token.verify_fail"  # nosec B105
+    TOKEN_REVOKE = "token.revoke"  # nosec B105
     POLICY_EVALUATE = "policy.evaluate"
     POLICY_DENY = "policy.deny"
     DELEGATION_CREATE = "delegation.create"
