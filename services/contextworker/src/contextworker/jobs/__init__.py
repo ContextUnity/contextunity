@@ -12,4 +12,5 @@ def register_all(registry):
         activities=[],
     )
 
+
 __all__: list[str] = ["ScrumMasterWorkflow", "register_all"]

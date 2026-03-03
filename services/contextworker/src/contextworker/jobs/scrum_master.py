@@ -2,6 +2,7 @@
 Scrum Master Agent Workflow.
 Generates project summaries using ContextRouter and ContextBrain.
 """
+
 import logging
 
 from temporalio import workflow
@@ -12,6 +13,7 @@ with workflow.unsafe.imports_passed_through():
     from contextworker.core.worker_sdk import AgenticWorkflow
 
 logger = logging.getLogger(__name__)
+
 
 @workflow.defn
 class ScrumMasterWorkflow(AgenticWorkflow):
