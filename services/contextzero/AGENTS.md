@@ -12,7 +12,7 @@ Privacy Proxy layer: PII detection, redaction (masking), persona engine, LangGra
 - **Rules Engine (`masking/rules/defaults.yaml`)**: Zero loads default PII detection rules dynamically via `pyyaml` from YAML files. You do not hardcode PII Regex strings in Python anymore. To add new PII detection logic, simply update the YAML rules.
 - **Config**: `MaskingConfig.from_yaml()` drives the core entity redaction.
 - **Masking Subsystem (`masking/`)**: `Masker`, `Unmasker`, `Scanner`, and `EntityRule`.
-- **Proxy Orchestrator (`proxy.py`)**: `ProxyService` manages sessions, merges per-call entity rules with defaults, and triggers the `masker` and `unmasker`. 
+- **Proxy Orchestrator (`proxy.py`)**: `ProxyService` manages sessions, merges per-call entity rules with defaults, and triggers the `masker` and `unmasker`.
 - **Graph (`graph.py`)**: Offers a LangGraph subgraph for integrating privacy checks inside the ContextRouter pipelines.
 - **gRPC Service (`service/`)**: Exposes `Anonymize`, `Deanonymize`, `ScanPII`, etc., reading `entity_rules` explicitly from the incoming `ContextUnit` payload.
 
