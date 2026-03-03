@@ -3,7 +3,7 @@
     <div class="cu-tl-dot {% if step.status == 'error' %}cu-tl-dot-error{% elif 'pii_' in step.display_name or 'anon' in step.display_name %}cu-tl-dot-pii{% elif '_llm' in step.display_name or 'planner_llm' == step.display_name or 'ChatOpenAI' in step.display_name or 'LLM' in step.display_name or step.type == 'assistant' %}cu-tl-dot-llm{% elif 'sql' in step.display_name or 'execute' in step.display_name %}cu-tl-dot-sql{% else %}cu-tl-dot-tool{% endif %}" title="{{ step.display_name }}">
         {% if 'pii_' in step.display_name or 'anon' in step.display_name %}🛡{% elif '_llm' in step.display_name or 'ChatOpenAI' in step.display_name or 'LLM' in step.display_name or step.type == 'assistant' %}🧠{% elif 'sql' in step.display_name or 'execute' in step.display_name %}📊{% elif step.status == 'error' %}✗{% else %}🔧{% endif %}
     </div>
-    
+
     <div class="cu-tl-header {% if step.children %}cu-tl-active{% endif %}" onclick="toggleStep('{{ step.id|default:step_idx }}')" id="step-hdr-{{ step.id|default:step_idx }}">
         {% if step.children %}
         <span class="cu-tl-chevron">▶</span>

@@ -1,9 +1,9 @@
 [project]
 name = "contextview"
-version = "0.3.2"
+version = "0.3.3"
 description = "Observability Dashboard for ContextUnity — admin UI, memory inspection, agent traces, and Langfuse cross-referencing"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = "==3.13.*"
 authors = [
     { name = "Pylypchuk Oleksii", email = "oleksii.pylypchuk@tuta.com" },
 ]
