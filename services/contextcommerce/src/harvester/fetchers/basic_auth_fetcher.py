@@ -49,7 +49,7 @@ class BasicAuthFetcher(BaseFetcher):
 
         if not username or not password:
             raise ValueError(
-                f"Credentials not configured. " f"Set {username_env} and {password_env} environment variables."
+                f"Credentials not configured. Set {username_env} and {password_env} environment variables."
             )
 
         timeout = self.config.get("timeout", 30)
@@ -67,7 +67,7 @@ class BasicAuthFetcher(BaseFetcher):
                 if attempt < retries:
                     delay = 5
                     logger.warning(
-                        f"Download attempt {attempt}/{retries} failed for {url}: {e}. " f"Retrying in {delay}s..."
+                        f"Download attempt {attempt}/{retries} failed for {url}: {e}. Retrying in {delay}s..."
                     )
                     time.sleep(delay)
                 else:

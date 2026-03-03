@@ -283,8 +283,6 @@ class ModelRegistry:
         )
 
 
-
-
 class FallbackModel(BaseModel):
     """Model wrapper that implements fallback strategies."""
 
@@ -313,11 +311,12 @@ class FallbackModel(BaseModel):
         """Lazy initialization of candidate models."""
         if self._candidates is None:
             self._candidates = []
-            
+
             tenant_id = self._kwargs.get("tenant_id")
             if not tenant_id:
                 try:
                     from contextrouter.cortex.runtime_context import get_current_access_token
+
                     ctx_token = get_current_access_token()
                     if ctx_token and getattr(ctx_token, "allowed_tenants", ()):
                         tenant_id = ctx_token.allowed_tenants[0]
@@ -328,12 +327,13 @@ class FallbackModel(BaseModel):
                 try:
                     model_kwargs = dict(self._kwargs)
                     model_kwargs.pop("api_key_shield_path", None)  # ignore old hardcoded paths
-                    
+
                     if tenant_id:
                         provider = key.split("/")[0] if "/" in key else key
                         shield_path = f"{tenant_id}/api_keys/{provider}"
                         try:
                             from contextrouter.service.shield_client import shield_get_secret
+
                             secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
                             if secret_val:
                                 model_kwargs["api_key"] = secret_val
@@ -402,7 +402,7 @@ class FallbackModel(BaseModel):
                     logger.info("Executing Primary Model: %s", key)
                 else:
                     logger.warning("Executing Fallback Model: %s", key)
-                    
+
                 response = await model.generate(request, token=token)
                 if response.usage:
                     logger.debug(

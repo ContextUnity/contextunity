@@ -10,4 +10,5 @@ class JazzminTranslatableAdmin(TranslatableModelAdmin, admin.ModelAdmin):
     - TranslatableAdminMixin for inline translation toggles (first for MRO)
     - admin.ModelAdmin (Django) for Jazzmin styling
     """
+
     pass

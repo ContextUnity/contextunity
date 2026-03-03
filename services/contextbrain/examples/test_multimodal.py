@@ -43,9 +43,10 @@ SAMPLE_IMAGE_URL = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/PN
 
 async def test_text_generation(provider: str, model_key: str) -> bool:
     """Test basic text generation."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import ModelRequest, TextPart
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[TEXT] Testing {provider}: {model_key}")
@@ -77,9 +78,10 @@ async def test_text_generation(provider: str, model_key: str) -> bool:
 
 async def test_image_input(provider: str, model_key: str) -> bool:
     """Test image input (vision) capability."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import ImagePart, ModelRequest, TextPart
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[IMAGE] Testing {provider}: {model_key}")
@@ -118,9 +120,10 @@ async def test_image_input(provider: str, model_key: str) -> bool:
 
 async def test_image_url(provider: str, model_key: str) -> bool:
     """Test image URL input."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import ImagePart, ModelRequest, TextPart
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[IMAGE URL] Testing {provider}: {model_key}")
@@ -156,9 +159,10 @@ async def test_image_url(provider: str, model_key: str) -> bool:
 
 async def test_audio_asr(provider: str, model_key: str) -> bool:
     """Test audio input (ASR/transcription) capability."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import AudioPart, ModelRequest
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[AUDIO ASR] Testing {provider}: {model_key}")
@@ -198,9 +202,10 @@ async def test_audio_asr(provider: str, model_key: str) -> bool:
 
 async def test_audio_from_file(provider: str, model_key: str, audio_path: str) -> bool:
     """Test audio input from local file."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import AudioPart, ModelRequest
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[AUDIO FILE] Testing {provider}: {model_key}")
@@ -241,9 +246,10 @@ async def test_audio_from_file(provider: str, model_key: str, audio_path: str) -
 
 async def test_video_input(provider: str, model_key: str, video_uri: str) -> bool:
     """Test video input capability (Vertex only)."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import ModelRequest, TextPart, VideoPart
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[VIDEO] Testing {provider}: {model_key}")
@@ -279,9 +285,10 @@ async def test_video_input(provider: str, model_key: str, video_uri: str) -> boo
 
 async def test_streaming(provider: str, model_key: str) -> bool:
     """Test streaming capability."""
-    from contextbrain.core.config import Config
     from contextbrain.modules.models.registry import model_registry
     from contextbrain.modules.models.types import ModelRequest, TextPart
+
+    from contextbrain.core.config import Config
 
     print(f"\n{'=' * 60}")
     print(f"[STREAM] Testing {provider}: {model_key}")

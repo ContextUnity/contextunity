@@ -21,6 +21,7 @@ except ImportError:
         except StopAsyncIteration:
             return default
 
+
 from contextrouter.core import Config
 from contextrouter.core.tokens import ContextToken
 

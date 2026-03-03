@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import tempfile
 import uuid
@@ -16,7 +15,7 @@ from contextrouter.modules.models.types import ModelRequest, TextPart
 from .fallback import fallback_chunked_match
 from .parser import deduplicate_matches, parse_rlm_response
 from .prompts import build_matching_prompt
-from .types import BulkMatchResult, ProductMatch
+from .types import BulkMatchResult
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +134,7 @@ class RLMBulkMatcher:
 
         raw_matches = parse_rlm_response(response.text, out_path=out_path)
         final_matched, unmatched_list = deduplicate_matches(raw_matches)
-        
+
         matches = final_matched + unmatched_list
 
         matched_supplier_ids = {m.supplier_id for m in matches if m.site_id}

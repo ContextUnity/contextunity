@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 class ModelRegistry:
     """Registry for AI models."""
+
     def __init__(self) -> None:
         # Lazy builtin import maps: keep startup fast and avoid importing optional deps.
         self._llms: Registry[type[BaseModel]] = Registry(name="llms", builtin_map=BUILTIN_LLMS)

@@ -5,22 +5,24 @@ from __future__ import annotations
 # Fields to keep for matching — everything else is noise (images, urls, description...)
 # Supplier products use: name, sku, brand
 # Site (Oscar) products use: title, upc, parent_title, manufacturer_sku
-_KEEP_FIELDS = frozenset({
-    "id",
-    "name",
-    "title",
-    "parent_title",
-    "brand",
-    "sku",
-    "upc",
-    "ean",
-    "manufacturer_sku",
-    "category",
-    "normalized_category",
-    "price_retail_uah",
-    "product_type",
-    "structure",
-})
+_KEEP_FIELDS = frozenset(
+    {
+        "id",
+        "name",
+        "title",
+        "parent_title",
+        "brand",
+        "sku",
+        "upc",
+        "ean",
+        "manufacturer_sku",
+        "category",
+        "normalized_category",
+        "price_retail_uah",
+        "product_type",
+        "structure",
+    }
+)
 _KEEP_PARAMS = frozenset({"color", "size"})
 
 

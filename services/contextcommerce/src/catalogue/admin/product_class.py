@@ -6,6 +6,7 @@ from .mixins import JazzminTranslatableAdmin
 ProductClass = get_model("catalogue", "ProductClass")
 ProductAttribute = get_model("catalogue", "ProductAttribute")
 
+
 class ProductAttributeInline(admin.TabularInline):
     """Inline for product class attributes."""
 
@@ -14,7 +15,7 @@ class ProductAttributeInline(admin.TabularInline):
     fields = ["name", "code", "type", "required", "option_group"]
     autocomplete_fields = ["option_group"]
 
-@admin.register(ProductClass)
+
 class ProductClassAdmin(JazzminTranslatableAdmin):
     """ProductClass admin with Unfold UI and translation toggle."""
 

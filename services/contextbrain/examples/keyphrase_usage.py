@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import asyncio
 
-from contextcore import ContextUnit
-
 from contextbrain.modules.transformers.keyphrases import KeyphraseTransformer
+from contextcore import ContextUnit
 
 
 async def main() -> None:

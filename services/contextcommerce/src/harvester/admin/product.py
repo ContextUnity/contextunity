@@ -5,8 +5,6 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
 from ..models import (
-    Brand,
-    Dealer,
     DealerProduct,
     DealerProductPriceCurrent,
     DealerStockCurrent,
@@ -127,6 +125,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
         if len(obj.name) > 50:
             return obj.name[:50] + "..."
         return obj.name
+
     name_short.short_description = "Name"
     name_short.admin_order_field = "name"
 
@@ -134,6 +133,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
         if obj.category and len(obj.category) > 30:
             return obj.category[:30] + "..."
         return obj.category or "-"
+
     category_short.short_description = "Category"
 
     def price_display(self, obj):
@@ -147,6 +147,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
         if obj.price_retail_uah:
             return f"{obj.price_retail_uah:,.0f}"
         return "-"
+
     price_display.short_description = "Price (UAH)"
 
     def matching_status_badge(self, obj):
@@ -164,6 +165,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
             color,
             obj.get_matching_status_display(),
         )
+
     matching_status_badge.short_description = "Match"
     matching_status_badge.admin_order_field = "matching_status"
 
@@ -182,6 +184,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
             color,
             obj.get_status_display(),
         )
+
     status_badge.short_description = "Status"
     status_badge.admin_order_field = "status"
 
@@ -203,6 +206,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
             html_parts.append(format_html('<span style="padding: 10px;">+{} more</span>', len(image_urls) - 5))
 
         return mark_safe(f'<div style="display: flex; gap: 8px; flex-wrap: wrap;">{"".join(html_parts)}</div>')
+
     images_preview.short_description = "Images"
 
     def params_display(self, obj):
@@ -212,6 +216,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
             '<pre style="max-height: 200px; overflow: auto; background: #f5f5f5; padding: 10px;">{}</pre>',
             json.dumps(obj.params, indent=2, ensure_ascii=False),
         )
+
     params_display.short_description = "Parameters (JSON)"
 
     def metadata_display(self, obj):
@@ -221,6 +226,7 @@ class DealerProductAdmin(DealerProductMatchingMixin, admin.ModelAdmin):
             '<pre style="max-height: 200px; overflow: auto; background: #f5f5f5; padding: 10px;">{}</pre>',
             json.dumps(obj.metadata, indent=2, ensure_ascii=False),
         )
+
     metadata_display.short_description = "Metadata (JSON)"
 
     @admin.action(description="Mark selected as Normalized")

@@ -39,7 +39,7 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         status="running",
         message="Завантаження таксономій та шаблонів…",
     )
-    
+
     try:
         logger.info("Fetching taxonomies via BiDi")
         taxonomies = await client.export_taxonomies()
@@ -75,7 +75,7 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
         status="running",
         message="Завантаження брендів Oscar…",
     )
-    
+
     try:
         if target_brand:
             brands_data = [{"brand": target_brand, "site_count": 0}]
@@ -100,7 +100,11 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
             status="error",
             message="Помилка: %s" % str(e),
         )
-        return {"matches": [], "match_stats": {"error": f"bidi_brands_fetch_failed: {e}"}, "unmatched": []}
+        return {
+            "matches": [],
+            "match_stats": {"error": f"bidi_brands_fetch_failed: {e}"},
+            "unmatched": [],
+        }
 
     if not brands_data:
         logger.warning("No common brands")
@@ -235,7 +239,8 @@ async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:
                     "confidence": m.confidence,
                     "notes": "RLM %s: %s" % (m.match_type, getattr(m, "notes", "")),
                 }
-                for m in result.matches if m.supplier_id
+                for m in result.matches
+                if m.supplier_id
             ]
 
             for p in result.unmatched:

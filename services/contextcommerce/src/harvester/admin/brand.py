@@ -1,5 +1,7 @@
 from django.contrib import admin
+
 from ..models import Brand, Country, DealerProduct
+
 
 @admin.register(Brand)
 class BrandAdmin(admin.ModelAdmin):
@@ -12,6 +14,7 @@ class BrandAdmin(admin.ModelAdmin):
         return DealerProduct.objects.filter(brand=obj).count()
 
     product_count.short_description = "Products"
+
 
 @admin.register(Country)
 class CountryAdmin(admin.ModelAdmin):

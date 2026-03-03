@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.utils.html import format_html
+
 from ..models import Taxonomy, TaxonomyMapping, TaxonomyTerm
+
 
 @admin.register(Taxonomy)
 class TaxonomyAdmin(admin.ModelAdmin):
@@ -18,6 +20,7 @@ class TaxonomyTermAdmin(admin.ModelAdmin):
 
     def mapping_count(self, obj):
         return obj.mappings.count()
+
     mapping_count.short_description = "Mappings"
 
 
@@ -39,6 +42,7 @@ class TaxonomyMappingAdmin(admin.ModelAdmin):
 
     def domain_display(self, obj):
         return obj.term.domain
+
     domain_display.short_description = "Domain"
     domain_display.admin_order_field = "term__domain"
 
@@ -46,6 +50,7 @@ class TaxonomyMappingAdmin(admin.ModelAdmin):
         if obj.is_approved:
             return format_html('<span style="color: green;">✓ Approved</span>')
         return format_html('<span style="color: orange;">⏳ Pending</span>')
+
     is_approved_badge.short_description = "Status"
     is_approved_badge.admin_order_field = "is_approved"
 

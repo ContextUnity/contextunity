@@ -70,8 +70,7 @@ async def fallback_chunked_match(
             p
             for p in supplier_products
             if not any(
-                m.supplier_id == str(p.get("id", p.get("sku", ""))) and m.site_id
-                for m in matches
+                m.supplier_id == str(p.get("id", p.get("sku", ""))) and m.site_id for m in matches
             )
         ],
         stats={

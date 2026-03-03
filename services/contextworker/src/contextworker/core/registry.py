@@ -131,8 +131,7 @@ class WorkerRegistry:
 
         if not discovered_any:
             logger.warning(
-                "No module packages found. Add contextcommerce to Worker's "
-                "dependencies or set WORKER_MODULES env var."
+                "No module packages found. Add contextcommerce to Worker's dependencies or set WORKER_MODULES env var."
             )
 
 

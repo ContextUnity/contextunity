@@ -68,7 +68,7 @@ class ApiKeyFetcher(BaseFetcher):
                 if attempt < retries:
                     delay = 5
                     logger.warning(
-                        f"Download attempt {attempt}/{retries} failed for {safe_url}: {e}. " f"Retrying in {delay}s..."
+                        f"Download attempt {attempt}/{retries} failed for {safe_url}: {e}. Retrying in {delay}s..."
                     )
                     time.sleep(delay)
                 else:

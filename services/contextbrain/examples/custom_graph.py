@@ -6,12 +6,12 @@ Place this file in a directory listed in your settings.toml [plugins].paths
 
 from __future__ import annotations
 
+from contextbrain.cortex.state import AgentState, InputState, OutputState
+from contextbrain.modules.observability import get_langfuse_callbacks, retrieval_span
 from langchain_core.messages import HumanMessage
 from langgraph.graph import END, START, StateGraph
 
 from contextbrain.core.registry import register_graph
-from contextbrain.cortex.state import AgentState, InputState, OutputState
-from contextbrain.modules.observability import get_langfuse_callbacks, retrieval_span
 
 
 @register_graph("simple_echo_graph")

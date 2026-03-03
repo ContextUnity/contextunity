@@ -1,5 +1,7 @@
 from django.contrib import admin
+
 from ..models import HoroshopProductSyncStatus, HoroshopSyncConfig, HoroshopSyncLog
+
 
 @admin.register(HoroshopSyncConfig)
 class HoroshopSyncConfigAdmin(admin.ModelAdmin):
@@ -30,9 +32,16 @@ class HoroshopSyncConfigAdmin(admin.ModelAdmin):
 class HoroshopSyncLogAdmin(admin.ModelAdmin):
     list_display = ["status", "started_at", "products_pushed", "products_errored", "triggered_by"]
     readonly_fields = [
-        "status", "started_at", "finished_at", "products_pushed",
-        "products_created", "products_updated", "products_errored",
-        "errors", "sync_config_snapshot", "api_responses",
+        "status",
+        "started_at",
+        "finished_at",
+        "products_pushed",
+        "products_created",
+        "products_updated",
+        "products_errored",
+        "errors",
+        "sync_config_snapshot",
+        "api_responses",
     ]
 
 

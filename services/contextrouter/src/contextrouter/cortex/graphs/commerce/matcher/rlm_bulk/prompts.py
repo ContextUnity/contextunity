@@ -1,6 +1,7 @@
 """Prompts and instructions for RLM Bulk Matcher."""
+
 from typing import Any
-from .types import ProductMatch
+
 
 def build_matching_prompt(
     supplier_products: list[dict[str, Any]],
@@ -46,6 +47,7 @@ Sample site: {site_sample}
 
 Execute your matching code NOW. Save results to out_path. Print "DONE".
 """
+
 
 DEEP_MATCHING_INSTRUCTIONS = """\
 ## CRITICAL: ACT IMMEDIATELY
