@@ -44,7 +44,9 @@ from .products import (
 from .products import (
     products_attribute_assign_class_api,
     products_attribute_create_api,
+    products_create_api,
     products_detail_api,
+    products_enrich_api,
     products_image_delete_api,
     products_image_move_api,
     products_image_reorder_api,
@@ -95,6 +97,8 @@ __all__ = [
     "products_catalog_api",
     "products_detail_api",
     "products_save_api",
+    "products_create_api",
+    "products_enrich_api",
     "products_image_upload_api",
     "products_image_url_upload_api",
     "products_image_delete_api",

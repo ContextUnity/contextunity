@@ -9,7 +9,11 @@ from .core import (
     products_detail_api,
     products_view,
 )
-from .crud import products_save_api
+from .crud import (
+    products_create_api,
+    products_save_api,
+)
+from .enrich import products_enrich_api
 from .images import (
     products_image_delete_api,
     products_image_move_api,
@@ -32,6 +36,8 @@ __all__ = [
     "products_api",
     "products_detail_api",
     "products_save_api",
+    "products_create_api",
+    "products_enrich_api",
     "products_image_upload_api",
     "products_image_url_upload_api",
     "products_image_delete_api",

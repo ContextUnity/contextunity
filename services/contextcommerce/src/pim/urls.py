@@ -22,6 +22,8 @@ urlpatterns = [
     # Products PIM (Oscar Products — master catalog with variants & stock)
     path("products/", views.products_view, name="products"),
     path("products/api/", views.products_catalog_api, name="products_api"),
+    path("products/api/create/", views.products_create_api, name="products_create_api"),
+    path("products/api/enrich/", views.products_enrich_api, name="products_enrich_api"),
     path("products/api/<int:pk>/", views.products_detail_api, name="products_detail_api"),
     path("products/api/<int:pk>/save/", views.products_save_api, name="products_save_api"),
     path(

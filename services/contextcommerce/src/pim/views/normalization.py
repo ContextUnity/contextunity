@@ -23,20 +23,13 @@ def normalization_view(request):
     return render(
         request,
         "pim/normalization/list.html",
-        {
-            "title": "Нормалізація Gardener",
-            "pim_active": "normalization"
-        },
+        {"title": "Нормалізація Gardener", "pim_active": "normalization"},
     )
 
 
 def _build_category_name_map() -> dict[str, str]:
     """Build slug → human-readable name map for categories."""
-    return dict(
-        TaxonomyTerm.objects
-        .filter(domain="categories")
-        .values_list("slug", "name")
-    )
+    return dict(TaxonomyTerm.objects.filter(domain="categories").values_list("slug", "name"))
 
 
 def normalization_api(request):
@@ -64,36 +57,36 @@ def normalization_api(request):
             qs = qs.distinct()
 
         # Only show items that have been through Gardener v2
-        qs = qs.filter(
-            enrichment__contains={"gardener": {"version": "2.0"}}
-        ).order_by("-updated_at")
+        qs = qs.filter(enrichment__contains={"gardener": {"version": "2.0"}}).order_by("-updated_at")
 
         total = qs.count()
 
         for dp in qs.iterator():
             gardener = (dp.enrichment or {}).get("gardener", {})
             cat_slug = dp.normalized_category or ""
-            results.append({
-                "id": dp.id,
-                "dealer": dp.dealer.code,
-                "brand": dp.brand.name if dp.brand else "",
-                "name": dp.name,
-                "variant": dp.variant or "",
-                "original_sku": dp.sku or "",
-                "product_type": dp.product_type or "",
-                "model_name": dp.model_name or "",
-                "normalized_category": cat_slug,
-                "category_display": cat_names.get(cat_slug, cat_slug),
-                "normalized_color": dp.normalized_color or "",
-                "original_color": gardener.get("original_color", ""),
-                "original_size": gardener.get("original_size", ""),
-                "normalized_size": dp.normalized_size or "",
-                "gender": gardener.get("gender", ""),
-                "manufacturer_sku": gardener.get("manufacturer_sku", ""),
-                "method": gardener.get("method", ""),
-                "confidence": gardener.get("confidence", 0),
-                "taxonomy_candidates": gardener.get("taxonomy_candidates", []),
-            })
+            results.append(
+                {
+                    "id": dp.id,
+                    "dealer": dp.dealer.code,
+                    "brand": dp.brand.name if dp.brand else "",
+                    "name": dp.name,
+                    "variant": dp.variant or "",
+                    "original_sku": dp.sku or "",
+                    "product_type": dp.product_type or "",
+                    "model_name": dp.model_name or "",
+                    "normalized_category": cat_slug,
+                    "category_display": cat_names.get(cat_slug, cat_slug),
+                    "normalized_color": dp.normalized_color or "",
+                    "original_color": gardener.get("original_color", ""),
+                    "original_size": gardener.get("original_size", ""),
+                    "normalized_size": dp.normalized_size or "",
+                    "gender": gardener.get("gender", ""),
+                    "manufacturer_sku": gardener.get("manufacturer_sku", ""),
+                    "method": gardener.get("method", ""),
+                    "confidence": gardener.get("confidence", 0),
+                    "taxonomy_candidates": gardener.get("taxonomy_candidates", []),
+                }
+            )
     else:
         # Oscar
         Product = apps.get_model("catalogue", "Product")
@@ -101,45 +94,46 @@ def normalization_api(request):
 
         if search:
             from django.db.models import Q
-            qs = qs.filter(
-                Q(brand__name__icontains=search) | Q(title__icontains=search)
-            ).distinct()
 
-        qs = qs.filter(
-            normalized_data__contains={"gardener_version": "2.0"}
-        ).order_by("-date_updated")
+            qs = qs.filter(Q(brand__name__icontains=search) | Q(title__icontains=search)).distinct()
+
+        qs = qs.filter(normalized_data__contains={"gardener_version": "2.0"}).order_by("-date_updated")
 
         total = qs.count()
 
         for p in qs.iterator():
             nd = p.normalized_data or {}
             cat_slug = nd.get("normalized_category", "")
-            results.append({
-                "id": p.id,
-                "dealer": "SITE",
-                "brand": p.brand.name if p.brand else "",
-                "name": p.title,
-                "variant": getattr(p, "canonical_variant", "") or "",
-                "original_sku": getattr(p, "upc", "") or "",
-                "product_type": nd.get("product_type", ""),
-                "model_name": nd.get("model_name", ""),
-                "normalized_category": cat_slug,
-                "category_display": cat_names.get(cat_slug, cat_slug),
-                "normalized_color": nd.get("normalized_color", ""),
-                "original_color": nd.get("original_color", ""),
-                "original_size": nd.get("original_size", ""),
-                "normalized_size": nd.get("normalized_size", ""),
-                "gender": nd.get("gender", ""),
-                "manufacturer_sku": nd.get("manufacturer_sku", ""),
-                "method": nd.get("method", ""),
-                "confidence": nd.get("confidence", 0),
-                "taxonomy_candidates": nd.get("taxonomy_candidates", []),
-            })
+            results.append(
+                {
+                    "id": p.id,
+                    "dealer": "SITE",
+                    "brand": p.brand.name if p.brand else "",
+                    "name": p.title,
+                    "variant": getattr(p, "canonical_variant", "") or "",
+                    "original_sku": getattr(p, "upc", "") or "",
+                    "product_type": nd.get("product_type", ""),
+                    "model_name": nd.get("model_name", ""),
+                    "normalized_category": cat_slug,
+                    "category_display": cat_names.get(cat_slug, cat_slug),
+                    "normalized_color": nd.get("normalized_color", ""),
+                    "original_color": nd.get("original_color", ""),
+                    "original_size": nd.get("original_size", ""),
+                    "normalized_size": nd.get("normalized_size", ""),
+                    "gender": nd.get("gender", ""),
+                    "manufacturer_sku": nd.get("manufacturer_sku", ""),
+                    "method": nd.get("method", ""),
+                    "confidence": nd.get("confidence", 0),
+                    "taxonomy_candidates": nd.get("taxonomy_candidates", []),
+                }
+            )
 
-    return JsonResponse({
-        "products": results,
-        "total": total,
-    })
+    return JsonResponse(
+        {
+            "products": results,
+            "total": total,
+        }
+    )
 
 
 @require_POST
@@ -161,7 +155,13 @@ def normalization_save_api(request):
                 try:
                     dp = DealerProduct.objects.get(id=upd["id"])
 
-                    for field in ("product_type", "model_name", "normalized_category", "normalized_color", "normalized_size"):
+                    for field in (
+                        "product_type",
+                        "model_name",
+                        "normalized_category",
+                        "normalized_color",
+                        "normalized_size",
+                    ):
                         if field in upd:
                             setattr(dp, field, upd[field])
 
@@ -190,7 +190,15 @@ def normalization_save_api(request):
                     p = Product.objects.get(id=upd["id"])
                     nd = p.normalized_data or {}
 
-                    for field in ("product_type", "model_name", "normalized_category", "normalized_color", "normalized_size", "gender", "manufacturer_sku"):
+                    for field in (
+                        "product_type",
+                        "model_name",
+                        "normalized_category",
+                        "normalized_color",
+                        "normalized_size",
+                        "gender",
+                        "manufacturer_sku",
+                    ):
                         if field in upd:
                             nd[field] = upd[field]
 
@@ -267,5 +275,6 @@ def normalization_rerun_api(request):
         return JsonResponse({"success": True, "message": f"Відправлено на ре-нормалізацію ({len(ids)} шт.)"})
     except Exception as e:
         import traceback
+
         traceback.print_exc()
         return JsonResponse({"error": str(e)}, status=400)

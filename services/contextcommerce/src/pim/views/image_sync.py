@@ -31,6 +31,8 @@ def image_sync_dispatch_api(request):
 
         sync_images_task(source=source, dealer_code=dealer_code)
 
-        return JsonResponse({"status": "accepted", "message": f"Image sync ({source}) dispatched to background worker."})
+        return JsonResponse(
+            {"status": "accepted", "message": f"Image sync ({source}) dispatched to background worker."}
+        )
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
