@@ -203,7 +203,9 @@ class OpenAILLM(BaseModel):
             if request.max_output_tokens:
                 kwargs["max_completion_tokens"] = request.max_output_tokens
             # Use per-request reasoning_effort if provided, else config, else omit (API defaults to medium)
-            re_value = getattr(request, "reasoning_effort", None) or self._cfg.openai.reasoning_effort
+            re_value = (
+                getattr(request, "reasoning_effort", None) or self._cfg.openai.reasoning_effort
+            )
             if re_value:
                 kwargs["reasoning_effort"] = re_value
         else:
@@ -259,7 +261,9 @@ class OpenAILLM(BaseModel):
             logger.warning(
                 "OpenAI response finish_reason=%s (model=%s, text_len=%d). "
                 "If 'length', response was truncated — increase max_completion_tokens.",
-                finish_reason, self._model_name, len(text),
+                finish_reason,
+                self._model_name,
+                len(text),
             )
 
         usage_val = None

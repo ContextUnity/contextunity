@@ -149,7 +149,9 @@ class RLMBulkMatcher:
             "log_dir": self._log_dir,
             "tenant_id": self._tenant_id,
             "shield_key_name": "matcher_model",
-            "reasoning_effort": self._reasoning_effort if self._reasoning_effort != "none" else None,
+            "reasoning_effort": self._reasoning_effort
+            if self._reasoning_effort != "none"
+            else None,
         }
         if api_key:
             create_kwargs["api_key"] = api_key
@@ -220,11 +222,18 @@ class RLMBulkMatcher:
             "exact": len(exact_matches),
             "normalized": len(normalized_matches),
             "rlm": len(final_matched),
-            "match_rate": len([m for m in all_matches_deduped if m.site_id]) / max(len(supplier_products), 1),
+            "match_rate": len([m for m in all_matches_deduped if m.site_id])
+            / max(len(supplier_products), 1),
             "match_types": match_types,
-            "high_confidence": len([m for m in all_matches_deduped if m.confidence >= 0.9 and m.site_id]),
-            "medium_confidence": len([m for m in all_matches_deduped if 0.7 <= m.confidence < 0.9 and m.site_id]),
-            "low_confidence": len([m for m in all_matches_deduped if m.confidence < 0.7 and m.site_id]),
+            "high_confidence": len(
+                [m for m in all_matches_deduped if m.confidence >= 0.9 and m.site_id]
+            ),
+            "medium_confidence": len(
+                [m for m in all_matches_deduped if 0.7 <= m.confidence < 0.9 and m.site_id]
+            ),
+            "low_confidence": len(
+                [m for m in all_matches_deduped if m.confidence < 0.7 and m.site_id]
+            ),
             "total_tokens": total_tokens,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,

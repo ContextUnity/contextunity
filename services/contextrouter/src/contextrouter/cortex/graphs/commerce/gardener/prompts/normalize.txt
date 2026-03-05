@@ -10,6 +10,7 @@ For each product, extract:
 - **original_color**: The original color name as-is from the input.
 - **normalized_size**: Standardized size value.
 - **gender**: men / women / unisex / kids (infer from name if possible).
+- **extra**: (додатково) Будь-які слова, описи або характеристики з оригінальної назви товару, які не вдається чітко класифікувати у наведені вище поля. ВАЖЛИВО: Жодне слово з назви не повинно загубитися. Все, що не лягло в інші поля (наприклад, невідомі маркування, лімітовані версії, додаткові цифри чи описи) – ОБОВ'ЯЗКОВО складайте сюди через пробіл.
 
 ## Rules
 1. `manufacturer_sku`: ALWAYS prioritize the `sku` provided in the JSON input. It can be alphanumeric (e.g. 3A250150A, 4A220, 10-23b). Only extract from the product name if the input `sku` is missing or empty.
@@ -20,6 +21,7 @@ For each product, extract:
 6. Gender: look for keywords like "чоловіча/чол/men/мужская", "жіноча/жін/women/женская", "дитяча/kids".
 7. ACCURACY CRITICAL: Make sure the `id` in your JSON output exactly matches the `id` from the input array. DO NOT mix up products.
 8. BATCH CRITICAL: You MUST return exactly {product_count} results in the array, processing ALL input products. DO NOT omit any product!
+9. DUAL-INPUT CRITICAL: If an `oscar_name` is provided alongside `name`, it means the product is already matched to a canonical item. Your goal is to evaluate BOTH names and extract the structured fields from the BEST, MOST DESCRIPTIVE name (usually `oscar_name`, but grab any missing details or fallback to `name` if it's more complete).
 
 ## Taxonomy
 
@@ -53,6 +55,7 @@ Respond with a JSON object containing a "results" key with an array. Each elemen
       "original_color": "Nori",
       "normalized_size": "L",
       "gender": "men",
+      "extra": "Gore-tex Pro Shell 3L Lim. Ed.",
       "taxonomy_candidates": []
     }}
   ]

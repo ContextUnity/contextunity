@@ -146,7 +146,6 @@ class RegistrationMixin:
         if params.graph:
             graph_name = self._register_graph(params.project_id, params.graph)
 
-
         await self._persist_registration(params.project_id, unit.payload)
 
         # ── Per-registration stream secret (one-time use) ──────────
@@ -271,7 +270,8 @@ class RegistrationMixin:
                     build_gardener_graph,
                 )
 
-                builder = lambda _config=config: build_gardener_graph(_config)
+                def builder(_config=config):
+                    return build_gardener_graph(_config)
             elif template == "dispatcher":
                 from contextrouter.cortex.graphs.dispatcher_agent import (
                     build_dispatcher_graph,

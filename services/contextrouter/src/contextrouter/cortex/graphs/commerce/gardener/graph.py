@@ -14,9 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from langgraph.graph import END, START, StateGraph
-
 from contextcore import get_context_unit_logger
+from langgraph.graph import END, START, StateGraph
 
 from .state import GardenerState
 
@@ -36,17 +35,18 @@ def build_gardener_graph(config: dict) -> Any:
 
     model_key = config.get("model_key", "")
     reasoning_effort = config.get("reasoning_effort", "none") or "none"
-    fallback_keys = config.get("fallback_keys")
+    config.get("fallback_keys")
 
     if not model_key:
         logger.error(
-            "Gardener graph config missing 'model_key' — "
-            "check Commerce registration. config=%s", config,
+            "Gardener graph config missing 'model_key' — check Commerce registration. config=%s",
+            config,
         )
 
     logger.info(
         "Building gardener graph: model=%s, reasoning=%s",
-        model_key, reasoning_effort,
+        model_key,
+        reasoning_effort,
     )
 
     # Create nodes with config baked in (closure pattern)

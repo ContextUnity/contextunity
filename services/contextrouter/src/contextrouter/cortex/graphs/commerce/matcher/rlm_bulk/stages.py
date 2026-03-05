@@ -28,7 +28,11 @@ def run_exact_match_stage(
     unmatched = []
 
     # Build exact matching indices
-    site_skus = {str(p.get("manufacturer_sku", "")).strip().lower(): p for p in site_products if p.get("manufacturer_sku")}
+    site_skus = {
+        str(p.get("manufacturer_sku", "")).strip().lower(): p
+        for p in site_products
+        if p.get("manufacturer_sku")
+    }
     site_eans = {str(p.get("upc", "")).strip().lower(): p for p in site_products if p.get("upc")}
 
     for supplier in supplier_products:

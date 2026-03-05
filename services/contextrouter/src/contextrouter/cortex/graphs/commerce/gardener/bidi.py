@@ -5,6 +5,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+
 class GardenerBiDi:
     """BiDi client for Gardener → Commerce communication."""
 
@@ -21,7 +22,10 @@ class GardenerBiDi:
         return res if isinstance(res, dict) else {}
 
     async def export_normalized_examples(
-        self, brand: str, source: str, limit: int = 10,
+        self,
+        brand: str,
+        source: str,
+        limit: int = 10,
     ) -> list[dict[str, Any]]:
         """Fetch already-normalized products as few-shot examples.
 
@@ -67,7 +71,9 @@ class GardenerBiDi:
             return []
 
     async def update_normalized_products(
-        self, updates: list[dict[str, Any]], source: str,
+        self,
+        updates: list[dict[str, Any]],
+        source: str,
     ) -> int:
         """Write normalization results back to Commerce DB."""
         try:

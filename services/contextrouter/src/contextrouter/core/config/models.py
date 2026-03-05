@@ -106,8 +106,6 @@ class RouterConfig(BaseModel):
     brain_index_tools: bool = False
 
 
-
-
 class NewsEngineConfig(BaseModel):
     """Configuration for News Engine graph.
 

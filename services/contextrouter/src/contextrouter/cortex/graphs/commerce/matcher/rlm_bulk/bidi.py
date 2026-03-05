@@ -7,11 +7,13 @@ from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
+
 class BiDiClient:
     """Wrapper for BiDi streaming execution to manage RLM bulk tasks."""
 
     def __init__(self, run_id: str):
         from contextrouter.service.stream_executors import get_stream_executor_manager
+
         self._manager = get_stream_executor_manager()
         self.run_id = run_id
 

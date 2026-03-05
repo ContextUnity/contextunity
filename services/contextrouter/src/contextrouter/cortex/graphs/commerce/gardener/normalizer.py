@@ -100,7 +100,8 @@ def _build_size_index(taxonomy: dict) -> dict[str, str]:
 
 
 def run_deterministic_pass(
-    products: list[dict], taxonomy: dict,
+    products: list[dict],
+    taxonomy: dict,
 ) -> list[dict]:
     """Resolve colors and sizes using taxonomy synonym matching."""
     results = []
@@ -113,11 +114,7 @@ def run_deterministic_pass(
         result = {"id": product.get("id"), "method": "deterministic"}
 
         # Try to resolve color
-        raw_color = (
-            product.get("params_color")
-            or product.get("params", {}).get("color")
-            or ""
-        )
+        raw_color = product.get("params_color") or product.get("params", {}).get("color") or ""
         if raw_color:
             canonical = color_synonyms.get(raw_color.lower().strip())
             if canonical:
@@ -125,11 +122,7 @@ def run_deterministic_pass(
                 result["original_color"] = raw_color.strip()
 
         # Try to resolve size
-        raw_size = (
-            product.get("params_size")
-            or product.get("params", {}).get("size")
-            or ""
-        )
+        raw_size = product.get("params_size") or product.get("params", {}).get("size") or ""
         if raw_size:
             canonical = size_synonyms.get(raw_size.lower().strip())
             if canonical:
@@ -140,6 +133,7 @@ def run_deterministic_pass(
         results.append(result)
 
     return results
+
 
 def prepare_llm_payload(
     products: list[dict],
@@ -153,10 +147,7 @@ def prepare_llm_payload(
 
     colors_list = taxonomy.get("colors", [])
     if isinstance(colors_list, list):
-        colors_str = ", ".join(
-            c if isinstance(c, str) else c.get("name", "")
-            for c in colors_list
-        )
+        colors_str = ", ".join(c if isinstance(c, str) else c.get("name", "") for c in colors_list)
     else:
         colors_str = str(colors_list)
 
@@ -165,25 +156,22 @@ def prepare_llm_payload(
         cat_parts = []
         for c in categories_list:
             if isinstance(c, str):
-                cat_parts.append(f"- slug=\"{c}\"")
+                cat_parts.append(f'- slug="{c}"')
             elif isinstance(c, dict):
                 slug = c.get("slug", "")
                 name = c.get("name", "")
                 if slug:
                     if name and name != slug:
-                        cat_parts.append(f"- slug=\"{slug}\" // name=\"{name}\"")
+                        cat_parts.append(f'- slug="{slug}" // name="{name}"')
                     else:
-                        cat_parts.append(f"- slug=\"{slug}\"")
+                        cat_parts.append(f'- slug="{slug}"')
         categories_str = "\n".join(cat_parts)
     else:
         categories_str = str(categories_list)
 
     sizes_list = taxonomy.get("sizes", [])
     if isinstance(sizes_list, list):
-        sizes_str = ", ".join(
-            c if isinstance(c, str) else c.get("name", "")
-            for c in sizes_list
-        )
+        sizes_str = ", ".join(c if isinstance(c, str) else c.get("name", "") for c in sizes_list)
     else:
         sizes_str = str(sizes_list)
 
@@ -205,8 +193,7 @@ def prepare_llm_payload(
             )
         examples_section = (
             "## Examples of already-normalized products for this brand:\n\n"
-            "| Name | Result |\n|------|--------|\n"
-            + "\n".join(example_rows)
+            "| Name | Result |\n|------|--------|\n" + "\n".join(example_rows)
         )
     else:
         examples_section = ""
@@ -231,6 +218,7 @@ def prepare_llm_payload(
         item = {
             "id": product.get("id"),
             "name": product.get("name", ""),
+            "oscar_name": product.get("oscar_name", ""),
             "brand": product.get("brand", ""),
             "category": product.get("category", ""),
             "variant": product.get("variant", ""),
@@ -297,7 +285,9 @@ async def run_llm_pass(
 
         logger.info(
             "LLM raw response (%d chars, model=%s): %s",
-            len(content), model_key, content[:300],
+            len(content),
+            model_key,
+            content[:300],
         )
 
         results = _parse_json_response(content)
@@ -316,7 +306,8 @@ async def run_llm_pass(
 
 
 def merge_results(
-    deterministic: list[dict], llm: list[dict],
+    deterministic: list[dict],
+    llm: list[dict],
 ) -> list[dict]:
     """Merge deterministic color/size results with LLM extraction results."""
     det_map = {r["id"]: r for r in deterministic}
@@ -331,27 +322,27 @@ def merge_results(
 
         result = {"id": product_id}
 
-        # LLM provides product_type, model_name, manufacturer_sku, gender, category
-        for field in ("product_type", "model_name", "manufacturer_sku",
-                      "normalized_category", "gender", "taxonomy_candidates"):
+        # LLM provides product_type, model_name, manufacturer_sku, gender, category, extra
+        for field in (
+            "product_type",
+            "model_name",
+            "manufacturer_sku",
+            "normalized_category",
+            "gender",
+            "taxonomy_candidates",
+            "extra",
+        ):
             if field in llm_result:
                 result[field] = llm_result[field]
 
         # Color: prefer deterministic, fallback to LLM
-        result["normalized_color"] = (
-            det.get("normalized_color")
-            or llm_result.get("normalized_color")
+        result["normalized_color"] = det.get("normalized_color") or llm_result.get(
+            "normalized_color"
         )
-        result["original_color"] = (
-            det.get("original_color")
-            or llm_result.get("original_color")
-        )
+        result["original_color"] = det.get("original_color") or llm_result.get("original_color")
 
         # Size: prefer deterministic, fallback to LLM
-        result["normalized_size"] = (
-            det.get("normalized_size")
-            or llm_result.get("normalized_size")
-        )
+        result["normalized_size"] = det.get("normalized_size") or llm_result.get("normalized_size")
 
         # Method tracking
         if det.get("normalized_color") or det.get("normalized_size"):

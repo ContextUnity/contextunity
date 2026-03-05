@@ -71,6 +71,7 @@ class Registry(Generic[TItem]):
 @dataclass(frozen=True)
 class ModelKey:
     """Represents a provider/name combination for a model."""
+
     provider: str
     name: str
 

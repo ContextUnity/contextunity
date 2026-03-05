@@ -16,7 +16,6 @@ from langgraph.graph import END, StateGraph
 
 from contextrouter.core.registry import register_graph
 
-
 from .lexicon import create_lexicon_subgraph
 from .matcher import create_matcher_subgraph
 from .state import CommerceState

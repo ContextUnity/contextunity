@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 class ModelRegistry:
     """Registry for AI models."""
+
     def __init__(self) -> None:
         # Lazy builtin import maps: keep startup fast and avoid importing optional deps.
         self._llms: Registry[type[BaseModel]] = Registry(name="llms", builtin_map=BUILTIN_LLMS)
@@ -68,15 +69,17 @@ class ModelRegistry:
             )
         cls = self._llms.get(k)
 
-
         # intercept and process tenant_id/shield_key_name for api_key retrieval
         tenant_id = kwargs.pop("tenant_id", None)
         if tenant_id and "api_key" not in kwargs:
             purpose = kwargs.pop("shield_key_name", None)
             provider = k.split("/")[0]
-            shield_path = f"{tenant_id}/api_keys/{purpose}" if purpose else f"{tenant_id}/api_keys/{provider}"
+            shield_path = (
+                f"{tenant_id}/api_keys/{purpose}" if purpose else f"{tenant_id}/api_keys/{provider}"
+            )
             try:
                 from contextrouter.service.shield_client import shield_get_secret
+
                 secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
                 if secret_val:
                     kwargs["api_key"] = secret_val

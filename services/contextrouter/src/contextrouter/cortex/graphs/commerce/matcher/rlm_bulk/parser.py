@@ -96,7 +96,9 @@ def parse_rlm_response(response_text: str, out_path: str = "") -> list[ProductMa
     return matches
 
 
-def deduplicate_matches(matches: list[ProductMatch]) -> tuple[list[ProductMatch], list[ProductMatch]]:
+def deduplicate_matches(
+    matches: list[ProductMatch],
+) -> tuple[list[ProductMatch], list[ProductMatch]]:
     """Deduplicate matches: enforce strict 1:1 matching.
 
     Returns:

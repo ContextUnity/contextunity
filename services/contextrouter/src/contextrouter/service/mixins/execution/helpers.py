@@ -88,7 +88,9 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
     """
     logger.info(
         "resolve_graph: name=%s, tenant=%s, project_graphs keys=%s, registry=%s",
-        graph_name, tenant_id, list(project_graphs.keys()),
+        graph_name,
+        tenant_id,
+        list(project_graphs.keys()),
         graph_registry.has(graph_name),
     )
     if not graph_registry.has(graph_name):
