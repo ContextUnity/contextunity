@@ -439,9 +439,17 @@ def register(mcp):
 
             # ── Load supplier products (values only, no ORM objects) ──
             sup_fields = [
-                "id", "name", "sku", "ean", "brand__name", 
-                "product_type", "model_name", "normalized_category", 
-                "normalized_color", "normalized_size", "enrichment"
+                "id",
+                "name",
+                "sku",
+                "ean",
+                "brand__name",
+                "product_type",
+                "model_name",
+                "normalized_category",
+                "normalized_color",
+                "normalized_size",
+                "enrichment",
             ]
             sup_qs = DealerProduct.objects.filter(
                 canonical_product__isnull=True,
@@ -465,7 +473,7 @@ def register(mcp):
                 combined = f"{row['name']} {row['sku'] or ''}"
                 gardener = (row["enrichment"] or {}).get("gardener", {})
                 gender = gardener.get("gender", "")
-                
+
                 sup_by_brand[brand_name].append(
                     {
                         "id": row["id"],
@@ -502,7 +510,7 @@ def register(mcp):
                 combined = f"{title} {upc} {parent_title}"
 
                 nd = row["normalized_data"] or {}
-                
+
                 entry = {
                     "id": row["id"],
                     "tokens": _tokenize(combined),
@@ -562,12 +570,12 @@ def register(mcp):
                     if not best_id and cand["n_cat"] and cand["n_model"] and cand["n_type"]:
                         for site in brand_sites:
                             if (
-                                site["n_cat"] == cand["n_cat"] and
-                                site["n_model"] == cand["n_model"] and
-                                site["n_type"] == cand["n_type"] and
-                                site["n_color"] == cand["n_color"] and
-                                site["n_size"] == cand["n_size"] and
-                                site["n_gender"] == cand["n_gender"]
+                                site["n_cat"] == cand["n_cat"]
+                                and site["n_model"] == cand["n_model"]
+                                and site["n_type"] == cand["n_type"]
+                                and site["n_color"] == cand["n_color"]
+                                and site["n_size"] == cand["n_size"]
+                                and site["n_gender"] == cand["n_gender"]
                             ):
                                 best_id = site["id"]
                                 best_score = 0.99

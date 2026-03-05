@@ -207,8 +207,20 @@ def register(mcp):
             else:
                 pd.DataFrame(
                     columns=[
-                        "id", "supplier_id", "dealer_code", "sku", "ean", "name", "brand", "category",
-                        "product_type", "model_name", "normalized_category", "normalized_color", "normalized_size", "gender"
+                        "id",
+                        "supplier_id",
+                        "dealer_code",
+                        "sku",
+                        "ean",
+                        "name",
+                        "brand",
+                        "category",
+                        "product_type",
+                        "model_name",
+                        "normalized_category",
+                        "normalized_color",
+                        "normalized_size",
+                        "gender",
                     ]
                 ).to_parquet(b1, index=False)
             b1.seek(0)
@@ -241,8 +253,17 @@ def register(mcp):
             else:
                 pd.DataFrame(
                     columns=[
-                        "id", "site_id", "upc", "title", "brand",
-                        "product_type", "model_name", "normalized_category", "normalized_color", "normalized_size", "gender"
+                        "id",
+                        "site_id",
+                        "upc",
+                        "title",
+                        "brand",
+                        "product_type",
+                        "model_name",
+                        "normalized_category",
+                        "normalized_color",
+                        "normalized_size",
+                        "gender",
                     ]
                 ).to_parquet(b2, index=False)
             b2.seek(0)

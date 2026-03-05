@@ -15,7 +15,6 @@ urlpatterns = [
     path("normalization/api/", views.normalization_api, name="normalization_api"),
     path("normalization/api/save/", views.normalization_save_api, name="normalization_save_api"),
     path("normalization/api/rerun/", views.normalization_rerun_api, name="normalization_rerun_api"),
-    
     # Stock (DealerProducts — supplier stock & prices)
     path("stock/", views.stock_list_view, name="stock"),
     path("stock/api/", views.stock_api, name="stock_api"),

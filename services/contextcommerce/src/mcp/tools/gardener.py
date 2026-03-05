@@ -53,7 +53,9 @@ def register(mcp):
         """
         logger.info(
             "export_normalized_examples | brand=%s source=%s limit=%d",
-            brand, source, limit,
+            brand,
+            source,
+            limit,
         )
 
         @sync_to_async
@@ -86,7 +88,11 @@ def register(mcp):
         """
         logger.info(
             "export_products_for_normalization | brand=%s source=%s only_new=%s limit=%d ids=%s",
-            brand, source, only_new, limit, len(ids or []),
+            brand,
+            source,
+            only_new,
+            limit,
+            len(ids or []),
         )
 
         @sync_to_async
@@ -121,7 +127,8 @@ def register(mcp):
 
         logger.info(
             "update_normalized_products | source=%s count=%d",
-            source, len(updates),
+            source,
+            len(updates),
         )
 
         @sync_to_async
@@ -132,6 +139,3 @@ def register(mcp):
 
         updated = await do_update()
         return {"updated": updated}
-
-
-

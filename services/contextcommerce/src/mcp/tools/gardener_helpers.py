@@ -7,14 +7,14 @@ logger = logging.getLogger(__name__)
 
 def get_dealer_examples(brand: str, limit: int) -> list[dict]:
     """Get already-normalized DealerProducts as few-shot examples.
-    
-    Mixes Oscar products (gold standard) as the primary examples, 
+
+    Mixes Oscar products (gold standard) as the primary examples,
     and fills the rest with high-confidence dealer products.
     """
     from src.harvester.models import DealerProduct
 
     examples = get_oscar_examples(brand, limit=limit)
-    
+
     if len(examples) < limit:
         qs = DealerProduct.objects.filter(
             enrichment__contains={"gardener": {"version": "2.0"}},
@@ -25,21 +25,23 @@ def get_dealer_examples(brand: str, limit: int) -> list[dict]:
 
         qs = qs.order_by("-enrichment__gardener__confidence", "-updated_at")
 
-        for dp in qs[:(limit - len(examples))]:
+        for dp in qs[: (limit - len(examples))]:
             gardener_data = (dp.enrichment or {}).get("gardener", {})
-            examples.append({
-                "name": dp.name,
-                "brand": dp.brand.name if dp.brand else "",
-                "variant": dp.variant or "",
-                "product_type": dp.product_type or "",
-                "model_name": dp.model_name or "",
-                "normalized_category": dp.normalized_category or "",
-                "normalized_color": dp.normalized_color or "",
-                "original_color": gardener_data.get("original_color", ""),
-                "normalized_size": dp.normalized_size or "",
-                "gender": gardener_data.get("gender", ""),
-                "manufacturer_sku": gardener_data.get("manufacturer_sku", ""),
-            })
+            examples.append(
+                {
+                    "name": dp.name,
+                    "brand": dp.brand.name if dp.brand else "",
+                    "variant": dp.variant or "",
+                    "product_type": dp.product_type or "",
+                    "model_name": dp.model_name or "",
+                    "normalized_category": dp.normalized_category or "",
+                    "normalized_color": dp.normalized_color or "",
+                    "original_color": gardener_data.get("original_color", ""),
+                    "normalized_size": dp.normalized_size or "",
+                    "gender": gardener_data.get("gender", ""),
+                    "manufacturer_sku": gardener_data.get("manufacturer_sku", ""),
+                }
+            )
 
     return examples
 
@@ -62,19 +64,21 @@ def get_oscar_examples(brand: str, limit: int) -> list[dict]:
     examples = []
     for p in qs[:limit]:
         nd = p.normalized_data or {}
-        examples.append({
-            "name": p.title,
-            "brand": p.brand.name if p.brand else "",
-            "variant": getattr(p, "canonical_variant", "") or "",
-            "product_type": nd.get("product_type", ""),
-            "model_name": nd.get("model_name", ""),
-            "normalized_category": nd.get("normalized_category", ""),
-            "normalized_color": nd.get("normalized_color", ""),
-            "original_color": nd.get("original_color", ""),
-            "normalized_size": nd.get("normalized_size", ""),
-            "gender": nd.get("gender", ""),
-            "manufacturer_sku": nd.get("manufacturer_sku", ""),
-        })
+        examples.append(
+            {
+                "name": p.title,
+                "brand": p.brand.name if p.brand else "",
+                "variant": getattr(p, "canonical_variant", "") or "",
+                "product_type": nd.get("product_type", ""),
+                "model_name": nd.get("model_name", ""),
+                "normalized_category": nd.get("normalized_category", ""),
+                "normalized_color": nd.get("normalized_color", ""),
+                "original_color": nd.get("original_color", ""),
+                "normalized_size": nd.get("normalized_size", ""),
+                "gender": nd.get("gender", ""),
+                "manufacturer_sku": nd.get("manufacturer_sku", ""),
+            }
+        )
 
     return examples
 
@@ -83,7 +87,7 @@ def get_dealer_products(brand: str, only_new: bool, limit: int, ids: list[int] |
     """Get DealerProducts for normalization."""
     from src.harvester.models import DealerProduct
 
-    qs = DealerProduct.objects.select_related("brand", "dealer")
+    qs = DealerProduct.objects.select_related("brand", "dealer", "canonical_product")
 
     if ids:
         qs = qs.filter(id__in=ids)
@@ -98,16 +102,19 @@ def get_dealer_products(brand: str, only_new: bool, limit: int, ids: list[int] |
     products = []
     for dp in qs[:limit]:
         params = dp.params or {}
-        products.append({
-            "id": dp.id,
-            "name": dp.name,
-            "brand": dp.brand.name if dp.brand else "",
-            "category": getattr(dp, "category", "") or "",
-            "variant": dp.variant or "",
-            "sku": dp.sku,
-            "params_color": params.get("color") or params.get("ua_color") or "",
-            "params_size": params.get("size") or "",
-        })
+        products.append(
+            {
+                "id": dp.id,
+                "name": dp.name,
+                "oscar_name": dp.canonical_product.title if dp.canonical_product else "",
+                "brand": dp.brand.name if dp.brand else "",
+                "category": getattr(dp, "category", "") or "",
+                "variant": dp.variant or "",
+                "sku": dp.sku,
+                "params_color": params.get("color") or params.get("ua_color") or "",
+                "params_size": params.get("size") or "",
+            }
+        )
 
     return products
 
@@ -131,16 +138,18 @@ def get_oscar_products(brand: str, only_new: bool, limit: int, ids: list[int] | 
     products = []
     for p in qs[:limit]:
         cat = p.categories.first()
-        products.append({
-            "id": p.id,
-            "name": p.title,
-            "brand": p.brand.name if p.brand else "",
-            "category": cat.name if cat else "",
-            "variant": getattr(p, "canonical_variant", "") or "",
-            "sku": getattr(p, "manufacturer_sku", "") or "",
-            "params_color": "",
-            "params_size": "",
-        })
+        products.append(
+            {
+                "id": p.id,
+                "name": p.title,
+                "brand": p.brand.name if p.brand else "",
+                "category": cat.name if cat else "",
+                "variant": getattr(p, "canonical_variant", "") or "",
+                "sku": getattr(p, "manufacturer_sku", "") or "",
+                "params_color": "",
+                "params_size": "",
+            }
+        )
 
     return products
 
@@ -156,8 +165,7 @@ def update_dealer_products(updates: list[dict]) -> int:
             update_fields = []
 
             # Direct fields
-            for field in ("product_type", "model_name", "normalized_category",
-                          "normalized_color", "normalized_size"):
+            for field in ("product_type", "model_name", "normalized_category", "normalized_color", "normalized_size"):
                 value = update.get(field)
                 if value:
                     setattr(dp, field, value)
@@ -194,9 +202,17 @@ def update_oscar_products(updates: list[dict]) -> int:
             p = Product.objects.get(id=update["id"])
 
             nd = p.normalized_data or {}
-            for field in ("product_type", "model_name", "manufacturer_sku",
-                          "normalized_category", "normalized_color",
-                          "original_color", "normalized_size", "gender"):
+            for field in (
+                "product_type",
+                "model_name",
+                "manufacturer_sku",
+                "normalized_category",
+                "normalized_color",
+                "original_color",
+                "normalized_size",
+                "gender",
+                "extra",
+            ):
                 value = update.get(field) or update.get("enrichment_gardener", {}).get(field)
                 if value and not nd.get(field):
                     # Don't overwrite existing values

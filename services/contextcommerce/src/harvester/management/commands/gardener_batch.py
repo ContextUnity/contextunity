@@ -1,6 +1,7 @@
 """
 Trigger Gardener v2 Agent via Batch API from CLI.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +11,7 @@ from django.core.management.base import BaseCommand
 
 logger = logging.getLogger(__name__)
 
+
 class Command(BaseCommand):
     help = "Trigger Gardener v2 Batch Normalization (via Router gRPC and OpenAI Batch API)"
 
@@ -18,8 +20,14 @@ class Command(BaseCommand):
         parser.add_argument("--source", choices=["dealer", "oscar"], default="dealer")
         parser.add_argument("--export", action="store_true", help="Export products to Batch API (returns Batch Job ID)")
         parser.add_argument("--status", type=str, help="Check status of a given Batch Job ID")
-        parser.add_argument("--import", dest="import_batch", type=str, help="Import results of a completed Batch Job ID")
-        parser.add_argument("--clear", action="store_true", help="Clear previous normalization marks to force a clean re-run before export")
+        parser.add_argument(
+            "--import", dest="import_batch", type=str, help="Import results of a completed Batch Job ID"
+        )
+        parser.add_argument(
+            "--clear",
+            action="store_true",
+            help="Clear previous normalization marks to force a clean re-run before export",
+        )
 
     def handle(self, *args, **options):
         brand = options["brand"]
@@ -61,23 +69,30 @@ class Command(BaseCommand):
                     return
 
                 if clear:
+
                     def _do_clear():
                         self.stdout.write(self.style.WARNING(f"Clearing old gardener marks for {brand} ({source})..."))
                         if source == "dealer":
                             from src.harvester.models import DealerProduct
-                            dps = DealerProduct.objects.filter(brand__name__iexact=brand, enrichment__gardener__version="2.0")
+
+                            dps = DealerProduct.objects.filter(
+                                brand__name__iexact=brand, enrichment__gardener__version="2.0"
+                            )
                             updated = []
                             for dp in dps:
                                 if "gardener" in dp.enrichment and "version" in dp.enrichment["gardener"]:
                                     del dp.enrichment["gardener"]["version"]
                                 updated.append(dp)
                             if updated:
-                                DealerProduct.objects.bulk_update(updated, ['enrichment'])
+                                DealerProduct.objects.bulk_update(updated, ["enrichment"])
                                 self.stdout.write(self.style.SUCCESS(f"Cleared {len(updated)} dealer products."))
                         else:
                             from django.apps import apps
+
                             Product = apps.get_model("catalogue", "Product")
-                            ops = Product.objects.filter(brand__name__iexact=brand, normalized_data__gardener_version="2.0")
+                            ops = Product.objects.filter(
+                                brand__name__iexact=brand, normalized_data__gardener_version="2.0"
+                            )
                             updated = []
                             for op in ops:
                                 nd = op.normalized_data or {}
@@ -86,22 +101,23 @@ class Command(BaseCommand):
                                 op.normalized_data = nd
                                 updated.append(op)
                             if updated:
-                                Product.objects.bulk_update(updated, ['normalized_data'])
+                                Product.objects.bulk_update(updated, ["normalized_data"])
                                 self.stdout.write(self.style.SUCCESS(f"Cleared {len(updated)} oscar products."))
-                    
+
                     from asgiref.sync import sync_to_async
+
                     await sync_to_async(_do_clear)()
 
                 self.stdout.write(self.style.WARNING(f"Submitting batch job for {brand} ({source})..."))
                 payload["brand"] = brand
                 payload["execution_mode"] = "batch_submit"
                 payload["batch_size"] = 50000  # huge batch to get everything
-                
+
             elif status_id:
                 self.stdout.write(f"Checking status for Job ID: {status_id}...")
                 payload["execution_mode"] = "batch_status"
                 payload["batch_job_id"] = status_id
-                
+
             elif import_id:
                 self.stdout.write(self.style.WARNING(f"Importing batch results for Job ID: {import_id} ({source})..."))
                 payload["execution_mode"] = "batch_import"
@@ -113,37 +129,47 @@ class Command(BaseCommand):
                     payload=payload,
                     tenant_id=tenant_id,
                 )
-                
+
                 # Format output nicely for console
                 stats = res.get("stats", {})
                 batch_info = res.get("batch_info", {})
                 errors = res.get("errors", [])
-                
+
                 if errors:
                     for err in errors:
                         self.stdout.write(self.style.ERROR(f"Error: {err}"))
-                        
+
                 if do_export:
                     job_id = batch_info.get("job_id")
                     if job_id:
-                        self.stdout.write(self.style.SUCCESS(f"\nBatch Job Successfully Created!\n[BATCH_JOB_ID: {job_id}]\n"))
+                        self.stdout.write(
+                            self.style.SUCCESS(f"\nBatch Job Successfully Created!\n[BATCH_JOB_ID: {job_id}]\n")
+                        )
                         self.stdout.write(f"Check status with: python manage.py gardener_batch --status {job_id}")
-                        self.stdout.write(f"Import later with: python manage.py gardener_batch --source {source} --import {job_id}")
+                        self.stdout.write(
+                            f"Import later with: python manage.py gardener_batch --source {source} --import {job_id}"
+                        )
                     else:
                         self.stdout.write(self.style.WARNING(f"No Batch ID generated. Response: {res}"))
 
                 elif status_id:
-                    self.stdout.write(self.style.SUCCESS(f"\nBatch Job Information:"))
+                    self.stdout.write(self.style.SUCCESS("\nBatch Job Information:"))
                     self.stdout.write(f"  ID: {batch_info.get('id')}")
                     self.stdout.write(f"  Status: {batch_info.get('status')}")
-                    counts = batch_info.get('request_counts', {})
+                    counts = batch_info.get("request_counts", {})
                     if counts:
-                        self.stdout.write(f"  Progress: Completed={counts.get('completed', 0)}, Failed={counts.get('failed', 0)}, Total={counts.get('total', 0)}")
-                        
+                        self.stdout.write(
+                            f"  Progress: Completed={counts.get('completed', 0)}, Failed={counts.get('failed', 0)}, Total={counts.get('total', 0)}"
+                        )
+
                 elif import_id:
-                    self.stdout.write(self.style.SUCCESS(f"\nImport Complete!"))
+                    self.stdout.write(self.style.SUCCESS("\nImport Complete!"))
                     self.stdout.write(f"Stats: {stats}")
                     if batch_info.get("imported"):
-                        self.stdout.write(self.style.SUCCESS(f"Successfully processed {batch_info.get('imported')} products from the batch results."))
+                        self.stdout.write(
+                            self.style.SUCCESS(
+                                f"Successfully processed {batch_info.get('imported')} products from the batch results."
+                            )
+                        )
 
         asyncio.run(_run())

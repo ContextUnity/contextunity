@@ -80,19 +80,14 @@ class Command(BaseCommand):
         dry_run = options.get("dry_run")
 
         if not brand and not dealer and not normalize_all:
-            self.stderr.write(
-                self.style.ERROR("Specify --brand <name>, --dealer <code>, or --all")
-            )
+            self.stderr.write(self.style.ERROR("Specify --brand <name>, --dealer <code>, or --all"))
             return
 
         # Resolve metadata directory
         metadata_dir = self._resolve_metadata_dir(project_dir)
         if not metadata_dir:
             self.stderr.write(
-                self.style.ERROR(
-                    "Cannot find metadata directory. "
-                    "Set --project or PROJECT_DIR env variable."
-                )
+                self.style.ERROR("Cannot find metadata directory. Set --project or PROJECT_DIR env variable.")
             )
             return
 
@@ -110,13 +105,9 @@ class Command(BaseCommand):
         )
 
         if source == "dealer":
-            self._normalize_dealer_products(
-                normalizer, brand, dealer, normalize_all, force, batch_size, dry_run
-            )
+            self._normalize_dealer_products(normalizer, brand, dealer, normalize_all, force, batch_size, dry_run)
         else:
-            self._normalize_oscar_products(
-                normalizer, brand, normalize_all, force, batch_size, dry_run
-            )
+            self._normalize_oscar_products(normalizer, brand, normalize_all, force, batch_size, dry_run)
 
     def _resolve_metadata_dir(self, project_dir: str) -> Path | None:
         """Find the metadata directory with taxonomy YAML files."""
@@ -177,24 +168,24 @@ class Command(BaseCommand):
         candidates_found = 0
 
         for batch_start in range(0, total, batch_size):
-            batch_qs = qs.select_related("dealer", "brand")[
-                batch_start : batch_start + batch_size
-            ]
+            batch_qs = qs.select_related("dealer", "brand")[batch_start : batch_start + batch_size]
 
             products = []
             for dp in batch_qs:
                 params = dp.params or {}
-                products.append({
-                    "id": dp.id,
-                    "source": "dealer",
-                    "name": dp.name,
-                    "variant": dp.variant or "",
-                    "brand": dp.brand.name if dp.brand else "",
-                    "category": dp.category if hasattr(dp, "category") else "",
-                    "params_color": params.get("color") or params.get("ua_color") or "",
-                    "params_size": params.get("size") or "",
-                    "sku": dp.sku,
-                })
+                products.append(
+                    {
+                        "id": dp.id,
+                        "source": "dealer",
+                        "name": dp.name,
+                        "variant": dp.variant or "",
+                        "brand": dp.brand.name if dp.brand else "",
+                        "category": dp.category if hasattr(dp, "category") else "",
+                        "params_color": params.get("color") or params.get("ua_color") or "",
+                        "params_size": params.get("size") or "",
+                        "sku": dp.sku,
+                    }
+                )
 
             resolved, needs_llm = normalizer.normalize(products)
             all_results = resolved + needs_llm
@@ -207,9 +198,7 @@ class Command(BaseCommand):
                         else f"? ({result.original_color or 'none'})"
                     )
                     size_str = result.normalized_size or "?"
-                    self.stdout.write(
-                        f"  [{result.id}] color={color_str} size={size_str}"
-                    )
+                    self.stdout.write(f"  [{result.id}] color={color_str} size={size_str}")
                     continue
 
                 # Update DealerProduct
@@ -229,11 +218,13 @@ class Command(BaseCommand):
                 # Update enrichment metadata
                 enrichment = dp_obj.enrichment or {}
                 gardener_data = enrichment.get("gardener", {})
-                gardener_data.update({
-                    "version": "2.0",
-                    "method": result.method,
-                    "confidence": result.confidence,
-                })
+                gardener_data.update(
+                    {
+                        "version": "2.0",
+                        "method": result.method,
+                        "confidence": result.confidence,
+                    }
+                )
                 if result.original_color:
                     gardener_data["original_color"] = result.original_color
                 if result.taxonomy_candidates:
@@ -248,10 +239,7 @@ class Command(BaseCommand):
 
                 processed += 1
 
-            self.stdout.write(
-                f"  Batch {batch_start // batch_size + 1}: "
-                f"{len(all_results)} products processed"
-            )
+            self.stdout.write(f"  Batch {batch_start // batch_size + 1}: {len(all_results)} products processed")
 
         if dry_run:
             self.stdout.write(self.style.WARNING(f"DRY RUN: would process {total} products"))
@@ -298,23 +286,23 @@ class Command(BaseCommand):
         sizes_resolved = 0
 
         for batch_start in range(0, total, batch_size):
-            batch_qs = qs.select_related("brand")[
-                batch_start : batch_start + batch_size
-            ]
+            batch_qs = qs.select_related("brand")[batch_start : batch_start + batch_size]
 
             products = []
             for p in batch_qs:
-                products.append({
-                    "id": p.id,
-                    "source": "oscar",
-                    "name": p.title,
-                    "variant": getattr(p, "canonical_variant", "") or "",
-                    "brand": p.brand.name if p.brand else "",
-                    "category": "",  # Oscar has M2M categories, handled differently
-                    "params_color": "",  # Oscar doesn't have params.color
-                    "params_size": "",
-                    "sku": getattr(p, "manufacturer_sku", "") or "",
-                })
+                products.append(
+                    {
+                        "id": p.id,
+                        "source": "oscar",
+                        "name": p.title,
+                        "variant": getattr(p, "canonical_variant", "") or "",
+                        "brand": p.brand.name if p.brand else "",
+                        "category": "",  # Oscar has M2M categories, handled differently
+                        "params_color": "",  # Oscar doesn't have params.color
+                        "params_size": "",
+                        "sku": getattr(p, "manufacturer_sku", "") or "",
+                    }
+                )
 
             resolved, needs_llm = normalizer.normalize(products)
             all_results = resolved + needs_llm
@@ -322,8 +310,7 @@ class Command(BaseCommand):
             for result in all_results:
                 if dry_run:
                     self.stdout.write(
-                        f"  [{result.id}] color={result.normalized_color or '?'} "
-                        f"size={result.normalized_size or '?'}"
+                        f"  [{result.id}] color={result.normalized_color or '?'} size={result.normalized_size or '?'}"
                     )
                     continue
 
@@ -344,17 +331,13 @@ class Command(BaseCommand):
                 p_obj.save(update_fields=["normalized_data"])
                 processed += 1
 
-            self.stdout.write(
-                f"  Batch {batch_start // batch_size + 1}: "
-                f"{len(all_results)} products processed"
-            )
+            self.stdout.write(f"  Batch {batch_start // batch_size + 1}: {len(all_results)} products processed")
 
         if dry_run:
             self.stdout.write(self.style.WARNING(f"DRY RUN: would process {total} products"))
         else:
             self.stdout.write(
                 self.style.SUCCESS(
-                    f"Normalized {processed} Oscar products: "
-                    f"{colors_resolved} colors, {sizes_resolved} sizes resolved."
+                    f"Normalized {processed} Oscar products: {colors_resolved} colors, {sizes_resolved} sizes resolved."
                 )
             )

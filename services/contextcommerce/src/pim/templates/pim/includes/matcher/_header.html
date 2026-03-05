@@ -33,6 +33,10 @@
                 class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
                 <i data-lucide="sparkles" class="w-4 h-4"></i> Match Products
             </button>
+            <button @click="openCreationModal()" x-show="currentStatus === 'unmatched'"
+                class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded shadow transition-colors flex items-center gap-1">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i> Create Product
+            </button>
         </div>
     </div>
 

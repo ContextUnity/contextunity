@@ -32,6 +32,12 @@ from .image_sync import (
     image_sync_dispatch_api,
     image_sync_status_api,
 )
+from .normalization import (
+    normalization_api,
+    normalization_rerun_api,
+    normalization_save_api,
+    normalization_view,
+)
 from .products import (
     products_api as products_catalog_api,
 )
@@ -53,12 +59,6 @@ from .products import (
     products_variant_add_api,
     products_variant_delete_api,
     products_view,
-)
-from .normalization import (
-    normalization_api,
-    normalization_rerun_api,
-    normalization_save_api,
-    normalization_view,
 )
 from .stock import (
     stock_api,

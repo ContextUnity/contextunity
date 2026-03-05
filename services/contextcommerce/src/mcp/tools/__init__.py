@@ -61,6 +61,7 @@ def _build_tool_map() -> dict:
 
     if loop and loop.is_running():
         import concurrent.futures
+
         with concurrent.futures.ThreadPoolExecutor() as pool:
             return pool.submit(lambda: asyncio.run(_collect())).result()
     return asyncio.run(_collect())

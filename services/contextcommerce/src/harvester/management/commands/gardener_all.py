@@ -1,6 +1,7 @@
 """
 Trigger Gardener v2 Agent for all brands and both sources concurrently.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -27,11 +28,11 @@ class Command(BaseCommand):
         concurrency = options["concurrency"]
         limit = options["limit"]
 
-        from django.apps import apps
-        from src.harvester.models import DealerProduct
-
         from contextcore.sdk import RouterClient
         from contextcore.tokens import mint_service_token
+        from django.apps import apps
+
+        from src.harvester.models import DealerProduct
 
         def log_msg(msg: str, is_error: bool = False) -> None:
             formatted = self.style.ERROR(msg) if is_error else msg
@@ -75,7 +76,9 @@ class Command(BaseCommand):
                 dealer_brands = dealer_brands[:limit]
                 oscar_brands = oscar_brands[:limit]
 
-            log_msg(f"Found {len(dealer_brands)} dealer brands and {len(oscar_brands)} oscar brands requiring normalization.")
+            log_msg(
+                f"Found {len(dealer_brands)} dealer brands and {len(oscar_brands)} oscar brands requiring normalization."
+            )
 
             async def _run_one(brand: str, source: str) -> None:
                 log_msg(f"[{source}] Starting {brand}...")
@@ -102,23 +105,23 @@ class Command(BaseCommand):
             async def _process_in_chunks(brands: list[str], source: str):
                 valid_brands = [b for b in brands if b]
                 log_msg(f"Executing {len(valid_brands)} {source.upper()} tasks in bursts of {concurrency}...")
-                
+
                 for i in range(0, len(valid_brands), concurrency):
-                    chunk = valid_brands[i:i + concurrency]
+                    chunk = valid_brands[i : i + concurrency]
                     log_msg(f"[{source.upper()}] Executing chunk {i // concurrency + 1} ({len(chunk)} brands)...")
                     tasks = [_run_one(b, source) for b in chunk]
                     await asyncio.gather(*tasks)
-                    
+
                     if i + concurrency < len(valid_brands):
-                        log_msg(f"Sleeping 10 seconds before next burst...")
+                        log_msg("Sleeping 10 seconds before next burst...")
                         await asyncio.sleep(10)
-                        
+
                 log_msg(f"{source.upper()} loop complete.")
 
             # Run sequentially: Oscar first (examples), then Dealer
             await _process_in_chunks(oscar_brands, "oscar")
             await _process_in_chunks(dealer_brands, "dealer")
-            
+
             log_msg("All tasks complete!")
 
         asyncio.run(_run())
