@@ -385,7 +385,6 @@ def _call_router(messages: list[dict]) -> str:
     unit = context_unit_pb2.ContextUnit()
     unit.unit_id = uuid.uuid4().hex
     unit.payload.update({
-        "tenant_id": "$TENANT_ID",
         "messages": messages,
         "allowed_tools": ["execute_${TENANT_ID}_sql", "execute_${TENANT_ID}_sql_validate"],
         "model_key": os.environ.get("OPENAI_MODEL", "openai/gpt-5-mini"),

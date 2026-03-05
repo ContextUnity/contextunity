@@ -51,10 +51,6 @@ class ExecuteDispatcherPayload(BaseModel):
         default=None,
         description="LLM model key (e.g. 'openai/gpt-5-mini'). Uses Router default if not set.",
     )
-    tenant_id: str | None = Field(
-        default=None,
-        description="Explicit tenant requested by global infra tokens. Project-specific tokens ignore this.",
-    )
 
 
 class DispatcherResponsePayload(BaseModel):
@@ -110,10 +106,6 @@ class ExecuteAgentPayload(BaseModel):
     agent_id: str = Field(..., description="Agent/Graph identifier")
     input: dict[str, Any] = Field(..., description="Input state for the graph")
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
-    tenant_id: str | None = Field(
-        default=None,
-        description="Explicit tenant requested by global infra tokens. Project-specific tokens ignore this.",
-    )
 
 
 class ToolConfig(BaseModel):
