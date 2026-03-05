@@ -182,6 +182,7 @@ graph_registry = Registry(
     name="graphs",
     builtin_map={
         "commerce": "contextrouter.cortex.graphs.commerce.graph:build_commerce_graph",
+        "commerce_product_enricher": "contextrouter.cortex.graphs.commerce.enricher.graph:build_enricher_graph",
     },
 )
 
