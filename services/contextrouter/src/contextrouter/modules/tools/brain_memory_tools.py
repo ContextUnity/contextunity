@@ -13,20 +13,19 @@ from langchain_core.tools import tool
 
 logger = logging.getLogger(__name__)
 
-# Singleton BrainClient instance
-_brain_client = None
+# Per-tenant BrainClient cache — each tenant gets a properly scoped client
+_brain_clients: dict[str, object] = {}
 
 
-def _get_brain_client():
-    """Get or create BrainClient singleton."""
-    global _brain_client
-    if _brain_client is None:
+def _get_brain_client(tenant_id: str):
+    """Get or create BrainClient for a specific tenant."""
+    if tenant_id not in _brain_clients:
         from contextcore.permissions import Permissions
         from contextcore.sdk import SmartBrainClient
         from contextcore.tokens import mint_service_token
 
-        _brain_client = SmartBrainClient(
-            tenant_id=None,
+        _brain_clients[tenant_id] = SmartBrainClient(
+            tenant_id=tenant_id,
             token=lambda: mint_service_token(
                 "router-memory-service",
                 permissions=(
@@ -35,7 +34,7 @@ def _get_brain_client():
                 ),
             ),
         )
-    return _brain_client
+    return _brain_clients[tenant_id]
 
 
 # ============================================================================
@@ -71,7 +70,7 @@ async def remember_episode(
         Dict with episode_id and success status
     """
     try:
-        brain = _get_brain_client()
+        brain = _get_brain_client(tenant_id)
         episode_id = await brain.add_episode(
             tenant_id=tenant_id,
             user_id=user_id,
@@ -110,7 +109,7 @@ async def recall_episodes(
         Dict with list of episodes (content, created_at, metadata)
     """
     try:
-        brain = _get_brain_client()
+        brain = _get_brain_client(tenant_id)
         episodes = await brain.get_recent_episodes(
             tenant_id=tenant_id,
             user_id=user_id,
@@ -164,7 +163,7 @@ async def learn_user_fact(
         Dict with success status
     """
     try:
-        brain = _get_brain_client()
+        brain = _get_brain_client(tenant_id)
         await brain.upsert_fact(
             tenant_id=tenant_id,
             user_id=user_id,
@@ -203,7 +202,7 @@ async def recall_user_facts(
         Dict with facts mapping (key -> value)
     """
     try:
-        brain = _get_brain_client()
+        brain = _get_brain_client(tenant_id)
         facts = await brain.get_user_facts(
             tenant_id=tenant_id,
             user_id=user_id,

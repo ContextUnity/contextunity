@@ -5,9 +5,9 @@ description: How to create a new project that uses ContextUnity services correct
 
 # Creating a New ContextUnity Project
 
-This skill guides you through creating a project that integrates with ContextUnity services (Router, Brain, Worker).
+This skill guides you through creating a project that integrates with ContextUnity services (Router, Brain, Shield).
 
-> **Golden reference**: `cu-projects/nszu` — a production Django app using Router dispatch with SQL tools. Study it for real-world patterns.
+> **Golden reference**: `cu-projects/nszu` — a production Django app using Router dispatch with SQL tools and Shield key sync. Study it for real-world patterns.
 
 ## Architecture Overview
 
@@ -17,11 +17,37 @@ This skill guides you through creating a project that integrates with ContextUni
 │  (Django / CLI)  │                     │ - tool calling  │
 │                  │     gRPC :50051     │ - LLM routing   │
 │  contextcore SDK │────────────────────→│ ContextBrain    │ (knowledge store)
+│                  │                     │                 │
+│ On startup:      │     gRPC :50054     │ ContextShield   │ (secret store)
+│ sync keys → ─────│────────────────────→│ - API keys      │
 └──────────────────┘                     └────────────────┘
 ```
 
 Projects are **consumers** — they use Router for AI and Brain for data via gRPC.
 They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
+
+### API Key Architecture
+
+**Every project manages its own model + API key pairs.** Router does NOT store project keys.
+
+```
+Startup Flow:
+Project .env → settings.py → RegisterTools → gets shield_url from Router
+  → PutSecret({tenant}/api_keys/{provider}, key) → Shield
+
+Runtime Flow:
+Router → get_llm_with_fallback(model_key)
+  → shield_get_secret({tenant}/api_keys/{provider})
+  → creates LLM with project's API key
+
+Shield unavailable fallback:
+Router → shield_get_secret fails
+  → uses Router's own env key (INCEPTION_API_KEY, OPENAI_API_KEY, etc.)
+```
+
+This means:
+- **With Shield**: Full tenant isolation. Each project has its own keys per provider.
+- **Without Shield**: Falls back to Router's env keys. Works for simple single-project setups.
 
 ## Project Types
 
@@ -35,7 +61,7 @@ cu-projects/my_project/
 │   │   ├── urls.py
 │   │   └── wsgi.py
 │   ├── chat/                 # App with AI chat
-│   │   ├── apps.py           # Router registration on startup
+│   │   ├── apps.py           # Router registration + Shield key sync
 │   │   ├── views.py          # Dispatch endpoint
 │   │   ├── prompts.py        # DB schema + system prompt
 │   │   ├── urls.py
@@ -132,43 +158,89 @@ SECRET_KEY=dev-insecure-key-change-in-production
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
 
-# ── AI / Chat ────────────────────────────────────────────────────
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=openai/gpt-5-mini
-
 # ── ContextUnity Services ────────────────────────────────────────
 CONTEXTROUTER_URL=localhost:50050
 CONTEXT_BRAIN_URL=localhost:50051
+CU_TENANT_ID=my_project
 
-# ── Router Fallback (Optional) ───────────────────────────────────
-# If the primary OPENAI_MODEL fails, router will try these in order.
-CONTEXTROUTER_FALLBACK_MODELS=anthropic/claude-3-haiku-20240307,vertex/gemini-2.5-flash
-CONTEXTROUTER_FALLBACK_MODELS_KEYS=sk-ant-...,...
+# ===== AI Model & Credentials (synced to Shield) =====
+# Keys are auto-synced to ContextShield at startup.
+# Router resolves them at runtime via Shield → provider env fallback.
+#
+# Default model for this project's AI tasks:
+CONTEXTROUTER_DEFAULT_MODEL=mercury-2
+CONTEXTROUTER_DEFAULT_MODEL_KEY=sk-inception-...
+
+# Fallback models (comma-separated, matched with keys positionally):
+# CONTEXTROUTER_FALLBACK_MODELS=openai/gpt-5-mini,vertex/gemini-2.5-flash
+# CONTEXTROUTER_FALLBACK_MODELS_KEYS=sk-openai-...,<vertex-uses-gcloud-auth>
+
+# Per-node model overrides (optional, for multi-node graphs like sql_analytics):
+# CONTEXTROUTER_PLANNER_MODEL=openai/gpt-5-mini
+# CONTEXTROUTER_PLANNER_MODEL_KEY=sk-openai-...
+# CONTEXTROUTER_VERIFIER_MODEL=
+# CONTEXTROUTER_VERIFIER_MODEL_KEY=
+# CONTEXTROUTER_VISUALIZER_MODEL=
+# CONTEXTROUTER_VISUALIZER_MODEL_KEY=
 
 # ── Langfuse (per-project tracing) ───────────────────────────────
-# Set to true to enable Router tracing for this project.
-# Traces are disabled by default — Router only traces when project says so.
 LANGFUSE_ENABLED=false
 # LANGFUSE_PROJECT_ID=<your-langfuse-project-id>
 ```
 
-> **Important:** `OPENAI_API_KEY` lives in **Router's** `.env`, not yours.
-> Your project only needs `OPENAI_MODEL` (model identifier, not API key).
+> **Important:**  
+> - API keys live in **your project's** `.env`, not Router's.  
+> - At startup, keys are synced to Shield at `{tenant}/api_keys/{provider}` path.  
+> - Router resolves keys from Shield. If Shield is down, Router falls back to its own env keys.  
+> - Model names without a provider prefix (e.g. `mercury-2`) are resolved by Router's model registry.
 
 ---
 
-## Step 3: Router Registration (apps.py)
-
-Register your tools and graph on Django startup:
+## Step 3: settings.py — Model & Key Configuration
 
 ```python
-import logging
-import os
-import threading
+import environ
 
+env = environ.Env()
+
+# ── ContextUnity Services ────────────────────────────────────────
+CONTEXTROUTER_URL = env("CONTEXTROUTER_URL", default="localhost:50050")
+CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL", default="localhost:50051")
+CU_TENANT_ID = env("CU_TENANT_ID", default="my_project")
+
+# ── AI Model & Credentials (synced to Shield at startup) ─────────
+# Router handles Brain, Zero, Shield internally.
+CONTEXTROUTER_DEFAULT_MODEL = env("CONTEXTROUTER_DEFAULT_MODEL", default="mercury-2")
+CONTEXTROUTER_DEFAULT_MODEL_KEY = env("CONTEXTROUTER_DEFAULT_MODEL_KEY", default="")
+
+# Fallback models (comma-separated):
+CONTEXTROUTER_FALLBACK_MODELS = env("CONTEXTROUTER_FALLBACK_MODELS", default="")
+CONTEXTROUTER_FALLBACK_MODELS_KEYS = env("CONTEXTROUTER_FALLBACK_MODELS_KEYS", default="")
+
+# Per-node overrides (for multi-node graphs):
+CONTEXTROUTER_PLANNER_MODEL = env("CONTEXTROUTER_PLANNER_MODEL", default="")
+CONTEXTROUTER_PLANNER_MODEL_KEY = env("CONTEXTROUTER_PLANNER_MODEL_KEY", default="")
+CONTEXTROUTER_VERIFIER_MODEL = env("CONTEXTROUTER_VERIFIER_MODEL", default="")
+CONTEXTROUTER_VERIFIER_MODEL_KEY = env("CONTEXTROUTER_VERIFIER_MODEL_KEY", default="")
+CONTEXTROUTER_VISUALIZER_MODEL = env("CONTEXTROUTER_VISUALIZER_MODEL", default="")
+CONTEXTROUTER_VISUALIZER_MODEL_KEY = env("CONTEXTROUTER_VISUALIZER_MODEL_KEY", default="")
+```
+
+---
+
+## Step 4: Router Registration + Shield Key Sync (apps.py)
+
+Register your tools and graph on Django startup, then auto-sync API keys to Shield:
+
+```python
+import threading
+import time
+
+import environ
+from contextcore import get_context_unit_logger
 from django.apps import AppConfig
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ChatConfig(AppConfig):
@@ -177,53 +249,75 @@ class ChatConfig(AppConfig):
 
     def ready(self):
         """Register tools with ContextRouter on startup."""
-        # Only in Django's main process (not autoreload child)
-        if os.environ.get("RUN_MAIN") != "true":
+        from django.conf import settings
+
+        env = environ.Env()
+
+        is_gunicorn = "gunicorn" in env("SERVER_SOFTWARE", default="")
+        is_dev_child = env("RUN_MAIN", default="") == "true"
+        if not is_gunicorn and not is_dev_child:
             return
 
-        router_url = os.environ.get("CONTEXTROUTER_URL", "")
+        router_url = getattr(settings, "CONTEXTROUTER_URL", "")
         if not router_url:
             logger.info("CONTEXTROUTER_URL not set — skipping registration")
             return
 
-        # Background thread so Django startup isn't blocked
         thread = threading.Thread(target=self._register, daemon=True)
         thread.start()
 
     def _register(self):
-        import uuid
+        from django.conf import settings
 
-        router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
-        database_url = os.environ.get("DATABASE_URL", "")
+        router_url = settings.CONTEXTROUTER_URL
+        project_id = getattr(settings, "CU_TENANT_ID", "my_project")
 
         try:
-            import grpc
-            from contextcore import context_unit_pb2, router_pb2_grpc
-            from contextcore.tokens import ContextToken
+            from contextcore import ContextUnit, context_unit_pb2, router_pb2_grpc
+            from contextcore.grpc_utils import create_channel_sync
+            from contextcore.sdk.models import SecurityScopes
             from contextcore.token_utils import create_grpc_metadata_with_token
+            from contextcore.tokens import ContextToken
         except ImportError:
             logger.warning("contextcore not installed — run: uv sync --extra ai")
             return
 
         from .prompts import DB_SCHEMA, SYSTEM_PROMPT
 
-        # Auth token — project-specific registration permission
-        token = ContextToken(
-            token_id="myproject-service",
-            permissions=("tools:register:my_tenant",),  # Project-specific (preferred)
-            allowed_tenants=("my_tenant",),               # Layer A: tenant binding
-        )
-        metadata = create_grpc_metadata_with_token(token)
+        # ── Model config from settings ──
+        model_key = getattr(settings, "CONTEXTROUTER_DEFAULT_MODEL", "mercury-2")
+        fb_models_str = getattr(settings, "CONTEXTROUTER_FALLBACK_MODELS", "")
+        fallback_models = [m.strip() for m in fb_models_str.split(",") if m.strip()]
+
+        # Per-node model overrides
+        node_models = {}
+        for node in ("planner", "verifier", "visualizer"):
+            m = getattr(settings, f"CONTEXTROUTER_{node.upper()}_MODEL", "")
+            if m:
+                node_models[f"{node}_model_key"] = m
+
+        # ── Registration payload ──
+        graph_config = {
+            "planner_prompt": SYSTEM_PROMPT,
+            "tool_bindings": ["execute_my_sql"],
+            "max_retries": 2,
+            "model_key": model_key,
+            "fallback_keys": fallback_models,
+        }
+        if node_models:
+            graph_config.update(node_models)
 
         payload = {
-            "project_id": "my_tenant",
+            "project_id": project_id,
+            "model_key": model_key,
+            "fallback_keys": fallback_models,
             "tools": [
                 {
                     "name": "execute_my_sql",
                     "type": "sql",
                     "description": "Execute read-only SQL against project database.",
                     "config": {
-                        "database_url": database_url,   # Stays in Router closure, never to LLM
+                        "project_id": project_id,
                         "schema_description": DB_SCHEMA,
                         "read_only": True,
                         "max_rows": 500,
@@ -232,38 +326,165 @@ class ChatConfig(AppConfig):
                 }
             ],
             "graph": {
-                "name": "my_tenant",
+                "name": project_id,
                 "template": "sql_analytics",
-                "config": {
-                    "planner_prompt": SYSTEM_PROMPT,
-                    "tool_bindings": ["execute_my_sql"],
-                    "max_retries": 2,
-                    # Optional: Project-specific fallback models
-                    "fallback_models": os.environ.get("CONTEXTROUTER_FALLBACK_MODELS", ""),
-                },
+                "config": graph_config,
             },
         }
 
+        def do_register():
+            token = ContextToken(
+                token_id=f"{project_id}-service",
+                permissions=(
+                    "tools:register",
+                    f"tools:register:{project_id}",
+                ),
+                allowed_tenants=(project_id,),
+                exp_unix=time.time() + 300,
+            )
+            metadata = create_grpc_metadata_with_token(token)
+
+            channel = create_channel_sync(router_url)
+            try:
+                stub = router_pb2_grpc.RouterServiceStub(channel)
+                unit = ContextUnit(
+                    payload=payload,
+                    provenance=[f"{project_id}:register_tools"],
+                    security=SecurityScopes(write=[f"tools:register:{project_id}"]),
+                )
+                pb = unit.to_protobuf(context_unit_pb2)
+                response = stub.RegisterTools(
+                    pb, metadata=metadata, wait_for_ready=True, timeout=15
+                )
+
+                result = dict(response.payload)
+                secret = str(result.get("stream_secret", ""))
+                shield_url = str(result.get("shield_url", ""))
+
+                logger.info(
+                    "Registered with Router | shield=%s",
+                    shield_url or "none",
+                )
+
+                # ── Auto-sync API keys to Shield ──
+                _sync_keys_to_shield(
+                    project_id=project_id,
+                    model_key=model_key,
+                    fallback_models=fallback_models,
+                    fb_models_str=fb_models_str,
+                    shield_url=shield_url,
+                )
+
+                return secret, shield_url
+            finally:
+                channel.close()
+
+        logger.info("Registering with Router at %s...", router_url)
         try:
-            channel = grpc.insecure_channel(router_url)
-            grpc.channel_ready_future(channel).result(timeout=10)
-            stub = router_pb2_grpc.RouterServiceStub(channel)
-
-            unit = context_unit_pb2.ContextUnit()
-            unit.unit_id = uuid.uuid4().hex
-            unit.payload.update(payload)
-            unit.security.write.append("tools:register")
-
-            response = stub.RegisterTools(unit, metadata=metadata)
-            logger.info("✅ Registered with Router: %s", dict(response.payload))
-            channel.close()
+            stream_secret, shield_url = do_register()
         except Exception as e:
-            logger.warning("Router registration failed: %s", e)
+            logger.error("Registration failed: %s", e)
+            return
+
+        if not stream_secret:
+            logger.warning("No stream_secret returned — stream auth will fail.")
+
+
+def _sync_keys_to_shield(
+    *,
+    project_id: str,
+    model_key: str,
+    fallback_models: list[str],
+    fb_models_str: str,
+    shield_url: str,
+):
+    """Auto-sync API keys from project settings to ContextShield.
+
+    Keys are stored at `{tenant}/api_keys/{provider}` path.
+    Router resolves them at runtime via shield_get_secret().
+
+    If Shield is not available, Router falls back to its own env keys.
+    """
+    from django.conf import settings
+
+    try:
+        from contextcore import ContextUnit, context_unit_pb2, shield_pb2_grpc
+        from contextcore.grpc_utils import create_channel_sync
+        from contextcore.sdk.models import SecurityScopes
+        from contextcore.token_utils import create_grpc_metadata_with_token
+        from contextcore.tokens import mint_service_token
+    except ImportError:
+        return
+
+    keys_to_sync: list[tuple[str, str]] = []
+
+    # Default model
+    default_key = getattr(settings, "CONTEXTROUTER_DEFAULT_MODEL_KEY", "")
+    if default_key:
+        keys_to_sync.append((model_key, default_key))
+
+    # Fallback models
+    fb_keys_str = getattr(settings, "CONTEXTROUTER_FALLBACK_MODELS_KEYS", "")
+    if fb_models_str and fb_keys_str:
+        fb_keys = [k.strip() for k in fb_keys_str.split(",") if k.strip()]
+        for i, fm in enumerate(fallback_models):
+            if i < len(fb_keys):
+                keys_to_sync.append((fm, fb_keys[i]))
+
+    # Per-node models
+    for node in ("PLANNER", "VERIFIER", "VISUALIZER"):
+        m = getattr(settings, f"CONTEXTROUTER_{node}_MODEL", "")
+        k = getattr(settings, f"CONTEXTROUTER_{node}_MODEL_KEY", "")
+        if m and k:
+            keys_to_sync.append((m, k))
+
+    if not keys_to_sync or not shield_url:
+        return
+
+    shield_token = mint_service_token(
+        f"{project_id}-shield-sync",
+        permissions=("shield:put_secret", "shield:secrets:write"),
+    )
+    shield_metadata = create_grpc_metadata_with_token(shield_token)
+
+    shield_channel = create_channel_sync(shield_url)
+    try:
+        shield_stub = shield_pb2_grpc.ShieldServiceStub(shield_channel)
+        synced_providers: set[str] = set()
+
+        for model_name, api_key in keys_to_sync:
+            provider = model_name.split("/")[0] if "/" in model_name else model_name
+            if provider in synced_providers:
+                continue
+            shield_path = f"{project_id}/api_keys/{provider}"
+            try:
+                unit = ContextUnit(
+                    payload={
+                        "path": shield_path,
+                        "value": api_key,
+                        "tenant_id": project_id,
+                        "created_by": f"{project_id}:app_ready",
+                        "tags": {"type": "llm_api_key", "provider": provider},
+                    },
+                    provenance=[f"{project_id}:sync_api_to_shield"],
+                    security=SecurityScopes(write=["secrets:write"]),
+                )
+                shield_stub.PutSecret(
+                    unit.to_protobuf(context_unit_pb2), metadata=shield_metadata
+                )
+                synced_providers.add(provider)
+                logger.info("Auto-synced API key to Shield: %s", shield_path)
+            except Exception as e:
+                logger.warning("Failed to sync key for %s: %s", provider, e)
+    except Exception as e:
+        logger.warning("Failed to auto-sync API keys to Shield: %s", e)
+    finally:
+        shield_channel.close()
 ```
 
 ---
 
-## Step 4: Dispatch User Messages (views.py)
+## Step 5: Dispatch User Messages (views.py)
 
 ```python
 import json
@@ -330,8 +551,8 @@ def _call_router(messages: list[dict]) -> str:
         "tenant_id": "my_tenant",
         "messages": messages,
         "allowed_tools": ["execute_my_sql", "execute_my_sql_validate"],
-        "model_key": os.environ.get("OPENAI_MODEL", "openai/gpt-5-mini"),
-        # Per-project Langfuse tracing (Router reads these from metadata)
+        # model_key from registration — Router resolves via graph config
+        # API key resolved from Shield at runtime (no keys in payload!)
         "metadata": {
             "langfuse_enabled": os.environ.get("LANGFUSE_ENABLED", "false").lower() in ("true", "1"),
             "langfuse_project_id": os.environ.get("LANGFUSE_PROJECT_ID", ""),
@@ -356,7 +577,7 @@ def _call_router(messages: list[dict]) -> str:
 
 ---
 
-## Step 5: Prompts File (prompts.py)
+## Step 6: Prompts File (prompts.py)
 
 ```python
 DB_SCHEMA = """
@@ -382,7 +603,7 @@ Rules:
 
 ---
 
-## Step 6: Brain SDK Integration (brain.py)
+## Step 7: Brain SDK Integration (brain.py)
 
 For direct knowledge store access (search, upsert):
 
@@ -414,7 +635,7 @@ async def save(tenant_id: str, content: str, source_type: str):
 
 ---
 
-## Step 7: mise.toml (Task Runner)
+## Step 8: mise.toml (Task Runner)
 
 ```toml
 [tools]
@@ -457,12 +678,41 @@ run = "uv run pytest"
 
 ---
 
+## API Key Resolution Chain
+
+Router resolves API keys in this order:
+
+| Priority | Source | When |
+|----------|--------|------|
+| **1** | Shield: `{tenant}/api_keys/{provider}` | Project synced keys at startup |
+| **2** | Provider env: `config.{provider}.api_key` | Router's own `.env` (global fallback) |
+
+This means:
+- **With Shield running**: Full tenant isolation. Every project has its own keys.
+- **Without Shield**: All projects share Router's env keys. Fine for dev or single-project setups.
+- **Mixed**: Some providers from Shield, others from Router env.
+
+### Provider Name Resolution
+
+Model key → provider mapping:
+
+| Model Key | Provider | Shield Path |
+|-----------|----------|-------------|
+| `mercury-2` | `mercury-2` | `{tenant}/api_keys/mercury-2` |
+| `inception/mercury-2` | `inception` | `{tenant}/api_keys/inception` |
+| `openai/gpt-5-mini` | `openai` | `{tenant}/api_keys/openai` |
+| `vertex/gemini-2.5-flash` | `vertex` | `{tenant}/api_keys/vertex` |
+| `anthropic/claude-sonnet-4` | `anthropic` | `{tenant}/api_keys/anthropic` |
+
+---
+
 ## Token Permissions Reference
 
 | Operation | Required Permissions | When |
 |---|---|---|
 | Register tools | `tools:register:{tenant}` | Django startup (apps.py) |
 | Dispatch (execute AI) | `dispatcher:execute`, `tool:execute_my_sql`, `brain:read` | Per-request (views.py) |
+| Shield key sync | `shield:put_secret`, `shield:secrets:write` | Django startup (Shield sync) |
 | Brain search only | `brain:read` | Direct SDK calls |
 | Brain write | `brain:read`, `brain:write` | Direct SDK calls |
 
@@ -488,7 +738,8 @@ When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
 
 | Mistake | Fix |
 |---------|-----|
-| `OPENAI_API_KEY` in your `.env` | API keys live in **Router's** `.env` only |
+| `OPENAI_API_KEY` in Router's `.env` for project use | API keys go in **project's** `.env` — synced to Shield |
+| `rlm_api_key` / `api_key` in gRPC payload | **Never pass keys in payloads.** Router resolves from Shield |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` for nested protobuf |
 | `timeout=60` for dispatch | ReAct agents need **120–180s** for multi-iteration flows |
 | Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused — filter to yours |
@@ -501,17 +752,22 @@ When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
 | Missing `allowed_tenants` in registration token | Layer A rejects the registration request |
 | Forgetting `langfuse_enabled` in metadata | Router **disables** tracing by default — must opt-in |
 | `LANGFUSE_*` keys in Router `.env` per-project | Per-project settings go in **project's** `.env`, not Router's |
+| One `API_KEY` setting for all models | Use per-provider keys: `DEFAULT_MODEL_KEY`, per-node keys |
 
 ---
 
 ## Testing Checklist
 
 - [ ] `uv sync --extra ai` installs contextcore without errors
-- [ ] Router registration logs `✅ Registered with Router` on startup
+- [ ] Router registration logs `Registered with Router` on startup
+- [ ] Shield key sync logs `Auto-synced API key to Shield: {tenant}/api_keys/{provider}`
 - [ ] Dispatch returns tool-executed results (not raw SQL text)
 - [ ] `model_key` appears in Router logs (not API key)
 - [ ] `MessageToDict` used for response parsing
 - [ ] Token permissions match required operations
 - [ ] `CONTEXTROUTER_URL` and `CONTEXT_BRAIN_URL` in example.env
+- [ ] `CONTEXTROUTER_DEFAULT_MODEL` and `CONTEXTROUTER_DEFAULT_MODEL_KEY` in example.env
+- [ ] No API keys in gRPC payloads — all via Shield
 - [ ] `LANGFUSE_ENABLED` and `LANGFUSE_PROJECT_ID` in example.env
 - [ ] `langfuse_enabled` passed in request metadata (or Langfuse tracing will be off)
+- [ ] Without Shield: Router falls back to its own env keys (test by stopping Shield)

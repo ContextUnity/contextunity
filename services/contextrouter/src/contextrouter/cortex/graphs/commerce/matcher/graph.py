@@ -53,8 +53,7 @@ class RLMBulkMatcherState(TypedDict):
     custom_prompt: str
     force_not_matched: bool
 
-    # RLM model config (project-scoped, passed from Commerce payload)
-    rlm_api_key: str
+    # RLM model config (model name only — API key resolved via Shield)
     rlm_model: str
 
     # Input products (can be very large)

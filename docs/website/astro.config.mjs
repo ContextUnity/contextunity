@@ -122,7 +122,15 @@ export default defineConfig({
 					items: [
 						{ label: 'ContextShield', link: '/shield/' },
 						{ label: 'ContextZero', link: '/zero/' },
-						{ label: 'ContextCommerce', link: '/commerce/' },
+						{
+							label: 'ContextCommerce',
+							items: [
+								{ label: 'Overview', link: '/commerce/' },
+								{ label: 'Gardener (Normalization)', link: '/commerce/gardener/' },
+								{ label: 'Matcher (Product Linking)', link: '/commerce/matcher/' },
+								{ label: 'Enrichment (AI Content)', link: '/commerce/enrichment/' },
+							],
+						},
 						{ label: 'ContextView', link: '/view/' },
 					],
 				},

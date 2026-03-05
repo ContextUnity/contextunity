@@ -73,14 +73,9 @@
             background: #45475a;
         }
 
-            {
-            % block extra_css %
-        }
-
-            {
-            % endblock %
-        }
     </style>
+    {% block extra_css %}
+    {% endblock %}
 </head>
 
 <body
@@ -118,6 +113,12 @@
                         class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
                         <i data-lucide="bot" class="w-4 h-4 text-indigo-500"></i>AI Matcher
                     </a>
+                    {% if request.user.is_superuser %}
+                    <a href="/pim/normalization/"
+                        class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-pink-500"></i>Normalization
+                    </a>
+                    {% endif %}
                     <a href="/pim/dealers/"
                         class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-accent-50 dark:hover:bg-accent-500/10 transition-colors">
                         <i data-lucide="store" class="w-4 h-4 text-amber-500"></i>Dealers
@@ -136,6 +137,10 @@
                     class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'stock' %}bg-accent-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">Stock</a>
                 <a href="/pim/matcher/"
                     class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'matcher' %}bg-accent-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">AI Matcher</a>
+                {% if request.user.is_superuser %}
+                <a href="/pim/normalization/"
+                    class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'normalization' %}bg-pink-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">Normalization</a>
+                {% endif %}
                 <a href="/pim/dealers/"
                     class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors {% if pim_active == 'dealers' %}bg-accent-500 text-white{% else %}text-gray-600 dark:text-gray-400 hover:bg-accent-50 dark:hover:bg-accent-500/10{% endif %}">Dealers</a>
             </nav>

@@ -5,8 +5,9 @@ ContextRouter allows using individual modules without running the full LangGraph
 
 import asyncio
 
-from contextbrain.core.config import get_core_config
 from contextbrain.modules.retrieval import RetrievalPipeline
+
+from contextbrain.core.config import get_core_config
 
 
 async def main():

@@ -346,9 +346,16 @@
 
                 this.gridOptions = {
                     columnDefs: this.getColumnDefs(),
+                    defaultColDef: { 
+                        sortable: true, resizable: true,
+                        filter: 'agTextColumnFilter',
+                        floatingFilter: true,
+                    },
                     rowModelType: "infinite",
                     cacheBlockSize: 100,
                     rowHeight: 28,
+                    headerHeight: 32,
+                    floatingFiltersHeight: 32,
                     enableCellTextSelection: true,
                     ensureDomOrder: true,
                     rowSelection: "multiple",
@@ -506,6 +513,20 @@
                     }[params.value] || { color: '#6b7280', label: params.value };
                     return `<span style="color:${cfg.color};font-weight:600">${cfg.label}</span>`;
                 };
+                const extractionRenderer = (params) => {
+                    const e = params.value;
+                    if (!e || Object.keys(e).length === 0) return '';
+                    if (e.method === 'none') return '<span class="text-[10px] text-gray-400 italic">none</span>';
+                    
+                    const terms = [];
+                    if (e.product_type) terms.push(`<span class="font-medium text-purple-600 dark:text-purple-400">${e.product_type}</span>`);
+                    if (e.model_name) terms.push(`<span>${e.model_name}</span>`);
+                    if (e.manufacturer_sku) terms.push(`<span class="text-gray-400">[${e.manufacturer_sku}]</span>`);
+                    if (e.normalized_category) terms.push(`<span class="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 px-1 rounded text-[9px] uppercase tracking-wider">${e.normalized_category}</span>`);
+                    
+                    const title = `Type: ${e.product_type || '-'}\nModel: ${e.model_name || '-'}\nSKU: ${e.manufacturer_sku || '-'}\nCat: ${e.normalized_category || '-'}\nColor: ${e.normalized_color || '-'}\nSize: ${e.normalized_size || '-'}`;
+                    return `<div class="text-[11px] truncate flex items-center gap-1.5 h-full" title="${title}">${terms.join('')}</div>`;
+                };
 
                 if (this.currentStatus === 'unmatched') {
                     return [
@@ -513,8 +534,9 @@
                         { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
                         { headerName: "Brand", field: "brand", width: 100, filter: true },
                         { headerName: "Category", field: "category", width: 140, filter: true },
-                        { headerName: "Product", field: "name", flex: 1, minWidth: 220, filter: true },
-                        { headerName: "SKU", field: "sku", width: 130, filter: true },
+                        { headerName: "Product", field: "name", flex: 1, minWidth: 200, filter: true },
+                        { headerName: "AI Extracted", field: "extraction", width: 180, cellRenderer: extractionRenderer, filter: false, sortable: false },
+                        { headerName: "SKU", field: "sku", width: 120, filter: true },
                         { headerName: "Variant", field: "variant", width: 110, filter: true },
                         { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
                         { headerName: "Price ₴", field: "price_retail_uah", width: 80 },
@@ -557,8 +579,8 @@
                             return `<span style="color:${color};font-weight:600;font-size:11px">${pct}%</span>`;
                         }
                     },
-                    { headerName: "SKU", field: "sku", width: 130, filter: true },
-                    { headerName: "Supplier Product", field: "name", flex: 1, minWidth: 180, filter: true,
+                    { headerName: "SKU", field: "sku", width: 120, filter: true },
+                    { headerName: "Supplier Product", field: "name", flex: 1, minWidth: 160, filter: true,
                         cellRenderer: (params) => {
                             if (!params.value || !params.data) return '';
                             const oscarId = params.data.suggested_product && params.data.suggested_product.id;
@@ -623,6 +645,7 @@
                             return container;
                         }
                     },
+                    { headerName: "AI Extracted", field: "extraction", width: 180, cellRenderer: extractionRenderer, filter: false, sortable: false },
                     { headerName: "Variant", field: "variant", width: 110, filter: true },
                     { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
                     { headerName: "Price ₴", field: "price_retail_uah", width: 80 }

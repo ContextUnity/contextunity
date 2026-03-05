@@ -53,7 +53,7 @@ class ModelsConfig(BaseModel):
     # Accept both `default_llm` and canonical `default` from TOML/env.
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
-    default_llm: str = Field(default="vertex/gemini-2.5-flash", alias="default")
+    default_llm: str = Field(default="openai/gpt-5-mini", alias="default")
     default_embeddings: str = "hf/sentence-transformers"
 
     # Fallback LLM chain - used when default_llm fails (e.g., quota exceeded)
@@ -106,29 +106,6 @@ class RouterConfig(BaseModel):
     brain_index_tools: bool = False
 
 
-class GardenerConfig(BaseModel):
-    """Configuration for Gardener enrichment agent.
-
-    Gardener processes DealerProduct enrichment:
-    - taxonomy classification
-    - NER extraction (product_type, brand, model)
-    - Knowledge Graph updates
-
-    Note: Paths to prompts/ontology are commerce-specific.
-    They should be passed from Worker config, not stored here.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    # Processing
-    batch_size: int = 50
-    poll_interval_sec: int = 900  # 15 min default
-
-    # LLM settings
-    llm_model: str = "vertex/gemini-2.5-flash-lite"
-
-    # Tenant - MUST be set via env/config
-    tenant_id: str = ""
 
 
 class NewsEngineConfig(BaseModel):

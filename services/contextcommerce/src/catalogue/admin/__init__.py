@@ -36,15 +36,15 @@ for model in [
     except admin.sites.NotRegistered:
         pass
 
-# Import all admins so they get registered
-from .attribute_option import AttributeOptionAdmin
-from .attribute_option_group import AttributeOptionGroupAdmin
-from .category import CategoryAdmin, CategoryForm
-from .patch_audit_log import PatchAuditLogAdmin
-from .product import ProductAdmin, ProductForm
-from .product_attribute import ProductAttributeAdmin
-from .product_attribute_value import ProductAttributeValueAdmin
-from .product_class import ProductClassAdmin
+# Import all admins so they get registered (must be after unregister block above)
+from .attribute_option import AttributeOptionAdmin  # noqa: E402
+from .attribute_option_group import AttributeOptionGroupAdmin  # noqa: E402
+from .category import CategoryAdmin, CategoryForm  # noqa: E402
+from .patch_audit_log import PatchAuditLogAdmin  # noqa: E402
+from .product import ProductAdmin, ProductForm  # noqa: E402
+from .product_attribute import ProductAttributeAdmin  # noqa: E402
+from .product_attribute_value import ProductAttributeValueAdmin  # noqa: E402
+from .product_class import ProductClassAdmin  # noqa: E402
 
 __all__ = [
     "CategoryAdmin",

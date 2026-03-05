@@ -16,27 +16,32 @@ from typing import Any, Dict
 
 from contextcore.sdk import BrainClient, RouterClient
 from contextcore.tokens import get_brain_service_token
-from temporalio import activity
 
 logger = logging.getLogger(__name__)
 
 
-def _get_router_client() -> RouterClient:
-    """Create a RouterClient with a service token."""
-    token = get_brain_service_token("commerce")
+def _get_router_client(tenant_id: str) -> RouterClient:
+    """Create a RouterClient with a tenant-restricted service token."""
+    from contextcore.tokens import mint_service_token
+
+    token = mint_service_token(
+        token_id="commerce-matcher-activities",
+        permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
+        allowed_tenants=(tenant_id,),
+        ttl_s=3600,
+    )
     return RouterClient(token=token)
 
 
-@activity.defn
 async def export_catalogs(tenant_id: str, dealer_code: str = "", target_brand: str = "") -> Dict[str, Any]:
     """Export catalog data to Parquet via Commerce BiDi tools.
 
     Requests Commerce (via Router BiDi) to export DB data to S3/R2,
-    returning Presigned URLs that fit within Temporal payload limits.
+    returning Presigned URLs for downstream matching steps.
     """
     logger.info("[Matcher] export_catalogs | tenant=%s dealer=%s brand=%s", tenant_id, dealer_code, target_brand)
 
-    async with _get_router_client() as client:
+    async with _get_router_client(tenant_id) as client:
         result = await client.execute_tool(
             "export_catalogs_as_parquet",
             {"dealer": dealer_code, "brand": target_brand},
@@ -46,12 +51,11 @@ async def export_catalogs(tenant_id: str, dealer_code: str = "", target_brand: s
     return result
 
 
-@activity.defn
 async def execute_heuristic_match(tenant_id: str, dealer: str = "", brand: str = "") -> Dict[str, Any]:
     """Execute fast Python memory matching of exact/fuzzy factors before RLM."""
     logger.info("[Matcher] execute_heuristic_match | tenant=%s dealer=%s brand=%s", tenant_id, dealer, brand)
 
-    async with _get_router_client() as client:
+    async with _get_router_client(tenant_id) as client:
         result = await client.execute_tool(
             "heuristic_semantic_match",
             {"dealer": dealer, "brand": brand},
@@ -61,7 +65,6 @@ async def execute_heuristic_match(tenant_id: str, dealer: str = "", brand: str =
     return result
 
 
-@activity.defn
 async def execute_duckdb_match(
     tenant_id: str, unmatched_url: str, canonical_url: str, leftovers_put_url: str
 ) -> Dict[str, Any]:
@@ -82,7 +85,6 @@ async def execute_duckdb_match(
         }
 
 
-@activity.defn
 async def save_exact_matches(tenant_id: str, matches: list) -> Dict[str, Any]:
     """Link exact DuckDB matches via Commerce BiDi (bulk_link_products)."""
     logger.info("[Matcher] save_exact_matches | count=%d", len(matches))
@@ -99,7 +101,7 @@ async def save_exact_matches(tenant_id: str, matches: list) -> Dict[str, Any]:
         for m in matches
     ]
 
-    async with _get_router_client() as client:
+    async with _get_router_client(tenant_id) as client:
         result = await client.execute_tool(
             "bulk_link_products",
             {"matches": matches_payload, "mode": "exact"},  # exact → auto-linked, no review
@@ -109,7 +111,6 @@ async def save_exact_matches(tenant_id: str, matches: list) -> Dict[str, Any]:
     return {"saved": result.get("linked", 0), "errors": result.get("errors", 0)}
 
 
-@activity.defn
 async def execute_router_rlm_match(
     tenant_id: str,
     url_leftovers_get: str,
@@ -150,7 +151,7 @@ async def execute_router_rlm_match(
 
     # 2. Call Router to run the commerce graph with matcher intent
     try:
-        async with _get_router_client() as client:
+        async with _get_router_client(tenant_id) as client:
             result = await client.execute_agent(
                 "rlm_bulk_matcher",
                 {

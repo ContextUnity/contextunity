@@ -52,6 +52,12 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                 timeout=60.0,
                 open=False,
                 configure=self._configure_connection,
+                kwargs={
+                    "keepalives": 1,
+                    "keepalives_idle": 60,
+                    "keepalives_interval": 10,
+                    "keepalives_count": 5,
+                },
             )
         if not self._pool._opened:
             await self._pool.open()
@@ -99,6 +105,11 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
                     await set_tenant_context(conn, tenant_id, user_id)
                 except Exception as e:
+                    import psycopg
+
+                    if getattr(conn, "closed", False) or isinstance(e, psycopg.OperationalError):
+                        raise  # Connection is dead, do not swallow
+
                     # RLS is defence-in-depth — don't block operations
                     # if set_tenant_context fails.  Application-level
                     # WHERE tenant_id = %s still provides isolation.

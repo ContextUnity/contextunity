@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 from asgiref.sync import sync_to_async
 
 
@@ -81,7 +82,12 @@ def register(mcp):
                         "name": dp.name,
                         "brand": dp.brand.name if dp.brand else "",
                         "category": dp.category,
+                        "product_type": getattr(dp, "product_type", ""),
+                        "model_name": getattr(dp, "model_name", ""),
                         "normalized_category": getattr(dp, "normalized_category", ""),
+                        "normalized_color": getattr(dp, "normalized_color", ""),
+                        "normalized_size": getattr(dp, "normalized_size", ""),
+                        "gender": dp.enrichment.get("gardener", {}).get("gender", "") if dp.enrichment else "",
                         "description": dp.description or "",
                         "params": dp.params or {},
                         "price_retail_uah": float(dp.price_retail_uah) if dp.price_retail_uah else None,
@@ -101,7 +107,7 @@ def register(mcp):
         """Export both the Canonical Catalog and Unmatched Dealer products to S3 as Parquet files.
 
         Generates highly compressed `.parquet` files for both unmatched supplier items
-        and the canonical site catalog, returning Presigned URLs to bypass Temporal limits.
+        and the canonical site catalog, returning Presigned URLs for downstream matching.
 
         Args:
             dealer: Optional dealer code to filter unmatched items.
@@ -185,6 +191,12 @@ def register(mcp):
                         "name": dp.name,
                         "brand": dp.brand.name if dp.brand else "",
                         "category": dp.category,
+                        "product_type": getattr(dp, "product_type", ""),
+                        "model_name": getattr(dp, "model_name", ""),
+                        "normalized_category": getattr(dp, "normalized_category", ""),
+                        "normalized_color": getattr(dp, "normalized_color", ""),
+                        "normalized_size": getattr(dp, "normalized_size", ""),
+                        "gender": dp.enrichment.get("gardener", {}).get("gender", "") if dp.enrichment else "",
                     }
                 )
 
@@ -194,7 +206,10 @@ def register(mcp):
                 df_unmatched.to_parquet(b1, index=False)
             else:
                 pd.DataFrame(
-                    columns=["id", "supplier_id", "dealer_code", "sku", "ean", "name", "brand", "category"]
+                    columns=[
+                        "id", "supplier_id", "dealer_code", "sku", "ean", "name", "brand", "category",
+                        "product_type", "model_name", "normalized_category", "normalized_color", "normalized_size", "gender"
+                    ]
                 ).to_parquet(b1, index=False)
             b1.seek(0)
 
@@ -202,12 +217,20 @@ def register(mcp):
             qs_canonical = Product.objects.exclude(structure="parent")
             canonical_data = []
             for p in qs_canonical:
+                nd = p.normalized_data or {}
                 canonical_data.append(
                     {
                         "id": p.id,
                         "site_id": str(p.id),
                         "upc": p.upc or "",
                         "title": p.title or "",
+                        "brand": p.brand.name if getattr(p, "brand", None) else "",
+                        "product_type": nd.get("product_type", ""),
+                        "model_name": nd.get("model_name", ""),
+                        "normalized_category": nd.get("normalized_category", ""),
+                        "normalized_color": nd.get("normalized_color", ""),
+                        "normalized_size": nd.get("normalized_size", ""),
+                        "gender": nd.get("gender", ""),
                     }
                 )
 
@@ -216,7 +239,12 @@ def register(mcp):
             if not df_canonical.empty:
                 df_canonical.to_parquet(b2, index=False)
             else:
-                pd.DataFrame(columns=["id", "site_id", "upc", "title"]).to_parquet(b2, index=False)
+                pd.DataFrame(
+                    columns=[
+                        "id", "site_id", "upc", "title", "brand",
+                        "product_type", "model_name", "normalized_category", "normalized_color", "normalized_size", "gender"
+                    ]
+                ).to_parquet(b2, index=False)
             b2.seek(0)
 
             # 3. Upload to S3

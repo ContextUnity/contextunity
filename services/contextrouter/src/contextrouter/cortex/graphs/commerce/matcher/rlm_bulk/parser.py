@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import re
-from typing import Any
 
 from .types import ProductMatch
 
@@ -106,12 +105,12 @@ def deduplicate_matches(matches: list[ProductMatch]) -> tuple[list[ProductMatch]
     # Pass 1: each supplier → at most ONE site (keep highest confidence)
     best_by_supplier: dict[str, ProductMatch] = {}
     unmatched_list: list[ProductMatch] = []
-    
+
     for m in matches:
         if not m.site_id:
             unmatched_list.append(m)
             continue
-            
+
         sup_key = str(m.supplier_id)
         if sup_key not in best_by_supplier or m.confidence > best_by_supplier[sup_key].confidence:
             if sup_key in best_by_supplier:
@@ -176,5 +175,5 @@ def deduplicate_matches(matches: list[ProductMatch]) -> tuple[list[ProductMatch]
             len(final_matched),
             raw_matched - len(final_matched),
         )
-    
+
     return final_matched, unmatched_list

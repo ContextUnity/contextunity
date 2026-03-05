@@ -12,7 +12,7 @@ from .base import get_bool_env, get_env, set_env_default
 
 # RAGConfig removed - ingestion moved to contextbrain
 # from .ingestion import RAGConfig
-from .models import GardenerConfig, LLMConfig, ModelsConfig, NewsEngineConfig, RouterConfig
+from .models import LLMConfig, ModelsConfig, NewsEngineConfig, RouterConfig
 from .paths import ConfigPaths
 from .providers import (
     AnthropicConfig,
@@ -87,7 +87,6 @@ class Config(BaseModel):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     router: RouterConfig = Field(default_factory=RouterConfig)
-    gardener: GardenerConfig = Field(default_factory=GardenerConfig)  # Commerce enrichment
     news_engine: NewsEngineConfig = Field(default_factory=NewsEngineConfig)
     # rag and ingestion removed - moved to contextbrain
     # rag: RAGConfig = Field(default_factory=RAGConfig)

@@ -35,7 +35,7 @@ def _core_schema(vector_dim: int) -> List[str]:
             user_id         TEXT NULL,
             node_kind       TEXT NOT NULL CHECK (node_kind IN ('chunk', 'concept')),
 
-            source_type     TEXT NULL CHECK (source_type IN ('video','book','qa','web','knowledge','documentation')),
+            source_type     TEXT NULL CHECK (source_type IN ('video','book','qa','web','knowledge','documentation','product','dealer_product')),
             source_id       TEXT NULL,
             title           TEXT NULL,
             content         TEXT NOT NULL,
@@ -320,7 +320,7 @@ def _constraint_upgrades() -> List[str]:
         # DROP + re-ADD is idempotent:  IF EXISTS prevents error on first run
         "ALTER TABLE knowledge_nodes DROP CONSTRAINT IF EXISTS knowledge_nodes_source_type_check;",
         """ALTER TABLE knowledge_nodes ADD CONSTRAINT knowledge_nodes_source_type_check
-           CHECK (source_type IN ('video','book','qa','web','knowledge','documentation'));""",
+           CHECK (source_type IN ('video','book','qa','web','knowledge','documentation','product','dealer_product'));""",
     ]
 
 

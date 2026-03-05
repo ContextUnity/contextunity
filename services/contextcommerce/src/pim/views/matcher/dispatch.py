@@ -23,34 +23,37 @@ def dispatch_workflow_api(request):
         # Try HTTP token first (API clients), fallback to service token (PIM UI)
         token = extract_token_from_http_request(request)
         if not token:
-            from contextcore.tokens import get_brain_service_token
+            from contextcore.tokens import mint_service_token
+            from django.conf import settings
 
-            token = get_brain_service_token("commerce")
-
-        tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
+            tenant_id = getattr(settings, "CU_TENANT_ID", "traverse")
+            token = mint_service_token(
+                token_id="commerce-matcher-view",
+                permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
+                allowed_tenants=(tenant_id,),
+                ttl_s=3600,
+            )
+        else:
+            tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
 
         def _run_in_background():
             import asyncio
 
             async def _execute_graph():
                 from contextcore.sdk import RouterClient
-                from django.conf import settings
 
                 async with RouterClient(token=token) as client:
-                    # Read project-scoped RLM config for the matcher
-                    rlm_api_key = getattr(settings, "MATCHER_RLM_API_KEY", "")
-                    rlm_model = getattr(settings, "MATCHER_RLM_MODEL", "")
+                    from django.conf import settings
 
                     resp = await client.execute_agent(
                         graph_name="rlm_bulk_matcher",
                         payload={
-                            "tenant_id": tenant_id,
                             "dealer_code": dealer_code,
                             "target_brand": target_brand,
                             "custom_prompt": custom_prompt,
-                            "rlm_api_key": rlm_api_key,
-                            "rlm_model": rlm_model,
                             "force_not_matched": force_not_matched,
+                            "rlm_model": getattr(settings, "CONTEXTROUTER_MATCHER_MODEL", "mercury-2"),
+                            "rlm_reasoning": getattr(settings, "CONTEXTROUTER_MATCHER_MODEL_REASONING", "none"),
                         },
                         tenant_id=tenant_id,
                     )

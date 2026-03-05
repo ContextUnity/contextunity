@@ -91,8 +91,9 @@ class FallbackModel(BaseModel):
                     model_kwargs.pop("api_key_shield_path", None)  # ignore old hardcoded paths
 
                     if tenant_id:
+                        purpose = model_kwargs.get("shield_key_name")
                         provider = key.split("/")[0] if "/" in key else key
-                        shield_path = f"{tenant_id}/api_keys/{provider}"
+                        shield_path = f"{tenant_id}/api_keys/{purpose}" if purpose else f"{tenant_id}/api_keys/{provider}"
                         try:
                             from contextrouter.service.shield_client import shield_get_secret
 

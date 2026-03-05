@@ -760,7 +760,7 @@ class ProductAdmin(JazzminTranslatableAdmin):
     @admin.action(description="🤖 Enrich with AI")
     def enrich_selected_products(self, request, queryset):
         """Bulk action: enrich selected products with AI."""
-        # TODO: Implement bulk enrichment via Temporal workflow
+        # TODO: Implement bulk enrichment via Huey background task
         self.message_user(
             request,
             f"Bulk AI enrichment for {queryset.count()} products is coming soon. "

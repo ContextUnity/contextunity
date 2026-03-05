@@ -13,7 +13,7 @@ Structure:
 """
 
 from .chat import ChatState, create_chat_subgraph, invoke_chat
-from .gardener import GardenerState, create_gardener_subgraph
+from .gardener import GardenerState, build_gardener_graph
 from .graph import build_commerce_graph
 from .lexicon import create_lexicon_subgraph
 from .matcher import MatcherState, create_matcher_subgraph, create_rlm_bulk_matcher_subgraph
@@ -28,7 +28,7 @@ __all__ = [
     "invoke_chat",
     "ChatState",
     # Gardener
-    "create_gardener_subgraph",
+    "build_gardener_graph",
     "GardenerState",
     # Lexicon
     "create_lexicon_subgraph",

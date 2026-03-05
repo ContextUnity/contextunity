@@ -1,10 +1,12 @@
-import os
-from contextrouter.core import get_core_config
-from contextrouter.service.shield_client import shield_get_secret
+import asyncio
+from contextrouter.core.plugins import get_plugin_context
 
-os.environ["CONTEXTSHIELD_GRPC_HOST"] = "localhost:50054"
-# Ensure the right project path for contextrouter config
-os.environ["CONTEXTROUTER_CORE_CONFIG_PATH"] = "/home/oleksii/Projects/contextunity/services/contextrouter/pyproject.toml"
+async def test():
+    ctx = get_plugin_context()
+    # Actually wait, `registry.create_llm` uses `_get_api_key_for_tenant`
+    from contextrouter.modules.models.registry import _get_api_key_for_tenant
+    from contextrouter.core.config import get_config
+    key = await _get_api_key_for_tenant("traverse", "gardener_model", provider="openai", config=get_config())
+    print("Shield Key:", key)
 
-val = shield_get_secret("med2lik/api_keys/inception", tenant_id="med2lik", shield_url="localhost:50054")
-print(f"SECRET IS: {repr(val)}")
+asyncio.run(test())

@@ -6,6 +6,7 @@ from oscar.core.loading import get_model
 
 from ..models import Brand, Dealer, DealerProduct
 
+
 class DealerProductMatchingMixin:
     """Provides matching dashboard views and HTMX APIs for DealerProductAdmin."""
 

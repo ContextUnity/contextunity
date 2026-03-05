@@ -438,7 +438,11 @@ def register(mcp):
                 return frozenset(w for w in SPLIT_RE.split(text.lower()) if len(w) > 2)
 
             # ── Load supplier products (values only, no ORM objects) ──
-            sup_fields = ["id", "name", "sku", "ean", "brand__name"]
+            sup_fields = [
+                "id", "name", "sku", "ean", "brand__name", 
+                "product_type", "model_name", "normalized_category", 
+                "normalized_color", "normalized_size", "enrichment"
+            ]
             sup_qs = DealerProduct.objects.filter(
                 canonical_product__isnull=True,
             ).exclude(matching_status__in=["matched", "pending_review"])
@@ -459,6 +463,9 @@ def register(mcp):
             for row in sup_qs.values(*sup_fields).iterator(chunk_size=2000):
                 brand_name = (row["brand__name"] or "").lower()
                 combined = f"{row['name']} {row['sku'] or ''}"
+                gardener = (row["enrichment"] or {}).get("gardener", {})
+                gender = gardener.get("gender", "")
+                
                 sup_by_brand[brand_name].append(
                     {
                         "id": row["id"],
@@ -468,6 +475,12 @@ def register(mcp):
                         "brand": brand_name,
                         "sku_norm": _norm_sku(row["sku"]),
                         "ean_norm": _norm_sku(row["ean"]),
+                        "n_cat": (row["normalized_category"] or "").lower(),
+                        "n_type": (row["product_type"] or "").lower(),
+                        "n_model": (row["model_name"] or "").lower(),
+                        "n_color": (row["normalized_color"] or "").lower(),
+                        "n_size": (row["normalized_size"] or "").lower(),
+                        "n_gender": gender.lower(),
                     }
                 )
                 sup_total += 1
@@ -476,7 +489,7 @@ def register(mcp):
                 return {"matched": 0, "total": 0}
 
             # ── Load site products, indexed by brand FK (exclude parents) ──
-            site_fields = ["id", "title", "upc", "parent__title", "brand__name", "manufacturer_sku"]
+            site_fields = ["id", "title", "upc", "parent__title", "brand__name", "manufacturer_sku", "normalized_data"]
             site_by_brand = defaultdict(list)
             site_no_brand = []
 
@@ -488,6 +501,8 @@ def register(mcp):
                 msku = row.get("manufacturer_sku") or ""
                 combined = f"{title} {upc} {parent_title}"
 
+                nd = row["normalized_data"] or {}
+                
                 entry = {
                     "id": row["id"],
                     "tokens": _tokenize(combined),
@@ -495,6 +510,12 @@ def register(mcp):
                     "sizes": _extract_terms(combined, tax_sizes),
                     "upc_norm": _norm_sku(upc),
                     "msku_norm": _norm_sku(msku),
+                    "n_cat": (nd.get("normalized_category") or "").lower(),
+                    "n_type": (nd.get("product_type") or "").lower(),
+                    "n_model": (nd.get("model_name") or "").lower(),
+                    "n_color": (nd.get("normalized_color") or "").lower(),
+                    "n_size": (nd.get("normalized_size") or "").lower(),
+                    "n_gender": (nd.get("gender") or "").lower(),
                 }
 
                 site_brand = (row["brand__name"] or "").lower()
@@ -535,6 +556,21 @@ def register(mcp):
                             ):
                                 best_id = site["id"]
                                 best_score = 0.95
+                                break
+
+                    # Priority 1.5: Gardener Normalized Features Exact Match (auto-match)
+                    if not best_id and cand["n_cat"] and cand["n_model"] and cand["n_type"]:
+                        for site in brand_sites:
+                            if (
+                                site["n_cat"] == cand["n_cat"] and
+                                site["n_model"] == cand["n_model"] and
+                                site["n_type"] == cand["n_type"] and
+                                site["n_color"] == cand["n_color"] and
+                                site["n_size"] == cand["n_size"] and
+                                site["n_gender"] == cand["n_gender"]
+                            ):
+                                best_id = site["id"]
+                                best_score = 0.99
                                 break
 
                     # Priority 2: Token similarity (Jaccard)
@@ -586,9 +622,9 @@ def register(mcp):
                         sql = f"""
                             UPDATE {table} AS dp
                             SET canonical_product_id = v.oscar_id,
-                                matching_status = 'pending_review',
+                                matching_status = CASE WHEN v.conf >= 0.95 THEN 'matched' ELSE 'pending_review' END,
                                 matching_confidence = v.conf,
-                                matching_notes = 'Heuristic (jaccard ' || ROUND(v.conf::numeric, 2)::text || ')'
+                                matching_notes = CASE WHEN v.conf >= 0.95 THEN 'Exact/Normalized Match' ELSE 'Heuristic (jaccard ' || ROUND(v.conf::numeric, 2)::text || ')' END
                             FROM (VALUES {",".join(values_parts)}) AS v(dp_id, oscar_id, conf)
                             WHERE dp.id = v.dp_id
                         """

@@ -7,7 +7,6 @@ External modules can be registered via HARVESTER_MODULES env var.
 
 import importlib
 import logging
-import os
 from typing import Callable, Dict, List, Optional, Type
 
 logger = logging.getLogger(__name__)
@@ -115,7 +114,12 @@ class Registry:
         # External modules from env var
         # Format: comma-separated list of module paths
         # Example: HARVESTER_MODULES=projects.demo_project.harvester.fetchers,projects.demo_project.harvester.transformers
-        external_modules = os.environ.get("HARVESTER_MODULES", "")
+        try:
+            from django.conf import settings
+
+            external_modules = getattr(settings, "HARVESTER_MODULES", "")
+        except Exception:
+            external_modules = ""
 
         if external_modules:
             for module_path in external_modules.split(","):

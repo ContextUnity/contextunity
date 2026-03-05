@@ -64,7 +64,7 @@ class PimConfig(AppConfig):
 
         from django.conf import settings
 
-        router_url = getattr(settings, "CONTEXT_ROUTER_URL", "") or os.environ.get("CONTEXT_ROUTER_URL", "")
+        router_url = getattr(settings, "CONTEXT_ROUTER_URL", "")
 
         try:
             from contextcore import context_unit_pb2, router_pb2_grpc
@@ -78,8 +78,22 @@ class PimConfig(AppConfig):
         # Built-in fallback project_id for Traverse (temporary until dynamic handling)
         project_id = getattr(settings, "CU_TENANT_ID", "traverse")
 
+        def _get_reasoning(model: str, setting_name: str) -> str:
+            res = getattr(settings, setting_name, "")
+            if res:
+                return str(res).lower()
+            if "gpt-5-mini" in model:
+                return "minimal"
+            return "none"
+
+        gardener_model = getattr(settings, "CONTEXTROUTER_GARDENER_MODEL", "openai/gpt-5-mini")
+
+        fb_models_str = getattr(settings, "CONTEXTROUTER_FALLBACK_MODELS", "")
+        fallback_models = [m.strip() for m in fb_models_str.split(",") if m.strip()]
+
         payload = {
             "project_id": project_id,
+            "fallback_keys": fallback_models,
             "tools": [
                 # ── Matcher tools ──
                 {
@@ -155,43 +169,38 @@ class PimConfig(AppConfig):
                     "description": "Save transformed products to Commerce catalog (DealerProduct)",
                     "config": {"project_id": project_id},
                 },
-                # ── Gardener tools ──
+                # ── Gardener v2: Normalization ──
                 {
-                    "name": "poll_pending_products",
+                    "name": "export_normalized_examples",
                     "type": "commerce",
-                    "description": "Poll for products needing enrichment",
+                    "description": "Export already-normalized products as few-shot examples (source-isolated)",
                     "config": {"project_id": project_id},
                 },
                 {
-                    "name": "update_product_enrichment",
+                    "name": "export_products_for_normalization",
                     "type": "commerce",
-                    "description": "Update product enrichment results",
+                    "description": "Export products needing normalization by brand/source",
+                    "config": {"project_id": project_id},
+                },
+                {
+                    "name": "update_normalized_products",
+                    "type": "commerce",
+                    "description": "Write normalization results back to products",
                     "config": {"project_id": project_id},
                 },
             ],
-            # Workflow metadata — Worker discovers these at startup
-            "workflows": [
-                {
-                    "name": "HarvestWorkflow",
-                    "queue": "harvest-tasks",
-                    "activities": ["fetch_vendor_data", "transform_raw_data", "save_to_catalog"],
+            # ── Graph: Gardener (template-based, model from config) ──
+            "graph": {
+                "name": "gardener",
+                "template": "gardener",
+                "config": {
+                    "model_key": gardener_model,
+                    "reasoning_effort": _get_reasoning(
+                        gardener_model, "CONTEXTROUTER_GARDENER_MODEL_REASONING"
+                    ),
+                    "fallback_keys": fallback_models,
                 },
-                {
-                    "name": "GardenerWorkflow",
-                    "queue": "gardener-tasks",
-                    "activities": ["poll_pending_products", "call_gardener_graph", "update_product_enrichment"],
-                },
-                {
-                    "name": "ProductMatchingWorkflow",
-                    "queue": "matcher-tasks",
-                    "activities": [
-                        "export_catalogs",
-                        "execute_duckdb_match",
-                        "save_exact_matches",
-                        "execute_router_rlm_match",
-                    ],
-                },
-            ],
+            },
         }
 
         def do_register():
@@ -223,8 +232,74 @@ class PimConfig(AppConfig):
                 result = dict(response.payload)
                 tool_names = [t["name"] for t in payload["tools"]]
                 secret = str(result.get("stream_secret", ""))
+                shield_url = str(result.get("shield_url", ""))
 
-                logger.info("Registered ContextCommerce BiDi tools | tools=[%s]", ", ".join(tool_names))
+                logger.info(
+                    "Registered ContextCommerce BiDi tools | tools=[%s] shield=%s",
+                    ", ".join(tool_names), shield_url or "none",
+                )
+
+                # ── Auto-sync API keys to Shield ──
+                try:
+                    keys_to_sync: list[tuple[str, str]] = []
+
+                    # Collect per-task model keys
+                    task_key_map = {
+                        "CONTEXTROUTER_MATCHER_MODEL": "CONTEXTROUTER_MATCHER_MODEL_KEY",
+                        "CONTEXTROUTER_GARDENER_MODEL": "CONTEXTROUTER_GARDENER_MODEL_KEY",
+                        "CONTEXTROUTER_ENRICHMENT_MODEL": "CONTEXTROUTER_ENRICHMENT_MODEL_KEY",
+                        "CONTEXTROUTER_WIKI_MODEL": "CONTEXTROUTER_WIKI_MODEL_KEY",
+                    }
+                    for model_setting, key_setting in task_key_map.items():
+                        model_name = getattr(settings, model_setting, "")
+                        api_key = getattr(settings, key_setting, "")
+                        if model_name and api_key:
+                            role = model_setting.replace("CONTEXTROUTER_", "").lower()
+                            keys_to_sync.append((role, api_key))
+
+                    if keys_to_sync and shield_url:
+                        from contextcore import shield_pb2_grpc
+                        from contextcore.tokens import mint_service_token
+
+                        shield_token = mint_service_token(
+                            "commerce-shield-sync",
+                            permissions=("shield:put_secret", "shield:secrets:write"),
+                        )
+                        shield_metadata = create_grpc_metadata_with_token(shield_token)
+
+                        shield_channel = create_channel_sync(shield_url)
+                        try:
+                            shield_stub = shield_pb2_grpc.ShieldServiceStub(shield_channel)
+                            synced_roles: set[str] = set()
+
+                            for role, api_key in keys_to_sync:
+                                if role in synced_roles:
+                                    continue
+                                shield_path = f"{project_id}/api_keys/{role}"
+                                try:
+                                    unit = ContextUnit(
+                                        payload={
+                                            "path": shield_path,
+                                            "value": api_key,
+                                            "tenant_id": project_id,
+                                            "created_by": "commerce:app_ready",
+                                            "tags": {"type": "llm_api_key", "role": role},
+                                        },
+                                        provenance=["contextcommerce:sync_api_to_shield"],
+                                        security=SecurityScopes(write=["secrets:write"]),
+                                    )
+                                    shield_stub.PutSecret(
+                                        unit.to_protobuf(context_unit_pb2), metadata=shield_metadata
+                                    )
+                                    synced_roles.add(role)
+                                    logger.info("Auto-synced API key to Shield: %s", shield_path)
+                                except Exception as e:
+                                    logger.warning("Failed to sync key for %s: %s", role, e)
+                        finally:
+                            shield_channel.close()
+                except Exception as e:
+                    logger.warning("Failed to auto-sync API keys to Shield: %s", e)
+
                 return secret
             finally:
                 channel.close()

@@ -394,6 +394,8 @@ sdist = { url = "https://files.pythonhosted.org/packages/92/88/b8527e1b00c1811db
 wheels = [
     { url = "https://files.pythonhosted.org/packages/31/57/5e6ff127e6f62c9f15d989560435c642144aa4210882f9494204bc892305/caio-0.9.25-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:d6c2a3411af97762a2b03840c3cec2f7f728921ff8adda53d7ea2315a8563451", size = 36979, upload-time = "2025-12-26T15:21:35.484Z" },
     { url = "https://files.pythonhosted.org/packages/a3/9f/f21af50e72117eb528c422d4276cbac11fb941b1b812b182e0a9c70d19c5/caio-0.9.25-cp313-cp313-manylinux2010_x86_64.manylinux2014_x86_64.manylinux_2_12_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:0998210a4d5cd5cb565b32ccfe4e53d67303f868a76f212e002a8554692870e6", size = 81900, upload-time = "2025-12-26T15:22:21.919Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/12/c39ae2a4037cb10ad5eb3578eb4d5f8c1a2575c62bba675f3406b7ef0824/caio-0.9.25-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:1a177d4777141b96f175fe2c37a3d96dec7911ed9ad5f02bac38aaa1c936611f", size = 81523, upload-time = "2026-03-04T22:08:25.187Z" },
+    { url = "https://files.pythonhosted.org/packages/22/59/f8f2e950eb4f1a5a3883e198dca514b9d475415cb6cd7b78b9213a0dd45a/caio-0.9.25-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "sha256:9ed3cfb28c0e99fec5e208c934e5c157d0866aa9c32aa4dc5e9b6034af6286b7", size = 80243, upload-time = "2026-03-04T22:08:26.449Z" },
     { url = "https://files.pythonhosted.org/packages/86/93/1f76c8d1bafe3b0614e06b2195784a3765bbf7b0a067661af9e2dd47fc33/caio-0.9.25-py3-none-any.whl", hash = "sha256:06c0bb02d6b929119b1cfbe1ca403c768b2013a369e2db46bfa2a5761cf82e40", size = 19087, upload-time = "2025-12-26T15:22:00.221Z" },
 ]
 
@@ -595,7 +597,7 @@ wheels = [
 
 [[package]]
 name = "contextbrain"
-version = "0.16.1"
+version = "0.16.2"
 source = { editable = "services/contextbrain" }
 dependencies = [
     { name = "click" },
@@ -830,7 +832,7 @@ dev = [
 
 [[package]]
 name = "contextcommerce"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "services/contextcommerce" }
 dependencies = [
     { name = "asgiref" },
@@ -838,7 +840,6 @@ dependencies = [
     { name = "contextcore" },
     { name = "contextrouter" },
     { name = "contextworker" },
-    { name = "contextworkshop" },
     { name = "django" },
     { name = "django-ckeditor-5" },
     { name = "django-countries" },
@@ -850,6 +851,7 @@ dependencies = [
     { name = "django-storages", extra = ["s3"] },
     { name = "fastmcp" },
     { name = "grpcio" },
+    { name = "huey" },
     { name = "langchain" },
     { name = "langgraph" },
     { name = "lxml" },
@@ -865,7 +867,7 @@ dependencies = [
     { name = "wagtail" },
     { name = "wagtail-ai" },
     { name = "wagtail-localize" },
-    { name = "whoosh" },
+    { name = "whoosh-reloaded" },
     { name = "xlrd" },
 ]
 
@@ -876,12 +878,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-django" },
     { name = "ruff" },
-]
-worker = [
-    { name = "httpx" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic" },
-    { name = "temporalio" },
 ]
 
 [package.dev-dependencies]
@@ -899,7 +895,6 @@ requires-dist = [
     { name = "contextcore", editable = "services/contextcore" },
     { name = "contextrouter", editable = "services/contextrouter" },
     { name = "contextworker", editable = "services/contextworker" },
-    { name = "contextworkshop", editable = "services/contextworkshop" },
     { name = "django", specifier = ">=5.0.0" },
     { name = "django-ckeditor-5", specifier = ">=0.2.15" },
     { name = "django-countries", specifier = ">=8.2.0" },
@@ -911,7 +906,7 @@ requires-dist = [
     { name = "django-storages", extras = ["s3"], specifier = ">=1.14.0" },
     { name = "fastmcp", specifier = ">=2.14.5" },
     { name = "grpcio", specifier = ">=1.62.0" },
-    { name = "httpx", marker = "extra == 'worker'", specifier = ">=0.28.0" },
+    { name = "huey", specifier = ">=2.5.0" },
     { name = "langchain", specifier = ">=0.1.0" },
     { name = "langgraph", specifier = ">=0.0.10" },
     { name = "lxml", specifier = ">=5.1.0" },
@@ -920,9 +915,7 @@ requires-dist = [
     { name = "pgvector", specifier = ">=0.3.0" },
     { name = "pillow", specifier = ">=10.0.0" },
     { name = "protobuf", specifier = ">=4.25.0" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'worker'", specifier = ">=3.1.0" },
     { name = "psycopg2-binary", specifier = ">=2.9.0" },
-    { name = "pydantic", marker = "extra == 'worker'", specifier = ">=2.6.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1.0" },
@@ -930,15 +923,14 @@ requires-dist = [
     { name = "requests", specifier = ">=2.31.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.0" },
     { name = "sorl-thumbnail", specifier = ">=13.0.0" },
-    { name = "temporalio", marker = "extra == 'worker'", specifier = ">=1.5.0" },
     { name = "transliterate", specifier = ">=1.10.2" },
     { name = "wagtail", specifier = ">=7.3,<8.0" },
     { name = "wagtail-ai", specifier = ">=3.0.0" },
     { name = "wagtail-localize", specifier = ">=1.13" },
-    { name = "whoosh", specifier = ">=2.7.4" },
+    { name = "whoosh-reloaded", specifier = ">=2.7.4" },
     { name = "xlrd", specifier = ">=2.0.1" },
 ]
-provides-extras = ["worker", "dev"]
+provides-extras = ["dev"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -950,7 +942,7 @@ dev = [
 
 [[package]]
 name = "contextcore"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "services/contextcore" }
 dependencies = [
     { name = "grpcio" },
@@ -996,7 +988,7 @@ dev = [
 
 [[package]]
 name = "contextrouter"
-version = "0.17.2"
+version = "0.17.3"
 source = { editable = "services/contextrouter" }
 dependencies = [
     { name = "click" },
@@ -1206,7 +1198,7 @@ dev = [
 
 [[package]]
 name = "contextshield"
-version = "0.4.3"
+version = "0.4.4"
 source = { editable = "services/contextshield" }
 dependencies = [
     { name = "contextcore" },
@@ -1258,7 +1250,7 @@ provides-extras = ["kms", "presidio", "telemetry", "redis", "dev"]
 
 [[package]]
 name = "contextspatial"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "services/contextspatial" }
 dependencies = [
     { name = "contextcore" },
@@ -1287,7 +1279,7 @@ dev = [
 
 [[package]]
 name = "contextunity"
-version = "0.4.0"
+version = "0.4.1"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -1308,7 +1300,7 @@ dev = [
 
 [[package]]
 name = "contextview"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "services/contextview" }
 dependencies = [
     { name = "celery" },
@@ -1361,7 +1353,7 @@ dev = [
 
 [[package]]
 name = "contextworker"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "services/contextworker" }
 dependencies = [
     { name = "contextcore" },
@@ -1402,7 +1394,7 @@ dev = [
 
 [[package]]
 name = "contextworkshop"
-version = "0.2.1"
+version = "0.2.2"
 source = { editable = "services/contextworkshop" }
 dependencies = [
     { name = "contextcore" },
@@ -1431,7 +1423,7 @@ dev = [
 
 [[package]]
 name = "contextzero"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "services/contextzero" }
 dependencies = [
     { name = "contextcore" },
@@ -1578,7 +1570,7 @@ name = "cuda-bindings"
 version = "12.9.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder" },
+    { name = "cuda-pathfinder", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/63/56/e465c31dc9111be3441a9ba7df1941fe98f4aa6e71e8788a3fb4534ce24d/cuda_bindings-12.9.4-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:32bdc5a76906be4c61eb98f546a6786c5773a881f3b166486449b5d141e4a39f", size = 11906628, upload-time = "2025-10-21T14:51:49.905Z" },
@@ -2717,6 +2709,15 @@ wheels = [
 ]
 
 [[package]]
+name = "huey"
+version = "2.6.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/fe/29/3428d52eb8e85025e264a291641a9f9d6407cc1e51d1b630f6ac5815999a/huey-2.6.0.tar.gz", hash = "sha256:8d11f8688999d65266af1425b831f6e3773e99415027177b8734b0ffd5e251f6", size = 221068, upload-time = "2026-01-06T03:01:02.055Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1a/34/fae9ac8f1c3a552fd3f7ff652b94c78d219dedc5fce0c0a4232457760a00/huey-2.6.0-py3-none-any.whl", hash = "sha256:1b9df9d370b49c6d5721ba8a01ac9a787cf86b3bdc584e4679de27b920395c3f", size = 76951, upload-time = "2026-01-06T03:01:00.808Z" },
+]
+
+[[package]]
 name = "huggingface-hub"
 version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3767,7 +3768,7 @@ name = "nvidia-cudnn-cu12"
 version = "9.10.2.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas-cu12" },
+    { name = "nvidia-cublas-cu12", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/51/e123d997aa098c61d029f76663dedbfb9bc8dcf8c60cbd6adbe42f76d049/nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:949452be657fa16687d0930933f032835951ef0892b37d2d53824d1a84dc97a8", size = 706758467, upload-time = "2025-06-06T21:54:08.597Z" },
@@ -3778,7 +3779,7 @@ name = "nvidia-cufft-cu12"
 version = "11.3.3.83"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink-cu12" },
+    { name = "nvidia-nvjitlink-cu12", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1f/13/ee4e00f30e676b66ae65b4f08cb5bcbb8392c03f54f2d5413ea99a5d1c80/nvidia_cufft_cu12-11.3.3.83-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:4d2dd21ec0b88cf61b62e6b43564355e5222e4a3fb394cac0db101f2dd0d4f74", size = 193118695, upload-time = "2025-03-07T01:45:27.821Z" },
@@ -3805,9 +3806,9 @@ name = "nvidia-cusolver-cu12"
 version = "11.7.3.90"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas-cu12" },
-    { name = "nvidia-cusparse-cu12" },
-    { name = "nvidia-nvjitlink-cu12" },
+    { name = "nvidia-cublas-cu12", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cusparse-cu12", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-nvjitlink-cu12", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/85/48/9a13d2975803e8cf2777d5ed57b87a0b6ca2cc795f9a4f59796a910bfb80/nvidia_cusolver_cu12-11.7.3.90-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:4376c11ad263152bd50ea295c05370360776f8c3427b30991df774f9fb26c450", size = 267506905, upload-time = "2025-03-07T01:47:16.273Z" },
@@ -3818,7 +3819,7 @@ name = "nvidia-cusparse-cu12"
 version = "12.5.8.93"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink-cu12" },
+    { name = "nvidia-nvjitlink-cu12", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c2/f5/e1854cb2f2bcd4280c44736c93550cc300ff4b8c95ebe370d0aa7d2b473d/nvidia_cusparse_cu12-12.5.8.93-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1ec05d76bbbd8b61b06a80e1eaf8cf4959c3d4ce8e711b65ebd0443bb0ebb13b", size = 288216466, upload-time = "2025-03-07T01:48:13.779Z" },
@@ -6328,12 +6329,15 @@ wheels = [
 ]
 
 [[package]]
-name = "whoosh"
-version = "2.7.4"
+name = "whoosh-reloaded"
+version = "2.7.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/25/2b/6beed2107b148edc1321da0d489afc4617b9ed317ef7b72d4993cad9b684/Whoosh-2.7.4.tar.gz", hash = "sha256:7ca5633dbfa9e0e0fa400d3151a8a0c4bec53bd2ecedc0a67705b17565c31a83", size = 968741, upload-time = "2016-04-04T01:19:32.327Z" }
+dependencies = [
+    { name = "cached-property" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/51/3fb4b9fdeaaf96512514ccf2871186333ce41a0de2ea48236a4056a5f6af/Whoosh-Reloaded-2.7.5.tar.gz", hash = "sha256:39ed7dfbd1fec97af33933107bdf78110728375ed0f2abb25dec6dbfdcb279d8", size = 1061606, upload-time = "2024-02-02T20:06:42.285Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/19/24d0f1f454a2c1eb689ca28d2f178db81e5024f42d82729a4ff6771155cf/Whoosh-2.7.4-py2.py3-none-any.whl", hash = "sha256:aa39c3c3426e3fd107dcb4bde64ca1e276a65a889d9085a6e4b54ba82420a852", size = 468790, upload-time = "2016-04-04T01:19:40.379Z" },
+    { url = "https://files.pythonhosted.org/packages/69/90/866dfe421f188217ecd7339585e961034a7f4fdc96b62cec3b40a50dbdef/Whoosh_Reloaded-2.7.5-py2.py3-none-any.whl", hash = "sha256:2ab6aeeafb359fbff4beb3c704b960fd88240354f3363f1c5bdb5c2325cae80e", size = 551793, upload-time = "2024-02-02T20:06:39.868Z" },
 ]
 
 [[package]]

@@ -35,6 +35,7 @@ class BatchRequest:
     model: str = "gpt-4o-mini"
     temperature: float | None = None
     max_tokens: int | None = None
+    response_format: dict[str, str] | None = None
 
 
 @dataclass
@@ -131,6 +132,8 @@ class OpenAIBatchClient:
                 body["temperature"] = req.temperature
             if req.max_tokens is not None:
                 body["max_tokens"] = req.max_tokens
+            if req.response_format is not None:
+                body["response_format"] = req.response_format
 
             line = {
                 "custom_id": req.custom_id,

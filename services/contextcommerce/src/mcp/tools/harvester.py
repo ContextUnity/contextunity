@@ -1,7 +1,7 @@
 """
 MCP Tools — Harvester Operations.
 
-Tools used by Worker's Temporal activities via BiDi stream.
+Tools used by Worker's activities via BiDi stream.
 These provide the Django ORM bridge that Worker cannot access directly.
 """
 

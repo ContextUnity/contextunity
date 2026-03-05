@@ -189,7 +189,8 @@ cu-projects/<name>/
 
 | Mistake | Fix |
 |---------|-----|
-| `OPENAI_API_KEY` in project `.env` | API keys live in **Router's** `.env` |
+| API keys only in Router's `.env` | Project API keys go in **project's** `.env` — synced to Shield at startup |
+| `rlm_api_key` in gRPC payload | **Never pass keys in payloads.** Router resolves from Shield → env fallback |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` |
 | `from contextcore.sdk import BrainClient` | Use `from contextcore import BrainClient` |
 | `timeout=60` for dispatch | Use **120–180s** for multi-iteration ReAct agents |

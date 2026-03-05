@@ -1,5 +1,7 @@
 from django.contrib import admin
+
 from ..models import HoroshopProductSyncStatus, HoroshopSyncConfig, HoroshopSyncLog
+
 
 @admin.register(HoroshopSyncConfig)
 class HoroshopSyncConfigAdmin(admin.ModelAdmin):

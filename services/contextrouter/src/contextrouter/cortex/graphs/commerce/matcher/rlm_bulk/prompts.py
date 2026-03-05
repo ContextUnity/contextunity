@@ -1,6 +1,6 @@
 """Prompts and instructions for RLM Bulk Matcher."""
 from typing import Any
-from .types import ProductMatch
+
 
 def build_matching_prompt(
     supplier_products: list[dict[str, Any]],

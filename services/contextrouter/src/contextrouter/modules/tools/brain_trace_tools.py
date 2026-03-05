@@ -26,20 +26,19 @@ from contextrouter.modules.tools import register_tool
 
 logger = logging.getLogger(__name__)
 
-# Reuse the same BrainClient singleton
-_brain_client = None
+# Per-tenant BrainClient cache — each tenant gets a properly scoped client
+_brain_clients: dict[str, object] = {}
 
 
-def _get_brain_client():
-    """Get or create BrainClient singleton."""
-    global _brain_client
-    if _brain_client is None:
+def _get_brain_client(tenant_id: str):
+    """Get or create BrainClient for a specific tenant."""
+    if tenant_id not in _brain_clients:
         from contextcore.permissions import Permissions
         from contextcore.sdk import SmartBrainClient
         from contextcore.tokens import mint_service_token
 
-        _brain_client = SmartBrainClient(
-            tenant_id=None,
+        _brain_clients[tenant_id] = SmartBrainClient(
+            tenant_id=tenant_id,
             token=lambda: mint_service_token(
                 "router-trace-service",
                 permissions=(
@@ -50,7 +49,7 @@ def _get_brain_client():
                 ),
             ),
         )
-    return _brain_client
+    return _brain_clients[tenant_id]
 
 
 # ============================================================================
@@ -116,7 +115,7 @@ async def log_execution_trace(
         Dict with trace_id and success status.
     """
     try:
-        brain = _get_brain_client()
+        brain = _get_brain_client(tenant_id)
 
         # ── Build rich metadata ──
         # Merge caller-provided metadata with dashboard-required fields
@@ -255,7 +254,7 @@ async def record_execution_episode(
         Dict with episode_id and success status.
     """
     try:
-        brain = _get_brain_client()
+        brain = _get_brain_client(tenant_id)
 
         task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
         outcome_summary = (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer

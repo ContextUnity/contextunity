@@ -155,9 +155,9 @@ def products_sync_attributes_api(request):
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
 
-    import os
+    from django.conf import settings
 
-    sync_path = os.getenv("CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH")
+    sync_path = getattr(settings, "CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH", "")
     if not sync_path:
         return JsonResponse(
             {

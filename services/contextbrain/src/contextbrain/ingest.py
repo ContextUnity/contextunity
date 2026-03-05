@@ -39,6 +39,7 @@ class IngestionService:
         modality: str = "text",
         embedder: Any = None,
         tenant_id: str = "default",
+        user_id: str | None = None,
         source_type: str = "document",
     ) -> str:
         """
@@ -50,6 +51,7 @@ class IngestionService:
                 metadata,
                 embedder=embedder,
                 tenant_id=tenant_id,
+                user_id=user_id,
                 source_type=source_type,
             )
         elif modality == "image":
@@ -66,6 +68,7 @@ class IngestionService:
         metadata: Dict[str, Any],
         embedder: Any = None,
         tenant_id: str = "default",
+        user_id: str | None = None,
         source_type: str = "document",
     ) -> str:
         # Enrichment step (The "Smart Brain" part)
@@ -113,6 +116,7 @@ class IngestionService:
                 nodes=[node],
                 edges=[],
                 tenant_id=tenant_id,
+                user_id=user_id,
             )
             await self.graph.add_data(unit, enriched_metadata.get("entities", []))
 

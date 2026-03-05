@@ -86,6 +86,11 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
     Returns:
         (resolved_graph_name, compiled_graph)
     """
+    logger.info(
+        "resolve_graph: name=%s, tenant=%s, project_graphs keys=%s, registry=%s",
+        graph_name, tenant_id, list(project_graphs.keys()),
+        graph_registry.has(graph_name),
+    )
     if not graph_registry.has(graph_name):
         # Built-in graphs use @register_graph decorators — trigger import
         _ensure_builtin_graphs_loaded()

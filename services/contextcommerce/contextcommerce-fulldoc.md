@@ -11,7 +11,7 @@ ContextCommerce provides the commerce domain surface for ContextUnity:
 1. **Catalog and PIM** — Product/category CRUD, admin UI, editorial workflows
 2. **Harvester Pipelines** — Supplier data ingestion via pluggable fetchers and transformers
 3. **MCP Server** — 17 AI tools for product search, matching, enrichment, and supplier operations
-4. **Temporal Integration** — Durable workflows for Brain synchronization
+4. **Background Tasks** — Huey (Redis) tasks for image sync, brain sync, and product matching
 5. **Taxonomy System** — Hierarchical classification with Brain-backed semantic matching
 6. **Wiki/Knowledge** — Brand and technology metadata for enrichment context
 7. **Service Integration** — Stable gRPC contracts for Router/Worker/Brain
@@ -29,7 +29,7 @@ src/
 │   └── fixtures/             ← Seed data
 │
 ├── harvester/                ← Supplier data ingestion
-│   ├── models.py             ← Dealer, DealerProduct, Brand, Country, Stock, Price, Taxonomy
+│   ├── models/               ← Dealer, DealerProduct, Brand, Country, Stock, Price, Taxonomy
 │   ├── registry.py           ← Registry (pluggable fetchers + transformers)
 │   ├── config.py             ← Harvester configuration
 │   ├── base.py               ← Base fetcher/transformer classes
@@ -38,7 +38,7 @@ src/
 │   ├── transformers/         ← Format parsers (XLSX, CSV, XML, JSON)
 │   ├── services/             ← Harvester business logic
 │   ├── skills/               ← AI-powered harvester skills
-│   └── management/commands/  ← CLI: harvest, import_taxonomy_yaml, taxonomy_sync
+│   └── management/commands/  ← CLI: harvest, import_taxonomy_yaml, taxonomy_sync, sync_images
 │
 ├── pim/                      ← PIM admin views
 │   ├── views/                ← Dashboard, product editing views
@@ -53,10 +53,19 @@ src/
 │       ├── enrichment.py     ← get_enrichment_status, list_enrichment_queue, enrich_product_description, get_taxonomy_tree
 │       └── utils.py          ← log_info, log_progress
 │
-├── temporal/                 ← Temporal workflows for Brain sync
-│   ├── worker.py             ← Temporal worker setup
-│   ├── workflows/brain_sync.py ← SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow
-│   └── activities/brain_sync.py ← fetch_product, fetch_dealer_product, generate_embedding, upsert_to_brain
+├── tasks/                    ← Background tasks via Huey (Redis)
+│   ├── images.py             ← sync_images_task, get_image_sync_status
+│   ├── brain_sync.py         ← sync_product_to_brain, sync_dealer_product_task
+│   ├── matcher.py            ← run_matcher_task, run_matcher_dispatch_task
+│   ├── harvester.py          ← run_harvest_task
+│   ├── gardener.py           ← run_gardener_task
+│   └── sync.py               ← run_sync_task
+│
+├── modules/                  ← Business logic pipelines (async, gRPC-based)
+│   ├── harvester/            ← Vendor data import (Fetch → Transform → Save)
+│   ├── gardener/             ← AI product enrichment (Router graph)
+│   ├── matcher/              ← Product matching pipeline (DuckDB + RLM)
+│   └── sync/                 ← Channel sync (Horoshop, Prom, Rozetka)
 │
 ├── search/                   ← Catalog search
 │   ├── search_handlers.py    ← Search handler logic
@@ -71,12 +80,8 @@ src/
 │       ├── ai_enrich.py      ← AI enrichment endpoints
 │       └── ai_panel.py       ← AI panel UI endpoints
 │
-├── modules/
-│   ├── gardener/             ← Product classification module integration
-│   ├── harvester/            ← Harvester module integration
-│   └── sync/                 ← Channel synchronization workflows
-│
 └── core/                     ← App config, utilities, i18n support
+    ├── images.py             ← ImageProcessor — unified image download, WebP conversion, SEO paths
     ├── translations.py       ← TranslationMixin for multilingual models
     └── management/commands/  ← taxonomy command
 ```
@@ -89,7 +94,7 @@ src/
 
 Oscar-based product catalog with PatchAuditLog for change tracking.
 
-### Harvester Domain (`harvester/models.py`)
+### Harvester Domain (`harvester/models/`)
 
 | Model | Purpose |
 |-------|---------|
@@ -204,16 +209,19 @@ uv run python manage.py taxonomy_sync
 
 ---
 
-## Temporal Integration
+## Background Tasks (Huey)
 
-Brain synchronization via durable workflows:
+Background processing via Huey + Redis (`python manage.py run_huey`):
 
-| Workflow | Purpose |
-|----------|---------|
-| `SyncProductToBrainWorkflow` | Sync catalog products to Brain vectors |
-| `SyncDealerProductToBrainWorkflow` | Sync supplier products to Brain |
+| Task | Module | Trigger |
+|------|--------|---------|
+| `sync_images_task` | `src/tasks/images.py` | Post-import, PIM admin, mise |
+| `sync_product_to_brain` | `src/tasks/brain_sync.py` | Django post_save signal |
+| `sync_dealer_product_task` | `src/tasks/brain_sync.py` | Django post_save signal |
+| `run_matcher_task` | `src/tasks/matcher.py` | Management command |
+| `run_matcher_dispatch_task` | `src/tasks/matcher.py` | PIM admin UI |
 
-Activities: `fetch_product`, `fetch_dealer_product`, `generate_embedding`, `upsert_to_brain`
+**Note:** `src/modules/` contains business logic pipelines (harvester, gardener, sync) that are triggered via Huey background tasks (`src/tasks/`). These run in the Commerce process — no separate worker service required.
 
 ---
 

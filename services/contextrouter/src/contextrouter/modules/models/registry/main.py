@@ -67,6 +67,24 @@ class ModelRegistry:
                 "LLM key must be 'provider/name' (e.g. 'vertex/gemini-2.5-flash-lite')"
             )
         cls = self._llms.get(k)
+
+
+        # intercept and process tenant_id/shield_key_name for api_key retrieval
+        tenant_id = kwargs.pop("tenant_id", None)
+        if tenant_id and "api_key" not in kwargs:
+            purpose = kwargs.pop("shield_key_name", None)
+            provider = k.split("/")[0]
+            shield_path = f"{tenant_id}/api_keys/{purpose}" if purpose else f"{tenant_id}/api_keys/{provider}"
+            try:
+                from contextrouter.service.shield_client import shield_get_secret
+                secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
+                if secret_val:
+                    kwargs["api_key"] = secret_val
+            except Exception as e:
+                logger.warning("Failed to fetch API key from shield for %s: %s", key, e)
+        else:
+            kwargs.pop("shield_key_name", None)
+
         if "model_name" not in kwargs and "/" in k:
             _provider, name = k.split("/", 1)
             kwargs = dict(kwargs)

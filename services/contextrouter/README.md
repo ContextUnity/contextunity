@@ -175,7 +175,7 @@ pip install contextrouter[observability]
 ```bash
 # LLM routing
 export CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-export CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.0-flash"
+export CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.5-flash"
 
 # Brain connection
 export BRAIN_MODE="grpc"

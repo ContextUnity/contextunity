@@ -31,6 +31,8 @@ def _build_tool_map() -> dict:
     We use a lightweight FastMCP instance purely as a decorator collector.
     The MCP server is never started — we just extract the registered callables.
     """
+    import asyncio
+
     from fastmcp import FastMCP
 
     tmp = FastMCP("_registry_collector")
@@ -44,13 +46,24 @@ def _build_tool_map() -> dict:
     harvester.register(tmp)
     gardener.register(tmp)
 
-    # FastMCP stores Tool objects in _tool_manager._tools dict
-    # Each Tool has a .fn attribute pointing to the original async function
-    tool_map = {}
-    for name, tool in tmp._tool_manager._tools.items():
-        tool_map[name] = tool.fn
+    # FastMCP v3+: use public list_tools() API
+    # Each FunctionTool has a .fn attribute pointing to the original async function
+    async def _collect():
+        tool_map = {}
+        for tool in await tmp.list_tools():
+            tool_map[tool.name] = tool.fn
+        return tool_map
 
-    return tool_map
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop and loop.is_running():
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            return pool.submit(lambda: asyncio.run(_collect())).result()
+    return asyncio.run(_collect())
 
 
 registry = _ToolRegistry()

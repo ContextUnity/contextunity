@@ -883,7 +883,6 @@ All data flows through `ContextUnit` (from `contextcore`) for provenance trackin
 
 ---
 
-
 <!-- END: contextbrain -->
 
 ---
@@ -920,7 +919,7 @@ src/
 │   └── fixtures/             ← Seed data
 │
 ├── harvester/                ← Supplier data ingestion
-│   ├── models.py             ← Dealer, DealerProduct, Brand, Country, Stock, Price, Taxonomy
+│   ├── models/               ← Dealer, DealerProduct, Brand, Country, Stock, Price, Taxonomy
 │   ├── registry.py           ← Registry (pluggable fetchers + transformers)
 │   ├── config.py             ← Harvester configuration
 │   ├── base.py               ← Base fetcher/transformer classes
@@ -929,7 +928,7 @@ src/
 │   ├── transformers/         ← Format parsers (XLSX, CSV, XML, JSON)
 │   ├── services/             ← Harvester business logic
 │   ├── skills/               ← AI-powered harvester skills
-│   └── management/commands/  ← CLI: harvest, import_taxonomy_yaml, taxonomy_sync
+│   └── management/commands/  ← CLI: harvest, import_taxonomy_yaml, taxonomy_sync, sync_images
 │
 ├── pim/                      ← PIM admin views
 │   ├── views/                ← Dashboard, product editing views
@@ -944,10 +943,16 @@ src/
 │       ├── enrichment.py     ← get_enrichment_status, list_enrichment_queue, enrich_product_description, get_taxonomy_tree
 │       └── utils.py          ← log_info, log_progress
 │
-├── temporal/                 ← Temporal workflows for Brain sync
-│   ├── worker.py             ← Temporal worker setup
-│   ├── workflows/brain_sync.py ← SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow
-│   └── activities/brain_sync.py ← fetch_product, fetch_dealer_product, generate_embedding, upsert_to_brain
+├── tasks/                    ← Background tasks via Huey (Redis)
+│   ├── images.py             ← sync_images_task, get_image_sync_status
+│   ├── brain_sync.py         ← sync_product_to_brain, sync_dealer_product_task
+│   └── matcher.py            ← run_matcher_task
+│
+├── modules/                  ← Business logic pipelines (triggered via Huey tasks)
+│   ├── harvester/            ← Harvester orchestration (fetch → transform → save)
+│   ├── gardener/             ← Gardener enrichment (Router gRPC)
+│   ├── matcher/              ← Product matching pipeline (Brain+Router gRPC)
+│   └── sync/                 ← Storefront sync (Horoshop, Prom, Rozetka)
 │
 ├── search/                   ← Catalog search
 │   ├── search_handlers.py    ← Search handler logic
@@ -968,6 +973,7 @@ src/
 │   └── sync/                 ← Channel synchronization workflows
 │
 └── core/                     ← App config, utilities, i18n support
+    ├── images.py             ← ImageProcessor — unified image download, WebP conversion, SEO paths
     ├── translations.py       ← TranslationMixin for multilingual models
     └── management/commands/  ← taxonomy command
 ```
@@ -980,7 +986,7 @@ src/
 
 Oscar-based product catalog with PatchAuditLog for change tracking.
 
-### Harvester Domain (`harvester/models.py`)
+### Harvester Domain (`harvester/models/`)
 
 | Model | Purpose |
 |-------|---------|
@@ -1316,7 +1322,6 @@ When FastMCP 3.0 reaches stable:
 
 
 ---
-
 
 <!-- END: contextcommerce -->
 
@@ -1881,7 +1886,6 @@ uv run pytest --cov=contextcore --cov-report=html
 
 ---
 
-
 <!-- END: contextcore -->
 
 ---
@@ -2164,16 +2168,11 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Process: Multi-factor matching (name, brand, attributes)
 - Output: Matched pairs with confidence scores
 
-**RLM Model Selection**: The matcher accepts a project-scoped API key and model name
-via the LangGraph state (`rlm_api_key`, `rlm_model`). The model name determines the
-provider: `gemini-*` → `GEMINI_API_KEY`, `gpt-*` → `OPENAI_API_KEY`. If no project key
-is provided, the matcher falls back to Router's global `OPENAI_API_KEY`.
-
-> ⚠️ **TEMPORARY**: API key is passed as plaintext in the gRPC payload
-> (`.env → Django settings → execute_agent payload → LangGraph state`).
-> The correct approach is ContextShield credential management, where
-> the project registers its credentials once and Router fetches them
-> server-side at execution time.
+**RLM Model Selection**: The matcher uses a project-scoped model configured at registration time
+(`CONTEXTROUTER_DEFAULT_MODEL`). API keys are managed via ContextShield — the project syncs its
+keys to Shield at startup (`PutSecret({tenant}/api_keys/{provider})`), and Router resolves them
+at runtime via `shield_get_secret()`. If Shield is unavailable, Router falls back to its own
+environment keys (e.g. `INCEPTION_API_KEY`).
 
 ### 4. News Engine (`news_engine/`)
 
@@ -2358,11 +2357,14 @@ LANGFUSE_ENABLED=false
 3. Pass `{"langfuse_enabled": True, "langfuse_project_id": "..."}` in request metadata
 4. Router handles the rest — no Router config changes needed
 
-#### Future: Shield-Managed Credentials
+#### API Key Resolution (Shield)
 
-Currently project-specific credentials are passed in metadata. Future versions
-will use ContextShield to fetch credentials server-side, eliminating credential
-transit in request payloads.
+API keys for LLM providers are resolved via a two-tier fallback chain:
+
+1. **Shield**: `shield_get_secret({tenant}/api_keys/{provider})` — project-scoped keys synced at startup
+2. **Router env**: Provider-specific env vars (`OPENAI_API_KEY`, `INCEPTION_API_KEY`, etc.) — global fallback
+
+Projects sync their keys to Shield during `RegisterTools`. Router never stores keys in memory.
 
 
 ---
@@ -3275,7 +3277,6 @@ BRAIN_GRPC_ENDPOINT=10.0.0.5:50051
 
 ---
 
-
 <!-- END: contextrouter -->
 
 ---
@@ -3532,7 +3533,6 @@ Optional:
 
 ---
 
-
 <!-- END: contextshield -->
 
 ---
@@ -3753,7 +3753,6 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 
 ---
-
 
 <!-- END: contextview -->
 
@@ -4112,7 +4111,6 @@ services:
 
 ---
 
-
 <!-- END: contextworker -->
 
 ---
@@ -4383,7 +4381,6 @@ Optional:
 
 
 ---
-
 
 <!-- END: contextzero -->
 

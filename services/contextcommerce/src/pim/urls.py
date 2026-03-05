@@ -10,6 +10,12 @@ urlpatterns = [
     path("sidebar/", views.sidebar_view, name="sidebar"),
     path("send/", views.send_request, name="send_request"),
     path("updates/", views.stream_updates, name="stream_updates"),
+    # Normalization (Gardener)
+    path("normalization/", views.normalization_view, name="normalization"),
+    path("normalization/api/", views.normalization_api, name="normalization_api"),
+    path("normalization/api/save/", views.normalization_save_api, name="normalization_save_api"),
+    path("normalization/api/rerun/", views.normalization_rerun_api, name="normalization_rerun_api"),
+    
     # Stock (DealerProducts — supplier stock & prices)
     path("stock/", views.stock_list_view, name="stock"),
     path("stock/api/", views.stock_api, name="stock_api"),
@@ -115,6 +121,9 @@ urlpatterns = [
     path("dealers/api/", views.dealers_api, name="dealers_api"),
     path("dealers/<str:code>/", views.dealer_edit_view, name="dealer_edit"),
     path("dealers/<str:code>/api/", views.dealer_detail_api, name="dealer_detail_api"),
+    # Image Sync (background tasks)
+    path("images/api/status/", views.image_sync_status_api, name="image_sync_status_api"),
+    path("images/api/dispatch/", views.image_sync_dispatch_api, name="image_sync_dispatch_api"),
     # AI Matcher (Human-In-The-Loop)
     path("matcher/", matcher.matcher_view, name="matcher_view"),
     path("matcher/api/pending/", matcher.pending_matches_api, name="matcher_pending_api"),

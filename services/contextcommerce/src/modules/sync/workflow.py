@@ -1,57 +1,29 @@
 """
-Sync Workflow - Channel synchronization orchestration.
+Sync Workflow — channel synchronization orchestration.
+
+Plain async function, called by Huey task or management command.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+import logging
+from typing import Any, Dict
 
-from temporalio import workflow
-from temporalio.common import RetryPolicy
+from .activities import sync_to_channel
 
-with workflow.unsafe.imports_passed_through():
-    from .activities import sync_to_channel
-
-
-DEFAULT_RETRY = RetryPolicy(
-    initial_interval=timedelta(seconds=5),
-    backoff_coefficient=2.0,
-    maximum_interval=timedelta(minutes=10),
-    maximum_attempts=3,
-)
+logger = logging.getLogger(__name__)
 
 
-@workflow.defn
-class SyncWorkflow:
-    """Workflow for syncing products to external channels.
+async def run_sync(
+    channel: str,
+    tenant_id: str,
+    sync_type: str = "full",
+) -> Dict[str, Any]:
+    """Execute channel sync pipeline.
 
-    Steps:
-    1. Get products ready for sync
-    2. Push to target channel
-    3. Update sync status
-
-    Triggers: Cron schedule or on enrichment complete
+    Args:
+        channel: Target channel (horoshop, prom, rozetka)
+        tenant_id: Tenant identifier
+        sync_type: "full" or "incremental"
     """
-
-    @workflow.run
-    async def run(
-        self,
-        channel: str,
-        tenant_id: str,
-        sync_type: str = "full",
-    ) -> dict:
-        """Execute the sync workflow.
-
-        Args:
-            channel: Target channel (horoshop, prom, rozetka)
-            tenant_id: Tenant identifier
-            sync_type: "full" or "incremental"
-        """
-        result = await workflow.execute_activity(
-            sync_to_channel,
-            args=[channel, tenant_id, sync_type],
-            start_to_close_timeout=timedelta(minutes=30),
-            retry_policy=DEFAULT_RETRY,
-        )
-
-        return result
+    return await sync_to_channel(channel, tenant_id, sync_type)

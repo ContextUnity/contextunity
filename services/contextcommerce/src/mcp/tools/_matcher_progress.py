@@ -34,9 +34,14 @@ def _get_redis():
     if _redis_checked:
         return _redis_client
     _redis_checked = True
-    redis_url = os.environ.get("REDIS_URL", "")
+    try:
+        from django.conf import settings
+
+        redis_url = getattr(settings, "HUEY", {}).get("url", "")
+    except Exception:
+        redis_url = ""
     if not redis_url:
-        logger.debug("REDIS_URL not set — using file fallback for matcher progress")
+        logger.debug("Redis URL not configured — using file fallback for matcher progress")
         return None
     try:
         import redis

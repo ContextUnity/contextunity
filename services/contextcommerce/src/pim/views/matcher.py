@@ -108,6 +108,7 @@ def pending_matches_api(request):
         page = queryset[start_row:end_row]
 
         for dp in page:
+            gardener_data = dp.enrichment.get("gardener", {}) if dp.enrichment else {}
             rows.append(
                 {
                     "id": dp.id,
@@ -120,6 +121,7 @@ def pending_matches_api(request):
                     "quantity": dp.quantity,
                     "price_retail_uah": str(dp.price_retail_uah) if dp.price_retail_uah else None,
                     "matching_status": "unmatched",
+                    "extraction": gardener_data,
                 }
             )
 
@@ -199,6 +201,7 @@ def pending_matches_api(request):
                 except Product.DoesNotExist:
                     pass
 
+        gardener_data = dp.enrichment.get("gardener", {}) if dp.enrichment else {}
         rows.append(
             {
                 "id": dp.id,
@@ -214,6 +217,7 @@ def pending_matches_api(request):
                 "matching_confidence": dp.matching_confidence,
                 "matching_notes": dp.matching_notes,
                 "suggested_product": suggested,
+                "extraction": gardener_data,
             }
         )
 
@@ -406,13 +410,11 @@ def wrong_match_api(request):
 @api_view(["POST"])
 def dispatch_workflow_api(request):
     """
-    Triggers the Matcher graph via Router's ExecuteAgent gRPC.
+    Dispatch RLM matcher via Huey background task.
 
-    Runs in a background thread — returns immediately with accepted status.
-    Progress is tracked via file-based store and polled by the PIM UI.
+    Returns immediately with accepted status.
+    Progress is tracked via Redis/file store and polled by the PIM UI.
     """
-    import threading
-
     try:
         body = request.data
         custom_prompt = body.get("custom_prompt", "")
@@ -420,86 +422,27 @@ def dispatch_workflow_api(request):
         target_brand = body.get("target_brand", "")
         force_not_matched = body.get("force_not_matched", False)
 
-        # Try HTTP token first (API clients), fallback to service token (PIM UI)
+        # Resolve tenant from token
         token = extract_token_from_http_request(request)
-        if not token:
-            from contextcore.tokens import get_brain_service_token
+        if token:
+            tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
+        else:
+            tenant_id = "traverse"
 
-            token = get_brain_service_token("commerce")
+        from src.tasks.matcher import run_matcher_dispatch_task
 
-        tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
-
-        def _run_in_background():
-            import asyncio
-
-            async def _execute_graph():
-                from contextcore.sdk import RouterClient
-
-                async with RouterClient(token=token) as client:
-                    # Read project-scoped RLM config for the matcher
-                    from django.conf import settings
-
-                    rlm_api_key = getattr(settings, "MATCHER_RLM_API_KEY", "")
-                    rlm_model = getattr(settings, "MATCHER_RLM_MODEL", "")
-
-                    resp = await client.execute_agent(
-                        graph_name="rlm_bulk_matcher",
-                        payload={
-                            "tenant_id": tenant_id,
-                            "dealer_code": dealer_code,
-                            "target_brand": target_brand,
-                            "custom_prompt": custom_prompt,
-                            "rlm_api_key": rlm_api_key,
-                            "rlm_model": rlm_model,
-                            "force_not_matched": force_not_matched,
-                        },
-                        tenant_id=tenant_id,
-                    )
-                    return resp
-
-            loop = asyncio.new_event_loop()
-            try:
-                loop.run_until_complete(_execute_graph())
-            except Exception as exc:
-                import traceback
-
-                traceback.print_exc()
-                # Report error to progress store so UI stops spinning
-                try:
-                    import time
-
-                    from src.mcp.tools._matcher_progress import append_event, get_latest_run_id
-
-                    rid = get_latest_run_id()
-                    if rid:
-                        err_msg = str(exc)
-                        if "Cancelling all calls" in err_msg or "StatusCode.UNAVAILABLE" in err_msg:
-                            err_msg = "З'єднання з сервером перервано або скасовано (Router unavailable)."
-                        else:
-                            err_msg = f"Помилка: {err_msg[:200]}"
-
-                        append_event(
-                            rid,
-                            {
-                                "ts": time.time(),
-                                "event": "stage",
-                                "stage": "rlm",
-                                "status": "error",
-                                "message": err_msg,
-                            },
-                        )
-                except Exception:
-                    pass
-            finally:
-                loop.close()
-
-        thread = threading.Thread(target=_run_in_background, daemon=True)
-        thread.start()
+        run_matcher_dispatch_task(
+            tenant_id=tenant_id,
+            dealer_code=dealer_code,
+            target_brand=target_brand,
+            custom_prompt=custom_prompt,
+            force_not_matched=force_not_matched,
+        )
 
         return JsonResponse(
             {
                 "status": "accepted",
-                "message": "Matcher started in the background.",
+                "message": "Matcher dispatched to background worker.",
             }
         )
     except Exception as e:

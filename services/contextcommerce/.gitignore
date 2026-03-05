@@ -68,3 +68,4 @@ venv.bak/
 # Generated/runtime files
 media/
 whoosh_index/
+gardener_all.log

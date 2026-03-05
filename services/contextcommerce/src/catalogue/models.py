@@ -239,6 +239,17 @@ class Product(TranslationMixin, AbstractProduct):
     # Brain Unit reference for KG operations
     brain_unit_id = models.CharField(max_length=36, null=True, blank=True, db_index=True)
 
+    # Gardener normalization results
+    # Stores: product_type, model_name, manufacturer_sku, normalized_category,
+    #         normalized_color, original_color, normalized_size, gender,
+    #         gardener_version, normalized_at
+    normalized_data = models.JSONField(
+        _("Normalized Data"),
+        default=dict,
+        blank=True,
+        help_text=_("Gardener normalization results for matching and search."),
+    )
+
     class Meta(AbstractProduct.Meta):
         db_table = "catalogue_product"
 
@@ -341,7 +352,7 @@ class Product(TranslationMixin, AbstractProduct):
     async def update_embedding(self, embedding: list[float]) -> None:
         """Update product embedding and timestamp.
 
-        This is called after embedding generation, typically via Temporal.
+        This is called after embedding generation, typically via Huey brain sync tasks.
         """
         # Note: When VectorField is enabled, use:
         # self.embedding = embedding

@@ -369,7 +369,7 @@ def register(mcp):
         """Export both the Canonical Catalog and Unmatched Dealer products to S3 as Parquet files.
 
         Generates highly compressed `.parquet` files for both unmatched supplier items
-        and the canonical site catalog, returning Presigned URLs to bypass Temporal limits.
+        and the canonical site catalog, returning Presigned URLs for downstream matching.
 
         Args:
             dealer: Optional dealer code to filter unmatched items.

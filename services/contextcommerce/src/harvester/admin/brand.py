@@ -1,5 +1,7 @@
 from django.contrib import admin
+
 from ..models import Brand, Country, DealerProduct
+
 
 @admin.register(Brand)
 class BrandAdmin(admin.ModelAdmin):

@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.utils.html import format_html
+
 from ..models import Taxonomy, TaxonomyMapping, TaxonomyTerm
+
 
 @admin.register(Taxonomy)
 class TaxonomyAdmin(admin.ModelAdmin):

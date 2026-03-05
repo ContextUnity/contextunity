@@ -275,16 +275,11 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Process: Multi-factor matching (name, brand, attributes)
 - Output: Matched pairs with confidence scores
 
-**RLM Model Selection**: The matcher accepts a project-scoped API key and model name
-via the LangGraph state (`rlm_api_key`, `rlm_model`). The model name determines the
-provider: `gemini-*` → `GEMINI_API_KEY`, `gpt-*` → `OPENAI_API_KEY`. If no project key
-is provided, the matcher falls back to Router's global `OPENAI_API_KEY`.
-
-> ⚠️ **TEMPORARY**: API key is passed as plaintext in the gRPC payload
-> (`.env → Django settings → execute_agent payload → LangGraph state`).
-> The correct approach is ContextShield credential management, where
-> the project registers its credentials once and Router fetches them
-> server-side at execution time.
+**RLM Model Selection**: The matcher uses a project-scoped model configured at registration time
+(`CONTEXTROUTER_DEFAULT_MODEL`). API keys are managed via ContextShield — the project syncs its
+keys to Shield at startup (`PutSecret({tenant}/api_keys/{provider})`), and Router resolves them
+at runtime via `shield_get_secret()`. If Shield is unavailable, Router falls back to its own
+environment keys (e.g. `INCEPTION_API_KEY`).
 
 ### 4. News Engine (`news_engine/`)
 
@@ -469,11 +464,14 @@ LANGFUSE_ENABLED=false
 3. Pass `{"langfuse_enabled": True, "langfuse_project_id": "..."}` in request metadata
 4. Router handles the rest — no Router config changes needed
 
-#### Future: Shield-Managed Credentials
+#### API Key Resolution (Shield)
 
-Currently project-specific credentials are passed in metadata. Future versions
-will use ContextShield to fetch credentials server-side, eliminating credential
-transit in request payloads.
+API keys for LLM providers are resolved via a two-tier fallback chain:
+
+1. **Shield**: `shield_get_secret({tenant}/api_keys/{provider})` — project-scoped keys synced at startup
+2. **Router env**: Provider-specific env vars (`OPENAI_API_KEY`, `INCEPTION_API_KEY`, etc.) — global fallback
+
+Projects sync their keys to Shield during `RegisterTools`. Router never stores keys in memory.
 
 
 ---
