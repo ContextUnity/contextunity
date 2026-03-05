@@ -1,7 +1,6 @@
-Виконай NER (Named Entity Recognition) екстракцію. Знайди всі патентовані технології, торгові марки тканин або систем, згадані в цьому тексті (наприклад "GORE-TEX", "YKK", "Vibram", "Primaloft", "Cordura", "Boa", "RECCO").
-Ігноруй загальні назви (як "нейлон", "поліестер", "бавовна").
-
-Результат має бути ЛИШЕ масив строк у форматі JSON. Нічого більше.
+Execute NER (Named Entity Recognition) extraction. Discover all patented technologies, fabric trademarks or systems mentioned in the text (e.g. "GORE-TEX", "YKK", "Vibram", "Primaloft", "Cordura").
+Ignore generic terms like "nylon" or "cotton".
+Return ONLY an array of strings in JSON format.
 [
     "GORE-TEX",
     "Primaloft Silver"
