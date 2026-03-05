@@ -36,6 +36,39 @@
             assignLoading: false,
             assignDealerProductId: null,
 
+            // ─── Creation Modal State ───
+            creationModalOpen: false,
+            creationSelected: [],
+            creationLang: 'uk',
+            creationLoading: {
+                images: false,
+                normalizer: false,
+                description: false,
+                technologies: false,
+                graph: false,
+                submit: false
+            },
+            creationData: {
+                supplierId: null,
+                supplierName: '',
+                supplierBrand: '',
+                supplierSku: '',
+                supplierCategory: '',
+                title: '',
+                productClass: '',
+                brand: '',
+                category: '',
+                upc: '',
+                // AI Fields
+                processed: { type: '', brand: '', model: '', category: '', extra: '' },
+                descriptions: { uk: '', en: '' },
+                seo: { metaTitle: '', slug: '' },
+                imageResults: [],
+                stagedImages: [],
+                attributes: [],
+                technologies: []
+            },
+
             // ─── Product Detail Modal State ───
             productModalOpen: false,
             get modalOpen() { return this.productModalOpen; },
@@ -71,6 +104,99 @@
                 const keys = new Set();
                 this.p.children.forEach(c => Object.keys(c.attributes || {}).forEach(k => keys.add(k)));
                 return [...keys];
+            },
+
+            openCreationModal() {
+                if (!this.gridOptions || !this.gridOptions.api) return;
+                const rows = this.gridOptions.api.getSelectedRows();
+                if (rows.length === 0) {
+                    alert('Please select at least one supplier product.');
+                    return;
+                }
+                
+                this.creationSelected = rows;
+                const dp = rows[0];
+
+                this.creationLang = 'uk';
+                this.creationLoading = { images: false, normalizer: false, description: false, technologies: false, graph: false, submit: false };
+                
+                this.creationData = {
+                    supplierId: dp.id,
+                    supplierName: dp.name || dp.title || '',
+                    supplierBrand: dp.brand || '',
+                    supplierSku: dp.sku || '',
+                    supplierCategory: dp.category || '',
+                    title: dp.name || dp.title || '',
+                    productClass: '',
+                    brand: '',
+                    category: '',
+                    upc: dp.ean || dp.sku || '',
+                    // AI Fields reset
+                    processed: { type: '', brand: dp.brand || '', model: '', category: '', extra: '' },
+                    descriptions: { uk: '', en: '' },
+                    seo: { metaTitle: '', slug: '' },
+                    imageResults: [],
+                    stagedImages: [],
+                    attributes: [],
+                    technologies: []
+                };
+
+                const preselectAll = () => {
+                    if (this.options && dp.brand) {
+                        const b = this.options.brands.find(x => x.name.toLowerCase() === dp.brand.toLowerCase());
+                        if (b) this.creationData.brand = b.id;
+                    }
+                };
+
+                if (!this.optionsLoaded) {
+                    fetch('/pim/products/api/options/')
+                        .then(r => r.json())
+                        .then(data => { 
+                            this.options = data; 
+                            this.optionsLoaded = true; 
+                            preselectAll();
+                        });
+                } else {
+                    preselectAll();
+                }
+
+                this.creationModalOpen = true;
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+
+            async submitCreation() {
+                if (!this.creationData.title) {
+                    alert('Title is required.');
+                    return;
+                }
+
+                this.creationLoading.submit = true;
+                try {
+                    const body = {
+                        title: this.creationData.title,
+                        upc: this.creationData.upc,
+                        product_class_id: this.creationData.productClass ? Number(this.creationData.productClass) : null,
+                        brand_id: this.creationData.brand ? Number(this.creationData.brand) : null,
+                        category_id: this.creationData.category ? Number(this.creationData.category) : null,
+                        dealer_product_id: this.creationData.supplierId
+                    };
+
+                    const res = await this.apiPost('/pim/products/api/create/', body);
+                    if (res && res.ok) {
+                        this.creationModalOpen = false;
+                        this.refreshGrid();
+                        // Open the newly created product to continue work?
+                        if (res.id) {
+                            setTimeout(() => { this.openProductDetail(res.id); }, 300);
+                        }
+                    } else {
+                        alert('Create failed: ' + (res.message || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Create error: ' + e.message);
+                } finally {
+                    this.creationLoading.submit = false;
+                }
             },
 
             openProductDetail(id) {

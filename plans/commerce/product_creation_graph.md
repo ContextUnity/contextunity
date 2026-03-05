@@ -28,6 +28,11 @@ The `Normalizer` prompt is updated to include an `"extra" (додатково)` 
 
 Within the `Unmatched` tab, operators can select multiple unlinked items and trigger the **Product Creation Modal**, initiating the mass-creation of canonical catalog items (Oscar products).
 
+**Important Expansion:** This exact same 3-column AI Enricher modal MUST replace the current custom Product Creation window located at the explicit `pim/products/` page. 
+- The UI MUST be identical and unified across the entire system. 
+- Whether creating from a raw supplier import line (`Unmatched`) or initiating from scratch via `pim/products`, the operator journey goes through this exact modal.
+- Text generation by LLM (descriptions, tags, etc.) must inherently support bilingual generation (Ukrainian and English) out of the box, with a UI toggle to preview both.
+
 ### Modal Layout (90% Viewport Width)
 The modal stacks multiple selected items in a local state memory, allowing the operator to navigate between products without losing data. It supports the creation of Parent/Child structures (e.g. selecting multiple sizes of the same model groups them). The UI is split into 3 vertical columns.
 
