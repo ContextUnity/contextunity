@@ -1,0 +1,123 @@
+<!-- Product Creation Modal -->
+<div x-show="creationModalOpen" x-cloak
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+    @keyup.escape.window="creationModalOpen = false">
+
+    <div class="bg-white dark:bg-[#1e1e2e] w-[900px] rounded-xl shadow-2xl flex flex-col max-h-[90vh]"
+         @click.away="creationModalOpen = false">
+
+        <div class="border-b border-gray-200 dark:border-gray-700 p-4 shrink-0 flex items-center justify-between">
+            <h3 class="text-md font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <i data-lucide="plus-circle" class="w-5 h-5 text-indigo-500"></i>
+                Create Product
+            </h3>
+            <button @click="creationModalOpen = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- 3-Column Layout -->
+        <div class="flex-1 overflow-y-auto p-0 flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-gray-200 dark:divide-gray-700">
+            
+            <!-- Column 1: Supplier Product Data (Read-Only) -->
+            <div class="flex-1 p-5 space-y-4">
+                <h4 class="text-sm font-semibold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700 pb-2 mb-3">Supplier Data</h4>
+                <div class="text-xs text-gray-500 mb-2">Selected Supplier Product:</div>
+                <div class="p-3 bg-gray-50 dark:bg-[#181825] border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
+                    <div class="font-medium text-sm text-gray-900 dark:text-gray-100 mb-1" x-text="creationData.supplierName || 'None selected'"></div>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-2 mt-2 text-xs">
+                        <div class="text-gray-500">Brand:</div> <div class="text-gray-800 dark:text-gray-300" x-text="creationData.supplierBrand || 'N/A'"></div>
+                        <div class="text-gray-500">SKU:</div> <div class="font-mono text-gray-800 dark:text-gray-300" x-text="creationData.supplierSku || 'N/A'"></div>
+                        <div class="text-gray-500">Category:</div> <div class="text-gray-800 dark:text-gray-300" x-text="creationData.supplierCategory || 'N/A'"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Column 2: Extracted/Input Data (Editable) -->
+            <div class="flex-[1.5] p-5 space-y-4">
+                <h4 class="text-sm font-semibold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700 pb-2 mb-3">Oscar Product details</h4>
+                
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Title <span class="text-red-500">*</span></label>
+                        <input type="text" x-model="creationData.title" class="w-full bg-white dark:bg-[#181825] border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors" placeholder="Product Title">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Product Class</label>
+                            <select x-model="creationData.productClass" class="w-full bg-white dark:bg-[#181825] border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm outline-none focus:border-indigo-500 transition-colors">
+                                <option value="">Select Class...</option>
+                                <template x-for="cls in options.product_classes" :key="cls.id">
+                                    <option :value="cls.id" x-text="cls.name"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Brand</label>
+                            <select x-model="creationData.brand" class="w-full bg-white dark:bg-[#181825] border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm outline-none focus:border-indigo-500 transition-colors">
+                                <option value="">Select Brand...</option>
+                                <template x-for="b in options.brands" :key="b.id">
+                                    <option :value="b.id" x-text="b.name"></option>
+                                </template>
+                            </select>
+                        </div>
+                    </div>
+                    
+                     <div>
+                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
+                        <select x-model="creationData.category" class="w-full bg-white dark:bg-[#181825] border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm outline-none focus:border-indigo-500 transition-colors">
+                            <option value="">Select Category...</option>
+                            <template x-for="cat in options.categories" :key="cat.id">
+                                <option :value="cat.id" x-text="cat.name"></option>
+                            </template>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">UPC</label>
+                        <input type="text" x-model="creationData.upc" class="w-full bg-white dark:bg-[#181825] border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm outline-none focus:border-indigo-500 transition-colors" placeholder="Universal Product Code">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Column 3: Tools & Context Actions -->
+            <div class="flex-1 p-5 space-y-4 bg-gray-50/50 dark:bg-[#2b2b3b]/30">
+                 <h4 class="text-sm font-semibold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700 pb-2 mb-3">AI Context Tools</h4>
+                 
+                 <div class="space-y-2">
+                     <button class="w-full px-3 py-2 bg-white dark:bg-[#181825] border border-gray-200 dark:border-gray-600 rounded shadow-sm hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors text-left text-sm flex items-center justify-between group">
+                         <span class="font-medium text-gray-700 dark:text-gray-300">Google Search</span>
+                         <i data-lucide="search" class="w-4 h-4 text-gray-400 group-hover:text-indigo-500 transition-colors"></i>
+                     </button>
+                      <button class="w-full px-3 py-2 bg-white dark:bg-[#181825] border border-gray-200 dark:border-gray-600 rounded shadow-sm hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors text-left text-sm flex items-center justify-between group">
+                         <span class="font-medium text-gray-700 dark:text-gray-300">Find Images</span>
+                         <i data-lucide="image" class="w-4 h-4 text-gray-400 group-hover:text-indigo-500 transition-colors"></i>
+                     </button>
+                      <button class="w-full px-3 py-2 bg-white dark:bg-[#181825] border border-gray-200 dark:border-gray-600 rounded shadow-sm hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors text-left text-sm flex items-center justify-between group">
+                         <span class="font-medium text-gray-700 dark:text-gray-300">Generate Description</span>
+                         <i data-lucide="pen-tool" class="w-4 h-4 text-gray-400 group-hover:text-indigo-500 transition-colors"></i>
+                     </button>
+                 </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="border-t border-gray-200 dark:border-gray-700 p-4 shrink-0 flex items-center justify-between bg-gray-50 dark:bg-[#181825]">
+            <div class="text-xs text-gray-500">
+                Ensure all required fields are filled.
+            </div>
+            <div class="flex gap-2">
+                <button @click="creationModalOpen = false" class="px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">
+                    Cancel
+                </button>
+                <button @click="submitCreation()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded shadow transition-colors flex items-center gap-2" :disabled="creationLoading">
+                    <span x-show="!creationLoading">Create Product</span>
+                    <span x-show="creationLoading">Creating...</span>
+                    <i data-lucide="check" class="w-4 h-4" x-show="!creationLoading"></i>
+                    <i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="creationLoading"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
