@@ -204,3 +204,56 @@ def test_overlay_reference_coupling():
     overlay = ContextUnityMigrationOverlay(**payload)
     assert overlay.target_ref == "contextunity.project.yaml"
     assert overlay.project.id == "tagrai"
+
+
+def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
+    """Negative: If a legacy bridge is true, there must be gaps documenting it."""
+    payload = {
+        "apiVersion": "contextunity/v1alpha1",
+        "kind": "ContextUnityMigrationOverlay",
+        "target_ref": "contextunity.project.yaml",
+        "project": {"id": "tagrai"},
+        "as_is": {
+            "integration_style": "embedded-router",
+            "runtime_mode": "embedded-legacy",
+        },
+        "legacy_bridges": {"direct_temporal_bypass": True},
+        "gaps": [],  # Empty gaps!
+        "migration_path": {"phases": []},
+        "acceptance": {"done_when": []},
+    }
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityMigrationOverlay(**payload)
+
+    assert "associated gaps must be documented" in str(exc.value)
+
+
+def test_reject_blocking_gap_no_phases():
+    """Negative: Blocking gaps must have at least one migration phase defined."""
+    payload = {
+        "apiVersion": "contextunity/v1alpha1",
+        "kind": "ContextUnityMigrationOverlay",
+        "target_ref": "contextunity.project.yaml",
+        "project": {"id": "tagrai"},
+        "as_is": {
+            "integration_style": "embedded-router",
+            "runtime_mode": "embedded-legacy",
+        },
+        "legacy_bridges": {},
+        "gaps": [
+            {
+                "id": "gap-2",
+                "severity": "high",
+                "owner": "project",
+                "current_state": "Bad state",
+                "target_state": "Good state",
+                "blocking": True,
+            }
+        ],
+        "migration_path": {"phases": []},  # Empty phases!
+        "acceptance": {"done_when": []},
+    }
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityMigrationOverlay(**payload)
+
+    assert "but no migration phases are defined" in str(exc.value)

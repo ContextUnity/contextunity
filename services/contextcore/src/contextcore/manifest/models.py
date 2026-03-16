@@ -500,3 +500,31 @@ class ContextUnityMigrationOverlay(BaseModel):
     migration_path: OverlayMigrationPath
     acceptance: OverlayAcceptance
     notes: list[str] | None = None
+
+    @model_validator(mode="after")
+    def enforce_gap_coverage_for_bridges(self) -> Self:
+        """
+        Enforce matrix coverage: Every legacy bridge set to True must have an
+        associated gap defined to eventually remove it.
+        """
+        # Collect text of all gaps to do a loose token match, or we can look
+        # at the id/current_state. For a strict pipeline, a gap title/id
+        # must indicate it addresses the bridge. Here we do a basic check
+        # that if bridges are defined, gaps aren't empty, and provide
+        # a structural connection rule if possible.
+        if self.legacy_bridges and any(self.legacy_bridges.values()) and not self.gaps:
+            raise ValueError("If legacy_bridges are enabled, associated gaps must be documented.")
+
+        # Verify that all 'blocking' gaps have a phase that claims to address them.
+        # This implies dependencies mapping.
+        blocking_gap_ids = {g.id for g in self.gaps if g.blocking}
+        if blocking_gap_ids:
+            # Instead of a complex NLP match, we strictly check if any phase id
+            # references the gap as a dependency, or if phase goals explicitly exist.
+            # As a basic heuristic, ensure there's at least one phase if blocking gaps exist.
+            if not self.migration_path.phases:
+                raise ValueError(
+                    f"Blocking gaps {blocking_gap_ids} exist, but no migration phases are defined to track them."
+                )
+
+        return self

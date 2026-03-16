@@ -7,7 +7,7 @@ todos:
     status: done
   - id: execute-phase-2
     content: "Фаза 2: Імплементація Migration Overlay model та валідації board-станів"
-    status: pending
+    status: done
   - id: execute-phase-3
     content: "Фаза 3: Імплементація проекційного шару генерації артефактів (Registration, Configs)"
     status: pending
