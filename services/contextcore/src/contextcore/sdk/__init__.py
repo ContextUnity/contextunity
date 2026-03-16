@@ -9,6 +9,7 @@ This module re-exports all public API from submodules for backward compatibility
 from __future__ import annotations
 
 # Re-export all public API
+from .bootstrap import register_and_start
 from .brain import BrainClient
 from .context_unit import ContextUnit
 from .models import CotStep, SearchResult, SecurityScopes, UnitMetrics
@@ -29,4 +30,6 @@ __all__ = [
     "WorkerClient",
     "SmartBrainClient",
     "SmartWorkerClient",
+    # Bootstrap
+    "register_and_start",
 ]

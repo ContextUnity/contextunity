@@ -344,7 +344,7 @@ services --> projectExecutors
 - `pinkpony` і `tagrai` можна описати через target-state manifests плюс окремі migration overlays без легітимізації legacy manifest modes;
 - onboarding нового project пояснюється через цей YAML без окремого “special recipe”.
 
-## Draft `contextunity.project.yaml`
+### Draft `contextunity.project.yaml`
 
 Нижче не фінальний стандарт, а робоча чернетка schema taxonomy, достатньо близька до того, що треба буде формалізувати в `ContextCore`/`Workshop`.
 
@@ -354,104 +354,100 @@ kind: ContextUnityProject
 
 project:
   id: nszu
-  name: NSZU
+  name: ContextMed Analytics
   tenant: nszu
-  archetype: remote-router
-  runtime_mode: service-integrated
-  ownership:
-    repo: cu-projects/nszu
-    team: nszu
 
 services:
-  router:
-    enabled: true
-  brain:
-    enabled: true
-  worker:
-    enabled: false
-  commerce:
-    enabled: false
-  shield:
-    enabled: true
-  zero:
-    enabled: true
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: true }
+  zero: { enabled: true }
 
 router:
   graph:
     id: nszu
     mode: template
     template: sql_analytics
-    config_ref: router/sql_analytics.yaml
+    nodes:
+      - name: planner
+        type: llm
+        model: openai/gpt-5-mini
+        model_secret_ref: CONTEXTROUTER_PLANNER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
+        pii_masking: true
+
+      - name: tool_execution
+        type: tool
+        tool_binding: execute_medical_sql
+
+      - name: verifier
+        type: llm
+        model: inception/mercury-2
+        model_secret_ref: CONTEXTROUTER_VERIFIER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::VERIFIER_PROMPT"
+        pii_masking: true
+
+      - name: visualizer
+        type: llm
+        model: inception/mercury-2
+        model_secret_ref: CONTEXTROUTER_VISUALIZER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::VISUALIZER_PROMPT"
+        prompt_variants_ref: "src/chat/prompts.py::VISUALIZER_SUB_PROMPTS"
+        pii_masking: true
+
+    edges:
+      - from: planner
+        to: tool_execution
+      - from: tool_execution
+        to: verifier
+      - from: verifier
+        to: visualizer
+        condition: success
+      - from: verifier
+        to: planner
+        condition: retry
+    config:
+      max_retries: 2
 
   tools:
     - name: execute_medical_sql
       type: sql
-      description: Read-only medical SQL execution
-      permission: tool:execute_medical_sql
       execution: federated
-      config_ref: router/tools/execute_medical_sql.yaml
-
-  federated_execution:
-    enabled: true
-    stream:
-      required: true
-      bootstrap: generated
-      auth_mode: context_token
-    executors:
-      - executor_id: nszu-sql
-        tool_names: [execute_medical_sql]
-        runtime: python
-        location: project
-        entrypoint: src/chat/stream_executor.py
+      executor_id: nszu-db-executor
+      entrypoint: chat.stream_executor.start_executor_stream
+      config:
+        read_only: true
+        max_rows: 500
+        statement_timeout_ms: 5000
+        schema_description_ref: "src/chat/prompts.py::DB_SCHEMA"
 
   policy:
-    allowed_tools: [execute_medical_sql]
-    ai_model_policy_ref: router/ai_models.yaml
-    prompts_ref: router/prompts/
+    ai_model_policy:
+      default_ai_model: openai/gpt-5-mini
+      fallback_ai_models: [anthropic/claude-3-5-sonnet-20241022]
     tracing_enabled: true
 
-brain:
-  tenant_scope: single
-  capabilities: [search, memory_write, trace_write]
-  knowledge_domains: [medical_reports]
-
-worker:
-  mode: disabled
-
-integration:
-  registration:
-    mode: generated_bundle
-    output: build/router-registration.json
-  env:
-    output: build/.env.example
-  tasks:
-    output: build/mise.tasks.toml
-
 secrets:
-  refs:
-    - name: openai_api_key
-      owner: project
-      resolver: shield
+  - owner: project
+    resolver: env
+    keys: [DATABASE_URL, REDIS_URL]
+  - owner: contextunity
+    resolver: env
+    keys: [CONTEXTUNITY_ROUTER_TOKEN, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY]
 ```
 
 ### Top-level sections
 
 - `project`
-  - identity and ownership metadata
+  - identity: `id`, `name`, `tenant`
 - `services`
-  - which ContextUnity services the project actually consumes
+  - which ContextUnity services the project consumes (toggle flags)
 - `router`
-  - graph/tool/runtime delegation model
-- `brain`
-  - tenant scope and knowledge capabilities
-- `worker`
-  - durable orchestration usage level
-- `commerce`
-  - optional only for PIM/harvester overlays
-- `integration`
-  - generated artifacts and operator-facing outputs
+  - graph: self-contained nodes (each carries `model`, `model_secret_ref`, `prompt_ref`, `pii_masking`)
+  - tools: each tool is complete — federated tools include `executor_id` and `entrypoint` inline
+  - policy: default/fallback models, tracing
 - `secrets`
-  - secret references and ownership rules only
+  - grouped by owner + resolver; `model_secret_ref` keys are NOT duplicated here (already declared on nodes)
 
 ### Early schema sketch status
 
@@ -469,8 +465,6 @@ Minimal target-state fields:
 - `id`
 - `name`
 - `tenant`
-- `archetype`
-- `runtime_mode`
 
 Target-state values are defined only in the formal `v1alpha Target Schema` section below.
 
@@ -484,25 +478,34 @@ Stable subsections:
   - `id`
   - `mode`
   - `template`
-  - `config_ref`
+  - `nodes[]` — per-node configuration:
+    - `name` — node identifier (e.g. `planner`, `verifier`)
+    - `type` — `llm`, `tool`, or `router`
+    - `model` — provider-qualified model key (for `llm` nodes)
+    - `model_secret_ref` — env variable name holding the API key (for `llm` nodes)
+    - `prompt_ref` — reference to the prompt source (format: `module::VARIABLE`)
+    - `prompt_variants_ref` — reference to sub-prompts dict (for parallel visualization etc.)
+    - `pii_masking` — whether to anonymize/deanonymize around this node's LLM call
+    - `tool_binding` — which registered tool this node executes (for `tool` nodes)
+    - `description` — human-readable purpose
+  - `edges[]` — connections between nodes with optional conditions
+  - `config` — flat key-value overrides (e.g. `max_retries`)
 - `tools[]`
-  - `name`
-  - `type`
-  - `permission`
-  - `execution`
-  - `config_ref`
-- `federated_execution`
-  - stream requirements and project-side executors
+  - `name`, `type`, `execution`
+  - `executor_id` + `entrypoint` — for federated tools (merged, no separate `federated_execution` section)
+  - `config` (including `schema_description_ref` for lazy resolution)
 - `policy`
-  - ai model policy, prompt refs, tool allowlists, tracing
+  - ai model policy (default/fallback models), tracing toggle
 
 ### Formal Block: `Model Selection Policy`
 
 Model selection is part of the project contract and must be normalized in the plan.
 
+Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time (in `ArtifactGenerator`), `model_secret_ref` values are resolved from `os.environ` and included in the registration bundle payload. The Router receives this bundle via `RegisterManifest` gRPC and forwards the secrets to Shield.
+
 Required naming rule:
 
-- all `ai_model` identifiers must be provider-qualified canonical Router keys
+- all `model` identifiers must be provider-qualified canonical Router keys
 - valid examples:
   - `openai/gpt-5-mini`
   - `vertex/gemini-2.5-flash`
@@ -511,126 +514,141 @@ Required naming rule:
 This is not optional style guidance. It matches Router runtime behavior:
 
 - unqualified model names must not be treated as valid target schema values
-- the target schema should use `ai_model`, not raw provider-less aliases
+- the target schema should use `model`, not raw provider-less aliases
 
-Suggested shape:
+Suggested shape for per-node model + prompt configuration:
 
 ```yaml
 router:
+  graph:
+    nodes:
+      - name: planner
+        type: llm
+        model: openai/gpt-5-mini
+        model_secret_ref: CONTEXTROUTER_PLANNER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
+        pii_masking: true
   policy:
     ai_model_policy:
       default_ai_model: openai/gpt-5-mini
       fallback_ai_models:
-        - openai/gpt-5-mini
-        - vertex/gemini-2.5-flash
-      role_bindings:
-        planner: openai/gpt-5-mini
-        verifier: openai/gpt-5-mini
-        visualizer: openai/gpt-5-mini
-        matcher: inception/mercury-2
-        gardener: openai/gpt-5-mini
-        enrichment: openai/gpt-5-mini
-        wiki: openai/gpt-5-mini
-      node_overrides: {}
-      ai_model_secret_refs:
-        openai: tenant/api_keys/openai
-        vertex: tenant/api_keys/vertex
-        inception: tenant/api_keys/inception
+        - anthropic/claude-3-5-sonnet-20241022
 ```
 
-Field set:
+Field set for `AiModelPolicy`:
 
 - `default_ai_model`
 - `fallback_ai_models`
-- `role_bindings`
-- `node_overrides`
-- `ai_model_secret_refs`
 
 Meaning:
 
 - `default_ai_model`
-  - primary provider-qualified Router model identifier
+  - fallback model for nodes that don't specify their own `model`
 - `fallback_ai_models`
-  - ordered fallback chain of provider-qualified Router model identifiers
-- `role_bindings`
-  - normalized mapping from graph role/task to `ai_model`
-- `node_overrides`
-  - advanced escape hatch for exceptional node-specific tuning
-- `ai_model_secret_refs`
-  - references that explain how model credentials are resolved, without embedding raw secret values
+  - ordered retry chain when the primary model fails
 
 Normalization rule:
 
-- `nszu` current per-node env overrides map into `role_bindings`
-- `traverse` current per-task/per-domain model envs also map into `role_bindings`
-- `node_overrides` should remain an advanced escape hatch, not the primary contract surface
+- `node_overrides` and `ai_model_secret_refs` are permanently removed.
+- `role_bindings` are permanently removed — replaced by per-node `model` declarations.
+- `prompts_ref` on `policy` is deprecated — prompts belong on each LLM node via `prompt_ref`.
+- PII masking is configured per-node, not as a global `zero.pii_pipeline` toggle.
 
 ### `ai_model` vs secret naming
 
 Target schema terminology should be:
 
-- `ai_model`
-  - canonical provider-qualified Router model identifier
-- `ai_model_secret_ref`
-  - reference to how credentials are resolved
+- `model`
+  - canonical provider-qualified Router model identifier (e.g., `openai/gpt-5-mini`)
+- `model_secret_ref`
+  - env variable name that holds the API key for this model (e.g., `CONTEXTROUTER_PLANNER_MODEL_KEY`)
 
-Avoid using `_key` in stable schema for model identifiers, because `_key` is too easily confused with API key naming.
+Avoid using `_key` in the `model` field itself, because `_key` is too easily confused with API key naming.
 
-Preferred stable schema naming:
+### How API keys flow
 
-- singular per-binding secret reference:
-  - `ai_model_secret_ref`
-- policy-wide mapping:
-  - `ai_model_secret_refs`
-
-### How API keys should flow
-
-API keys should not be passed as literal values in the manifest.
-
-Canonical flow:
-
-1. deployment env / secret manager provides secret material to the project runtime
-2. project or deployment bootstrap syncs secrets to `Shield` when needed
-3. Router resolves provider/purpose-specific secrets from `Shield`
-4. manifest stores only references/policy, not raw API key values
-
-This matches current Router behavior:
-
-- Router resolves provider-qualified model credentials via tenant-scoped `Shield` paths
-- current projects may still bootstrap those secrets from env, but target contract should expose that only as secret references and generated operator instructions
-
-Practical interpretation:
-
-- `env` is acceptable as bootstrap/deploy transport for secrets
-- `Shield` is the runtime resolution layer
+1. Project's `.env` contains the API keys (sourced from `gopass`, GitHub Secrets, or similar).
+2. At registration time, `ArtifactGenerator.generate_router_registration_bundle()` reads each node's `model_secret_ref`, resolves the value from `os.environ`, and includes it in the bundle's `secrets` dict.
+3. The project sends this bundle to Router via `RegisterManifest` gRPC.
+4. Router receives the bundle, forwards secrets to Shield, and uses them at LLM execution time.
+5. The manifest YAML stores only references (`model_secret_ref`), never raw API key values.
 - `manifest` stores only refs and policy
 - raw API key values do not belong in target schema
 
-### `router.federated_execution`
+### `router.tools` — federated execution
 
-This section is first-class because it captures the actual project execution boundary.
+Federated execution is declared **inline on each tool**, not in a separate section.
 
-Required fields when `execution: federated` is used:
+When a tool has `execution: federated`, it must also specify:
 
-- `enabled`
-- `stream.required`
-- `stream.bootstrap`
-- `executors[]`
+- `executor_id` — identifier for stream multiplexing
+- `entrypoint` — Python callable or class path in the project
 
-Per-executor fields:
+Example:
 
-- `executor_id`
-- `tool_names`
-- `runtime`
-- `location`
-- `entrypoint`
+```yaml
+tools:
+  - name: "execute_medical_sql"
+    type: "sql"
+    execution: "federated"
+    executor_id: "nszu-db-executor"
+    entrypoint: "chat.tools.MedicalSQLTool"
+    config:
+      read_only: true
+      max_rows: 500
+```
 
 Rules:
 
-- if any tool has `execution: federated`, then `federated_execution.enabled` must be `true`
-- each federated tool must map to exactly one executor
-- executor `location` must remain `project`, not `contextunity`
+- if `execution: federated`, then `executor_id` is required (validated by model)
 - secret-bearing tools should default to `federated`, not `router-local`
+- DSN and credentials stay in the project process — Router sends requests via BiDi stream
+
+### SDK Bootstrap (`contextcore.sdk.bootstrap`)
+
+Projects use a single SDK call instead of writing gRPC registration + stream boilerplate:
+
+```python
+from contextcore.sdk.bootstrap import register_and_start
+
+register_and_start(
+    manifest_path="contextunity.project.yaml",
+    router_url=settings.CONTEXTROUTER_URL,
+    project_id=settings.CU_TENANT_ID,
+    prompt_map={
+        "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
+    },
+)
+```
+
+This single call:
+1. Reads and validates the manifest YAML
+2. Resolves `prompt_ref` / `prompt_variants_ref` from the prompt map
+3. Resolves `model_secret_ref` from `os.environ` into the secrets bundle
+4. Compiles per-node data into the flat config via `ArtifactGenerator`
+5. Sends `RegisterManifest` gRPC to Router
+6. Starts BiDi stream executor in a background daemon thread
+7. Handles reconnection with exponential backoff
+
+### Federated Tool SDK (`contextcore.sdk.tools`)
+
+Projects implement federated tools by subclassing `FederatedTool` or `FederatedSQLTool`:
+
+```python
+from contextcore.sdk.tools import FederatedSQLTool
+
+class MedicalSQLTool(FederatedSQLTool):
+    name = "execute_medical_sql"
+
+    def validate_sql(self, sql: str) -> str:
+        # Project-specific validation
+        return super().validate_sql(sql)
+```
+
+The SDK base class provides:
+- Built-in SQL safety (SELECT/WITH only, statement timeout, row limit)
+- `psycopg` execution
+- Project overrides only `validate_sql()` and optionally `get_connection_url()`
 
 ### `worker` section
 

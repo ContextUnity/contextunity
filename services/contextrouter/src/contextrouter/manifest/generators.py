@@ -17,19 +17,76 @@ class ArtifactGenerator:
     def generate_router_registration_bundle(self) -> dict[str, Any]:
         """
         Creates the 'router registration bundle'.
-        This payload replaces dynamic `RegisterTools` and plugin loader logic.
+
+        Compiles declarative per-node manifest data (model, model_secret_ref,
+        prompt_ref, pii_masking) into the flat config dict that graph builders
+        (e.g. build_sql_analytics_graph) expect.
+
+        Secret values referenced by model_secret_ref are resolved from
+        os.environ at generation time and included in the bundle payload
+        so the Router can forward them to Shield.
         """
+        import os
+
         router = self.manifest.router
         if not router:
             return {}
+
+        # Start with any explicit config from the manifest
+        graph_config = dict(router.graph.config or {})
+
+        # Compile per-node fields into the flat config dict
+        # that build_sql_analytics_graph(config) expects
+        secrets_to_sync: dict[str, str] = {}
+
+        if router.graph.nodes:
+            for node in router.graph.nodes:
+                node_name = node.name
+
+                # Model key: planner_model_key, verifier_model_key, etc.
+                if node.model:
+                    graph_config[f"{node_name}_model_key"] = node.model
+
+                # Resolve secret from env → include in bundle for Shield sync
+                if node.model_secret_ref:
+                    secret_value = os.environ.get(node.model_secret_ref, "")
+                    if secret_value:
+                        secrets_to_sync[node.model_secret_ref] = secret_value
+
+                # PII masking — if ANY node enables it, graph gets pii_masking=True
+                if node.pii_masking:
+                    graph_config["pii_masking"] = True
+
+                # Tool binding for tool nodes
+                if node.tool_binding:
+                    if "tool_bindings" not in graph_config:
+                        graph_config["tool_bindings"] = []
+                    if node.tool_binding not in graph_config["tool_bindings"]:
+                        graph_config["tool_bindings"].append(node.tool_binding)
+
+        # If no model_key set explicitly, use default from policy
+        if "model_key" not in graph_config and router.policy.ai_model_policy:
+            graph_config["model_key"] = router.policy.ai_model_policy.default_ai_model
+        if "fallback_keys" not in graph_config and router.policy.ai_model_policy:
+            graph_config["fallback_keys"] = router.policy.ai_model_policy.fallback_ai_models or []
 
         bundle: dict[str, Any] = {
             "project_id": self.manifest.project.id,
             "tenant_id": self.manifest.project.tenant,
             "graph": {
                 "id": router.graph.id,
+                "mode": router.graph.mode,
                 "template": router.graph.template,
+                "nodes": [n.model_dump(exclude_none=True) for n in router.graph.nodes]
+                if router.graph.nodes
+                else None,
+                "edges": [
+                    e.model_dump(by_alias=True, exclude_none=True) for e in router.graph.edges
+                ]
+                if router.graph.edges
+                else None,
                 "config_ref": router.graph.config_ref,
+                "config": graph_config,
             },
             "tools": [],
             "policy": {
@@ -39,6 +96,10 @@ class ArtifactGenerator:
                 "tracing_enabled": router.policy.tracing_enabled or False,
             },
         }
+
+        # Include resolved secrets for Shield sync
+        if secrets_to_sync:
+            bundle["secrets"] = secrets_to_sync
 
         # Resolve AiModelPolicy if defined inline
         if router.policy.ai_model_policy:

@@ -338,7 +338,7 @@ class RegistrationMixin:
             graph_config = GraphConfig(
                 name=graph_dict["id"],
                 template=graph_dict.get("template"),
-                config={},  # Real setup would resolve config_ref
+                config=graph_dict.get("config", {}),
             )
             graph_name = self._register_graph(project_id, graph_config)
 

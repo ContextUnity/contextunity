@@ -1,0 +1,316 @@
+"""ContextUnity SDK — Project Bootstrap.
+
+Single-function registration for ContextUnity projects.
+Replaces ~500 lines of boilerplate in project apps.py + stream_executor.py.
+
+Usage (Django):
+
+    from contextcore.sdk.bootstrap import register_and_start
+
+    class ChatConfig(AppConfig):
+        def ready(self):
+            register_and_start(
+                manifest_path="contextunity.project.yaml",
+                router_url=settings.CONTEXTROUTER_URL,
+                project_id=settings.CU_TENANT_ID,
+                prompt_map={
+                    "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
+                    "src/chat/prompts.py::DB_SCHEMA": DB_SCHEMA,
+                    ...
+                },
+            )
+
+This single call:
+  1. Reads and validates the manifest YAML
+  2. Resolves prompt_ref / prompt_variants_ref from prompt_map
+  3. Resolves tool config refs (e.g. schema_description_ref)
+  4. Compiles per-node data into the flat config via ArtifactGenerator
+  5. Sends RegisterManifest gRPC to Router
+  6. Starts BiDi stream executor in a background daemon thread
+  7. Handles reconnection with exponential backoff
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
+
+# ── Constants ──
+_REGISTRATION_TIMEOUT = 15
+_TOKEN_TTL_REGISTER = 300  # 5 min
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+
+def register_and_start(
+    *,
+    manifest_path: str,
+    router_url: str,
+    project_id: str,
+    prompt_map: dict[str, Any] | None = None,
+    tool_handler: Callable[[str, dict], dict] | None = None,
+    background: bool = True,
+) -> threading.Thread | None:
+    """Register project manifest with Router and start BiDi stream executor.
+
+    This is the single entry point for ContextUnity project bootstrap.
+
+    Args:
+        manifest_path: Path to contextunity.project.yaml (relative or absolute).
+        router_url: Router gRPC address (e.g. "localhost:50050").
+        project_id: Project/tenant identifier.
+        prompt_map: Maps prompt_ref strings to actual prompt values.
+            Example: {"src/chat/prompts.py::PLANNER_PROMPT": "You are..."}
+        tool_handler: Project-provided callback: (tool_name, args_dict) -> result_dict.
+            This is where the project implements its tool execution logic.
+            The SDK stream is pure transport — it routes requests to this handler.
+        background: If True (default), run in a background daemon thread.
+            If False, run synchronously (blocks until stream disconnects).
+
+    Returns:
+        Background thread (if background=True), or None.
+    """
+    if not router_url:
+        logger.warning("router_url not set — skipping ContextUnity registration")
+        return None
+
+    # Load and prepare manifest early (fail fast on bad YAML)
+    manifest_dict = _load_manifest(manifest_path)
+    if manifest_dict is None:
+        return None
+
+    # Resolve prompt refs into config
+    if prompt_map:
+        _resolve_prompt_refs(manifest_dict, prompt_map, project_id)
+
+    # Validate manifest
+    try:
+        from contextcore.manifest import ContextUnityProject
+
+        manifest = ContextUnityProject.model_validate(manifest_dict)
+    except Exception as e:
+        logger.error("Manifest validation failed: %s", e)
+        return None
+
+    payload = {"manifest": manifest.model_dump(exclude_none=True)}
+
+    # Extract tool names for the stream executor
+    tool_names = []
+    if manifest.router and manifest.router.tools:
+        for tool in manifest.router.tools:
+            if tool.execution == "federated":
+                tool_names.append(tool.name)
+
+    if background:
+        thread = threading.Thread(
+            target=_bootstrap_loop,
+            args=(router_url, project_id, payload, tool_names, tool_handler),
+            daemon=True,
+            name=f"cu-bootstrap-{project_id}",
+        )
+        thread.start()
+        logger.info("Bootstrap started | project=%s router=%s", project_id, router_url)
+        return thread
+    else:
+        _bootstrap_loop(router_url, project_id, payload, tool_names, tool_handler)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Manifest Loading & Resolution
+# ---------------------------------------------------------------------------
+
+
+def _load_manifest(manifest_path: str) -> dict | None:
+    """Load and return manifest dict from YAML file."""
+    import yaml
+
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            return yaml.safe_load(f)
+    except FileNotFoundError:
+        logger.error("Manifest not found: %s", manifest_path)
+        return None
+    except Exception as e:
+        logger.error("Failed to read manifest %s: %s", manifest_path, e)
+        return None
+
+
+def _resolve_prompt_refs(
+    manifest_dict: dict,
+    prompt_map: dict[str, Any],
+    project_id: str,
+) -> None:
+    """Resolve prompt_ref and config refs in-place inside the manifest dict.
+
+    For each graph node with a prompt_ref, looks up the value in prompt_map
+    and injects it into graph.config as {node_name}_prompt.
+
+    For tool configs with _ref suffixes, resolves them similarly.
+    """
+    router = manifest_dict.get("router", {})
+    graph = router.get("graph", {})
+
+    # Ensure config dict exists
+    if "config" not in graph or not graph["config"]:
+        graph["config"] = {}
+
+    # Resolve node prompt_ref → config
+    for node in graph.get("nodes", []):
+        node_name = node.get("name")
+        if not node_name:
+            continue
+
+        prompt_ref = node.get("prompt_ref")
+        if prompt_ref and prompt_ref in prompt_map:
+            graph["config"][f"{node_name}_prompt"] = prompt_map[prompt_ref]
+
+        variants_ref = node.get("prompt_variants_ref")
+        if variants_ref and variants_ref in prompt_map:
+            graph["config"][f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
+
+    # Resolve tool config _ref fields
+    for tool in router.get("tools", []):
+        tool_config = tool.get("config", {})
+
+        # Find and resolve any field ending in _ref
+        ref_keys = [k for k in tool_config if k.endswith("_ref")]
+        for ref_key in ref_keys:
+            ref_value = tool_config.pop(ref_key)
+            if ref_value in prompt_map:
+                # schema_description_ref → schema_description
+                target_key = ref_key[:-4]  # strip "_ref"
+                tool_config[target_key] = prompt_map[ref_value]
+
+        # Always inject project_id
+        tool_config["project_id"] = project_id
+
+
+# ---------------------------------------------------------------------------
+# Registration
+# ---------------------------------------------------------------------------
+
+
+def _do_register(
+    router_url: str,
+    project_id: str,
+    payload: dict,
+) -> tuple[str, str]:
+    """Send RegisterManifest gRPC to Router.
+
+    Returns:
+        (stream_secret, shield_url) tuple.
+
+    Raises:
+        Exception on gRPC failure.
+    """
+    from contextcore import ContextUnit, context_unit_pb2, router_pb2_grpc
+    from contextcore.grpc_utils import create_channel_sync
+    from contextcore.sdk.models import SecurityScopes
+    from contextcore.token_utils import create_grpc_metadata_with_token
+    from contextcore.tokens import ContextToken
+
+    token = ContextToken(
+        token_id=f"{project_id}-service",
+        permissions=(
+            "tools:register",
+            f"tools:register:{project_id}",
+        ),
+        allowed_tenants=(project_id,),
+        exp_unix=time.time() + _TOKEN_TTL_REGISTER,
+    )
+    metadata = create_grpc_metadata_with_token(token)
+
+    channel = create_channel_sync(router_url)
+    try:
+        stub = router_pb2_grpc.RouterServiceStub(channel)
+        unit = ContextUnit(
+            payload=payload,
+            provenance=[f"{project_id}:register_manifest"],
+            security=SecurityScopes(write=[f"tools:register:{project_id}"]),
+        )
+        pb = unit.to_protobuf(context_unit_pb2)
+        response = stub.RegisterManifest(pb, metadata=metadata, wait_for_ready=True, timeout=_REGISTRATION_TIMEOUT)
+
+        result = dict(response.payload)
+
+        # Parse registered tools for logging
+        raw_tools = result.get("registered_tools", [])
+        if hasattr(raw_tools, "values"):
+            tool_list = [v.string_value for v in raw_tools.values]
+        elif isinstance(raw_tools, list):
+            tool_list = [str(t) for t in raw_tools]
+        else:
+            tool_list = [str(raw_tools)]
+
+        graph_name = result.get("graph", "none")
+        secret = str(result.get("stream_secret", ""))
+        shield_url = str(result.get("shield_url", ""))
+
+        logger.info(
+            "Registered | tools=[%s] graph=%s shield=%s",
+            ", ".join(tool_list),
+            graph_name,
+            shield_url or "none",
+        )
+        return secret, shield_url
+    finally:
+        channel.close()
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap Loop (registration → stream handoff)
+# ---------------------------------------------------------------------------
+
+
+def _bootstrap_loop(
+    router_url: str,
+    project_id: str,
+    payload: dict,
+    tool_names: list[str],
+    tool_handler: Callable[[str, dict], dict] | None,
+) -> None:
+    """Main bootstrap: register → stream → reconnect loop."""
+    from .stream import run_stream_loop
+
+    # Step 1: Initial registration
+    logger.info("Registering with Router at %s...", router_url)
+    try:
+        stream_secret, _shield_url = _do_register(router_url, project_id, payload)
+    except Exception as e:
+        logger.error("Registration failed: %s", e)
+        return
+
+    if not stream_secret:
+        logger.warning("No stream_secret returned — stream auth may fail. Check Router security config.")
+
+    # Step 2: Stream executor loop with reconnection
+    if not tool_names:
+        logger.info("No federated tools — skipping stream executor")
+        return
+
+    if not tool_handler:
+        logger.warning(
+            "No tool_handler provided — stream executor has no tool to run. Pass tool_handler= to register_and_start()."
+        )
+        return
+
+    def re_register():
+        """Re-register on reconnect — returns new stream_secret."""
+        return _do_register(router_url, project_id, payload)
+
+    run_stream_loop(
+        router_url=router_url,
+        project_id=project_id,
+        tool_names=tool_names,
+        tool_handler=tool_handler,
+        register_fn=re_register,
+        stream_secret=stream_secret,
+    )

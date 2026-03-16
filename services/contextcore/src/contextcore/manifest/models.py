@@ -5,7 +5,7 @@ Defines the `v1alpha Target Schema` and `Migration Overlay` strictly enforcing t
 
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _validate_provider_qualified(v: str) -> str:
@@ -31,8 +31,6 @@ class ProjectSection(BaseModel):
     id: str
     name: str
     tenant: str
-    archetype: Literal["remote-router", "commerce-overlay"]
-    runtime_mode: Literal["service-integrated"]
     ownership: ProjectOwnership | None = None
 
 
@@ -43,12 +41,12 @@ class ServiceEnablement(BaseModel):
 
 class ServicesSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    router: ServiceEnablement
-    brain: ServiceEnablement
-    worker: ServiceEnablement
-    commerce: ServiceEnablement
-    shield: ServiceEnablement
-    zero: ServiceEnablement
+    router: ServiceEnablement | None = None
+    brain: ServiceEnablement | None = None
+    worker: ServiceEnablement | None = None
+    commerce: ServiceEnablement | None = None
+    shield: ServiceEnablement | None = None
+    zero: ServiceEnablement | None = None
 
 
 # -----------------------------------------------------------------------------
@@ -56,14 +54,37 @@ class ServicesSection(BaseModel):
 # -----------------------------------------------------------------------------
 
 
+class RouterNode(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    name: str
+    type: Literal["llm", "tool", "router"]
+    model: str | None = None
+    model_secret_ref: str | None = None
+    prompt_ref: str | None = None
+    prompt_variants_ref: str | None = None
+    pii_masking: bool | None = None
+    tool_binding: str | None = None
+    description: str | None = None
+
+
+class RouterEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    from_: str = Field(alias="from")
+    to: str
+    condition: str | None = None
+
+
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
-    mode: Literal["template"]
+    mode: Literal["template", "declarative"]
     template: (
         Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine", "tagrai_assistant"] | None
     ) = None
+    nodes: list[RouterNode] | None = None
+    edges: list[RouterEdge] | None = None
     config_ref: str | None = None
+    config: dict | None = None
 
 
 class RouterTool(BaseModel):
@@ -72,8 +93,11 @@ class RouterTool(BaseModel):
     type: str | None = None
     permission: str | None = None
     execution: Literal["federated", "router-local", "worker-trigger"]
+    executor_id: str | None = None
+    entrypoint: str | None = None
     description: str | None = None
     config_ref: str | None = None
+    config: dict | None = None
 
 
 class RouterToolGroup(BaseModel):
@@ -111,9 +135,6 @@ class AiModelPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     default_ai_model: str
     fallback_ai_models: list[str] | None = None
-    role_bindings: dict[str, str] | None = None
-    node_overrides: dict[str, str] | None = None
-    ai_model_secret_refs: dict[str, str] | None = None
 
     @field_validator("default_ai_model", mode="after")
     @classmethod
@@ -128,21 +149,13 @@ class AiModelPolicy(BaseModel):
                 _validate_provider_qualified(item)
         return v
 
-    @field_validator("role_bindings", "node_overrides", mode="after")
-    @classmethod
-    def val_dict_ai_models(cls, v: dict[str, str] | None) -> dict[str, str] | None:
-        if v:
-            for val in v.values():
-                _validate_provider_qualified(val)
-        return v
-
 
 class RouterPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allowed_tools: list[str] | None = None
     ai_model_policy_ref: str | None = None
     ai_model_policy: AiModelPolicy | None = None
-    prompts_ref: str
+    prompts_ref: str | None = None
     tracing_enabled: bool | None = None
 
     @model_validator(mode="after")
@@ -166,29 +179,10 @@ class RouterSection(BaseModel):
         if not self.tools:
             return self
 
-        # Extract all tools that are declared federated (either individually or implicitly via group)
-        federated_tool_names = set()
         for item in self.tools:
-            if isinstance(item, RouterToolGroup) and item.execution == "federated":
-                federated_tool_names.update(t.name for t in item.tools)
-            elif isinstance(item, RouterTool) and getattr(item, "execution", None) == "federated":
-                federated_tool_names.add(item.name)
-
-        if federated_tool_names:
-            if not self.federated_execution or not self.federated_execution.enabled:
-                raise ValueError(
-                    "federated_execution structure must be declared and enabled if federated tools are present"
-                )
-
-            # Check mappings
-            executor_tool_names = set()
-            for exc in self.federated_execution.executors:
-                executor_tool_names.update(exc.tool_names)
-
-            unmapped = federated_tool_names - executor_tool_names
-            if unmapped:
-                raise ValueError(f"Federated tools missing executor mappings: {unmapped}")
-
+            if isinstance(item, RouterTool) and item.execution == "federated":
+                if not item.executor_id:
+                    raise ValueError(f"Federated tool '{item.name}' must have executor_id")
         return self
 
 
@@ -218,13 +212,13 @@ class BrainSection(BaseModel):
 
 class ShieldSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    secret_resolution: bool
-    compliance_mode: Literal["standard", "strict"]
+    secret_resolution: bool | None = None
+    compliance_mode: Literal["standard", "strict"] | None = None
 
 
 class ZeroSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    pii_pipeline: bool
+    pii_pipeline: bool | None = None
     anonymization_ref: str | None = None
 
 
@@ -353,22 +347,17 @@ class IntegrationTesting(BaseModel):
 class IntegrationSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     registration: IntegrationRegistration
-    env: IntegrationEnv
+    env: IntegrationEnv | None = None
     tasks: IntegrationTasks | None = None
     docs: IntegrationDocs | None = None
     testing: IntegrationTesting | None = None
 
 
-class SecretRef(BaseModel):
+class SecretGroup(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str
     owner: Literal["project", "contextunity", "shared"]
     resolver: str
-
-
-class SecretsSection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    refs: list[SecretRef]
+    keys: list[str]
 
 
 # -----------------------------------------------------------------------------
@@ -396,24 +385,14 @@ class ContextUnityProject(BaseModel):
     commerce: CommerceSection | None = None
     observability: ObservabilitySection | None = None
 
-    integration: IntegrationSection
-    secrets: SecretsSection
+    integration: IntegrationSection | None = None
+    secrets: list[SecretGroup] | None = None
 
     @model_validator(mode="after")
     def enforce_service_presences(self) -> Self:
-        # If enabled in services dict, the section block must be defined.
-        if self.services.router.enabled and not self.router:
+        # Only router requires a config section — others work with defaults
+        if self.services.router and self.services.router.enabled and not self.router:
             raise ValueError("router section is required when services.router.enabled is true")
-        if self.services.brain.enabled and not self.brain:
-            raise ValueError("brain section is required when services.brain.enabled is true")
-        if self.services.shield.enabled and not self.shield:
-            raise ValueError("shield section is required when services.shield.enabled is true")
-        if self.services.zero.enabled and not self.zero:
-            raise ValueError("zero section is required when services.zero.enabled is true")
-        if self.services.worker.enabled and getattr(self, "worker", None) is None:
-            raise ValueError("worker section is required when services.worker.enabled is true")
-        if self.services.commerce.enabled and not getattr(self, "commerce", None):
-            raise ValueError("commerce section is required when services.commerce.enabled is true")
         return self
 
 
