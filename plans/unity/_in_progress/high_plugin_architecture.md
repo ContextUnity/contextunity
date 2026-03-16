@@ -1,5 +1,9 @@
 # Plugin Architecture
 
+> **Canonical Status (2026-03-16)**: Moved under `plans/unity/_in_progress` because this plan conflicts with the new manifest-first integration model.
+> It is preserved as an active input, but it must now be reconciled with the unified `contextunity.project.yaml` contract before further implementation.
+
+
 > **Status**: PLAN (partially implemented)
 > **Updated**: 2026-02-14
 

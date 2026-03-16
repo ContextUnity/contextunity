@@ -101,6 +101,60 @@ def run_stage_api(request):
                 result = await bulk_link_products(matches=matches_payload, mode="exact")
                 return result
 
+            elif stage == "normalize":
+                # Trigger Gardener normalization via RouterClient (per-brand)
+                from contextcore.sdk import RouterClient
+                from contextcore.tokens import mint_service_token
+
+                token = mint_service_token(
+                    token_id="commerce-matcher-normalize",
+                    permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
+                    allowed_tenants=(tenant_id,),
+                    ttl_s=600,
+                )
+
+                async def _normalize_brand(brand_name):
+                    async with RouterClient(token=token) as client:
+                        resp = await client.execute_agent(
+                            graph_name="gardener",
+                            payload={
+                                "brand": brand_name,
+                                "source": "dealer",
+                                "only_new": True,
+                                "force": False,
+                                "batch_size": 50,
+                            },
+                        )
+                    return resp if isinstance(resp, dict) else {"result": str(resp)}
+
+                if target_brand:
+                    # Single brand selected
+                    return await _normalize_brand(target_brand)
+                else:
+                    # All brands — iterate per-brand
+                    export_matcher_brands = tools.get("export_matcher_brands")
+                    if not export_matcher_brands:
+                        return {"error": "export_matcher_brands tool not found in registry"}
+                    brands_data = await export_matcher_brands(dealer=dealer_code)
+                    brands = [b["brand"] for b in brands_data.get("brands", [])]
+
+                    total = len(brands)
+                    done = 0
+                    errors = []
+                    for brand_name in brands:
+                        try:
+                            await _normalize_brand(brand_name)
+                            done += 1
+                        except Exception as exc:
+                            errors.append(f"{brand_name}: {exc}")
+
+                    result = {
+                        "total_brands": total,
+                        "normalized": done,
+                        "errors": errors[:10] if errors else [],
+                    }
+                    return result
+
             elif stage == "rlm":
                 # RLM runs via dispatch_workflow_api (fire-and-forget), not here
                 return {"error": "Use /pim/matcher/api/dispatch/ for RLM matching"}

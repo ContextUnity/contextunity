@@ -1,5 +1,8 @@
 # ContextUnit Conformance Audit
 
+> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to NSZU-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/unity/_in_progress`.
+
+
 > Generated: 2026-02-16
 > Scope: All services, graphs, SDK, and external projects (NSZU)
 > Status: **✅ ALL ISSUES RESOLVED** (Feb 16, 2026)

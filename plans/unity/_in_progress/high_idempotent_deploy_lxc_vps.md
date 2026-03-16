@@ -1,9 +1,13 @@
 # Idempotent Deployment: LXC / VPS (Ansible + Pulumi)
 
+> **Canonical Status (2026-03-16)**: Moved under `plans/unity/_in_progress` because this plan conflicts with the new manifest-first integration model.
+> It is preserved as an active input, but it must now be reconciled with the unified `contextunity.project.yaml` contract before further implementation.
+
+
 > **Status**: PLAN
 > **Created**: 2026-02-16
 > **Priority**: HIGH
-> **Depends on**: `unity/high_deployment_orchestration.md` (architecture), `unity/mid_health_checks_kubernetes.md` (health probes)
+> **Depends on**: `unity/_in_progress/high_deployment_orchestration.md` (architecture), `unity/mid_health_checks_kubernetes.md` (health probes)
 > **Scope**: Infrastructure provisioning and configuration management for bare-metal / LXC / VPS deployments
 
 ---
@@ -865,7 +869,7 @@ The single highest-ROI change. Can be done manually first, then codified in Ansi
 
 | Plan | Relation |
 |------|----------|
-| `unity/high_deployment_orchestration.md` | Parent plan — this is the LXC/VPS detail |
+| `unity/_in_progress/high_deployment_orchestration.md` | Parent plan — this is the LXC/VPS detail |
 | `unity/mid_health_checks_kubernetes.md` | Prerequisite — health probes for `grpc_health_probe` |
 | `shield/high_secrets_vault_and_encryption.md` | Adjacent — vault integration for production secrets |
 | `unity/high_public_upstream_sync.md` | Adjacent — upstream sync may trigger deploys |

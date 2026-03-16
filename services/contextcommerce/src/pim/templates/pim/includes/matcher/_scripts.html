@@ -10,6 +10,7 @@
             rlmPrompt: '',
 
             // Pipeline stage toggles (checkboxes, default: on)
+            stageNormalize: false,
             stageHeuristic: true,
             stageDuckdb: true,
             stageRlm: true,
@@ -39,6 +40,8 @@
             // ─── Creation Modal State ───
             creationModalOpen: false,
             creationSelected: [],
+            creationIndex: 0,
+            creationItems: [],
             creationLang: 'uk',
             creationLoading: {
                 images: false,
@@ -134,12 +137,21 @@
                     // AI Fields reset
                     processed: { type: '', brand: dp.brand || '', model: '', category: '', extra: '' },
                     descriptions: { uk: '', en: '' },
-                    seo: { metaTitle: '', slug: '' },
+                    seo: { metaTitle: '', metaDescription: '', slug: '' },
                     imageResults: [],
                     stagedImages: [],
                     attributes: [],
-                    technologies: []
+                    technologies: [],
+                    variations: []
                 };
+
+                // Multi-item: store all items for navigation
+                this.creationItems = rows.map(r => ({
+                    id: r.id, name: r.name || r.title || '', brand: r.brand || '',
+                    sku: r.sku || '', category: r.category || '', ean: r.ean || '',
+                    data: null  // will be populated as user fills
+                }));
+                this.creationIndex = 0;
 
                 const preselectAll = () => {
                     if (this.options && dp.brand) {
@@ -162,6 +174,60 @@
 
                 this.creationModalOpen = true;
                 this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+
+            async triggerEnricher() {
+                if (this.creationSelected.length === 0) return;
+                
+                this.creationLoading.graph = true;
+                try {
+                    const ids = this.creationSelected.map(row => row.id);
+                    const res = await fetch('/pim/products/api/enrich/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: ids })
+                    });
+                    
+                    const data = await res.json();
+                    if (res.ok) {
+                        alert(data.message || 'Enrichment started in background.');
+                        // We might want to close or poll, but for now just show started.
+                    } else {
+                        alert('Enrichment failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Enrichment error: ' + e.message);
+                } finally {
+                    this.creationLoading.graph = false;
+                }
+            },
+
+            async generateDescriptions() {
+                this.creationLoading.description = true;
+                try {
+                    const res = await fetch('/pim/products/api/generate-descriptions/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: this.creationData.title,
+                            type: this.creationData.processed.type,
+                            brand: this.creationData.processed.brand,
+                            model: this.creationData.processed.model,
+                            extra: this.creationData.processed.extra
+                        })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                        this.creationData.descriptions.uk = data.descriptions.uk || '';
+                        this.creationData.descriptions.en = data.descriptions.en || '';
+                    } else {
+                        alert('Generation failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Generation error: ' + e.message);
+                } finally {
+                    this.creationLoading.description = false;
+                }
             },
 
             async submitCreation() {
@@ -197,6 +263,77 @@
                 } finally {
                     this.creationLoading.submit = false;
                 }
+            },
+
+            // ─── Multi-Item Navigation ───
+
+            _saveCurrentItem() {
+                if (this.creationItems[this.creationIndex]) {
+                    this.creationItems[this.creationIndex].data = JSON.parse(JSON.stringify(this.creationData));
+                }
+            },
+
+            _loadItem(index) {
+                const item = this.creationItems[index];
+                if (item.data) {
+                    this.creationData = JSON.parse(JSON.stringify(item.data));
+                } else {
+                    this.creationData = {
+                        supplierId: item.id,
+                        supplierName: item.name,
+                        supplierBrand: item.brand,
+                        supplierSku: item.sku,
+                        supplierCategory: item.category,
+                        title: item.name,
+                        productClass: '', brand: '', category: '',
+                        upc: item.ean || item.sku || '',
+                        processed: { type: '', brand: item.brand, model: '', category: '', extra: '' },
+                        descriptions: { uk: '', en: '' },
+                        seo: { metaTitle: '', metaDescription: '', slug: '' },
+                        imageResults: [], stagedImages: [],
+                        attributes: [], technologies: [], variations: []
+                    };
+                }
+                this.creationIndex = index;
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+
+            creationPrev() {
+                if (this.creationIndex > 0) {
+                    this._saveCurrentItem();
+                    this._loadItem(this.creationIndex - 1);
+                }
+            },
+
+            creationNext() {
+                if (this.creationIndex < this.creationItems.length - 1) {
+                    this._saveCurrentItem();
+                    this._loadItem(this.creationIndex + 1);
+                }
+            },
+
+            get creationHasMultiple() { return this.creationItems.length > 1; },
+            get creationItemLabel() { return `${this.creationIndex + 1} / ${this.creationItems.length}`; },
+
+            // ─── Autocomplete Suggestions Cache ───
+            _autocompleteSuggestions: { type: [], model: [], extra: [] },
+            _autocompleteTimer: null,
+
+            async fetchSuggestions(field, query) {
+                if (!query || query.length < 2) return;
+                clearTimeout(this._autocompleteTimer);
+                this._autocompleteTimer = setTimeout(async () => {
+                    try {
+                        const res = await fetch(`/pim/products/api/autocomplete/?field=${field}&q=${encodeURIComponent(query)}`);
+                        const data = await res.json();
+                        this._autocompleteSuggestions[field] = data.suggestions || [];
+                    } catch(e) { /* silent */ }
+                }, 200);
+            },
+
+            applySuggestion(field, value) {
+                this.creationData.processed[field] = value;
+                this._autocompleteSuggestions[field] = [];
             },
 
             openProductDetail(id) {
@@ -656,7 +793,7 @@
 
                 if (this.currentStatus === 'unmatched') {
                     return [
-                        { headerName: "ID", field: "id", width: 55, pinned: 'left' },
+                        { headerName: "ID", field: "id", width: 75, pinned: 'left', checkboxSelection: true, headerCheckboxSelection: true },
                         { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
                         { headerName: "Brand", field: "brand", width: 100, filter: true },
                         { headerName: "Category", field: "category", width: 140, filter: true },
@@ -959,25 +1096,35 @@
                 this._aborted = false;
 
                 try {
-                    // 1. Heuristic (local)
-                    if (this.stageHeuristic) {
-                        this.runningStageType = 'heuristic';
-                        const idx = this._addLog('Попередній пошук…');
-                        const res = await this._runStageApi('heuristic');
-                        this._updateLog(idx, 'done', `Попередній пошук: ${res.message}`, res.result);
+                    // 0. Normalization (Gardener, by brand)
+                    if (this.stageNormalize) {
+                        this.runningStageType = 'normalize';
+                        const idx = this._addLog('Нормалізація (Gardener)…');
+                        const res = await this._runStageApi('normalize');
+                        this._updateLog(idx, 'done', `Нормалізація: ${res.message}`, res.result);
+                        if (this._aborted) return;
                     }
 
-                    // 2. DuckDB pipeline: export → duckdb → save (single line)
+                    // 1. Trigram Matching (DuckDB semantic): export → duckdb → save
                     if (this.stageDuckdb) {
                         this.runningStageType = 'duckdb';
-                        const idx = this._addLog('Глибокий пошук…');
-                        this._updateLog(idx, 'running', 'Глибокий пошук: експорт…');
+                        const idx = this._addLog('Trigram Matching…');
+                        this._updateLog(idx, 'running', 'Trigram Matching: експорт…');
                         await this._runStageApi('export');
-                        this._updateLog(idx, 'running', 'Глибокий пошук: аналіз…');
+                        this._updateLog(idx, 'running', 'Trigram Matching: аналіз…');
                         const duckRes = await this._runStageApi('duckdb');
-                        this._updateLog(idx, 'running', 'Глибокий пошук: збереження…');
+                        this._updateLog(idx, 'running', 'Trigram Matching: збереження…');
                         await this._runStageApi('save');
-                        this._updateLog(idx, 'done', `Глибокий пошук: ${duckRes.message}`, duckRes.result);
+                        this._updateLog(idx, 'done', `Trigram Matching: ${duckRes.message}`, duckRes.result);
+                    }
+
+                    // 2. Exact Match (Heuristic: UPC, EAN, brand+model)
+                    if (this.stageHeuristic) {
+                        this.runningStageType = 'heuristic';
+                        const idx = this._addLog('Exact Match…');
+                        const res = await this._runStageApi('heuristic');
+                        this._updateLog(idx, 'done', `Exact Match: ${res.message}`, res.result);
+                        if (this._aborted) return;
                     }
 
                     // 3. RLM AI (via Router, background)

@@ -1,5 +1,9 @@
 # CLI Backends Integration Plan
 
+> **Canonical Status (2026-03-16)**: Moved under `plans/unity/_in_progress` because this plan conflicts with the new manifest-first integration model.
+> It is preserved as an active input, but it must now be reconciled with the unified `contextunity.project.yaml` contract before further implementation.
+
+
 Integration of CLI backends (codex-cli, openagent, and other CLI tools) as tools for the Dispatcher Agent, with full ContextUnity ecosystem integration (ContextShield, ContextZero, ContextUnit) and code execution environments.
 
 ## Overview

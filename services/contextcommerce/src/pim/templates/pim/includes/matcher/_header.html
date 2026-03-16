@@ -1,12 +1,28 @@
     <!-- Top Action Bar -->
     <div class="bg-white dark:bg-[#181825] border-b border-gray-200 dark:border-gray-700 px-4 py-3 flex items-center z-10">
         <!-- Left: Title -->
-        <div class="shrink-0">
+        <div class="shrink-0 relative" x-data="{ showHelp: false }">
             <h1 class="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                 <i data-lucide="bot" class="w-5 h-5 text-indigo-500"></i>
                 AI Matcher Panel
+                <button @click="showHelp = !showHelp" @click.away="showHelp = false" class="text-gray-400 hover:text-indigo-500 transition-colors cursor-pointer">
+                    <i data-lucide="help-circle" class="w-4 h-4"></i>
+                </button>
             </h1>
             <p class="text-xs text-gray-500 mt-0.5">Review pending matches or trigger RLM Deep AI Matching.</p>
+
+            <!-- Help Popover -->
+            <div x-show="showHelp" x-cloak
+                 class="absolute top-14 left-0 w-80 bg-white dark:bg-[#1e1e2e] shadow-xl border border-gray-200 dark:border-gray-700 rounded-lg p-4 z-50 text-sm font-normal text-gray-700 dark:text-gray-300">
+                <h4 class="font-bold text-gray-900 dark:text-gray-100 mb-2 border-b border-gray-200 dark:border-gray-700 pb-1">Етапи обробки</h4>
+                <ol class="list-decimal pl-4 space-y-2 text-xs">
+                    <li><b>Нормалізація:</b> Уніфікує бренд, категорію, розміри товарів постачальника за допомогою LLM (Gardener).</li>
+                    <li><b>Trigram Matching:</b> Семантичний пошук DuckDB по триграмах (product_type, supplier).</li>
+                    <li><b>Exact Match:</b> Пряме співставлення по UPC, EAN та точних полях (brand + model).</li>
+                    <li><b>LLM Inference:</b> Детальний аналіз складних випадків за допомогою ContextRouter LangGraph.</li>
+                    <li><b>Створення:</b> Кнопка "Create Product" (Unmatched) для створення нового товару з атрибутами через AI Enricher.</li>
+                </ol>
+            </div>
         </div>
 
         <!-- Center: Action Buttons -->

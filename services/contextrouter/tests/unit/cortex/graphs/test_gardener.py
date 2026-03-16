@@ -5,8 +5,6 @@ Tests for Gardener enrichment graph.
 import pytest
 
 
-
-
 class TestLoadPrompt:
     """Test prompt loading from files."""
 

@@ -1,5 +1,8 @@
 # SecureTool: Mandatory Graph Security Enforcement
 
+> **Historical Note (2026-03-16)**: The security mechanics here stay relevant, but examples that assume `RegisterTools` plus project-specific bootstrap as the primary integration surface are now historical rather than canonical.
+
+
 > **Status**: ✅ COMPLETE (all VULN closed, Phase 1-6 done)
 > **Updated**: 2026-02-19
 > **Priority**: High

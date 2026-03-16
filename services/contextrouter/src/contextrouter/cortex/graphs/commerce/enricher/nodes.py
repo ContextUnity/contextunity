@@ -1,38 +1,51 @@
 """
 Enricher node implementations.
+
+Real LLM calls using model_registry pattern from ContextRouter.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import time
 import uuid
+from pathlib import Path
+
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from .bidi import EnricherBiDi
 from .state import ProductEnricherState
 
 logger = logging.getLogger(__name__)
 
+PROMPTS_DIR = Path(__file__).parent / "prompts"
+
+
+def _load_prompt(name: str) -> str:
+    path = PROMPTS_DIR / name
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    raise FileNotFoundError(f"Prompt not found: {path}")
+
 
 def make_init_credentials():
     async def init_credentials(state: ProductEnricherState) -> dict:
         start = time.time()
-        state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id", "traverse")
         trace_id = state.get("trace_id", uuid.uuid4().hex[:12])
 
-        # In a real impl, fetch secrets from ContextShield using GraphQL/BrainClient
-        # For now, we mock success (as typically handled by global settings in ContextUnity)
-
+        # Credentials are resolved at graph execution time via Shield
+        # The model_registry handles API key injection internally
         step_trace = {
             "step": "init_credentials",
+            "tenant_id": tenant_id,
             "duration_ms": int((time.time() - start) * 1000),
         }
 
         return {
             "trace_id": trace_id,
-            "perplexity_api_key": "injected",  # mock
-            "commerce_bidi_token": "injected",  # mock
-            "serpapi_api_key": "injected",  # mock
             "step_traces": state.get("step_traces", []) + [step_trace],
         }
 
@@ -43,25 +56,59 @@ def make_normalize_raw(model_key: str, reasoning_effort: str):
     async def normalize_raw(state: ProductEnricherState) -> dict:
         start = time.time()
         products = state.get("dealer_products", [])
+        tenant_id = state.get("tenant_id", "traverse")
 
-        # Here we'd call the LLM model_key with prompts/normalize_enrich.txt
-        # that explicitly says: "Усі слова та характеристики які не вдалося
-        # класифікувати поклади в поле 'додатково' ".
+        if not products:
+            return {
+                "normalized_data": [],
+                "step_traces": state.get("step_traces", [])
+                + [{"step": "normalize_raw", "total": 0, "duration_ms": 0}],
+            }
 
-        normalized_data = []
-        for p in products:
-            # Mock parsing logic
-            normalized_data.append(
-                {
-                    "dealer_product_id": p.get("id"),
-                    "product_type": "Parsed",
-                    "додатково": "Unclassified text",
-                }
+        from contextrouter.modules.models.registry import model_registry
+
+        llm = model_registry.create_llm(
+            model_key,
+            tenant_id=tenant_id,
+            shield_key_name="normalizer_llm",
+        )
+
+        # Build payload for Gardener normalizer
+        from contextrouter.cortex.graphs.commerce.gardener.normalizer import (
+            prepare_llm_payload,
+        )
+
+        # Minimal taxonomy — in production would be fetched from BiDi
+        taxonomy = {"categories": [], "colors": [], "sizes": []}
+        system_prompt, user_msg = prepare_llm_payload(
+            products=products,
+            taxonomy=taxonomy,
+            examples=[],
+            deterministic_results=[],
+        )
+
+        try:
+            response = await llm.ainvoke(
+                [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=user_msg),
+                ]
             )
+            content = response.content if hasattr(response, "content") else str(response)
+
+            from contextrouter.cortex.graphs.commerce.gardener.normalizer import (
+                _parse_json_response,
+            )
+
+            normalized_data = _parse_json_response(content)
+        except Exception as e:
+            logger.error("normalize_raw LLM error: %s", e)
+            normalized_data = []
 
         step_trace = {
             "step": "normalize_raw",
             "total": len(products),
+            "parsed": len(normalized_data),
             "duration_ms": int((time.time() - start) * 1000),
         }
 
@@ -76,15 +123,9 @@ def make_normalize_raw(model_key: str, reasoning_effort: str):
 def make_search_images():
     async def search_images(state: ProductEnricherState) -> dict:
         start = time.time()
-        import os
-
-        from serpapi import GoogleSearch
 
         urls = {}
-        # Get api key from state or fallback to env for testing
-        api_key = state.get("serpapi_api_key")
-        if api_key == "injected":
-            api_key = os.environ.get("SERPAPI_API_KEY", "")
+        api_key = os.environ.get("SERPAPI_API_KEY", "")
 
         for p in state.get("dealer_products", []):
             product_id = p.get("id", 0)
@@ -92,20 +133,23 @@ def make_search_images():
 
             if api_key and query:
                 try:
+                    from serpapi import GoogleSearch
+
                     search = GoogleSearch({"q": query, "tbm": "isch", "api_key": api_key, "num": 5})
                     results = search.get_dict()
                     images = results.get("images_results", [])
                     urls[product_id] = [
                         img.get("original") for img in images if img.get("original")
-                    ][:3]
+                    ][:5]
                 except Exception as e:
                     logger.error("SerpApi error for %s: %s", product_id, e)
                     urls[product_id] = []
             else:
-                urls[product_id] = ["https://example.com/api/mock_image.jpg"]
+                urls[product_id] = []
 
         step_trace = {
             "step": "search_images",
+            "products": len(urls),
             "duration_ms": int((time.time() - start) * 1000),
         }
         return {
@@ -120,19 +164,106 @@ def make_generate_description(model_key: str):
     async def generate_description(state: ProductEnricherState) -> dict:
         start = time.time()
         products = state.get("dealer_products", [])
+        normalized = state.get("normalized_data", [])
+        tenant_id = state.get("tenant_id", "traverse")
 
-        # LLM inference using Perplexity model
+        from contextrouter.modules.models.registry import model_registry
+
+        llm = model_registry.create_llm(
+            model_key,
+            tenant_id=tenant_id,
+            shield_key_name="generation_llm",
+        )
+
+        # Build normalized lookup
+        norm_map = {n.get("id"): n for n in normalized}
+
         descriptions = {}
         seo = {}
+
         for p in products:
-            descriptions[p.get("id", 0)] = {
-                "uk": "Згенеровано Perplexity",
-                "en": "Generated by Perplexity",
-            }
-            seo[p.get("id", 0)] = {"meta_title": "SEO", "meta_description": "SEO desc"}
+            pid = p.get("id", 0)
+            norm = norm_map.get(pid, {})
+
+            product_info = (
+                f"Product: {p.get('name', '')}\n"
+                f"Brand: {norm.get('brand') or p.get('brand', '')}\n"
+                f"Type: {norm.get('product_type', '')}\n"
+                f"Model: {norm.get('model_name', '')}\n"
+                f"Extra: {norm.get('extra', '')}\n"
+            )
+
+            try:
+                # Ukrainian description
+                res_uk = await llm.ainvoke(
+                    [
+                        SystemMessage(
+                            content="You are an expert e-commerce copywriter. Write a product description "
+                            "in Ukrainian using HTML (paragraphs, lists). Do not wrap in markdown code fences."
+                        ),
+                        HumanMessage(content=product_info),
+                    ]
+                )
+                uk_text = res_uk.content.replace("```html", "").replace("```", "").strip()
+
+                # English description
+                res_en = await llm.ainvoke(
+                    [
+                        SystemMessage(
+                            content="You are an expert e-commerce copywriter. Write a product description "
+                            "in English using HTML (paragraphs, lists). Do not wrap in markdown code fences."
+                        ),
+                        HumanMessage(content=product_info),
+                    ]
+                )
+                en_text = res_en.content.replace("```html", "").replace("```", "").strip()
+
+                # Apply grammar check
+                try:
+                    from contextrouter.cortex.graphs.news_engine.agents.language_tool import (
+                        apply_language_tool,
+                        close_language_tool,
+                        init_language_tool,
+                    )
+
+                    init_language_tool(lang="uk")
+                    uk_text = await apply_language_tool(uk_text, auto_correct=True)
+                    close_language_tool()
+
+                    init_language_tool(lang="en-US")
+                    en_text = await apply_language_tool(en_text, auto_correct=True)
+                    close_language_tool()
+                except Exception as lt_err:
+                    logger.warning("Language tool unavailable: %s", lt_err)
+
+                descriptions[pid] = {"uk": uk_text, "en": en_text}
+
+                # Generate SEO metadata
+                seo_res = await llm.ainvoke(
+                    [
+                        SystemMessage(
+                            content="Generate SEO metadata for a product page. Return JSON: "
+                            '{"meta_title": "...", "meta_description": "...", "slug": "..."}'
+                        ),
+                        HumanMessage(content=product_info),
+                    ]
+                )
+                try:
+                    seo_data = json.loads(
+                        seo_res.content.replace("```json", "").replace("```", "").strip()
+                    )
+                    seo[pid] = seo_data
+                except (json.JSONDecodeError, Exception):
+                    seo[pid] = {"meta_title": "", "meta_description": "", "slug": ""}
+
+            except Exception as e:
+                logger.error("generate_description error for %s: %s", pid, e)
+                descriptions[pid] = {"uk": f"<p>Error: {e}</p>", "en": f"<p>Error: {e}</p>"}
+                seo[pid] = {"meta_title": "", "meta_description": "", "slug": ""}
 
         step_trace = {
             "step": "generate_description",
+            "products": len(products),
             "duration_ms": int((time.time() - start) * 1000),
         }
         return {
@@ -147,11 +278,48 @@ def make_generate_description(model_key: str):
 def make_ner_technologies(model_key: str):
     async def ner_technologies(state: ProductEnricherState) -> dict:
         start = time.time()
-        # Mock extraction from JSON response: ["GORE-TEX", "YKK"]
-        extracted = ["GORE-TEX", "YKK"]
+        tenant_id = state.get("tenant_id", "traverse")
+        descriptions = state.get("descriptions", {})
+
+        from contextrouter.modules.models.registry import model_registry
+
+        llm = model_registry.create_llm(
+            model_key,
+            tenant_id=tenant_id,
+            shield_key_name="normalizer_llm",
+        )
+
+        # Combine all descriptions for NER extraction
+        combined_text = " ".join(
+            f"{d.get('uk', '')} {d.get('en', '')}" for d in descriptions.values()
+        )
+
+        prompt = _load_prompt("ner_technologies.txt")
+
+        try:
+            res = await llm.ainvoke(
+                [
+                    SystemMessage(content=prompt),
+                    HumanMessage(content=combined_text),
+                ]
+            )
+            content = res.content.strip()
+
+            # Parse JSON array
+            import re
+
+            match = re.search(r"\[.*\]", content, re.DOTALL)
+            if match:
+                extracted = json.loads(match.group())
+            else:
+                extracted = []
+        except Exception as e:
+            logger.error("ner_technologies error: %s", e)
+            extracted = []
 
         step_trace = {
             "step": "ner_technologies",
+            "extracted": len(extracted),
             "duration_ms": int((time.time() - start) * 1000),
         }
         return {
@@ -168,12 +336,23 @@ def make_verify_technologies_bidi():
         extracted = state.get("extracted_technologies_names", [])
         tenant_id = state.get("tenant_id", "traverse")
 
-        EnricherBiDi(state.get("trace_id", "t"), tenant_id=tenant_id)
-        # Mock finding what's missing
-        missing = [t for t in extracted if "TEX" in t]  # Example mock condition
+        if not extracted:
+            return {
+                "missing_technologies": [],
+                "step_traces": state.get("step_traces", [])
+                + [{"step": "verify_technologies_bidi", "missing": 0, "duration_ms": 0}],
+            }
+
+        bidi = EnricherBiDi(state.get("trace_id", "t"), tenant_id=tenant_id)
+        try:
+            missing = await bidi.verify_technologies(extracted)
+        except Exception as e:
+            logger.error("verify_technologies_bidi error: %s", e)
+            missing = extracted  # Assume all missing if BiDi fails
 
         step_trace = {
             "step": "verify_technologies_bidi",
+            "checked": len(extracted),
             "missing": len(missing),
             "duration_ms": int((time.time() - start) * 1000),
         }
@@ -200,22 +379,41 @@ def make_create_missing_technology_articles(model_key: str):
         tenant_id = state.get("tenant_id", "traverse")
         bidi = EnricherBiDi(state.get("trace_id", "t"), tenant_id=tenant_id)
 
+        from contextrouter.modules.models.registry import model_registry
+
+        llm = model_registry.create_llm(
+            model_key,
+            tenant_id=tenant_id,
+            shield_key_name="normalizer_llm",
+        )
+
+        prompt_template = _load_prompt("technology_creator.txt")
         created_ids = []
+
         for t_name in missing:
-            # Generate description & icon query via LLM, then push via BiDi
-            mock_id = await bidi.create_wagtail_technology(
-                {
-                    "name": t_name,
-                    "title_uk": t_name,
-                    "title_en": t_name,
-                    "content_uk": f"Опис технології {t_name}",
-                    "query_for_image": t_name + " logo",
-                }
-            )
-            created_ids.append(mock_id)
+            try:
+                prompt = prompt_template.replace("{technology_name}", t_name)
+                res = await llm.ainvoke(
+                    [
+                        SystemMessage(
+                            content="You generate technology encyclopedia entries. Return valid JSON."
+                        ),
+                        HumanMessage(content=prompt),
+                    ]
+                )
+
+                content = res.content.replace("```json", "").replace("```", "").strip()
+                tech_data = json.loads(content)
+                tech_data["name"] = t_name
+
+                created_id = await bidi.create_wagtail_technology(tech_data)
+                created_ids.append(created_id)
+            except Exception as e:
+                logger.error("create_technology error for %s: %s", t_name, e)
 
         step_trace = {
             "step": "create_missing_technology_articles",
+            "attempted": len(missing),
             "created": len(created_ids),
             "duration_ms": int((time.time() - start) * 1000),
         }
@@ -230,13 +428,55 @@ def make_create_missing_technology_articles(model_key: str):
 def make_map_attributes(model_key: str):
     async def map_attributes(state: ProductEnricherState) -> dict:
         start = time.time()
+        tenant_id = state.get("tenant_id", "traverse")
+        products = state.get("dealer_products", [])
+        normalized = state.get("normalized_data", [])
 
+        from contextrouter.modules.models.registry import model_registry
+
+        llm = model_registry.create_llm(
+            model_key,
+            tenant_id=tenant_id,
+            shield_key_name="normalizer_llm",
+        )
+
+        norm_map = {n.get("id"): n for n in normalized}
         mapped = {}
-        for p in state.get("dealer_products", []):
-            mapped[p.get("id", 0)] = [{"attribute_id": 1, "value": "test"}]
+
+        for p in products:
+            pid = p.get("id", 0)
+            norm = norm_map.get(pid, {})
+
+            product_info = json.dumps(
+                {
+                    "name": p.get("name", ""),
+                    "brand": norm.get("brand", p.get("brand", "")),
+                    "type": norm.get("product_type", ""),
+                    "extra": norm.get("extra", ""),
+                },
+                ensure_ascii=False,
+            )
+
+            try:
+                res = await llm.ainvoke(
+                    [
+                        SystemMessage(
+                            content="Extract product attributes (Material, Weight, Waterproof rating, Season, etc.) "
+                            'as JSON array: [{"name": "Material", "value": "..."}, ...]'
+                        ),
+                        HumanMessage(content=product_info),
+                    ]
+                )
+                content = res.content.replace("```json", "").replace("```", "").strip()
+                attrs = json.loads(content)
+                mapped[pid] = attrs if isinstance(attrs, list) else []
+            except Exception as e:
+                logger.error("map_attributes error for %s: %s", pid, e)
+                mapped[pid] = []
 
         step_trace = {
             "step": "map_attributes",
+            "products": len(products),
             "duration_ms": int((time.time() - start) * 1000),
         }
         return {

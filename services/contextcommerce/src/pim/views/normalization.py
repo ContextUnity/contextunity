@@ -263,7 +263,6 @@ def normalization_rerun_api(request):
                         "force": True,
                         "batch_size": len(ids),
                     },
-                    tenant_id=tenant_id,
                 )
                 return resp
 

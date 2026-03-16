@@ -164,7 +164,6 @@ class RouterClient:
             input_payload["metadata"] = {**existing_meta, **metadata}
 
         unit = ContextUnit(
-            tenant_id=tenant_id,
             payload={
                 "agent_id": graph_name,
                 "input": input_payload,

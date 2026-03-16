@@ -36,11 +36,157 @@
             galleryImages: [],
             galleryIndex: 0,
 
+            // Creation modal state
+            creationModalOpen: false,
+            creationSelected: [],
+            creationIndex: 0,
+            creationItems: [],
+            creationLoading: { images: false, normalizer: false, description: false, technologies: false, graph: false, submit: false },
+            creationData: {
+                supplierId: null, supplierName: '', supplierBrand: '', supplierSku: '', supplierCategory: '',
+                title: '', productClass: '', brand: '', category: '', upc: '',
+                // AI Fields
+                processed: { type: '', brand: '', model: '', category: '', extra: '' },
+                descriptions: { uk: '', en: '' },
+                seo: { metaTitle: '', metaDescription: '', slug: '' },
+                imageResults: [], stagedImages: [], attributes: [], technologies: [], variations: []
+            },
+            creationLang: 'uk',
+
             get variantAttrKeys() {
                 if (!this.p.children) return [];
                 const keys = new Set();
                 this.p.children.forEach(c => Object.keys(c.attributes || {}).forEach(k => keys.add(k)));
                 return [...keys];
+            },
+
+            // ─── Creation Modal ───
+
+            get creationHasMultiple() { return this.creationItems.length > 1; },
+            get creationItemLabel() { return `${this.creationIndex + 1} / ${this.creationItems.length}`; },
+            creationPrev() {},
+            creationNext() {},
+            _autocompleteSuggestions: { type: [], model: [], extra: [] },
+            _autocompleteTimer: null,
+            async fetchSuggestions() {},
+            applySuggestion(field, value) { this.creationData.processed[field] = value; this._autocompleteSuggestions[field] = []; },
+
+            openCreationModal() {
+                this.creationSelected = [];
+                this.creationItems = [];
+                this.creationIndex = 0;
+                this.creationData = {
+                    supplierId: null, supplierName: '', supplierBrand: '', supplierSku: '', supplierCategory: '',
+                    title: '', productClass: '', brand: '', category: '', upc: '',
+                    processed: { type: '', brand: '', model: '', category: '', extra: '' },
+                    descriptions: { uk: '', en: '' },
+                    seo: { metaTitle: '', metaDescription: '', slug: '' },
+                    imageResults: [], stagedImages: [], attributes: [], technologies: [], variations: []
+                };
+                
+                if (!this.optionsLoaded) {
+                    fetch('/pim/products/api/options/')
+                        .then(r => r.json())
+                        .then(data => { 
+                            this.options = data; 
+                            this.optionsLoaded = true;
+                        });
+                }
+                
+                this.creationModalOpen = true;
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+
+            async triggerEnricher() {
+                this.creationLoading.graph = true;
+                try {
+                    const res = await fetch('/pim/products/api/enrich/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            instructions: this.creationData.additionalInstructions,
+                            urls: this.creationData.sourceUrls,
+                        })
+                    });
+                    const data = await res.json();
+                    if (res.ok) {
+                        alert(data.message || 'Enrichment started in background.');
+                    } else {
+                        alert('Enrichment failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Enrichment error: ' + e.message);
+                } finally {
+                    this.creationLoading.graph = false;
+                }
+            },
+
+            async generateDescriptions() {
+                this.creationLoading.description = true;
+                try {
+                    const res = await fetch('/pim/products/api/generate-descriptions/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: this.creationData.title,
+                            type: this.creationData.processed.type,
+                            brand: this.creationData.processed.brand,
+                            model: this.creationData.processed.model,
+                            extra: this.creationData.processed.extra
+                        })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                        this.creationData.descriptions.uk = data.descriptions.uk || '';
+                        this.creationData.descriptions.en = data.descriptions.en || '';
+                    } else {
+                        alert('Generation failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Generation error: ' + e.message);
+                } finally {
+                    this.creationLoading.description = false;
+                }
+            },
+
+            async submitCreation() {
+                if (!this.creationData.title) {
+                    alert('Title is required.');
+                    return;
+                }
+                this.creationLoading.submit = true;
+                try {
+                    const body = {
+                        title: this.creationData.title,
+                        upc: this.creationData.upc,
+                        product_class_id: this.creationData.productClass ? Number(this.creationData.productClass) : null,
+                        brand_id: this.creationData.brand ? Number(this.creationData.brand) : null,
+                        category_id: this.creationData.category ? Number(this.creationData.category) : null,
+                    };
+                    const res = await fetch('/pim/products/api/create/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                        this.creationModalOpen = false;
+                        if (this.gridApi) this.gridApi.purgeInfiniteCache();
+                        if (data.id) {
+                            setTimeout(() => { this.openDetail(data.id); }, 300);
+                        }
+                    } else {
+                        alert('Create failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Create error: ' + e.message);
+                } finally {
+                    this.creationLoading.submit = false;
+                }
+            },
+
+            removeTechnology(idx) {
+                this.creationData.technologies.splice(idx, 1);
             },
 
             // ─── Detail & Modal ───

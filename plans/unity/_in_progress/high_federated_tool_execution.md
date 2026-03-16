@@ -1,5 +1,9 @@
 # Federated Tool Execution (BiDi Binding)
 
+> **Canonical Status (2026-03-16)**: Moved under `plans/unity/_in_progress` because this plan conflicts with the new manifest-first integration model.
+> It is preserved as an active input, but it must now be reconciled with the unified `contextunity.project.yaml` contract before further implementation.
+
+
 > **Status**: ⏳ Phase 1 Done
 > **Created**: 2026-02-18
 > **Priority**: HIGH
@@ -285,9 +289,9 @@ plugins run inside Router, BiDi tools run **outside** Router on the project's in
 
 ## Related Plans
 
-- `../router/done/high_federated_edge_deployment.md` — broader vision; BiDi is Phase 0
-- `../router/high_plugin_architecture.md` — complement: internal vs external tool execution
-- `../router/high_runtime_dispatcher_and_sandboxes.md` — sandbox for untrusted code; BiDi for trusted project code
+- `../../router/done/high_federated_edge_deployment.md` — broader vision; BiDi is Phase 0
+- `../high_plugin_architecture.md` — complement: internal vs external tool execution
+- `../../router/high_runtime_dispatcher_and_sandboxes.md` — sandbox for untrusted code; BiDi for trusted project code
 - `../shield/high_secrets_vault_and_encryption.md` — Shield stores platform secrets, not client DSNs
-- `../../cu-projects/nszu/plans/high_grpc_sql_callback_and_saved_queries.md` — first implementor (Phase 1)
+- `../../../cu-projects/nszu/plans/high_grpc_sql_callback_and_saved_queries.md` — first implementor (Phase 1)
 - `../router/done/dispatcher_agent_implementation.md` — dispatcher that uses tools created by tool_factory

@@ -195,9 +195,7 @@ class PimConfig(AppConfig):
                 "template": "gardener",
                 "config": {
                     "model_key": gardener_model,
-                    "reasoning_effort": _get_reasoning(
-                        gardener_model, "CONTEXTROUTER_GARDENER_MODEL_REASONING"
-                    ),
+                    "reasoning_effort": _get_reasoning(gardener_model, "CONTEXTROUTER_GARDENER_MODEL_REASONING"),
                     "fallback_keys": fallback_models,
                 },
             },
@@ -236,7 +234,8 @@ class PimConfig(AppConfig):
 
                 logger.info(
                     "Registered ContextCommerce BiDi tools | tools=[%s] shield=%s",
-                    ", ".join(tool_names), shield_url or "none",
+                    ", ".join(tool_names),
+                    shield_url or "none",
                 )
 
                 # ── Auto-sync API keys to Shield ──
@@ -249,6 +248,7 @@ class PimConfig(AppConfig):
                         "CONTEXTROUTER_GARDENER_MODEL": "CONTEXTROUTER_GARDENER_MODEL_KEY",
                         "CONTEXTROUTER_ENRICHMENT_MODEL": "CONTEXTROUTER_ENRICHMENT_MODEL_KEY",
                         "CONTEXTROUTER_WIKI_MODEL": "CONTEXTROUTER_WIKI_MODEL_KEY",
+                        "CONTEXTROUTER_GENERATION_MODEL": "CONTEXTROUTER_GENERATION_MODEL_KEY",
                     }
                     for model_setting, key_setting in task_key_map.items():
                         model_name = getattr(settings, model_setting, "")
@@ -288,9 +288,7 @@ class PimConfig(AppConfig):
                                         provenance=["contextcommerce:sync_api_to_shield"],
                                         security=SecurityScopes(write=["secrets:write"]),
                                     )
-                                    shield_stub.PutSecret(
-                                        unit.to_protobuf(context_unit_pb2), metadata=shield_metadata
-                                    )
+                                    shield_stub.PutSecret(unit.to_protobuf(context_unit_pb2), metadata=shield_metadata)
                                     synced_roles.add(role)
                                     logger.info("Auto-synced API key to Shield: %s", shield_path)
                                 except Exception as e:

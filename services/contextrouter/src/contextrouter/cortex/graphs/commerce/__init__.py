@@ -18,6 +18,7 @@ from .graph import build_commerce_graph
 from .lexicon import create_lexicon_subgraph
 from .matcher import MatcherState, create_matcher_subgraph, create_rlm_bulk_matcher_subgraph
 from .state import CommerceState
+from .writer.graph import build_writer_graph
 
 __all__ = [
     # Main graph
@@ -36,4 +37,6 @@ __all__ = [
     "create_matcher_subgraph",
     "create_rlm_bulk_matcher_subgraph",
     "MatcherState",
+    # Writer
+    "build_writer_graph",
 ]

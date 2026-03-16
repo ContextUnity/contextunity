@@ -1,5 +1,8 @@
 # Token Enforcement & Unified Auth — Plan
 
+> **Historical Note (2026-03-16)**: This plan remains valid for token/auth enforcement, but any sections that treat project-side startup registration or handwritten bootstrap flows as the canonical integration path are now superseded by the unified manifest track in `plans/unity/_in_progress`.
+
+
 **Date:** 2026-02-17 (updated: 2026-02-19)
 **Status:** ✅ Code complete — only deploy activation remaining
 **Complexity:** Critical
