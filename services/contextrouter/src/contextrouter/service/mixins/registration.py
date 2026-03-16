@@ -181,6 +181,199 @@ class RegistrationMixin:
         )
 
     @grpc_error_handler
+    async def RegisterManifest(self, request, context):
+        """Register project tools and graph via Dynamic Project Manifest Push.
+
+        Validates the ContextUnityProject schema, hashes it to avoid redundant restarts,
+        generates the Router Bundle, and deploys tools and graph configurations.
+        Replaces legacy RegisterTools.
+        """
+        unit = parse_unit(request)
+
+        # Accept both generic "tools:register" and project-specific "tools:register:{id}"
+        unit_write = set(unit.security.write or []) if unit.security else set()
+        has_scope = any(
+            w == "tools:register" or w.startswith("tools:register:") for w in unit_write
+        )
+        if not has_scope:
+            config = get_core_config()
+            if config.security.enabled:
+                raise PermissionError("Missing 'tools:register' write scope")
+
+        from contextrouter.service.payloads import RegisterManifestPayload
+
+        try:
+            params = RegisterManifestPayload(**unit.payload)
+        except Exception as e:
+            raise ValueError(f"Invalid RegisterManifest payload: {e}") from e
+
+        from contextcore.manifest import ContextUnityProject
+
+        try:
+            manifest = ContextUnityProject.model_validate(params.manifest)
+        except Exception as e:
+            raise ValueError(f"ContextUnityProject schema validation failed: {e}") from e
+
+        project_id = manifest.project.id
+
+        # ── Three-layer registration security ──────────────
+        config = get_core_config()
+        if config.security.enabled:
+            from contextcore import extract_token_from_grpc_metadata
+            from contextcore.permissions import has_registration_access
+
+            token = extract_token_from_grpc_metadata(context)
+            if token is not None:
+                allowed = getattr(token, "allowed_tenants", ()) or ()
+                if allowed and project_id not in allowed:
+                    raise PermissionError(
+                        f"Tenant ownership violation: cannot register manifest for "
+                        f"project '{project_id}'. Token allows: {list(allowed)}"
+                    )
+
+                perms = getattr(token, "permissions", ()) or ()
+                if not has_registration_access(perms, project_id):
+                    raise PermissionError(
+                        f"Missing registration permission for project "
+                        f"'{project_id}'. Need 'tools:register' or "
+                        f"'tools:register:{project_id}'"
+                    )
+
+                owner_tenant = project_id
+                from contextcore.discovery import register_project, verify_project_owner
+
+                if not verify_project_owner(project_id, owner_tenant):
+                    raise PermissionError(
+                        f"Project '{project_id}' is already registered by "
+                        f"a different owner. Cannot hijack."
+                    )
+                register_project(project_id, owner_tenant, tools=[])
+            else:
+                raise PermissionError(
+                    "No token in gRPC metadata for RegisterManifest — "
+                    f"cannot verify tenant ownership for project '{project_id}'."
+                )
+
+        # Hash Idempotency check
+        if params.hash:
+            is_matched = await self._check_manifest_hash(project_id, params.hash)
+            if is_matched:
+                logger.debug(
+                    "Project '%s' manifest hash mathched. Skipping re-registration.", project_id
+                )
+                # Keep existing stream secret (or regenerate, but it's simpler to just return ok)
+                from contextrouter.service.shield_client import _get_shield_url
+
+                stream_secret = self._stream_secrets.get(project_id)
+                return make_response(
+                    payload={
+                        "registered_tools": self._project_tools.get(project_id, []),
+                        "graph": self._project_graphs.get(project_id, "").replace(
+                            f"project:{project_id}:", ""
+                        ),
+                        "status": "ok",
+                        "hash_matched": True,
+                        "stream_secret": stream_secret,
+                        "shield_url": _get_shield_url(),
+                    },
+                    trace_id=str(unit.trace_id),
+                    provenance=list(unit.provenance) + ["router:register_manifest"],
+                    security=unit.security,
+                )
+
+        # Generate the unified bundle using ArtifactGenerator
+        from contextrouter.manifest.generators import ArtifactGenerator
+
+        generator = ArtifactGenerator(manifest)
+        bundle = generator.generate_router_registration_bundle()
+
+        # De-register existing tools
+        if project_id in self._project_tools:
+            self._deregister_project(project_id)
+
+        registered_tools: list[str] = []
+
+        from contextrouter.service.payloads import GraphConfig, ToolConfig
+
+        # Instantiate tools
+        for tool_dict in bundle.get("tools", []):
+            try:
+                # We skip local instantiation for federated tools just as it was in `load_generated_registrations`
+                execution = tool_dict.get("execution", "router-local")
+                tool_name = tool_dict.get("name")
+                if execution == "federated":
+                    logger.debug("Skipping local instantiation for federated tool %s", tool_name)
+                    registered_tools.append(tool_name)
+                    continue
+
+                tool_def = ToolConfig(**tool_dict)
+                tools = create_tool_from_config(
+                    name=tool_def.name,
+                    tool_type=tool_def.type,
+                    description=tool_def.description,
+                    config=tool_def.config,
+                )
+                from contextrouter.modules.tools import register_tool
+
+                for tool_instance in tools:
+                    register_tool(tool_instance, tenant=project_id)
+                    registered_tools.append(tool_instance.name)
+            except Exception as e:
+                logger.error(
+                    "Failed to create tool '%s' for project '%s': %s", tool_name, project_id, e
+                )
+                raise ValueError(f"Failed to create tool '{tool_name}': {e}") from e
+
+        self._project_tools[project_id] = registered_tools
+
+        graph_name = None
+        graph_dict = bundle.get("graph")
+        if graph_dict:
+            graph_config = GraphConfig(
+                name=graph_dict["id"],
+                template=graph_dict.get("template"),
+                config={},  # Real setup would resolve config_ref
+            )
+            graph_name = self._register_graph(project_id, graph_config)
+
+        # We save the full bundle format so it matches legacy format somewhat but store the hash
+        # To make it compatible with persistence recovery, we actually don't NEED to store the payload.
+        # But we do because restore_registrations parses RegisterToolsPayload
+        # We can simulate a RegisterToolsPayload to persist!
+        await self._persist_registration(project_id, bundle)
+
+        if params.hash:
+            await self._save_manifest_hash(project_id, params.hash)
+
+        # Optional: update registered tools list in redis (we skipped tools unpacking above in register_project)
+        if config.security.enabled and len(registered_tools) > 0:
+            from contextcore.discovery import register_project
+
+            register_project(project_id, project_id, tools=registered_tools)
+
+        stream_secret = secrets.token_urlsafe(32)
+        with self._stream_secrets_lock:
+            self._stream_secrets[project_id] = stream_secret
+
+        from contextrouter.service.shield_client import _get_shield_url
+
+        response_payload = {
+            "registered_tools": registered_tools,
+            "graph": graph_name,
+            "status": "ok",
+            "hash_matched": False,
+            "stream_secret": stream_secret,
+            "shield_url": _get_shield_url(),
+        }
+
+        return make_response(
+            payload=response_payload,
+            trace_id=str(unit.trace_id),
+            provenance=list(unit.provenance) + ["router:register_manifest"],
+            security=unit.security,
+        )
+
+    @grpc_error_handler
     async def DeregisterTools(self, request, context):
         """Deregister project tools and graph.
 

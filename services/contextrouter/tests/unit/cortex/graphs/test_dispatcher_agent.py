@@ -38,9 +38,9 @@ class TestDispatcherState:
             "error_detected",
             "healing_triggered",
         }
-        assert required.issubset(
-            annotations.keys()
-        ), f"Missing keys: {required - annotations.keys()}"
+        assert required.issubset(annotations.keys()), (
+            f"Missing keys: {required - annotations.keys()}"
+        )
 
     def test_messages_uses_add_messages_reducer(self):
         """Ensure messages field uses langgraph add_messages annotation."""

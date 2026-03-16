@@ -7,6 +7,7 @@ from .mixins import JazzminTranslatableAdmin
 
 Category = get_model("catalogue", "Category")
 
+
 class CategoryForm(forms.ModelForm):
     """Form with CKEditor for description."""
 
@@ -16,6 +17,7 @@ class CategoryForm(forms.ModelForm):
     class Meta:
         model = Category
         fields = "__all__"
+
 
 @admin.register(Category)
 class CategoryAdmin(JazzminTranslatableAdmin):

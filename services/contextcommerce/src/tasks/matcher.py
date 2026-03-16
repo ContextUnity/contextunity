@@ -71,7 +71,16 @@ def run_matcher_dispatch_task(
 
             # 1. Run Gardener for Dealer Products
             if run_id:
-                append_event(run_id, {"ts": time.time(), "event": "stage", "stage": "gardener_dealer", "status": "running", "message": "Нормалізація товарів постачальників..."})
+                append_event(
+                    run_id,
+                    {
+                        "ts": time.time(),
+                        "event": "stage",
+                        "stage": "gardener_dealer",
+                        "status": "running",
+                        "message": "Нормалізація товарів постачальників...",
+                    },
+                )
             await client.execute_agent(
                 graph_name="gardener",
                 payload={"brand": target_brand, "source": "dealer", "only_new": True, "batch_size": 200},
@@ -80,7 +89,16 @@ def run_matcher_dispatch_task(
 
             # 2. Run Gardener for Oscar Products
             if run_id:
-                append_event(run_id, {"ts": time.time(), "event": "stage", "stage": "gardener_oscar", "status": "running", "message": "Нормалізація товарів каталогу..."})
+                append_event(
+                    run_id,
+                    {
+                        "ts": time.time(),
+                        "event": "stage",
+                        "stage": "gardener_oscar",
+                        "status": "running",
+                        "message": "Нормалізація товарів каталогу...",
+                    },
+                )
             await client.execute_agent(
                 graph_name="gardener",
                 payload={"brand": target_brand, "source": "oscar", "only_new": True, "batch_size": 200},
@@ -89,9 +107,19 @@ def run_matcher_dispatch_task(
 
             # 3. Match
             if run_id:
-                append_event(run_id, {"ts": time.time(), "event": "stage", "stage": "rlm", "status": "running", "message": "Ініціалізація Matcher..."})
+                append_event(
+                    run_id,
+                    {
+                        "ts": time.time(),
+                        "event": "stage",
+                        "stage": "rlm",
+                        "status": "running",
+                        "message": "Ініціалізація Matcher...",
+                    },
+                )
 
             from django.conf import settings
+
             resp = await client.execute_agent(
                 graph_name="rlm_bulk_matcher",
                 payload={

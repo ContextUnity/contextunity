@@ -75,15 +75,15 @@ isProject: false
   - **Snapshot Testing:** Вивід генераторів на 4-х еталонних манифестах фіксується (snapshots). Будь-яка майбутня зміна у логіці генератора має порівнюватись зі snapshot-артефактом.
   - **Missing Dependencies Test:** Якщо `Worker` секція `disabled`, генератор `.env.example` та `mise.tasks.toml` не повинен включати змінні та команди Temporal.
 
-### Phase 4: Router extension unification
-*Мета: Переведення `ContextRouter` на читання згенерованих артефактів (з Phase 3) і видалення прямих `RegisterTools` викликів для підключення інтеграцій.*
+### Phase 4: Router extension unification (Dynamic Push)
+*Мета: Переведення `ContextRouter` на прийом єдиного `ContextUnityProject` маніфесту через gRPC (Dynamic Push) замість старого `RegisterTools`.*
 
 - **Складність:** L (Large)
 - **Ризики:** Злам механізму розширення роутера без готових на 100% генераторів зупинить всі існуючі чати/агенти.
 - **Стратегія тестування:**
-  - **Dual-Read Feature Flag Test:** Реалізувати завантаження через Feature Flag, де Router валідує `RegisterTools` проти згенерованого Bundle в пам'яті (щоб перевірити паритет), але поки логує розбіжності без падіння (Shadow Mode Testing).
-  - **Plugin Loading Tests:** Перевірити, що Router ігнорує dev-overrides, якщо змінна оточення вказує на `production-bundle-mode`.
-  - **Commerce Tools Parity Test:** Блок з 15 Commerce BiDi-тулів має на 100% ініціалізуватися зі згенерованого маніфесту без втрат.
+  - **Dynamic Push Acceptance Test:** Створити ендпоїнт `RegisterManifest`, що приймає повний JSON маніфесту. Перевірити, що валідація відпрацьовує і роутер інстанціює графи/тули коректно.
+  - **Hash-Idempotency Test:** Якщо проект посилає той самий маніфест двічі (хеш співпадає з кешом Redis), Router повинен пропускати дорогу ре-ініціалізацію інструментів і одразу повертати "ok".
+  - **Fallback Recovery Test:** Відновлення Router-а після рестарту має коректно підтягувати збережені маніфести з Redis.
 
 ### Phase 5: Pilot migration: `nszu` then `traverse`
 *Мета: Перевірка архітектури на живих проєктах (remote Router -> Commerce Overlay).*

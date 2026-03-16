@@ -162,6 +162,20 @@ class DeregisterToolsPayload(BaseModel):
     project_id: str = Field(..., min_length=1, description="Project to deregister")
 
 
+class RegisterManifestPayload(BaseModel):
+    """Payload for RegisterManifest RPC.
+
+    Request payload structure:
+    {
+        "manifest": {... ContextUnityProject schema rules ...},
+        "hash": "a1b2c3d4..."
+    }
+    """
+
+    manifest: dict[str, Any] = Field(..., description="Raw ContextUnityProject dictionary")
+    hash: str | None = Field(None, description="Optional hash for idempotent validation")
+
+
 __all__ = [
     "MessagePayload",
     "ExecuteDispatcherPayload",
@@ -170,5 +184,6 @@ __all__ = [
     "ToolConfig",
     "GraphConfig",
     "RegisterToolsPayload",
+    "RegisterManifestPayload",
     "DeregisterToolsPayload",
 ]

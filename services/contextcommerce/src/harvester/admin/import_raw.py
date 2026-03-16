@@ -9,14 +9,23 @@ from ..models import ImportRaw
 @admin.register(ImportRaw)
 class ImportRawAdmin(admin.ModelAdmin):
     """Admin for viewing import history with deduplication tracking."""
+
     list_display = ["dealer", "source", "status_badge", "row_count", "size_display", "received_at", "processed_at"]
     list_filter = ["dealer", "status", "received_at"]
     search_fields = ["source", "last_comment", "content_hash"]
     date_hierarchy = "received_at"
     ordering = ["-received_at"]
     readonly_fields = [
-        "dealer", "source", "content_hash", "size_bytes", "row_count",
-        "received_at", "processed_at", "status", "last_comment", "payload_preview"
+        "dealer",
+        "source",
+        "content_hash",
+        "size_bytes",
+        "row_count",
+        "received_at",
+        "processed_at",
+        "status",
+        "last_comment",
+        "payload_preview",
     ]
 
     fieldsets = (
@@ -40,6 +49,7 @@ class ImportRawAdmin(admin.ModelAdmin):
             color,
             obj.get_status_display(),
         )
+
     status_badge.short_description = "Status"
     status_badge.admin_order_field = "status"
 
@@ -49,6 +59,7 @@ class ImportRawAdmin(admin.ModelAdmin):
         elif obj.size_bytes > 1024:
             return f"{obj.size_bytes / 1024:.1f} KB"
         return f"{obj.size_bytes} B"
+
     size_display.short_description = "Size"
 
     def payload_preview(self, obj):
@@ -58,6 +69,7 @@ class ImportRawAdmin(admin.ModelAdmin):
                 preview = preview[:2000] + "\n... (truncated)"
             return format_html('<pre style="max-height:400px; overflow:auto;">{}</pre>', preview)
         return "-"
+
     payload_preview.short_description = "Payload"
 
     def has_add_permission(self, request):

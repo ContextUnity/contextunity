@@ -71,6 +71,11 @@ class RouterServiceStub(object):
                 request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
                 response_deserializer=context__unit__pb2.ContextUnit.FromString,
                 _registered_method=True)
+        self.RegisterManifest = channel.unary_unary(
+                '/contextrouter.RouterService/RegisterManifest',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
         self.ToolExecutorStream = channel.stream_stream(
                 '/contextrouter.RouterService/ToolExecutorStream',
                 request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
@@ -203,6 +208,27 @@ class RouterServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RegisterManifest(self, request, context):
+        """=========================================
+        Dynamic Project Manifest Registration
+        =========================================
+
+        Register an entire ContextUnity project manifest at once via dynamic gRPC push.
+        Replaces RegisterTools by acting on the Canonical Project Manifest directly.
+
+        Security: Requires "tools:register" write scope in ContextUnit.
+
+        Request payload: {
+        manifest: {... ContextUnityProject schema (v1alpha) ...},
+        hash: "a1b2c3d4..." // Optional: Used for idempotent validation against Redis cache
+        }
+
+        Response payload: {registered_tools: [...], graph: "contextmed", status: "ok", hash_matched: true/false}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ToolExecutorStream(self, request_iterator, context):
         """=========================================
         Tool Executor Stream (Bidi Callback)
@@ -259,6 +285,11 @@ def add_RouterServiceServicer_to_server(servicer, server):
             ),
             'DeregisterTools': grpc.unary_unary_rpc_method_handler(
                     servicer.DeregisterTools,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'RegisterManifest': grpc.unary_unary_rpc_method_handler(
+                    servicer.RegisterManifest,
                     request_deserializer=context__unit__pb2.ContextUnit.FromString,
                     response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
             ),
@@ -435,6 +466,33 @@ class RouterService(object):
             request,
             target,
             '/contextrouter.RouterService/DeregisterTools',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RegisterManifest(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextrouter.RouterService/RegisterManifest',
             context__unit__pb2.ContextUnit.SerializeToString,
             context__unit__pb2.ContextUnit.FromString,
             options,

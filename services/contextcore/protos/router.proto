@@ -104,6 +104,23 @@ service RouterService {
     rpc DeregisterTools(contextcore.ContextUnit) returns (contextcore.ContextUnit);
 
     // =========================================
+    // Dynamic Project Manifest Registration
+    // =========================================
+
+    // Register an entire ContextUnity project manifest at once via dynamic gRPC push.
+    // Replaces RegisterTools by acting on the Canonical Project Manifest directly.
+    //
+    // Security: Requires "tools:register" write scope in ContextUnit.
+    //
+    // Request payload: {
+    //   manifest: {... ContextUnityProject schema (v1alpha) ...},
+    //   hash: "a1b2c3d4..." // Optional: Used for idempotent validation against Redis cache
+    // }
+    //
+    // Response payload: {registered_tools: [...], graph: "contextmed", status: "ok", hash_matched: true/false}
+    rpc RegisterManifest(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
+    // =========================================
     // Tool Executor Stream (Bidi Callback)
     // =========================================
 

@@ -6,11 +6,13 @@ from .mixins import JazzminTranslatableAdmin
 AttributeOptionGroup = get_model("catalogue", "AttributeOptionGroup")
 AttributeOption = get_model("catalogue", "AttributeOption")
 
+
 class AttributeOptionInline(admin.TabularInline):
     """Inline for attribute options."""
 
     model = AttributeOption
     extra = 3
+
 
 @admin.register(AttributeOptionGroup)
 class AttributeOptionGroupAdmin(JazzminTranslatableAdmin):

@@ -51,10 +51,12 @@ class NormalizedProduct:
     @property
     def is_fully_resolved(self) -> bool:
         """Check if all key fields are resolved."""
-        return all([
-            self.product_type,
-            self.normalized_category,
-        ])
+        return all(
+            [
+                self.product_type,
+                self.normalized_category,
+            ]
+        )
 
     @property
     def needs_llm(self) -> bool:
@@ -382,12 +384,14 @@ class DeterministicNormalizer:
 
         # --- Taxonomy candidates (unresolved values) ---
         if result.original_color and not result.normalized_color:
-            result.taxonomy_candidates.append({
-                "field": "color",
-                "raw_value": result.original_color,
-                "suggested_parent": None,
-                "confidence": 0.0,
-            })
+            result.taxonomy_candidates.append(
+                {
+                    "field": "color",
+                    "raw_value": result.original_color,
+                    "suggested_parent": None,
+                    "confidence": 0.0,
+                }
+            )
 
         return result
 

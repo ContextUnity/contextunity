@@ -15,6 +15,7 @@ class BrandAdmin(admin.ModelAdmin):
 
     product_count.short_description = "Products"
 
+
 @admin.register(Country)
 class CountryAdmin(admin.ModelAdmin):
     list_display = ["name", "code"]

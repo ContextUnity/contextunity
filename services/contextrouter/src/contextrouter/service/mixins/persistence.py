@@ -58,6 +58,38 @@ class PersistenceMixin:
         finally:
             await r.aclose()
 
+    async def _check_manifest_hash(self, project_id: str, current_hash: str) -> bool:
+        """Check if the given manifest hash matches the one stored in Redis."""
+        if not current_hash:
+            return False
+
+        r = await self._get_redis()
+        if not r:
+            return False
+        try:
+            stored_hash = await r.get(f"{_REDIS_PREFIX}:{project_id}:hash")
+            return stored_hash == current_hash
+        except Exception as e:
+            logger.warning("Failed to check manifest hash in Redis: %s", e)
+            return False
+        finally:
+            await r.aclose()
+
+    async def _save_manifest_hash(self, project_id: str, new_hash: str) -> None:
+        """Save the new manifest hash to Redis."""
+        if not new_hash:
+            return
+
+        r = await self._get_redis()
+        if not r:
+            return
+        try:
+            await r.set(f"{_REDIS_PREFIX}:{project_id}:hash", new_hash)
+        except Exception as e:
+            logger.warning("Failed to save manifest hash to Redis: %s", e)
+        finally:
+            await r.aclose()
+
     async def restore_registrations(self):
         """Restore all project registrations from Redis.
 

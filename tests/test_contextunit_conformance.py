@@ -340,12 +340,12 @@ class TestContextUnitProtocolDocumented:
         """The ContextUnit protocol standard must be documented."""
         audit = MONOREPO_ROOT / "plans" / "unity" / "audit_contextunit_conformance.md"
         content = audit.read_text()
-        assert (
-            "Pydantic ContextUnit" in content
-        ), "The audit document must mention 'Pydantic ContextUnit' as the standard."
-        assert (
-            "FORBIDDEN" in content or "Anti-Pattern" in content
-        ), "The audit document must explicitly forbid raw pb2 construction."
+        assert "Pydantic ContextUnit" in content, (
+            "The audit document must mention 'Pydantic ContextUnit' as the standard."
+        )
+        assert "FORBIDDEN" in content or "Anti-Pattern" in content, (
+            "The audit document must explicitly forbid raw pb2 construction."
+        )
 
     def test_contextunit_skill_exists(self):
         """The ContextCore skill must exist."""

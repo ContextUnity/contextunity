@@ -79,8 +79,13 @@ async def run_product_matching(
     rlm_results = {}
     if duckdb_leftovers_count > 0 and leftovers_get_url:
         rlm_results = await execute_router_rlm_match(
-            tenant_id, leftovers_get_url, s3_key_leftovers, bucket_name, custom_prompt,
-            dealer_code=dealer_code, target_brand=target_brand,
+            tenant_id,
+            leftovers_get_url,
+            s3_key_leftovers,
+            bucket_name,
+            custom_prompt,
+            dealer_code=dealer_code,
+            target_brand=target_brand,
         )
 
     return {

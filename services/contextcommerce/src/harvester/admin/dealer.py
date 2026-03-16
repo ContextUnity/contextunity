@@ -8,6 +8,7 @@ from ..models import Dealer, DealerPriceColumn, ImportRaw
 @admin.register(Dealer)
 class DealerAdmin(admin.ModelAdmin):
     """Enhanced Dealer admin with full configuration editing."""
+
     list_display = ["name", "code", "product_count", "last_import", "config_preview"]
     search_fields = ["name", "code"]
     readonly_fields = ["product_count", "sources_display", "last_import"]
@@ -27,6 +28,7 @@ class DealerAdmin(admin.ModelAdmin):
             obj.id,
             count,
         )
+
     product_count.short_description = "Products"
 
     def config_preview(self, obj):
@@ -39,6 +41,7 @@ class DealerAdmin(admin.ModelAdmin):
                 ", ".join(source_ids) + ("..." if len(sources) > 3 else ""),
             )
         return "-"
+
     config_preview.short_description = "Sources"
 
     def sources_display(self, obj):
@@ -62,6 +65,7 @@ class DealerAdmin(admin.ModelAdmin):
                 lines.append(url_line)
 
         return mark_safe("<br>".join(lines))
+
     sources_display.short_description = "Configured Sources"
 
     def last_import(self, obj):
@@ -73,6 +77,7 @@ class DealerAdmin(admin.ModelAdmin):
                 last.status,
             )
         return "Never"
+
     last_import.short_description = "Last Import"
 
 

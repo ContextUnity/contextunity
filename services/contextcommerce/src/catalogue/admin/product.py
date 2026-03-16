@@ -9,6 +9,7 @@ from .mixins import JazzminTranslatableAdmin
 Product = get_model("catalogue", "Product")
 ProductAttributeValue = get_model("catalogue", "ProductAttributeValue")
 
+
 class ProductForm(forms.ModelForm):
     """Form with CKEditor for description and SEO fields."""
 
@@ -65,6 +66,7 @@ class ProductForm(forms.ModelForm):
 
         return instance
 
+
 class ProductAttributeValueInline(admin.TabularInline):
     """Inline for product attribute values."""
 
@@ -84,6 +86,7 @@ class ProductAttributeValueInline(admin.TabularInline):
         qs = super().get_queryset(request)
         return qs.select_related("attribute", "value_option")
 
+
 class ChildProductInline(admin.TabularInline):
     """Inline for child products (variants)."""
 
@@ -100,12 +103,14 @@ class ChildProductInline(admin.TabularInline):
         qs = super().get_queryset(request)
         return qs.filter(structure=Product.CHILD)
 
+
 class ProductImageInline(admin.TabularInline):
     """Inline for product images."""
 
     model = get_model("catalogue", "ProductImage")
     extra = 1
     fields = ["original", "caption", "display_order"]
+
 
 @admin.register(Product)
 class ProductAdmin(JazzminTranslatableAdmin):

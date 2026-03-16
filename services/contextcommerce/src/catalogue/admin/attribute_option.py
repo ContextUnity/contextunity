@@ -5,6 +5,7 @@ from .mixins import JazzminTranslatableAdmin
 
 AttributeOption = get_model("catalogue", "AttributeOption")
 
+
 @admin.register(AttributeOption)
 class AttributeOptionAdmin(JazzminTranslatableAdmin):
     """AttributeOption admin with Unfold UI and translation toggle."""

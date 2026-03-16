@@ -126,7 +126,7 @@ def _get_template_for_stage(stage: Stage) -> str:
         return "sink_postgres.py"
     else:
         raise ValueError(
-            f"No template found for stage type: {stage.type}" f" with provider: {stage.provider}"
+            f"No template found for stage type: {stage.type} with provider: {stage.provider}"
         )
 
 
