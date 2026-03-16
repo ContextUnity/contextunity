@@ -1,9 +1,9 @@
 # ContextWorkshop — Agent instructions
 
-DevOps toolkit: CI/CD pipelines, deployment automation, infrastructure scripts.
+Developer Experience (DX) Platform: project scaffolding, Base UI, CI/CD pipelines, token minting. 
 
-- **Entry**: `services/contextworkshop/`; infrastructure scripts in `infrastructure/`
-- **Status**: Scaffold — package structure created, CI/CD tooling planned.
+- **Entry**: `services/contextworkshop/` (CLI contextworkshop, deployment generation)
+- **Status**: Transitioning to Dynamic Push architecture scoping (DX + Scaffolding).
 - **Docs**:
   - plans: `plans/unity/` (deployment and CI/CD plans live here)
   - service reference: `services/contextworkshop/contextworkshop-fulldoc.md` (create when implementation starts)

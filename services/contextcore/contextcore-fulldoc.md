@@ -282,6 +282,20 @@ Defines the `SigningBackend` protocol. Actual implementations are in `contextshi
 - Production backends: Ed25519, Cloud KMS (via contextshield)
 - Open Source backend: HMAC-SHA256 (via contextcore `SIGNING_BACKEND=hmac` + `SIGNING_SHARED_SECRET`)
 
+### Open Source Token Minting (`cli/mint.py`)
+
+ContextCore provides a built-in CLI for minting HMAC-signed tokens in Open Source deployments (without requiring `contextshield`):
+
+```bash
+SIGNING_BACKEND=hmac SIGNING_SHARED_SECRET="super-secret-123" \
+uv run python -m contextcore.cli.mint \
+  --tenant "nszu" \
+  --permissions "tools:register:nszu,tools:execute" \
+  --ttl 31536000
+```
+
+Produces a `CONTEXTUNITY_ROUTER_TOKEN` that can be loaded into client environments.
+
 ---
 
 ## Service Discovery (`discovery.py`)

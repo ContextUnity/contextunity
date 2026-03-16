@@ -1,27 +1,24 @@
 # ContextWorkshop
 
-**CI/CD Toolkit for ContextUnity** — deployment pipelines, infrastructure templates, and release automation.
+**Developer Experience (DX) Platform** for ContextUnity — project scaffolding, CI/CD templates, deployment automation, and Open-Source local PKI.
 
 > Part of the [ContextUnity](https://contextunity.dev) service mesh.
 
-## Status
+## Capabilities
 
-🏗️ **Planning** — this package is a scaffold. The `cicd/` directory contains early pipeline templates.
+ContextWorkshop acts as the developer control plane (DX) for managing ContextUnity integrations. It replaces the old "Runtime Pushing" pattern with a **Dynamic Push Architecture** orientation.
 
-## Planned Capabilities
-
-- **GitHub Actions workflows** — CI/CD templates for all ContextUnity services
-- **Docker Compose templates** — development and production compose files
-- **Release automation** — version bumping, changelog generation, PyPI publishing
-- **Infrastructure as Code** — Kubernetes manifests and Helm charts
-- **Public upstream sync** — automated subtree push to public GitHub repos
+- **Project Scaffolding (`new`)** — Auto-generates `contextunity.project.yaml`, base prompts, and Docker Compose configurations for new integrations.
+- **Local PKI / Token Authority (`mint`)** — Acts as the Open-Source analog to `contextshield`, generating HMAC-signed tokens for local development and testing. (Note: The core functionality is maintained in `contextcore.cli.mint`).
+- **Visual Builder Integration** — Handles exporting visually configured routing graphs and tools back to version-controlled `.yaml` manifests.
+- **CI/CD Deployment** — Generates Ansible playbooks and deployment templates for remote execution of client projects.
 
 ## Structure
 
 ```
 contextworkshop/
-├── cicd/           # CI/CD pipeline templates (existing)
-├── src/contextworkshop/  # Python utilities for release automation
+├── cicd/           # CI/CD pipeline templates
+├── src/contextworkshop/  # CLI logic, template scaffolding, generator
 └── pyproject.toml
 ```
 

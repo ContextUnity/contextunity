@@ -215,6 +215,7 @@ class RegistrationMixin:
             raise ValueError(f"ContextUnityProject schema validation failed: {e}") from e
 
         project_id = manifest.project.id
+        tenant_id = manifest.project.tenant
 
         # ── Three-layer registration security ──────────────
         config = get_core_config()
@@ -224,13 +225,15 @@ class RegistrationMixin:
 
             token = extract_token_from_grpc_metadata(context)
             if token is not None:
+                # Layer A: Tenant Isolation Boundary. Token must permit this tenant.
                 allowed = getattr(token, "allowed_tenants", ()) or ()
-                if allowed and project_id not in allowed:
+                if allowed and tenant_id not in allowed:
                     raise PermissionError(
-                        f"Tenant ownership violation: cannot register manifest for "
-                        f"project '{project_id}'. Token allows: {list(allowed)}"
+                        f"Tenant isolation violation: cannot register manifest for "
+                        f"tenant '{tenant_id}'. Token allows: {list(allowed)}"
                     )
 
+                # Layer B: Granular Registration Permission ("tools:register")
                 perms = getattr(token, "permissions", ()) or ()
                 if not has_registration_access(perms, project_id):
                     raise PermissionError(
@@ -239,15 +242,17 @@ class RegistrationMixin:
                         f"'tools:register:{project_id}'"
                     )
 
-                owner_tenant = project_id
+                # Layer C: Redis Project Discovery Ownership
+                # Guarantees no project identity hijacking across tenants.
                 from contextcore.discovery import register_project, verify_project_owner
 
-                if not verify_project_owner(project_id, owner_tenant):
+                if not verify_project_owner(project_id, tenant_id):
                     raise PermissionError(
-                        f"Project '{project_id}' is already registered by "
-                        f"a different owner. Cannot hijack."
+                        f"Project '{project_id}' is already registered to "
+                        f"a different tenant. Cannot hijack identity."
                     )
-                register_project(project_id, owner_tenant, tools=[])
+                # Initialize the manifest mapping entry
+                register_project(project_id, tenant_id, tools=[])
             else:
                 raise PermissionError(
                     "No token in gRPC metadata for RegisterManifest — "
@@ -316,7 +321,8 @@ class RegistrationMixin:
                 from contextrouter.modules.tools import register_tool
 
                 for tool_instance in tools:
-                    register_tool(tool_instance, tenant=project_id)
+                    # Tool execution is securely bound to the project's tenant
+                    register_tool(tool_instance, tenant=tenant_id)
                     registered_tools.append(tool_instance.name)
             except Exception as e:
                 logger.error(
@@ -337,19 +343,17 @@ class RegistrationMixin:
             graph_name = self._register_graph(project_id, graph_config)
 
         # We save the full bundle format so it matches legacy format somewhat but store the hash
-        # To make it compatible with persistence recovery, we actually don't NEED to store the payload.
-        # But we do because restore_registrations parses RegisterToolsPayload
-        # We can simulate a RegisterToolsPayload to persist!
+        # To make it compatible with persistence recovery, we simulate a RegisterToolsPayload
         await self._persist_registration(project_id, bundle)
 
         if params.hash:
             await self._save_manifest_hash(project_id, params.hash)
 
-        # Optional: update registered tools list in redis (we skipped tools unpacking above in register_project)
+        # Optional: update registered tools list in redis
         if config.security.enabled and len(registered_tools) > 0:
             from contextcore.discovery import register_project
 
-            register_project(project_id, project_id, tools=registered_tools)
+            register_project(project_id, tenant_id, tools=registered_tools)
 
         stream_secret = secrets.token_urlsafe(32)
         with self._stream_secrets_lock:
