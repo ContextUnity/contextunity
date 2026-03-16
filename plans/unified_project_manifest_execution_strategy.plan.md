@@ -118,3 +118,9 @@ isProject: false
 - **ContextWorker Parity** (Блокує Фазу 6 - *PinkPony*): Перш ніж PinkPony мігрує, `ContextWorker` gRPC API повинен підтримувати створення розкладів (schedules), retry-політики та керування воркерами, які PinkPony зараз виконує напряму через `temporalio`.
 - **Commerce BiDi Tools Definition** (Блокує Фазу 3): Платформа Commerce повинна бути повністю проаналізована та описана у формати `group: commerce-matcher`, щоб генератор вмів прокидати 15+ існуючих тулів як `federated / router-local`.
 - **Shadow Mode для Фази 4**: Ні в якому разі не тушити старий `RegisterTools` без проходження Dual-Read тестування на базі NSZU в Staging/Local оточенні.
+
+## Completion Log (ContextUnity Target Schema & Execution Logic)
+
+- **Phase 1**: Completed. `ContextUnityProject` Pydantic models with exhaustive negative rejection tests have been integrated into `services/contextcore`.
+- **Phase 2**: Completed. `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/contextcore`.
+- **Phase 3**: In Progress. Initial `ArtifactGenerator` implemented in `services/contextrouter/manifest/generators.py`. Successfully transforms `nszu` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings.
