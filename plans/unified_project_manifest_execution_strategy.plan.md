@@ -4,7 +4,7 @@ overview: Поетапна оцінка складності, аналіз ри�
 todos:
   - id: execute-phase-1
     content: "Фаза 1: Імплементація ContextUnityProject core schema та rejection-тестування"
-    status: pending
+    status: done
   - id: execute-phase-2
     content: "Фаза 2: Імплементація Migration Overlay model та валідації board-станів"
     status: pending
