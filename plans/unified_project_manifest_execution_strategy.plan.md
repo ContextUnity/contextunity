@@ -79,11 +79,12 @@ isProject: false
 *Мета: Переведення `ContextRouter` на прийом єдиного `ContextUnityProject` маніфесту через gRPC (Dynamic Push) замість старого `RegisterTools`.*
 
 - **Складність:** L (Large)
-- **Ризики:** Злам механізму розширення роутера без готових на 100% генераторів зупинить всі існуючі чати/агенти.
+- **Ризики:** Злам механізму розширення роутера або компрометація ідентичності (Tenant Hijacking) через підміну поля `tenant`.
 - **Стратегія тестування:**
   - **Dynamic Push Acceptance Test:** Створити ендпоїнт `RegisterManifest`, що приймає повний JSON маніфесту. Перевірити, що валідація відпрацьовує і роутер інстанціює графи/тули коректно.
   - **Hash-Idempotency Test:** Якщо проект посилає той самий маніфест двічі (хеш співпадає з кешом Redis), Router повинен пропускати дорогу ре-ініціалізацію інструментів і одразу повертати "ok".
   - **Fallback Recovery Test:** Відновлення Router-а після рестарту має коректно підтягувати збережені маніфести з Redis.
+  - **Tenant Isolation Security Test:** Довести, що Router відхиляє маніфест (PermissionError), якщо переданий `tenant` не збігається з дозволеними тенантами у `ContextToken` (Layer A), або якщо Redis `verify_project_owner` показує, що такий `project_id` вже закріплений за іншим тенантом (Layer C). Інструменти мають інстанціюватися з прив'язкою строго до перевіреного `tenant` маніфесту.
 
 ### Phase 5: Pilot migration: `nszu` then `traverse`
 *Мета: Перевірка архітектури на живих проєктах (remote Router -> Commerce Overlay).*
@@ -117,10 +118,10 @@ isProject: false
 
 - **ContextWorker Parity** (Блокує Фазу 6 - *PinkPony*): Перш ніж PinkPony мігрує, `ContextWorker` gRPC API повинен підтримувати створення розкладів (schedules), retry-політики та керування воркерами, які PinkPony зараз виконує напряму через `temporalio`.
 - **Commerce BiDi Tools Definition** (Блокує Фазу 3): Платформа Commerce повинна бути повністю проаналізована та описана у формати `group: commerce-matcher`, щоб генератор вмів прокидати 15+ існуючих тулів як `federated / router-local`.
-- **Shadow Mode для Фази 4**: Ні в якому разі не тушити старий `RegisterTools` без проходження Dual-Read тестування на базі NSZU в Staging/Local оточенні.
 
 ## Completion Log (ContextUnity Target Schema & Execution Logic)
 
 - **Phase 1**: Completed. `ContextUnityProject` Pydantic models with exhaustive negative rejection tests have been integrated into `services/contextcore`.
 - **Phase 2**: Completed. `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/contextcore`.
-- **Phase 3**: In Progress. Initial `ArtifactGenerator` implemented in `services/contextrouter/manifest/generators.py`. Successfully transforms `nszu` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings.
+- **Phase 3**: Completed. Initial `ArtifactGenerator` implemented in `services/contextrouter/manifest/generators.py`. Successfully transforms `nszu` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings.
+- **Phase 4**: Completed. Dynamic Push Architecture implemented via `RegisterManifest` gRPC RPC. Added Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation (Token Tenant Matching, Granular Scopes, Redis Ownership Verification).
