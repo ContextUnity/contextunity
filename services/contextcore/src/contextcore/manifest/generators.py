@@ -11,10 +11,8 @@ Lives in Core because:
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-from pathlib import Path
 from typing import Any
 
 from .models import ContextUnityProject
@@ -185,24 +183,3 @@ class ArtifactGenerator:
         if source:
             data["source"] = source
         return data
-
-    def dump_all(self, output_dir: Path) -> dict[str, Path]:
-        """Write all generated artifacts to the specified directory."""
-        output_dir.mkdir(parents=True, exist_ok=True)
-        results = {}
-
-        if self.manifest.services and self.manifest.services.router and self.manifest.services.router.enabled:
-            router_path = output_dir / f"{self.manifest.project.id}_router_bundle.json"
-            with router_path.open("w") as f:
-                json.dump(self.generate_router_registration_bundle(), f, indent=2)
-            results["router_registration"] = router_path
-
-        if self.manifest.services and self.manifest.services.worker and self.manifest.services.worker.enabled:
-            worker = self.generate_worker_bindings()
-            if worker:
-                worker_path = output_dir / f"{self.manifest.project.id}_worker_bindings.json"
-                with worker_path.open("w") as f:
-                    json.dump(worker, f, indent=2)
-                results["worker_bindings"] = worker_path
-
-        return results
