@@ -45,10 +45,10 @@ _SERVICE_ENV: dict[str, tuple[str, str]] = {
     "commerce": ("CONTEXT_COMMERCE_URL", "localhost:50056"),
 }
 
-# Legacy env var aliases (backward compat)
-_LEGACY_ALIASES: dict[str, list[str]] = {
+# Legacy env var fallbacks (backward compat)
+_ENV_FALLBACKS: dict[str, list[str]] = {
     "project_id": ["CU_PROJECT_ID", "CU_TENANT_ID"],
-    "router_url": ["CONTEXT_ROUTER_URL", "CONTEXTROUTER_URL"],
+    "router_url": ["CONTEXTROUTER_URL"],
 }
 
 
@@ -66,6 +66,7 @@ class ProjectBootstrapConfig(BaseModel):
 
     # ── Project identity ──
     project_id: str = Field(
+        default="",
         description=("Project/tenant identifier. Set CU_PROJECT_ID or CU_TENANT_ID in env."),
     )
 
@@ -108,8 +109,8 @@ class ProjectBootstrapConfig(BaseModel):
         """
         env_values: dict[str, Any] = {}
 
-        # Project identity — try aliases in order
-        for env_var in _LEGACY_ALIASES["project_id"]:
+        # Project identity — try fallbacks in order
+        for env_var in _ENV_FALLBACKS.get("project_id", []):
             val = os.environ.get(env_var, "")
             if val:
                 env_values["project_id"] = val
@@ -120,15 +121,15 @@ class ProjectBootstrapConfig(BaseModel):
         if manifest:
             env_values["manifest_path"] = manifest
 
-        # Service URLs: env var → legacy aliases → default
+        # Service URLs: env var → fallbacks → default
         for service, (env_var, default) in _SERVICE_ENV.items():
             field = f"{service}_url"
             url = os.environ.get(env_var, "")
 
-            # Try legacy aliases if primary env var is empty
-            if not url and field in _LEGACY_ALIASES:
-                for alias in _LEGACY_ALIASES[field]:
-                    url = os.environ.get(alias, "")
+            # Try fallbacks if primary env var is empty
+            if not url and field in _ENV_FALLBACKS:
+                for fallback in _ENV_FALLBACKS[field]:
+                    url = os.environ.get(fallback, "")
                     if url:
                         break
 
