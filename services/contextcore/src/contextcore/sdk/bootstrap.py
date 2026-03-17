@@ -33,6 +33,7 @@ This single call:
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Any, Callable
@@ -115,9 +116,22 @@ def register_and_start(
         logger.warning("Empty bundle — manifest has no router config")
         return None
 
-    # Extract secrets before sending bundle to Router
-    # Secrets will be synced to Shield or included inline
+    # Determine Shield mode from manifest
+    shield_enabled = manifest.services and manifest.services.shield and manifest.services.shield.enabled
+
+    # Extract secrets — routing depends on Shield mode:
+    #   Shield ON  → secrets go ONLY to Shield (never in bundle)
+    #   Shield OFF → secrets stay inline in bundle (dev/staging)
     resolved_secrets = bundle.pop("secrets", {})
+
+    if resolved_secrets and not shield_enabled:
+        # Shield OFF: dev/staging or open-source install without Shield
+        bundle["secrets"] = resolved_secrets
+        logger.warning(
+            "Shield disabled — %d API key(s) included inline in bundle (insecure). "
+            "Enable Shield in manifest for production use.",
+            len(resolved_secrets),
+        )
 
     payload = {"bundle": bundle}
 
@@ -128,17 +142,21 @@ def register_and_start(
             if tool.execution == "federated":
                 tool_names.append(tool.name)
 
+    # Pass shield_enabled + secrets for Shield sync in bootstrap loop
+    bootstrap_args = (
+        router_url,
+        project_id,
+        payload,
+        tool_names,
+        tool_handler,
+        resolved_secrets if shield_enabled else None,
+        shield_enabled,
+    )
+
     if background:
         thread = threading.Thread(
             target=_bootstrap_loop,
-            args=(
-                router_url,
-                project_id,
-                payload,
-                tool_names,
-                tool_handler,
-                resolved_secrets,
-            ),
+            args=bootstrap_args,
             daemon=True,
             name=f"cu-bootstrap-{project_id}",
         )
@@ -146,7 +164,7 @@ def register_and_start(
         logger.info("Bootstrap started | project=%s router=%s", project_id, router_url)
         return thread
     else:
-        _bootstrap_loop(router_url, project_id, payload, tool_names, tool_handler, resolved_secrets)
+        _bootstrap_loop(*bootstrap_args)
         return None
 
 
@@ -304,28 +322,57 @@ def _bootstrap_loop(
     tool_names: list[str],
     tool_handler: Callable[[str, dict], dict] | None,
     resolved_secrets: dict[str, str] | None = None,
+    shield_enabled: bool = False,
 ) -> None:
-    """Main bootstrap: register → sync secrets → stream → reconnect loop."""
+    """Main bootstrap: [Shield sync] → register → stream loop.
+
+    If shield_enabled:
+      - Secrets are synced to Shield BEFORE registration
+      - Bundle sent to Router contains NO secrets
+      - If Shield sync fails → CRITICAL error, abort bootstrap
+    If not shield_enabled:
+      - Secrets are already inline in bundle (set by register_and_start)
+      - Router stores them in _project_secrets
+    """
     from .stream import run_stream_loop
 
-    # Step 1: Initial registration — send bundle to Router
+    # Step 1: Sync secrets to Shield (if enabled) — BEFORE registration
+    if resolved_secrets and shield_enabled:
+        shield_url = os.environ.get("CONTEXTSHIELD_GRPC_URL", "")
+        if not shield_url:
+            logger.critical(
+                "Shield is enabled in manifest but CONTEXTSHIELD_GRPC_URL is not set. "
+                "Cannot sync API keys. Aborting bootstrap."
+            )
+            return
+
+        try:
+            synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url)
+            logger.info(
+                "Synced %d API key(s) to Shield: %s",
+                len(synced),
+                ", ".join(synced),
+            )
+        except Exception as e:
+            logger.critical(
+                "Shield sync FAILED for project '%s': %s. "
+                "Shield is enabled in manifest — secrets must reach Shield. "
+                "Aborting bootstrap.",
+                project_id,
+                e,
+            )
+            return
+
+    # Step 2: Register bundle with Router
     logger.info("Registering with Router at %s...", router_url)
-
-    # If we have secrets but can't reach Shield later, include inline
-    registration_payload = dict(payload)
-
     try:
-        stream_secret, shield_url = _do_register(router_url, project_id, registration_payload)
+        stream_secret, _shield_url = _do_register(router_url, project_id, payload)
     except Exception as e:
         logger.error("Registration failed: %s", e)
         return
 
     if not stream_secret:
         logger.warning("No stream_secret returned — stream auth may fail. Check Router security config.")
-
-    # Step 2: Sync secrets to Shield (or inline them for no-Shield setups)
-    if resolved_secrets:
-        _sync_secrets(project_id, resolved_secrets, shield_url, payload)
 
     # Step 3: Stream executor loop with reconnection
     if not tool_names:
@@ -340,7 +387,7 @@ def _bootstrap_loop(
 
     def re_register():
         """Re-register on reconnect — returns new stream_secret."""
-        return _do_register(router_url, project_id, registration_payload)
+        return _do_register(router_url, project_id, payload)
 
     run_stream_loop(
         router_url=router_url,
@@ -350,41 +397,6 @@ def _bootstrap_loop(
         register_fn=re_register,
         stream_secret=stream_secret,
     )
-
-
-def _sync_secrets(
-    project_id: str,
-    secrets: dict[str, str],
-    shield_url: str,
-    payload: dict,
-) -> None:
-    """Sync resolved API keys to Shield or include inline in bundle.
-
-    Strategy:
-      - If Shield is reachable: PutSecret for each provider, secrets stay out of bundle
-      - If Shield is not available: include secrets inline in bundle payload
-        so Router can store them in memory (dev/staging fallback)
-    """
-    if shield_url:
-        try:
-            synced = _put_secrets_to_shield(project_id, secrets, shield_url)
-            if synced:
-                logger.info(
-                    "Synced %d API key(s) to Shield: %s",
-                    len(synced),
-                    ", ".join(synced),
-                )
-                return  # Success — secrets are in Shield, not in bundle
-        except Exception as e:
-            logger.warning("Shield sync failed: %s — falling back to inline secrets", e)
-
-    # Fallback: include secrets inline in bundle for Router to store in memory
-    logger.info(
-        "No Shield — including %d API key(s) inline in bundle (Router in-memory)",
-        len(secrets),
-    )
-    if "bundle" in payload:
-        payload["bundle"]["secrets"] = secrets
 
 
 def _put_secrets_to_shield(

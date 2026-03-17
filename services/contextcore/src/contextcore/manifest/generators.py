@@ -63,20 +63,9 @@ class ArtifactGenerator:
 
                 # Resolve secret from env — caller handles Shield/inline
                 if node.model_secret_ref:
-                    secret_value = os.environ.get(node.model_secret_ref, "")
+                    provider, secret_value = self._resolve_secret(node)
                     if secret_value:
-                        # Map: provider → secret_value
-                        # e.g. "openai" → "sk-..."
-                        provider = (
-                            node.model.split("/")[0] if node.model and "/" in node.model else node.model_secret_ref
-                        )
                         secrets_to_sync[provider] = secret_value
-                    else:
-                        logger.warning(
-                            "model_secret_ref '%s' for node '%s' not found in env",
-                            node.model_secret_ref,
-                            node_name,
-                        )
 
                 # PII masking — if ANY node enables it, graph gets pii_masking=True
                 if node.pii_masking:
@@ -153,6 +142,41 @@ class ArtifactGenerator:
             if worker.execution_policy
             else None,
         }
+
+    @staticmethod
+    def _resolve_secret(node) -> tuple[str, str]:
+        """Resolve a node's model_secret_ref from os.environ.
+
+        Returns:
+            (provider, api_key) tuple. provider is derived from node.model
+            (e.g. "openai" from "openai/gpt-5-mini"). api_key may be empty
+            if the env var is not set.
+
+        Raises:
+            ValueError if model_secret_ref is set but model has no provider prefix.
+        """
+        env_var = node.model_secret_ref
+        secret_value = os.environ.get(env_var, "")
+
+        # Derive provider from model identifier
+        if node.model and "/" in node.model:
+            provider = node.model.split("/")[0]
+        else:
+            raise ValueError(
+                f"Node '{node.name}' has model_secret_ref='{env_var}' "
+                f"but model='{node.model}' is not provider-qualified "
+                f"(expected 'provider/model-name')"
+            )
+
+        if not secret_value:
+            logger.warning(
+                "model_secret_ref '%s' for node '%s' (provider=%s) not found in env",
+                env_var,
+                node.name,
+                provider,
+            )
+
+        return provider, secret_value
 
     def _dump_tool(self, tool, group: str | None = None, source: str | None = None) -> dict[str, Any]:
         data = tool.model_dump(exclude_none=True)

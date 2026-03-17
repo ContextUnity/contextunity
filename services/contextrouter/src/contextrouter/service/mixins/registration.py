@@ -216,28 +216,15 @@ class RegistrationMixin:
         except Exception as e:
             raise ValueError(f"Invalid RegisterManifest payload: {e}") from e
 
-        # ── Resolve bundle: pre-compiled (preferred) or compile from raw manifest ──
-        if params.bundle:
-            # Pre-compiled bundle from SDK bootstrap
-            bundle = params.bundle
-            project_id = bundle.get("project_id", "")
-            tenant_id = bundle.get("tenant_id", project_id)
-        elif params.manifest:
-            # Legacy: raw manifest — compile here (backward compat)
-            from contextcore.manifest import ArtifactGenerator, ContextUnityProject
+        bundle = params.bundle
+        if not bundle:
+            raise ValueError(
+                "RegisterManifest requires 'bundle' — a pre-compiled registration bundle "
+                "from ArtifactGenerator (contextcore.manifest.generators)"
+            )
 
-            try:
-                manifest = ContextUnityProject.model_validate(params.manifest)
-            except Exception as e:
-                raise ValueError(f"ContextUnityProject schema validation failed: {e}") from e
-
-            project_id = manifest.project.id
-            tenant_id = manifest.project.tenant
-
-            generator = ArtifactGenerator(manifest)
-            bundle = generator.generate_router_registration_bundle()
-        else:
-            raise ValueError("RegisterManifest requires either 'bundle' or 'manifest'")
+        project_id = bundle.get("project_id", "")
+        tenant_id = bundle.get("tenant_id", project_id)
 
         # ── Three-layer registration security ──────────────
         config = get_core_config()
