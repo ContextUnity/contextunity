@@ -3369,3 +3369,14 @@ acceptance:
     - All execution goes through Router gRPC or ContextWorker gRPC
     - Target manifest fully describes integration without legacy bridges
 ```
+
+## Post-Migration Cleanup
+
+> **Action Item:** Remove `_ENV_FALLBACKS` from `contextcore/sdk/config.py`
+>
+> Once all projects (nszu, traverse, pinkpony, tagrai) are migrated to the new Unified Project Manifest and have updated their `.env` files to use the standardized canonical names:
+>
+> - `CU_PROJECT_ID` (instead of `CU_TENANT_ID`)
+> - `CONTEXT_ROUTER_URL` (instead of `CONTEXTROUTER_URL`)
+>
+> ...then the `_ENV_FALLBACKS` graceful-degradation block in `ProjectBootstrapConfig` MUST be safely deleted from `contextcore.sdk.config` to enforce strict standard naming across the platform.
