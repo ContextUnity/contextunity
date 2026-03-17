@@ -29,10 +29,20 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 
 ```
 src/contextcore/
-├── sdk/                     ← Modular SDK (400-Line Code Scale)
+├── manifest/                ← Declarative Layer (project manifest)
+│   ├── models.py            ← ContextUnityProject Pydantic schema
+│   ├── generators.py        ← ArtifactGenerator (manifest → service bundles)
+│   └── examples/            ← Canonical manifest example + docs
+│
+├── sdk/                     ← Runtime Layer (clients + bootstrap)
 │   ├── __init__.py          ← Public re-exports
+│   ├── config.py            ← ProjectBootstrapConfig (validated env config)
+│   ├── bootstrap.py         ← register_and_start() entry point
+│   ├── stream.py            ← BiDi ToolExecutorStream transport
 │   ├── context_unit.py      ← ContextUnit (Pydantic model)
 │   ├── models.py            ← SecurityScopes, UnitMetrics, CotStep, SearchResult
+│   ├── router_client.py     ← RouterClient (gRPC)
+│   ├── smart_client.py      ← Auto-discovery clients (Brain, Worker)
 │   ├── worker_client.py     ← WorkerClient (gRPC)
 │   └── brain/               ← BrainClient subpackage
 │       ├── base.py          ← BrainClientBase (connection, channel)
@@ -73,6 +83,16 @@ protos/
 ├── zero.proto               ← ZeroService API
 └── context_unit.proto       ← Base ContextUnit definition
 ```
+
+### Package Boundaries
+
+| Package | Role | Runtime deps | Env access |
+|---------|------|-------------|------------|
+| `manifest/` | Declarative — schema + projection | Only Pydantic | ❌ None |
+| `sdk/config` | Config validation | Pydantic | ✅ `os.environ` (single entry point) |
+| `sdk/bootstrap` | Entry point | manifest, config, gRPC | ❌ Via config only |
+| `sdk/stream` | BiDi transport | gRPC | ❌ None |
+| `sdk/clients` | Service clients | gRPC | ❌ Via SharedConfig |
 
 ---
 
@@ -541,13 +561,20 @@ uv run pytest --cov=contextcore --cov-report=html
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `sdk/context_unit.py` | ~100 | ContextUnit Pydantic model |
-| `sdk/models.py` | ~80 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
+| `manifest/models.py` | ~400 | ContextUnityProject schema (Pydantic) |
+| `manifest/generators.py` | ~180 | ArtifactGenerator — manifest → service bundles |
+| `sdk/config.py` | ~220 | ProjectBootstrapConfig — validated env config |
+| `sdk/bootstrap.py` | ~460 | register_and_start() — single SDK entry point |
+| `sdk/stream.py` | ~320 | BiDi ToolExecutorStream transport |
+| `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
+| `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
+| `sdk/router_client.py` | ~180 | RouterClient (execute_tool, execute_agent) |
+| `sdk/smart_client.py` | ~120 | SmartBrainClient, SmartWorkerClient (auto-discovery) |
 | `sdk/brain/` | ~600 | BrainClient (modular: knowledge, commerce, news, memory, traces) |
 | `sdk/worker_client.py` | ~100 | WorkerClient gRPC wrapper |
 | `tokens.py` | ~150 | ContextToken, TokenBuilder |
 | `permissions.py` | ~300 | Permission constants, access checkers, ToolPolicy |
-| `config.py` | ~180 | SharedConfig, SharedSecurityConfig, LogLevel |
+| `config.py` | ~330 | SharedConfig, SharedSecurityConfig, LogLevel |
 | `logging.py` | ~200 | Structured logging, secret redaction |
 | `security.py` | ~360 | SecurityGuard, TokenValidationInterceptor |
 | `signing.py` | ~200 | SigningBackend protocol, UnsignedBackend |
@@ -565,7 +592,7 @@ uv run pytest --cov=contextcore --cov-report=html
 
 ---
 
-*Last updated: February 2026*
+*Last updated: March 2026*
 
 
 ---

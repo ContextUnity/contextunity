@@ -1,7 +1,7 @@
 """ContextUnity SDK — Project Bootstrap Configuration.
 
 Validated Pydantic config for project ↔ ContextUnity integration.
-Replaces scattered os.environ.get() calls with a single validated object.
+Single entry point for os.environ access — replaces scattered os.getenv() calls.
 
 Service URLs are required based on what's enabled in the manifest:
   - manifest says shield: { enabled: true } → shield_url is required
@@ -35,24 +35,20 @@ from pydantic import BaseModel, Field, model_validator
 logger = logging.getLogger(__name__)
 
 
-# Default gRPC ports per service
-_DEFAULT_URLS = {
-    "router": "localhost:50051",
-    "brain": "localhost:50052",
-    "worker": "localhost:50053",
-    "shield": "localhost:50054",
-    "zero": "localhost:50055",
-    "commerce": "localhost:50056",
+# Service → (env_var, default_url)
+_SERVICE_ENV: dict[str, tuple[str, str]] = {
+    "router": ("CONTEXT_ROUTER_URL", "localhost:50051"),
+    "brain": ("CONTEXT_BRAIN_URL", "localhost:50052"),
+    "worker": ("CONTEXT_WORKER_URL", "localhost:50053"),
+    "shield": ("CONTEXTSHIELD_GRPC_URL", "localhost:50054"),
+    "zero": ("CONTEXT_ZERO_URL", "localhost:50055"),
+    "commerce": ("CONTEXT_COMMERCE_URL", "localhost:50056"),
 }
 
-# Env var names per service
-_URL_ENV_VARS = {
-    "router": "CONTEXT_ROUTER_URL",
-    "brain": "CONTEXT_BRAIN_URL",
-    "worker": "CONTEXT_WORKER_URL",
-    "shield": "CONTEXTSHIELD_GRPC_URL",
-    "zero": "CONTEXT_ZERO_URL",
-    "commerce": "CONTEXT_COMMERCE_URL",
+# Legacy env var aliases (backward compat)
+_LEGACY_ALIASES: dict[str, list[str]] = {
+    "project_id": ["CU_PROJECT_ID", "CU_TENANT_ID"],
+    "router_url": ["CONTEXT_ROUTER_URL", "CONTEXTROUTER_URL"],
 }
 
 
@@ -62,7 +58,6 @@ class ProjectBootstrapConfig(BaseModel):
     Contains everything register_and_start() needs:
     - Project identity
     - Service URLs (with defaults)
-    - Resolved model secrets (from env)
 
     Projects can subclass to add project-specific required env vars.
     """
@@ -71,7 +66,7 @@ class ProjectBootstrapConfig(BaseModel):
 
     # ── Project identity ──
     project_id: str = Field(
-        description="Project/tenant identifier (from manifest project.id or env CU_PROJECT_ID)",
+        description=("Project/tenant identifier. Set CU_PROJECT_ID or CU_TENANT_ID in env."),
     )
 
     # ── Manifest ──
@@ -83,37 +78,20 @@ class ProjectBootstrapConfig(BaseModel):
     # ── Service URLs ──
     # Required when corresponding service is enabled in manifest.
     # Defaults are localhost dev ports.
-    router_url: str = Field(
-        default="",
-        description="ContextRouter gRPC URL",
-    )
-    brain_url: str = Field(
-        default="",
-        description="ContextBrain gRPC URL",
-    )
-    worker_url: str = Field(
-        default="",
-        description="ContextWorker gRPC URL",
-    )
-    shield_url: str = Field(
-        default="",
-        description="ContextShield gRPC URL",
-    )
-    zero_url: str = Field(
-        default="",
-        description="ContextZero gRPC URL",
-    )
-    commerce_url: str = Field(
-        default="",
-        description="ContextCommerce gRPC URL",
-    )
+    router_url: str = Field(default="", description="ContextRouter gRPC URL")
+    brain_url: str = Field(default="", description="ContextBrain gRPC URL")
+    worker_url: str = Field(default="", description="ContextWorker gRPC URL")
+    shield_url: str = Field(default="", description="ContextShield gRPC URL")
+    zero_url: str = Field(default="", description="ContextZero gRPC URL")
+    commerce_url: str = Field(default="", description="ContextCommerce gRPC URL")
 
-    # ── Resolved secrets ──
-    # Populated by resolve_secrets() from manifest model_secret_ref → os.environ
-    resolved_secrets: dict[str, str] = Field(
-        default_factory=dict,
-        description="Resolved provider → API key mapping (from model_secret_ref env vars)",
-    )
+    @model_validator(mode="after")
+    def _validate_project_id(self) -> ProjectBootstrapConfig:
+        if not self.project_id:
+            raise ValueError(
+                "project_id is required. Set CU_PROJECT_ID or CU_TENANT_ID in env, or pass project_id= explicitly."
+            )
+        return self
 
     @classmethod
     def from_env(cls, **overrides: Any) -> ProjectBootstrapConfig:
@@ -130,26 +108,33 @@ class ProjectBootstrapConfig(BaseModel):
         """
         env_values: dict[str, Any] = {}
 
-        # Project identity
-        env_values["project_id"] = os.environ.get("CU_PROJECT_ID", "") or os.environ.get("CU_TENANT_ID", "")
+        # Project identity — try aliases in order
+        for env_var in _LEGACY_ALIASES["project_id"]:
+            val = os.environ.get(env_var, "")
+            if val:
+                env_values["project_id"] = val
+                break
 
         # Manifest path
         manifest = os.environ.get("CONTEXTUNITY_MANIFEST_PATH", "")
         if manifest:
             env_values["manifest_path"] = manifest
 
-        # Service URLs from env with defaults
-        for service, env_var in _URL_ENV_VARS.items():
+        # Service URLs: env var → legacy aliases → default
+        for service, (env_var, default) in _SERVICE_ENV.items():
+            field = f"{service}_url"
             url = os.environ.get(env_var, "")
-            env_values[f"{service}_url"] = url or _DEFAULT_URLS.get(service, "")
 
-        # Also check legacy CONTEXTROUTER_URL (nszu uses this)
-        if not env_values.get("router_url"):
-            legacy = os.environ.get("CONTEXTROUTER_URL", "")
-            if legacy:
-                env_values["router_url"] = legacy
+            # Try legacy aliases if primary env var is empty
+            if not url and field in _LEGACY_ALIASES:
+                for alias in _LEGACY_ALIASES[field]:
+                    url = os.environ.get(alias, "")
+                    if url:
+                        break
 
-        # Apply overrides last
+            env_values[field] = url or default
+
+        # Apply overrides last (explicit > env > defaults)
         env_values.update(overrides)
 
         return cls(**env_values)
@@ -158,17 +143,16 @@ class ProjectBootstrapConfig(BaseModel):
         """Resolve model_secret_ref env vars from manifest nodes.
 
         Reads each node's model_secret_ref, finds the value in os.environ,
-        maps to provider. Validates that all referenced env vars exist.
+        and maps to provider name.
 
         Args:
             manifest: Validated ContextUnityProject instance.
 
         Returns:
-            {provider: api_key} dict. Also stored in self.resolved_secrets.
+            {provider: api_key} dict.
 
         Raises:
             ValueError: If model_secret_ref references a non-provider-qualified model.
-            EnvironmentError: If any model_secret_ref env var is missing.
         """
         if not manifest.router or not manifest.router.graph.nodes:
             return {}
@@ -205,16 +189,7 @@ class ProjectBootstrapConfig(BaseModel):
                 "; ".join(missing),
             )
 
-        self.resolved_secrets = secrets
         return secrets
-
-    @model_validator(mode="after")
-    def _validate_project_id(self) -> ProjectBootstrapConfig:
-        if not self.project_id:
-            raise ValueError(
-                "project_id is required. Set CU_PROJECT_ID or CU_TENANT_ID in env, or pass project_id= explicitly."
-            )
-        return self
 
     def validate_service_urls(self, manifest: Any) -> None:
         """Validate that URLs are set for all services enabled in manifest.
@@ -242,13 +217,11 @@ class ProjectBootstrapConfig(BaseModel):
         for service_name, url_value in url_map.items():
             svc = getattr(services, service_name, None)
             if svc and getattr(svc, "enabled", False) and not url_value:
-                env_var = _URL_ENV_VARS.get(service_name, f"CONTEXT_{service_name.upper()}_URL")
+                env_var = _SERVICE_ENV.get(service_name, ("", ""))[0]
                 missing.append(f"{service_name} (set {env_var})")
 
         if missing:
-            raise ValueError(
-                f"The following services are enabled in manifest but have no URL configured: {', '.join(missing)}"
-            )
+            raise ValueError("Services enabled in manifest but missing URL config: " + ", ".join(missing))
 
 
 __all__ = ["ProjectBootstrapConfig"]

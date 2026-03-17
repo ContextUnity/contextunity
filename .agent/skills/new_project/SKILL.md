@@ -13,10 +13,10 @@ This skill guides you through creating a project that integrates with ContextUni
 
 ```
 ┌──────────────────┐     gRPC RegisterManifest   ┌──────────────────┐
-│  Your Project    │──────────────────────────── →│ ContextRouter     │ (AI dispatch)
+│  Your Project    │───────────────────────────→ │ ContextRouter     │ (AI dispatch)
 │  (Django / CLI)  │                              │ - graph execution │
 │                  │     BiDi ToolExecutorStream  │ - tool routing    │
-│ contextcore SDK  │←────────────────────────── →│                   │
+│ contextcore SDK  │←──────────────────────────→ │                   │
 │                  │                              │ ContextBrain      │ (traces + memory)
 │ One call:        │                              │ ContextShield     │ (secrets)
 │ register_and_start()                            │ ContextZero       │ (PII)
@@ -29,11 +29,32 @@ They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
 ### How It Works
 
 1. Project has `contextunity.project.yaml` — declares graph, nodes, tools, secrets
-2. On startup, `register_and_start()` reads the manifest, resolves prompts,
-   sends `RegisterManifest` gRPC to Router, and opens a BiDi stream
-3. Router orchestrates the graph — sends tool executions back to the project via BiDi stream
-4. API keys flow: project `.env` → manifest bundle → Router → Shield
+2. `ProjectBootstrapConfig.from_env()` validates env (URLs, project_id)
+3. On startup, `register_and_start(config=...)` reads the manifest, resolves secrets,
+   validates service URLs, sends `RegisterManifest` gRPC to Router, opens BiDi stream
+4. Secret flow depends on Shield mode:
+   - **Shield ON** (production): secrets → Shield via gRPC, never in bundle
+   - **Shield OFF** (dev/staging): secrets inline in bundle + WARNING
 5. Secrets, DSN, and domain logic **never leave the project process**
+
+### Core Package Structure
+
+```
+contextcore/
+├── manifest/             ← Declarative Layer (no env access)
+│   ├── models.py         ← ContextUnityProject Pydantic schema
+│   ├── generators.py     ← ArtifactGenerator (manifest → bundle)
+│   └── examples/         ← Canonical manifest + docs
+│
+├── sdk/                  ← Runtime Layer
+│   ├── config.py         ← ProjectBootstrapConfig (env → validated config)
+│   ├── bootstrap.py      ← register_and_start() entry point
+│   ├── stream.py         ← BiDi transport (pure, no tools)
+│   ├── router_client.py  ← RouterClient (execute_tool, execute_agent)
+│   └── brain/            ← BrainClient (semantic search, traces)
+│
+└── config.py             ← SharedConfig (service-level config)
+```
 
 ## Project Types
 
@@ -149,7 +170,7 @@ secrets:
 Key principles:
 - Each LLM node carries its own `model`, `model_secret_ref`, `prompt_ref`, `pii_masking`
 - Tools with `execution: federated` run in **your** process — DSN never leaves
-- `model_secret_ref` declares the env var name, the SDK resolves the value at bootstrap
+- `model_secret_ref` declares the env var name, `ProjectBootstrapConfig.resolve_secrets()` validates & resolves
 
 ---
 
@@ -197,11 +218,18 @@ SECRET_KEY=dev-insecure-key-change-in-production
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
 
-# ── ContextUnity ─────────────────────────────────────────────────
-CONTEXTROUTER_URL=localhost:50050
-CU_TENANT_ID=my-project
+# ── ContextUnity SDK Config ──────────────────────────────────────
+# ProjectBootstrapConfig reads these automatically via from_env()
+CU_PROJECT_ID=my-project
+CONTEXT_ROUTER_URL=localhost:50050
 
-# ── LLM API Keys (resolved from env → sent to Shield via manifest) ──
+# Shield (required when services.shield.enabled: true in manifest)
+CONTEXTSHIELD_GRPC_URL=localhost:50054
+
+# Brain (required when services.brain.enabled: true in manifest)
+CONTEXT_BRAIN_URL=localhost:50052
+
+# ── LLM API Keys (resolved from env → Shield or inline) ─────────
 # These env var names must match model_secret_ref in the manifest
 MY_PLANNER_KEY=sk-...
 MY_VERIFIER_KEY=sk-...
@@ -253,8 +281,16 @@ class ChatConfig(AppConfig):
             except OSError:
                 return
 
-        router_url = getattr(settings, "CONTEXTROUTER_URL", "")
-        if not router_url:
+        # ── Build validated SDK config ──
+        from contextcore.sdk.config import ProjectBootstrapConfig
+
+        config = ProjectBootstrapConfig.from_env(
+            # Override with Django settings if needed
+            router_url=getattr(settings, "CONTEXTROUTER_URL", ""),
+            manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
+        )
+
+        if not config.router_url:
             return
 
         # ── Resolve prompts from project code ──
@@ -269,13 +305,11 @@ class ChatConfig(AppConfig):
             sql = args.get("sql", "")
             return execute_safe_query(sql)
 
-        # ── One SDK call: manifest → register → stream ──
+        # ── One SDK call: config → manifest → register → stream ──
         from contextcore.sdk.bootstrap import register_and_start
 
         register_and_start(
-            manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
-            router_url=router_url,
-            project_id=settings.CU_TENANT_ID,
+            config=config,
             prompt_map={
                 "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
                 "src/chat/prompts.py::VERIFIER_PROMPT": VERIFIER_PROMPT,
@@ -322,7 +356,7 @@ This is the `tool_handler` callback passed to `register_and_start()`.
 
 **Why the tool runs in the project, not in the Router**:
 - Router would need the project's `DATABASE_URL` → credentials cross service boundary
-- Router would need direct network access to the project's DB → infrastructure coupling  
+- Router would need direct network access to the project's DB → infrastructure coupling
 - One Router breach exposes all projects' databases
 - Federated execution: **Router decides WHAT**, **project executes WHERE**
 
@@ -366,15 +400,44 @@ def execute_safe_query(sql: str) -> dict:
 
 ## What register_and_start() Does
 
-1. Reads `contextunity.project.yaml`
-2. Resolves `prompt_ref` values using your `prompt_map`
-3. Resolves `model_secret_ref` from `os.environ` (via ArtifactGenerator on Router side)
-4. Validates manifest via `ContextUnityProject` model
-5. Sends `RegisterManifest` gRPC to Router (tools, graph, secrets)
-6. Opens BiDi `ToolExecutorStream` in background daemon thread
-7. Routes tool execution requests to your `tool_handler` callback
-8. Handles reconnection with exponential backoff (5-30s)
-9. Heartbeats every 30s to keep stream alive
+1. Accepts `ProjectBootstrapConfig` (validated env config) or legacy params
+2. Validates service URLs: if manifest says `shield: enabled: true` → `shield_url` required
+3. Reads `contextunity.project.yaml`
+4. Resolves `prompt_ref` values using your `prompt_map`
+5. Resolves `model_secret_ref` via `config.resolve_secrets(manifest)` — validated, not raw os.getenv
+6. Compiles bundle via `ArtifactGenerator` (manifest → flat dict, no env access)
+7. Routes secrets:
+   - Shield ON: syncs to Shield via gRPC **before** registration. Fails → CRITICAL, abort.
+   - Shield OFF: inline in bundle + WARNING
+8. Sends compiled bundle to Router via `RegisterManifest` gRPC
+9. Opens BiDi `ToolExecutorStream` in background daemon thread
+10. Routes tool execution requests to your `tool_handler` callback
+11. Handles reconnection with exponential backoff (5-30s)
+12. Heartbeats every 30s to keep stream alive
+
+### Secret Flow
+
+```
+                    ┌─────────────────────────┐
+                    │ contextunity.project.yaml│
+                    │   model_secret_ref:      │
+                    │     MY_PLANNER_KEY       │
+                    └────────────┬─────────────┘
+                                 │
+              ProjectBootstrapConfig.resolve_secrets()
+              reads os.environ["MY_PLANNER_KEY"] → "sk-..."
+                                 │
+                    ┌────────────┴─────────────┐
+                    │                          │
+            Shield ON (prod)           Shield OFF (dev)
+                    │                          │
+          _put_secrets_to_shield()     bundle["secrets"] = {...}
+          gRPC PutSecret to Shield     WARNING in logs
+          bundle has NO secrets        Router stores in memory
+                    │                          │
+           If fails → CRITICAL         ──────────────────────
+           abort bootstrap
+```
 
 ---
 
@@ -382,24 +445,27 @@ def execute_safe_query(sql: str) -> dict:
 
 | Mistake | Fix |
 |---------|-----|
-| API keys in gRPC payloads | Manifest `model_secret_ref` → Router resolves from env → Shield |
-| Manual Shield key sync in apps.py | Removed — manifest bundle carries secrets to Router |
+| API keys in gRPC payloads | Use `model_secret_ref` → resolved by `ProjectBootstrapConfig` |
+| Raw `os.getenv()` for SDK params | Use `ProjectBootstrapConfig.from_env()` |
 | SQL executor in SDK | SDK is pure transport — tool logic lives in **your** project |
 | Manual stream_executor.py | Removed — `register_and_start()` handles BiDi lifecycle |
 | Missing `tool_handler` | Always pass `tool_handler=` if you have federated tools |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` for nested protobuf |
-| Duplicating secrets in manifest `secrets:` section | `model_secret_ref` keys are already on nodes |
-| `archetype` / `runtime_mode` in project | Removed — unnecessary classification noise |
-| Separate `federated_execution` section | Merged — use `executor_id` + `entrypoint` on each tool |
+| Hardcoded project names in Core | Core is project-agnostic — project identity via config/manifest |
+| Shield fails silently | Shield ON + sync fail → CRITICAL abort. No silent fallback. |
 
 ---
 
 ## Testing Checklist
 
 - [ ] `uv sync --extra ai` installs contextcore
+- [ ] `.env` has all required vars: `CU_PROJECT_ID`, `CONTEXT_ROUTER_URL`, LLM keys
+- [ ] `ProjectBootstrapConfig.from_env()` validates without errors
 - [ ] `contextunity.project.yaml` validates: `ContextUnityProject.model_validate(yaml.safe_load(f))`
 - [ ] Router logs `Registered | tools=[...] graph=...` on startup
 - [ ] BiDi stream logs `Ready (session #1) | tools=[...]`
 - [ ] Dispatch returns tool-executed results
-- [ ] No API keys in gRPC payloads — all via manifest bundle
+- [ ] No API keys in gRPC payloads — all via Shield or inline bundle
 - [ ] Reconnection works (stop/start Router)
+- [ ] Shield ON: keys visible in Shield, NOT in bundle
+- [ ] Shield OFF: WARNING in logs about inline secrets
