@@ -424,6 +424,7 @@ def _put_secrets_to_shield(
 
     channel = create_channel_sync(shield_url)
     synced: list[str] = []
+    failed: list[tuple[str, Exception]] = []
     try:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         for provider, api_key in secrets.items():
@@ -447,8 +448,12 @@ def _put_secrets_to_shield(
                 )
                 synced.append(provider)
             except Exception as e:
-                logger.warning("Failed to sync API key for %s: %s", provider, e)
+                failed.append((provider, e))
     finally:
         channel.close()
+
+    if failed:
+        detail = "; ".join(f"{p}: {e}" for p, e in failed)
+        raise RuntimeError(f"Shield sync incomplete — {len(failed)}/{len(secrets)} provider(s) failed: {detail}")
 
     return synced

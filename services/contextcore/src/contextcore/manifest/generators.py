@@ -89,7 +89,9 @@ class ArtifactGenerator:
                 "id": router.graph.id,
                 "mode": router.graph.mode,
                 "template": router.graph.template,
-                "nodes": [n.model_dump(exclude_none=True) for n in router.graph.nodes] if router.graph.nodes else None,
+                "nodes": [n.model_dump(exclude_none=True, exclude={"model_secret_ref"}) for n in router.graph.nodes]
+                if router.graph.nodes
+                else None,
                 "edges": [e.model_dump(by_alias=True, exclude_none=True) for e in router.graph.edges]
                 if router.graph.edges
                 else None,
