@@ -114,9 +114,6 @@ secrets:
   - owner: "project"         # Owned by this project
     resolver: "env"          # Read from os.environ (populated from .env / gopass / CI secrets)
     keys: ["DATABASE_URL"]
-  - owner: "contextunity"   # Owned by ContextUnity infra
-    resolver: "env"
-    keys: ["CONTEXTUNITY_ROUTER_TOKEN"]
 
 # ═══════════════════════════════════════════════════════════════════
 # API Key Secret Flow — Shield ON vs OFF

@@ -433,7 +433,7 @@ secrets:
     keys: [DATABASE_URL, REDIS_URL]
   - owner: contextunity
     resolver: env
-    keys: [CONTEXTUNITY_ROUTER_TOKEN, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY]
+    keys: [LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY]
 ```
 
 ### Top-level sections
