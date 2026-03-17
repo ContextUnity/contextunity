@@ -5,14 +5,16 @@ into runtime bundles for individual services (Router, Worker, etc.).
 
 Lives in Core because:
   - Zero Router dependencies (only uses contextcore.manifest models)
-  - Project needs to compile bundles locally (resolves env secrets)
+  - Project needs to compile bundles locally
   - Router receives ready bundles — doesn't need to compile
+
+Secret resolution is NOT done here — use ProjectBootstrapConfig.resolve_secrets()
+and pass the result via resolved_secrets parameter.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 from .models import ContextUnityProject
@@ -26,19 +28,22 @@ class ArtifactGenerator:
     def __init__(self, project_manifest: ContextUnityProject):
         self.manifest = project_manifest
 
-    def generate_router_registration_bundle(self) -> dict[str, Any]:
+    def generate_router_registration_bundle(
+        self,
+        resolved_secrets: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Create the Router registration bundle.
 
-        Compiles declarative per-node manifest data (model, model_secret_ref,
-        prompt_ref, pii_masking) into the flat config dict that graph builders
-        (e.g. build_sql_analytics_graph) expect.
+        Compiles declarative per-node manifest data (model, prompt_ref,
+        pii_masking) into the flat config dict that graph builders expect.
 
-        Secret values referenced by model_secret_ref are resolved from
-        os.environ at generation time. The caller (SDK bootstrap) decides
-        whether to send them to Shield or inline them in the bundle.
+        Args:
+            resolved_secrets: Pre-resolved {provider: api_key} from
+                ProjectBootstrapConfig.resolve_secrets(). If provided,
+                included in the bundle under "secrets" key.
 
         Returns:
-            dict with keys: project_id, tenant_id, graph, tools, policy, secrets
+            dict with keys: project_id, tenant_id, graph, tools, policy[, secrets]
         """
         router = self.manifest.router
         if not router:
@@ -47,10 +52,6 @@ class ArtifactGenerator:
         # Start with any explicit config from the manifest
         graph_config = dict(router.graph.config or {})
 
-        # Compile per-node fields into the flat config dict
-        # that build_sql_analytics_graph(config) expects
-        secrets_to_sync: dict[str, str] = {}
-
         if router.graph.nodes:
             for node in router.graph.nodes:
                 node_name = node.name
@@ -58,12 +59,6 @@ class ArtifactGenerator:
                 # Model key: planner_model_key, verifier_model_key, etc.
                 if node.model:
                     graph_config[f"{node_name}_model_key"] = node.model
-
-                # Resolve secret from env — caller handles Shield/inline
-                if node.model_secret_ref:
-                    provider, secret_value = self._resolve_secret(node)
-                    if secret_value:
-                        secrets_to_sync[provider] = secret_value
 
                 # PII masking — if ANY node enables it, graph gets pii_masking=True
                 if node.pii_masking:
@@ -100,16 +95,16 @@ class ArtifactGenerator:
             },
             "tools": [],
             "policy": {
-                "allowed_tools": router.policy.allowed_tools or [] if router.policy else [],
-                "ai_model_policy_ref": router.policy.ai_model_policy_ref if router.policy else None,
-                "prompts_ref": router.policy.prompts_ref if router.policy else None,
-                "tracing_enabled": router.policy.tracing_enabled or False if router.policy else False,
+                "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),
+                "ai_model_policy_ref": (router.policy.ai_model_policy_ref if router.policy else None),
+                "prompts_ref": (router.policy.prompts_ref if router.policy else None),
+                "tracing_enabled": (router.policy.tracing_enabled or False if router.policy else False),
             },
         }
 
-        # Resolved secrets — caller decides Shield vs inline
-        if secrets_to_sync:
-            bundle["secrets"] = secrets_to_sync
+        # Pre-resolved secrets from config — caller decides Shield vs inline
+        if resolved_secrets:
+            bundle["secrets"] = dict(resolved_secrets)
 
         # Resolve AiModelPolicy if defined inline
         if router.policy and router.policy.ai_model_policy:
@@ -118,11 +113,15 @@ class ArtifactGenerator:
         # Flatten tools
         if router.tools:
             for item in router.tools:
-                # Group item
                 if hasattr(item, "group"):
                     for subtool in item.tools:
-                        bundle["tools"].append(self._dump_tool(subtool, group=item.group, source=item.source))
-                # Individual tool
+                        bundle["tools"].append(
+                            self._dump_tool(
+                                subtool,
+                                group=item.group,
+                                source=item.source,
+                            )
+                        )
                 else:
                     bundle["tools"].append(self._dump_tool(item))
 
@@ -138,47 +137,17 @@ class ArtifactGenerator:
             "mode": worker.mode,
             "workflows": [wf.model_dump(exclude_none=True) for wf in (worker.workflows or [])],
             "schedules": [sc.model_dump(exclude_none=True) for sc in (worker.schedules or [])],
-            "execution_policy": worker.execution_policy.model_dump(exclude_none=True)
-            if worker.execution_policy
-            else None,
+            "execution_policy": (
+                worker.execution_policy.model_dump(exclude_none=True) if worker.execution_policy else None
+            ),
         }
 
-    @staticmethod
-    def _resolve_secret(node) -> tuple[str, str]:
-        """Resolve a node's model_secret_ref from os.environ.
-
-        Returns:
-            (provider, api_key) tuple. provider is derived from node.model
-            (e.g. "openai" from "openai/gpt-5-mini"). api_key may be empty
-            if the env var is not set.
-
-        Raises:
-            ValueError if model_secret_ref is set but model has no provider prefix.
-        """
-        env_var = node.model_secret_ref
-        secret_value = os.environ.get(env_var, "")
-
-        # Derive provider from model identifier
-        if node.model and "/" in node.model:
-            provider = node.model.split("/")[0]
-        else:
-            raise ValueError(
-                f"Node '{node.name}' has model_secret_ref='{env_var}' "
-                f"but model='{node.model}' is not provider-qualified "
-                f"(expected 'provider/model-name')"
-            )
-
-        if not secret_value:
-            logger.warning(
-                "model_secret_ref '%s' for node '%s' (provider=%s) not found in env",
-                env_var,
-                node.name,
-                provider,
-            )
-
-        return provider, secret_value
-
-    def _dump_tool(self, tool, group: str | None = None, source: str | None = None) -> dict[str, Any]:
+    def _dump_tool(
+        self,
+        tool,
+        group: str | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any]:
         data = tool.model_dump(exclude_none=True)
         if group:
             data["group"] = group

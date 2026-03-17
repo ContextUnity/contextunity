@@ -33,10 +33,12 @@ This single call:
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from contextcore.sdk.config import ProjectBootstrapConfig
 
 logger = logging.getLogger(__name__)
 
@@ -52,52 +54,52 @@ _TOKEN_TTL_REGISTER = 300  # 5 min
 
 def register_and_start(
     *,
-    manifest_path: str,
-    router_url: str,
-    project_id: str,
+    config: ProjectBootstrapConfig | None = None,
     prompt_map: dict[str, Any] | None = None,
     tool_handler: Callable[[str, dict], dict] | None = None,
     background: bool = True,
+    # Legacy params — used if config is not provided
+    manifest_path: str = "",
+    router_url: str = "",
+    project_id: str = "",
 ) -> threading.Thread | None:
     """Register project manifest with Router and start BiDi stream executor.
 
     This is the single entry point for ContextUnity project bootstrap.
 
-    Flow:
-      1. Load + validate manifest
-      2. Compile registration bundle (ArtifactGenerator, project-side)
-      3. Resolve model_secret_ref from project's os.environ
-      4. Sync secrets to Shield (if available) — else include inline in bundle
-      5. Send compiled bundle to Router via RegisterManifest gRPC
-      6. Open BiDi ToolExecutorStream for federated tool execution
-
     Args:
-        manifest_path: Path to contextunity.project.yaml (relative or absolute).
-        router_url: Router gRPC address (e.g. "localhost:50050").
-        project_id: Project/tenant identifier.
+        config: Validated ProjectBootstrapConfig. Preferred way — all params
+            in one validated object. If not provided, falls back to
+            manifest_path/router_url/project_id params.
         prompt_map: Maps prompt_ref strings to actual prompt values.
-            Example: {"src/chat/prompts.py::PLANNER_PROMPT": "You are..."}
         tool_handler: Project-provided callback: (tool_name, args_dict) -> result_dict.
-            This is where the project implements its tool execution logic.
-            The SDK stream is pure transport — it routes requests to this handler.
         background: If True (default), run in a background daemon thread.
-            If False, run synchronously (blocks until stream disconnects).
 
     Returns:
         Background thread (if background=True), or None.
     """
-    if not router_url:
+    # Build config if not provided
+    if config is None:
+        from contextcore.sdk.config import ProjectBootstrapConfig
+
+        config = ProjectBootstrapConfig(
+            project_id=project_id,
+            router_url=router_url,
+            manifest_path=manifest_path or "contextunity.project.yaml",
+        )
+
+    if not config.router_url:
         logger.warning("router_url not set — skipping ContextUnity registration")
         return None
 
     # Load and prepare manifest early (fail fast on bad YAML)
-    manifest_dict = _load_manifest(manifest_path)
+    manifest_dict = _load_manifest(config.manifest_path)
     if manifest_dict is None:
         return None
 
     # Resolve prompt refs into config
     if prompt_map:
-        _resolve_prompt_refs(manifest_dict, prompt_map, project_id)
+        _resolve_prompt_refs(manifest_dict, prompt_map, config.project_id)
 
     # Validate manifest
     try:
@@ -108,9 +110,19 @@ def register_and_start(
         logger.error("Manifest validation failed: %s", e)
         return None
 
-    # Compile bundle locally — secrets resolved from PROJECT's os.environ
+    # Validate service URLs against manifest
+    try:
+        config.validate_service_urls(manifest)
+    except ValueError as e:
+        logger.error("Config validation failed: %s", e)
+        return None
+
+    # Resolve secrets via config (validated, not raw os.environ.get)
+    resolved_secrets = config.resolve_secrets(manifest)
+
+    # Compile bundle locally — pass pre-resolved secrets
     generator = ArtifactGenerator(manifest)
-    bundle = generator.generate_router_registration_bundle()
+    bundle = generator.generate_router_registration_bundle(resolved_secrets=resolved_secrets)
 
     if not bundle:
         logger.warning("Empty bundle — manifest has no router config")
@@ -119,13 +131,10 @@ def register_and_start(
     # Determine Shield mode from manifest
     shield_enabled = manifest.services and manifest.services.shield and manifest.services.shield.enabled
 
-    # Extract secrets — routing depends on Shield mode:
+    # Secret routing:
     #   Shield ON  → secrets go ONLY to Shield (never in bundle)
-    #   Shield OFF → secrets stay inline in bundle (dev/staging)
-    resolved_secrets = bundle.pop("secrets", {})
-
+    #   Shield OFF → secrets stay inline in bundle (dev/staging/open-source)
     if resolved_secrets and not shield_enabled:
-        # Shield OFF: dev/staging or open-source install without Shield
         bundle["secrets"] = resolved_secrets
         logger.warning(
             "Shield disabled — %d API key(s) included inline in bundle (insecure). "
@@ -144,13 +153,14 @@ def register_and_start(
 
     # Pass shield_enabled + secrets for Shield sync in bootstrap loop
     bootstrap_args = (
-        router_url,
-        project_id,
+        config.router_url,
+        config.project_id,
         payload,
         tool_names,
         tool_handler,
         resolved_secrets if shield_enabled else None,
         shield_enabled,
+        config.shield_url,
     )
 
     if background:
@@ -158,10 +168,10 @@ def register_and_start(
             target=_bootstrap_loop,
             args=bootstrap_args,
             daemon=True,
-            name=f"cu-bootstrap-{project_id}",
+            name=f"cu-bootstrap-{config.project_id}",
         )
         thread.start()
-        logger.info("Bootstrap started | project=%s router=%s", project_id, router_url)
+        logger.info("Bootstrap started | project=%s router=%s", config.project_id, config.router_url)
         return thread
     else:
         _bootstrap_loop(*bootstrap_args)
@@ -323,6 +333,7 @@ def _bootstrap_loop(
     tool_handler: Callable[[str, dict], dict] | None,
     resolved_secrets: dict[str, str] | None = None,
     shield_enabled: bool = False,
+    shield_url: str = "",
 ) -> None:
     """Main bootstrap: [Shield sync] → register → stream loop.
 
@@ -338,11 +349,10 @@ def _bootstrap_loop(
 
     # Step 1: Sync secrets to Shield (if enabled) — BEFORE registration
     if resolved_secrets and shield_enabled:
-        shield_url = os.environ.get("CONTEXTSHIELD_GRPC_URL", "")
         if not shield_url:
             logger.critical(
-                "Shield is enabled in manifest but CONTEXTSHIELD_GRPC_URL is not set. "
-                "Cannot sync API keys. Aborting bootstrap."
+                "Shield is enabled in manifest but shield_url is not configured. "
+                "Set CONTEXTSHIELD_GRPC_URL in env or config. Aborting bootstrap."
             )
             return
 
