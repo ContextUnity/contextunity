@@ -117,3 +117,50 @@ secrets:
   - owner: "contextunity"   # Owned by ContextUnity infra
     resolver: "env"
     keys: ["CONTEXTUNITY_ROUTER_TOKEN"]
+
+# ═══════════════════════════════════════════════════════════════════
+# API Key Secret Flow — Shield ON vs OFF
+# ═══════════════════════════════════════════════════════════════════
+#
+# model_secret_ref (e.g. MY_PLANNER_API_KEY) declares which env var
+# holds the LLM provider API key. The SDK bootstrap resolves these
+# from the PROJECT's os.environ and handles them based on Shield availability.
+#
+# ── Shield ON (production) ──────────────────────────────────────
+#   services:
+#     shield: { enabled: true }
+#
+#   Flow:
+#     1. SDK reads MY_PLANNER_API_KEY from project's os.environ
+#     2. ArtifactGenerator maps it to provider: "openai" → "sk-..."
+#     3. SDK calls Shield PutSecret: path = "{tenant}/api_keys/openai"
+#     4. Bundle sent to Router WITHOUT secrets (safe)
+#     5. At LLM call time: create_llm(tenant_id="my-project")
+#        → Shield GetSecret("my-project/api_keys/openai") → API key
+#
+#   ✅ Secrets stored securely in Shield vault
+#   ✅ Router never sees API keys in memory
+#   ✅ Audit trail in Shield
+#
+# ── Shield OFF (dev/staging) ────────────────────────────────────
+#   services:
+#     shield: { enabled: false }   # or Shield unreachable
+#
+#   Flow:
+#     1. SDK reads MY_PLANNER_API_KEY from project's os.environ
+#     2. ArtifactGenerator maps it to provider: "openai" → "sk-..."
+#     3. Shield not available → SDK includes secrets inline in bundle
+#     4. Bundle sent to Router WITH secrets
+#     5. Router stores per-tenant in memory: _project_secrets["my-project"]["openai"]
+#     6. At LLM call time: create_llm(tenant_id="my-project")
+#        → Shield fails → fallback to _project_secrets → API key
+#
+#   ⚠️ Secrets in Router memory (acceptable for dev)
+#   ⚠️ No audit trail
+#   ✅ Works without Shield infrastructure
+#
+# ── Single-Tenant (Router owns keys) ───────────────────────────
+#   If Router has API keys in its own .env (CONTEXTROUTER_OPENAI_KEY),
+#   model_secret_ref is not needed. Router uses its own config:
+#     config.openai.api_key directly.
+#   This is the simplest setup for single-project deployments.

@@ -14,6 +14,12 @@ from contextrouter.service.tool_factory import create_tool_from_config
 
 logger = get_context_unit_logger(__name__)
 
+# Module-level store for inline API keys (no-Shield fallback).
+# Populated by RegisterManifest when bundle includes inline secrets.
+# Accessed by ModelRegistry.create_llm() as Shield fallback.
+# Dict: project_id → {provider: api_key}
+_project_secrets: dict[str, dict[str, str]] = {}
+
 
 class RegistrationMixin:
     """Mixin providing RegisterTools, DeregisterTools, and graph management."""
@@ -182,11 +188,14 @@ class RegistrationMixin:
 
     @grpc_error_handler
     async def RegisterManifest(self, request, context):
-        """Register project tools and graph via Dynamic Project Manifest Push.
+        """Register project tools and graph via manifest or pre-compiled bundle.
 
-        Validates the ContextUnityProject schema, hashes it to avoid redundant restarts,
-        generates the Router Bundle, and deploys tools and graph configurations.
-        Replaces legacy RegisterTools.
+        Accepts either:
+          - bundle: pre-compiled by ArtifactGenerator on project side (preferred)
+          - manifest: raw ContextUnityProject dict (backward compat — compiled here)
+
+        When bundle includes inline secrets (no-Shield scenario), stores them
+        per-tenant in _project_secrets for create_llm() fallback.
         """
         unit = parse_unit(request)
 
@@ -207,15 +216,28 @@ class RegistrationMixin:
         except Exception as e:
             raise ValueError(f"Invalid RegisterManifest payload: {e}") from e
 
-        from contextcore.manifest import ContextUnityProject
+        # ── Resolve bundle: pre-compiled (preferred) or compile from raw manifest ──
+        if params.bundle:
+            # Pre-compiled bundle from SDK bootstrap
+            bundle = params.bundle
+            project_id = bundle.get("project_id", "")
+            tenant_id = bundle.get("tenant_id", project_id)
+        elif params.manifest:
+            # Legacy: raw manifest — compile here (backward compat)
+            from contextcore.manifest import ArtifactGenerator, ContextUnityProject
 
-        try:
-            manifest = ContextUnityProject.model_validate(params.manifest)
-        except Exception as e:
-            raise ValueError(f"ContextUnityProject schema validation failed: {e}") from e
+            try:
+                manifest = ContextUnityProject.model_validate(params.manifest)
+            except Exception as e:
+                raise ValueError(f"ContextUnityProject schema validation failed: {e}") from e
 
-        project_id = manifest.project.id
-        tenant_id = manifest.project.tenant
+            project_id = manifest.project.id
+            tenant_id = manifest.project.tenant
+
+            generator = ArtifactGenerator(manifest)
+            bundle = generator.generate_router_registration_bundle()
+        else:
+            raise ValueError("RegisterManifest requires either 'bundle' or 'manifest'")
 
         # ── Three-layer registration security ──────────────
         config = get_core_config()
@@ -264,9 +286,8 @@ class RegistrationMixin:
             is_matched = await self._check_manifest_hash(project_id, params.hash)
             if is_matched:
                 logger.debug(
-                    "Project '%s' manifest hash mathched. Skipping re-registration.", project_id
+                    "Project '%s' manifest hash matched. Skipping re-registration.", project_id
                 )
-                # Keep existing stream secret (or regenerate, but it's simpler to just return ok)
                 from contextrouter.service.shield_client import _get_shield_url
 
                 stream_secret = self._stream_secrets.get(project_id)
@@ -286,11 +307,15 @@ class RegistrationMixin:
                     security=unit.security,
                 )
 
-        # Generate the unified bundle using ArtifactGenerator
-        from contextrouter.manifest.generators import ArtifactGenerator
-
-        generator = ArtifactGenerator(manifest)
-        bundle = generator.generate_router_registration_bundle()
+        # ── Store inline secrets (no-Shield fallback) ──────────────
+        inline_secrets = bundle.pop("secrets", None)
+        if inline_secrets:
+            _project_secrets[project_id] = inline_secrets
+            logger.info(
+                "Stored %d inline API key(s) for project '%s' (no-Shield mode)",
+                len(inline_secrets),
+                project_id,
+            )
 
         # De-register existing tools
         if project_id in self._project_tools:
@@ -303,7 +328,6 @@ class RegistrationMixin:
         # Instantiate tools
         for tool_dict in bundle.get("tools", []):
             try:
-                # We skip local instantiation for federated tools just as it was in `load_generated_registrations`
                 execution = tool_dict.get("execution", "router-local")
                 tool_name = tool_dict.get("name")
                 if execution == "federated":
@@ -321,7 +345,6 @@ class RegistrationMixin:
                 from contextrouter.modules.tools import register_tool
 
                 for tool_instance in tools:
-                    # Tool execution is securely bound to the project's tenant
                     register_tool(tool_instance, tenant=tenant_id)
                     registered_tools.append(tool_instance.name)
             except Exception as e:
@@ -342,8 +365,6 @@ class RegistrationMixin:
             )
             graph_name = self._register_graph(project_id, graph_config)
 
-        # We save the full bundle format so it matches legacy format somewhat but store the hash
-        # To make it compatible with persistence recovery, we simulate a RegisterToolsPayload
         await self._persist_registration(project_id, bundle)
 
         if params.hash:

@@ -1,3 +1,3 @@
-from contextrouter.manifest.generators import ArtifactGenerator
+from contextcore.manifest.generators import ArtifactGenerator
 
 __all__ = ["ArtifactGenerator"]

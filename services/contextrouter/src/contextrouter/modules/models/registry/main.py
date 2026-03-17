@@ -77,6 +77,7 @@ class ModelRegistry:
             shield_path = (
                 f"{tenant_id}/api_keys/{purpose}" if purpose else f"{tenant_id}/api_keys/{provider}"
             )
+            # Try Shield first
             try:
                 from contextrouter.service.shield_client import shield_get_secret
 
@@ -84,7 +85,24 @@ class ModelRegistry:
                 if secret_val:
                     kwargs["api_key"] = secret_val
             except Exception as e:
-                logger.warning("Failed to fetch API key from shield for %s: %s", key, e)
+                logger.debug("Shield lookup failed for %s: %s", shield_path, e)
+
+            # Fallback: inline secrets stored during RegisterManifest (no-Shield mode)
+            if "api_key" not in kwargs:
+                try:
+                    from contextrouter.service.mixins.registration import _project_secrets
+
+                    if tenant_id in _project_secrets:
+                        fallback_key = _project_secrets[tenant_id].get(purpose or provider)
+                        if fallback_key:
+                            kwargs["api_key"] = fallback_key
+                            logger.debug(
+                                "Using inline API key for %s/%s (no-Shield fallback)",
+                                tenant_id,
+                                purpose or provider,
+                            )
+                except Exception:
+                    pass
         else:
             kwargs.pop("shield_key_name", None)
 

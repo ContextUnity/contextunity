@@ -109,10 +109,13 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 ## Project integration (manifest-driven bootstrap)
 
 - **Manifest**: Every project has `contextunity.project.yaml` — source of truth for graph, nodes, tools, secrets, service enablement.
-- **SDK bootstrap**: `contextcore.sdk.bootstrap.register_and_start()` — single call that reads the manifest, resolves prompts, sends `RegisterManifest` gRPC to Router, and opens a BiDi stream.
+- **SDK bootstrap**: `contextcore.sdk.bootstrap.register_and_start()` — single call that reads the manifest, compiles the bundle, syncs secrets, sends `RegisterManifest` gRPC to Router, and opens a BiDi stream.
 - **SDK architecture**: The SDK is **pure transport**. It does NOT execute tools. Tool execution is delegated to a `tool_handler` callback that the project provides. This preserves tenant isolation — DSN, credentials, and domain logic never leave the project process.
+- **ArtifactGenerator**: Lives in `contextcore.manifest.generators` (Core, not Router). Compiles manifest into flat registration bundles project-side. Resolves `model_secret_ref` from the project's `os.environ`.
 - **Federated execution**: Tools marked `execution: federated` in the manifest run project-side. Router sends "execute" via BiDi stream → SDK routes to project's `tool_handler` → result returns via stream. Router never touches the project's database.
-- **Secret flow**: `model_secret_ref` in manifest nodes declares env var names. On registration, `ArtifactGenerator` (Router-side) resolves values from `os.environ` and includes them in the bundle for Shield.
+- **Secret flow**: `model_secret_ref` in manifest nodes declares env var names. SDK resolves values from `os.environ` and:
+  - **Shield ON**: sends API keys to Shield via `PutSecret` (`{tenant}/api_keys/{provider}`). Bundle reaches Router without secrets.
+  - **Shield OFF**: includes secrets inline in bundle. Router stores per-tenant in memory. `create_llm(tenant_id=...)` falls back to in-memory store.
 - **Scaffold reference**: See `.agent/skills/new_project/SKILL.md` and `services/contextcore/src/contextcore/manifest/examples/`.
 
 ## Communication

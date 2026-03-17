@@ -165,14 +165,27 @@ class DeregisterToolsPayload(BaseModel):
 class RegisterManifestPayload(BaseModel):
     """Payload for RegisterManifest RPC.
 
-    Request payload structure:
+    Accepts EITHER a compiled bundle (from SDK bootstrap) or a raw manifest
+    (backward compat). Bundle is preferred — it's pre-compiled by ArtifactGenerator
+    on the project side, with secrets already resolved and extracted.
+
+    Bundle mode:
     {
-        "manifest": {... ContextUnityProject schema rules ...},
+        "bundle": {... compiled registration bundle ...},
+        "hash": "a1b2c3d4..."
+    }
+
+    Legacy mode (backward compat):
+    {
+        "manifest": {... raw ContextUnityProject dict ...},
         "hash": "a1b2c3d4..."
     }
     """
 
-    manifest: dict[str, Any] = Field(..., description="Raw ContextUnityProject dictionary")
+    bundle: dict[str, Any] | None = Field(None, description="Pre-compiled registration bundle")
+    manifest: dict[str, Any] | None = Field(
+        None, description="Raw ContextUnityProject dict (legacy)"
+    )
     hash: str | None = Field(None, description="Optional hash for idempotent validation")
 
 

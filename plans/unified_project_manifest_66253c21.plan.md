@@ -501,7 +501,7 @@ Stable subsections:
 
 Model selection is part of the project contract and must be normalized in the plan.
 
-Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time (in `ArtifactGenerator`), `model_secret_ref` values are resolved from `os.environ` and included in the registration bundle payload. The Router receives this bundle via `RegisterManifest` gRPC and forwards the secrets to Shield.
+Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time, `ArtifactGenerator` (which lives in `contextcore.manifest.generators`, not Router) resolves `model_secret_ref` values from the **project's** `os.environ`. The SDK bootstrap then handles secret delivery based on Shield availability.
 
 Required naming rule:
 
@@ -568,12 +568,17 @@ Avoid using `_key` in the `model` field itself, because `_key` is too easily con
 ### How API keys flow
 
 1. Project's `.env` contains the API keys (sourced from `gopass`, GitHub Secrets, or similar).
-2. At registration time, `ArtifactGenerator.generate_router_registration_bundle()` reads each node's `model_secret_ref`, resolves the value from `os.environ`, and includes it in the bundle's `secrets` dict.
-3. The project sends this bundle to Router via `RegisterManifest` gRPC.
-4. Router receives the bundle, forwards secrets to Shield, and uses them at LLM execution time.
-5. The manifest YAML stores only references (`model_secret_ref`), never raw API key values.
-- `manifest` stores only refs and policy
-- raw API key values do not belong in target schema
+2. At bootstrap, `ArtifactGenerator` (in `contextcore.manifest.generators`) resolves each node's `model_secret_ref` from the project's `os.environ`, mapping provider → secret value.
+3. SDK bootstrap extracts resolved secrets from the bundle.
+4. **Shield available (production):** SDK calls `PutSecret` to Shield directly: `{tenant}/api_keys/{provider}` = value. Bundle sent to Router WITHOUT secrets.
+5. **Shield unavailable (dev/staging):** SDK includes secrets inline in the bundle. Router stores them per-tenant in memory (`_project_secrets`). At LLM call time, `create_llm(tenant_id=...)` falls back to `_project_secrets` when Shield lookup fails.
+6. **Single-tenant (Router owns keys):** Router uses its own env (`config.openai.api_key`). `model_secret_ref` not needed.
+7. The manifest YAML stores only references (`model_secret_ref`), never raw API key values.
+
+Key architectural principle: `ArtifactGenerator` runs **project-side** (in the project's process via `contextcore` SDK), not Router-side. This ensures:
+- Secrets are resolved from the correct `os.environ` (project's, not Router's)
+- Project can send secrets directly to Shield without Router as intermediary
+- Router receives ready-to-apply bundles — no manifest compilation needed
 
 ### `router.tools` — federated execution
 
@@ -618,37 +623,47 @@ register_and_start(
     prompt_map={
         "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
     },
+    tool_handler=lambda name, args: tools.execute_safe_query(args["sql"]),
 )
 ```
 
 This single call:
 1. Reads and validates the manifest YAML
 2. Resolves `prompt_ref` / `prompt_variants_ref` from the prompt map
-3. Resolves `model_secret_ref` from `os.environ` into the secrets bundle
-4. Compiles per-node data into the flat config via `ArtifactGenerator`
-5. Sends `RegisterManifest` gRPC to Router
-6. Starts BiDi stream executor in a background daemon thread
-7. Handles reconnection with exponential backoff
+3. Compiles the registration bundle via `ArtifactGenerator` (project-side)
+4. Resolves `model_secret_ref` from `os.environ` (project's environment)
+5. Syncs API keys to Shield via `PutSecret` (or includes inline if Shield unavailable)
+6. Sends compiled bundle to Router via `RegisterManifest` gRPC
+7. Starts BiDi stream executor in a background daemon thread
+8. Handles reconnection with exponential backoff
 
-### Federated Tool SDK (`contextcore.sdk.tools`)
+### Federated Tool Execution (`tool_handler` pattern)
 
-Projects implement federated tools by subclassing `FederatedTool` or `FederatedSQLTool`:
+The SDK is **pure transport** — it does NOT contain tool implementations.
+Projects provide a `tool_handler` callback to `register_and_start()`:
 
 ```python
-from contextcore.sdk.tools import FederatedSQLTool
+# In your project's apps.py or startup code:
+def my_tool_handler(tool_name: str, args: dict) -> dict:
+    """Handle tool execution requests from Router."""
+    if tool_name == "execute_medical_sql":
+        return tools.execute_safe_query(args["sql"])
+    raise ValueError(f"Unknown tool: {tool_name}")
 
-class MedicalSQLTool(FederatedSQLTool):
-    name = "execute_medical_sql"
-
-    def validate_sql(self, sql: str) -> str:
-        # Project-specific validation
-        return super().validate_sql(sql)
+register_and_start(
+    ...,
+    tool_handler=my_tool_handler,
+)
 ```
 
-The SDK base class provides:
-- Built-in SQL safety (SELECT/WITH only, statement timeout, row limit)
-- `psycopg` execution
-- Project overrides only `validate_sql()` and optionally `get_connection_url()`
+The project owns all tool execution logic:
+- SQL validation (SELECT/WITH only, forbidden patterns)
+- Database connection (Django `connection`, psycopg, etc.)
+- Result formatting and limits
+- Domain-specific guards
+
+Note: `FederatedTool` and `FederatedSQLTool` classes have been removed from the SDK.
+The `tool_handler` callback pattern is simpler and keeps tool logic in the project.
 
 ### `worker` section
 

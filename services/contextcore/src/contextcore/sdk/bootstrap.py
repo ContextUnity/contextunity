@@ -62,6 +62,14 @@ def register_and_start(
 
     This is the single entry point for ContextUnity project bootstrap.
 
+    Flow:
+      1. Load + validate manifest
+      2. Compile registration bundle (ArtifactGenerator, project-side)
+      3. Resolve model_secret_ref from project's os.environ
+      4. Sync secrets to Shield (if available) — else include inline in bundle
+      5. Send compiled bundle to Router via RegisterManifest gRPC
+      6. Open BiDi ToolExecutorStream for federated tool execution
+
     Args:
         manifest_path: Path to contextunity.project.yaml (relative or absolute).
         router_url: Router gRPC address (e.g. "localhost:50050").
@@ -92,14 +100,26 @@ def register_and_start(
 
     # Validate manifest
     try:
-        from contextcore.manifest import ContextUnityProject
+        from contextcore.manifest import ArtifactGenerator, ContextUnityProject
 
         manifest = ContextUnityProject.model_validate(manifest_dict)
     except Exception as e:
         logger.error("Manifest validation failed: %s", e)
         return None
 
-    payload = {"manifest": manifest.model_dump(exclude_none=True)}
+    # Compile bundle locally — secrets resolved from PROJECT's os.environ
+    generator = ArtifactGenerator(manifest)
+    bundle = generator.generate_router_registration_bundle()
+
+    if not bundle:
+        logger.warning("Empty bundle — manifest has no router config")
+        return None
+
+    # Extract secrets before sending bundle to Router
+    # Secrets will be synced to Shield or included inline
+    resolved_secrets = bundle.pop("secrets", {})
+
+    payload = {"bundle": bundle}
 
     # Extract tool names for the stream executor
     tool_names = []
@@ -111,7 +131,14 @@ def register_and_start(
     if background:
         thread = threading.Thread(
             target=_bootstrap_loop,
-            args=(router_url, project_id, payload, tool_names, tool_handler),
+            args=(
+                router_url,
+                project_id,
+                payload,
+                tool_names,
+                tool_handler,
+                resolved_secrets,
+            ),
             daemon=True,
             name=f"cu-bootstrap-{project_id}",
         )
@@ -119,7 +146,7 @@ def register_and_start(
         logger.info("Bootstrap started | project=%s router=%s", project_id, router_url)
         return thread
     else:
-        _bootstrap_loop(router_url, project_id, payload, tool_names, tool_handler)
+        _bootstrap_loop(router_url, project_id, payload, tool_names, tool_handler, resolved_secrets)
         return None
 
 
@@ -276,14 +303,19 @@ def _bootstrap_loop(
     payload: dict,
     tool_names: list[str],
     tool_handler: Callable[[str, dict], dict] | None,
+    resolved_secrets: dict[str, str] | None = None,
 ) -> None:
-    """Main bootstrap: register → stream → reconnect loop."""
+    """Main bootstrap: register → sync secrets → stream → reconnect loop."""
     from .stream import run_stream_loop
 
-    # Step 1: Initial registration
+    # Step 1: Initial registration — send bundle to Router
     logger.info("Registering with Router at %s...", router_url)
+
+    # If we have secrets but can't reach Shield later, include inline
+    registration_payload = dict(payload)
+
     try:
-        stream_secret, _shield_url = _do_register(router_url, project_id, payload)
+        stream_secret, shield_url = _do_register(router_url, project_id, registration_payload)
     except Exception as e:
         logger.error("Registration failed: %s", e)
         return
@@ -291,7 +323,11 @@ def _bootstrap_loop(
     if not stream_secret:
         logger.warning("No stream_secret returned — stream auth may fail. Check Router security config.")
 
-    # Step 2: Stream executor loop with reconnection
+    # Step 2: Sync secrets to Shield (or inline them for no-Shield setups)
+    if resolved_secrets:
+        _sync_secrets(project_id, resolved_secrets, shield_url, payload)
+
+    # Step 3: Stream executor loop with reconnection
     if not tool_names:
         logger.info("No federated tools — skipping stream executor")
         return
@@ -304,7 +340,7 @@ def _bootstrap_loop(
 
     def re_register():
         """Re-register on reconnect — returns new stream_secret."""
-        return _do_register(router_url, project_id, payload)
+        return _do_register(router_url, project_id, registration_payload)
 
     run_stream_loop(
         router_url=router_url,
@@ -314,3 +350,93 @@ def _bootstrap_loop(
         register_fn=re_register,
         stream_secret=stream_secret,
     )
+
+
+def _sync_secrets(
+    project_id: str,
+    secrets: dict[str, str],
+    shield_url: str,
+    payload: dict,
+) -> None:
+    """Sync resolved API keys to Shield or include inline in bundle.
+
+    Strategy:
+      - If Shield is reachable: PutSecret for each provider, secrets stay out of bundle
+      - If Shield is not available: include secrets inline in bundle payload
+        so Router can store them in memory (dev/staging fallback)
+    """
+    if shield_url:
+        try:
+            synced = _put_secrets_to_shield(project_id, secrets, shield_url)
+            if synced:
+                logger.info(
+                    "Synced %d API key(s) to Shield: %s",
+                    len(synced),
+                    ", ".join(synced),
+                )
+                return  # Success — secrets are in Shield, not in bundle
+        except Exception as e:
+            logger.warning("Shield sync failed: %s — falling back to inline secrets", e)
+
+    # Fallback: include secrets inline in bundle for Router to store in memory
+    logger.info(
+        "No Shield — including %d API key(s) inline in bundle (Router in-memory)",
+        len(secrets),
+    )
+    if "bundle" in payload:
+        payload["bundle"]["secrets"] = secrets
+
+
+def _put_secrets_to_shield(
+    project_id: str,
+    secrets: dict[str, str],
+    shield_url: str,
+) -> list[str]:
+    """Send API keys to Shield via PutSecret gRPC. Returns list of synced providers."""
+    from contextcore import ContextUnit, context_unit_pb2, shield_pb2_grpc
+    from contextcore.grpc_utils import create_channel_sync
+    from contextcore.sdk.models import SecurityScopes
+    from contextcore.token_utils import create_grpc_metadata_with_token
+    from contextcore.tokens import ContextToken
+
+    token = ContextToken(
+        token_id=f"{project_id}-shield-sync",
+        permissions=(
+            "shield:put_secret",
+            "shield:secrets:write",
+        ),
+        allowed_tenants=(project_id,),
+        exp_unix=time.time() + _TOKEN_TTL_REGISTER,
+    )
+    metadata = create_grpc_metadata_with_token(token)
+
+    channel = create_channel_sync(shield_url)
+    synced: list[str] = []
+    try:
+        stub = shield_pb2_grpc.ShieldServiceStub(channel)
+        for provider, api_key in secrets.items():
+            shield_path = f"{project_id}/api_keys/{provider}"
+            try:
+                unit = ContextUnit(
+                    payload={
+                        "path": shield_path,
+                        "value": api_key,
+                        "tenant_id": project_id,
+                        "created_by": f"{project_id}:sdk_bootstrap",
+                        "tags": {"type": "llm_api_key", "provider": provider},
+                    },
+                    provenance=[f"{project_id}:sdk_bootstrap:put_secret"],
+                    security=SecurityScopes(write=["secrets:write"]),
+                )
+                stub.PutSecret(
+                    unit.to_protobuf(context_unit_pb2),
+                    metadata=metadata,
+                    timeout=5,
+                )
+                synced.append(provider)
+            except Exception as e:
+                logger.warning("Failed to sync API key for %s: %s", provider, e)
+    finally:
+        channel.close()
+
+    return synced
