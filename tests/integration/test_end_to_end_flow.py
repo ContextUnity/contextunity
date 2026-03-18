@@ -17,7 +17,7 @@ async def test_router_to_worker_to_brain_flow(
     """Test complete flow: Router → Worker → Brain."""
     from contextcore import BrainClient, WorkerClient
 
-    worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
+    worker_url = os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
     worker_client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
 
     router_unit = ContextUnit(
@@ -35,7 +35,7 @@ async def test_router_to_worker_to_brain_flow(
     worker_metadata = worker_client._get_metadata()
     assert len(worker_metadata) > 0
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     brain_client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     worker_unit = ContextUnit(
@@ -70,7 +70,7 @@ async def test_gardener_flow_with_trace(
     """Test Gardener flow: Router → Brain (get products) → Brain (update enrichment)."""
     from contextcore import BrainClient
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     get_products_unit = ContextUnit(
@@ -109,7 +109,7 @@ async def test_subagent_step_recording(
     """Test that sub-agent steps are recorded with correct trace_id."""
     from contextcore import BrainClient
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     step_unit = ContextUnit(

@@ -157,13 +157,13 @@ def register(mcp):
         import requests
         from django.conf import settings
 
-        router_url = getattr(settings, "CONTEXT_ROUTER_URL", "")
+        router_url = getattr(settings, "CONTEXTROUTER_GRPC_URL", "")
         if not router_url:
             return {
-                "error": "CONTEXT_ROUTER_URL not configured",
+                "error": "CONTEXTROUTER_GRPC_URL not configured",
                 "product_context": product_context,
                 "hint": (
-                    "Set CONTEXT_ROUTER_URL in .env to enable LLM enrichment. "
+                    "Set CONTEXTROUTER_GRPC_URL in .env to enable LLM enrichment. "
                     "Meanwhile, you can generate the description yourself using "
                     "the product_context above."
                 ),

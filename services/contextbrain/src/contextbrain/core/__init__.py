@@ -19,14 +19,12 @@ from contextcore import ContextUnit
 
 from contextbrain.core.config import (
     Config,
-    FlowConfig,
     get_bool_env,
     get_core_config,
     get_env,
     set_core_config,
 )
 from contextbrain.core.config.base import set_env_default
-from contextbrain.core.flow_manager import FlowManager
 from contextbrain.core.interfaces import (
     BaseAgent,
     BaseConnector,
@@ -46,13 +44,11 @@ __all__ = [
     # Kernel
     "ContextUnit",
     "Config",
-    "FlowConfig",
     "get_core_config",
     "set_core_config",
     "get_env",
     "get_bool_env",
     "set_env_default",
-    "FlowManager",
     # Interfaces
     "BaseAgent",
     "BaseConnector",

@@ -12,7 +12,7 @@ All ContextUnity components use `BrainClient` from `contextcore` to access Brain
 ## Prerequisites
 
 1. `contextcore` installed as dependency (or `ai` optional extra for projects)
-2. `CONTEXT_BRAIN_URL` set (default: `localhost:50051`)
+2. `CONTEXTBRAIN_GRPC_URL` set (default: `localhost:50051`)
 3. Brain service running
 
 ## Quick Start
@@ -20,7 +20,7 @@ All ContextUnity components use `BrainClient` from `contextcore` to access Brain
 ```python
 from contextcore import BrainClient
 
-# Initialize client — reads CONTEXT_BRAIN_URL + GRPC_TLS_ENABLED from env
+# Initialize client — reads CONTEXTBRAIN_GRPC_URL + GRPC_TLS_ENABLED from env
 client = BrainClient()
 
 # OR explicit host:
@@ -162,7 +162,7 @@ await client.upsert_dealer_product(
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CONTEXT_BRAIN_URL` | `localhost:50051` | Brain gRPC endpoint |
+| `CONTEXTBRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
 | `GRPC_TLS_ENABLED` | `false` | Enable TLS (use `create_channel_sync()` — auto-detects) |
 
 ## Error Handling

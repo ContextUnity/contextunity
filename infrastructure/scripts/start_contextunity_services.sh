@@ -98,9 +98,9 @@ REDIS_URL=redis://localhost:6379/0
 TEMPORAL_HOST=localhost:7233
 ROUTER_PORT=50050
 WORKER_PORT=50052
-CONTEXT_BRAIN_URL=localhost:50053
-CONTEXT_ROUTER_URL=localhost:50050
-CONTEXT_WORKER_URL=localhost:50052
+CONTEXTBRAIN_GRPC_URL=localhost:50053
+CONTEXTROUTER_GRPC_URL=localhost:50050
+CONTEXTWORKER_GRPC_URL=localhost:50052
 EOF
         elif [ "$PROJECT" = "pinkpony" ]; then
             # PinkPony uses its own PostgreSQL for Brain storage
@@ -113,9 +113,9 @@ TEMPORAL_HOST=localhost:7233
 BRAIN_PORT=50051
 ROUTER_PORT=50050
 WORKER_PORT=50052
-CONTEXT_BRAIN_URL=localhost:50051
-CONTEXT_ROUTER_URL=localhost:50050
-CONTEXT_WORKER_URL=localhost:50052
+CONTEXTBRAIN_GRPC_URL=localhost:50051
+CONTEXTROUTER_GRPC_URL=localhost:50050
+CONTEXTWORKER_GRPC_URL=localhost:50052
 EOF
         else
             # Default: shared infrastructure (traverse, etc.)
@@ -128,9 +128,9 @@ TEMPORAL_HOST=localhost:7233
 BRAIN_PORT=50051
 ROUTER_PORT=50050
 WORKER_PORT=50052
-CONTEXT_BRAIN_URL=localhost:50051
-CONTEXT_ROUTER_URL=localhost:50050
-CONTEXT_WORKER_URL=localhost:50052
+CONTEXTBRAIN_GRPC_URL=localhost:50051
+CONTEXTROUTER_GRPC_URL=localhost:50050
+CONTEXTWORKER_GRPC_URL=localhost:50052
 EOF
         fi
         echo -e "${GREEN}✅ Created minimal .env file${NC}"
@@ -237,7 +237,7 @@ start_router() {
 
     # Set environment
     export ROUTER_PORT="${ROUTER_PORT:-50050}"
-    export CONTEXT_BRAIN_URL="${CONTEXT_BRAIN_URL:-localhost:50051}"
+    export CONTEXTBRAIN_GRPC_URL="${CONTEXTBRAIN_GRPC_URL:-localhost:50051}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Start in background
@@ -263,7 +263,7 @@ start_worker() {
     # Set environment
     export WORKER_PORT="${WORKER_PORT:-50052}"
     export TEMPORAL_HOST="${TEMPORAL_HOST:-localhost:7233}"
-    export CONTEXT_BRAIN_URL="${CONTEXT_BRAIN_URL:-localhost:50051}"
+    export CONTEXTBRAIN_GRPC_URL="${CONTEXTBRAIN_GRPC_URL:-localhost:50051}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Start gRPC server
@@ -342,9 +342,9 @@ start_view() {
 
     # Set defaults
     export DATABASE_URL="${DATABASE_URL:-postgresql://contextunity:contextunity@localhost:5432/contextunity}"
-    export CONTEXT_BRAIN_URL="${CONTEXT_BRAIN_URL:-localhost:50051}"
-    export CONTEXT_ROUTER_URL="${CONTEXT_ROUTER_URL:-localhost:50050}"
-    export CONTEXT_WORKER_URL="${CONTEXT_WORKER_URL:-localhost:50052}"
+    export CONTEXTBRAIN_GRPC_URL="${CONTEXTBRAIN_GRPC_URL:-localhost:50051}"
+    export CONTEXTROUTER_GRPC_URL="${CONTEXTROUTER_GRPC_URL:-localhost:50050}"
+    export CONTEXTWORKER_GRPC_URL="${CONTEXTWORKER_GRPC_URL:-localhost:50052}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Run migrations if needed

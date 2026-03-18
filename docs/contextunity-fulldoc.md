@@ -282,8 +282,7 @@ This calls `token.can_access_tenant(tenant_id)` and aborts with `PERMISSION_DENI
 
 ```python
 interceptors = [
-    TokenValidationInterceptor(security_config),  # Extract & validate token
-    BrainPermissionInterceptor(security_config),   # Check RPC permissions
+    BrainPermissionInterceptor(),   # Check RPC permissions
 ]
 ```
 
@@ -852,17 +851,6 @@ cfg = load_config()
 preprocess_to_clean_text(config=cfg, only_types=["book", "video"], overwrite=True)
 ```
 
-### Flow-based usage (via FlowManager)
-
-The ingestion stages can also be used as transformers in a Flow:
-
-```toml
-[flows.ingestion_rag]
-source = "file"
-logic = ["ingestion.preprocess", "ingestion.taxonomy", "ingestion.graph", "ingestion.shadow"]
-sink = "vertex"
-```
-
 ## Architecture
 
 This module follows the **modular ingestion pattern**:
@@ -901,7 +889,7 @@ ContextCommerce provides the commerce domain surface for ContextUnity:
 1. **Catalog and PIM** — Product/category CRUD, admin UI, editorial workflows
 2. **Harvester Pipelines** — Supplier data ingestion via pluggable fetchers and transformers
 3. **MCP Server** — 17 AI tools for product search, matching, enrichment, and supplier operations
-4. **Temporal Integration** — Durable workflows for Brain synchronization
+4. **Background Tasks** — Huey (Redis) tasks for image sync, brain sync, and product matching
 5. **Taxonomy System** — Hierarchical classification with Brain-backed semantic matching
 6. **Wiki/Knowledge** — Brand and technology metadata for enrichment context
 7. **Service Integration** — Stable gRPC contracts for Router/Worker/Brain
@@ -946,13 +934,16 @@ src/
 ├── tasks/                    ← Background tasks via Huey (Redis)
 │   ├── images.py             ← sync_images_task, get_image_sync_status
 │   ├── brain_sync.py         ← sync_product_to_brain, sync_dealer_product_task
-│   └── matcher.py            ← run_matcher_task
+│   ├── matcher.py            ← run_matcher_task, run_matcher_dispatch_task
+│   ├── harvester.py          ← run_harvest_task
+│   ├── gardener.py           ← run_gardener_task
+│   └── sync.py               ← run_sync_task
 │
-├── modules/                  ← Business logic pipelines (triggered via Huey tasks)
-│   ├── harvester/            ← Harvester orchestration (fetch → transform → save)
-│   ├── gardener/             ← Gardener enrichment (Router gRPC)
-│   ├── matcher/              ← Product matching pipeline (Brain+Router gRPC)
-│   └── sync/                 ← Storefront sync (Horoshop, Prom, Rozetka)
+├── modules/                  ← Business logic pipelines (async, gRPC-based)
+│   ├── harvester/            ← Vendor data import (Fetch → Transform → Save)
+│   ├── gardener/             ← AI product enrichment (Router graph)
+│   ├── matcher/              ← Product matching pipeline (DuckDB + RLM)
+│   └── sync/                 ← Channel sync (Horoshop, Prom, Rozetka)
 │
 ├── search/                   ← Catalog search
 │   ├── search_handlers.py    ← Search handler logic
@@ -966,11 +957,6 @@ src/
 │   └── views/
 │       ├── ai_enrich.py      ← AI enrichment endpoints
 │       └── ai_panel.py       ← AI panel UI endpoints
-│
-├── modules/
-│   ├── gardener/             ← Product classification module integration
-│   ├── harvester/            ← Harvester module integration
-│   └── sync/                 ← Channel synchronization workflows
 │
 └── core/                     ← App config, utilities, i18n support
     ├── images.py             ← ImageProcessor — unified image download, WebP conversion, SEO paths
@@ -1101,16 +1087,19 @@ uv run python manage.py taxonomy_sync
 
 ---
 
-## Temporal Integration
+## Background Tasks (Huey)
 
-Brain synchronization via durable workflows:
+Background processing via Huey + Redis (`python manage.py run_huey`):
 
-| Workflow | Purpose |
-|----------|---------|
-| `SyncProductToBrainWorkflow` | Sync catalog products to Brain vectors |
-| `SyncDealerProductToBrainWorkflow` | Sync supplier products to Brain |
+| Task | Module | Trigger |
+|------|--------|---------|
+| `sync_images_task` | `src/tasks/images.py` | Post-import, PIM admin, mise |
+| `sync_product_to_brain` | `src/tasks/brain_sync.py` | Django post_save signal |
+| `sync_dealer_product_task` | `src/tasks/brain_sync.py` | Django post_save signal |
+| `run_matcher_task` | `src/tasks/matcher.py` | Management command |
+| `run_matcher_dispatch_task` | `src/tasks/matcher.py` | PIM admin UI |
 
-Activities: `fetch_product`, `fetch_dealer_product`, `generate_embedding`, `upsert_to_brain`
+**Note:** `src/modules/` contains business logic pipelines (harvester, gardener, sync) that are triggered via Huey background tasks (`src/tasks/`). These run in the Commerce process — no separate worker service required.
 
 ---
 
@@ -1359,10 +1348,20 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 
 ```
 src/contextcore/
-├── sdk/                     ← Modular SDK (400-Line Code Scale)
+├── manifest/                ← Declarative Layer (project manifest)
+│   ├── models.py            ← ContextUnityProject Pydantic schema
+│   ├── generators.py        ← ArtifactGenerator (manifest → service bundles)
+│   └── examples/            ← Canonical manifest example + docs
+│
+├── sdk/                     ← Runtime Layer (clients + bootstrap)
 │   ├── __init__.py          ← Public re-exports
+│   ├── config.py            ← ProjectBootstrapConfig (validated env config)
+│   ├── bootstrap.py         ← register_and_start() entry point
+│   ├── stream.py            ← BiDi ToolExecutorStream transport
 │   ├── context_unit.py      ← ContextUnit (Pydantic model)
 │   ├── models.py            ← SecurityScopes, UnitMetrics, CotStep, SearchResult
+│   ├── router_client.py     ← RouterClient (gRPC)
+│   ├── smart_client.py      ← Auto-discovery clients (Brain, Worker)
 │   ├── worker_client.py     ← WorkerClient (gRPC)
 │   └── brain/               ← BrainClient subpackage
 │       ├── base.py          ← BrainClientBase (connection, channel)
@@ -1378,8 +1377,8 @@ src/contextcore/
 ├── logging.py               ← setup_logging, get_context_unit_logger, safe_preview
 ├── interfaces.py            ← BaseTransformer, Transformer (ABC)
 │
-├── security.py              ← SecurityGuard, TokenValidationInterceptor
-├── signing.py               ← SigningBackend protocol, SignedPayload, UnsignedBackend
+├── security.py              ← SecurityGuard
+├── signing.py               ← SigningBackend protocol, HmacBackend (stdlib-only)
 ├── token_utils.py           ← Token extraction (gRPC/HTTP), serialization, forwarding
 ├── discovery.py             ← ServiceInfo, register/deregister/discover via Redis
 ├── exceptions.py            ← ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
@@ -1403,6 +1402,16 @@ protos/
 ├── zero.proto               ← ZeroService API
 └── context_unit.proto       ← Base ContextUnit definition
 ```
+
+### Package Boundaries
+
+| Package | Role | Runtime deps | Env access |
+|---------|------|-------------|------------|
+| `manifest/` | Declarative — schema + projection | Only Pydantic | ❌ None |
+| `sdk/config` | Config validation | Pydantic | ✅ `os.environ` (single entry point) |
+| `sdk/bootstrap` | Entry point | manifest, config, gRPC | ❌ Via config only |
+| `sdk/stream` | BiDi transport | gRPC | ❌ None |
+| `sdk/clients` | Service clients | gRPC | ❌ Via SharedConfig |
 
 ---
 
@@ -1574,7 +1583,6 @@ if result.blocked:
 
 - **Token validation** — always available via contextcore
 - **Shield firewall** — auto-activates when `contextshield` is installed
-- **TokenValidationInterceptor** — gRPC server interceptor for automatic token validation
 
 ### Token Utilities (`token_utils.py`)
 
@@ -1605,12 +1613,32 @@ interceptor = TokenMetadataInterceptor(token)
 
 ### Signing (`signing.py`)
 
-Defines the `SigningBackend` protocol. Actual implementations are in `contextshield`:
+Defines the `SigningBackend` protocol. Security is always on — auto-detected from environment:
 
-- `UnsignedBackend` — plaintext fallback (development)
-- `SignedPayload` — wire format dataclass
-- Production backends: Ed25519, Cloud KMS (via contextshield)
-- Open Source backend: HMAC-SHA256 (via contextcore `SIGNING_BACKEND=hmac` + `SIGNING_SHARED_SECRET`)
+- `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
+- `CONTEXTSHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
+- `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
+- No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
+- Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
+
+### Open Source Token Minting (`cli/mint.py`)
+
+ContextCore provides a built-in CLI for generating project secrets and minting HMAC-signed tokens:
+
+```bash
+# Generate a new CU_PROJECT_SECRET
+uv run python -m contextcore.cli.mint hmac
+
+# Mint a token for a specific tenant
+CU_PROJECT_SECRET="your-secret-here" \
+uv run python -m contextcore.cli.mint token \
+  --project-id "nszu" \
+  --tenant "nszu" \
+  --permissions "tools:register,tools:execute" \
+  --ttl 31536000
+```
+
+Produces a `CONTEXTUNITY_ROUTER_TOKEN` that can be loaded into client environments.
 
 ---
 
@@ -1766,14 +1794,15 @@ config = SharedConfig(
 | `OTEL_ENDPOINT` | str | None | OTLP collector URL |
 | `TENANT_ID` | str | None | Default tenant identifier |
 
-### Security Configuration (nested)
+### Security Configuration
 
-`SharedConfig.security` contains signing and token settings:
+Security is always on — no toggle needed. Backend is auto-detected from environment:
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `SECURITY_ENABLED` | bool | false | Enable token validation |
-| `SIGNING_BACKEND` | str | unsigned | `unsigned`, `hmac`, `ed25519`, or `kms` |
+| `CU_PROJECT_SECRET` | str | None | HMAC secret (Open Source mode) |
+| `CONTEXTSHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
+| `REDIS_SECRET_KEY` | str | false | Redis encryption key (false = disabled) |
 | `TOKEN_TTL_SECONDS` | int | 3600 | Token time-to-live |
 | `READ_PERMISSION` | str | brain:read | Default read permission |
 | `WRITE_PERMISSION` | str | brain:write | Default write permission |
@@ -1857,16 +1886,23 @@ uv run pytest --cov=contextcore --cov-report=html
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `sdk/context_unit.py` | ~100 | ContextUnit Pydantic model |
-| `sdk/models.py` | ~80 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
+| `manifest/models.py` | ~400 | ContextUnityProject schema (Pydantic) |
+| `manifest/generators.py` | ~180 | ArtifactGenerator — manifest → service bundles |
+| `sdk/config.py` | ~220 | ProjectBootstrapConfig — validated env config |
+| `sdk/bootstrap.py` | ~460 | register_and_start() — single SDK entry point |
+| `sdk/stream.py` | ~320 | BiDi ToolExecutorStream transport |
+| `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
+| `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
+| `sdk/router_client.py` | ~180 | RouterClient (execute_tool, execute_agent) |
+| `sdk/smart_client.py` | ~120 | SmartBrainClient, SmartWorkerClient (auto-discovery) |
 | `sdk/brain/` | ~600 | BrainClient (modular: knowledge, commerce, news, memory, traces) |
 | `sdk/worker_client.py` | ~100 | WorkerClient gRPC wrapper |
 | `tokens.py` | ~150 | ContextToken, TokenBuilder |
 | `permissions.py` | ~300 | Permission constants, access checkers, ToolPolicy |
-| `config.py` | ~180 | SharedConfig, SharedSecurityConfig, LogLevel |
+| `config.py` | ~330 | SharedConfig, SharedSecurityConfig, LogLevel |
 | `logging.py` | ~200 | Structured logging, secret redaction |
-| `security.py` | ~360 | SecurityGuard, TokenValidationInterceptor |
-| `signing.py` | ~200 | SigningBackend protocol, UnsignedBackend |
+| `security.py` | ~360 | SecurityGuard |
+| `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |
 | `exceptions.py` | ~320 | Error hierarchy, ErrorRegistry, gRPC error handlers |
@@ -1881,7 +1917,7 @@ uv run pytest --cov=contextcore --cov-report=html
 
 ---
 
-*Last updated: February 2026*
+*Last updated: March 2026*
 
 
 ---
@@ -3465,7 +3501,7 @@ Tools are auto-registered when `contextshield` is installed:
 - `check_compliance` — Posture audit
 - `audit_event` — Log security events
 
-Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_HOST`).
+Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_URL`).
 
 ### As Middleware
 
@@ -3505,10 +3541,11 @@ Environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CONTEXTSHIELD_SIGNING_BACKEND` | `ed25519` | Signing backend |
+| `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
+| `SHIELD_DB_PATH` | `/opt/contextshield/data/shield.db` | Path to Shield's local database |
 | `CONTEXTSHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
 | `CONTEXTSHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
-| `CONTEXTSHIELD_GRPC_HOST` | — | gRPC service address |
+| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |
 
 ---
 

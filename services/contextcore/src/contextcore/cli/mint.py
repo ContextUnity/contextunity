@@ -1,90 +1,115 @@
-"""CLI script for minting ContextUnity tokens without ContextShield (Open Source).
+"""CLI script for ContextUnity security management (Open Source mode).
 
-Provides a convenient way to generate HMAC-signed tokens for development
-and open-source deployments.
+Provides commands to generate new HMAC secrets and rotate keys
+for projects running without ContextShield.
 
 Usage:
-    python -m contextcore.cli.mint --tenant traverse --permissions "tools:register,tools:execute"
+    python -m contextcore.cli.mint hmac
+    python -m contextcore.cli.mint rotate <project_id> [--redis-url REDIS_URL]
 """
 
 from __future__ import annotations
 
 import argparse
-import json
+import base64
 import logging
+import secrets
 import sys
 
 logger = logging.getLogger(__name__)
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Main entry point for token minting."""
-    parser = argparse.ArgumentParser(
-        prog="python -m contextcore.cli.mint",
-        description="Mint a new signed ContextUnity token (Open Source / HMAC)",
+def generate_hmac_secret() -> str:
+    """Generate a new 32-byte secure random secret for HMAC."""
+    raw = secrets.token_bytes(32)
+    return base64.b64encode(raw).decode("utf-8")
+
+
+def cmd_hmac(args: argparse.Namespace) -> int:
+    """Handle the 'hmac' subcommand."""
+    secret = generate_hmac_secret()
+
+    print("✅ ContextUnity HMAC Secret Generated")
+    print("====================================")
+    print("This secret is used for Zero-Trust project binding.")
+    print("Keep it safe. Do NOT commit it to version control.\n")
+    print("🔑 Add this to your project .env:")
+    print(f"CU_PROJECT_SECRET={secret}")
+
+    return 0
+
+
+def cmd_rotate(args: argparse.Namespace) -> int:
+    """Handle the 'rotate' subcommand."""
+    print(f"🔄 Rotating keys for project: {args.project_id}")
+
+    try:
+        import contextcore.discovery as discovery
+    except ImportError:
+        print(
+            "❌ Error: Redis project key management not yet fully implemented in discovery.py (Requires Phase 3).",
+            file=sys.stderr,
+        )
+        return 1
+
+    projects = discovery.get_registered_projects(redis_url=args.redis_url)
+    target_p = next((p for p in projects if p.get("project_id") == args.project_id), None)
+
+    if not target_p:
+        print(f"❌ Error: Project '{args.project_id}' not found in Redis registry.", file=sys.stderr)
+        return 1
+
+    new_secret = generate_hmac_secret()
+    owner_tenant = target_p.get("owner_tenant", "")
+    tools = target_p.get("tools", [])
+
+    success = discovery.register_project(
+        project_id=args.project_id,
+        owner_tenant=owner_tenant,
+        tools=tools,
+        redis_url=args.redis_url,
+        project_secret=new_secret,
     )
 
-    parser.add_argument("--tenant", required=True, help="Tenant ID this token can access (e.g. 'traverse')")
-    parser.add_argument(
-        "--permissions", required=True, help="Comma-separated permissions (e.g. 'tools:register,tools:execute')"
+    if success:
+        print(f"✅ Successfully rotated HMAC secret for project '{args.project_id}'.")
+        print("=====================================================")
+        print("🔑 Provide the following new secret to the project:")
+        print(f"CU_PROJECT_SECRET={new_secret}")
+        return 0
+    else:
+        print("❌ Error: Failed to update Redis registry.", file=sys.stderr)
+        return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Main entry point for security CLI."""
+    parser = argparse.ArgumentParser(
+        prog="python -m contextcore.cli.mint",
+        description="ContextUnity Security Management CLI",
     )
-    parser.add_argument("--ttl", type=int, default=31536000, help="TTL in seconds (default: 1 year)")
-    parser.add_argument("--user", default="system", help="User identity (default: system)")
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # Subcommand: hmac
+    subparsers.add_parser("hmac", help="Generate a new CU_PROJECT_SECRET for Open Source authentication")
+
+    # Subcommand: rotate
+    rotate_parser = subparsers.add_parser(
+        "rotate", help="Rotate the active key for a project in Redis (admin operation)"
+    )
+    rotate_parser.add_argument("project_id", help="The project ID to rotate (e.g. 'nszu')")
+    rotate_parser.add_argument("--redis-url", default="", help="Redis connection URL")
 
     args = parser.parse_args(argv)
 
-    permissions = tuple(p.strip() for p in args.permissions.split(",") if p.strip())
-    # Open Source mode allows 1 tenant per token for simplicity in CLI
-    tenants = (args.tenant,) if args.tenant != "*" else ()
+    if args.command == "hmac":
+        return cmd_hmac(args)
+    elif args.command == "rotate":
+        return cmd_rotate(args)
 
-    from contextcore.tokens import TokenBuilder
-
-    builder = TokenBuilder(enabled=True)
-
-    token = builder.mint_root(
-        user_ctx={},
-        permissions=permissions,
-        ttl_s=args.ttl,
-        allowed_tenants=tenants,
-        user_id=args.user,
-    )
-
-    output = {
-        "token_id": token.token_id,
-        "user_id": token.user_id,
-        "permissions": list(token.permissions),
-        "allowed_tenants": list(token.allowed_tenants),
-    }
-
-    from contextcore.config import load_shared_config_from_env
-    from contextcore.signing import get_signing_backend
-    from contextcore.token_utils import serialize_token
-
-    try:
-        config = load_shared_config_from_env()
-        # Force security on for minting
-        config.security.enabled = True
-        backend = get_signing_backend(config.security)
-    except Exception as e:
-        print(f"❌ Failed to initialize signing backend: {e}", file=sys.stderr)
-        print("Note: For HMAC mode, ensure SIGNING_BACKEND=hmac and SIGNING_SHARED_SECRET is set.", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        signed_token = serialize_token(token, backend=backend)
-        output["signed_token"] = signed_token
-        output["algorithm"] = backend.algorithm
-    except Exception as e:
-        print(f"❌ Failed to sign token: {e}", file=sys.stderr)
-        sys.exit(1)
-
-    print("✅ ContextUnity Token Generated Structure")
-    print("========================================")
-    print(json.dumps(output, indent=2))
-    print()
-    print("🔑 Add this to your project .env:")
-    print(f"CONTEXTUNITY_ROUTER_TOKEN={signed_token}")
+    return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

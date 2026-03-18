@@ -22,7 +22,6 @@ Usage (in any service)::
 
 Configuration (env vars)::
 
-    CONTEXT_SECURITY_ENABLED=true       # Master switch (default: false)
     CONTEXTSHIELD_ENABLED=true          # Shield firewall (default: true if installed)
     CONTEXTSHIELD_FAIL_OPEN=false       # Allow on Shield errors (default: false)
 """
@@ -40,9 +39,7 @@ from .guard import (
     SecurityGuard,
 )
 from .interceptors import (
-    EnforcementMode,
     ServicePermissionInterceptor,
-    TokenValidationInterceptor,
     _extract_rpc_name,
     _should_skip,
     check_permission,
@@ -81,7 +78,6 @@ def get_security_interceptors(
     """Get gRPC server interceptors for security.
 
     Returns a list of interceptors to pass to ``grpc.aio.server()``.
-    Currently returns ``TokenValidationInterceptor``.
 
     Args:
         config: Security configuration.
@@ -93,12 +89,8 @@ def get_security_interceptors(
 
         server = grpc.aio.server(interceptors=get_security_interceptors())
     """
-    cfg = config or SecurityConfig()
-    interceptors: list[grpc.aio.ServerInterceptor] = []
-
-    if cfg.security_enabled:
-        interceptors.append(TokenValidationInterceptor(cfg))
-
+    interceptors = []
+    # Services are expected to pass their own ServicePermissionInterceptor
     return interceptors
 
 
@@ -106,13 +98,12 @@ def shield_status() -> dict[str, Any]:
     """Get current Shield integration status.
 
     Returns:
-        Dict with shield_installed, shield_active, security_enabled.
+        Dict with shield_installed, shield_active, fail_open.
     """
     guard = get_security_guard()
     return {
         "shield_installed": _SHIELD_AVAILABLE,
         "shield_active": guard.shield_active,
-        "security_enabled": guard._config.security_enabled,
         "fail_open": guard._config.fail_open,
     }
 
@@ -128,9 +119,7 @@ __all__ = [
     # Permission check
     "check_permission",
     # Interceptors
-    "EnforcementMode",
     "ServicePermissionInterceptor",
-    "TokenValidationInterceptor",
     "_extract_rpc_name",
     "_should_skip",
     "get_security_interceptors",

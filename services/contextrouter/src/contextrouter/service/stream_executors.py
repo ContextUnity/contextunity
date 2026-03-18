@@ -167,18 +167,14 @@ class StreamExecutorManager:
         except Exception:
             pass  # Best-effort extraction
 
-        # Fail-closed: if security is enabled and we can't resolve the
-        # caller, reject rather than forwarding with empty context.
+        # Fail-closed: if we can't resolve the caller, reject
+        # rather than forwarding with empty context.
         if not caller_tenant:
-            from contextrouter.core import get_core_config
-
-            config = get_core_config()
-            if config.security.enabled:
-                raise PermissionError(
-                    f"Cannot forward execution to project '{project_id}': "
-                    f"no caller_tenant resolved. Security is enabled — "
-                    f"caller context is mandatory for stream execution."
-                )
+            raise PermissionError(
+                f"Cannot forward execution to project '{project_id}': "
+                f"no caller_tenant resolved. "
+                f"Caller context is mandatory for stream execution."
+            )
 
         message = {
             "action": "execute",

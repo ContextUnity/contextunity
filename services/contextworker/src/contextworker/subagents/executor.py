@@ -246,12 +246,8 @@ class SubAgentExecutor:
                 if not token.can_write(unit.security):
                     raise PermissionError(f"ContextToken cannot write to SecurityScopes: {unit.security.write}")
             else:
-                # No token but security scopes present - deny in production
-                from contextcore.config import get_core_config
-
-                config = get_core_config()
-                if config.security.enabled:
-                    raise PermissionError("Security scopes present but no ContextToken provided. Execution denied.")
+                # No token but security scopes present - deny unconditionally
+                raise PermissionError("Security scopes present but no ContextToken provided. Execution denied.")
 
         logger.debug("Security validation passed for sub-agent execution")
 

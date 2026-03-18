@@ -18,7 +18,10 @@ import logging
 import queue
 import threading
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from contextcore.security.protocols import AuthBackend
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +77,7 @@ def run_stream_loop(
     tool_handler: ToolHandler,
     register_fn: Callable[[], tuple[str, str]] | None = None,
     stream_secret: str = "",
+    backend: AuthBackend | None = None,
 ) -> None:
     """Reconnect loop — keeps stream alive with exponential backoff.
 
@@ -129,7 +133,7 @@ def run_stream_loop(
                 continue
 
         try:
-            _run_stream(router_url, project_id, tool_names, tool_handler, session, stream_secret)
+            _run_stream(router_url, project_id, tool_names, tool_handler, session, stream_secret, backend)
             logger.warning(
                 "Stream ended gracefully (session #%d) | reconnecting immediately",
                 session,
@@ -159,6 +163,7 @@ def _run_stream(
     tool_handler: ToolHandler,
     session: int,
     stream_secret: str = "",
+    backend: AuthBackend | None = None,
 ) -> None:
     """Run a single BiDi stream session."""
     import grpc
@@ -174,7 +179,7 @@ def _run_stream(
         allowed_tenants=(project_id,),
         exp_unix=time.time() + TOKEN_TTL_STREAM,
     )
-    metadata = create_grpc_metadata_with_token(token)
+    metadata = create_grpc_metadata_with_token(token, backend=backend)
 
     channel = create_channel_sync(router_url)
     try:

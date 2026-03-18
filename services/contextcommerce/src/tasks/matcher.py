@@ -52,15 +52,11 @@ def run_matcher_dispatch_task(
 
     async def _execute_graph():
         from contextcore.sdk import RouterClient
-        from contextcore.tokens import mint_service_token
+
+        from src.pim.router_dispatch import get_or_mint_token
 
         # Mint a tenant-restricted token for the task execution
-        token = mint_service_token(
-            token_id="commerce-matcher-huey",
-            permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-            allowed_tenants=(tenant_id,),
-            ttl_s=3600,
-        )
+        token, _ = get_or_mint_token(token_id="commerce-matcher-huey")
 
         async with RouterClient(token=token) as client:
             import time

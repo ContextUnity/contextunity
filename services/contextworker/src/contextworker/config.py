@@ -38,7 +38,7 @@ class WorkerConfig(BaseSettings):
     brain_endpoint: str = Field(
         default="localhost:50051",
         description="ContextBrain gRPC endpoint",
-        validation_alias="CONTEXT_BRAIN_URL",
+        validation_alias="CONTEXTBRAIN_GRPC_URL",
     )
     worker_port: int = Field(
         default=50052,

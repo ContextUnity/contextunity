@@ -104,14 +104,10 @@ def run_stage_api(request):
             elif stage == "normalize":
                 # Trigger Gardener normalization via RouterClient (per-brand)
                 from contextcore.sdk import RouterClient
-                from contextcore.tokens import mint_service_token
 
-                token = mint_service_token(
-                    token_id="commerce-matcher-normalize",
-                    permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-                    allowed_tenants=(tenant_id,),
-                    ttl_s=600,
-                )
+                from src.pim.router_dispatch import get_or_mint_token
+
+                token, _ = get_or_mint_token(request, token_id="commerce-matcher-normalize")
 
                 async def _normalize_brand(brand_name):
                     async with RouterClient(token=token) as client:

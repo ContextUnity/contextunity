@@ -29,19 +29,6 @@ class LogLevel(str, Enum):
     CRITICAL = "CRITICAL"
 
 
-class SigningBackendType(str, Enum):
-    """Supported signing backends.
-
-    - ED25519: Asymmetric local keys (ContextShield Pro)
-    - KMS: Cloud KMS/HSM (ContextShield Enterprise)
-    - HMAC: Symmetric shared secret (ContextUnity Basic - OpenSource)
-    """
-
-    ED25519 = "ed25519"
-    KMS = "kms"
-    HMAC = "hmac"
-
-
 class SharedSecurityConfig(BaseModel):
     """Unified security configuration for ALL ContextUnity services.
 
@@ -49,73 +36,14 @@ class SharedSecurityConfig(BaseModel):
     Services extend with service-specific security fields if needed.
 
     Security flow:
-        Router (Mind)  → SIGNS tokens  (needs private key)
-        Brain (Memory) → VERIFIES only (needs public key)
-        Worker (Hands) → VERIFIES only (needs public key)
+        Open Source   → HmacBackend (CU_PROJECT_SECRET, stdlib only)
+        Enterprise    → SessionTokenBackend (Shield-signed, Ed25519)
 
-    Requires contextshield for Ed25519/KMS backends.
-    Without contextshield, tokens are unsigned (dev mode).
-
-    Environment variables:
-        SECURITY_ENABLED             — enable/disable security enforcement
-        SIGNING_BACKEND              — ed25519 | kms
-        SIGNING_KEY_ID               — active kid for token signing
-        SIGNING_ALLOWED_KIDS         — comma-separated allowlist for rotation
-        SIGNING_PRIVATE_KEY_PATH     — Ed25519 private key (signer only)
-        SIGNING_PUBLIC_KEY_PATH      — Ed25519 public key (verifier)
-        KMS_KEY_RESOURCE             — Cloud KMS key resource name
-        TOKEN_TTL_SECONDS            — default token TTL
-        TOKEN_ISSUER                 — issuer identifier
+    Token signing is ALWAYS active. HmacBackend is the default.
+    Ed25519/KMS backends require contextshield.
     """
 
     model_config = {"extra": "ignore"}
-
-    enabled: bool = Field(
-        default=False,
-        description="Enable security enforcement. Disabled = all access allowed.",
-    )
-
-    # Signing backend selection
-    signing_backend: SigningBackendType = Field(
-        default=SigningBackendType.ED25519,
-        description="Signing backend type: ed25519 (production), kms (enterprise)",
-    )
-    signing_key_id: str = Field(
-        default="ed25519-001",
-        description="Active key identifier (kid) for token signing",
-    )
-    signing_allowed_kids: list[str] = Field(
-        default_factory=list,
-        description=("Allowed kid values for verification (rotation support). Empty = accept any kid."),
-    )
-
-    # Key material references (NOT raw key values!)
-    private_key_path: str = Field(
-        default="",
-        description="Ed25519 private key file path (signer only)",
-    )
-    public_key_path: str = Field(
-        default="",
-        description="Ed25519 public key file path (Phase 1, verifier)",
-    )
-    kms_key_resource: str = Field(
-        default="",
-        description="Cloud KMS key resource name",
-    )
-    shared_secret: str = Field(
-        default="",
-        description="Symmetric shared secret for HMAC backend (open source mode)",
-    )
-
-    # Token defaults
-    token_ttl_seconds: int = Field(
-        default=3600,
-        description="Default token TTL in seconds (1 hour)",
-    )
-    token_issuer: str = Field(
-        default="",
-        description="Token issuer identifier (e.g. 'contextrouter')",
-    )
 
     # Access policies (defaults, services can override)
     read_permission: str = Field(
@@ -178,12 +106,6 @@ class SharedConfig(BaseModel):
     service_version: Optional[str] = Field(
         default=None,
         description="Service version for observability",
-    )
-
-    # Tenant isolation
-    tenant_id: Optional[str] = Field(
-        default=None,
-        description="Default tenant ID for multi-tenant deployments",
     )
 
     # Service discovery (Redis registration)
@@ -251,16 +173,6 @@ def load_shared_config_from_env() -> SharedConfig:
     - OTEL_ENDPOINT: OpenTelemetry collector endpoint
     - SERVICE_NAME: Service name for observability
     - SERVICE_VERSION: Service version
-    - TENANT_ID: Default tenant ID
-    - SECURITY_ENABLED: Enable security enforcement
-    - SIGNING_BACKEND: ed25519 | kms
-    - SIGNING_KEY_ID: Active key identifier
-    - SIGNING_ALLOWED_KIDS: Comma-separated kid allowlist
-    - SIGNING_PRIVATE_KEY_PATH: Ed25519 private key path (signer only)
-    - SIGNING_PUBLIC_KEY_PATH: Ed25519 public key path
-    - KMS_KEY_RESOURCE: Cloud KMS key resource
-    - TOKEN_TTL_SECONDS: Default token TTL
-    - TOKEN_ISSUER: Token issuer
     - GRPC_REUSE_PORT: Enable SO_REUSEPORT (true/false)
 
     Returns:
@@ -268,22 +180,8 @@ def load_shared_config_from_env() -> SharedConfig:
     """
     import os
 
-    # Parse allowed kids list
-    allowed_kids_raw = os.getenv("SIGNING_ALLOWED_KIDS", "")
-    allowed_kids = [k.strip() for k in allowed_kids_raw.split(",") if k.strip()]
-
-    security = SharedSecurityConfig(
-        enabled=os.getenv("SECURITY_ENABLED", "false").lower() in ("true", "1", "yes"),
-        signing_backend=os.getenv("SIGNING_BACKEND", "ed25519"),
-        signing_key_id=os.getenv("SIGNING_KEY_ID", "ed25519-001"),
-        signing_allowed_kids=allowed_kids,
-        private_key_path=os.getenv("SIGNING_PRIVATE_KEY_PATH", ""),
-        public_key_path=os.getenv("SIGNING_PUBLIC_KEY_PATH", ""),
-        kms_key_resource=os.getenv("KMS_KEY_RESOURCE", ""),
-        shared_secret=os.getenv("SIGNING_SHARED_SECRET", ""),
-        token_ttl_seconds=int(os.getenv("TOKEN_TTL_SECONDS", "3600")),
-        token_issuer=os.getenv("TOKEN_ISSUER", ""),
-    )
+    # Security defaults
+    security = SharedSecurityConfig()
 
     return SharedConfig(
         log_level=os.getenv("LOG_LEVEL", "INFO"),
@@ -294,10 +192,9 @@ def load_shared_config_from_env() -> SharedConfig:
         otel_endpoint=os.getenv("OTEL_ENDPOINT"),
         service_name=os.getenv("SERVICE_NAME"),
         service_version=os.getenv("SERVICE_VERSION"),
-        tenant_id=os.getenv("TENANT_ID"),
         grpc_host=os.getenv("GRPC_HOST", "localhost"),
-        router_url=os.getenv("CONTEXT_ROUTER_URL", "localhost:50051"),
-        brain_url=os.getenv("CONTEXT_BRAIN_URL", "localhost:50051"),
+        router_url=os.getenv("CONTEXTROUTER_GRPC_URL", "localhost:50051"),
+        brain_url=os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051"),
         security=security,
     )
 
@@ -321,7 +218,6 @@ def get_core_config() -> SharedConfig:
 __all__ = [
     "SharedConfig",
     "SharedSecurityConfig",
-    "SigningBackendType",
     "LogLevel",
     "load_shared_config_from_env",
     "get_core_config",

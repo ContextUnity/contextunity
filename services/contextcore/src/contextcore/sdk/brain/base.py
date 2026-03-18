@@ -61,8 +61,8 @@ class BrainClientBase:
             token: Optional ContextToken for authorization
         """
 
-        self.mode = mode or os.getenv("CONTEXT_BRAIN_MODE", "grpc")
-        self.host = host or os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+        self.mode = mode or os.getenv("CONTEXTBRAIN_MODE", "grpc")
+        self.host = host or os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
         self.token = token
         self._stub = None
         self._commerce_stub = None
@@ -93,9 +93,11 @@ class BrainClientBase:
             List of (key, value) tuples for gRPC metadata
         """
         from contextcore import create_grpc_metadata_with_token
+        from contextcore.signing import get_signing_backend
 
         actual_token = self.token() if callable(self.token) else self.token
-        return create_grpc_metadata_with_token(actual_token)
+        backend = get_signing_backend()
+        return create_grpc_metadata_with_token(actual_token, backend=backend)
 
     async def __aenter__(self):
         return self

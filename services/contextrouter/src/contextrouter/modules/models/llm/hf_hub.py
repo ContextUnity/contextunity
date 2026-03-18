@@ -53,12 +53,18 @@ class HuggingFaceHubLLM(BaseModel):
         self._task = (task or "text-generation").strip() or "text-generation"
 
         api_key = config.hf_hub.api_key or ""
-        base_url = config.hf_hub.base_url or "https://api-inference.huggingface.co/v1"
+        base_url = config.hf_hub.base_url
+
+        # huggingface_hub throws ValueError if both model and base_url are provided
+        hf_kwargs = {}
+        if base_url:
+            hf_kwargs["base_url"] = base_url
+        else:
+            hf_kwargs["model"] = self._model_name
 
         self._client = AsyncInferenceClient(
-            model=self._model_name,
             token=(api_key or None),
-            base_url=(base_url if base_url else None),
+            **hf_kwargs,
             **kwargs,
         )
 

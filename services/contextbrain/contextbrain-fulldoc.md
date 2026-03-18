@@ -273,8 +273,7 @@ This calls `token.can_access_tenant(tenant_id)` and aborts with `PERMISSION_DENI
 
 ```python
 interceptors = [
-    TokenValidationInterceptor(security_config),  # Extract & validate token
-    BrainPermissionInterceptor(security_config),   # Check RPC permissions
+    BrainPermissionInterceptor(),   # Check RPC permissions
 ]
 ```
 
@@ -841,17 +840,6 @@ from contextrouter.modules.ingestion.rag import load_config, preprocess_to_clean
 
 cfg = load_config()
 preprocess_to_clean_text(config=cfg, only_types=["book", "video"], overwrite=True)
-```
-
-### Flow-based usage (via FlowManager)
-
-The ingestion stages can also be used as transformers in a Flow:
-
-```toml
-[flows.ingestion_rag]
-source = "file"
-logic = ["ingestion.preprocess", "ingestion.taxonomy", "ingestion.graph", "ingestion.shadow"]
-sink = "vertex"
 ```
 
 ## Architecture

@@ -105,7 +105,7 @@ class ProxyService:
         self._masking_config = masking_config
         self._config = config or get_config()
         self._persona_engine = persona_engine or PersonaEngine()
-        self._key_ttl = self._config.token_ttl_seconds
+        self._key_ttl = self._config.session_key_ttl_seconds
 
         # Per-session anonymizers (session_id → Anonymizer)
         self._sessions: dict[str, Anonymizer] = {}
@@ -267,7 +267,7 @@ class ProxyService:
         """Destroy sessions older than max_age.
 
         Args:
-            max_age_seconds: Max session age. Default: token_ttl_seconds.
+            max_age_seconds: Max session age. Default: session_key_ttl_seconds.
 
         Returns:
             Number of sessions destroyed.

@@ -40,9 +40,43 @@ async def test_enricher_graph_execution_mocked(graph):
         "save_enriched_product": {"success": True},
     }.get(tool, {})
 
-    with patch(
-        "contextrouter.service.stream_executors.get_stream_executor_manager",
-        return_value=mock_manager,
+    # Mock ModelRegistry to return deterministic outputs, preventing real API calls
+    mock_llm = AsyncMock()
+
+    async def mock_generate(req):
+        from contextrouter.modules.models.types import ModelResponse, ProviderInfo
+
+        sys_text = req.system.lower()
+
+        if "seo metadata" in sys_text:
+            text = '{"meta_title": "test", "meta_description": "test", "slug": "test"}'
+        elif "description" in sys_text:
+            text = "<p>Test description</p>"
+        elif "encyclopedia entries" in sys_text:
+            text = '{"content": "a waterproof fabric"}'
+        elif "product attributes" in sys_text:
+            text = '[{"name": "Material", "value": "Nylon"}]'
+        elif "taxonomy" in sys_text or "products" in sys_text or "dealer" in sys_text:
+            text = '[{"brand": "Arc\'Teryx", "name": "GORE-TEX Alpha Jacket", "id": 123}]'
+        else:
+            # Fallback for NER technologies
+            text = '["GORE-TEX"]'
+
+        return ModelResponse(
+            text=text,
+            raw_provider=ProviderInfo(provider="mock", model_name="mock", model_key="mock"),
+        )
+
+    mock_llm.generate.side_effect = mock_generate
+
+    with (
+        patch(
+            "contextrouter.service.stream_executors.get_stream_executor_manager",
+            return_value=mock_manager,
+        ),
+        patch(
+            "contextrouter.modules.models.registry.model_registry.create_llm", return_value=mock_llm
+        ),
     ):
         initial_state = {
             "tenant_id": "test_tenant",

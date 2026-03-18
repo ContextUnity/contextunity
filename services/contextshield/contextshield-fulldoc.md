@@ -181,7 +181,7 @@ Tools are auto-registered when `contextshield` is installed:
 - `check_compliance` — Posture audit
 - `audit_event` — Log security events
 
-Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_HOST`).
+Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_URL`).
 
 ### As Middleware
 
@@ -221,10 +221,11 @@ Environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CONTEXTSHIELD_SIGNING_BACKEND` | `ed25519` | Signing backend |
+| `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
+| `SHIELD_DB_PATH` | `/opt/contextshield/data/shield.db` | Path to Shield's local database |
 | `CONTEXTSHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
 | `CONTEXTSHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
-| `CONTEXTSHIELD_GRPC_HOST` | — | gRPC service address |
+| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |
 
 ---
 

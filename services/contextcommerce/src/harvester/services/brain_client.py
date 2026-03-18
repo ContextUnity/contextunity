@@ -47,7 +47,9 @@ class BrainTaxonomyClient:
         self.mode = mode or getattr(settings, "BRAIN_CLIENT_MODE", "db")
         self.brain_url = get_brain_endpoint()
         self.brain_db_url = getattr(settings, "BRAIN_DATABASE_URL", "")
-        self.tenant_id = getattr(settings, "TENANT_ID", "default")
+        from contextcore.sdk.identity import get_tenant_id
+
+        self.tenant_id = get_tenant_id() or "default"
         self.embedding_model = getattr(settings, "EMBEDDING_MODEL", "nomic-embed-text")
 
     def search_taxonomy(self, domain: str, query: str, threshold: float = 0.8) -> Optional[TaxonomyMatch]:
@@ -141,7 +143,7 @@ class BrainTaxonomyClient:
         Uses ContextRouter or falls back to local embedding model.
         """
         # Try ContextRouter first
-        router_url = getattr(settings, "CONTEXT_ROUTER_URL", "")
+        router_url = getattr(settings, "CONTEXTROUTER_GRPC_URL", "")
         if router_url:
             try:
                 import httpx

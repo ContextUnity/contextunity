@@ -27,7 +27,7 @@ class WorkshopConfig(BaseSettings):
     """Workshop MCP server configuration.
 
     Environment variables:
-        CONTEXT_BRAIN_URL: Brain gRPC endpoint (default: localhost:50051)
+        CONTEXTBRAIN_GRPC_URL: Brain gRPC endpoint (default: localhost:50051)
         MONOREPO_ROOT: Path to ContextUnity monorepo root (auto-detected)
         MCP_PORT: Port for streamable-http mode (default: 8302)
         BRAIN_TENANT: Tenant ID for documentation storage in Brain (default: workshop)
@@ -35,7 +35,7 @@ class WorkshopConfig(BaseSettings):
 
     context_brain_url: str = Field(
         default="localhost:50051",
-        alias="CONTEXT_BRAIN_URL",
+        alias="CONTEXTBRAIN_GRPC_URL",
         description="Brain gRPC endpoint",
     )
     monorepo_root: str = Field(

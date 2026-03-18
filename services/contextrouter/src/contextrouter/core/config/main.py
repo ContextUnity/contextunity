@@ -194,10 +194,10 @@ class Config(BaseModel):
         """Resolve all external service endpoints once at startup.
 
         Strategy per service (env var → Redis auto-discovery → default):
-          - brain:  BRAIN_GRPC_ENDPOINT / CONTEXT_BRAIN_URL → Redis "brain" → localhost:50051
-          - worker: CONTEXT_WORKER_URL → Redis "worker" → localhost:50052
-          - zero:   CONTEXTZERO_GRPC_HOST → Redis "zero" → "" (optional)
-          - shield: CONTEXTSHIELD_GRPC_HOST → Redis "shield" → "" (optional)
+          - brain:  CONTEXTBRAIN_GRPC_URL / BRAIN_GRPC_ENDPOINT → Redis "brain" → localhost:50051
+          - worker: CONTEXTWORKER_GRPC_URL → Redis "worker" → localhost:50052
+          - zero:   CONTEXTZERO_GRPC_URL → Redis "zero" → "" (optional)
+          - shield: CONTEXTSHIELD_GRPC_URL → Redis "shield" → "" (optional)
         """
         from contextcore.discovery import resolve_service_endpoint
 
@@ -315,7 +315,7 @@ class Config(BaseModel):
         # Brain configuration
         if v := get_env("BRAIN_MODE"):
             self.brain.mode = v.lower()
-        if v := (get_env("BRAIN_GRPC_ENDPOINT") or get_env("CONTEXT_BRAIN_URL")):
+        if v := (get_env("CONTEXTBRAIN_GRPC_URL") or get_env("BRAIN_GRPC_ENDPOINT")):
             self.brain.grpc_endpoint = v
 
         # Router server & external services
@@ -325,11 +325,11 @@ class Config(BaseModel):
             self.router.instance_name = v
         if v := get_env("ROUTER_TENANTS"):
             self.router.tenants = [t.strip() for t in v.split(",") if t.strip()]
-        if v := get_env("CONTEXT_WORKER_URL"):
+        if v := get_env("CONTEXTWORKER_GRPC_URL"):
             self.router.worker_grpc_endpoint = v
-        if v := get_env("CONTEXTZERO_GRPC_HOST"):
+        if v := (get_env("CONTEXTZERO_GRPC_URL") or get_env("CONTEXTZERO_GRPC_HOST")):
             self.router.contextzero_grpc_host = v
-        if v := get_env("CONTEXTSHIELD_GRPC_HOST"):
+        if v := (get_env("CONTEXTSHIELD_GRPC_URL") or get_env("CONTEXTSHIELD_GRPC_HOST")):
             self.router.contextshield_grpc_host = v
         if v := get_env("GCS_DEFAULT_BUCKET"):
             self.router.gcs_default_bucket = v
@@ -422,12 +422,8 @@ class Config(BaseModel):
 
         shared_config = get_shared_core_config()
 
-        if shared_config.security.enabled is not None:
-            self.security.enabled = shared_config.security.enabled
-        if private_key_path := get_env("CONTEXTROUTER_PRIVATE_KEY_PATH"):
-            self.security.private_key_path = private_key_path
-        if env_name := (get_env("CONTEXTROUTER_ENVIRONMENT") or get_env("ENVIRONMENT")):
-            self.security.environment = env_name.lower()
+        # Security: private_key_path and environment removed — signing is
+        # handled by contextcore.signing backends (auto-detected).
 
         # Redis configuration (from shared core)
         if shared_config.redis_url:

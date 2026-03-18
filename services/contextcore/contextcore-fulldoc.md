@@ -58,8 +58,8 @@ src/contextcore/
 ├── logging.py               ← setup_logging, get_context_unit_logger, safe_preview
 ├── interfaces.py            ← BaseTransformer, Transformer (ABC)
 │
-├── security.py              ← SecurityGuard, TokenValidationInterceptor
-├── signing.py               ← SigningBackend protocol, SignedPayload, UnsignedBackend
+├── security.py              ← SecurityGuard
+├── signing.py               ← SigningBackend protocol, HmacBackend (stdlib-only)
 ├── token_utils.py           ← Token extraction (gRPC/HTTP), serialization, forwarding
 ├── discovery.py             ← ServiceInfo, register/deregister/discover via Redis
 ├── exceptions.py            ← ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
@@ -264,7 +264,6 @@ if result.blocked:
 
 - **Token validation** — always available via contextcore
 - **Shield firewall** — auto-activates when `contextshield` is installed
-- **TokenValidationInterceptor** — gRPC server interceptor for automatic token validation
 
 ### Token Utilities (`token_utils.py`)
 
@@ -295,22 +294,28 @@ interceptor = TokenMetadataInterceptor(token)
 
 ### Signing (`signing.py`)
 
-Defines the `SigningBackend` protocol. Actual implementations are in `contextshield`:
+Defines the `SigningBackend` protocol. Security is always on — auto-detected from environment:
 
-- `UnsignedBackend` — plaintext fallback (development)
-- `SignedPayload` — wire format dataclass
-- Production backends: Ed25519, Cloud KMS (via contextshield)
-- Open Source backend: HMAC-SHA256 (via contextcore `SIGNING_BACKEND=hmac` + `SIGNING_SHARED_SECRET`)
+- `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
+- `CONTEXTSHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
+- `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
+- No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
+- Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
 
 ### Open Source Token Minting (`cli/mint.py`)
 
-ContextCore provides a built-in CLI for minting HMAC-signed tokens in Open Source deployments (without requiring `contextshield`):
+ContextCore provides a built-in CLI for generating project secrets and minting HMAC-signed tokens:
 
 ```bash
-SIGNING_BACKEND=hmac SIGNING_SHARED_SECRET="super-secret-123" \
-uv run python -m contextcore.cli.mint \
+# Generate a new CU_PROJECT_SECRET
+uv run python -m contextcore.cli.mint hmac
+
+# Mint a token for a specific tenant
+CU_PROJECT_SECRET="your-secret-here" \
+uv run python -m contextcore.cli.mint token \
+  --project-id "nszu" \
   --tenant "nszu" \
-  --permissions "tools:register:nszu,tools:execute" \
+  --permissions "tools:register,tools:execute" \
   --ttl 31536000
 ```
 
@@ -470,14 +475,15 @@ config = SharedConfig(
 | `OTEL_ENDPOINT` | str | None | OTLP collector URL |
 | `TENANT_ID` | str | None | Default tenant identifier |
 
-### Security Configuration (nested)
+### Security Configuration
 
-`SharedConfig.security` contains signing and token settings:
+Security is always on — no toggle needed. Backend is auto-detected from environment:
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `SECURITY_ENABLED` | bool | false | Enable token validation |
-| `SIGNING_BACKEND` | str | unsigned | `unsigned`, `hmac`, `ed25519`, or `kms` |
+| `CU_PROJECT_SECRET` | str | None | HMAC secret (Open Source mode) |
+| `CONTEXTSHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
+| `REDIS_SECRET_KEY` | str | false | Redis encryption key (false = disabled) |
 | `TOKEN_TTL_SECONDS` | int | 3600 | Token time-to-live |
 | `READ_PERMISSION` | str | brain:read | Default read permission |
 | `WRITE_PERMISSION` | str | brain:write | Default write permission |
@@ -576,8 +582,8 @@ uv run pytest --cov=contextcore --cov-report=html
 | `permissions.py` | ~300 | Permission constants, access checkers, ToolPolicy |
 | `config.py` | ~330 | SharedConfig, SharedSecurityConfig, LogLevel |
 | `logging.py` | ~200 | Structured logging, secret redaction |
-| `security.py` | ~360 | SecurityGuard, TokenValidationInterceptor |
-| `signing.py` | ~200 | SigningBackend protocol, UnsignedBackend |
+| `security.py` | ~360 | SecurityGuard |
+| `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |
 | `exceptions.py` | ~320 | Error hierarchy, ErrorRegistry, gRPC error handlers |

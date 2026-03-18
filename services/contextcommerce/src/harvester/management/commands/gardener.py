@@ -61,18 +61,11 @@ class Command(BaseCommand):
                     self.stdout.write(self.style.SUCCESS(f"Cleared {len(updated)} oscar products."))
 
         from contextcore.sdk import RouterClient
-        from contextcore.tokens import mint_service_token
-        from django.conf import settings
+
+        from src.pim.router_dispatch import get_or_mint_token
 
         async def _run():
-            tenant_id = getattr(settings, "CU_TENANT_ID", "traverse")
-            # Mint an explicit per-tenant token as requested by architectural rules
-            token = mint_service_token(
-                token_id="commerce-gardener-cli",
-                permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-                allowed_tenants=(tenant_id,),
-                ttl_s=3600,
-            )
+            token, tenant_id = get_or_mint_token(token_id="commerce-gardener-cli")
             self.stdout.write(f"Connecting to Router (Brand: {brand}, Source: {source}, Tenant: {tenant_id})...")
 
             async with RouterClient(token=token) as client:

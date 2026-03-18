@@ -35,11 +35,12 @@ class Ed25519Backend:
     """Ed25519 asymmetric signing backend.
 
     Signer mode: provide private_key_path (can also verify).
-    Verifier mode: provide only public_key_path (cannot sign).
+    Verifier mode: provide public_key_path OR public_key_b64 (cannot sign).
 
     Args:
         private_key_path: Path to PEM-encoded Ed25519 private key (signer only).
         public_key_path: Path to PEM-encoded Ed25519 public key (verifier).
+        public_key_b64: Base64-encoded DER public key bytes (verifier, from Redis/Shield).
         kid: Key identifier for rotation support.
     """
 
@@ -48,6 +49,7 @@ class Ed25519Backend:
         *,
         private_key_path: str | None = None,
         public_key_path: str | None = None,
+        public_key_b64: str | None = None,
         kid: str = "ed25519-001",
     ) -> None:
         self._kid = kid
@@ -61,9 +63,15 @@ class Ed25519Backend:
             logger.info("Ed25519Backend: loaded private key (SIGNER mode), kid=%s", kid)
         elif public_key_path:
             self._public_key = self._load_public_key(public_key_path)
-            logger.info("Ed25519Backend: loaded public key (VERIFIER mode), kid=%s", kid)
+            logger.info("Ed25519Backend: loaded public key from file (VERIFIER mode), kid=%s", kid)
+        elif public_key_b64:
+            self._public_key = self._load_public_key_b64(public_key_b64)
+            logger.info("Ed25519Backend: loaded public key from b64 (VERIFIER mode), kid=%s", kid)
         else:
-            raise ValueError("Ed25519Backend requires either private_key_path (signer) or public_key_path (verifier)")
+            raise ValueError(
+                "Ed25519Backend requires private_key_path (signer), "
+                "public_key_path (verifier from file), or public_key_b64 (verifier from b64)"
+            )
 
     @property
     def algorithm(self) -> str:
@@ -213,6 +221,15 @@ class Ed25519Backend:
         key = serialization.load_pem_public_key(pem_data)
         if not isinstance(key, Ed25519PublicKey):
             raise ValueError(f"Key at {path} is not Ed25519")
+        return key
+
+    @staticmethod
+    def _load_public_key_b64(public_key_b64: str) -> Ed25519PublicKey:
+        """Load Ed25519 public key from base64-encoded DER bytes."""
+        der_bytes = base64.b64decode(public_key_b64)
+        key = serialization.load_der_public_key(der_bytes)
+        if not isinstance(key, Ed25519PublicKey):
+            raise ValueError("Provided key is not Ed25519")
         return key
 
 

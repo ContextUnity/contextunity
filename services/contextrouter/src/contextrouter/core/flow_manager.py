@@ -40,10 +40,7 @@ class FlowManager:
         self._transformers = transformer_registry
         self._providers = provider_registry
         self._config = config or get_core_config()
-        self._token_builder = token_builder or TokenBuilder(
-            enabled=self._config.security.enabled,
-            private_key_path=self._config.security.private_key_path,
-        )
+        self._token_builder = token_builder or TokenBuilder()
         self._access = access_manager or AccessManager(
             config=self._config, token_builder=self._token_builder
         )

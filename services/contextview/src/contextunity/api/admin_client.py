@@ -42,7 +42,10 @@ class AdminClient:
         """Build gRPC metadata with token if available."""
         if self._token is None:
             return None
-        return create_grpc_metadata_with_token(self._token)
+        from contextcore.signing import get_signing_backend
+
+        backend = get_signing_backend()
+        return create_grpc_metadata_with_token(self._token, backend=backend)
 
     async def get_service_health(self) -> ContextUnit:
         """Get health status of all services."""

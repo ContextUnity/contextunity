@@ -62,7 +62,7 @@ class WorkerClient:
         """
 
         self.mode = mode or os.getenv("CONTEXT_WORKER_MODE", "grpc")
-        self.host = host or os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
+        self.host = host or os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
         self.temporal_host = os.getenv("TEMPORAL_HOST", "localhost:7233")
         self.token = token
         self._stub = None
@@ -82,9 +82,11 @@ class WorkerClient:
             List of (key, value) tuples for gRPC metadata
         """
         from contextcore import create_grpc_metadata_with_token
+        from contextcore.signing import get_signing_backend
 
         actual_token = self.token() if callable(self.token) else self.token
-        return create_grpc_metadata_with_token(actual_token)
+        backend = get_signing_backend()
+        return create_grpc_metadata_with_token(actual_token, backend=backend)
 
     async def start_workflow(self, unit: ContextUnit) -> ContextUnit:
         """Start a durable workflow via Temporal.

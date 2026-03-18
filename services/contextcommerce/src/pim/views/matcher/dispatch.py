@@ -1,6 +1,6 @@
 import threading
+import time
 
-from contextcore.token_utils import extract_token_from_http_request
 from django.http import JsonResponse
 from rest_framework.decorators import api_view
 
@@ -20,21 +20,11 @@ def dispatch_workflow_api(request):
         target_brand = body.get("target_brand", "")
         force_not_matched = body.get("force_not_matched", False)
 
-        # Try HTTP token first (API clients), fallback to service token (PIM UI)
-        token = extract_token_from_http_request(request)
-        if not token:
-            from contextcore.tokens import mint_service_token
-            from django.conf import settings
+        from django.conf import settings
 
-            tenant_id = getattr(settings, "CU_TENANT_ID", "traverse")
-            token = mint_service_token(
-                token_id="commerce-matcher-view",
-                permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-                allowed_tenants=(tenant_id,),
-                ttl_s=3600,
-            )
-        else:
-            tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
+        from src.pim.router_dispatch import get_or_mint_token
+
+        token, tenant_id = get_or_mint_token(request, token_id="commerce-matcher")
 
         def _run_in_background():
             import asyncio
@@ -43,8 +33,6 @@ def dispatch_workflow_api(request):
                 from contextcore.sdk import RouterClient
 
                 async with RouterClient(token=token) as client:
-                    from django.conf import settings
-
                     resp = await client.execute_agent(
                         graph_name="rlm_bulk_matcher",
                         payload={
@@ -68,8 +56,6 @@ def dispatch_workflow_api(request):
                 traceback.print_exc()
                 # Report error to progress store so UI stops spinning
                 try:
-                    import time
-
                     from src.mcp.tools._matcher_progress import append_event, get_latest_run_id
 
                     rid = get_latest_run_id()

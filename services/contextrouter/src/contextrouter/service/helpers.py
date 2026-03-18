@@ -88,4 +88,37 @@ def check_security_scopes(
     return True
 
 
-__all__ = ["parse_unit", "make_response", "check_security_scopes"]
+def router_error_response_factory(request: Any, context: Any, error: Exception) -> bytes:
+    """Factory to create standardized ContextUnit error responses for Router.
+
+    Used with contextcore.exceptions.grpc_error_handler to prevent gRPC aborts
+    and instead return standard ContextUnity protocol payloads to clients.
+    """
+    if isinstance(error, ValueError):
+        error_type = "validation"
+    elif isinstance(error, PermissionError):
+        error_type = "permission_denied"
+    else:
+        # e.g., 'SecurityError', 'ConfigurationError', etc.
+        error_type = type(error).__name__
+
+    try:
+        unit = parse_unit(request)
+        trace_id = str(unit.trace_id)
+        provenance = list(unit.provenance) + ["router:error"]
+        security = unit.security
+    except Exception:
+        # Fallback if request is malformed
+        trace_id = str(uuid.uuid4())
+        provenance = ["router:error"]
+        security = None
+
+    return make_response(
+        payload={"error": str(error) or repr(error), "error_type": error_type},
+        trace_id=trace_id,
+        provenance=provenance,
+        security=security,
+    )
+
+
+__all__ = ["parse_unit", "make_response", "check_security_scopes", "router_error_response_factory"]

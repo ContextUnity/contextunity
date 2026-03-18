@@ -98,9 +98,9 @@ class ContextTokenAuthTests(TestCase):
             security=SecurityScopes(read=[], write=[]),
         )
 
-        # Without token, verify_unit_access returns True in dev mode
-        # (see auth.py - allows if no token in development)
-        self.assertTrue(verify_unit_access(unit, None, "read"))
+        # With no token, verify_unit_access raises PermissionError (fail-closed security model)
+        with self.assertRaises(PermissionError):
+            verify_unit_access(unit, None, "read")
 
 
 class BrainClientTests(TestCase):

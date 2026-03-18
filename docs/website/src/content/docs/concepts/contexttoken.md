@@ -99,7 +99,7 @@ ContextUnity enforces security at three independent layers:
 ### Layer 1 — Token Validation Interceptor
 Every gRPC call must include a valid token in metadata. The interceptor:
 - Extracts the token from gRPC metadata
-- Verifies the cryptographic signature (Ed25519 or KMS via ContextShield, or HMAC via ContextCore)
+- Verifies the cryptographic signature (HmacBackend or SessionTokenBackend — auto-detected)
 - Checks `is_expired()`
 - Rejects unsigned/expired/malformed tokens
 
@@ -138,13 +138,13 @@ admin_token.can_access_tenant("any_tenant")  # ✅ True
 
 ## Signing Backends
 
+Security is **always on** — the backend is auto-detected from environment:
+
 | Backend | Use Case | Configuration |
 |---------|----------|---------------|
-| **HMAC** | OpenSource, single-server | `SIGNING_BACKEND=hmac`, `SIGNING_SHARED_SECRET` |
-| **Ed25519** | Production, self-hosted | `SIGNING_BACKEND=ed25519`, key file paths |
-| **Cloud KMS** | Enterprise (via ContextShield) | `SIGNING_BACKEND=kms`, `KMS_KEY_RESOURCE` |
-| **Disabled** | Testing only | `SECURITY_ENABLED=false` |
+| **HmacBackend** | Open Source, per-project | `CU_PROJECT_SECRET` (auto-detected) |
+| **SessionTokenBackend** | Enterprise (via ContextShield) | `CONTEXTSHIELD_GRPC_URL` (auto-detected) |
 
-:::caution
-When `SECURITY_ENABLED=false`, all access checks are bypassed. Never use this in production.
+:::note
+There is no way to disable security. `set_signing_backend()` is called once at bootstrap, and `get_signing_backend()` returns the cached singleton for all subsequent operations.
 :::

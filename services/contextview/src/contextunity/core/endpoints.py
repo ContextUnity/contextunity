@@ -15,7 +15,7 @@ _brain_endpoint: Optional[str] = None
 def get_brain_endpoint() -> str:
     """Get the resolved Brain endpoint (cached after first call).
 
-    Resolution: Django settings.CONTEXT_BRAIN_URL → Redis "brain" → localhost:50051
+    Resolution: CONTEXTBRAIN_GRPC_URL (via Django settings) → Redis "brain" → localhost:50051
     """
     global _brain_endpoint
     if _brain_endpoint is not None:
@@ -24,7 +24,7 @@ def get_brain_endpoint() -> str:
     from contextcore.discovery import resolve_service_endpoint
     from django.conf import settings
 
-    configured = getattr(settings, "CONTEXT_BRAIN_URL", "")
+    configured = getattr(settings, "CONTEXTBRAIN_GRPC_URL", "")
 
     _brain_endpoint = resolve_service_endpoint(
         "brain",

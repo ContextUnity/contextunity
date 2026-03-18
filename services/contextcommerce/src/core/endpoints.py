@@ -18,7 +18,7 @@ def get_brain_endpoint() -> str:
     """Get the resolved Brain endpoint.
 
     Resolution order (once, cached):
-    1. CONTEXT_BRAIN_URL from Django settings
+    1. CONTEXTBRAIN_GRPC_URL from Django settings
     2. Redis auto-discovery for service_type="brain"
     3. Default: localhost:50051
     """
@@ -33,7 +33,7 @@ def get_brain_endpoint() -> str:
     try:
         from django.conf import settings
 
-        configured = getattr(settings, "CONTEXT_BRAIN_URL", "")
+        configured = getattr(settings, "CONTEXTBRAIN_GRPC_URL", "")
     except Exception:
         pass
 

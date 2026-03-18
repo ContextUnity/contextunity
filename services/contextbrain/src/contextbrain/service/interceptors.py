@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from contextcore.permissions import Permissions
 from contextcore.security import (
-    EnforcementMode,
     ServicePermissionInterceptor,
 )
 
@@ -54,15 +53,15 @@ class BrainPermissionInterceptor(ServicePermissionInterceptor):
 
     Usage::
 
-        interceptor = BrainPermissionInterceptor(enforcement=EnforcementMode.WARN)
+        interceptor = BrainPermissionInterceptor()
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, enforcement: EnforcementMode | None = None) -> None:
+    def __init__(self, *, shield_url: str = "") -> None:
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Brain",
-            enforcement=enforcement,
+            shield_url=shield_url,
         )
 
 

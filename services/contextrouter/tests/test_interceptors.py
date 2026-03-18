@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import contextcore.router_pb2 as router_pb2
 from contextcore.permissions import Permissions
-from contextcore.security import EnforcementMode
 
 from contextrouter.service.interceptors import (
     RPC_PERMISSION_MAP,
@@ -54,6 +53,7 @@ class TestRPCPermissionMap:
             "ExecuteDispatcher",
             "StreamDispatcher",
             "RegisterTools",
+            "RegisterManifest",
             "DeregisterTools",
             "ToolExecutorStream",
         }
@@ -70,7 +70,7 @@ class TestRPCPermissionMap:
 
     def test_registration_rpcs_require_register(self):
         """Registration RPCs should require register permission."""
-        reg_rpcs = ["RegisterTools", "DeregisterTools", "ToolExecutorStream"]
+        reg_rpcs = ["RegisterTools", "RegisterManifest", "DeregisterTools", "ToolExecutorStream"]
         for rpc in reg_rpcs:
             perm = RPC_PERMISSION_MAP[rpc]
             assert ":register" in perm, f"{rpc} should require register, got {perm}"
@@ -135,18 +135,6 @@ class TestProtoPermissionCoverage:
 
 class TestRouterPermissionInterceptor:
     """Test interceptor construction."""
-
-    def test_warn_by_default(self):
-        interceptor = RouterPermissionInterceptor()
-        assert interceptor._mode == EnforcementMode.WARN
-
-    def test_enforce_mode(self):
-        interceptor = RouterPermissionInterceptor(enforcement=EnforcementMode.ENFORCE)
-        assert interceptor._mode == EnforcementMode.ENFORCE
-
-    def test_warn_mode(self):
-        interceptor = RouterPermissionInterceptor(enforcement=EnforcementMode.WARN)
-        assert interceptor._mode == EnforcementMode.WARN
 
     def test_service_name(self):
         interceptor = RouterPermissionInterceptor()

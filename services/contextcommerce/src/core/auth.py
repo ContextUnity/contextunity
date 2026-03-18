@@ -22,7 +22,7 @@ def verify_unit_access(unit: ContextUnit, token: Optional[ContextToken], operati
 
     Args:
         unit: ContextUnit to check access for
-        token: ContextToken to verify (None = no restrictions if security disabled)
+        token: ContextToken to verify (None raises PermissionError — security is always enforced)
         operation: "read" or "write"
 
     Returns:
@@ -32,9 +32,7 @@ def verify_unit_access(unit: ContextUnit, token: Optional[ContextToken], operati
         PermissionError: If token is required but missing or lacks permission
     """
     if token is None:
-        # In development, allow if no token (security disabled)
-        # In production, this should raise PermissionError
-        return True
+        raise PermissionError("Missing token: security is always enforced")
 
     if token.is_expired():
         raise PermissionError("Token expired")

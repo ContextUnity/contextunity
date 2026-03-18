@@ -4,52 +4,54 @@ overview: Створити один canonical master-plan для уніфіка�
 todos:
   - id: verify-runtime-boundary
     content: "Зафіксувати canonical runtime boundary: `contextcore` contracts + `contextrouter` registration/stream execution + tenant/project ownership"
-    status: pending
+    status: done
   - id: catalog-integration-patterns
     content: Зафіксувати 4 наявні стилі інтеграції (`nszu`, `traverse`, `pinkpony`, `tagrai`) як вхідні archetypes для canonical project contract
-    status: pending
+    status: done
   - id: define-project-schema
     content: Спроєктувати `ContextUnityProject` schema та projection model для Router/Commerce/Worker/env/tasks без дублювання runtime semantics
-    status: pending
+    status: done
   - id: formalize-bidi-execution
     content: Зафіксувати BiDi federated execution як first-class project execution boundary через Router graphs
-    status: pending
+    status: done
   - id: router-extension-unification
     content: Уніфікувати conceptual model для `RegisterTools`, plugin manifests, dev overrides та embedded Router usage навколо одного runtime contract
-    status: pending
+    status: done
   - id: reframe-workshop-role
     content: Переформулювати `ContextWorkshop` як optional declarative/compiler layer і майбутній Integration Studio поверх canonical project contract
-    status: pending
+    status: done
   - id: move-second-wave-drift
     content: Перенести або пере-класифікувати наступну хвилю drifting plans (`high_runtime_dispatcher_and_sandboxes`, `service-mesh-plan`) і проставити dependency notes в суміжних планах
-    status: pending
+    status: done
   - id: service-boundary-remediation
     content: Скласти backlog архітектурних змін у `contextcore`, `contextrouter`, `contextcommerce` для усунення tenant/path/startup antipatterns
-    status: pending
+    status: done
   - id: publish-updated-integration-model
     content: Оновити master-plan і docs так, щоб onboarding нового проєкту пояснювався через один прозорий контракт без project-specific bootstrap
-    status: pending
+    status: done
+    notes: "docs/projects.md updated to describe manifest-driven onboarding flow. NSZU migrated to ProjectBootstrapConfig.from_env() as reference. Post-migration cleanup note updated."
   - id: target-schema-spec
     content: Оформити окрему `v1alpha Target Schema spec` з allowed sections, enums, validation rules і semantic constraints
-    status: pending
+    status: done
   - id: migration-overlay-spec
     content: Оформити окремий `Migration Overlay` format для existing projects без змішування з stable ContextUnity contract
-    status: pending
+    status: done
   - id: project-overlay-mapping
     content: Прогнати `nszu`, `traverse`, `pinkpony`, `tagrai` через `Target Schema + Migration Overlay` і зафіксувати exact gaps
-    status: pending
+    status: done
+    notes: "NSZU: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with contextcore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct contextrouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
   - id: bidi-spec
     content: Винести `BiDi federated execution` в окремий mini-spec як first-class execution boundary для project-owned tools
-    status: pending
+    status: done
   - id: worker-adoption-spec
     content: Зафіксувати `Worker adoption model` як maturity ladder (`disabled`, `trigger-only`, `durable-orchestrator`) з contract semantics
-    status: pending
+    status: done
   - id: workshop-refresh
     content: Переосмислити `Workshop` тільки після стабілізації schema, migration overlay, BiDi spec і Worker model
     status: pending
   - id: project-migration-sequence
     content: Розписати послідовну міграцію `nszu` -> `traverse` -> `pinkpony` -> `tagrai` з причинами такого порядку
-    status: pending
+    status: done
   - id: code-verified-current-state
     content: Зафіксувати code-verified поточний стан кожного проекту (зокрема pinkpony direct Temporal, traverse zero Worker, tagrai 25+ deep imports)
     status: done
@@ -71,13 +73,19 @@ todos:
   - id: health-readiness-testing
     content: Додати operational contracts — health probes, readiness checks, manifest validation, testing mode
     status: done
+  - id: pilot-nszu-traverse
+    content: "Пілотна міграція nszu (remote-router) та traverse (commerce-overlay)"
+    status: pending
+  - id: pilot-pinkpony-tagrai
+    content: "Міграція pinkpony та tagrai, після чого оновлення Workshop UX"
+    status: pending
 isProject: false
 ---
 
 # Unified ContextUnity Project Integration Plan
 
 **Related Plans:**
-- [Execution Strategy, Complexity & Testing Plan](file:///home/oleksii/Projects/contextunity/plans/unified_project_manifest_execution_strategy.plan.md)
+- [Security: Per-Project Signing & Token Isolation](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)
 
 
 ## Goal
@@ -242,8 +250,11 @@ isProject: false
   - owns canonical public runtime contracts, versioning, permission semantics, tenant identity rules, discovery and registry primitives;
   - if needed, owns only the pure data model for project manifest, not compiler/deployment logic.
 - `ContextWorkshop`
-  - owns compiler/validator that turns `contextunity.project.yaml` into runtime/deployment artifacts;
+  - owns higher-level compiler/validator (env projections, operator tasks, interactive Studio)
   - acts as an optional authoring layer, not runtime authority.
+  - **Note:** Initial `ArtifactGenerator` lives in **`contextcore.manifest.generators`** (not Workshop)
+    because SDK-side compilation must run in the project process. Workshop adds additional projection
+    generators (env templates, deploy artifacts, UI visualizations) after the core manifest contract stabilizes.
 - `ContextRouter`
   - owns execution/runtime of graphs and tools; consumes generated Router artifacts only
 - `ContextCommerce`
@@ -575,6 +586,11 @@ Avoid using `_key` in the `model` field itself, because `_key` is too easily con
 6. **Single-tenant (Router owns keys):** Router uses its own env (`config.openai.api_key`). `model_secret_ref` not needed.
 7. The manifest YAML stores only references (`model_secret_ref`), never raw API key values.
 
+> **Future change:** When Shield proxy for LLM API keys is fully operational,
+> `model_secret_ref` resolution may shift from `os.environ` to Shield `PutSecret` /
+> `GetSecret` calls exclusively. The manifest field stays the same — only the
+> SDK resolution backend changes. See [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md) AD-10.
+
 Key architectural principle: `ArtifactGenerator` runs **project-side** (in the project's process via `contextcore` SDK), not Router-side. This ensures:
 - Secrets are resolved from the correct `os.environ` (project's, not Router's)
 - Project can send secrets directly to Shield without Router as intermediary
@@ -611,7 +627,9 @@ Rules:
 
 ### SDK Bootstrap (`contextcore.sdk.bootstrap`)
 
-Projects use a single SDK call instead of writing gRPC registration + stream boilerplate:
+`register_and_start()` is the canonical project integration point.
+One call handles manifest compilation, Router registration, secret sync,
+and BiDi stream executor:
 
 ```python
 from contextcore.sdk.bootstrap import register_and_start
@@ -619,23 +637,24 @@ from contextcore.sdk.bootstrap import register_and_start
 register_and_start(
     manifest_path="contextunity.project.yaml",
     router_url=settings.CONTEXTROUTER_URL,
-    project_id=settings.CU_TENANT_ID,
+    project_id=settings.CU_PROJECT_ID,
     prompt_map={
         "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
     },
-    tool_handler=lambda name, args: tools.execute_safe_query(args["sql"]),
+    tool_handler=my_tool_handler,
 )
 ```
 
-This single call:
-1. Reads and validates the manifest YAML
-2. Resolves `prompt_ref` / `prompt_variants_ref` from the prompt map
-3. Compiles the registration bundle via `ArtifactGenerator` (project-side)
-4. Resolves `model_secret_ref` from `os.environ` (project's environment)
-5. Syncs API keys to Shield via `PutSecret` (or includes inline if Shield unavailable)
-6. Sends compiled bundle to Router via `RegisterManifest` gRPC
-7. Starts BiDi stream executor in a background daemon thread
-8. Handles reconnection with exponential backoff
+Internally this performs: manifest validation → bundle compilation →
+secret sync (Shield or inline) → `RegisterManifest` gRPC → BiDi
+stream executor in background daemon thread → reconnection with
+exponential backoff. All transparent to the project.
+
+> **Antipattern: `AppConfig.ready()` side effects.** `register_and_start()`
+> must be called **explicitly** — in a management command, explicit startup
+> hook, or dedicated entrypoint — not hidden inside Django's `AppConfig.ready()`.
+> Hiding control plane in `ready()` means Django won't start if Router is
+> unavailable, and makes it impossible to restart the app without re-registering.
 
 ### Federated Tool Execution (`tool_handler` pattern)
 
@@ -1124,6 +1143,17 @@ Required when `services.shield.enabled = true`:
 - `secret_resolution`
 - `compliance_mode` (e.g., `standard`, `strict`)
 
+**Session Token Model (see [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)):**
+When Shield is enabled, the project receives **session tokens** from Shield at startup.
+Shield controls permissions via per-project **policy store** — the manifest does NOT
+declare permissions. Shield signs Ed25519 session tokens with policy-controlled fields.
+The project caches only the signed token string (no private keys in memory).
+
+Security signing env vars (`CU_PROJECT_SECRET` or `CONTEXTSHIELD_GRPC_URL`)
+are NOT part of the manifest — they live in `.env` exclusively.
+Security is **always enforced** — no toggle, no `SECURITY_ENFORCEMENT` env var.
+See security plan for full HMAC / Ed25519 session token flow.
+
 ### `zero`
 
 Required when `services.zero.enabled = true`:
@@ -1329,20 +1359,30 @@ as_is:
   graph_embedding: external-template
   tool_execution: bidi-federated
 
-legacy_bridges:
-  startup_registration: true
-  env_model_overrides: true
-  direct_project_bootstrap: true
+# ✅ MIGRATED (March 2026)
+# All legacy bridges resolved:
+#   - startup_registration → SDK bootstrap (register_and_start + ProjectBootstrapConfig.from_env())
+#   - env_model_overrides → manifest nodes (model, model_secret_ref, prompt_ref)
+#   - direct_project_bootstrap → manifest-driven (project.id from manifest, not settings)
+#   - CU_TENANT_ID eliminated globally → get_tenant_id() from SDK identity singleton
+#   - CONTEXTROUTER_URL → CONTEXTROUTER_GRPC_URL (canonical)
+# This overlay can now be deleted — NSZU is fully manifest-driven.
 
-gaps:
-  - id: move-registration-out-of-app-startup
-    severity: high
-    owner: project
+legacy_bridges: {}
+
+gaps: []
 
 migration_path:
   phases:
     - id: phase-1
       goal: replace startup registration with generated registration bundle
+      changes:
+        - migrate to ProjectBootstrapConfig.from_env()
+        - remove 11 legacy model/fallback settings from settings.py
+        - fix project_id bug in bootstrap.py (dict vs string)
+      done_when:
+        - no startup-time Router registration remains
+        - all ai_model settings come from manifest
 
 acceptance:
   done_when:
@@ -2813,10 +2853,90 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Sequential Migration Strategy & Execution Plan
 
-Детальна оцінка складності (T-Shirt Size), аналіз ризиків та стратегія тестування по кожній з цих фаз винесена в окремий документ: 
-👉 **[Unified Project Manifest Execution Strategy](file:///home/oleksii/Projects/contextunity/plans/unified_project_manifest_execution_strategy.plan.md)**
+Нижче наведено технічний опис змісту етапів міграції, оцінки складності та стратегію тестування.
 
-Нижче наведено технічний опис змісту етапів міграції.
+### Cross-Plan Dependencies
+
+| This plan's phase | Depends on (Security plan) | Nature |
+|---|---|---|
+| Phase 5: NSZU pilot | Security Phases 1-3 (core + SDK + Router) | NSZU needs `CU_PROJECT_SECRET` or session tokens before bootstrap works |
+| Phase 5: NSZU pilot | Security Phase 4 (interceptor) | Per-project verification must be in place for pilot |
+| Phase 6: PinkPony/Tagrai | Security Phase 7 (project migration) | Same `.env` and Ansible files touched |
+
+**Execution order:** Security Phases 1-4 → This plan Phase 5 → Security Phase 7 + This plan Phase 6
+
+### Fundamental Execution Rules
+
+1. **Test-Driven Schema Design:** Перед написанням логіки сервісів мають бути написані `rejection tests`, які "завалюють" невалідні маніфести.
+2. **Double-Run Safety:** У фазі перемикання сервісів генерування нових бандлів має відбуватись паралельно зі старим механізмом реєстрації. Розрив старого механізму робиться лише після зеленого пайплайну на NSZU.
+3. **Strict Sequencing:** Фаза 6 (PinkPony та Tagrai) **НЕ МОЖЕ** починатись до повного закриття Фази 5 і досягнення parity по ContextWorker (зокрема gRPC schedules).
+
+### Critical Dependencies
+
+- **ContextWorker Parity** (Блокує Фазу 6 — *PinkPony*): Перш ніж PinkPony мігрує, `ContextWorker` gRPC API повинен підтримувати створення розкладів (schedules), retry-політики та керування воркерами.
+- **Commerce BiDi Tools Definition** (Блокує генератори в Phase 3): Платформа Commerce повинна бути повністю проаналізована та описана у формати `group: commerce-matcher`, щоб генератор вмів прокидати 15+ існуючих тулів як `federated / router-local`.
+
+### Complexity & Testing Strategy per Phase
+
+**Status legend:**
+- ✅ Done = specified in the plan AND has code in the repository
+- Pending = not yet implemented (may be specified in the plan)
+
+| Phase | Complexity | Status | Tests |
+|---|---|---|---|
+| 1: Core Schema | M (Medium) | ✅ Done | Rejection tests for invalid manifests |
+| 2: Migration Overlay | S (Small) | ✅ Done | Schema isolation, reference coupling, coverage |
+| 3: Projection Layer | L (Large) | ✅ Done | Idempotency, snapshot testing, missing deps |
+| 4: Router Extension | L (Large) | ✅ Done | Dynamic push, hash-idempotency, tenant isolation |
+| 5: NSZU + Traverse | M (Medium) | Pending | E2E BiDi, commerce overlay verification |
+| 6: PinkPony + Tagrai | XL (Extra Large) | Pending | Boundary enforcement, worker parity, service integration |
+
+#### Phase 1 Testing: Rejection Tests (Negative)
+- Fail parsing if: missing required fields, unqualified model names, conflicting policy refs, invalid worker mode, legacy markers in stable manifest.
+- Positive: 4 reference manifests parse without warnings.
+
+#### Phase 2 Testing: Schema Isolation
+- `ContextUnityMigrationOverlay` doesn't interact with stable schema directly.
+- Overlay invalid if `target_ref` points to non-existent manifest.
+- Every `legacy_bridges` boolean must have a corresponding `gaps` item.
+
+#### Phase 3 Testing: Idempotency & Snapshots
+- Repeated generator runs produce identical output (no git diff).
+- Generator outputs on 4 reference manifests locked as snapshots.
+- Disabled `Worker` → no Temporal vars in `.env.example`.
+
+#### Phase 4 Testing: Dynamic Push & Security
+- `RegisterManifest` accepts valid JSON manifest and instanciates graphs/tools.
+- Hash-idempotency: same manifest twice → skip re-initialization.
+- Tenant isolation: reject if token tenant ≠ manifest tenant or Redis ownership mismatch.
+
+#### Phase 5 Testing: E2E Pilots
+- **NSZU:** SQL query from Chat UI works via generated BiDi bootstrap (not hardcoded `chat/apps.py`). Verify `executor_id: nszu-sql` in Router logs.
+- **Traverse:** `sync_products.py` accesses commerce via generated overlay bundle (not `PROJECT_DIR`). Harvester finds taxonomy overlays.
+
+#### Phase 6 Testing: Migration & Boundary
+- **PinkPony:** grep-test: zero `from contextrouter.modules.*` / `from temporalio` imports. Worker parity: gRPC `StartWorkflow` = direct client behavior.
+- **Tagrai:** app loads without env override injection into Router internals. Everything via generated registration bundle.
+- **Workshop UI:** import `contextunity.project.yaml` and visualize state.
+
+### Completion Log
+
+- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `services/contextcore`.
+- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/contextcore`.
+- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/contextcore/src/contextcore/manifest/generators.py`. Transforms `nszu` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
+- **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
+
+**Highest-risk remaining items:** 
+1. **Traverse commerce overlay:** NSZU pilot is low-risk (proven end-to-end). 
+   Traverse requires `generate_commerce_overlay_bundle()`. **Missing spec:** 
+   The generator must output `commerce_overlay.json` containing: 
+   `{"harvester_config_dir": "...", "taxonomy_overlays": [...], "brand_seed": [...]}`. 
+   Recommend: Write Traverse reference manifest and overlay spec BEFORE Phase 5.
+2. **Race condition on startup:** Concurrent `contextrouter` instances may trigger
+   concurrent `PutSecret` calls to Shield. Shield's `project_secrets` table MUST 
+   have UPSERT semantics (`ON CONFLICT (project_id, provider) DO UPDATE`).
+
+---
 
 ## Phase 1: Define The Canonical Contract
 
@@ -3372,11 +3492,14 @@ acceptance:
 
 ## Post-Migration Cleanup
 
-> **Action Item:** Remove `_ENV_FALLBACKS` from `contextcore/sdk/config.py`
+> **Completed:** Legacy `_ENV_FALLBACKS` from `contextcore/sdk/config.py` have already been removed.
 >
-> Once all projects (nszu, traverse, pinkpony, tagrai) are migrated to the new Unified Project Manifest and have updated their `.env` files to use the standardized canonical names:
+> The security cleanup (March 2026) removed all legacy env var fallbacks:
+> - `CONTEXT_BRAIN_URL` → `CONTEXTBRAIN_GRPC_URL` (canonical)
+> - `CONTEXT_ROUTER_URL` → `CONTEXTROUTER_GRPC_URL` (canonical)
+> - `CONTEXT_WORKER_URL` → `CONTEXTWORKER_GRPC_URL` (canonical)
+> - `CONTEXT_BRAIN_MODE` → `CONTEXTBRAIN_MODE` (canonical)
+> - All `SECURITY_ENABLED` / `SIGNING_BACKEND` toggles removed (security always on)
 >
-> - `CU_PROJECT_ID` (instead of `CU_TENANT_ID`)
-> - `CONTEXT_ROUTER_URL` (instead of `CONTEXTROUTER_URL`)
->
-> ...then the `_ENV_FALLBACKS` graceful-degradation block in `ProjectBootstrapConfig` MUST be safely deleted from `contextcore.sdk.config` to enforce strict standard naming across the platform.
+> NSZU cleanup (March 2026): migrated to `ProjectBootstrapConfig.from_env()`,
+> project_id sourced from manifest, 11 legacy model/fallback settings removed.

@@ -14,7 +14,7 @@ async def test_token_propagation_router_to_worker(test_token: ContextToken, test
     """Test that token is correctly propagated from Router to Worker."""
     from contextcore import WorkerClient
 
-    worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
+    worker_url = os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
     client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
 
     ContextUnit(
@@ -37,7 +37,7 @@ async def test_token_propagation_worker_to_brain(test_token: ContextToken, test_
     """Test that token is correctly propagated from Worker to Brain."""
     from contextcore import BrainClient
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     ContextUnit(

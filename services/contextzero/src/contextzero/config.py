@@ -22,7 +22,7 @@ class ZeroConfig(BaseSettings):
         restore_inbound: If True, unmask PII in LLM responses.
         persona_enabled: If True, inject persona layer into prompts.
         default_persona: Name of the default persona template.
-        token_ttl_seconds: Time-to-live for ephemeral masking tokens (seconds).
+        session_key_ttl_seconds: Time-to-live for ephemeral AES-256 session keys (seconds).
         audit_enabled: If True, log anonymization events (without PII).
     """
 
@@ -34,9 +34,8 @@ class ZeroConfig(BaseSettings):
     restore_inbound: bool = Field(default=True, description="Unmask PII in LLM responses")
     persona_enabled: bool = Field(default=False, description="Enable persona injection")
     default_persona: str = Field(default="neutral", description="Default persona template name")
-    token_ttl_seconds: int = Field(default=3600, description="Ephemeral token TTL")
+    session_key_ttl_seconds: int = Field(default=3600, description="Ephemeral AES-256 session key TTL (seconds)")
     audit_enabled: bool = Field(default=True, description="Log anonymization events")
-    security_enabled: bool = Field(default=False, description="Enforce gRPC token permissions")
     grpc_reuse_port: bool = Field(default=True, description="Enable SO_REUSEPORT for gRPC")
 
 

@@ -195,12 +195,10 @@ def bind_server_port(
     """
     from .security import shield_status
 
-    # Log security posture
+    # Log security posture (security is always enabled)
     sec = shield_status()
-    sec_log = logger.info if sec["security_enabled"] else logger.warning
-    sec_log(
-        "Security: enabled=%s, shield=%s",
-        sec["security_enabled"],
+    logger.info(
+        "Security: always-on, shield=%s",
         "active" if sec["shield_active"] else "not installed",
     )
 

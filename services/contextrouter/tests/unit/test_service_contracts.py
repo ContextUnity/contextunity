@@ -381,11 +381,10 @@ class TestSecurityGuardContract:
         assert "require" in params
 
     def test_security_config_defaults(self):
-        """SecurityConfig defaults: security OFF, shield ON, fail_open OFF."""
+        """SecurityConfig defaults: shield ON, fail_open OFF."""
         from contextcore.security import SecurityConfig
 
         cfg = SecurityConfig()
-        assert cfg.security_enabled is False
         assert cfg.shield_enabled is True
         assert cfg.fail_open is False
 
@@ -397,7 +396,6 @@ class TestSecurityGuardContract:
         assert isinstance(status, dict)
         assert "shield_installed" in status
         assert "shield_active" in status
-        assert "security_enabled" in status
 
 
 # ============================================================================
@@ -429,15 +427,14 @@ class TestTokenLifecycle:
 
     def test_serialize_and_parse_roundtrip(self):
         """serialize_token → parse_token_string must produce equivalent token."""
+        from contextcore.signing import HmacBackend
         from contextcore.token_utils import (
             parse_token_string,
-            reset_default_backend,
             serialize_token,
         )
         from contextcore.tokens import TokenBuilder
 
-        reset_default_backend()
-
+        backend = HmacBackend("test", "secret")
         builder = TokenBuilder()
         original = builder.mint_root(
             user_ctx={},
@@ -446,7 +443,7 @@ class TestTokenLifecycle:
             allowed_tenants=["traverse"],
         )
 
-        wire = serialize_token(original)
+        wire = serialize_token(original, backend=backend)
         assert isinstance(wire, str)
         assert len(wire) > 10
 
@@ -458,13 +455,14 @@ class TestTokenLifecycle:
 
     def test_serialize_wire_format_3_parts(self):
         """Wire format must be kid.payload.signature (3 dot-separated parts)."""
-        from contextcore.token_utils import reset_default_backend, serialize_token
+        from contextcore.signing import HmacBackend
+        from contextcore.token_utils import serialize_token
         from contextcore.tokens import TokenBuilder
 
-        reset_default_backend()
+        backend = HmacBackend("test", "secret")
         builder = TokenBuilder()
         token = builder.mint_root(user_ctx={}, permissions=["test"], ttl_s=60)
-        wire = serialize_token(token)
+        wire = serialize_token(token, backend=backend)
         parts = wire.split(".")
         assert len(parts) == 3, f"Wire format must have 3 parts, got {len(parts)}: {wire}"
 
@@ -518,43 +516,9 @@ class TestTokenLifecycle:
         assert root.exp_unix is not None
         assert child.exp_unix <= root.exp_unix + 1.0  # 1s tolerance
 
-
-# ============================================================================
-# 6. Signing Backend Protocol
-# ============================================================================
-
-
-class TestSigningBackendProtocol:
-    """Verify signing backends satisfy the protocol."""
-
-    def test_unsigned_backend_satisfies_protocol(self):
-        """UnsignedBackend must implement the SigningBackend protocol."""
-        from contextcore.signing import SigningBackend, UnsignedBackend
-
-        backend = UnsignedBackend()
-        assert isinstance(backend, SigningBackend)
-
-    def test_unsigned_backend_properties(self):
-        """UnsignedBackend must have algorithm='none' and active_kid='unsigned'."""
-        from contextcore.signing import UnsignedBackend
-
-        backend = UnsignedBackend()
-        assert backend.algorithm == "none"
-        assert backend.active_kid == "unsigned"
-
-    def test_unsigned_sign_and_verify(self):
-        """UnsignedBackend sign → verify must return original payload."""
-        from contextcore.signing import UnsignedBackend
-
-        backend = UnsignedBackend()
-        payload = b'{"token_id":"test","permissions":["a"]}'
-        signed = backend.sign(payload)
-        assert signed.kid == "unsigned"
-        assert signed.algorithm == "none"
-
-        wire = signed.serialize()
-        restored = backend.verify(wire)
-        assert restored == payload
+    # ============================================================================
+    # 6. Signing Backend Protocol
+    # ============================================================================
 
     def test_signed_payload_wire_format(self):
         """SignedPayload.serialize() must produce kid.payload.signature format."""
@@ -563,13 +527,6 @@ class TestSigningBackendProtocol:
         sp = SignedPayload(payload="abc", signature="xyz", kid="key1", algorithm="test")
         wire = sp.serialize()
         assert wire == "key1.abc.xyz"
-
-    def test_get_signing_backend_without_config_returns_unsigned(self):
-        """get_signing_backend(None) must return UnsignedBackend."""
-        from contextcore.signing import UnsignedBackend, get_signing_backend
-
-        backend = get_signing_backend(None)
-        assert isinstance(backend, UnsignedBackend)
 
 
 # ============================================================================

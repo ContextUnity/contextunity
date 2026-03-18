@@ -52,11 +52,7 @@ def validate_token_for_read(
     Raises:
         grpc.RpcError if token is invalid or missing required permissions
     """
-    from contextbrain.core import get_core_config
-
-    config = get_core_config()
-    if not config.security.enabled:
-        return  # Security disabled, skip validation
+    # Security is always enforced.
 
     if token is None:
         raise ContextUnityError(code="UNAUTHENTICATED", message="Missing ContextToken")
@@ -95,11 +91,7 @@ def validate_token_for_write(
     Raises:
         grpc.RpcError if token is invalid or missing required permissions
     """
-    from contextbrain.core import get_core_config
-
-    config = get_core_config()
-    if not config.security.enabled:
-        return  # Security disabled, skip validation
+    # Security is always enforced.
 
     if token is None:
         raise ContextUnityError(code="UNAUTHENTICATED", message="Missing ContextToken")
@@ -134,11 +126,7 @@ def validate_tenant_access(
     Raises:
         grpc.RpcError with PERMISSION_DENIED if tenant access denied.
     """
-    from contextbrain.core import get_core_config
-
-    config = get_core_config()
-    if not config.security.enabled:
-        return
+    # Security is always enforced.
 
     if token is None:
         return  # No token → handled by validate_token_for_*
@@ -165,11 +153,7 @@ def validate_user_access(
     Raises:
         grpc.RpcError with PERMISSION_DENIED if cross-user access attempted.
     """
-    from contextbrain.core import get_core_config
-
-    config = get_core_config()
-    if not config.security.enabled:
-        return
+    # Security is always enforced.
 
     if token is None:
         return  # No token → handled by validate_token_for_*

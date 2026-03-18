@@ -8,10 +8,28 @@ import pytest
 from contextcore import ContextToken, TokenBuilder
 
 
+@pytest.fixture(autouse=True)
+def auth_env(monkeypatch):
+    """Set default Open Source auth environment for integration tests.
+    Also initializes the global signing backend so clients can pick it up.
+    """
+    from contextcore.sdk.identity import set_project_identity
+    from contextcore.signing import HmacBackend, set_signing_backend
+
+    monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
+
+    # Set project identity (normally set by bootstrap from manifest)
+    set_project_identity(project_id="test-project", tenant_id="test-project")
+
+    # Set up global backend for clients created in tests
+    backend = HmacBackend("test-project", "test-secret-1234")
+    set_signing_backend(backend)
+
+
 @pytest.fixture
 def test_token() -> ContextToken:
     """Create a test token with permissions for worker and brain."""
-    builder = TokenBuilder(enabled=True)
+    builder = TokenBuilder()
     return builder.mint_root(
         user_ctx={},
         permissions=(

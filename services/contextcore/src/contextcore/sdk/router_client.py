@@ -92,9 +92,11 @@ class RouterClient:
     def _get_metadata(self) -> list[tuple[str, str]]:
         """Get gRPC metadata with token for requests."""
         from contextcore import create_grpc_metadata_with_token
+        from contextcore.signing import get_signing_backend
 
         actual_token = self.token() if callable(self.token) else self.token
-        return create_grpc_metadata_with_token(actual_token)
+        backend = get_signing_backend()
+        return create_grpc_metadata_with_token(actual_token, backend=backend)
 
     async def execute_tool(
         self,

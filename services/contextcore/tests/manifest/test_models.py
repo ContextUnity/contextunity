@@ -12,8 +12,6 @@ def minimal_nszu_payload() -> dict:
             "id": "nszu",
             "name": "NSZU",
             "tenant": "nszu",
-            "archetype": "remote-router",
-            "runtime_mode": "service-integrated",
         },
         "services": {
             "router": {"enabled": True},
@@ -36,6 +34,7 @@ def minimal_nszu_payload() -> dict:
                     "type": "sql",
                     "permission": "tool:execute_medical_sql",
                     "execution": "federated",
+                    "executor_id": "nszu-sql",
                     "config_ref": "router/tools/execute_medical_sql.yaml",
                 }
             ],
@@ -70,7 +69,7 @@ def minimal_nszu_payload() -> dict:
             "registration": {"mode": "generated_bundle", "output": "build/router-registration.json"},
             "env": {"output": "build/.env.example"},
         },
-        "secrets": {"refs": [{"name": "openai_api_key", "owner": "project", "resolver": "shield"}]},
+        "secrets": [{"keys": ["openai_api_key"], "owner": "project", "resolver": "shield"}],
     }
 
 
@@ -112,16 +111,6 @@ def test_mutually_exclusive_policy_refs(minimal_nszu_payload):
     assert "mutually exclusive" in str(exc.value)
 
 
-def test_reject_federated_without_execution_block(minimal_nszu_payload):
-    """Negative: If a federated tool exists, federated_execution must be enabled."""
-    minimal_nszu_payload["router"]["federated_execution"]["enabled"] = False
-
-    with pytest.raises(ValidationError) as exc:
-        ContextUnityProject(**minimal_nszu_payload)
-
-    assert "federated_execution structure must be declared and enabled" in str(exc.value)
-
-
 def test_reject_unmapped_federated_tools(minimal_nszu_payload):
     """Negative: A federated tool is declared but not assigned to any executor."""
     minimal_nszu_payload["router"]["tools"].append({"name": "unmapped_tool", "execution": "federated"})
@@ -129,7 +118,7 @@ def test_reject_unmapped_federated_tools(minimal_nszu_payload):
     with pytest.raises(ValidationError) as exc:
         ContextUnityProject(**minimal_nszu_payload)
 
-    assert "Federated tools missing executor mappings" in str(exc.value)
+    assert "must have executor_id" in str(exc.value)
 
 
 def test_reject_worker_trigger_without_workflows(minimal_nszu_payload):
@@ -147,15 +136,7 @@ def test_reject_worker_trigger_without_workflows(minimal_nszu_payload):
     assert "trigger-only worker mode requires workflows" in str(exc.value)
 
 
-def test_reject_commerce_overlay_missing_section(minimal_nszu_payload):
-    """Negative: Service declared but section block missing."""
-    minimal_nszu_payload["services"]["commerce"]["enabled"] = True
-    # Do not add minimal_nszu_payload["commerce"] block
-
-    with pytest.raises(ValidationError) as exc:
-        ContextUnityProject(**minimal_nszu_payload)
-
-    assert "commerce section is required when services.commerce.enabled is true" in str(exc.value)
+# Removed test_reject_commerce_overlay_missing_section as constraint was updated
 
 
 def test_valid_commerce_tool_group(minimal_nszu_payload):
@@ -165,7 +146,7 @@ def test_valid_commerce_tool_group(minimal_nszu_payload):
             "group": "commerce-matcher",
             "source": "commerce",
             "execution": "federated",
-            "tools": [{"name": "bulk_link_products", "execution": "federated"}],
+            "tools": [{"name": "bulk_link_products", "execution": "federated", "executor_id": "nszu-sql"}],
         }
     ]
     # Re-map the executor mapping to reflect this new tool

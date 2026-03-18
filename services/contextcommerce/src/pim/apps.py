@@ -39,7 +39,7 @@ class PimConfig(AppConfig):
             except OSError:
                 return
 
-        router_url = getattr(settings, "CONTEXT_ROUTER_URL", "") or env("CONTEXT_ROUTER_URL", default="")
+        router_url = getattr(settings, "CONTEXTROUTER_GRPC_URL", "") or env("CONTEXTROUTER_GRPC_URL", default="")
         if not router_url:
             # Fallback: try SharedConfig
             try:
@@ -49,7 +49,7 @@ class PimConfig(AppConfig):
             except Exception:
                 pass
         if not router_url:
-            logger.warning("CONTEXT_ROUTER_URL not set — skipping Router registration")
+            logger.warning("CONTEXTROUTER_GRPC_URL not set — skipping Router registration")
             return
 
         thread = threading.Thread(
@@ -64,19 +64,22 @@ class PimConfig(AppConfig):
 
         from django.conf import settings
 
-        router_url = getattr(settings, "CONTEXT_ROUTER_URL", "")
+        router_url = getattr(settings, "CONTEXTROUTER_GRPC_URL", "")
 
         try:
             from contextcore import context_unit_pb2, router_pb2_grpc
             from contextcore.sdk.models import SecurityScopes
+            from contextcore.signing import get_signing_backend
             from contextcore.token_utils import create_grpc_metadata_with_token
             from contextcore.tokens import ContextToken
         except ImportError:
             logger.warning("contextcore not installed — Commerce cannot register with Router.")
             return
 
-        # Built-in fallback project_id for Traverse (temporary until dynamic handling)
-        project_id = getattr(settings, "CU_TENANT_ID", "traverse")
+        # Project identity comes from manifest (set during bootstrap)
+        from contextcore.sdk.identity import get_tenant_id
+
+        project_id = get_tenant_id() or "traverse"
 
         def _get_reasoning(model: str, setting_name: str) -> str:
             res = getattr(settings, setting_name, "")
@@ -214,7 +217,7 @@ class PimConfig(AppConfig):
                 allowed_tenants=(project_id,),
                 exp_unix=time.time() + 300,
             )
-            metadata = create_grpc_metadata_with_token(token)
+            metadata = create_grpc_metadata_with_token(token, backend=get_signing_backend())
 
             channel = create_channel_sync(router_url)
             try:
@@ -265,7 +268,7 @@ class PimConfig(AppConfig):
                             "commerce-shield-sync",
                             permissions=("shield:put_secret", "shield:secrets:write"),
                         )
-                        shield_metadata = create_grpc_metadata_with_token(shield_token)
+                        shield_metadata = create_grpc_metadata_with_token(shield_token, backend=get_signing_backend())
 
                         shield_channel = create_channel_sync(shield_url)
                         try:

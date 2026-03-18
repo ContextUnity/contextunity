@@ -223,8 +223,6 @@ def normalization_rerun_api(request):
     import asyncio
 
     from contextcore.sdk import RouterClient
-    from contextcore.token_utils import extract_token_from_http_request
-    from contextcore.tokens import mint_service_token
 
     try:
         data = json.loads(request.body)
@@ -236,21 +234,11 @@ def normalization_rerun_api(request):
         if not ids:
             return JsonResponse({"error": "Не вибрано жодного товару"}, status=400)
 
-        # Resolve tenant from token
-        token_obj = extract_token_from_http_request(request)
-        if token_obj:
-            tenant_id = token_obj.allowed_tenants[0] if token_obj.allowed_tenants else "traverse"
-        else:
-            tenant_id = "traverse"
+        from src.pim.router_dispatch import get_or_mint_token
+
+        token, tenant_id = get_or_mint_token(request, token_id="commerce-gardener-view")
 
         async def _run_gardener():
-            # Mint an explicit per-tenant token as requested by architectural rules
-            token = mint_service_token(
-                token_id="commerce-gardener-view",
-                permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-                allowed_tenants=(tenant_id,),
-                ttl_s=600,
-            )
             async with RouterClient(token=token) as client:
                 resp = await client.execute_agent(
                     graph_name="gardener",

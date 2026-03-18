@@ -130,12 +130,9 @@ async def _mint_access_token(
     ContextView (cached) and intersects with default permissions.
     Otherwise uses default_permissions from config.
 
-    Returns None if security is disabled.
+    Returns None only if minting fails.
     """
     core_cfg = get_core_config()
-    if not core_cfg.security.enabled:
-        logger.debug("Security disabled: providers will run without token verification")
-        return None
 
     default_perms = core_cfg.security.policies.default_permissions
 
@@ -157,7 +154,7 @@ async def _mint_access_token(
         effective_perms = default_perms
 
     tenant_id = user_ctx.get("tenant_id") if user_ctx else None
-    builder = TokenBuilder(enabled=True, private_key_path=core_cfg.security.private_key_path)
+    builder = TokenBuilder()
     token = builder.mint_root(
         user_ctx=user_ctx or {},
         permissions=effective_perms,

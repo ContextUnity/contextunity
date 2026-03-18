@@ -291,7 +291,7 @@ if USE_S3:
 # =====================================================
 # ContextRouter Configuration (LLM)
 # =====================================================
-CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL", default="http://contextfactory-router:8000")
+CONTEXTROUTER_GRPC_URL = env("CONTEXTROUTER_GRPC_URL", default="localhost:50051")
 CONTEXT_ROUTER_API_KEY = env("CONTEXT_ROUTER_API_KEY", default="")
 CONTEXT_ROUTER_MODEL = env("CONTEXT_ROUTER_MODEL", default="google/gemini-2.0-flash-lite-preview-02-05")
 
@@ -316,7 +316,7 @@ LANGFUSE_PUBLIC_KEY = env("LANGFUSE_PUBLIC_KEY", default="")
 # =====================================================
 # ContextBrain Configuration (Taxonomy & Knowledge)
 # =====================================================
-CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL", default="localhost:50051")
+CONTEXTBRAIN_GRPC_URL = env("CONTEXTBRAIN_GRPC_URL", default="localhost:50051")
 BRAIN_DATABASE_URL = env("BRAIN_DATABASE_URL", default="")
 BRAIN_CLIENT_MODE = env("BRAIN_CLIENT_MODE", default="grpc")  # 'grpc' or 'db'
 # =====================================================

@@ -1,58 +1,21 @@
 """gRPC interceptors for ContextUnity service-level authentication.
 
 Provides:
-- ``EnforcementMode`` — three-state toggle: off / warn / enforce.
 - ``check_permission`` — standalone permission + tenant check.
 - ``ServicePermissionInterceptor`` — unified, parameterised server interceptor.
-- ``TokenValidationInterceptor`` — legacy interceptor (backward compatibility).
 - ``_extract_rpc_name``, ``_should_skip`` — helper utilities.
 """
 
 from __future__ import annotations
 
 import logging
-from enum import Enum
 from typing import Any
 
 import grpc
 
 from ..tokens import ContextToken
-from .guard import SecurityConfig
 
 logger = logging.getLogger(__name__)
-
-
-# ── Enforcement Mode ────────────────────────────────────────────
-
-
-class EnforcementMode(str, Enum):
-    """Three-state security enforcement toggle.
-
-    - ``off``     — no security checks, only caller-identity logging.
-    - ``warn``    — check permissions, log denials as WARNING, but allow through.
-    - ``enforce`` — check permissions, deny on failure (production).
-
-    Set via env ``SECURITY_ENFORCEMENT=off|warn|enforce``.
-    """
-
-    OFF = "off"
-    WARN = "warn"
-    ENFORCE = "enforce"
-
-    @classmethod
-    def from_env(cls) -> EnforcementMode:
-        """Read from ``SECURITY_ENFORCEMENT`` env var (default: warn)."""
-        import os  # Localized: only place in contextcore where os.environ is read directly
-
-        raw = os.environ.get("SECURITY_ENFORCEMENT", "warn").strip().lower()
-        try:
-            return cls(raw)
-        except ValueError:
-            logger.warning(
-                "Unknown SECURITY_ENFORCEMENT=%r, defaulting to 'warn'",
-                raw,
-            )
-            return cls.WARN
 
 
 # Method prefixes that bypass permission checks
@@ -120,27 +83,13 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
     """Unified gRPC server interceptor for domain-specific permission enforcement.
 
     Sits before all handlers and:
-    1. Logs caller identity (always, even when security is disabled)
-    2. Extracts ContextToken from gRPC metadata
-    3. Maps the RPC method to its required permission via ``rpc_permission_map``
-    4. Validates the token carries that permission (+ tenant isolation)
-    5. Aborts with ``UNAUTHENTICATED`` / ``PERMISSION_DENIED`` if not
-
-    Unmapped RPCs are **denied** (fail-closed security).
-
-    Args:
-        rpc_permission_map: Mapping of RPC name → required permission string.
-        service_name: Human-readable service name for log messages (e.g. ``"Brain"``).
-        enforcement: Three-state mode (off / warn / enforce).
-            Defaults to ``SECURITY_ENFORCEMENT`` env var (``warn`` if unset).
-
-    Usage::
-
-        interceptor = ServicePermissionInterceptor(
-            rpc_permission_map=RPC_MAP,
-            service_name="Brain",
-            enforcement=EnforcementMode.WARN,   # safe rollout
-        )
+    1. Logs caller identity
+    2. Extracts ContextToken string from gRPC metadata
+    3. Infers project_id from composite kid
+    4. Dynamically builds the verification backend (from Redis/Shield)
+    5. Validates the token cryptographically
+    6. Checks permissions
+    7. Aborts with ``UNAUTHENTICATED`` / ``PERMISSION_DENIED`` if any check fails
     """
 
     def __init__(
@@ -148,22 +97,93 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         rpc_permission_map: dict[str, str],
         *,
         service_name: str = "Service",
-        enforcement: EnforcementMode | None = None,
+        shield_url: str | None = None,
     ) -> None:
         self._rpc_map = rpc_permission_map
         self._service_name = service_name
-        self._mode = enforcement if enforcement is not None else EnforcementMode.from_env()
+        self._shield_url = shield_url
+        logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
-        if self._mode != EnforcementMode.OFF:
-            _mode_desc = {
-                EnforcementMode.WARN: "warn (log denials but allow through)",
-                EnforcementMode.ENFORCE: "enforce (block unauthorized requests)",
-            }
-            logger.info(
-                "%s interceptor: enforcement=%s",
-                self._service_name,
-                _mode_desc.get(self._mode, self._mode.value),
-            )
+    async def _fetch_public_key_from_shield(self, project_id: str, kid: str) -> tuple[str, str]:
+        """Fetch Ed25519 public key from Shield."""
+        # TODO: Implement RPC to Shield when ContextShield is available
+        # This will be fully implemented in Phase 3/4.
+        raise NotImplementedError("Fetching public keys from Shield is not yet implemented")
+
+    async def _build_verifier_backend(self, token_str: str) -> Any | None:
+        """Parse the kid and build the appropriate verifier backend.
+
+        Loads project_secret or public key from Redis via discovery.py.
+        If kid points to a Shield session token and we don't have it,
+        fetches it from Shield.
+        """
+        parts = token_str.split(".")
+        if len(parts) != 3:
+            return None
+
+        kid = parts[0]
+        if ":" not in kid:
+            logger.warning("Rejecting token with legacy non-composite kid: %s", kid)
+            return None
+
+        project_id, key_version = kid.split(":", 1)
+
+        # We need to fetch the key material from Redis
+        try:
+            import asyncio
+
+            from ..discovery import get_project_key
+
+            if asyncio.iscoroutinefunction(get_project_key):
+                key_data = await get_project_key(project_id)
+            else:
+                key_data = get_project_key(project_id)
+        except (ImportError, AttributeError):
+            key_data = None
+
+        if not key_data:
+            # Fallback: CU_PROJECT_SECRET env var (dev/testing, or single-project setup)
+            import os
+
+            secret = os.getenv("CU_PROJECT_SECRET")
+            if secret:
+                from ..signing import HmacBackend
+
+                return HmacBackend(project_id, secret)
+            logger.warning("No key material found in Redis for project %s", project_id)
+            return None
+
+        # Determine Algorithm
+        if "session" in key_version:
+            # Ed25519 Session Token
+            pub_key_b64 = key_data.get("public_key_b64")
+            if not pub_key_b64 and self._shield_url:
+                try:
+                    pub_key_b64, returned_kid = await self._fetch_public_key_from_shield(project_id, kid)
+                    # Ideally we would save this to Redis here, but we will do it later
+                except Exception as e:
+                    logger.warning("Failed to fetch public key from Shield for %s: %s", kid, e)
+                    return None
+
+            if pub_key_b64:
+                try:
+                    from contextshield.signing import Ed25519Backend
+
+                    return Ed25519Backend(public_key_b64=pub_key_b64, kid=kid)
+                except ImportError:
+                    logger.error("contextshield not installed, cannot verify Ed25519 tokens")
+                    return None
+            return None
+        else:
+            # HMAC Token
+            secret = key_data.get("project_secret")
+            if not secret:
+                logger.warning("No HMAC secret found for project %s", project_id)
+                return None
+
+            from ..signing import HmacBackend
+
+            return HmacBackend(project_id, secret)
 
     async def intercept_service(
         self,
@@ -180,40 +200,46 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         rpc_name = _extract_rpc_name(method)
         metadata = dict(handler_call_details.invocation_metadata or [])
 
-        # ── LOGGING (always active) ───────────────────────────────
-        caller_id = "anonymous"
-        tenant_info = ""
-
         token_str = metadata.get("x-context-token", "").strip()
         if not token_str:
             auth = metadata.get("authorization", "")
             if auth.startswith("Bearer "):
                 token_str = auth[7:].strip()
 
+        # Build Verifier Backend & Verify Token
         token: ContextToken | None = None
+        caller_id = "anonymous"
+        tenant_info = ""
+
         if token_str:
-            try:
-                from ..token_utils import parse_token_string
+            from ..token_utils import parse_token_string, verify_token_string
 
-                token = parse_token_string(token_str)
-                if token:
-                    caller_id = token.agent_id or token.token_id or "unknown"
-                    if token.allowed_tenants:
-                        tenant_info = f" tenants={list(token.allowed_tenants)}"
-            except Exception:
-                pass  # Don't break RPC flow for logging
+            # For logging only: parse without verification
+            unsafe_token = parse_token_string(token_str)
+            if unsafe_token:
+                caller_id = unsafe_token.agent_id or unsafe_token.token_id or "unknown"
+                if unsafe_token.allowed_tenants:
+                    tenant_info = f" tenants={list(unsafe_token.allowed_tenants)}"
 
-        logger.info(
-            "%s RPC %s | caller=%s%s",
-            self._service_name,
-            rpc_name,
-            caller_id,
-            tenant_info,
-        )
+            logger.info(
+                "%s RPC %s | caller=%s%s",
+                self._service_name,
+                rpc_name,
+                caller_id,
+                tenant_info,
+            )
+
+            backend = await self._build_verifier_backend(token_str)
+            if backend:
+                token = verify_token_string(token_str, backend)
+        else:
+            logger.info(
+                "%s RPC %s | caller=anonymous",
+                self._service_name,
+                rpc_name,
+            )
 
         # ── SECURITY ──────────────────────────────────────────────
-        if self._mode == EnforcementMode.OFF:
-            return await continuation(handler_call_details)
 
         # Map RPC to required permission
         required_permission = self._rpc_map.get(rpc_name)
@@ -227,7 +253,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             deny_reason = f"no token (requires {required_permission})"
             deny_code = grpc.StatusCode.UNAUTHENTICATED
         elif token is None:
-            deny_reason = "invalid token"
+            deny_reason = "invalid token (cryptographic verification failed)"
             deny_code = grpc.StatusCode.UNAUTHENTICATED
         elif token.is_expired():
             deny_reason = f"token expired (token '{token.token_id}')"
@@ -239,16 +265,6 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                 deny_code = grpc.StatusCode.PERMISSION_DENIED
 
         if deny_reason:
-            # ── WARN mode: log but allow ──────────────────────────
-            if self._mode == EnforcementMode.WARN:
-                logger.warning(
-                    "%s WARN_DENIED '%s' — %s (would block in enforce mode)",
-                    self._service_name,
-                    rpc_name,
-                    deny_reason,
-                )
-                return await continuation(handler_call_details)
-
             # ── ENFORCE mode: actually block ──────────────────────
             logger.warning(
                 "%s DENIED '%s' — %s",
@@ -275,36 +291,8 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         return await continuation(handler_call_details)
 
 
-# ── Legacy Interceptor ───────────────────────────────────────────
-
-
-class TokenValidationInterceptor(grpc.aio.ServerInterceptor):
-    """Legacy interceptor — kept for backward compatibility.
-
-    Prefer ``ServicePermissionInterceptor`` for new services.
-    This interceptor only validates token presence, not RPC-level permissions.
-    """
-
-    def __init__(self, config: SecurityConfig | None = None) -> None:
-        self._config = config or SecurityConfig()
-
-    async def intercept_service(self, continuation, handler_call_details) -> grpc.RpcMethodHandler:
-        """Intercept incoming gRPC calls for token validation."""
-        if not self._config.security_enabled:
-            return await continuation(handler_call_details)
-
-        method = handler_call_details.method or ""
-        for skip in self._config.skip_methods:
-            if skip in method:
-                return await continuation(handler_call_details)
-
-        return await continuation(handler_call_details)
-
-
 __all__ = [
-    "EnforcementMode",
     "ServicePermissionInterceptor",
-    "TokenValidationInterceptor",
     "_extract_rpc_name",
     "_should_skip",
     "check_permission",

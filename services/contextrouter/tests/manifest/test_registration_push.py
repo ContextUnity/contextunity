@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+import grpc
 import pytest
 
 from contextrouter.service.mixins.registration import RegistrationMixin
@@ -30,130 +31,132 @@ class DummyService(RegistrationMixin):
 
 
 @pytest.fixture
-def minimal_nszu_payload() -> dict:
+def nszu_bundle() -> dict:
+    """Pre-compiled registration bundle (as output from ArtifactGenerator)."""
     return {
-        "apiVersion": "contextunity/v1alpha1",
-        "kind": "ContextUnityProject",
-        "project": {
+        "project_id": "nszu",
+        "tenant_id": "nszu",
+        "graph": {
             "id": "nszu",
-            "name": "NSZU",
-            "tenant": "nszu",
-            "archetype": "remote-router",
-            "runtime_mode": "service-integrated",
-        },
-        "services": {
-            "router": {"enabled": True},
-            "brain": {"enabled": True},
-            "worker": {"enabled": False},
-            "commerce": {"enabled": False},
-            "shield": {"enabled": True},
-            "zero": {"enabled": True},
-        },
-        "router": {
-            "graph": {
-                "id": "nszu",
-                "mode": "template",
-                "template": "sql_analytics",
-                "config_ref": "router/sql_analytics.yaml",
-            },
-            "tools": [
-                {
-                    "name": "execute_medical_sql",
-                    "type": "sql",
-                    "permission": "tool:execute_medical_sql",
-                    "execution": "federated",
-                    "config_ref": "router/tools/execute_medical_sql.yaml",
-                }
-            ],
-            "federated_execution": {
-                "enabled": True,
-                "stream": {
-                    "required": True,
-                    "bootstrap": "generated",
-                    "auth_mode": "context_token",
-                },
-                "executors": [
-                    {
-                        "executor_id": "nszu-sql",
-                        "tool_names": ["execute_medical_sql"],
-                        "runtime": "python",
-                        "location": "project",
-                        "entrypoint": "src/chat/stream_executor.py",
-                    }
-                ],
-            },
-            "policy": {
-                "allowed_tools": ["execute_medical_sql"],
-                "ai_model_policy_ref": "router/ai_models.yaml",
-                "prompts_ref": "router/prompts/",
-                "tracing_enabled": True,
+            "template": "sql_analytics",
+            "config": {
+                "system_prompt": "You are 医療 analyst",
             },
         },
-        "brain": {
-            "tenant_scope": "single",
-            "capabilities": ["search", "memory_write", "trace_write"],
-            "knowledge_domains": ["medical_reports"],
+        "tools": [
+            {
+                "name": "execute_medical_sql",
+                "type": "sql",
+                "description": "Execute SQL on medical DB",
+                "config": {"read_only": True},
+                "execution": "federated",
+            }
+        ],
+        "policy": {
+            "allowed_tools": ["execute_medical_sql"],
         },
-        "shield": {"secret_resolution": True, "compliance_mode": "strict"},
-        "zero": {"pii_pipeline": True},
-        "integration": {
-            "registration": {
-                "mode": "generated_bundle",
-                "output": "build/router-registration.json",
-            },
-            "env": {"output": "build/.env.example"},
+        "federated_execution": {
+            "enabled": True,
+            "stream_secret": "test-secret-123",
         },
-        "secrets": {"refs": [{"name": "openai_api_key", "owner": "project", "resolver": "shield"}]},
     }
 
 
+def _make_mock_token():
+    """Create a valid ContextToken for test security."""
+    from contextcore.tokens import ContextToken
+
+    return ContextToken(
+        token_id="test-register",
+        permissions=("tools:register",),
+        allowed_tenants=("nszu",),
+    )
+
+
 @pytest.mark.asyncio
-async def test_register_manifest_success(minimal_nszu_payload):
+async def test_register_manifest_success(nszu_bundle):
     service = DummyService()
 
     mock_unit = MagicMock()
-    mock_unit.payload = {"manifest": minimal_nszu_payload, "hash": "abcd123"}
+    mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
     mock_unit.provenance = []
-    mock_unit.security = None
+    from contextcore import SecurityScopes
+
+    mock_unit.security = SecurityScopes(write=["tools:register"])
+
+    mock_token = _make_mock_token()
 
     with (
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextrouter.service.mixins.registration.get_core_config") as mock_conf,
+        patch("contextcore.extract_token_from_grpc_metadata", return_value=mock_token),
+        patch("contextcore.permissions.has_registration_access", return_value=True),
+        patch("contextcore.discovery.verify_project_owner", return_value=True),
+        patch("contextcore.discovery.register_project"),
     ):
-        mock_conf.return_value.security.enabled = False
-
         response = await service.RegisterManifest(request=MagicMock(), context=MagicMock())
 
         assert response.payload["status"] == "ok"
         assert response.payload["hash_matched"] is False
         assert response.payload["graph"] == "nszu"
-
-        # Tools are not strictly instantiated if federated according to load_generated_registrations / Generator
-        # Wait, the artifact generator outputs tools with execution: federated? Let's check.
         assert "execute_medical_sql" in response.payload["registered_tools"]
         assert "execute_medical_sql" in service._project_tools["nszu"]
 
 
 @pytest.mark.asyncio
-async def test_register_manifest_hash_match(minimal_nszu_payload):
+async def test_register_manifest_hash_match(nszu_bundle):
     service = DummyService()
     service.mock_hash_match = True
 
+    # Pre-populate with existing tools so hash-match path has something to return
+    service._project_tools["nszu"] = ["execute_medical_sql"]
+    service._project_graphs["nszu"] = "project:nszu:nszu"
+    service._stream_secrets["nszu"] = "existing-secret"
+
     mock_unit = MagicMock()
-    mock_unit.payload = {"manifest": minimal_nszu_payload, "hash": "abcd123"}
+    mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
     mock_unit.provenance = []
-    mock_unit.security = None
+    from contextcore import SecurityScopes
+
+    mock_unit.security = SecurityScopes(write=["tools:register"])
+
+    mock_token = _make_mock_token()
 
     with (
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextrouter.service.mixins.registration.get_core_config") as mock_conf,
+        patch("contextcore.extract_token_from_grpc_metadata", return_value=mock_token),
+        patch("contextcore.permissions.has_registration_access", return_value=True),
+        patch("contextcore.discovery.verify_project_owner", return_value=True),
+        patch("contextcore.discovery.register_project"),
     ):
-        mock_conf.return_value.security.enabled = False
-
         # Hash matches so it should skip registration
         response = await service.RegisterManifest(request=MagicMock(), context=MagicMock())
 
         assert response.payload["hash_matched"] is True
-        assert len(service._project_tools) == 0  # didn't instantiate new tools
+
+
+@pytest.mark.asyncio
+async def test_register_manifest_no_token_rejects(nszu_bundle):
+    """Security always enforced: no token → PermissionError."""
+    service = DummyService()
+
+    mock_unit = MagicMock()
+    mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
+    mock_unit.trace_id = __import__("uuid").uuid4()
+    mock_unit.provenance = []
+    from contextcore import SecurityScopes
+
+    mock_unit.security = SecurityScopes(write=["tools:register"])
+
+    with (
+        patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
+        patch("contextrouter.service.helpers.parse_unit", return_value=mock_unit),
+        # Return None — no token in metadata
+        patch("contextcore.extract_token_from_grpc_metadata", return_value=None),
+    ):
+        mock_context = MagicMock()
+        await service.RegisterManifest(request=MagicMock(), context=mock_context)
+
+        # grpc_error_handler sets PERMISSION_DENIED status
+        mock_context.set_code.assert_called_once_with(grpc.StatusCode.PERMISSION_DENIED)

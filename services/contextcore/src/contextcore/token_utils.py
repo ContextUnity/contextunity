@@ -5,18 +5,21 @@ This module provides unified token extraction and forwarding for:
 - HTTP services (headers)
 - SDK clients (metadata injection)
 
-Token signing/verification delegates to SigningBackend (see signing.py).
-Security is DISABLED by default. Install contextshield for production signing.
+Tokens must be explicitly verified using `verify_token_string` or
+`extract_and_verify_token_from_grpc_metadata`. Using `parse_token_string`
+for security decisions is FORBIDDEN.
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 from typing import Optional
 
 import grpc
 
-from .signing import SigningBackend, UnsignedBackend, get_signing_backend
+from .signing import AuthBackend
 from .tokens import ContextToken
 
 logger = logging.getLogger(__name__)
@@ -38,78 +41,70 @@ HTTP_TOKEN_HEADER = "X-Context-Token"  # nosec B105
 def extract_token_from_grpc_metadata(
     context: grpc.ServicerContext,
 ) -> Optional[ContextToken]:
-    """Extract ContextToken from gRPC invocation metadata.
+    """UNSAFE: Extract ContextToken from gRPC without verification.
 
-    Parses serialized token (JSON base64) to restore full ContextToken with permissions.
-
-    Looks for token in:
-    1. metadata['authorization'] (Bearer token)
-    2. metadata['x-context-token'] (direct token)
-
-    Args:
-        context: gRPC servicer context with invocation_metadata()
-
-    Returns:
-        ContextToken if found, None otherwise
-
-    Example:
-        async def MyMethod(self, request, context):
-            token = extract_token_from_grpc_metadata(context)
-            if not token:
-                context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing token")
+    FOR LOGGING ONLY. Security guards MUST use extract_and_verify_token_from_grpc_metadata().
     """
     try:
         metadata = dict(context.invocation_metadata())
 
-        # Check Authorization header (Bearer token)
         auth_header = metadata.get(GRPC_AUTH_HEADER, "")
         if auth_header.startswith("Bearer "):
             token_str = auth_header[7:].strip()
             if token_str:
-                # Parse serialized token (JSON base64) to restore full ContextToken
                 return parse_token_string(token_str)
 
-        # Check x-context-token header (direct token)
         token_str = metadata.get(GRPC_TOKEN_HEADER, "").strip()
         if token_str:
-            # Parse serialized token (JSON base64) to restore full ContextToken
             return parse_token_string(token_str)
-
     except Exception as e:
         logger.warning("Failed to extract token from gRPC metadata: %s", e)
 
     return None
 
 
+def extract_and_verify_token_from_grpc_metadata(
+    context: grpc.ServicerContext,
+    verifier_backend: AuthBackend,
+) -> Optional[ContextToken]:
+    """Extract and securely verify ContextToken from gRPC metadata."""
+    try:
+        metadata = dict(context.invocation_metadata())
+
+        auth_header = metadata.get(GRPC_AUTH_HEADER, "")
+        if auth_header.startswith("Bearer "):
+            token_str = auth_header[7:].strip()
+            if token_str:
+                return verify_token_string(token_str, verifier_backend)
+
+        token_str = metadata.get(GRPC_TOKEN_HEADER, "").strip()
+        if token_str:
+            return verify_token_string(token_str, verifier_backend)
+    except Exception as e:
+        logger.warning("Failed to verify token from gRPC metadata: %s", e)
+
+    return None
+
+
 def create_grpc_metadata_with_token(
-    token: Optional[ContextToken],
+    token: Optional[ContextToken] = None,
     additional_metadata: Optional[list[tuple[str, str]]] = None,
+    backend: Optional[AuthBackend] = None,
 ) -> list[tuple[str, str]]:
-    """Create gRPC metadata list with ContextToken.
+    """Create gRPC metadata list with token.
 
-    Serializes full ContextToken (with permissions) for transmission.
-
-    Args:
-        token: ContextToken to include (None = no token)
-        additional_metadata: Optional additional metadata tuples
-
-    Returns:
-        List of (key, value) tuples for gRPC metadata
-
-    Example:
-        token = ContextToken(token_id="abc", permissions=("read", "write"))
-        metadata = create_grpc_metadata_with_token(token)
-        response = await stub.Method(request, metadata=metadata)
+    If backend is provided, prefers backend.get_auth_metadata().
+    Otherwise falls back to serialize_token (requires AuthBackend if token passed).
     """
     metadata = []
 
-    if token:
-        # Serialize full token (with permissions) for transmission
-        token_str = serialize_token(token)
-        # Add token as Bearer token in authorization header
-        metadata.append((GRPC_AUTH_HEADER, f"Bearer {token_str}"))
-        # Also add as x-context-token for compatibility
-        metadata.append((GRPC_TOKEN_HEADER, token_str))
+    if backend is not None:
+        metadata.extend(backend.get_auth_metadata())
+    elif token:
+        # Fallback for manual token passing (needs backend to sign)
+        # We assume if no backend is provided, we can't sign it.
+        # This function should really only be used with backend now.
+        raise ValueError("create_grpc_metadata_with_token requires a backend to sign the token")
 
     if additional_metadata:
         metadata.extend(additional_metadata)
@@ -123,44 +118,19 @@ def create_grpc_metadata_with_token(
 
 
 def extract_token_from_http_request(request) -> Optional[ContextToken]:
-    """Extract ContextToken from HTTP request (Django/FastAPI).
-
-    Looks for token in:
-    1. request.META['HTTP_AUTHORIZATION'] (Bearer token)
-    2. request.META['HTTP_X_CONTEXT_TOKEN'] (direct token)
-    3. request.headers.get('Authorization') (FastAPI)
-    4. request.headers.get('X-Context-Token') (FastAPI)
-    5. request.session.get('context_token') (Django session)
-    6. request.context_token (if set by middleware)
-
-    Args:
-        request: Django HttpRequest or FastAPI Request object
-
-    Returns:
-        ContextToken if found, None otherwise
-
-    Example:
-        def my_view(request):
-            token = extract_token_from_http_request(request)
-            if not token:
-                return HttpResponse("Unauthorized", status=401)
-    """
+    """UNSAFE: Extract ContextToken from HTTP request without verification."""
     try:
-        # Try Django-style META
         if hasattr(request, "META"):
-            # Check Authorization header
             auth_header = request.META.get(HTTP_AUTH_HEADER, "")
             if auth_header.startswith("Bearer "):
                 token_str = auth_header[7:].strip()
                 if token_str:
                     return parse_token_string(token_str)
 
-            # Check X-Context-Token header
             token_str = request.META.get(f"HTTP_{HTTP_TOKEN_HEADER.upper().replace('-', '_')}", "")
             if token_str:
                 return parse_token_string(token_str)
 
-        # Try FastAPI-style headers
         if hasattr(request, "headers"):
             auth_header = request.headers.get("authorization", "")
             if auth_header.startswith("Bearer "):
@@ -172,7 +142,6 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
             if token_str:
                 return parse_token_string(token_str)
 
-        # Check Django session
         if hasattr(request, "session"):
             token_data = request.session.get("context_token")
             if token_data:
@@ -185,7 +154,6 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
                 elif isinstance(token_data, ContextToken):
                     return token_data
 
-        # Check request attribute (set by middleware)
         if hasattr(request, "context_token"):
             token = request.context_token
             if isinstance(token, ContextToken):
@@ -198,27 +166,18 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
 
 
 def create_http_headers_with_token(
-    token: Optional[ContextToken],
+    token: Optional[ContextToken] = None,
     additional_headers: Optional[dict[str, str]] = None,
+    backend: Optional[AuthBackend] = None,
 ) -> dict[str, str]:
-    """Create HTTP headers dict with ContextToken.
-
-    Args:
-        token: ContextToken to include (None = no token)
-        additional_headers: Optional additional headers
-
-    Returns:
-        Dict of headers for HTTP requests
-
-    Example:
-        headers = create_http_headers_with_token(token)
-        response = requests.get(url, headers=headers)
-    """
+    """Create HTTP headers dict with token metadata."""
     headers = {}
 
-    if token:
-        headers["Authorization"] = f"Bearer {token.token_id}"
-        headers[HTTP_TOKEN_HEADER] = token.token_id
+    if backend is not None:
+        for k, v in backend.get_auth_metadata():
+            headers[k.title()] = v
+    elif token:
+        raise ValueError("create_http_headers_with_token requires a backend")
 
     if additional_headers:
         headers.update(additional_headers)
@@ -232,22 +191,15 @@ def create_http_headers_with_token(
 
 
 class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
-    """gRPC interceptor to automatically inject token into metadata.
+    """gRPC interceptor to automatically inject token into metadata."""
 
-    Usage:
-        channel = create_channel("localhost:50051")  # TLS-aware
-        interceptor = TokenMetadataInterceptor(token)
-        intercepted_channel = grpc.aio.intercept_channel(channel, interceptor)
-        stub = ServiceStub(intercepted_channel)
-    """
-
-    def __init__(self, token: Optional[ContextToken]):
+    def __init__(self, token: Optional[ContextToken] = None, backend: Optional[AuthBackend] = None):
         self.token = token
+        self.backend = backend
 
     async def intercept_unary_unary(self, continuation, client_call_details, request):
-        """Intercept unary-unary calls to add token metadata."""
-        if self.token:
-            metadata = create_grpc_metadata_with_token(self.token)
+        if self.token or self.backend:
+            metadata = create_grpc_metadata_with_token(token=self.token, backend=self.backend)
             if client_call_details.metadata:
                 metadata.extend(client_call_details.metadata)
             client_call_details = client_call_details._replace(metadata=metadata)
@@ -255,52 +207,16 @@ class TokenMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
 
 
 # =========================================
-# Token Serialization
+# Token Parsing and Verification
 # =========================================
-
-
-# Module-level backend cache (lazy, created on first use)
-_default_backend: SigningBackend | None = None
-
-
-def _get_default_backend() -> SigningBackend:
-    """Get or create the default signing backend.
-
-    Uses get_signing_backend() which auto-discovers contextshield
-    if installed. Falls back to UnsignedBackend (dev mode).
-    """
-    global _default_backend
-    if _default_backend is None:
-        _default_backend = get_signing_backend()
-    return _default_backend
-
-
-def reset_default_backend() -> None:
-    """Reset the cached default backend (for testing)."""
-    global _default_backend
-    _default_backend = None
 
 
 def serialize_token(
     token: ContextToken,
     *,
-    backend: SigningBackend | None = None,
+    backend: AuthBackend,
 ) -> str:
-    """Serialize ContextToken to string for network transmission.
-
-    Uses the signing backend for Ed25519/KMS signing.
-    When backend is not provided, uses auto-discovered backend
-    (contextshield if installed, otherwise unsigned).
-
-    Args:
-        token: ContextToken to serialize
-        backend: Explicit SigningBackend instance (preferred)
-
-    Returns:
-        Serialized token string (signed if backend supports it)
-    """
-    import json
-
+    """Serialize ContextToken to string for network transmission."""
     data = {
         "token_id": token.token_id,
         "permissions": list(token.permissions),
@@ -319,87 +235,31 @@ def serialize_token(
         data["user_namespace"] = token.user_namespace
 
     payload = json.dumps(data, sort_keys=True).encode()
-
-    signing = backend if backend is not None else _get_default_backend()
-    signed = signing.sign(payload)
+    if not hasattr(backend, "sign"):
+        raise RuntimeError(f"Backend {backend.__class__.__name__} does not support local signing")
+    signed = backend.sign(payload)
     return signed.serialize()
 
 
-def parse_token_string(
+def verify_token_string(
     token_str: str,
-    *,
-    backend: SigningBackend | None = None,
+    verifier_backend: AuthBackend,
 ) -> Optional[ContextToken]:
-    """Parse serialized token string back to ContextToken.
-
-    Supports:
-    - Signed format: `kid.payload.signature` (Ed25519/KMS verified)
-    - Unsigned format: `unsigned.payload.` (dev mode)
-    - Plain token_id (legacy fallback) — no permissions, no tenants
-
-    When a cryptographic backend is configured, tokens with invalid
-    signatures are REJECTED (returns None).
-
-    Args:
-        token_str: Serialized token string
-        backend: Explicit SigningBackend instance (preferred)
-
-    Returns:
-        ContextToken if valid, None otherwise
-    """
-    import base64
-    import json
-
+    """Securely verify token string and parse it."""
     if not token_str or not token_str.strip():
         return None
 
     token_str = token_str.strip()
-
-    # Remove "Bearer " prefix if present
     if token_str.startswith("Bearer "):
         token_str = token_str[7:].strip()
 
-    signing = backend if backend is not None else _get_default_backend()
-
-    # Determine if we have a real (non-unsigned) signing backend
-    is_secure = not isinstance(signing, UnsignedBackend)
-
-    # Try verification through backend
-    if "." in token_str:
-        verified_payload = signing.verify(token_str)
-        if verified_payload is not None:
-            try:
-                data = json.loads(verified_payload)
-                return ContextToken(
-                    token_id=data["token_id"],
-                    permissions=tuple(data.get("permissions", [])),
-                    allowed_tenants=tuple(data.get("allowed_tenants", [])),
-                    exp_unix=data.get("exp_unix"),
-                    revocation_id=data.get("revocation_id"),
-                    user_id=data.get("user_id"),
-                    agent_id=data.get("agent_id"),
-                    user_namespace=data.get("user_namespace", "default"),
-                )
-            except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
-                pass
-
-        # If secure backend is configured and verification failed, reject.
-        # Do NOT fall through to unsigned fallback — that would allow
-        # tampered or wrong-key tokens to bypass verification.
-        if is_secure:
-            logger.warning("Token signature verification failed with secure backend. Rejecting token.")
-            return None
-
-    # If secure backend is configured, we MUST reject all legacy/unsigned tokens.
-    if is_secure:
-        logger.warning("Unsigned or legacy token rejected in secure mode.")
+    verified_payload = verifier_backend.verify(token_str)
+    if verified_payload is None:
+        logger.warning("Token signature verification failed. Rejecting token.")
         return None
 
-    # Try bare base64 JSON (legacy unsigned)
-    raw_token = token_str.rstrip(".")
     try:
-        decoded = base64.b64decode(raw_token)
-        data = json.loads(decoded)
+        data = json.loads(verified_payload)
         return ContextToken(
             token_id=data["token_id"],
             permissions=tuple(data.get("permissions", [])),
@@ -410,27 +270,61 @@ def parse_token_string(
             agent_id=data.get("agent_id"),
             user_namespace=data.get("user_namespace", "default"),
         )
-    except Exception:
-        pass
+    except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
+        logger.warning("Failed to decode token payload after verification")
+        return None
 
-    # Fallback: plain token_id (legacy behavior for backward compatibility)
+
+def parse_token_string(token_str: str) -> Optional[ContextToken]:
+    """UNSAFE: Parse serialized token string back to ContextToken WITHOUT VERIFICATION.
+
+    FOR LOGGING ONLY.
+    """
+    if not token_str or not token_str.strip():
+        return None
+
+    token_str = token_str.strip()
+    if token_str.startswith("Bearer "):
+        token_str = token_str[7:].strip()
+
+    parts = token_str.split(".")
+    # if it's new signed format: kid.payload.signature
+    if len(parts) >= 2:
+        try:
+            payload_idx = 1 if len(parts) == 3 else 0
+            decoded = base64.b64decode(parts[payload_idx])
+            data = json.loads(decoded)
+            return ContextToken(
+                token_id=data["token_id"],
+                permissions=tuple(data.get("permissions", [])),
+                allowed_tenants=tuple(data.get("allowed_tenants", [])),
+                exp_unix=data.get("exp_unix"),
+                revocation_id=data.get("revocation_id"),
+                user_id=data.get("user_id"),
+                agent_id=data.get("agent_id"),
+                user_namespace=data.get("user_namespace", "default"),
+            )
+        except Exception:
+            pass
+
+    # Fallback: plain token_id
     return ContextToken(token_id=token_str, permissions=())
 
 
 __all__ = [
     # gRPC utilities
     "extract_token_from_grpc_metadata",
+    "extract_and_verify_token_from_grpc_metadata",
     "create_grpc_metadata_with_token",
     # HTTP utilities
     "extract_token_from_http_request",
     "create_http_headers_with_token",
     # SDK utilities
     "TokenMetadataInterceptor",
-    # Serialization
+    # Serialization and Verification
     "serialize_token",
     "parse_token_string",
-    # Backend management
-    "reset_default_backend",
+    "verify_token_string",
     # Constants
     "GRPC_AUTH_HEADER",
     "GRPC_TOKEN_HEADER",

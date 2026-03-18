@@ -7,7 +7,6 @@ from contextcore.permissions import (
     Permissions,
     expand_permissions,
 )
-from contextcore.security import EnforcementMode
 from contextcore.security.interceptors import _extract_rpc_name
 from contextzero.service.interceptors import (
     RPC_PERMISSION_MAP,
@@ -166,13 +165,9 @@ class TestCheckZeroPermission:
 class TestZeroPermissionInterceptor:
     """Test interceptor construction."""
 
-    def test_warn_by_default(self):
+    def test_instantiates(self):
         interceptor = ZeroPermissionInterceptor()
-        assert interceptor._mode == EnforcementMode.WARN
-
-    def test_enforce_mode(self):
-        interceptor = ZeroPermissionInterceptor(enforcement=EnforcementMode.ENFORCE)
-        assert interceptor._mode == EnforcementMode.ENFORCE
+        assert interceptor._service_name == "Zero"
 
 
 # ── Helpers ─────────────────────────────────────────────────────

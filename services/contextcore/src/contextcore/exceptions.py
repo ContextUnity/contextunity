@@ -233,7 +233,7 @@ def get_grpc_status_code(error: ContextUnityError) -> int:
     return error_to_status.get(error.code, grpc.StatusCode.INTERNAL)
 
 
-def grpc_error_handler(method):
+def grpc_error_handler(method=None, *, response_factory=None):
     """Decorator for unary gRPC service methods with proper error handling.
 
     Catches ContextUnityError and sets appropriate gRPC status codes.
@@ -244,6 +244,8 @@ def grpc_error_handler(method):
         async def MyMethod(self, request, context):
             ...
     """
+    if method is None:
+        return functools.partial(grpc_error_handler, response_factory=response_factory)
 
     @functools.wraps(method)
     async def wrapper(self, request, context):
@@ -269,23 +271,42 @@ def grpc_error_handler(method):
             )
 
             context.set_trailing_metadata([("error-code", e.code)])
+
+            if response_factory:
+                context.set_code(status_code)
+                context.set_details(error_message)
+                return response_factory(request, context, e)
+
             await context.abort(status_code, error_message)
             return  # Explicit return — prevent implicit None response
 
         except Exception as e:
             import grpc
 
+            if isinstance(e, ValueError):
+                status_code = grpc.StatusCode.INVALID_ARGUMENT
+                err_msg = str(e) or "Validation error"
+            elif isinstance(e, PermissionError):
+                status_code = grpc.StatusCode.PERMISSION_DENIED
+                err_msg = str(e) or "Permission denied"
+            else:
+                status_code = grpc.StatusCode.INTERNAL
+                err_msg = f"Unexpected {type(e).__name__}: {e}"
+
             logger.exception("%s unexpected error: %s", method.__name__, e)
-            await context.abort(
-                grpc.StatusCode.INTERNAL,
-                f"Unexpected {type(e)}: {e}",
-            )
+
+            if response_factory:
+                context.set_code(status_code)
+                context.set_details(err_msg)
+                return response_factory(request, context, e)
+
+            await context.abort(status_code, err_msg)
             return  # Explicit return — prevent implicit None response
 
     return wrapper
 
 
-def grpc_stream_error_handler(method):
+def grpc_stream_error_handler(method=None, *, response_factory=None):
     """Decorator for streaming gRPC service methods with proper error handling.
 
     Works with async generator methods that use 'yield'.
@@ -297,6 +318,8 @@ def grpc_stream_error_handler(method):
             yield item1
             yield item2
     """
+    if method is None:
+        return functools.partial(grpc_stream_error_handler, response_factory=response_factory)
 
     @functools.wraps(method)
     async def wrapper(self, request, context):
@@ -323,17 +346,38 @@ def grpc_stream_error_handler(method):
             )
 
             context.set_trailing_metadata([("error-code", e.code)])
+
+            if response_factory:
+                context.set_code(status_code)
+                context.set_details(error_message)
+                yield response_factory(request, context, e)
+                return
+
             await context.abort(status_code, error_message)
             return  # Explicit return — prevent implicit None response
 
         except Exception as e:
             import grpc
 
+            if isinstance(e, ValueError):
+                status_code = grpc.StatusCode.INVALID_ARGUMENT
+                err_msg = str(e) or "Validation error"
+            elif isinstance(e, PermissionError):
+                status_code = grpc.StatusCode.PERMISSION_DENIED
+                err_msg = str(e) or "Permission denied"
+            else:
+                status_code = grpc.StatusCode.INTERNAL
+                err_msg = f"Unexpected {type(e).__name__}: {e}"
+
             logger.exception("%s unexpected error: %s", method.__name__, e)
-            await context.abort(
-                grpc.StatusCode.INTERNAL,
-                f"Unexpected {type(e)}: {e}",
-            )
+
+            if response_factory:
+                context.set_code(status_code)
+                context.set_details(err_msg)
+                yield response_factory(request, context, e)
+                return
+
+            await context.abort(status_code, err_msg)
             return  # Explicit return — prevent implicit None response
 
     return wrapper

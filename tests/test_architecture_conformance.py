@@ -40,18 +40,14 @@ FORBIDDEN_GETENV_PATTERNS = [
     r'os\.environ\s*\[\s*["\']CONTEXTUNITY_SECRET_KEY["\']',
     r'os\.getenv\s*\(\s*["\']LOG_LEVEL["\']',
     r'os\.environ\s*\[\s*["\']LOG_LEVEL["\']',
-    r'os\.getenv\s*\(\s*["\']SIGNING_BACKEND["\']',
-    r'os\.environ\s*\[\s*["\']SIGNING_BACKEND["\']',
-    r'os\.getenv\s*\(\s*["\']SIGNING_KEY_ID["\']',
-    r'os\.environ\s*\[\s*["\']SIGNING_KEY_ID["\']',
 ]
 
 # Files where config loading IS allowed (the config modules themselves)
 CONFIG_ALLOWLIST = {
     "config.py",
-    "token_utils.py",  # legacy fallback in _get_default_backend
     "settings.py",  # Django settings
-    "discovery.py",  # service discovery fallback for REDIS_URL
+    "discovery.py",  # service discovery + Redis encryption
+    "interceptors.py",  # CU_PROJECT_SECRET fallback in _build_verifier_backend
 }
 
 # Patterns that indicate hardcoded secrets
@@ -412,59 +408,112 @@ class TestGrpcProtosFromCore:
 class TestSigningModuleIntegrity:
     """Verify the signing module exports and protocol conformance."""
 
-    def test_unsigned_backend_implements_protocol(self):
-        """UnsignedBackend must satisfy SigningBackend protocol."""
-        from contextcore.signing import SigningBackend, UnsignedBackend
+    def test_hmac_backend_implements_protocol(self):
+        """HmacBackend must satisfy AuthBackend protocol."""
+        from contextcore.signing import AuthBackend, HmacBackend
 
-        backend = UnsignedBackend()
-        assert isinstance(backend, SigningBackend)
+        backend = HmacBackend("test-project", "test-secret")
+        assert isinstance(backend, AuthBackend)
 
-    def test_unsigned_backend_sign_verify_roundtrip(self):
-        """UnsignedBackend sign/verify roundtrip works."""
-        from contextcore.signing import UnsignedBackend
+    def test_hmac_backend_sign_verify_roundtrip(self):
+        """HmacBackend sign/verify roundtrip works."""
+        from contextcore.signing import HmacBackend
 
-        backend = UnsignedBackend()
+        backend = HmacBackend("test-project", "test-secret")
         payload = b'{"token_id":"abc","permissions":["read"]}'
         signed = backend.sign(payload)
-        assert signed.kid == "unsigned"
-        assert signed.algorithm == "none"
+        assert "test-project" in signed.kid
+        assert signed.algorithm == "hmac"
 
         serialized = signed.serialize()
         verified = backend.verify(serialized)
         assert verified == payload
 
-    def test_unsigned_backend_verify_empty_string(self):
-        """UnsignedBackend returns None for empty input."""
-        from contextcore.signing import UnsignedBackend
+    def test_hmac_backend_composite_kid(self):
+        """HmacBackend produces composite kid (project_id:key_version)."""
+        from contextcore.signing import HmacBackend
 
-        backend = UnsignedBackend()
+        backend = HmacBackend("my-project", "my-secret", kid="hmac-002")
+        assert backend.active_kid == "my-project:hmac-002"
+        assert backend.project_id == "my-project"
+
+    def test_hmac_backend_verify_empty_string(self):
+        """HmacBackend returns None for empty input."""
+        from contextcore.signing import HmacBackend
+
+        backend = HmacBackend("test", "secret")
         assert backend.verify("") is None
         assert backend.verify("   ") is None
 
-    def test_get_signing_backend_disabled(self):
-        """Factory returns UnsignedBackend when security is disabled."""
-        from contextcore.signing import UnsignedBackend, get_signing_backend
+    def test_hmac_per_project_isolation(self):
+        """Token signed by project A is rejected by project B."""
+        from contextcore.signing import HmacBackend
 
-        backend = get_signing_backend(config=None)
-        assert isinstance(backend, UnsignedBackend)
+        backend_a = HmacBackend("project-a", "secret-a")
+        backend_b = HmacBackend("project-b", "secret-b")
 
-    def test_get_signing_backend_enabled_requires_keys(self):
-        """Factory raises when enabled but no key paths provided.
+        payload = b'{"token_id":"test"}'
+        signed = backend_a.sign(payload)
+        serialized = signed.serialize()
 
-        contextshield is installed in the monorepo so Ed25519Backend is used,
-        which requires either private_key_path or public_key_path.
-        """
-        try:
-            import contextshield  # noqa: F401
-        except ImportError:
-            pytest.skip("contextshield not installed, cannot test Ed25519Backend validation")
+        # B cannot verify A's token
+        assert backend_b.verify(serialized) is None
+        # A can verify its own token
+        assert backend_a.verify(serialized) == payload
 
-        from contextcore.config import SharedSecurityConfig
-        from contextcore.signing import get_signing_backend
+    def test_get_signing_backend_requires_secret(self):
+        """Factory raises when CU_PROJECT_SECRET is empty."""
+        from contextcore.signing import get_signing_backend, reset_signing_backend
 
-        cfg = SharedSecurityConfig(enabled=True)
-        with pytest.raises(ValueError, match="private_key_path.*public_key_path|requires"):
-            get_signing_backend(config=cfg)
+        reset_signing_backend()
+        with pytest.raises(RuntimeError, match="CU_PROJECT_SECRET"):
+            get_signing_backend(project_id="test", project_secret="")
+
+    def test_get_signing_backend_requires_project_id(self):
+        """Factory raises when no project_id and no cached backend."""
+        from contextcore.signing import get_signing_backend, reset_signing_backend
+
+        reset_signing_backend()
+        with pytest.raises(RuntimeError, match="signing backend"):
+            get_signing_backend(project_id="", project_secret="secret")
+
+    def test_get_signing_backend_hmac_mode(self):
+        """Factory returns HmacBackend when only project_secret is provided."""
+        from contextcore.signing import HmacBackend, get_signing_backend, reset_signing_backend
+
+        reset_signing_backend()
+        backend = get_signing_backend(project_id="test", project_secret="my-secret")
+        assert isinstance(backend, HmacBackend)
+        reset_signing_backend()
+
+    def test_get_signing_backend_caches(self):
+        """Factory caches backend for subsequent calls."""
+        from contextcore.signing import HmacBackend, get_signing_backend, reset_signing_backend, set_signing_backend
+
+        reset_signing_backend()
+        backend = HmacBackend("cached-project", "cached-secret")
+        set_signing_backend(backend)
+
+        # Calling without args returns the cached backend
+        result = get_signing_backend()
+        assert result is backend
+        reset_signing_backend()
+
+    def test_unsigned_backend_removed(self):
+        """UnsignedBackend must NOT exist in signing module."""
+        import contextcore.signing as signing_mod
+
+        assert not hasattr(signing_mod, "UnsignedBackend"), (
+            "UnsignedBackend is deprecated and must be removed. Security is always enforced."
+        )
+
+    def test_enforcement_mode_removed(self):
+        """EnforcementMode must NOT exist in security module."""
+        import contextcore.security.interceptors as interceptors_mod
+
+        assert not hasattr(interceptors_mod, "EnforcementMode"), (
+            "EnforcementMode is deprecated. Security is always enforced."
+        )
 
     def test_signed_payload_serialize_format(self):
         """SignedPayload.serialize() produces kid.payload.signature format."""
@@ -483,15 +532,11 @@ class TestSharedSecurityConfig:
     """Verify SharedSecurityConfig works correctly."""
 
     def test_default_values(self):
-        """Default config should be safe (disabled, ED25519)."""
+        """Default config should load without error."""
         from contextcore.config import SharedSecurityConfig
 
         cfg = SharedSecurityConfig()
-        assert cfg.enabled is False
-        assert cfg.signing_backend.value == "ed25519"
-        assert cfg.signing_key_id == "ed25519-001"
-        assert cfg.private_key_path == ""
-        assert cfg.public_key_path == ""
+        assert isinstance(cfg, SharedSecurityConfig)
 
     def test_shared_config_has_security(self):
         """SharedConfig.security is a SharedSecurityConfig."""
@@ -499,33 +544,27 @@ class TestSharedSecurityConfig:
 
         cfg = SharedConfig()
         assert isinstance(cfg.security, SharedSecurityConfig)
-        assert cfg.security.enabled is False
 
-    def test_security_config_with_custom_values(self):
-        """SharedSecurityConfig accepts custom values."""
-        from contextcore.config import SharedSecurityConfig, SigningBackendType
+    def test_legacy_fields_removed(self):
+        """SharedSecurityConfig must NOT have legacy fields."""
+        from contextcore.config import SharedSecurityConfig
 
-        cfg = SharedSecurityConfig(
-            enabled=True,
-            signing_backend=SigningBackendType.KMS,
-            signing_key_id="kms-prod-001",
-            kms_key_resource="projects/p/locations/l/keyRings/kr/cryptoKeys/k",
+        cfg = SharedSecurityConfig()
+        assert not hasattr(cfg, "enabled"), "enabled field is deprecated"
+        assert not hasattr(cfg, "signing_backend"), "signing_backend field is deprecated"
+        assert not hasattr(cfg, "shared_secret"), "shared_secret field is deprecated"
+        assert not hasattr(cfg, "signing_key_id"), "signing_key_id field is deprecated"
+        assert not hasattr(cfg, "private_key_path"), "private_key_path field is deprecated"
+        assert not hasattr(cfg, "public_key_path"), "public_key_path field is deprecated"
+        assert not hasattr(cfg, "kms_key_resource"), "kms_key_resource field is deprecated"
+        assert not hasattr(cfg, "token_ttl_seconds"), "token_ttl_seconds field is deprecated"
+        assert not hasattr(cfg, "token_issuer"), "token_issuer field is deprecated"
+
+    def test_signing_backend_type_removed(self):
+        """SigningBackendType enum must NOT exist in config."""
+        import contextcore.config as config_mod
+
+        assert not hasattr(config_mod, "SigningBackendType"), (
+            "SigningBackendType is deprecated. Security is driven by "
+            "CU_PROJECT_SECRET / CONTEXTSHIELD_GRPC_URL environment variables."
         )
-        assert cfg.enabled is True
-        assert cfg.signing_backend == SigningBackendType.KMS
-        assert cfg.signing_key_id == "kms-prod-001"
-        assert "projects/p" in cfg.kms_key_resource
-
-    def test_load_from_env(self, monkeypatch):
-        """load_shared_config_from_env loads security settings."""
-        from contextcore.config import load_shared_config_from_env
-
-        monkeypatch.setenv("SECURITY_ENABLED", "true")
-        monkeypatch.setenv("SIGNING_BACKEND", "ed25519")
-        monkeypatch.setenv("SIGNING_KEY_ID", "ed25519-002")
-        monkeypatch.setenv("SIGNING_PRIVATE_KEY_PATH", "/tmp/test.key")
-
-        cfg = load_shared_config_from_env()
-        assert cfg.security.enabled is True
-        assert cfg.security.signing_key_id == "ed25519-002"
-        assert cfg.security.private_key_path == "/tmp/test.key"

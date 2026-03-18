@@ -22,14 +22,9 @@ logger = logging.getLogger(__name__)
 
 def _get_router_client(tenant_id: str) -> RouterClient:
     """Create a RouterClient with a tenant-restricted service token."""
-    from contextcore.tokens import mint_service_token
+    from src.pim.router_dispatch import get_or_mint_token
 
-    token = mint_service_token(
-        token_id="commerce-matcher-activities",
-        permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-        allowed_tenants=(tenant_id,),
-        ttl_s=3600,
-    )
+    token, _ = get_or_mint_token(token_id="commerce-matcher-activities")
     return RouterClient(token=token)
 
 

@@ -12,7 +12,6 @@ from dataclasses import dataclass
 
 from contextrouter.core import (
     ContextToken,
-    TokenBuilder,
     get_core_config,
 )
 from contextrouter.cortex.state import AgentState, get_last_user_query
@@ -57,15 +56,8 @@ class RetrievalPipeline(RetrievalMixin):
         if isinstance(tok, ContextToken):
             return tok
 
-        if self.core_cfg.security.enabled:
-            raise PermissionError("Access token missing from AgentState in security-enabled mode")
-
-        builder = TokenBuilder(enabled=False)
-        return builder.mint_root(
-            user_ctx={},
-            permissions=(self.core_cfg.security.policies.read_permission,),
-            ttl_s=300.0,
-        )
+        # Security is always enforced — missing token is an error.
+        raise PermissionError("Access token missing from AgentState")
 
     async def execute(self, state: AgentState) -> RetrievalResult:
         """Execute retrieval pipeline and return results."""

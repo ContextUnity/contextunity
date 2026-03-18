@@ -33,19 +33,16 @@ class SecurityConfig:
     """Security configuration for the integration layer.
 
     Attributes:
-        security_enabled: Master switch — token validation on/off.
         shield_enabled: Shield firewall on/off (requires contextshield).
         fail_open: If True, allow requests when Shield errors occur (dev mode).
         log_allowed: Log allowed requests for debugging.
         skip_methods: gRPC methods that bypass all security checks (e.g. health).
 
     Environment variables (auto-read on init):
-        SECURITY_ENABLED       — master switch (default: false)
         CONTEXTSHIELD_ENABLED  — shield firewall (default: true)
         CONTEXTSHIELD_FAIL_OPEN — allow on errors (default: false)
     """
 
-    security_enabled: bool = field(default=False, repr=True)
     shield_enabled: bool = field(default=True, repr=True)
     fail_open: bool = field(default=False, repr=True)
     log_allowed: bool = False
@@ -58,17 +55,13 @@ class SecurityConfig:
         SecurityConfig is a dataclass that may be instantiated before
         the DI container or SharedConfig is available.
         This is the ONLY permitted direct env read in contextcore security,
-        alongside EnforcementMode.from_env() in interceptors.py.
+        This is the ONLY permitted direct env read in contextcore security.
         All other code must use load_shared_config_from_env() / SharedConfig.
         See: contextcore-rules.md #4
         """
         import os
 
         _TRUTHY = {"true", "1", "yes", "on"}
-
-        env_sec = os.environ.get("SECURITY_ENABLED")
-        if env_sec is not None:
-            self.security_enabled = env_sec.lower() in _TRUTHY
 
         env_shield = os.environ.get("CONTEXTSHIELD_ENABLED")
         if env_shield is not None:
@@ -109,7 +102,6 @@ class SecurityGuard:
     Graceful degradation:
         - No contextshield → token-only validation, no firewall
         - contextshield installed → full firewall + token validation
-        - security_enabled=False → no checks at all (dev mode)
     """
 
     def __init__(self, config: SecurityConfig | None = None) -> None:
@@ -162,9 +154,6 @@ class SecurityGuard:
         Returns:
             ContextToken or None (if not required and missing).
         """
-        if not self._config.security_enabled:
-            return None  # Security disabled, no validation
-
         token = extract_token_from_grpc_metadata(context)
 
         if token is None:

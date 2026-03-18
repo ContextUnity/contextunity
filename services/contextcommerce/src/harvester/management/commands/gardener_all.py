@@ -9,7 +9,6 @@ import logging
 from typing import Any
 
 from asgiref.sync import sync_to_async
-from django.conf import settings
 from django.core.management.base import BaseCommand
 
 logger = logging.getLogger(__name__)
@@ -29,10 +28,10 @@ class Command(BaseCommand):
         limit = options["limit"]
 
         from contextcore.sdk import RouterClient
-        from contextcore.tokens import mint_service_token
         from django.apps import apps
 
         from src.harvester.models import DealerProduct
+        from src.pim.router_dispatch import get_or_mint_token
 
         def log_msg(msg: str, is_error: bool = False) -> None:
             formatted = self.style.ERROR(msg) if is_error else msg
@@ -41,13 +40,7 @@ class Command(BaseCommand):
                 f.write(f"{msg}\n")
 
         async def _run() -> None:
-            tenant_id = getattr(settings, "CU_TENANT_ID", "traverse")
-            token = mint_service_token(
-                token_id="commerce-gardener-all",
-                permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-                allowed_tenants=(tenant_id,),
-                ttl_s=3600,
-            )
+            token, tenant_id = get_or_mint_token(token_id="commerce-gardener-all")
 
             Product = apps.get_model("catalogue", "Product")
 

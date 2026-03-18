@@ -221,13 +221,14 @@ ALLOWED_HOSTS=localhost,127.0.0.1
 # ── ContextUnity SDK Config ──────────────────────────────────────
 # ProjectBootstrapConfig reads these automatically via from_env()
 CU_PROJECT_ID=my-project
-CONTEXT_ROUTER_URL=localhost:50050
+CU_PROJECT_SECRET=your_32_byte_base64_secret_here  # REQUIRED: HMAC bootstrap secret
+CONTEXTROUTER_GRPC_URL=localhost:50050
 
 # Shield (required when services.shield.enabled: true in manifest)
 CONTEXTSHIELD_GRPC_URL=localhost:50054
 
 # Brain (required when services.brain.enabled: true in manifest)
-CONTEXT_BRAIN_URL=localhost:50052
+CONTEXTBRAIN_GRPC_URL=localhost:50051
 
 # ── LLM API Keys (resolved from env → Shield or inline) ─────────
 # These env var names must match model_secret_ref in the manifest
@@ -459,7 +460,7 @@ def execute_safe_query(sql: str) -> dict:
 ## Testing Checklist
 
 - [ ] `uv sync --extra ai` installs contextcore
-- [ ] `.env` has all required vars: `CU_PROJECT_ID`, `CONTEXT_ROUTER_URL`, LLM keys
+- [ ] `.env` has all required vars: `CU_PROJECT_SECRET`, `CONTEXTROUTER_GRPC_URL`, LLM keys
 - [ ] `ProjectBootstrapConfig.from_env()` validates without errors
 - [ ] `contextunity.project.yaml` validates: `ContextUnityProject.model_validate(yaml.safe_load(f))`
 - [ ] Router logs `Registered | tools=[...] graph=...` on startup

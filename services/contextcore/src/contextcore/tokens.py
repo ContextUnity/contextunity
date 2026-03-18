@@ -102,17 +102,9 @@ class TokenBuilder:
     Part of the ContextUnit protocol. Creates and validates ContextToken instances
     that integrate with ContextUnit.security for capability-based access control.
 
-    Note: This is a minimal implementation. Services may extend this with
-    service-specific configuration (e.g., Config, private keys).
+    Security is always enforced — there is no opt-out.
+    Signing is handled by contextcore.signing backends (auto-detected).
     """
-
-    def __init__(self, *, enabled: bool = True, private_key_path: str | None = None) -> None:
-        self._enabled = enabled
-        self._private_key_path = private_key_path
-
-    @property
-    def enabled(self) -> bool:
-        return self._enabled
 
     def mint_root(
         self,
@@ -202,8 +194,6 @@ class TokenBuilder:
         Raises:
             PermissionError: If token is missing, expired, or lacks permission
         """
-        if not self._enabled:
-            return
         if not isinstance(token, ContextToken):
             raise PermissionError("Missing token")
         if token.is_expired():
@@ -228,8 +218,7 @@ class TokenBuilder:
         Raises:
             PermissionError: If token cannot access the unit
         """
-        if not self._enabled:
-            return
+        # Security is always enforced — no opt-out.
 
         if not isinstance(token, ContextToken):
             raise PermissionError("Missing token")

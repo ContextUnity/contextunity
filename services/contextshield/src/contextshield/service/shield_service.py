@@ -62,9 +62,20 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             backend_type=str(config.shield_secret_backend),
         )
         self.secrets = SecretsHandler(backend=secret_backend)
+
+        # PKI database (for per-project key management)
+        from contextshield.db import ShieldDB
+        from contextshield.service.handlers.pki import PKIHandler
+
+        db_path = getattr(config, "shield_db_path", "") or "/opt/contextshield/data/shield.db"
+        master_key = getattr(config, "shield_master_key", "")
+        self._shield_db = ShieldDB(db_path, master_key=master_key)
+        self._pki = PKIHandler(self._shield_db, make_response)
+
         logger.info(
-            "Shield Service initialized (secret_backend=%s)",
+            "Shield Service initialized (secret_backend=%s, db=%s)",
             str(config.shield_secret_backend),
+            db_path,
         )
 
     # --- Firewall RPCs ---
@@ -253,7 +264,19 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response(
             {
                 "status": "ok",
-                "version": "0.1.0",
+                "version": "0.4.0",
                 "service": "contextshield",
+                "projects": len(self._shield_db.list_projects()),
             }
         )
+
+    # --- PKI RPCs ---
+
+    async def IssueSessionToken(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.issue_session_token(request, context)
+
+    async def GetProjectPublicKey(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.get_project_public_key(request, context)
+
+    async def RotateProjectKey(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.rotate_project_key(request, context)

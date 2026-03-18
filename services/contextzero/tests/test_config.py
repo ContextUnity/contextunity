@@ -15,7 +15,7 @@ class TestZeroConfig:
         assert config.restore_inbound is True
         assert config.persona_enabled is False
         assert config.default_persona == "neutral"
-        assert config.token_ttl_seconds == 3600
+        assert config.session_key_ttl_seconds == 3600
         assert config.audit_enabled is True
 
     def test_env_prefix(self, monkeypatch):

@@ -46,17 +46,11 @@ class Command(BaseCommand):
             return
 
         from contextcore.sdk import RouterClient
-        from contextcore.tokens import mint_service_token
-        from django.conf import settings
+
+        from src.pim.router_dispatch import get_or_mint_token
 
         async def _run():
-            tenant_id = getattr(settings, "CU_TENANT_ID", "traverse")
-            token = mint_service_token(
-                token_id="commerce-gardener-batch-cli",
-                permissions=("agent:execute", "router:invoke", "dispatcher:execute"),
-                allowed_tenants=(tenant_id,),
-                ttl_s=3600,
-            )
+            token, tenant_id = get_or_mint_token(token_id="commerce-gardener-batch")
 
             payload = {
                 "source": source,

@@ -8,12 +8,9 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 import uuid
 from pathlib import Path
-
-from langchain_core.messages import HumanMessage, SystemMessage
 
 from .bidi import EnricherBiDi
 from .state import ProductEnricherState
@@ -87,14 +84,13 @@ def make_normalize_raw(model_key: str, reasoning_effort: str):
             deterministic_results=[],
         )
 
+        from contextrouter.modules.models.types import ModelRequest, TextPart
+
         try:
-            response = await llm.ainvoke(
-                [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_msg),
-                ]
+            response = await llm.generate(
+                ModelRequest(system=system_prompt, parts=[TextPart(text=user_msg)])
             )
-            content = response.content if hasattr(response, "content") else str(response)
+            content = response.text
 
             from contextrouter.cortex.graphs.commerce.gardener.normalizer import (
                 _parse_json_response,
@@ -125,7 +121,9 @@ def make_search_images():
         start = time.time()
 
         urls = {}
-        api_key = os.environ.get("SERPAPI_API_KEY", "")
+        from contextrouter.core.config.base import get_env
+
+        api_key = get_env("SERPAPI_API_KEY") or ""
 
         for p in state.get("dealer_products", []):
             product_id = p.get("id", 0)
@@ -193,30 +191,28 @@ def make_generate_description(model_key: str):
                 f"Extra: {norm.get('extra', '')}\n"
             )
 
+            from contextrouter.modules.models.types import ModelRequest, TextPart
+
             try:
                 # Ukrainian description
-                res_uk = await llm.ainvoke(
-                    [
-                        SystemMessage(
-                            content="You are an expert e-commerce copywriter. Write a product description "
-                            "in Ukrainian using HTML (paragraphs, lists). Do not wrap in markdown code fences."
-                        ),
-                        HumanMessage(content=product_info),
-                    ]
+                res_uk = await llm.generate(
+                    ModelRequest(
+                        system="You are an expert e-commerce copywriter. Write a product description "
+                        "in Ukrainian using HTML (paragraphs, lists). Do not wrap in markdown code fences.",
+                        parts=[TextPart(text=product_info)],
+                    )
                 )
-                uk_text = res_uk.content.replace("```html", "").replace("```", "").strip()
+                uk_text = res_uk.text.replace("```html", "").replace("```", "").strip()
 
                 # English description
-                res_en = await llm.ainvoke(
-                    [
-                        SystemMessage(
-                            content="You are an expert e-commerce copywriter. Write a product description "
-                            "in English using HTML (paragraphs, lists). Do not wrap in markdown code fences."
-                        ),
-                        HumanMessage(content=product_info),
-                    ]
+                res_en = await llm.generate(
+                    ModelRequest(
+                        system="You are an expert e-commerce copywriter. Write a product description "
+                        "in English using HTML (paragraphs, lists). Do not wrap in markdown code fences.",
+                        parts=[TextPart(text=product_info)],
+                    )
                 )
-                en_text = res_en.content.replace("```html", "").replace("```", "").strip()
+                en_text = res_en.text.replace("```html", "").replace("```", "").strip()
 
                 # Apply grammar check
                 try:
@@ -239,18 +235,16 @@ def make_generate_description(model_key: str):
                 descriptions[pid] = {"uk": uk_text, "en": en_text}
 
                 # Generate SEO metadata
-                seo_res = await llm.ainvoke(
-                    [
-                        SystemMessage(
-                            content="Generate SEO metadata for a product page. Return JSON: "
-                            '{"meta_title": "...", "meta_description": "...", "slug": "..."}'
-                        ),
-                        HumanMessage(content=product_info),
-                    ]
+                seo_res = await llm.generate(
+                    ModelRequest(
+                        system="Generate SEO metadata for a product page. Return JSON: "
+                        '{"meta_title": "...", "meta_description": "...", "slug": "..."}',
+                        parts=[TextPart(text=product_info)],
+                    )
                 )
                 try:
                     seo_data = json.loads(
-                        seo_res.content.replace("```json", "").replace("```", "").strip()
+                        seo_res.text.replace("```json", "").replace("```", "").strip()
                     )
                     seo[pid] = seo_data
                 except (json.JSONDecodeError, Exception):
@@ -296,14 +290,13 @@ def make_ner_technologies(model_key: str):
 
         prompt = _load_prompt("ner_technologies.txt")
 
+        from contextrouter.modules.models.types import ModelRequest, TextPart
+
         try:
-            res = await llm.ainvoke(
-                [
-                    SystemMessage(content=prompt),
-                    HumanMessage(content=combined_text),
-                ]
+            res = await llm.generate(
+                ModelRequest(system=prompt, parts=[TextPart(text=combined_text)])
             )
-            content = res.content.strip()
+            content = res.text.strip()
 
             # Parse JSON array
             import re
@@ -390,19 +383,19 @@ def make_create_missing_technology_articles(model_key: str):
         prompt_template = _load_prompt("technology_creator.txt")
         created_ids = []
 
+        from contextrouter.modules.models.types import ModelRequest, TextPart
+
         for t_name in missing:
             try:
                 prompt = prompt_template.replace("{technology_name}", t_name)
-                res = await llm.ainvoke(
-                    [
-                        SystemMessage(
-                            content="You generate technology encyclopedia entries. Return valid JSON."
-                        ),
-                        HumanMessage(content=prompt),
-                    ]
+                res = await llm.generate(
+                    ModelRequest(
+                        system="You generate technology encyclopedia entries. Return valid JSON.",
+                        parts=[TextPart(text=prompt)],
+                    )
                 )
 
-                content = res.content.replace("```json", "").replace("```", "").strip()
+                content = res.text.replace("```json", "").replace("```", "").strip()
                 tech_data = json.loads(content)
                 tech_data["name"] = t_name
 
@@ -457,17 +450,17 @@ def make_map_attributes(model_key: str):
                 ensure_ascii=False,
             )
 
+            from contextrouter.modules.models.types import ModelRequest, TextPart
+
             try:
-                res = await llm.ainvoke(
-                    [
-                        SystemMessage(
-                            content="Extract product attributes (Material, Weight, Waterproof rating, Season, etc.) "
-                            'as JSON array: [{"name": "Material", "value": "..."}, ...]'
-                        ),
-                        HumanMessage(content=product_info),
-                    ]
+                res = await llm.generate(
+                    ModelRequest(
+                        system="Extract product attributes (Material, Weight, Waterproof rating, Season, etc.) "
+                        'as JSON array: [{"name": "Material", "value": "..."}, ...]',
+                        parts=[TextPart(text=product_info)],
+                    )
                 )
-                content = res.content.replace("```json", "").replace("```", "").strip()
+                content = res.text.replace("```json", "").replace("```", "").strip()
                 attrs = json.loads(content)
                 mapped[pid] = attrs if isinstance(attrs, list) else []
             except Exception as e:

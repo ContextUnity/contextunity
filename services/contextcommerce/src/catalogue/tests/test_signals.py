@@ -106,15 +106,15 @@ class TestBrainClientModes:
         with patch.dict("os.environ", {}, clear=True):
             import os
 
-            mode = os.getenv("CONTEXT_BRAIN_MODE", "grpc")
+            mode = os.getenv("CONTEXTBRAIN_MODE", "grpc")
             assert mode == "grpc"
 
     def test_local_mode_from_env(self):
         """Local mode should be selectable via env var."""
-        with patch.dict("os.environ", {"CONTEXT_BRAIN_MODE": "local"}):
+        with patch.dict("os.environ", {"CONTEXTBRAIN_MODE": "local"}):
             import os
 
-            mode = os.getenv("CONTEXT_BRAIN_MODE", "grpc")
+            mode = os.getenv("CONTEXTBRAIN_MODE", "grpc")
             assert mode == "local"
 
     def test_brain_url_default(self):
@@ -122,5 +122,5 @@ class TestBrainClientModes:
         with patch.dict("os.environ", {}, clear=True):
             import os
 
-            url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+            url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
             assert url == "localhost:50051"

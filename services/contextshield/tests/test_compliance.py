@@ -77,7 +77,7 @@ class TestComplianceChecker:
         assert enc_finding.severity == FindingSeverity.PASS
 
     def test_signing_enabled(self, monkeypatch):
-        monkeypatch.setenv("SECURITY_SIGNING_BACKEND", "ed25519")
+        monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret")
         checker = ComplianceChecker(standards=["soc2"])
         report = checker.check()
         sign_finding = next(

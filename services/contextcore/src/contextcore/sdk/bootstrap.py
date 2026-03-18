@@ -6,28 +6,41 @@ Replaces ~500 lines of boilerplate in project apps.py + stream_executor.py.
 Usage (Django):
 
     from contextcore.sdk.bootstrap import register_and_start
+    from contextcore.sdk.config import ProjectBootstrapConfig
 
     class ChatConfig(AppConfig):
         def ready(self):
-            register_and_start(
+            config = ProjectBootstrapConfig.from_env(
                 manifest_path="contextunity.project.yaml",
-                router_url=settings.CONTEXTROUTER_URL,
-                project_id=settings.CU_TENANT_ID,
+            )
+            register_and_start(
+                config=config,
                 prompt_map={
                     "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
                     "src/chat/prompts.py::DB_SCHEMA": DB_SCHEMA,
                     ...
                 },
+                tool_handler=my_tool_handler,
             )
+
+After bootstrap, project code can use the cached identity:
+
+    from contextcore.sdk.identity import get_project_id, get_tenant_id
+
+    token = ContextToken(
+        token_id=f"{get_project_id()}-service",
+        allowed_tenants=(get_tenant_id(),),
+    )
 
 This single call:
   1. Reads and validates the manifest YAML
-  2. Resolves prompt_ref / prompt_variants_ref from prompt_map
-  3. Resolves tool config refs (e.g. schema_description_ref)
-  4. Compiles per-node data into the flat config via ArtifactGenerator
-  5. Sends RegisterManifest gRPC to Router
-  6. Starts BiDi stream executor in a background daemon thread
-  7. Handles reconnection with exponential backoff
+  2. Caches project_id + tenant_id from manifest (get_project_id/get_tenant_id)
+  3. Resolves prompt_ref / prompt_variants_ref from prompt_map
+  4. Resolves tool config refs (e.g. schema_description_ref)
+  5. Compiles per-node data into the flat config via ArtifactGenerator
+  6. Sends RegisterManifest gRPC to Router
+  7. Starts BiDi stream executor in a background daemon thread
+  8. Handles reconnection with exponential backoff
 """
 
 from __future__ import annotations
@@ -39,6 +52,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
     from contextcore.sdk.config import ProjectBootstrapConfig
+    from contextcore.security.protocols import AuthBackend
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +111,22 @@ def register_and_start(
     if manifest_dict is None:
         return None
 
+    # Enforce manifest as the single source of truth for project identity
+    project_section = manifest_dict.get("project")
+    if not project_section or not isinstance(project_section, dict) or "id" not in project_section:
+        logger.error("Manifest missing required 'project.id' field")
+        return None
+    config.project_id = project_section["id"]
+
+    # Cache project identity globally — project code uses get_project_id() / get_tenant_id()
+    # instead of env vars or Django settings.
+    from contextcore.sdk.identity import set_project_identity
+
+    set_project_identity(
+        project_id=project_section["id"],
+        tenant_id=project_section.get("tenant", project_section["id"]),
+    )
+
     # Resolve prompt refs into config
     if prompt_map:
         _resolve_prompt_refs(manifest_dict, prompt_map, config.project_id)
@@ -151,6 +181,13 @@ def register_and_start(
             if tool.execution == "federated":
                 tool_names.append(tool.name)
 
+    backend = config.get_auth_backend()
+
+    # Cache globally so SDK clients can call get_signing_backend() without args
+    from contextcore.signing import set_signing_backend
+
+    set_signing_backend(backend)
+
     # Pass shield_enabled + secrets for Shield sync in bootstrap loop
     bootstrap_args = (
         config.router_url,
@@ -161,6 +198,7 @@ def register_and_start(
         resolved_secrets if shield_enabled else None,
         shield_enabled,
         config.shield_url,
+        backend,
     )
 
     if background:
@@ -257,6 +295,7 @@ def _do_register(
     router_url: str,
     project_id: str,
     payload: dict,
+    backend: AuthBackend,
 ) -> tuple[str, str]:
     """Send RegisterManifest gRPC to Router.
 
@@ -281,11 +320,18 @@ def _do_register(
         allowed_tenants=(project_id,),
         exp_unix=time.time() + _TOKEN_TTL_REGISTER,
     )
-    metadata = create_grpc_metadata_with_token(token)
+    metadata = create_grpc_metadata_with_token(token, backend=backend)
 
     channel = create_channel_sync(router_url)
     try:
         stub = router_pb2_grpc.RouterServiceStub(channel)
+
+        # Open Source mode requires HMAC secret to verify tokens in router
+        from contextcore.signing import HmacBackend
+
+        if isinstance(backend, HmacBackend) and "bundle" in payload:
+            payload["bundle"]["project_secret"] = backend.secret
+
         unit = ContextUnit(
             payload=payload,
             provenance=[f"{project_id}:register_manifest"],
@@ -334,6 +380,7 @@ def _bootstrap_loop(
     resolved_secrets: dict[str, str] | None = None,
     shield_enabled: bool = False,
     shield_url: str = "",
+    backend: AuthBackend | None = None,
 ) -> None:
     """Main bootstrap: [Shield sync] → register → stream loop.
 
@@ -357,7 +404,7 @@ def _bootstrap_loop(
             return
 
         try:
-            synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url)
+            synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url, backend)
             logger.info(
                 "Synced %d API key(s) to Shield: %s",
                 len(synced),
@@ -376,7 +423,7 @@ def _bootstrap_loop(
     # Step 2: Register bundle with Router
     logger.info("Registering with Router at %s...", router_url)
     try:
-        stream_secret, _shield_url = _do_register(router_url, project_id, payload)
+        stream_secret, _shield_url = _do_register(router_url, project_id, payload, backend)
     except Exception as e:
         logger.error("Registration failed: %s", e)
         return
@@ -397,7 +444,7 @@ def _bootstrap_loop(
 
     def re_register():
         """Re-register on reconnect — returns new stream_secret."""
-        return _do_register(router_url, project_id, payload)
+        return _do_register(router_url, project_id, payload, backend)
 
     run_stream_loop(
         router_url=router_url,
@@ -406,6 +453,7 @@ def _bootstrap_loop(
         tool_handler=tool_handler,
         register_fn=re_register,
         stream_secret=stream_secret,
+        backend=backend,
     )
 
 
@@ -413,6 +461,7 @@ def _put_secrets_to_shield(
     project_id: str,
     secrets: dict[str, str],
     shield_url: str,
+    backend: AuthBackend | None,
 ) -> list[str]:
     """Send API keys to Shield via PutSecret gRPC. Returns list of synced providers."""
     from contextcore import ContextUnit, context_unit_pb2, shield_pb2_grpc
@@ -430,7 +479,7 @@ def _put_secrets_to_shield(
         allowed_tenants=(project_id,),
         exp_unix=time.time() + _TOKEN_TTL_REGISTER,
     )
-    metadata = create_grpc_metadata_with_token(token)
+    metadata = create_grpc_metadata_with_token(token, backend=backend)
 
     channel = create_channel_sync(shield_url)
     synced: list[str] = []

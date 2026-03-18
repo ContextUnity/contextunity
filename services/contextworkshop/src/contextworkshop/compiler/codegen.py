@@ -66,7 +66,7 @@ async def {{ stage.name }}_activity(tenant_id: str, input_data: Any) -> Any:
     import httpx
     import os
 
-    router_url = os.getenv("CONTEXT_ROUTER_URL", "http://localhost:8000")
+    router_url = os.getenv("CONTEXTROUTER_GRPC_URL", "http://localhost:8000")
 
     payload = {
         "agent_id": "{{ graph }}",

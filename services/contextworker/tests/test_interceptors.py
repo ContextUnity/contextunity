@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextcore.security import EnforcementMode
 from contextworker.interceptors import (
     RPC_PERMISSION_MAP,
     WorkerPermissionInterceptor,
@@ -35,29 +34,7 @@ class TestRpcPermissionMap:
 
 
 class TestWorkerPermissionInterceptor:
-    def test_off_by_default(self):
-        """Default enforcement should be OFF."""
-        interceptor = WorkerPermissionInterceptor(enforcement=EnforcementMode.OFF)
-        assert interceptor._mode == EnforcementMode.OFF
-
-    def test_enforce_mode(self):
-        interceptor = WorkerPermissionInterceptor(enforcement=EnforcementMode.ENFORCE)
-        assert interceptor._mode == EnforcementMode.ENFORCE
-
-    def test_warn_mode(self):
-        interceptor = WorkerPermissionInterceptor(enforcement=EnforcementMode.WARN)
-        assert interceptor._mode == EnforcementMode.WARN
-
-    def test_service_name_is_worker(self):
-        interceptor = WorkerPermissionInterceptor(enforcement=EnforcementMode.OFF)
-        assert interceptor._service_name == "Worker"
-
-    def test_rpc_map_is_loaded(self):
-        interceptor = WorkerPermissionInterceptor(enforcement=EnforcementMode.OFF)
-        assert interceptor._rpc_map == RPC_PERMISSION_MAP
-
-    def test_defaults_to_env(self, monkeypatch):
-        """Without explicit enforcement, reads SECURITY_ENFORCEMENT env."""
-        monkeypatch.setenv("SECURITY_ENFORCEMENT", "warn")
+    def test_instantiates(self):
         interceptor = WorkerPermissionInterceptor()
-        assert interceptor._mode == EnforcementMode.WARN
+        assert interceptor._service_name == "Worker"
+        assert interceptor._rpc_map == RPC_PERMISSION_MAP

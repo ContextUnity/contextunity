@@ -5,54 +5,42 @@ description: Symmetric vs. Asymmetric approaches to token signing, TLS transport
 
 ContextUnity uses stateless cryptographic tokens (`ContextToken`) to handle multi-tenancy and authentication without the need for central database lookups. The ecosystem supports two distinct signing approaches, balancing simplicity for internal networks against strict zero-trust security for enterprise deployments.
 
-## 1. Symmetric Approach (HMAC) — Internal Ecosystem
+## 1. Open Source — Per-Project HMAC Signing
 
-When all services belong to one organization and reside within a trusted closed network (VPC), the simplest approach is pure symmetric signing.
+When all services belong to one organization and projects connect to a shared Router, the simplest approach is per-project HMAC signing.
 
-This model is built-in to the open-source `contextcore` package and does not require third-party key managers.
+This model is built-in to the open-source `contextcore` package and requires **no third-party dependencies** (stdlib only).
 
 ### How It Works
 
-1. **Shared Secret**: A single `SIGNING_SHARED_SECRET` is generated.
-2. **Distribution**: This secret is securely shared via `.env` files to all trusted services in the network (e.g., the Store backend and the Central Router).
-3. **Signing**: When the Store backend needs to communicate with the Router to query the `ContextBrain`, it generates a `ContextToken` dynamically for its tenant (`tenant_id="store"`) and hashes it using the shared secret.
-4. **Verification**: The Router receives the token and re-hashes it. If the hash matches, the token is perfectly valid and trusted.
+1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextcore.cli.mint hmac`.
+2. **Bootstrap**: On startup, `contextcore.sdk.bootstrap.register_and_start()` auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
+3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router. The bundle includes the `project_secret`, which the Router stores **encrypted** in Redis (via `REDIS_SECRET_KEY`).
+4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
+5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, fetches the project's encrypted secret from Redis via `get_project_key()`, builds an `HmacBackend`, and verifies the signature.
 
-### The Trust Model (Internal Service Mesh)
+### Per-Project Isolation
 
-In this approach, there is no central registry of "which tenant belongs to which service." The Router assumes that any service possessing the `SIGNING_SHARED_SECRET` is fully trusted.
-
-**Risks**: Because the Store backend possesses the same master secret as the Router, there is a theoretical risk. Should the Store backend be compromised or its developers act maliciously, they could forge a token with a different tenant ID (e.g., `tenant_id="medical_records"`) and sign it. The Router will accept this token because the cryptographic signature is mathematically valid. Thus, this model operates on an "all in the family" trust basis.
+Unlike the legacy shared-secret model, each project has its **own unique secret**. A compromised project cannot forge tokens for other projects — the Router verifies each token against the project's individually stored secret.
 
 ---
 
-## 2. Asymmetric Approach (Ed25519 / Cloud KMS) — Zero-Trust
+## 2. Enterprise — ContextShield (Asymmetric Ed25519 + Session Tokens)
 
-For enterprise scenarios where multiple distinct organizations, third parties, or isolated microservices connect to one unified Brain & Router, the symmetric model isn't secure enough.
+For enterprise scenarios where multiple distinct organizations, third parties, or isolated microservices connect to one unified Brain & Router, the per-project HMAC model can be upgraded to asymmetric signing via **ContextShield**.
 
-This is where the **ContextShield** package provides asymmetric backing. It guarantees that a compromised service can never forge tokens for other tenants, as validation happens via a registry of public keys.
+ContextShield provides a centralized security authority that guarantees a compromised project can never forge tokens for other tenants.
 
-ContextShield provides two asymmetric backends:
-1. **Ed25519Backend**: Fast, local asymmetric curves.
-2. **KmsBackend**: Hardware-backed Enterprise signing via Cloud Key Management Services (e.g., Google Cloud KMS).
+### How It Works
 
-### How It Works (Example: KmsBackend)
-
-1. **Hardware Keys**: A cryptographic Key Pair is generated directly inside Google Cloud KMS (the Private Key never leaves the Hardware Security Module - HSM).
-2. **Key Designation (`kid`)**: The Router (or verifier) is configured to trust the KMS Public Key, identifying it via a Key ID (`kid`, e.g., `kms-001`).
-3. **Signing**:
-   * When a service needs to generate a token, it delegates the singing operation to the Cloud KMS API.
-   * ContextShield sends the base64-encoded token payload to Google Cloud via the `google-cloud-kms` client.
-   * KMS returns a cryptographic signature.
-   * The final format becomes: `kid.payload_b64.signature_b64`.
-4. **Verification & Authorization**:
-   * The receiving Router looks at the `kid` and retrieves the corresponding Public Key from the cloud provider (caching it locally to avoid round-trips).
-   * It verifies the `ECDSA(SHA256)` math using the `cryptography` library locally.
-   * If the signature is valid, the Router trusts the token's payload (e.g., the `tenant_id` requested).
+1. **Shield as Authority**: ContextShield maintains a per-project Ed25519 key pair database. Projects authenticate to Shield using their `CU_PROJECT_SECRET` (project identity verification).
+2. **Session Tokens**: On bootstrap, when `CONTEXTSHIELD_GRPC_URL` is set, the SDK creates a `SessionTokenBackend` instead of `HmacBackend`. This backend requests a session token from Shield, which is Ed25519-signed by Shield's private key.
+3. **Registration**: The project sends `RegisterManifest` to the Router **without** a `project_secret` in the bundle. Instead, the Router fetches the project's Ed25519 public key from Shield via `GetProjectPublicKey()`.
+4. **Verification**: The Router verifies tokens using the project's public key (cached in Redis). Key rotation is handled automatically — when a kid mismatch is detected, the Router re-fetches from Shield.
 
 ### The Trust Model (Zero-Trust)
 
-Because the Private Key never exists within the memory of your application servers, even a total compromise of the service container won't leak the key. Furthermore, the Router can map specific `kid`s to explicitly allowed tenants. This guarantees total zero-trust isolation, preventing horizontal privilege escalation across your monorepo or service mesh.
+Because the project never possesses the signing key (Shield signs on its behalf), even a total compromise of the project process won't leak the signing key. The Router can additionally enforce Shield policies (rate limits, permission boundaries) per project.
 
 ---
 

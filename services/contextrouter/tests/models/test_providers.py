@@ -192,42 +192,41 @@ class TestOpenAILLM:
     @pytest.mark.anyio
     async def test_generate(self, mock_config):
         """Test generate."""
-        with patch("langchain_openai.ChatOpenAI") as mock_chat:
-            mock_model = MagicMock()
-            mock_message = MagicMock()
-            mock_message.content = "OpenAI response"
+        model = OpenAILLM(mock_config)
+        mock_resp = MagicMock()
+        mock_resp.usage = None
+        mock_resp.choices = [MagicMock()]
+        mock_resp.choices[0].message.content = "OpenAI response"
 
-            async def _mock_ainvoke(*args, **kwargs):
-                return mock_message
+        from unittest.mock import AsyncMock
 
-            mock_model.bind.return_value.ainvoke = _mock_ainvoke
-            mock_chat.return_value = mock_model
+        model._openai_client.chat.completions.create = AsyncMock(return_value=mock_resp)
 
-            model = OpenAILLM(mock_config)
-            request = ModelRequest(parts=[TextPart(text="test")])
-            response = await model.generate(request)
-            assert response.text == "OpenAI response"
+        request = ModelRequest(parts=[TextPart(text="test")])
+        response = await model.generate(request)
+        assert response.text == "OpenAI response"
 
     @pytest.mark.anyio
     async def test_stream(self, mock_config):
         """Test stream."""
-        with patch("langchain_openai.ChatOpenAI") as mock_chat:
-            mock_model = MagicMock()
-            mock_chunk = MagicMock()
-            mock_chunk.content = "chunk"
+        model = OpenAILLM(mock_config)
+        mock_chunk = MagicMock()
+        mock_chunk.choices = [MagicMock()]
+        mock_chunk.choices[0].delta.content = "chunk"
 
-            async def _mock_astream(*args, **kwargs):
-                yield mock_chunk
+        async def _mock_stream_generator():
+            yield mock_chunk
 
-            mock_model.bind.return_value.astream = _mock_astream
-            mock_chat.return_value = mock_model
+        async def _mock_create(*args, **kwargs):
+            return _mock_stream_generator()
 
-            model = OpenAILLM(mock_config)
-            request = ModelRequest(parts=[TextPart(text="test")])
-            events = []
-            async for event in model.stream(request):
-                events.append(event)
-            assert len(events) >= 1
+        model._openai_client.chat.completions.create = _mock_create
+
+        request = ModelRequest(parts=[TextPart(text="test")])
+        events = []
+        async for event in model.stream(request):
+            events.append(event)
+        assert len(events) >= 1
 
 
 class TestHuggingFaceLLM:

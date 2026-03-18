@@ -51,11 +51,7 @@ def require_permission(permission: str) -> Callable[[Callable[..., Any]], Callab
 
                 # Validate against security scopes if present
                 if env.security.read or env.security.write:
-                    cfg = get_core_config()
-                    builder = TokenBuilder(
-                        enabled=cfg.security.enabled,
-                        private_key_path=cfg.security.private_key_path,
-                    )
+                    builder = TokenBuilder()
                     # Determine operation from function name or default to read
                     op: Literal["read", "write"] = (
                         "write" if "write" in fn.__name__ or "sink" in fn.__name__ else "read"
@@ -84,10 +80,7 @@ class AccessManager:
         cfg = get_core_config()
         return cls(
             config=cfg,
-            token_builder=TokenBuilder(
-                enabled=cfg.security.enabled,
-                private_key_path=cfg.security.private_key_path,
-            ),
+            token_builder=TokenBuilder(),
         )
 
     def verify_read(self, token: ContextToken, *, permission: str | None = None) -> None:
@@ -116,7 +109,7 @@ class AccessManager:
         """Verify token can read from ContextUnit based on security scopes."""
         self.verify_read(token)
 
-        if self.config.security.enabled and (unit.security.read or unit.security.write):
+        if unit.security.read or unit.security.write:
             self.token_builder.verify_unit_access(token, unit, operation="read")
 
     def verify_unit_write(self, unit: ContextUnit, token: ContextToken) -> None:
@@ -129,10 +122,7 @@ class AccessManager:
         """
         self.verify_write(token)
 
-        # If security is disabled, do not enforce token_id presence/match.
-        if not self.config.security.enabled:
-            return
-
+        # Security is always enforced.
         payload = unit.payload or {}
         env_token_id = payload.get("token_id")
         tok_token_id = token.token_id

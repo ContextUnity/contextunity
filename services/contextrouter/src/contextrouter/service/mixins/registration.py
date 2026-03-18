@@ -6,7 +6,6 @@ import secrets
 
 from contextcore import get_context_unit_logger
 
-from contextrouter.core import get_core_config
 from contextrouter.service.decorators import grpc_error_handler
 from contextrouter.service.helpers import make_response, parse_unit
 from contextrouter.service.payloads import DeregisterToolsPayload, RegisterToolsPayload
@@ -41,9 +40,7 @@ class RegistrationMixin:
             w == "tools:register" or w.startswith("tools:register:") for w in unit_write
         )
         if not has_scope:
-            config = get_core_config()
-            if config.security.enabled:
-                raise PermissionError("Missing 'tools:register' write scope")
+            raise PermissionError("Missing 'tools:register' write scope")
 
         try:
             params = RegisterToolsPayload(**unit.payload)
@@ -65,53 +62,51 @@ class RegistrationMixin:
         # Layer A: token.allowed_tenants — is this tenant mine?
         # Layer B: tools:register:{project_id} — granular permission
         # Layer C: Redis project registry — server-side ownership
-        config = get_core_config()
-        if config.security.enabled:
-            from contextcore import extract_token_from_grpc_metadata
-            from contextcore.permissions import has_registration_access
+        from contextcore import extract_token_from_grpc_metadata
+        from contextcore.permissions import has_registration_access
 
-            token = extract_token_from_grpc_metadata(context)
-            if token is not None:
-                # Layer A: Tenant binding
-                allowed = getattr(token, "allowed_tenants", ()) or ()
-                if allowed and params.project_id not in allowed:
-                    raise PermissionError(
-                        f"Tenant ownership violation: cannot register tools for "
-                        f"project '{params.project_id}'. Token allows: {list(allowed)}"
-                    )
-
-                # Layer B: Granular registration permission
-                perms = getattr(token, "permissions", ()) or ()
-                if not has_registration_access(perms, params.project_id):
-                    raise PermissionError(
-                        f"Missing registration permission for project "
-                        f"'{params.project_id}'. Need 'tools:register' or "
-                        f"'tools:register:{params.project_id}'"
-                    )
-
-                # Layer C: Redis project registry
-                # Use project_id as canonical owner identity
-                owner_tenant = params.project_id
-                from contextcore.discovery import register_project, verify_project_owner
-
-                if not verify_project_owner(params.project_id, owner_tenant):
-                    raise PermissionError(
-                        f"Project '{params.project_id}' is already registered by "
-                        f"a different owner. Cannot hijack."
-                    )
-                register_project(
-                    params.project_id,
-                    owner_tenant,
-                    tools=[t.name for t in params.tools],
-                )
-            else:
-                # Fail-closed: no token → reject registration
+        token = extract_token_from_grpc_metadata(context)
+        if token is not None:
+            # Layer A: Tenant binding
+            allowed = getattr(token, "allowed_tenants", ()) or ()
+            if allowed and params.project_id not in allowed:
                 raise PermissionError(
-                    "No token in gRPC metadata for RegisterTools — "
-                    f"cannot verify tenant ownership for project '{params.project_id}'. "
-                    "Provide a ContextToken with allowed_tenants and "
-                    "tools:register permission."
+                    f"Tenant ownership violation: cannot register tools for "
+                    f"project '{params.project_id}'. Token allows: {list(allowed)}"
                 )
+
+            # Layer B: Granular registration permission
+            perms = getattr(token, "permissions", ()) or ()
+            if not has_registration_access(perms, params.project_id):
+                raise PermissionError(
+                    f"Missing registration permission for project "
+                    f"'{params.project_id}'. Need 'tools:register' or "
+                    f"'tools:register:{params.project_id}'"
+                )
+
+            # Layer C: Redis project registry
+            # Use project_id as canonical owner identity
+            owner_tenant = params.project_id
+            from contextcore.discovery import register_project, verify_project_owner
+
+            if not verify_project_owner(params.project_id, owner_tenant):
+                raise PermissionError(
+                    f"Project '{params.project_id}' is already registered by "
+                    f"a different owner. Cannot hijack."
+                )
+            register_project(
+                params.project_id,
+                owner_tenant,
+                tools=[t.name for t in params.tools],
+            )
+        else:
+            # Fail-closed: no token → reject registration
+            raise PermissionError(
+                "No token in gRPC metadata for RegisterTools — "
+                f"cannot verify tenant ownership for project '{params.project_id}'. "
+                "Provide a ContextToken with allowed_tenants and "
+                "tools:register permission."
+            )
 
         # Idempotent re-registration
         if params.project_id in self._project_tools:
@@ -205,9 +200,7 @@ class RegistrationMixin:
             w == "tools:register" or w.startswith("tools:register:") for w in unit_write
         )
         if not has_scope:
-            config = get_core_config()
-            if config.security.enabled:
-                raise PermissionError("Missing 'tools:register' write scope")
+            raise PermissionError("Missing 'tools:register' write scope")
 
         from contextrouter.service.payloads import RegisterManifestPayload
 
@@ -227,46 +220,45 @@ class RegistrationMixin:
         tenant_id = bundle.get("tenant_id", project_id)
 
         # ── Three-layer registration security ──────────────
-        config = get_core_config()
-        if config.security.enabled:
-            from contextcore import extract_token_from_grpc_metadata
-            from contextcore.permissions import has_registration_access
+        from contextcore import extract_token_from_grpc_metadata
+        from contextcore.permissions import has_registration_access
 
-            token = extract_token_from_grpc_metadata(context)
-            if token is not None:
-                # Layer A: Tenant Isolation Boundary. Token must permit this tenant.
-                allowed = getattr(token, "allowed_tenants", ()) or ()
-                if allowed and tenant_id not in allowed:
-                    raise PermissionError(
-                        f"Tenant isolation violation: cannot register manifest for "
-                        f"tenant '{tenant_id}'. Token allows: {list(allowed)}"
-                    )
-
-                # Layer B: Granular Registration Permission ("tools:register")
-                perms = getattr(token, "permissions", ()) or ()
-                if not has_registration_access(perms, project_id):
-                    raise PermissionError(
-                        f"Missing registration permission for project "
-                        f"'{project_id}'. Need 'tools:register' or "
-                        f"'tools:register:{project_id}'"
-                    )
-
-                # Layer C: Redis Project Discovery Ownership
-                # Guarantees no project identity hijacking across tenants.
-                from contextcore.discovery import register_project, verify_project_owner
-
-                if not verify_project_owner(project_id, tenant_id):
-                    raise PermissionError(
-                        f"Project '{project_id}' is already registered to "
-                        f"a different tenant. Cannot hijack identity."
-                    )
-                # Initialize the manifest mapping entry
-                register_project(project_id, tenant_id, tools=[])
-            else:
+        token = extract_token_from_grpc_metadata(context)
+        if token is not None:
+            # Layer A: Tenant Isolation Boundary. Token must permit this tenant.
+            allowed = getattr(token, "allowed_tenants", ()) or ()
+            if allowed and tenant_id not in allowed:
                 raise PermissionError(
-                    "No token in gRPC metadata for RegisterManifest — "
-                    f"cannot verify tenant ownership for project '{project_id}'."
+                    f"Tenant isolation violation: cannot register manifest for "
+                    f"tenant '{tenant_id}'. Token allows: {list(allowed)}"
                 )
+
+            # Layer B: Granular Registration Permission ("tools:register")
+            perms = getattr(token, "permissions", ()) or ()
+            if not has_registration_access(perms, project_id):
+                raise PermissionError(
+                    f"Missing registration permission for project "
+                    f"'{project_id}'. Need 'tools:register' or "
+                    f"'tools:register:{project_id}'"
+                )
+
+            # Layer C: Redis Project Discovery Ownership
+            # Guarantees no project identity hijacking across tenants.
+            from contextcore.discovery import register_project, verify_project_owner
+
+            if not verify_project_owner(project_id, tenant_id):
+                raise PermissionError(
+                    f"Project '{project_id}' is already registered to "
+                    f"a different tenant. Cannot hijack identity."
+                )
+            # Initialize the manifest mapping entry
+            project_secret = bundle.pop("project_secret", None)
+            register_project(project_id, tenant_id, tools=[], project_secret=project_secret)
+        else:
+            raise PermissionError(
+                "No token in gRPC metadata for RegisterManifest — "
+                f"cannot verify tenant ownership for project '{project_id}'."
+            )
 
         # Hash Idempotency check
         if params.hash:
@@ -357,8 +349,8 @@ class RegistrationMixin:
         if params.hash:
             await self._save_manifest_hash(project_id, params.hash)
 
-        # Optional: update registered tools list in redis
-        if config.security.enabled and len(registered_tools) > 0:
+        # Update registered tools list in redis
+        if len(registered_tools) > 0:
             from contextcore.discovery import register_project
 
             register_project(project_id, tenant_id, tools=registered_tools)
@@ -400,9 +392,7 @@ class RegistrationMixin:
             w == "tools:register" or w.startswith("tools:register:") for w in unit_write
         )
         if not has_scope:
-            config = get_core_config()
-            if config.security.enabled:
-                raise PermissionError("Missing 'tools:register' write scope")
+            raise PermissionError("Missing 'tools:register' write scope")
 
         try:
             params = DeregisterToolsPayload(**unit.payload)
@@ -410,33 +400,30 @@ class RegistrationMixin:
             raise ValueError(f"Invalid DeregisterTools payload: {e}") from e
 
         # ── Ownership check (mirrors RegisterTools layers A+B) ──
-        config = get_core_config()
-        if config.security.enabled:
-            from contextcore import extract_token_from_grpc_metadata
-            from contextcore.permissions import has_registration_access
+        from contextcore import extract_token_from_grpc_metadata
+        from contextcore.permissions import has_registration_access
 
-            token = extract_token_from_grpc_metadata(context)
-            if token is None:
-                raise PermissionError(
-                    "No token in gRPC metadata for DeregisterTools — "
-                    f"cannot verify ownership for project '{params.project_id}'."
-                )
+        token = extract_token_from_grpc_metadata(context)
+        if token is None:
+            raise PermissionError(
+                "No token in gRPC metadata for DeregisterTools — "
+                f"cannot verify ownership for project '{params.project_id}'."
+            )
 
-            # Layer A: Tenant binding
-            allowed = getattr(token, "allowed_tenants", ()) or ()
-            if allowed and params.project_id not in allowed:
-                raise PermissionError(
-                    f"Tenant ownership violation: cannot deregister tools for "
-                    f"project '{params.project_id}'. Token allows: {list(allowed)}"
-                )
+        # Layer A: Tenant binding
+        allowed = getattr(token, "allowed_tenants", ()) or ()
+        if allowed and params.project_id not in allowed:
+            raise PermissionError(
+                f"Tenant ownership violation: cannot deregister tools for "
+                f"project '{params.project_id}'. Token allows: {list(allowed)}"
+            )
 
-            # Layer B: Granular permission
-            perms = getattr(token, "permissions", ()) or ()
-            if not has_registration_access(perms, params.project_id):
-                raise PermissionError(
-                    f"Missing registration permission for deregistering "
-                    f"project '{params.project_id}'."
-                )
+        # Layer B: Granular permission
+        perms = getattr(token, "permissions", ()) or ()
+        if not has_registration_access(perms, params.project_id):
+            raise PermissionError(
+                f"Missing registration permission for deregistering project '{params.project_id}'."
+            )
 
         deregistered = self._deregister_project(params.project_id)
         await self._remove_persisted_registration(params.project_id)

@@ -1,24 +1,26 @@
 """ContextShield signing backends — Pro security features.
 
 Provides production-grade signing backends:
-- Ed25519Backend: Asymmetric signing (zero-knowledge verification)
+- Ed25519Backend: Asymmetric signing / verification (supports PEM files and base64 keys)
 - KmsBackend: Cloud KMS/HSM (enterprise, kid-based rotation)
 
 Usage:
-    from contextshield.signing import create_backend
-    from contextcore.config import SharedSecurityConfig
+    from contextshield.signing import Ed25519Backend
 
-    config = SharedSecurityConfig(enabled=True, signing_backend="ed25519")
-    backend = create_backend(config)
-    signed = backend.sign(payload)
+    # Signer mode (Shield-side)
+    signer = Ed25519Backend(private_key_path="keys/signing.key")
+
+    # Verifier mode from file
+    verifier = Ed25519Backend(public_key_path="keys/signing.pub")
+
+    # Verifier mode from base64 (Router interceptor, from Redis)
+    verifier = Ed25519Backend(public_key_b64="...", kid="project:session-v1")
 """
 
 from .ed25519 import Ed25519Backend
-from .factory import create_backend
 from .kms import KmsBackend
 
 __all__ = [
     "Ed25519Backend",
     "KmsBackend",
-    "create_backend",
 ]

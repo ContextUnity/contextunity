@@ -1,22 +1,19 @@
 """Signing backend interface for ContextUnity.
 
-Provides the SigningBackend protocol — the interface that signing implementations
-must satisfy. Actual implementations live in contextshield (Pro).
+Provides the AuthBackend protocol — the interface that signing implementations
+must satisfy. Actual implementations live in contextshield (Pro) and here.
 
 contextcore (public) provides:
-- SigningBackend Protocol (interface)
+- AuthBackend Protocol (interface)
 - SignedPayload dataclass (wire format)
-- get_signing_backend() factory (auto-discovers contextshield)
+- HmacBackend (OpenSource symmetric mode)
+- SessionTokenBackend (Enterprise mode via Shield)
+- get_signing_backend() factory
 
-contextshield (pro) provides:
-- Ed25519Backend — asymmetric, zero-knowledge verification
-- KmsBackend — Cloud KMS/HSM, kid-based rotation
+Security is ALWAYS enabled. The legacy UnsignedBackend is removed.
 
-Security is DISABLED by default. Without contextshield installed,
-tokens are unsigned (dev/demo mode only).
-
-Wire format:
-    kid.payload_b64.signature_b64   (3 parts, always)
+Wire format for HMAC: kid.payload_b64.signature_b64
+Wire format for Ed25519: kid.payload_b64.signature_b64
 """
 
 from __future__ import annotations
@@ -25,11 +22,9 @@ import base64
 import hashlib
 import hmac
 import logging
+import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
-
-if TYPE_CHECKING:
-    from .config import SharedSecurityConfig
+from typing import Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
 
@@ -41,14 +36,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class SignedPayload:
-    """Result of a signing operation.
-
-    Attributes:
-        payload: base64-encoded token data.
-        signature: backend-specific signature string (empty = unsigned).
-        kid: key identifier (for rotation support).
-        algorithm: signing algorithm used ("none", "ed25519", "kms").
-    """
+    """Result of a signing operation."""
 
     payload: str
     signature: str
@@ -66,17 +54,15 @@ class SignedPayload:
 
 
 @runtime_checkable
-class SigningBackend(Protocol):
-    """Protocol for signing backends.
+class AuthBackend(Protocol):
+    """Protocol for all authentication/signing backends.
 
     Implementations must provide:
-    - algorithm: string identifier (e.g. "ed25519", "kms")
+    - algorithm: string identifier (e.g. "hmac", "ed25519", "kms")
     - active_kid: current key identifier for rotation
-    - sign(): create a signed token
+    - project_id: the project this backend belongs to
+    - get_auth_metadata(): generating token and metadata for gRPC/HTTP
     - verify(): verify and return payload, or None if invalid
-
-    Implementations live in contextshield (Pro).
-    Install contextshield for Ed25519/KMS signing.
     """
 
     @property
@@ -85,7 +71,12 @@ class SigningBackend(Protocol):
     @property
     def active_kid(self) -> str: ...
 
-    def sign(self, payload: bytes) -> SignedPayload: ...
+    @property
+    def project_id(self) -> str: ...
+
+    def get_auth_metadata(self) -> list[tuple[str, str]]:
+        """Return gRPC metadata containing the serialized token."""
+        ...
 
     def verify(self, token_str: str) -> bytes | None:
         """Verify token and return raw payload bytes.
@@ -100,63 +91,70 @@ class SigningBackend(Protocol):
 
 
 # =========================================
-# Unsigned mode (default, no contextshield)
+# Enterprise Session Token Backend
 # =========================================
 
 
-class UnsignedBackend:
-    """No-op signing backend for development/demo mode.
+class SessionTokenBackend:
+    """Enterprise mode backend using Shield-issued session tokens.
 
-    Tokens are base64-encoded but NOT cryptographically signed.
-    This is the default when contextshield is not installed.
-
-    ⚠️ NOT for production use — tokens can be forged.
+    Does not sign locally. Relies on Shield to issue short-lived
+    session tokens signed dynamically via PKI (Ed25519).
     """
+
+    def __init__(
+        self,
+        project_id: str,
+        session_token: str,
+        kid: str,
+        expires_at: float,
+        shield_url: str,
+        hmac_backend: HmacBackend,
+    ):
+        self._project_id = project_id
+        self._token = session_token
+        self._kid = kid
+        self._expires_at = expires_at
+        self._shield_url = shield_url
+        self._hmac_backend = hmac_backend
 
     @property
     def algorithm(self) -> str:
-        return "none"
+        return "session_token"
+
+    @property
+    def project_id(self) -> str:
+        return self._project_id
 
     @property
     def active_kid(self) -> str:
-        return "unsigned"
+        return self._kid
 
-    def sign(self, payload: bytes) -> SignedPayload:
-        """Encode payload without signing."""
-        payload_b64 = base64.b64encode(payload).decode()
-        return SignedPayload(
-            payload=payload_b64,
-            signature="",
-            kid="unsigned",
-            algorithm="none",
-        )
+    def get_auth_metadata(self) -> list[tuple[str, str]]:
+        """Return metadata with token, lazily refreshing if close to expiry."""
+        # Refresh if less than 5 minutes remaining
+        if time.time() > self._expires_at - 300:
+            try:
+                new_token, new_kid, new_exp = _request_session_token(
+                    self._project_id, self._shield_url, self._hmac_backend
+                )
+                self.update_token(new_token, new_kid, new_exp)
+                logger.debug("Successfully refreshed session token for %s", self._project_id)
+            except Exception as e:
+                logger.error("Failed to refresh session token: %s", e)
+                # Keep using old token and hope it hasn't hard-expired yet
+
+        return [("authorization", f"Bearer {self._token}")]
+
+    def update_token(self, new_token: str, new_kid: str, expires_at: float) -> None:
+        self._token = new_token
+        self._kid = new_kid
+        self._expires_at = expires_at
 
     def verify(self, token_str: str) -> bytes | None:
-        """Accept any well-formed token without verification.
-
-        ⚠️ No security — any payload is accepted.
-        """
-        if not token_str or not token_str.strip():
-            return None
-
-        parts = token_str.strip().split(".")
-
-        if len(parts) == 3:
-            # kid.payload.signature — standard format
-            _kid, payload_b64, _sig = parts
-        elif len(parts) == 2:
-            # payload.signature — legacy format (backward compat)
-            payload_b64, _sig = parts
-        elif len(parts) == 1:
-            # bare payload — oldest legacy
-            payload_b64 = parts[0]
-        else:
-            return None
-
-        try:
-            return base64.b64decode(payload_b64)
-        except Exception:
-            return None
+        # SDK clients typically do not verify, they only send.
+        # Router/Brain uses Ed25519Backend directly to verify.
+        raise NotImplementedError("SessionTokenBackend only issues metadata, for verification use Ed25519Backend.")
 
 
 # =========================================
@@ -167,18 +165,23 @@ class UnsignedBackend:
 class HmacBackend:
     """Symmetric HMAC-SHA256 signing backend for ContextUnity Basic (OpenSource).
 
-    Requires a shared secret known to all services (Signers and Verifiers).
+    Requires a project secret known to both the project and the Router.
     """
 
-    def __init__(self, shared_secret: str, kid: str = "hmac-001"):
-        if not shared_secret:
-            raise ValueError("HmacBackend requires a shared_secret")
-        self._secret = shared_secret.encode()
-        self._kid = kid
+    def __init__(self, project_id: str, project_secret: str, kid: str = "hmac-001"):
+        if not project_secret:
+            raise ValueError("HmacBackend requires a project_secret")
+        self._project_id = project_id
+        self._secret = project_secret.encode()
+        self._kid = f"{project_id}:{kid}"
 
     @property
     def algorithm(self) -> str:
         return "hmac"
+
+    @property
+    def project_id(self) -> str:
+        return self._project_id
 
     @property
     def active_kid(self) -> str:
@@ -222,61 +225,165 @@ class HmacBackend:
             logger.warning("HMAC payload base64 decode failed")
             return None
 
+    def get_auth_metadata(self) -> list[tuple[str, str]]:
+        from .tokens import TokenBuilder
+
+        token = TokenBuilder().mint_root(
+            user_ctx={},
+            permissions=[],  # Will be overridden by manifest/default
+            ttl_s=3600,
+            allowed_tenants=(),
+            user_id="system",
+        )
+
+        # Serialize logic (inline to avoid loop)
+        import json
+
+        data = {
+            "token_id": token.token_id,
+            "permissions": list(token.permissions),
+            "user_id": token.user_id,
+            "user_namespace": token.user_namespace,
+        }
+        if token.exp_unix is not None:
+            data["exp_unix"] = token.exp_unix
+        if token.revocation_id:
+            data["revocation_id"] = token.revocation_id
+
+        payload = json.dumps(data, sort_keys=True).encode()
+        signed = self.sign(payload)
+        return [("authorization", f"Bearer {signed.serialize()}")]
+
 
 # =========================================
-# Factory
+# Internal Helpers
 # =========================================
+
+
+def _request_session_token(project_id: str, shield_url: str, hmac_backend: HmacBackend) -> tuple[str, str, float]:
+    """Request a signed session token from Shield via gRPC.
+
+    Returns:
+        tuple of (session_token_str, kid, expires_at_unix)
+    """
+    from . import shield_pb2, shield_pb2_grpc
+    from .grpc_utils import create_channel_sync
+
+    channel = create_channel_sync(shield_url)
+    try:
+        stub = shield_pb2_grpc.ShieldServiceStub(channel)
+        metadata = hmac_backend.get_auth_metadata()
+        req = shield_pb2.IssueSessionTokenRequest(project_id=project_id)
+        resp = stub.IssueSessionToken(req, metadata=metadata, timeout=10.0)
+        return resp.session_token, resp.kid, resp.expires_at
+    finally:
+        channel.close()
+
+
+# =========================================
+# Factory — global singleton
+# =========================================
+
+# The active backend is set once during bootstrap (from manifest project_id
+# + CU_PROJECT_SECRET) and reused by all SDK clients.
+_active_backend: AuthBackend | None = None
+
+
+def set_signing_backend(backend: AuthBackend) -> None:
+    """Set the global signing backend.
+
+    Called by SDK bootstrap after reading the manifest project_id.
+    All subsequent get_signing_backend() calls return this instance.
+    """
+    global _active_backend
+    _active_backend = backend
+    logger.info(
+        "Signing backend set: %s (project=%s)",
+        type(backend).__name__,
+        getattr(backend, "project_id", "?"),
+    )
 
 
 def get_signing_backend(
-    config: SharedSecurityConfig | None = None,
-) -> SigningBackend:
-    """Get the appropriate signing backend.
+    project_id: str | None = None,
+    project_secret: str | None = None,
+    shield_url: str | None = None,
+) -> AuthBackend:
+    """Get the signing backend for token operations.
 
     Resolution order:
-    1. If config.enabled is False → UnsignedBackend (dev mode)
-    2. Try importing from contextshield (Pro)
-    3. Fall back to UnsignedBackend with warning
+    1. Return cached _active_backend (set by bootstrap / set_signing_backend)
+    2. If explicit project_id + project_secret provided → create new backend
+    3. Fallback: CU_PROJECT_SECRET env var (for service-side interceptors
+       and dev environments without full bootstrap)
+
+    project_id comes from the manifest (contextunity.project.yaml), NOT from
+    a separate env var. Services that verify tokens get project_id from the
+    token's composite kid.
 
     Args:
-        config: Security configuration. None = disabled.
+        project_id: Explicit project identifier (from manifest).
+        project_secret: Explicit HMAC secret. Falls back to CU_PROJECT_SECRET env var.
+        shield_url: Optional Shield gRPC URL. Falls back to CONTEXTSHIELD_GRPC_URL env var.
 
     Returns:
-        SigningBackend instance.
+        AuthBackend instance.
     """
-    if config is None or not config.enabled:
-        return UnsignedBackend()
+    # 1. Return cached backend if available and no explicit args
+    if _active_backend is not None and project_id is None:
+        return _active_backend
 
-    # Check for basic/open-source HMAC mode built-into contextcore
-    backend_type = getattr(config.signing_backend, "value", str(config.signing_backend))
-    if backend_type == "hmac":
-        if not config.shared_secret:
-            error_msg = "HMAC backend enabled (SIGNING_BACKEND=hmac) but SIGNING_SHARED_SECRET is not set."
-            logger.critical(error_msg)
-            raise RuntimeError(error_msg)
-        return HmacBackend(shared_secret=config.shared_secret, kid=config.signing_key_id)
+    import os
 
-    # Try contextshield (Pro)
-    try:
-        from contextshield.signing import create_backend  # type: ignore[import-not-found]
+    if project_secret is None:
+        project_secret = os.getenv("CU_PROJECT_SECRET", "")
+    if shield_url is None:
+        shield_url = os.getenv("CONTEXTSHIELD_GRPC_URL", "")
 
-        return create_backend(config)
-    except ImportError:
-        error_msg = (
-            "CRITICAL: Security enforcement is ENABLED (SECURITY_ENABLED=true) but "
-            "the 'contextshield' package is not installed. "
-            "Refusing to silently downgrade to UNSIGNED mode. "
-            "You must install contextshield to use Ed25519/KMS security, or "
-            "set SECURITY_ENABLED=false for dev/demo mode."
+    if not project_id:
+        raise RuntimeError(
+            "No signing backend configured. Either:\n"
+            "  1. Call set_signing_backend() during bootstrap, or\n"
+            "  2. Pass project_id= and set CU_PROJECT_SECRET env var."
         )
-        logger.critical(error_msg)
-        raise RuntimeError(error_msg)
+    if not project_secret:
+        raise RuntimeError(
+            "CU_PROJECT_SECRET is required. Set it via env var or pass project_secret= to get_signing_backend()."
+        )
+
+    # 2. Enterprise Mode (Shield-issued Session Tokens)
+    if shield_url:
+        hmac_backend = HmacBackend(project_id, project_secret)
+        token, kid, expires_at = _request_session_token(project_id, shield_url, hmac_backend)
+        backend = SessionTokenBackend(
+            project_id=project_id,
+            session_token=token,
+            kid=kid,
+            expires_at=expires_at,
+            shield_url=shield_url,
+            hmac_backend=hmac_backend,
+        )
+    else:
+        # 3. Open Source Mode (Local HMAC Signing)
+        backend = HmacBackend(project_id=project_id, project_secret=project_secret)
+
+    # Cache for future calls
+    set_signing_backend(backend)
+    return backend
+
+
+def reset_signing_backend() -> None:
+    """Reset the global backend (for testing only)."""
+    global _active_backend
+    _active_backend = None
 
 
 __all__ = [
     "SignedPayload",
-    "SigningBackend",
-    "UnsignedBackend",
+    "AuthBackend",
+    "SessionTokenBackend",
     "HmacBackend",
     "get_signing_backend",
+    "set_signing_backend",
+    "reset_signing_backend",
 ]

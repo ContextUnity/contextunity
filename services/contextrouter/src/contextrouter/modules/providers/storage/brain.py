@@ -39,7 +39,7 @@ class BrainProvider(BaseProvider, IRead):
             if self.endpoint and self.endpoint.startswith("postgres"):
                 raise ValueError(
                     f"Invalid Brain gRPC endpoint: expected a host:port for gRPC, but got a database URL "
-                    f"('{self.endpoint}'). Check CONTEXT_BRAIN_URL or BRAIN_GRPC_ENDPOINT in your environment "
+                    f"('{self.endpoint}'). Check CONTEXTBRAIN_GRPC_URL or BRAIN_GRPC_ENDPOINT in your environment "
                     "or setup discovery via Redis."
                 )
 

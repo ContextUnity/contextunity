@@ -93,15 +93,11 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                         f"Token cannot write to SecurityScopes: {unit.security.write}",
                     )
             else:
-                # Fail-closed: no token at all — reject when security enabled
-                from contextcore.config import get_core_config
-
-                config = get_core_config()
-                if config.security.enabled:
-                    context.abort(
-                        grpc.StatusCode.UNAUTHENTICATED,
-                        "No ContextToken provided — fail-closed (security enabled)",
-                    )
+                # Fail-closed: no token at all — reject unconditionally
+                context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    "No ContextToken provided — fail-closed security enforced",
+                )
 
             workflow_type = unit.payload.get("workflow_type")
             tenant_id = unit.payload.get("tenant_id", "default")
@@ -255,14 +251,11 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                         f"Token cannot read from SecurityScopes: {unit.security.read}",
                     )
             else:
-                from contextcore.config import get_core_config
-
-                config = get_core_config()
-                if config.security.enabled:
-                    context.abort(
-                        grpc.StatusCode.UNAUTHENTICATED,
-                        "No ContextToken provided — fail-closed (security enabled)",
-                    )
+                # Fail-closed: no token at all — reject unconditionally
+                context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    "No ContextToken provided — fail-closed security enforced",
+                )
 
             workflow_id = unit.payload.get("workflow_id")
             if not workflow_id:
@@ -370,14 +363,11 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                         f"Token cannot write to SecurityScopes: {unit.security.write}",
                     )
             else:
-                from contextcore.config import get_core_config
-
-                config = get_core_config()
-                if config.security.enabled:
-                    context.abort(
-                        grpc.StatusCode.UNAUTHENTICATED,
-                        "No ContextToken provided — fail-closed (security enabled)",
-                    )
+                # Fail-closed: no token at all — reject unconditionally
+                context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    "No ContextToken provided — fail-closed security enforced",
+                )
 
             code = unit.payload.get("code")
             if not code:

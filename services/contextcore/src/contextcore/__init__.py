@@ -25,7 +25,6 @@ from .config import (
     LogLevel,
     SharedConfig,
     SharedSecurityConfig,
-    SigningBackendType,
     get_core_config,
     load_shared_config_from_env,
 )
@@ -117,7 +116,6 @@ from .security import (
     SecurityConfig,
     SecurityGuard,
     ServicePermissionInterceptor,
-    TokenValidationInterceptor,
     check_permission,
     get_security_guard,
     get_security_interceptors,
@@ -125,9 +123,10 @@ from .security import (
     shield_status,
 )
 from .signing import (
+    AuthBackend,
+    HmacBackend,
+    SessionTokenBackend,
     SignedPayload,
-    SigningBackend,
-    UnsignedBackend,
     get_signing_backend,
 )
 from .token_utils import (
@@ -137,7 +136,6 @@ from .token_utils import (
     extract_token_from_grpc_metadata,
     extract_token_from_http_request,
     parse_token_string,
-    reset_default_backend,
     serialize_token,
 )
 from .tokens import ContextToken, TokenBuilder, get_brain_service_token, mint_service_token
@@ -156,7 +154,6 @@ __all__ = [
     "get_core_config",
     "SharedConfig",
     "SharedSecurityConfig",
-    "SigningBackendType",
     "LogLevel",
     # SDK
     "ContextUnit",
@@ -218,11 +215,11 @@ __all__ = [
     "TokenMetadataInterceptor",
     "serialize_token",
     "parse_token_string",
-    "reset_default_backend",
     # Signing backends
-    "SigningBackend",
+    "AuthBackend",
+    "SessionTokenBackend",
+    "HmacBackend",
     "SignedPayload",
-    "UnsignedBackend",
     "get_signing_backend",
     # Service discovery
     "ServiceInfo",
@@ -242,7 +239,6 @@ __all__ = [
     "get_security_guard",
     "reset_security_guard",
     "ServicePermissionInterceptor",
-    "TokenValidationInterceptor",
     "get_security_interceptors",
     "shield_status",
     # Proto modules (gRPC) — all 8 services

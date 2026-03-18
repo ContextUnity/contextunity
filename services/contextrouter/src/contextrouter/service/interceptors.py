@@ -10,7 +10,7 @@ for unified enforcement logic. Router only owns the RPC_PERMISSION_MAP.
 from __future__ import annotations
 
 from contextcore.permissions import Permissions
-from contextcore.security import EnforcementMode, ServicePermissionInterceptor
+from contextcore.security import ServicePermissionInterceptor
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -22,6 +22,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "StreamDispatcher": Permissions.DISPATCHER_EXECUTE,
     # Tool Registration (project ↔ router binding)
     "RegisterTools": Permissions.TOOLS_REGISTER,
+    "RegisterManifest": Permissions.TOOLS_REGISTER,
     "DeregisterTools": Permissions.TOOLS_REGISTER,
     # BiDi Stream (federated tool execution)
     "ToolExecutorStream": Permissions.TOOLS_REGISTER,
@@ -36,15 +37,15 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
 
     Usage::
 
-        interceptor = RouterPermissionInterceptor(enforcement=EnforcementMode.WARN)
+        interceptor = RouterPermissionInterceptor()
         server = grpc.aio.server(interceptors=[interceptor])
     """
 
-    def __init__(self, *, enforcement: EnforcementMode | None = None) -> None:
+    def __init__(self, *, shield_url: str = "") -> None:
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Router",
-            enforcement=enforcement,
+            shield_url=shield_url,
         )
 
 

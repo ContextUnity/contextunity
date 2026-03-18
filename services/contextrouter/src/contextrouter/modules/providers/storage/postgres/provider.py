@@ -73,10 +73,8 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
 
         tenant_id = (filters or {}).get("tenant_id")
         user_id = (filters or {}).get("user_id")
-        if cfg.security.enabled and not tenant_id:
-            raise PermissionError("tenant_id is required for Postgres retrieval")
         if not tenant_id:
-            tenant_id = "public"
+            raise PermissionError("tenant_id is required for Postgres retrieval")
 
         source_types: list[str] | None = None
         if filters and (st := filters.get("source_type")):
@@ -113,7 +111,6 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
 
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
         self._access.verify_write(token)
-        cfg = get_core_config()
         payload = data.payload or {}
         content = payload.get("content")
 
@@ -125,10 +122,8 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
             raise ValueError("PostgresProvider.write expects RetrievedDoc content in payload")
 
         tenant_id = payload.get("tenant_id")
-        if cfg.security.enabled and not tenant_id:
-            raise PermissionError("tenant_id is required for Postgres write")
         if not tenant_id:
-            tenant_id = "public"
+            raise PermissionError("tenant_id is required for Postgres write")
         user_id = payload.get("user_id")
 
         node_id = str(payload.get("id", "")).strip()

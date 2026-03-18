@@ -30,25 +30,20 @@ import logging
 import os
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
 
-# Service → (env_var, default_url)
+# Service → (canonical_env_var, default_url)
+# Canonical: CONTEXTROUTER_GRPC_URL, CONTEXTBRAIN_GRPC_URL, etc. (uniform *_GRPC_URL suffix)
 _SERVICE_ENV: dict[str, tuple[str, str]] = {
-    "router": ("CONTEXT_ROUTER_URL", "localhost:50051"),
-    "brain": ("CONTEXT_BRAIN_URL", "localhost:50052"),
-    "worker": ("CONTEXT_WORKER_URL", "localhost:50053"),
+    "router": ("CONTEXTROUTER_GRPC_URL", "localhost:50051"),
+    "brain": ("CONTEXTBRAIN_GRPC_URL", "localhost:50052"),
+    "worker": ("CONTEXTWORKER_GRPC_URL", "localhost:50053"),
     "shield": ("CONTEXTSHIELD_GRPC_URL", "localhost:50054"),
-    "zero": ("CONTEXT_ZERO_URL", "localhost:50055"),
-    "commerce": ("CONTEXT_COMMERCE_URL", "localhost:50056"),
-}
-
-# Legacy env var fallbacks (backward compat)
-_ENV_FALLBACKS: dict[str, list[str]] = {
-    "project_id": ["CU_PROJECT_ID", "CU_TENANT_ID"],
-    "router_url": ["CONTEXTROUTER_URL"],
+    "zero": ("CONTEXTZERO_GRPC_URL", "localhost:50055"),
+    "commerce": ("CONTEXTCOMMERCE_GRPC_URL", "localhost:50056"),
 }
 
 
@@ -67,7 +62,7 @@ class ProjectBootstrapConfig(BaseModel):
     # ── Project identity ──
     project_id: str = Field(
         default="",
-        description=("Project/tenant identifier. Set CU_PROJECT_ID or CU_TENANT_ID in env."),
+        description="Project identifier (populated automatically from manifest during bootstrap).",
     )
 
     # ── Manifest ──
@@ -86,13 +81,18 @@ class ProjectBootstrapConfig(BaseModel):
     zero_url: str = Field(default="", description="ContextZero gRPC URL")
     commerce_url: str = Field(default="", description="ContextCommerce gRPC URL")
 
-    @model_validator(mode="after")
-    def _validate_project_id(self) -> ProjectBootstrapConfig:
-        if not self.project_id:
-            raise ValueError(
-                "project_id is required. Set CU_PROJECT_ID or CU_TENANT_ID in env, or pass project_id= explicitly."
-            )
-        return self
+    def get_auth_backend(self) -> Any:
+        """Get the authentication backend based on config.
+
+        Uses Shield if shield_url is set, otherwise falls back to HMAC.
+        project_id comes from manifest (via this config), CU_PROJECT_SECRET from env.
+        """
+        from contextcore.signing import get_signing_backend
+
+        return get_signing_backend(
+            project_id=self.project_id,
+            shield_url=self.shield_url,
+        )
 
     @classmethod
     def from_env(cls, **overrides: Any) -> ProjectBootstrapConfig:
@@ -109,30 +109,15 @@ class ProjectBootstrapConfig(BaseModel):
         """
         env_values: dict[str, Any] = {}
 
-        # Project identity — try fallbacks in order
-        for env_var in _ENV_FALLBACKS.get("project_id", []):
-            val = os.environ.get(env_var, "")
-            if val:
-                env_values["project_id"] = val
-                break
-
         # Manifest path
         manifest = os.environ.get("CONTEXTUNITY_MANIFEST_PATH", "")
         if manifest:
             env_values["manifest_path"] = manifest
 
-        # Service URLs: env var → fallbacks → default
+        # Service URLs: env var → default
         for service, (env_var, default) in _SERVICE_ENV.items():
             field = f"{service}_url"
             url = os.environ.get(env_var, "")
-
-            # Try fallbacks if primary env var is empty
-            if not url and field in _ENV_FALLBACKS:
-                for fallback in _ENV_FALLBACKS[field]:
-                    url = os.environ.get(fallback, "")
-                    if url:
-                        break
-
             env_values[field] = url or default
 
         # Apply overrides last (explicit > env > defaults)

@@ -53,6 +53,7 @@ def _shield_metadata():
 
     Single source of truth for all Router → Shield gRPC calls.
     """
+    from contextcore.signing import get_signing_backend
     from contextcore.token_utils import create_grpc_metadata_with_token
     from contextcore.tokens import mint_service_token
 
@@ -66,7 +67,8 @@ def _shield_metadata():
             "shield:secrets:read",
         ),
     )
-    return create_grpc_metadata_with_token(token)
+    backend = get_signing_backend()
+    return create_grpc_metadata_with_token(token, backend=backend)
 
 
 def shield_put_secret(

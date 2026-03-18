@@ -19,7 +19,7 @@ class SmartBrainClient(BrainClient):
     """BrainClient with auto-discovery and failover.
 
     Tries to find a Brain Service instance serving the given tenant via Redis.
-    Falls back to CONTEXT_BRAIN_URL if discovery fails.
+    Falls back to CONTEXTBRAIN_GRPC_URL if discovery fails.
     """
 
     def __init__(
@@ -42,7 +42,7 @@ class SmartBrainClient(BrainClient):
         self._tenant_id = tenant_id
         self._redis_url = redis_url
 
-        mode = mode or os.getenv("CONTEXT_BRAIN_MODE", "grpc")
+        mode = mode or os.getenv("CONTEXTBRAIN_MODE", "grpc")
         if mode == "grpc":
             endpoint = host or self._discover_or_fallback()
         else:
@@ -51,7 +51,7 @@ class SmartBrainClient(BrainClient):
         super().__init__(host=endpoint, mode=mode, token=token)
 
     def _discover_or_fallback(self) -> str:
-        """Try Redis discovery, fall back to CONTEXT_BRAIN_URL env var."""
+        """Try Redis discovery, fall back to CONTEXTBRAIN_GRPC_URL env var."""
         try:
             from ..discovery import discover_endpoints
 
@@ -65,7 +65,7 @@ class SmartBrainClient(BrainClient):
             logger.debug("Brain discovery failed: %s", e)
 
         # Fallback to static env var
-        fallback = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+        fallback = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
         logger.debug("Using Brain fallback endpoint: %s", fallback)
         return fallback
 
@@ -111,7 +111,7 @@ class SmartWorkerClient(WorkerClient):
             logger.debug("Worker discovery failed: %s", e)
 
         # Fallback to static env var
-        fallback = os.getenv("WORKER_ENDPOINT", "localhost:50052")  # default if not set
+        fallback = os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
         logger.debug("Using Worker fallback endpoint: %s", fallback)
         return fallback
 

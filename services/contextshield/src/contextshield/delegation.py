@@ -25,7 +25,7 @@ import logging
 import time
 from dataclasses import dataclass
 
-from contextcore.signing import SigningBackend
+from contextcore.signing import AuthBackend
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,7 @@ class DelegationChain:
         signer: SigningBackend for creating blocks (optional for verification only).
     """
 
-    def __init__(self, signer: SigningBackend | None = None) -> None:
+    def __init__(self, signer: AuthBackend | None = None) -> None:
         self._signer = signer
 
     def mint_root(
@@ -250,7 +250,7 @@ class DelegationChain:
         self,
         chain_token: ChainToken,
         *,
-        verifier: SigningBackend,
+        verifier: AuthBackend,
     ) -> bool:
         """Verify all blocks in the delegation chain.
 

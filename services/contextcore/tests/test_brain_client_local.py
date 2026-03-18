@@ -159,8 +159,7 @@ class TestBrainClientModeSelection:
 
     def test_default_mode_is_grpc(self, monkeypatch):
         """Without env or explicit arg, mode defaults to 'grpc'."""
-        monkeypatch.delenv("CONTEXT_BRAIN_MODE", raising=False)
-        monkeypatch.delenv("CONTEXT_BRAIN_URL", raising=False)
+        monkeypatch.delenv("CONTEXTBRAIN_MODE", raising=False)
 
         mock_stub = MagicMock()
         with (
@@ -182,8 +181,8 @@ class TestBrainClientModeSelection:
             )
 
     def test_mode_from_environment(self, monkeypatch):
-        """CONTEXT_BRAIN_MODE=local should select local mode."""
-        monkeypatch.setenv("CONTEXT_BRAIN_MODE", "local")
+        """CONTEXTBRAIN_MODE=local should select local mode."""
+        monkeypatch.setenv("CONTEXTBRAIN_MODE", "local")
 
         mock_service = MagicMock()
         with patch.dict("sys.modules", {"contextbrain": mock_service}):
@@ -195,8 +194,8 @@ class TestBrainClientModeSelection:
             assert client._stub is None  # No gRPC stub in local mode
 
     def test_explicit_mode_overrides_env(self, monkeypatch):
-        """Explicit mode='grpc' should override CONTEXT_BRAIN_MODE env."""
-        monkeypatch.setenv("CONTEXT_BRAIN_MODE", "local")
+        """Explicit mode='grpc' should override CONTEXTBRAIN_MODE env."""
+        monkeypatch.setenv("CONTEXTBRAIN_MODE", "local")
 
         mock_stub = MagicMock()
         with (
@@ -210,9 +209,9 @@ class TestBrainClientModeSelection:
             assert client.mode == "grpc"
 
     def test_host_from_environment(self, monkeypatch):
-        """CONTEXT_BRAIN_URL should be used as host."""
-        monkeypatch.delenv("CONTEXT_BRAIN_MODE", raising=False)
-        monkeypatch.setenv("CONTEXT_BRAIN_URL", "brain.example.com:50051")
+        """CONTEXTBRAIN_GRPC_URL should be used as host."""
+        monkeypatch.delenv("CONTEXTBRAIN_MODE", raising=False)
+        monkeypatch.setenv("CONTEXTBRAIN_GRPC_URL", "brain.example.com:50051")
 
         mock_stub = MagicMock()
         with (
@@ -234,7 +233,7 @@ class TestBrainClientModeSelection:
 
     def test_local_mode_fails_without_contextbrain(self, monkeypatch):
         """Local mode should raise ImportError if contextbrain is not installed."""
-        monkeypatch.setenv("CONTEXT_BRAIN_MODE", "local")
+        monkeypatch.setenv("CONTEXTBRAIN_MODE", "local")
 
         with patch.dict("sys.modules", {"contextbrain": None}):
             from contextcore.sdk.brain.base import BrainClientBase
