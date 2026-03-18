@@ -30,13 +30,19 @@ def get_or_mint_token(request=None, *, token_id: str = "commerce-service") -> tu
         # or without request (CLI commands):
         token, tenant_id = get_or_mint_token(token_id="commerce-gardener-cli")
     """
+    from contextcore import load_shared_config_from_env
     from contextcore.sdk.identity import get_tenant_id
-    from contextcore.token_utils import extract_token_from_http_request
+    from contextcore.token_utils import extract_and_verify_token_from_http_request
     from contextcore.tokens import mint_service_token
 
     token = None
     if request is not None:
-        token = extract_token_from_http_request(request)
+        config = load_shared_config_from_env()
+        token = extract_and_verify_token_from_http_request(
+            request,
+            shield_url=config.shield_url,
+            service_name="commerce",
+        )
 
     if token:
         tenant_id = token.allowed_tenants[0] if token.allowed_tenants else (get_tenant_id() or "traverse")

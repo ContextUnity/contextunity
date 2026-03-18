@@ -1,8 +1,8 @@
 import time
 import uuid
 
-from contextcore import get_context_unit_logger
-from contextcore.token_utils import extract_token_from_http_request
+from contextcore import get_context_unit_logger, load_shared_config_from_env
+from contextcore.token_utils import extract_and_verify_token_from_http_request
 from django.utils.deprecation import MiddlewareMixin
 
 logger = get_context_unit_logger("contextcommerce.core.middleware")
@@ -13,9 +13,9 @@ class ContextUnitMiddleware(MiddlewareMixin):
     Middleware to handle ContextUnit tracing and ContextToken authorization.
     Extracts trace_id from headers, logs request metrics, and extracts ContextToken.
 
-    Token extraction uses contextcore.extract_token_from_http_request which
-    supports both Authorization: Bearer and X-Context-Token headers.
-    When contextshield is installed, tokens are cryptographically verified.
+    Token extraction uses contextcore.token_utils.extract_and_verify_token_from_http_request,
+    which supports both Authorization: Bearer and X-Context-Token headers and
+    verifies signatures before attaching the token to the request.
     """
 
     def process_request(self, request):
@@ -25,7 +25,12 @@ class ContextUnitMiddleware(MiddlewareMixin):
         request.start_time = time.time()
 
         # Extract ContextToken from Authorization / X-Context-Token header
-        token = extract_token_from_http_request(request)
+        config = load_shared_config_from_env()
+        token = extract_and_verify_token_from_http_request(
+            request,
+            shield_url=config.shield_url,
+            service_name="commerce",
+        )
         if token is not None:
             request.context_token = token
         else:

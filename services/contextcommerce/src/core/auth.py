@@ -5,7 +5,8 @@ Provides capability-based access control in Django views and agents.
 
 from typing import Optional
 
-from contextcore import ContextToken, ContextUnit, extract_token_from_http_request
+from contextcore import ContextToken, ContextUnit, load_shared_config_from_env
+from contextcore.token_utils import extract_and_verify_token_from_http_request
 
 
 def get_token_from_request(request) -> Optional[ContextToken]:
@@ -14,7 +15,12 @@ def get_token_from_request(request) -> Optional[ContextToken]:
     Returns:
         ContextToken if found, None otherwise
     """
-    return extract_token_from_http_request(request)
+    config = load_shared_config_from_env()
+    return extract_and_verify_token_from_http_request(
+        request,
+        shield_url=config.shield_url,
+        service_name="commerce",
+    )
 
 
 def verify_unit_access(unit: ContextUnit, token: Optional[ContextToken], operation: str = "read") -> bool:
