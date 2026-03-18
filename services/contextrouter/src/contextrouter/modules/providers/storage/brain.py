@@ -8,16 +8,21 @@ Uses ContextUnit as the universal data contract for all operations.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import grpc
-from contextcore import ContextToken, ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextcore import (
+    ContextToken,
+    ContextUnit,
+    brain_pb2_grpc,
+    context_unit_pb2,
+    get_context_unit_logger,
+)
 
 from contextrouter.core.config import get_core_config
 from contextrouter.core.interfaces import BaseProvider, IRead, secured
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class BrainProvider(BaseProvider, IRead):

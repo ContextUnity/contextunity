@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-import logging
 import uuid
 from typing import TYPE_CHECKING, Optional
+
+from contextcore import get_context_unit_logger
 
 if TYPE_CHECKING:
     from contextcore import ContextToken
@@ -23,7 +24,7 @@ except ImportError:
     BRAIN_AVAILABLE = False
     SmartBrainClient = None
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class BrainIntegration:

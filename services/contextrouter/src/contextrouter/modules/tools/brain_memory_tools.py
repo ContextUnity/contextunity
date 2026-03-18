@@ -6,12 +6,12 @@ These tools expose episodic memory and entity (fact) storage to LLM agents.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from langchain_core.tools import tool
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
 _brain_clients: dict[str, object] = {}

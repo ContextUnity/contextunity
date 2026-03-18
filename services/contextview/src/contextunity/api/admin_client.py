@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 from typing import List, Optional
 
-from contextcore import ContextUnit, admin_pb2_grpc
+from contextcore import ContextUnit, admin_pb2_grpc, get_context_unit_logger
 from contextcore.grpc_utils import create_channel
 from contextcore.token_utils import create_grpc_metadata_with_token
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class AdminClient:

@@ -29,9 +29,9 @@ Usage::
 """
 
 import hashlib
-import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from contextcore import get_context_unit_logger
 from django.core.management.base import BaseCommand
 from django.db import connection
 
@@ -43,7 +43,7 @@ from src.core.images import (
     storage_url,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class Command(BaseCommand):

@@ -2,6 +2,7 @@
 #
 # Delete old migrations after applying (see replaces list).
 
+from contextcore import get_context_unit_logger
 import django.core.validators
 import django.db.migrations.operations.special
 import django.db.models.deletion
@@ -27,7 +28,7 @@ from oscar.checks import is_postgres
 from django.db.models import CharField, Count, Value
 from django.db.models.functions import Concat
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 ORMCategory = get_model("catalogue", "Category")
 
 

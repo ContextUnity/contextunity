@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 
 import grpc
+from contextcore import get_context_unit_logger
 from contextcore.security import get_security_interceptors
 from django.conf import settings
 
 from .admin_service import AdminService
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def serve():

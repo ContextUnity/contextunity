@@ -4,14 +4,13 @@ Commerce product writer subgraph.
 
 from __future__ import annotations
 
-import logging
-
+from contextcore import get_context_unit_logger
 from langgraph.graph import END, START, StateGraph
 
 from .nodes import make_generate_descriptions
 from .state import WriterState
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def build_writer_graph():

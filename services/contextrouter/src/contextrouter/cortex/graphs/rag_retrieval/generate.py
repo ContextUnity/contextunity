@@ -5,9 +5,9 @@ This keeps the direct-mode graph free of registry registration side effects.
 
 from __future__ import annotations
 
-import logging
 from typing import List, Protocol
 
+from contextcore import get_context_unit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from contextrouter.core import get_core_config
@@ -19,7 +19,7 @@ from ...llm import build_rag_prompt
 from ...utils.pipeline import pipeline_log
 from .no_results import no_results_response
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:

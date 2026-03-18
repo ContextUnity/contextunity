@@ -10,9 +10,9 @@ Pipeline:
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Any, Dict
 
+from contextcore import get_context_unit_logger
 from langgraph.graph import END, StateGraph
 
 from contextrouter.core import get_core_config
@@ -23,7 +23,7 @@ from ..state import NewsEngineState
 from .filters import BANNED_KEYWORDS, DEFAULT_ARCHIVIST_PROMPT, SIMILARITY_THRESHOLD
 from .json_utils import extract_json_from_response
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def filter_node(state: NewsEngineState) -> Dict[str, Any]:

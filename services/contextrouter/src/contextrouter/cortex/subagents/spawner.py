@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any, Dict, Optional
 
-from contextcore import ContextToken, ContextUnit
+from contextcore import ContextToken, ContextUnit, get_context_unit_logger
 
 from contextrouter.modules.grpc import get_worker_client
 
 from .prompt_generator import SubAgentPromptGenerator
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class IsolationContext:

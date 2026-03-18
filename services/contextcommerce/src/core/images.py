@@ -38,15 +38,15 @@ Usage::
 from __future__ import annotations
 
 import hashlib
-import logging
 from dataclasses import dataclass
 from io import BytesIO
 
+from contextcore import get_context_unit_logger
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants

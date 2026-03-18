@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import logging
 
+from contextcore import get_context_unit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
@@ -17,7 +17,7 @@ from contextrouter.cortex.graphs.sql_analytics.pii import PiiSession
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def make_verifier_node(

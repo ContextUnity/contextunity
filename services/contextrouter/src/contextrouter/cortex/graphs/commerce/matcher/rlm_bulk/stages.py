@@ -5,12 +5,13 @@ Free deterministic stages that run before the paid RLM stage.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from .types import ProductMatch
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def run_exact_match_stage(

@@ -7,8 +7,8 @@ Provides:
 """
 
 import json
-import logging
 
+from contextcore import get_context_unit_logger
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.utils.decorators import method_decorator
@@ -16,7 +16,7 @@ from django.utils.html import escape
 from django.views import View
 from oscar.core.loading import get_model
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 Product = get_model("catalogue", "Product")
 

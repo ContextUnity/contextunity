@@ -6,14 +6,14 @@ tenant in Brain for indexed documentation chunks.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from fastmcp import FastMCP
 
 from contextworkshop.config import config
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Lazy Brain client — initialized on first use
 _brain_client = None

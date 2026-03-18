@@ -14,16 +14,17 @@ once at application startup and providing context lookups for LLM prompts.
 
 from __future__ import annotations
 
-import logging
 import threading
 from pathlib import Path
+
+from contextcore import get_context_unit_logger
 
 from contextrouter.core import get_core_config, get_env
 
 from .local import GraphService
 from .postgres import PostgresGraphService
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Module-level singleton instance and lock
 _graph_service: "GraphService | None" = None

@@ -3,14 +3,14 @@
 Uses BrainClient SDK for all persistent memory operations.
 """
 
-import logging
 from typing import Any, Dict, Optional
 
+from contextcore import get_context_unit_logger
 from contextcore.sdk import SmartBrainClient
 
 from .config import Config
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class MemoryManager:

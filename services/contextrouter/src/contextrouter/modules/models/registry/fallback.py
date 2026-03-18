@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import TYPE_CHECKING, AsyncIterator
+
+from contextcore import get_context_unit_logger
 
 try:
     from asyncio import anext  # Python 3.10+
@@ -43,7 +44,7 @@ from .types import ModelSelectionStrategy
 if TYPE_CHECKING:
     from .main import ModelRegistry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class FallbackModel(BaseModel):

@@ -3,14 +3,13 @@
 Reads trace data directly from Brain's PostgreSQL schema.
 """
 
-import logging
-
+from contextcore import get_context_unit_logger
 from django.conf import settings
 from django.shortcuts import render
 
 from contextunity.data import brain_db
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def traces_search(request):

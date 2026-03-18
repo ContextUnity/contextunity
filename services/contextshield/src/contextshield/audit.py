@@ -16,14 +16,15 @@ Usage:
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 class AuditEventType(str, Enum):
@@ -99,7 +100,7 @@ class AuditTrail:
         enabled: bool = True,
     ) -> None:
         self._enabled = enabled
-        self._logger = logging.getLogger(logger_name)
+        self._logger = get_context_unit_logger(logger_name)
         self._log_path = Path(log_path) if log_path else None
 
         if self._log_path:

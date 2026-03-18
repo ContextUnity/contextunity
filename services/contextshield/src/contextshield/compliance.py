@@ -21,15 +21,16 @@ Usage:
 from __future__ import annotations
 
 import importlib.util
-import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from contextcore import get_context_unit_logger
+
 from contextshield.config import load_shield_config
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ComplianceStandard(str, Enum):

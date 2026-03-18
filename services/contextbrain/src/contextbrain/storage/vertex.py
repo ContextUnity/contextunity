@@ -9,15 +9,14 @@ Shared utilities for Vertex providers are exported here.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-from contextcore import ContextUnit
+from contextcore import ContextUnit, get_context_unit_logger
 
 from contextbrain.core.interfaces import BaseProvider, IRead, IWrite, secured
 from contextbrain.core.tokens import ContextToken
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # Shared utilities are now in vertex_search.py to avoid circular imports

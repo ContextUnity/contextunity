@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, Optional
 
-from contextcore import ContextToken, ContextUnit
+from contextcore import ContextToken, ContextUnit, get_context_unit_logger
 
 from .brain_integration import BrainIntegration
 from .isolation import IsolationContext, IsolationManager
 from .types import SubAgentDataType, SubAgentResult
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class SubAgentExecutor:

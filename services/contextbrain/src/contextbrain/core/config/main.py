@@ -1,9 +1,9 @@
 """Main configuration class that combines all config modules."""
 
-import logging
 import tomllib
 from pathlib import Path
 
+from contextcore import get_context_unit_logger
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -128,7 +128,7 @@ class Config(BaseModel):
                 config.paths_cache = paths
                 config.loaded_from.append(toml_path)
             except Exception as e:
-                logger = logging.getLogger(__name__)
+                logger = get_context_unit_logger(__name__)
                 logger.warning(f"Failed to load TOML config from {toml_path}: {e}")
 
         # Override with environment variables

@@ -1,12 +1,13 @@
 """Trace reading layer."""
 
-import logging
 import os
 from typing import Any
 
+from contextcore import get_context_unit_logger
+
 from .helpers import _estimate_cost, _format_row, _hours_to_interval, get_db_cursor
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def get_traces(

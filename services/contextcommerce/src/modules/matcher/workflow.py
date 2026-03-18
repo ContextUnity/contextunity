@@ -10,8 +10,9 @@ Called by:
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict
+
+from contextcore import get_context_unit_logger
 
 from .activities import (
     execute_duckdb_match,
@@ -21,7 +22,7 @@ from .activities import (
     save_exact_matches,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def run_product_matching(

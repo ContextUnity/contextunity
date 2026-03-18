@@ -9,14 +9,13 @@ sync_to_async to work within FastMCP's async event loop.
 
 from __future__ import annotations
 
-import logging
-
 from asgiref.sync import sync_to_async
+from contextcore import get_context_unit_logger
 from fastmcp.exceptions import ToolError
 
 from src.mcp.tools.utils import log_info, safe_queryset
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def register(mcp):

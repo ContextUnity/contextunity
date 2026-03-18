@@ -6,13 +6,14 @@ is consistent across all graphs (dispatcher, sql_analytics, custom).
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import Any
 
+from contextcore import get_context_unit_logger
+
 from contextrouter.cortex.graphs.dispatcher_agent.state import DispatcherState
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def reflect_dispatcher(state: DispatcherState) -> dict[str, Any]:

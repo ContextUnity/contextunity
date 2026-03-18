@@ -5,10 +5,11 @@ instead of os.getenv() or settings.
 Endpoints are resolved once at first call (settings → env → Redis auto-discovery → default).
 """
 
-import logging
 from typing import Optional
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 # Cached resolved endpoint
 _brain_endpoint: Optional[str] = None

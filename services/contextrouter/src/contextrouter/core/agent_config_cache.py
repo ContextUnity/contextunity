@@ -10,13 +10,13 @@ Cache key: ``agent_id`` → ``AgentPermissionProfile``
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, field
 
+from contextcore import get_context_unit_logger
 from contextcore.permissions import PROJECT_PROFILES, expand_permissions
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass(frozen=True)

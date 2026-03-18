@@ -45,16 +45,17 @@ This single call:
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable
+
+from contextcore import get_context_unit_logger
 
 if TYPE_CHECKING:
     from contextcore.sdk.config import ProjectBootstrapConfig
     from contextcore.security.protocols import AuthBackend
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # ── Constants ──
 _REGISTRATION_TIMEOUT = 15

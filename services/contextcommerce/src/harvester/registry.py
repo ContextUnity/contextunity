@@ -6,10 +6,11 @@ External modules can be registered via HARVESTER_MODULES env var.
 """
 
 import importlib
-import logging
 from typing import Callable, Dict, List, Optional, Type
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 class Registry:

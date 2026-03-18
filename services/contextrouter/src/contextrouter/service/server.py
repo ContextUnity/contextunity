@@ -32,7 +32,7 @@ async def serve():
     # Silence chatty third-party loggers
     import logging as _logging
 
-    _logging.getLogger("httpx").setLevel(_logging.WARNING)
+    get_context_unit_logger("httpx").setLevel(_logging.WARNING)
 
     # Build interceptor list: security + domain permission checks
     from .interceptors import RouterPermissionInterceptor

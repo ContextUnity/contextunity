@@ -10,15 +10,15 @@ Uses the universal ``log_execution_trace`` tool which handles:
 
 from __future__ import annotations
 
-import logging
 import time
 
+from contextcore import get_context_unit_logger
 from langchain_core.messages import HumanMessage
 
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.tools import get_tool
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def make_reflect_node():

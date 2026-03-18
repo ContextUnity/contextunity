@@ -14,10 +14,11 @@ This module implements the HTTP proxy mode using a lightweight ASGI server.
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from contextzero.anonymizer import Anonymizer
 from contextzero.config import ZeroConfig, get_config
@@ -25,7 +26,7 @@ from contextzero.masking import EntityRule, MappingStore, MaskingConfig
 from contextzero.masking.encryption import EphemeralAES256Backend
 from contextzero.persona import PersonaEngine
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 __all__ = ["ProxyService", "ProxyRequest", "ProxyResponse"]
 

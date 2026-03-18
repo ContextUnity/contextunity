@@ -310,7 +310,7 @@ def setup_logging(
     log_level = level_map.get(config.log_level, logging.INFO)
 
     # Get root logger
-    root_logger = logging.getLogger()
+    root_logger = get_context_unit_logger()
     root_logger.setLevel(log_level)
 
     # Remove existing handlers to avoid duplicates
@@ -334,7 +334,7 @@ def setup_logging(
 
     # Set service name if provided
     if service_name:
-        logging.getLogger(service_name).setLevel(log_level)
+        get_context_unit_logger(service_name).setLevel(log_level)
 
 
 def get_context_unit_logger(
@@ -360,7 +360,7 @@ def get_context_unit_logger(
         logger = get_context_unit_logger(__name__)
         logger.info("Processing request", unit=context_unit)
     """
-    logger = logging.getLogger(name)
+    logger = get_context_unit_logger(name)
     return ContextUnitLoggerAdapter(logger, trace_id=trace_id, unit_id=unit_id)
 
 

@@ -16,7 +16,6 @@ Config keys:
 """
 
 import http.cookiejar
-import logging
 import os
 import re
 import urllib.error
@@ -25,10 +24,12 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
+from contextcore import get_context_unit_logger
+
 from src.harvester.base import BaseFetcher
 from src.harvester.registry import Registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @Registry.register_fetcher("form_login")

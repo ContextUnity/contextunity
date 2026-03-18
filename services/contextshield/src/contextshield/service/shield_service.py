@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import logging
 import time
 
-from contextcore import context_unit_pb2, shield_pb2_grpc
+from contextcore import context_unit_pb2, get_context_unit_logger, shield_pb2_grpc
 from contextcore.token_utils import extract_token_from_grpc_metadata
 from contextshield.config import ShieldConfig
 from contextshield.firewall import Shield
 from contextshield.secrets.factory import create_secret_backend
 from contextshield.service.handlers.secrets import SecretsHandler
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 ContextUnit = context_unit_pb2.ContextUnit
 

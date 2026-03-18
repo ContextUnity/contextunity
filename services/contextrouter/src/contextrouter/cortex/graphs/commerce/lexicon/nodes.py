@@ -10,15 +10,15 @@ Exception handling uses contextcore.exceptions hierarchy.
 from __future__ import annotations
 
 import json
-import logging
 import time
 from typing import Any, Dict, List
 
+from contextcore import get_context_unit_logger
 from contextcore.exceptions import ModelError, ProviderError
 
 from .state import ContentRequest, GeneratedContent, LexiconState, ValidationResult
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # --- Helpers ---

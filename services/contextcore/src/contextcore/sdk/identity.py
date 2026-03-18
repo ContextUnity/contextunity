@@ -22,10 +22,11 @@ Set by bootstrap — not meant to be called by project code directly:
 
 from __future__ import annotations
 
-import logging
 import threading
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 _lock = threading.Lock()
 _project_id: str = ""

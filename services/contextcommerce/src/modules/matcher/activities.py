@@ -11,13 +11,13 @@ ZERO imports from contextcommerce or contextrouter.
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict
 
+from contextcore import get_context_unit_logger
 from contextcore.sdk import BrainClient, RouterClient
 from contextcore.tokens import get_brain_service_token
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _get_router_client(tenant_id: str) -> RouterClient:

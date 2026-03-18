@@ -8,11 +8,12 @@ Extracts duplicated patterns from enrich.py, dispatch.py, gardener*.py:
 from __future__ import annotations
 
 import asyncio
-import logging
 import threading
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 # Standard permissions for Commerce → Router graph dispatch
 _COMMERCE_PERMISSIONS = ("agent:execute", "router:invoke", "dispatcher:execute")

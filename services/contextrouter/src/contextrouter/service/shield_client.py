@@ -16,11 +16,12 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 import secrets
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 # Default Shield endpoint — overridden by core config or env
 _DEFAULT_SHIELD_URL = "localhost:50054"

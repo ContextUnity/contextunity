@@ -4,10 +4,11 @@ All service code must use get_brain_endpoint() instead of settings/os.getenv.
 Endpoints are resolved once at first call (Django settings → Redis → default).
 """
 
-import logging
 from typing import Optional
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 _brain_endpoint: Optional[str] = None
 

@@ -14,10 +14,11 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 from typing import Optional
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 # Redis key prefix for revocation entries
 REVOCATION_KEY_PREFIX = "contextunity:revoked"

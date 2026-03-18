@@ -9,17 +9,18 @@ Provides:
 from __future__ import annotations
 
 import importlib.util
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Optional
 
 import grpc
 
+from contextcore import get_context_unit_logger
+
 from ..token_utils import extract_token_from_grpc_metadata
 from ..tokens import ContextToken
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Auto-detect contextshield availability at module load
 _SHIELD_AVAILABLE = importlib.util.find_spec("contextshield") is not None

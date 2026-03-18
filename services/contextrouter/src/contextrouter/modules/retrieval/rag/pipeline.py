@@ -6,9 +6,10 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from dataclasses import dataclass
+
+from contextcore import get_context_unit_logger
 
 from contextrouter.core import (
     ContextToken,
@@ -31,7 +32,7 @@ from .pipeline_retrieval import RetrievalMixin
 from .rerankers import get_reranker
 from .settings import get_rag_retrieval_settings
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass(frozen=True)

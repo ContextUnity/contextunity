@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 
-from contextcore import ContextUnit
+from contextcore import ContextUnit, get_context_unit_logger
 from contextcore.security import get_security_guard
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 # Fail-closed: admin service MUST NOT start without gRPC contracts.
 # Run compile_protos.sh in contextcore to generate.
 from contextcore import admin_pb2_grpc, context_unit_pb2  # noqa: E402

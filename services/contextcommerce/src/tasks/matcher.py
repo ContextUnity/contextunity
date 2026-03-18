@@ -4,11 +4,11 @@ Allows PIM admin to dispatch product matching without blocking the web request.
 """
 
 import asyncio
-import logging
 
+from contextcore import get_context_unit_logger
 from huey.contrib.djhuey import db_task, task
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @db_task()

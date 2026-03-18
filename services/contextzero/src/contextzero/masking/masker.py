@@ -9,14 +9,15 @@ Sandwich Architecture:
 
 from __future__ import annotations
 
-import logging
 import re
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from contextzero.masking.config import EntityRule, MaskingConfig
 from contextzero.masking.store import MappingStore
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Transforms for special columns
 TRANSFORMS = {

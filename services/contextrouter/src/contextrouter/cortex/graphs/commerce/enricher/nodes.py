@@ -7,15 +7,16 @@ Real LLM calls using model_registry pattern from ContextRouter.
 from __future__ import annotations
 
 import json
-import logging
 import time
 import uuid
 from pathlib import Path
 
+from contextcore import get_context_unit_logger
+
 from .bidi import EnricherBiDi
 from .state import ProductEnricherState
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 

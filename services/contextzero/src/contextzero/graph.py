@@ -16,14 +16,14 @@ State:
 
 from __future__ import annotations
 
-import logging
 import time
 import uuid
 from typing import Any, TypedDict
 
+from contextcore import get_context_unit_logger
 from langgraph.graph import END, StateGraph
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # ============================================================================

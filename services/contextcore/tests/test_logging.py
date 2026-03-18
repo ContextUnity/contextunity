@@ -121,7 +121,7 @@ class TestSetupLogging:
         config = SharedConfig(log_level=LogLevel.DEBUG)
         setup_logging(config=config, json_format=False)
 
-        root_logger = logging.getLogger()
+        root_logger = get_context_unit_logger()
         assert root_logger.level == logging.DEBUG
 
     def test_setup_with_env(self) -> None:
@@ -132,7 +132,7 @@ class TestSetupLogging:
 
         setup_logging(json_format=False)
 
-        root_logger = logging.getLogger()
+        root_logger = get_context_unit_logger()
         assert root_logger.level == logging.WARNING
 
         # Cleanup
@@ -145,7 +145,7 @@ class TestSetupLogging:
         config = SharedConfig(log_level=LogLevel.INFO)
         setup_logging(config=config, json_format=True)
 
-        logger = logging.getLogger("test")
+        logger = get_context_unit_logger("test")
         logger.info("Test message")
 
         # Capture stderr output (where StreamHandler writes)
@@ -164,7 +164,7 @@ class TestSetupLogging:
         config = SharedConfig(log_level=LogLevel.INFO)
         setup_logging(config=config, json_format=False)
 
-        logger = logging.getLogger("test")
+        logger = get_context_unit_logger("test")
         logger.info("Test message")
 
         # Capture stderr output (where StreamHandler writes)

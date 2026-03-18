@@ -1,12 +1,11 @@
-import logging
 from typing import Any, Dict
 
-from contextcore import ContextUnit
+from contextcore import ContextUnit, get_context_unit_logger
 from contextcore.sdk.models import UnitMetrics
 
 from .storage import PostgresKnowledgeStore
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class IngestionService:

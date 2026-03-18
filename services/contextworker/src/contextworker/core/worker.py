@@ -7,16 +7,16 @@ Creates and runs Temporal workers based on registered modules.
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 from typing import List, Optional
 
+from contextcore import get_context_unit_logger
 from temporalio.client import Client
 from temporalio.worker import Worker
 
 from .registry import get_registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def get_temporal_client(host: str = None) -> Client:

@@ -6,11 +6,10 @@ Dispatched from:
 - Management command (mise run images:bg)
 """
 
-import logging
-
+from contextcore import get_context_unit_logger
 from huey.contrib.djhuey import db_task
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @db_task()

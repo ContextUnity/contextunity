@@ -21,14 +21,14 @@ Usage in a graph:
 
 from __future__ import annotations
 
-import logging
 import re
 import time
 from typing import Any, Callable
 
+from contextcore import get_context_unit_logger
 from pydantic import BaseModel, ConfigDict, Field
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # ── Configuration ────────────────────────────────────────────────────

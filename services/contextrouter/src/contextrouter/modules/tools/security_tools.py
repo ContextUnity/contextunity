@@ -19,15 +19,15 @@ Tools:
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from langchain_core.tools import tool
 
 from contextrouter.modules.tools import register_tool
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # ── RPC client (lazy init) ────────────────────────────────────────
 

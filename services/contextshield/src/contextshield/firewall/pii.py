@@ -21,14 +21,15 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 import re
 from pathlib import Path
 from typing import Literal
 
+from contextcore import get_context_unit_logger
+
 from contextshield.firewall.validators import Severity, ValidatorResult
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # ── Pattern-Based PII Detection ──────────────────────────────────
 

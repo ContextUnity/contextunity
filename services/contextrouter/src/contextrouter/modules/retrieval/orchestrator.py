@@ -10,7 +10,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from contextcore import ContextUnit
+from contextcore import ContextUnit, get_context_unit_logger
 
 from contextrouter.core import (
     AccessManager,
@@ -83,9 +83,8 @@ class RetrievalOrchestrator:
                 # Example: Vertex config/serving_config/resource errors.
                 # pylint/ruff: ignore nosec - message is controlled.
                 # type: ignore[reportGeneralTypeIssues]
-                import logging
 
-                logging.getLogger(__name__).warning("Provider '%s' failed: %s", key, r)
+                get_context_unit_logger(__name__).warning("Provider '%s' failed: %s", key, r)
                 continue
             if isinstance(r, list):
                 merged.extend([x for x in r if isinstance(x, ContextUnit)])

@@ -14,12 +14,13 @@ and pass the result via resolved_secrets parameter.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from .models import ContextUnityProject
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ArtifactGenerator:

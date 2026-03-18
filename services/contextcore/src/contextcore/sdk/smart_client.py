@@ -6,13 +6,14 @@ falling back to static environment variables when discovery fails or is disabled
 
 from __future__ import annotations
 
-import logging
 import os
+
+from contextcore import get_context_unit_logger
 
 from .brain import BrainClient
 from .worker_client import WorkerClient
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class SmartBrainClient(BrainClient):

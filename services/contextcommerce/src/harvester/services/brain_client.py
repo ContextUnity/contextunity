@@ -6,13 +6,13 @@ Provides access to ContextBrain services:
 - Gardener queue (write pending items)
 """
 
-import logging
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from contextcore import get_context_unit_logger
 from django.conf import settings
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Try to import async DB driver
 try:

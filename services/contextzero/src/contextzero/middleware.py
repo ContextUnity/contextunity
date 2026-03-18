@@ -9,16 +9,17 @@ applies anonymization + persona injection.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
+
+from contextcore import get_context_unit_logger
 
 from contextzero.anonymizer import AnonymizationResult, Anonymizer
 from contextzero.config import ZeroConfig, get_config
 from contextzero.masking import MappingStore, MaskingConfig
 from contextzero.persona import Persona, PersonaEngine
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 __all__ = ["PrivacyMiddleware", "PrivacyContext"]
 

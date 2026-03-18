@@ -14,7 +14,7 @@ logger = get_context_unit_logger(__name__)
 
 # psycopg.pool emits WARNING per pool-worker on every connection issue;
 # one error-level message is enough — suppress repetitive warnings.
-logging.getLogger("psycopg.pool").setLevel(logging.ERROR)
+get_context_unit_logger("psycopg.pool").setLevel(logging.ERROR)
 
 
 class PostgresStoreBase(KnowledgeStoreInterface):

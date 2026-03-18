@@ -8,10 +8,10 @@ Runs at the end of the graph flow to:
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from contextcore.sdk import BrainClient
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -19,7 +19,7 @@ from contextrouter.core import get_core_config
 from contextrouter.core.memory import MemoryManager
 from contextrouter.cortex import AgentState
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _extract_tool_calls(state: AgentState) -> list[dict[str, Any]]:

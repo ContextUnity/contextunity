@@ -1,11 +1,12 @@
 """Agent discovery layer."""
 
-import logging
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from .helpers import get_db_cursor
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def discover_agents_from_traces() -> list[dict[str, Any]]:

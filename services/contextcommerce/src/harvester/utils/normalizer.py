@@ -7,11 +7,12 @@ Provides fast taxonomy matching with hybrid approach:
 3. Queue to Gardener for unmatched items
 """
 
-import logging
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass

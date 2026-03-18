@@ -20,14 +20,15 @@ import base64
 import hashlib
 import hmac as hmac_mod
 import json
-import logging
 import os
 from dataclasses import dataclass, field
 from typing import Optional
 
+from contextcore import get_context_unit_logger
+
 from .config import load_shared_config_from_env
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Default prefix for all service discovery keys in Redis
 DEFAULT_PREFIX = "contextunity:services"

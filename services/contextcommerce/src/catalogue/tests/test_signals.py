@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 import pytest
+from contextcore import get_context_unit_logger
 
 
 class MockProduct:
@@ -54,9 +55,8 @@ class TestCatalogueSignals:
     def test_exception_does_not_propagate(self, mock_product):
         """Signal exceptions should be caught, not propagate to save."""
         # Simulate the try/except from the signal
-        import logging
 
-        logger = logging.getLogger(__name__)
+        logger = get_context_unit_logger(__name__)
 
         try:
             raise Exception("Redis connection refused")

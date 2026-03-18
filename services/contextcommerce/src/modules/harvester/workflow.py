@@ -6,12 +6,13 @@ Plain async function, called by Huey task or management command.
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict
+
+from contextcore import get_context_unit_logger
 
 from .activities import fetch_vendor_data, save_to_catalog, transform_raw_data
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def run_harvest(supplier_code: str, tenant_id: str) -> Dict[str, Any]:

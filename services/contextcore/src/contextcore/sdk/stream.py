@@ -14,16 +14,17 @@ Projects use ``register_and_start()`` from ``contextcore.sdk.bootstrap``.
 
 from __future__ import annotations
 
-import logging
 import queue
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable
 
+from contextcore import get_context_unit_logger
+
 if TYPE_CHECKING:
     from contextcore.security.protocols import AuthBackend
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # ── Constants ──
 RECONNECT_DELAY_MIN = 5

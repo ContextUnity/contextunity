@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
-import logging
 import re
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from contextrouter.core import get_core_config
 from contextrouter.modules.models.types import ModelRequest, TextPart
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Verbose graph-level logging — lazy to avoid import-time config access
 _dbg_cache: bool | None = None

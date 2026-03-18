@@ -10,8 +10,9 @@ tool for real-time web search capabilities.
 
 from __future__ import annotations
 
-import logging
 from typing import AsyncIterator
+
+from contextcore import get_context_unit_logger
 
 from contextrouter.core import Config
 from contextrouter.core.tokens import ContextToken
@@ -31,7 +32,7 @@ from ..types import (
 )
 from ._openai_compat import build_native_openai_messages, generate_asr_openai_compat
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @model_registry.register_llm("openai", "*")

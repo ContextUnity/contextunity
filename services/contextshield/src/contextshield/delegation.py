@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import base64
 import json
-import logging
 import time
 from dataclasses import dataclass
 
+from contextcore import get_context_unit_logger
 from contextcore.signing import AuthBackend
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass(frozen=True)

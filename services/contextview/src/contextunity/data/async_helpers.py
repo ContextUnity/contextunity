@@ -1,10 +1,11 @@
 """Async helper — run BrainDataClient coroutines from sync Django views."""
 
 import asyncio
-import logging
 from typing import Any, Callable, TypeVar
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 T = TypeVar("T")
 

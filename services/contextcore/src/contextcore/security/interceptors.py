@@ -8,14 +8,15 @@ Provides:
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import grpc
 
+from contextcore import get_context_unit_logger
+
 from ..tokens import ContextToken
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # Method prefixes that bypass permission checks

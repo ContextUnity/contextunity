@@ -1,17 +1,17 @@
 """Celery tasks for ContextView cache synchronization."""
 
 import json
-import logging
 from typing import Any, Dict
 
 import redis.asyncio as redis
 from celery import shared_task
+from contextcore import get_context_unit_logger
 from django.conf import settings
 
 from contextunity.api.admin_client import AdminClient
 from contextunity.api.admin_token import get_view_admin_token
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @shared_task

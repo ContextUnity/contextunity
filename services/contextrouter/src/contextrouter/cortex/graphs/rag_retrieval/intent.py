@@ -6,9 +6,10 @@ This is a copy of the intent logic without agent registration side effects.
 from __future__ import annotations
 
 import json
-import logging
 import re
 import time
+
+from contextcore import get_context_unit_logger
 
 from contextrouter.cortex.services import get_graph_service
 from contextrouter.cortex.state import AgentState, get_last_user_query
@@ -21,7 +22,7 @@ from ...utils.taxonomy_loader import (
     get_taxonomy_top_level_categories,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _build_taxonomy_context() -> str:

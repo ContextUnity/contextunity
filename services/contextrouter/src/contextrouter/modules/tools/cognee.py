@@ -5,10 +5,11 @@ This tool provides LLM-free graph building capabilities using cognee library.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 class CogneeGraphBuilder:

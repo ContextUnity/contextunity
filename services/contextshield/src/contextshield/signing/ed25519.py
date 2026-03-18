@@ -18,9 +18,9 @@ Dependencies: cryptography (already in ecosystem).
 from __future__ import annotations
 
 import base64
-import logging
 from pathlib import Path
 
+from contextcore import get_context_unit_logger
 from contextcore.signing import SignedPayload
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class Ed25519Backend:

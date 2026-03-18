@@ -1,11 +1,11 @@
 """Django app config for ContextUnity."""
 
-import logging
 import os
 
+from contextcore import get_context_unit_logger
 from django.apps import AppConfig
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ContextunityConfig(AppConfig):

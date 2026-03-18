@@ -12,10 +12,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 # ── Project PKI Management (ShieldDB) ────────────────────────────

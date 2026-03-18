@@ -22,9 +22,9 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 from typing import AsyncIterator, Sequence
 
+from contextcore import get_context_unit_logger
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from contextrouter.core import TokenBuilder, UserCtx, get_core_config
@@ -42,7 +42,7 @@ from contextrouter.modules.retrieval.rag import (
 )
 from contextrouter.modules.retrieval.rag.types import RuntimeRagSettings
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _trace_input_from_messages(messages: Sequence[BaseMessage]) -> dict[str, object]:

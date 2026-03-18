@@ -5,9 +5,9 @@ Lives under `cortex/steps` so direct-mode doesn't import `cortex/nodes`.
 
 from __future__ import annotations
 
-import logging
 import re
 
+from contextcore import get_context_unit_logger
 from langchain_core.messages import AIMessage
 
 from contextrouter.core import get_core_config
@@ -16,7 +16,7 @@ from contextrouter.modules.observability.langfuse import retrieval_span
 from ...llm import get_no_results_response
 from ...utils.json import strip_json_fence
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _strip_leading_translation_json(text: str) -> str:

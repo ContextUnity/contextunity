@@ -7,7 +7,6 @@ Business logic lives in modules; orchestration lives in brain.
 from __future__ import annotations
 
 import functools
-import logging
 from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
@@ -17,6 +16,8 @@ from typing import (
     Protocol,
     runtime_checkable,
 )
+
+from contextcore import get_context_unit_logger
 
 if TYPE_CHECKING:
     from contextcore import ContextUnit
@@ -28,7 +29,7 @@ else:
     ContextToken = Any  # type: ignore[misc,assignment]
     AgentState = Any  # type: ignore[misc,assignment]
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def secured(permission: str | None = None) -> Callable:

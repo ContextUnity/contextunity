@@ -1,11 +1,12 @@
 """MultiBrainClient — Client for reading data from multiple Brain instances."""
 
-import logging
 from typing import Any, Dict, List, Optional
+
+from contextcore import get_context_unit_logger
 
 from .brain_client import BrainDataClient
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class MultiBrainClient:

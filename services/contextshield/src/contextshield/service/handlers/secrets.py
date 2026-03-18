@@ -7,13 +7,11 @@ Secret values are NEVER logged.
 
 from __future__ import annotations
 
-import logging
-
-from contextcore import ContextUnit
+from contextcore import ContextUnit, get_context_unit_logger
 from contextcore.logging import safe_log_value
 from contextshield.secrets.backend import SecretBackend
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class SecretsHandler:

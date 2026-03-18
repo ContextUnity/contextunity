@@ -17,14 +17,14 @@ Uses the same BrainClient singleton as brain_memory_tools.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from langchain_core.tools import tool
 
 from contextrouter.modules.tools import register_tool
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
 _brain_clients: dict[str, object] = {}

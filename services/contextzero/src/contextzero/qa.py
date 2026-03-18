@@ -27,14 +27,15 @@ Usage:
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
+from contextcore import get_context_unit_logger
+
 from contextzero.middleware import PrivacyMiddleware
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 __all__ = ["BulkRunner", "BulkReport", "PromptCase", "PromptResult"]
 

@@ -10,14 +10,15 @@ Each node is created via make_* factory that bakes config into closures
 
 from __future__ import annotations
 
-import logging
 import time
+
+from contextcore import get_context_unit_logger
 
 from .bidi import GardenerBiDi
 from .normalizer import merge_results, run_deterministic_pass, run_llm_pass
 from .state import GardenerState
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # ── Node 1: fetch_and_prepare ──

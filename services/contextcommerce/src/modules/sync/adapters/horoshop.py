@@ -7,13 +7,13 @@ This adapter handles product synchronization via their API.
 
 from __future__ import annotations
 
-import logging
 import os
 from typing import Any, Dict
 
 import httpx
+from contextcore import get_context_unit_logger
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class HoroshopAdapter:

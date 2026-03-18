@@ -1,11 +1,11 @@
 """Harvester background task — import vendor data via Huey."""
 
 import asyncio
-import logging
 
+from contextcore import get_context_unit_logger
 from huey.contrib.djhuey import task
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @task()

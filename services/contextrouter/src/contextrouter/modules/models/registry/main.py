@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Callable, cast
+
+from contextcore import get_context_unit_logger
 
 from contextrouter.core import Config, get_core_config
 
@@ -12,7 +13,7 @@ from .core import ModelKey, Registry
 from .fallback import FallbackModel
 from .types import BUILTIN_EMBEDDINGS, BUILTIN_LLMS, ModelSelectionStrategy
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ModelRegistry:

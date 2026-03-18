@@ -15,12 +15,13 @@ Environment variables (read only when ``GRPC_TLS_ENABLED=true``):
 
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
 
 import grpc
 import grpc.aio
+
+from contextcore import get_context_unit_logger
 
 __all__ = [
     "create_channel",
@@ -31,7 +32,7 @@ __all__ = [
     "tls_enabled",
 ]
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 # ---------------------------------------------------------------------------

@@ -7,15 +7,15 @@ Usage:
     python manage.py harvest --all --project /path/to/traverse
 """
 
-import logging
 import os
 import sys
 import tempfile
 from pathlib import Path
 
+from contextcore import get_context_unit_logger
 from django.core.management.base import BaseCommand
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class Command(BaseCommand):

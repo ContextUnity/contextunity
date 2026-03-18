@@ -5,11 +5,11 @@ Trigger Gardener v2 Agent via Batch API from CLI.
 from __future__ import annotations
 
 import asyncio
-import logging
 
+from contextcore import get_context_unit_logger
 from django.core.management.base import BaseCommand
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class Command(BaseCommand):

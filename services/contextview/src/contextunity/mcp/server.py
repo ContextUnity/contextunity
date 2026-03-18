@@ -9,13 +9,13 @@ SSE endpoint: http://localhost:8101/mcp/
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from fastmcp import FastMCP
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 MCP_PORT = int(os.getenv("MCP_PORT", "8301"))
 

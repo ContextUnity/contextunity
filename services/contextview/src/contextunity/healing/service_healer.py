@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict
+
+from contextcore import get_context_unit_logger
 
 from contextunity.api.admin_client import AdminClient
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class ServiceHealer:

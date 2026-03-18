@@ -31,7 +31,7 @@ async def monitor_brain_loop() -> None:
     from contextworkshop.config import config
 
     # Silence noisy fastmcp internals (docket task runner)
-    logging.getLogger("docket").setLevel(logging.WARNING)
+    get_context_unit_logger("docket").setLevel(logging.WARNING)
 
     brain_url = config.context_brain_url
     logger.info("Brain monitor started (target: %s)", brain_url)

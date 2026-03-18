@@ -6,16 +6,15 @@ Uses ContextUnit protocol for data transport.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-from contextcore import ContextToken, ContextUnit
+from contextcore import ContextToken, ContextUnit, get_context_unit_logger
 from contextcore.exceptions import ProviderError
 
 from contextrouter.core.interfaces import BaseProvider, IRead, IWrite
 from contextrouter.core.tokens import AccessManager
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class GCSProvider(BaseProvider, IRead, IWrite):

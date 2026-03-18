@@ -8,9 +8,9 @@ It returns:
 Uses Gardener AI Agent from ContextRouter for product enrichment.
 """
 
-import logging
 from dataclasses import dataclass
 
+from contextcore import get_context_unit_logger
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpRequest, HttpResponse
 from django.utils.decorators import method_decorator
@@ -19,7 +19,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_protect
 from oscar.core.loading import get_model
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 Product = get_model("catalogue", "Product")
 

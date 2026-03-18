@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from contextrouter.cortex.graphs.dispatcher_agent.prompts import SYSTEM_PROMPT
 from contextrouter.cortex.graphs.dispatcher_agent.state import DispatcherState
 from contextrouter.modules.models import model_registry
 from contextrouter.modules.tools import discover_all_tools
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def agent_node(state: DispatcherState) -> dict[str, Any]:
