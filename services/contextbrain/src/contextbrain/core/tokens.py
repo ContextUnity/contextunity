@@ -1,22 +1,25 @@
 """Access control + token primitives (ContextUnit protocol).
 
-This module re-exports ContextToken from contextcore and adds service-specific
-extensions (AccessManager, require_permission) that integrate with contextbrain Config.
+This module re-exports ContextToken from contextcore and provides
+``AccessManager`` via the canonical ``contextcore.authz`` implementation.
 
 The canonical ContextToken implementation is in contextcore.tokens.
+The canonical AccessManager implementation is in contextcore.authz.access_manager.
+
+NOTE: ``require_permission`` decorator is kept here for backward compatibility.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
 from contextcore import ContextToken, ContextUnit, TokenBuilder
+from contextcore.authz import AccessManager as _CoreAccessManager
 
-from contextbrain.core import Config, get_core_config
+from contextbrain.core import get_core_config
 
 # Re-export from contextcore for convenience
-__all__ = ["ContextToken", "TokenBuilder"]
+__all__ = ["ContextToken", "TokenBuilder", "require_permission", "AccessManager"]
 
 
 def require_permission(permission: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -63,87 +66,17 @@ def require_permission(permission: str) -> Callable[[Callable[..., Any]], Callab
     return decorator
 
 
-@dataclass(frozen=True)
-class AccessManager:
-    """Authorization gate for providers/sinks.
+class AccessManager(_CoreAccessManager):
+    """Service-specific AccessManager for contextbrain.
 
-    Service-specific extension that integrates TokenBuilder with contextbrain Config.
+    Thin shim that reads default read/write permissions from contextbrain Config.
+    All actual authorization logic lives in ``contextcore.authz.AccessManager``.
     """
-
-    config: Config
-    token_builder: TokenBuilder
 
     @classmethod
     def from_core_config(cls) -> "AccessManager":
         cfg = get_core_config()
         return cls(
-            config=cfg,
-            token_builder=TokenBuilder(),
+            read_permission=cfg.security.policies.read_permission,
+            write_permission=cfg.security.policies.write_permission,
         )
-
-    def verify_read(self, token: ContextToken, *, permission: str | None = None) -> None:
-        """Verify read permission (back-compat accepts `permission=` kwarg).
-
-        `secured(permission=...)` historically passed an explicit permission override.
-        We keep this kwarg to avoid breaking providers when security is enabled.
-        """
-        required = (
-            str(permission).strip()
-            if isinstance(permission, str) and str(permission).strip()
-            else self.config.security.policies.read_permission
-        )
-        self.token_builder.verify(token, required_permission=required)
-
-    def verify_write(self, token: ContextToken, *, permission: str | None = None) -> None:
-        """Verify write permission (back-compat accepts `permission=` kwarg)."""
-        required = (
-            str(permission).strip()
-            if isinstance(permission, str) and str(permission).strip()
-            else self.config.security.policies.write_permission
-        )
-        self.token_builder.verify(token, required_permission=required)
-
-    def verify_unit_read(self, unit: ContextUnit, token: ContextToken) -> None:
-        """Verify token can read from ContextUnit based on security scopes."""
-        self.verify_read(token)
-
-        if unit.security.read or unit.security.write:
-            self.token_builder.verify_unit_access(token, unit, operation="read")
-
-    def verify_unit_write(self, unit: ContextUnit, token: ContextToken) -> None:
-        """Verify write permission and ensure unit.payload.token_id matches token.
-
-        Also validates token against unit.security scopes for capability-based access control.
-
-        Principal spec: Providers must verify the `token_id` on the ContextUnit
-        for write operations and validate against security scopes.
-        """
-        self.verify_write(token)
-
-        # Security is always enforced.
-        payload = unit.payload or {}
-        env_token_id = payload.get("token_id")
-        tok_token_id = token.token_id
-
-        # If the token has an id, ensure the unit carries it for audit trails.
-        if tok_token_id and env_token_id is None:
-            if unit.payload is None:
-                unit.payload = {}
-            unit.payload["token_id"] = tok_token_id
-            env_token_id = tok_token_id
-
-        if not env_token_id:
-            raise PermissionError(
-                "write denied: ContextUnit.payload.token_id is required when security is enabled"
-            )
-        if tok_token_id and env_token_id != tok_token_id:
-            raise PermissionError(
-                "write denied: ContextUnit.payload.token_id does not match the provided token"
-            )
-
-        # Validate against security scopes
-        if unit.security.read or unit.security.write:
-            self.token_builder.verify_unit_access(token, unit, operation="write")
-
-
-__all__ = ["ContextToken", "TokenBuilder", "require_permission", "AccessManager"]
