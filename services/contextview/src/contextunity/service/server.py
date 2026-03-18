@@ -7,10 +7,10 @@ import os
 
 import grpc
 from contextcore import get_context_unit_logger
-from contextcore.security import get_security_interceptors
 from django.conf import settings
 
 from .admin_service import AdminService
+from .interceptors import ViewPermissionInterceptor
 
 logger = get_context_unit_logger(__name__)
 
@@ -20,7 +20,8 @@ async def serve():
     # Security interceptors (auto-activated if security enabled)
     from contextcore.config import get_core_config
 
-    interceptors = get_security_interceptors()
+    shield_url = getattr(get_core_config(), "shield_grpc_url", "")
+    interceptors = [ViewPermissionInterceptor(shield_url=shield_url)]
     server = grpc.aio.server(
         interceptors=interceptors,
         options=(("grpc.so_reuseport", 1 if get_core_config().grpc_reuse_port else 0),),

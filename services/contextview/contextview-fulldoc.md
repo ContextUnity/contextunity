@@ -24,7 +24,8 @@ Primary responsibilities:
 src/
 ├── contextunity/             ← Main Django app
 │   ├── service/
-│   │   ├── admin_service.py  ← gRPC AdminService (11 RPCs)
+│   │   ├── admin_service.py  ← gRPC AdminService (18 RPCs)
+│   │   ├── interceptors.py   ← ViewPermissionInterceptor (admin:read/write)
 │   │   └── server.py         ← gRPC server setup
 │   │
 │   ├── api/
@@ -115,21 +116,53 @@ class Agent(models.Model):
 
 ---
 
-## AdminService gRPC (11 RPCs)
+## Security & Access Control
 
-| RPC | Category | Description |
-|-----|----------|-------------|
-| `ListAgents` | Agents | List agents with permissions |
-| `GetAgentConfig` | Agents | Get agent config by ID |
-| `UpdateAgentPermissions` | Agents | Update agent permission list |
-| `UpdateAgentTools` | Agents | Update allowed/denied tools |
-| `GetAgentActivity` | Agents | Activity log (last N hours) |
-| `GetTraceDetails` | Traces | Full trace from Brain |
-| `SearchTraces` | Traces | Search by service/agent/status |
-| `GetTraceLangfuse` | Traces | Langfuse URL cross-reference |
-| `GetMemoryStats` | Memory | Real counts from Brain |
-| `BrowseMemory` | Memory | Browse episodic/entity memory |
-| `GetServiceHealth` | Health | Health of all services |
+All Admin RPCs are protected by `ViewPermissionInterceptor`:
+
+```python
+# interceptors.py
+RPC_PERMISSION_MAP = {
+    "ListAgents": "admin:read",
+    "GetAgentConfig": "admin:read",
+    "UpdateAgentPermissions": "admin:write",
+    "UpdateAgentTools": "admin:write",
+    # ... 18 total RPCs
+}
+```
+
+Two-layer enforcement:
+1. **Interceptor** — `ViewPermissionInterceptor` verifies RPC-level permission, creates `VerifiedAuthContext`
+2. **Handler** — `_require_admin()` calls `authorize()` for defense-in-depth
+
+Read operations require `admin:read`. Write operations (UpdateAgentPermissions, UpdateAgentTools, TriggerSelfHealing, DetectSystemErrors) require `admin:write`.
+
+---
+
+## AdminService gRPC (18 RPCs)
+
+| RPC | Category | Permission | Description |
+|-----|----------|-----------|-------------|
+| `ListAgents` | Agents | admin:read | List agents with permissions |
+| `GetAgentConfig` | Agents | admin:read | Get agent config by ID |
+| `UpdateAgentPermissions` | Agents | admin:write | Update agent permission list |
+| `UpdateAgentTools` | Agents | admin:write | Update allowed/denied tools |
+| `GetAgentActivity` | Agents | admin:read | Activity log (last N hours) |
+| `GetTraceDetails` | Traces | admin:read | Full trace from Brain |
+| `SearchTraces` | Traces | admin:read | Search by service/agent/status |
+| `GetTraceChainOfThought` | Traces | admin:read | CoT reasoning chain |
+| `GetTraceLangfuse` | Traces | admin:read | Langfuse URL cross-reference |
+| `GetMemoryStats` | Memory | admin:read | Real counts from Brain |
+| `GetMemoryLayerStats` | Memory | admin:read | Per-layer stats |
+| `BrowseMemory` | Memory | admin:read | Browse episodic/entity memory |
+| `GetServiceHealth` | Health | admin:read | Health of all services |
+| `GetServiceMetrics` | Health | admin:read | Service metrics |
+| `CheckServiceConnectivity` | Health | admin:read | Connectivity check |
+| `GetSystemAnalytics` | Analytics | admin:read | System analytics |
+| `GetErrorAnalytics` | Analytics | admin:read | Error analytics |
+| `DetectSystemErrors` | Healing | admin:write | Detect error patterns |
+| `TriggerSelfHealing` | Healing | admin:write | Trigger recovery |
+| `GetHealingStatus` | Healing | admin:read | Recovery status |
 
 ---
 
@@ -197,7 +230,8 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `service/admin_service.py` | ~700 | AdminService gRPC (11 RPCs) |
+| `service/admin_service.py` | ~700 | AdminService gRPC (18 RPCs) |
+| `service/interceptors.py` | ~75 | ViewPermissionInterceptor (admin:read/write) |
 | `service/server.py` | ~80 | gRPC server setup |
 | `api/admin_client.py` | ~400 | AdminClient SDK |
 | `mcp/server.py` | ~335 | FastMCP tools server (7 tools) |
@@ -209,7 +243,7 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 ---
 
-*Last updated: February 2026*
+*Last updated: March 2026*
 
 
 ---

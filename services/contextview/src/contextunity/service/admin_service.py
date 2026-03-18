@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import grpc
 from contextcore import ContextUnit, get_context_unit_logger
-from contextcore.security import get_security_guard
+from contextcore.authz import authorize, get_auth_context
+from contextcore.permissions import Permissions
 
 logger = get_context_unit_logger(__name__)
 # Fail-closed: admin service MUST NOT start without gRPC contracts.
@@ -14,6 +16,36 @@ from contextcore import admin_pb2_grpc, context_unit_pb2  # noqa: E402
 
 from ..data.brain_client import BrainDataClient  # noqa: E402
 from ..models import Agent  # noqa: E402
+
+
+def _require_admin(context, *, permission: str, rpc_name: str):
+    """Verify admin permission via VerifiedAuthContext from interceptor.
+
+    The interceptor already checked RPC-level permission. This adds
+    handler-level enforcement as defense-in-depth.
+
+    Args:
+        context: gRPC servicer context.
+        permission: Required permission (admin:read or admin:write).
+        rpc_name: RPC method name for audit.
+
+    Raises:
+        grpc.RpcError on authorization failure.
+    """
+    auth_ctx = get_auth_context()
+    if auth_ctx is None:
+        context.abort(
+            grpc.StatusCode.UNAUTHENTICATED,
+            "No verified auth context — fail-closed",
+        )
+    decision = authorize(
+        auth_ctx,
+        permission=permission,
+        service="admin",
+        rpc_name=rpc_name,
+    )
+    if decision.denied:
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, decision.reason)
 
 
 class AdminService(admin_pb2_grpc.AdminServiceServicer):
@@ -41,7 +73,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             brain_endpoint=brain_endpoint,
             redis_url=redis_url,
         )
-        self._guard = get_security_guard()
 
     async def ListAgents(self, request, context):
         """List all registered agents with their permissions.
@@ -54,8 +85,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             - agents: List of agent configurations
         """
         try:
-            # Token validation (skipped if security disabled)
-            self._guard.validate_token(context, require=False)
+            _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="ListAgents")
 
             unit = ContextUnit.from_protobuf(request)
             service_filter = unit.payload.get("service")
@@ -133,7 +163,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             - status: Overall status
         """
         try:
-            self._guard.validate_token(context, require=False)
+            _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetTraceDetails")
 
             unit = ContextUnit.from_protobuf(request)
             trace_id = unit.payload.get("trace_id")
@@ -224,7 +254,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             - agent: Agent configuration
         """
         try:
-            self._guard.validate_token(context, require=False)
+            _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetAgentConfig")
 
             unit = ContextUnit.from_protobuf(request)
             agent_id = unit.payload.get("agent_id")
@@ -318,7 +348,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
         Queries Brain for real episodic and entity memory counts.
         """
         try:
-            self._guard.validate_token(context, require=False)
+            _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetMemoryStats")
 
             unit = ContextUnit.from_protobuf(request)
             tenant_id = unit.payload.get("tenant_id")
@@ -478,8 +508,9 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
     async def UpdateAgentPermissions(self, request, context):
         """Update permissions for an agent."""
         try:
-            # Write operations require token when security enabled
-            self._guard.validate_token(context, require=True)
+            _require_admin(
+                context, permission=Permissions.ADMIN_WRITE, rpc_name="UpdateAgentPermissions"
+            )
 
             unit = ContextUnit.from_protobuf(request)
             agent_id = unit.payload.get("agent_id")
@@ -524,7 +555,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
     async def UpdateAgentTools(self, request, context):
         """Update allowed/denied tools for an agent."""
         try:
-            self._guard.validate_token(context, require=True)
+            _require_admin(context, permission=Permissions.ADMIN_WRITE, rpc_name="UpdateAgentTools")
 
             unit = ContextUnit.from_protobuf(request)
             agent_id = unit.payload.get("agent_id")
@@ -587,7 +618,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             - total: Number of results
         """
         try:
-            self._guard.validate_token(context, require=False)
+            _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="BrowseMemory")
 
             unit = ContextUnit.from_protobuf(request)
             user_id = unit.payload.get("user_id")
@@ -651,7 +682,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             - langfuse_trace_id: Langfuse trace ID (same as trace_id)
         """
         try:
-            self._guard.validate_token(context, require=False)
+            _require_admin(context, permission=Permissions.ADMIN_READ, rpc_name="GetTraceLangfuse")
 
             unit = ContextUnit.from_protobuf(request)
             trace_id = unit.payload.get("trace_id")
