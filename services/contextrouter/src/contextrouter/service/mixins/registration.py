@@ -20,6 +20,165 @@ logger = get_context_unit_logger(__name__)
 _project_secrets: dict[str, dict[str, str]] = {}
 
 
+def _extract_registration_token_string(context) -> str:
+    """Extract bearer token from gRPC metadata for registration RPCs."""
+    metadata = dict(context.invocation_metadata() or [])
+    token_str = str(metadata.get("x-context-token", "")).strip()
+    if token_str:
+        return token_str
+
+    auth_header = str(metadata.get("authorization", "")).strip()
+    if auth_header.startswith("Bearer "):
+        return auth_header[7:].strip()
+
+    return ""
+
+
+async def _fetch_registration_public_key(
+    project_id: str, kid: str, shield_url: str
+) -> tuple[str, str]:
+    """Fetch a project's public key directly from Shield during bootstrap."""
+    from contextcore import context_unit_pb2, shield_pb2_grpc
+    from contextcore.grpc_utils import create_channel
+    from contextcore.permissions import Permissions
+    from contextcore.sdk.context_unit import ContextUnit as PydanticUnit
+    from contextcore.signing import get_signing_backend
+    from contextcore.token_utils import create_grpc_metadata_with_token
+    from contextcore.tokens import mint_service_token
+    from google.protobuf.json_format import MessageToDict
+
+    channel = create_channel(shield_url)
+    try:
+        stub = shield_pb2_grpc.ShieldServiceStub(channel)
+        backend = get_signing_backend(project_id="router")
+        token = mint_service_token(
+            "router-shield-public-key-bootstrap",
+            permissions=(Permissions.SHIELD_PROJECT_KEY_READ,),
+            allowed_tenants=(project_id,),
+        )
+        metadata = create_grpc_metadata_with_token(token=token, backend=backend)
+        req = PydanticUnit(
+            payload={"project_id": project_id},
+            provenance=["router:register_manifest:fetch_public_key"],
+        ).to_protobuf(context_unit_pb2)
+        response = await stub.GetProjectPublicKey(req, metadata=metadata, timeout=10.0)
+        response_dict = MessageToDict(response.payload)
+        public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get(
+            "public_key_b64", ""
+        )
+        returned_kid = response_dict.get("kid", kid)
+        if not public_key_b64:
+            raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
+        return public_key_b64, returned_kid
+    finally:
+        await channel.close()
+
+
+async def _build_registration_verifier(
+    *,
+    token_str: str,
+    project_id: str,
+    project_secret: str | None = None,
+):
+    """Build a verifier backend for registration/auth bootstrap."""
+    parts = token_str.split(".")
+    if len(parts) != 3:
+        raise PermissionError("Registration token must use composite kid wire format")
+
+    kid = parts[0]
+    if ":" not in kid:
+        raise PermissionError(
+            "Registration token must use composite kid format '<project>:<key-version>'"
+        )
+
+    caller_project_id, key_version = kid.split(":", 1)
+    if caller_project_id != project_id:
+        raise PermissionError(
+            f"Registration token project mismatch: token project '{caller_project_id}' "
+            f"cannot register project '{project_id}'"
+        )
+
+    from contextcore.discovery import get_project_key
+
+    key_data = get_project_key(project_id) or {}
+    stored_secret = key_data.get("project_secret")
+
+    if "session" in key_version:
+        public_key_b64 = key_data.get("public_key_b64")
+        if not public_key_b64:
+            from contextrouter.service.shield_client import _get_shield_url
+
+            shield_url = _get_shield_url()
+            if not shield_url:
+                raise PermissionError(
+                    f"No public key cached for project '{project_id}' and Shield is not configured"
+                )
+
+            public_key_b64, returned_kid = await _fetch_registration_public_key(
+                project_id,
+                kid,
+                shield_url,
+            )
+
+            from contextcore.discovery import update_project_public_key
+
+            update_project_public_key(project_id, public_key_b64, returned_kid)
+
+        try:
+            from contextshield.signing import Ed25519Backend
+        except ImportError as exc:
+            raise PermissionError("contextshield is required to verify session tokens") from exc
+
+        return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
+
+    if stored_secret:
+        from contextcore.signing import HmacBackend
+
+        return HmacBackend(project_id, stored_secret)
+
+    if project_secret:
+        from contextcore.signing import HmacBackend
+
+        return HmacBackend(project_id, project_secret)
+
+    if not stored_secret:
+        raise PermissionError(
+            f"No bootstrap secret cached for project '{project_id}'. "
+            "First HMAC registration must use RegisterManifest with bundle.project_secret."
+        )
+    from contextcore.signing import HmacBackend
+
+    return HmacBackend(project_id, stored_secret)
+
+
+async def _get_verified_registration_auth_context(
+    context,
+    *,
+    project_id: str,
+    project_secret: str | None = None,
+):
+    """Verify registration token and return canonical auth context."""
+    from contextcore.authz.context import VerifiedAuthContext
+    from contextcore.token_utils import verify_token_string
+
+    token_str = _extract_registration_token_string(context)
+    if not token_str:
+        raise PermissionError("Missing registration token in gRPC metadata")
+
+    backend = await _build_registration_verifier(
+        token_str=token_str,
+        project_id=project_id,
+        project_secret=project_secret,
+    )
+    token = verify_token_string(token_str, backend)
+    if token is None:
+        raise PermissionError("Registration token cryptographic verification failed")
+    if token.is_expired():
+        raise PermissionError(f"Registration token expired for project '{project_id}'")
+
+    return VerifiedAuthContext.from_token(token, token_str, project_id=project_id)
+
+
 class RegistrationMixin:
     """Mixin providing RegisterTools, DeregisterTools, and graph management."""
 
@@ -33,14 +192,6 @@ class RegistrationMixin:
         Security: Requires 'tools:register' write scope.
         """
         unit = parse_unit(request)
-
-        # Accept both generic "tools:register" and project-specific "tools:register:{id}"
-        unit_write = set(unit.security.write or []) if unit.security else set()
-        has_scope = any(
-            w == "tools:register" or w.startswith("tools:register:") for w in unit_write
-        )
-        if not has_scope:
-            raise PermissionError("Missing 'tools:register' write scope")
 
         try:
             params = RegisterToolsPayload(**unit.payload)
@@ -58,55 +209,35 @@ class RegistrationMixin:
                     f"context window exhaustion."
                 )
 
-        # ── Three-layer registration security ──────────────
-        # Layer A: token.allowed_tenants — is this tenant mine?
-        # Layer B: tools:register:{project_id} — granular permission
-        # Layer C: Redis project registry — server-side ownership
-        from contextcore import extract_token_from_grpc_metadata
-        from contextcore.permissions import has_registration_access
+        from contextcore.authz import authorize
+        from contextcore.discovery import register_project, verify_project_owner
 
-        token = extract_token_from_grpc_metadata(context)
-        if token is not None:
-            # Layer A: Tenant binding
-            allowed = getattr(token, "allowed_tenants", ()) or ()
-            if allowed and params.project_id not in allowed:
-                raise PermissionError(
-                    f"Tenant ownership violation: cannot register tools for "
-                    f"project '{params.project_id}'. Token allows: {list(allowed)}"
-                )
-
-            # Layer B: Granular registration permission
-            perms = getattr(token, "permissions", ()) or ()
-            if not has_registration_access(perms, params.project_id):
-                raise PermissionError(
-                    f"Missing registration permission for project "
-                    f"'{params.project_id}'. Need 'tools:register' or "
-                    f"'tools:register:{params.project_id}'"
-                )
-
-            # Layer C: Redis project registry
-            # Use project_id as canonical owner identity
-            owner_tenant = params.project_id
-            from contextcore.discovery import register_project, verify_project_owner
-
-            if not verify_project_owner(params.project_id, owner_tenant):
-                raise PermissionError(
-                    f"Project '{params.project_id}' is already registered by "
-                    f"a different owner. Cannot hijack."
-                )
-            register_project(
-                params.project_id,
-                owner_tenant,
-                tools=[t.name for t in params.tools],
-            )
-        else:
-            # Fail-closed: no token → reject registration
+        auth_ctx = await _get_verified_registration_auth_context(
+            context,
+            project_id=params.project_id,
+        )
+        decision = authorize(
+            auth_ctx,
+            registration_project_id=params.project_id,
+            tenant_id=params.project_id,
+            service="router",
+            rpc_name="RegisterTools",
+        )
+        if decision.denied:
             raise PermissionError(
-                "No token in gRPC metadata for RegisterTools — "
-                f"cannot verify tenant ownership for project '{params.project_id}'. "
-                "Provide a ContextToken with allowed_tenants and "
-                "tools:register permission."
+                f"Registration denied for project '{params.project_id}': {decision.reason}"
             )
+
+        if not verify_project_owner(params.project_id, params.project_id):
+            raise PermissionError(
+                f"Project '{params.project_id}' is already registered by "
+                "a different owner. Cannot hijack."
+            )
+        register_project(
+            params.project_id,
+            params.project_id,
+            tools=[t.name for t in params.tools],
+        )
 
         # Idempotent re-registration
         if params.project_id in self._project_tools:
@@ -194,14 +325,6 @@ class RegistrationMixin:
         """
         unit = parse_unit(request)
 
-        # Accept both generic "tools:register" and project-specific "tools:register:{id}"
-        unit_write = set(unit.security.write or []) if unit.security else set()
-        has_scope = any(
-            w == "tools:register" or w.startswith("tools:register:") for w in unit_write
-        )
-        if not has_scope:
-            raise PermissionError("Missing 'tools:register' write scope")
-
         from contextrouter.service.payloads import RegisterManifestPayload
 
         try:
@@ -218,47 +341,35 @@ class RegistrationMixin:
 
         project_id = bundle.get("project_id", "")
         tenant_id = bundle.get("tenant_id", project_id)
+        project_secret = bundle.get("project_secret")
 
-        # ── Three-layer registration security ──────────────
-        from contextcore import extract_token_from_grpc_metadata
-        from contextcore.permissions import has_registration_access
+        from contextcore.authz import authorize
+        from contextcore.discovery import register_project, verify_project_owner
 
-        token = extract_token_from_grpc_metadata(context)
-        if token is not None:
-            # Layer A: Tenant Isolation Boundary. Token must permit this tenant.
-            allowed = getattr(token, "allowed_tenants", ()) or ()
-            if allowed and tenant_id not in allowed:
-                raise PermissionError(
-                    f"Tenant isolation violation: cannot register manifest for "
-                    f"tenant '{tenant_id}'. Token allows: {list(allowed)}"
-                )
-
-            # Layer B: Granular Registration Permission ("tools:register")
-            perms = getattr(token, "permissions", ()) or ()
-            if not has_registration_access(perms, project_id):
-                raise PermissionError(
-                    f"Missing registration permission for project "
-                    f"'{project_id}'. Need 'tools:register' or "
-                    f"'tools:register:{project_id}'"
-                )
-
-            # Layer C: Redis Project Discovery Ownership
-            # Guarantees no project identity hijacking across tenants.
-            from contextcore.discovery import register_project, verify_project_owner
-
-            if not verify_project_owner(project_id, tenant_id):
-                raise PermissionError(
-                    f"Project '{project_id}' is already registered to "
-                    f"a different tenant. Cannot hijack identity."
-                )
-            # Initialize the manifest mapping entry
-            project_secret = bundle.pop("project_secret", None)
-            register_project(project_id, tenant_id, tools=[], project_secret=project_secret)
-        else:
+        auth_ctx = await _get_verified_registration_auth_context(
+            context,
+            project_id=project_id,
+            project_secret=project_secret,
+        )
+        decision = authorize(
+            auth_ctx,
+            registration_project_id=project_id,
+            tenant_id=tenant_id,
+            service="router",
+            rpc_name="RegisterManifest",
+        )
+        if decision.denied:
             raise PermissionError(
-                "No token in gRPC metadata for RegisterManifest — "
-                f"cannot verify tenant ownership for project '{project_id}'."
+                f"Registration denied for project '{project_id}': {decision.reason}"
             )
+
+        if not verify_project_owner(project_id, tenant_id):
+            raise PermissionError(
+                f"Project '{project_id}' is already registered to "
+                f"a different tenant. Cannot hijack identity."
+            )
+        register_project(project_id, tenant_id, tools=[], project_secret=project_secret)
+        bundle.pop("project_secret", None)
 
         # Hash Idempotency check
         if params.hash:
@@ -386,43 +497,27 @@ class RegistrationMixin:
         """
         unit = parse_unit(request)
 
-        # Accept both generic and project-specific scopes
-        unit_write = set(unit.security.write or []) if unit.security else set()
-        has_scope = any(
-            w == "tools:register" or w.startswith("tools:register:") for w in unit_write
-        )
-        if not has_scope:
-            raise PermissionError("Missing 'tools:register' write scope")
-
         try:
             params = DeregisterToolsPayload(**unit.payload)
         except Exception as e:
             raise ValueError(f"Invalid DeregisterTools payload: {e}") from e
 
-        # ── Ownership check (mirrors RegisterTools layers A+B) ──
-        from contextcore import extract_token_from_grpc_metadata
-        from contextcore.permissions import has_registration_access
+        from contextcore.authz import authorize
 
-        token = extract_token_from_grpc_metadata(context)
-        if token is None:
+        auth_ctx = await _get_verified_registration_auth_context(
+            context,
+            project_id=params.project_id,
+        )
+        decision = authorize(
+            auth_ctx,
+            registration_project_id=params.project_id,
+            tenant_id=params.project_id,
+            service="router",
+            rpc_name="DeregisterTools",
+        )
+        if decision.denied:
             raise PermissionError(
-                "No token in gRPC metadata for DeregisterTools — "
-                f"cannot verify ownership for project '{params.project_id}'."
-            )
-
-        # Layer A: Tenant binding
-        allowed = getattr(token, "allowed_tenants", ()) or ()
-        if allowed and params.project_id not in allowed:
-            raise PermissionError(
-                f"Tenant ownership violation: cannot deregister tools for "
-                f"project '{params.project_id}'. Token allows: {list(allowed)}"
-            )
-
-        # Layer B: Granular permission
-        perms = getattr(token, "permissions", ()) or ()
-        if not has_registration_access(perms, params.project_id):
-            raise PermissionError(
-                f"Missing registration permission for deregistering project '{params.project_id}'."
+                f"Deregistration denied for project '{params.project_id}': {decision.reason}"
             )
 
         deregistered = self._deregister_project(params.project_id)
@@ -442,8 +537,7 @@ class RegistrationMixin:
     def _register_graph(self, project_id: str, graph_config: object) -> str:
         """Register a graph from config.
 
-        Currently supports template-based graphs (Option A).
-        Declarative graphs (Option B) are a future extension.
+        v1alpha runtime supports template-based graphs only.
         """
         from contextrouter.core.registry import graph_registry
 
@@ -476,10 +570,16 @@ class RegistrationMixin:
                 )
 
                 builder = build_rag_graph
+            elif template == "news_engine":
+                from contextrouter.cortex.graphs.news_engine.graph import (
+                    build_news_engine_graph,
+                )
+
+                builder = build_news_engine_graph
             else:
                 raise ValueError(
                     f"Unknown graph template: {template}. "
-                    f"Available: sql_analytics, gardener, dispatcher, rag_retrieval"
+                    f"Available: sql_analytics, gardener, dispatcher, rag_retrieval, news_engine"
                 )
 
             # Prevent overwriting since it's already properly namespaced and deregistered first
@@ -497,8 +597,8 @@ class RegistrationMixin:
 
         elif graph_config.nodes and graph_config.edges:
             raise ValueError(
-                "Declarative graph registration is not yet implemented. "
-                "Use template-based registration (Option A)."
+                "Declarative graph registration is not supported in v1alpha. "
+                "Use a template-based graph."
             )
         else:
             raise ValueError("Graph config must have either 'template' or 'nodes'+'edges'")

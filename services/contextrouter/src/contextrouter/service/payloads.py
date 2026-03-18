@@ -125,8 +125,8 @@ class ToolConfig(BaseModel):
 class GraphConfig(BaseModel):
     """Graph configuration for a project.
 
-    Option A (template): provide ``template`` + ``config`` to use a built-in template.
-    Option B (declarative): provide ``nodes`` + ``edges`` for a custom graph.
+    v1alpha runtime supports template graphs only: provide ``template`` + ``config``
+    to use a built-in graph builder in Router.
     """
 
     name: str = Field(..., min_length=1, description="Graph name (used as registry key)")

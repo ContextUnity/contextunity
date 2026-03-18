@@ -128,20 +128,19 @@ class SecureTool(BaseTool):
                 )
 
         # ── Permission check (fail-closed) ────────────────────────────
-        try:
-            from contextcore.permissions import has_tool_access
-        except ImportError:
-            raise PermissionError(
-                f"contextcore.permissions unavailable — tool '{self.name}' "
-                f"blocked (fail-closed). Install contextcore to enable "
-                f"permission verification."
-            ) from None
+        from contextcore.authz import authorize
 
-        if not has_tool_access(token.permissions, self.name):
+        decision = authorize(
+            token,
+            tool_name=self.name,
+            permission=self._effective_permission(),
+            service="router",
+        )
+        if decision.denied:
             raise PermissionError(
                 f"Permission denied for tool '{self.name}'. "
-                f"Required: {self._effective_permission()}. "
-                f"Token has: {list(token.permissions)}"
+                f"{decision.reason}. "
+                f"Required: {self._effective_permission()}"
             )
 
     def _inject_authoritative_context(self, kwargs: dict[str, Any]) -> dict[str, Any]:

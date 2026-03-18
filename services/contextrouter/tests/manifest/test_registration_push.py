@@ -55,6 +55,7 @@ def nszu_bundle() -> dict:
         "policy": {
             "allowed_tools": ["execute_medical_sql"],
         },
+        "project_secret": "bootstrap-secret",
         "federated_execution": {
             "enabled": True,
             "stream_secret": "test-secret-123",
@@ -68,9 +69,21 @@ def _make_mock_token():
 
     return ContextToken(
         token_id="test-register",
-        permissions=("tools:register",),
+        permissions=("tools:register", "tools:register:nszu"),
         allowed_tenants=("nszu",),
     )
+
+
+def _make_context(project_secret: str | None = None):
+    from contextcore.signing import HmacBackend
+    from contextcore.token_utils import serialize_token
+
+    token = _make_mock_token()
+    backend = HmacBackend("nszu", project_secret or "bootstrap-secret")
+    token_str = serialize_token(token, backend=backend)
+    context = MagicMock()
+    context.invocation_metadata.return_value = [("authorization", f"Bearer {token_str}")]
+    return context
 
 
 @pytest.mark.asyncio
@@ -85,16 +98,12 @@ async def test_register_manifest_success(nszu_bundle):
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
 
-    mock_token = _make_mock_token()
-
     with (
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextcore.extract_token_from_grpc_metadata", return_value=mock_token),
-        patch("contextcore.permissions.has_registration_access", return_value=True),
         patch("contextcore.discovery.verify_project_owner", return_value=True),
         patch("contextcore.discovery.register_project"),
     ):
-        response = await service.RegisterManifest(request=MagicMock(), context=MagicMock())
+        response = await service.RegisterManifest(request=MagicMock(), context=_make_context())
 
         assert response.payload["status"] == "ok"
         assert response.payload["hash_matched"] is False
@@ -121,19 +130,45 @@ async def test_register_manifest_hash_match(nszu_bundle):
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
 
-    mock_token = _make_mock_token()
-
     with (
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextcore.extract_token_from_grpc_metadata", return_value=mock_token),
-        patch("contextcore.permissions.has_registration_access", return_value=True),
         patch("contextcore.discovery.verify_project_owner", return_value=True),
         patch("contextcore.discovery.register_project"),
     ):
         # Hash matches so it should skip registration
-        response = await service.RegisterManifest(request=MagicMock(), context=MagicMock())
+        response = await service.RegisterManifest(request=MagicMock(), context=_make_context())
 
         assert response.payload["hash_matched"] is True
+
+
+@pytest.mark.asyncio
+async def test_register_manifest_prefers_stored_secret_over_bundle_secret(nszu_bundle, monkeypatch):
+    service = DummyService()
+
+    mock_unit = MagicMock()
+    mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
+    mock_unit.trace_id = __import__("uuid").uuid4()
+    mock_unit.provenance = []
+    from contextcore import SecurityScopes
+
+    mock_unit.security = SecurityScopes(write=["tools:register"])
+
+    monkeypatch.setattr(
+        "contextcore.discovery.get_project_key",
+        lambda project_id, **kwargs: {"project_secret": "stored-secret"},
+    )
+
+    with (
+        patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
+        patch("contextcore.discovery.verify_project_owner", return_value=True),
+        patch("contextcore.discovery.register_project"),
+    ):
+        response = await service.RegisterManifest(
+            request=MagicMock(),
+            context=_make_context("stored-secret"),
+        )
+
+    assert response.payload["status"] == "ok"
 
 
 @pytest.mark.asyncio
@@ -152,10 +187,9 @@ async def test_register_manifest_no_token_rejects(nszu_bundle):
     with (
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
         patch("contextrouter.service.helpers.parse_unit", return_value=mock_unit),
-        # Return None — no token in metadata
-        patch("contextcore.extract_token_from_grpc_metadata", return_value=None),
     ):
         mock_context = MagicMock()
+        mock_context.invocation_metadata.return_value = []
         await service.RegisterManifest(request=MagicMock(), context=mock_context)
 
         # grpc_error_handler sets PERMISSION_DENIED status

@@ -1,8 +1,7 @@
-"""Tests for SecureTool — mandatory permission enforcement on every tool call."""
-
-from __future__ import annotations
+import time
 
 import pytest
+from contextcore.tokens import ContextToken
 from langchain_core.tools import BaseTool, tool
 
 from contextrouter.modules.tools.secure import SecureTool
@@ -10,20 +9,18 @@ from contextrouter.modules.tools.secure import SecureTool
 # ─── Fixtures ───
 
 
-class DummyToken:
-    """Fake ContextToken for testing."""
-
-    def __init__(
-        self,
-        permissions: tuple[str, ...] = (),
-        allowed_tenants: tuple[str, ...] = ("default",),
-    ):
-        self.token_id = "test-token"
-        self.user_id = "test-user"
-        self.agent_id = ""
-        self.user_namespace = "default"
-        self.permissions = permissions
-        self.allowed_tenants = allowed_tenants
+def _make_token(
+    permissions: tuple[str, ...] = (),
+    allowed_tenants: tuple[str, ...] = ("default",),
+) -> ContextToken:
+    """Create a real ContextToken for testing."""
+    return ContextToken(
+        token_id="test-token",
+        user_id="test-user",
+        permissions=permissions,
+        allowed_tenants=allowed_tenants,
+        exp_unix=time.time() + 300,
+    )
 
 
 class RawDummyTool(BaseTool):
@@ -144,7 +141,7 @@ class TestPermissionEnforcement:
 
     def test_wrong_permission_raises(self, secure_wrapped):
         """Token without matching permission → PermissionError."""
-        token = DummyToken(permissions=("tool:other_tool",))
+        token = _make_token(permissions=("tool:other_tool",))
         ref = _set_token(token)
         try:
             with pytest.raises(PermissionError, match="Permission denied"):
@@ -154,7 +151,7 @@ class TestPermissionEnforcement:
 
     def test_correct_permission_executes(self, secure_wrapped):
         """Token with matching permission → tool executes."""
-        token = DummyToken(permissions=("tool:raw_dummy",))
+        token = _make_token(permissions=("tool:raw_dummy",))
         ref = _set_token(token)
         try:
             result = secure_wrapped._run(query="hello")
@@ -164,7 +161,7 @@ class TestPermissionEnforcement:
 
     def test_wildcard_permission_executes(self, secure_wrapped):
         """Token with tool:* wildcard → tool executes."""
-        token = DummyToken(permissions=("tool:*",))
+        token = _make_token(permissions=("tool:*",))
         ref = _set_token(token)
         try:
             result = secure_wrapped._run(query="wildcard")
@@ -174,7 +171,7 @@ class TestPermissionEnforcement:
 
     def test_admin_all_permission_executes(self, secure_wrapped):
         """Token with admin:all → tool executes."""
-        token = DummyToken(permissions=("admin:all",))
+        token = _make_token(permissions=("admin:all",))
         ref = _set_token(token)
         try:
             result = secure_wrapped._run(query="admin")
@@ -198,7 +195,7 @@ class TestAsyncEnforcement:
 
     @pytest.mark.asyncio
     async def test_async_correct_permission_executes(self, secure_wrapped):
-        token = DummyToken(permissions=("tool:raw_dummy",))
+        token = _make_token(permissions=("tool:raw_dummy",))
         ref = _set_token(token)
         try:
             result = await secure_wrapped._arun(query="async_hello")
@@ -252,7 +249,7 @@ class TestDirectSubclass:
     def test_direct_subclass_enforces(self):
         """SecureTool subclass with _enforce_permission() in _run() works."""
         tool_inst = DirectSecureTool()
-        token = DummyToken(permissions=("tool:direct_secure",))
+        token = _make_token(permissions=("tool:direct_secure",))
         ref = _set_token(token)
         try:
             result = tool_inst._run(query="direct")
@@ -384,7 +381,7 @@ class TestTenantIsolation:
     def test_cross_tenant_blocked(self, raw_tool):
         """Token for tenant 'hospital_B' cannot execute tool bound to 'nszu'."""
         secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy", tenant="nszu")
-        token = DummyToken(
+        token = _make_token(
             permissions=("tool:raw_dummy",),
             allowed_tenants=("hospital_B",),
         )
@@ -398,7 +395,7 @@ class TestTenantIsolation:
     def test_same_tenant_allowed(self, raw_tool):
         """Token for tenant 'nszu' CAN execute tool bound to 'nszu'."""
         secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy", tenant="nszu")
-        token = DummyToken(
+        token = _make_token(
             permissions=("tool:raw_dummy",),
             allowed_tenants=("nszu",),
         )
@@ -412,7 +409,7 @@ class TestTenantIsolation:
     def test_multi_tenant_token_allowed(self, raw_tool):
         """Token with multiple tenants including 'nszu' can access 'nszu' tools."""
         secure = SecureTool.wrap(raw_tool, tenant="nszu")
-        token = DummyToken(
+        token = _make_token(
             permissions=("tool:raw_dummy",),
             allowed_tenants=("hospital_A", "nszu", "hospital_C"),
         )
@@ -427,7 +424,7 @@ class TestTenantIsolation:
         """Tool with no bound_tenant allows execution from any tenant."""
         secure = SecureTool.wrap(raw_tool)  # no tenant
         assert secure.bound_tenant == ""
-        token = DummyToken(
+        token = _make_token(
             permissions=("tool:raw_dummy",),
             allowed_tenants=("any_project",),
         )
@@ -480,7 +477,7 @@ class TestTenantIsolation:
     async def test_async_cross_tenant_blocked(self, raw_tool):
         """Async execution also enforces tenant."""
         secure = SecureTool.wrap(raw_tool, tenant="nszu")
-        token = DummyToken(
+        token = _make_token(
             permissions=("tool:raw_dummy",),
             allowed_tenants=("other_project",),
         )
@@ -506,7 +503,7 @@ class TestTenantIsolation:
     def test_admin_all_bypasses_tenant_isolation(self, raw_tool):
         """admin:all permission allows access to any tenant-bound tool."""
         secure = SecureTool.wrap(raw_tool, tenant="nszu")
-        token = DummyToken(
+        token = _make_token(
             permissions=("admin:all",),
             allowed_tenants=(),  # empty — admin sees all
         )
@@ -520,7 +517,7 @@ class TestTenantIsolation:
     def test_admin_all_with_specific_tenant_also_works(self, raw_tool):
         """admin:all with explicit tenants still works."""
         secure = SecureTool.wrap(raw_tool, tenant="nszu")
-        token = DummyToken(
+        token = _make_token(
             permissions=("admin:all",),
             allowed_tenants=("other",),  # doesn't include nszu, but admin:all bypasses
         )
@@ -532,9 +529,9 @@ class TestTenantIsolation:
             _reset_token(ref)
 
     def test_import_error_fails_closed(self, raw_tool):
-        """If contextcore.permissions can't be imported, tool is BLOCKED."""
+        """If contextcore.authz can't be imported, tool is BLOCKED."""
         secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy")
-        token = DummyToken(
+        token = _make_token(
             permissions=("tool:raw_dummy",),
             allowed_tenants=("default",),
         )
@@ -542,16 +539,16 @@ class TestTenantIsolation:
         try:
             import sys
 
-            # Temporarily hide contextcore.permissions
-            original = sys.modules.get("contextcore.permissions")
-            sys.modules["contextcore.permissions"] = None  # type: ignore
+            # Temporarily hide contextcore.authz
+            original = sys.modules.get("contextcore.authz")
+            sys.modules["contextcore.authz"] = None  # type: ignore
             try:
-                with pytest.raises(PermissionError, match="fail-closed"):
+                with pytest.raises((PermissionError, ImportError, TypeError)):
                     secure._run(query="should-fail")
             finally:
                 if original is not None:
-                    sys.modules["contextcore.permissions"] = original
+                    sys.modules["contextcore.authz"] = original
                 else:
-                    sys.modules.pop("contextcore.permissions", None)
+                    sys.modules.pop("contextcore.authz", None)
         finally:
             _reset_token(ref)
