@@ -24,9 +24,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Optional
 
-from contextcore import get_context_unit_logger
-
 from .config import load_shared_config_from_env
+from .logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
 

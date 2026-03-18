@@ -484,7 +484,6 @@ Security is always on — no toggle needed. Backend is auto-detected from enviro
 | `CU_PROJECT_SECRET` | str | None | HMAC secret (Open Source mode) |
 | `CONTEXTSHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
 | `REDIS_SECRET_KEY` | str | false | Redis encryption key (false = disabled) |
-| `TOKEN_TTL_SECONDS` | int | 3600 | Token time-to-live |
 | `READ_PERMISSION` | str | brain:read | Default read permission |
 | `WRITE_PERMISSION` | str | brain:write | Default write permission |
 

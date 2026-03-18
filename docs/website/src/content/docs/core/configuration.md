@@ -35,8 +35,6 @@ Security is **always on** — no toggle needed. The signing backend is auto-dete
 | `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m contextcore.cli.mint hmac` |
 | `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode (alternative to `CU_PROJECT_SECRET`) |
 | `REDIS_SECRET_KEY` | `false` | Encryption key for Redis-stored secrets. Set `false` to disable |
-| `TOKEN_TTL_SECONDS` | `3600` | Default token TTL in seconds |
-| `TOKEN_ISSUER` | — | Token issuer identifier |
 
 :::tip[Backend Auto-Detection]
 - `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)

@@ -54,7 +54,7 @@ ContextCore/
 │
 ├── tokens.py           # ContextToken, TokenBuilder
 ├── token_utils.py      # Serialization, gRPC/HTTP extraction
-├── signing.py          # SigningBackend protocol, UnsignedBackend
+├── signing.py          # SigningBackend protocol, HmacBackend, SessionTokenBackend
 ├── security.py         # SecurityGuard, SecurityConfig, interceptors
 ├── permissions.py      # Permission registry, access tiers, tool policies
 │

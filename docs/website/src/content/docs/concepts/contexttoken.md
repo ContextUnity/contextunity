@@ -31,7 +31,7 @@ Tokens are created via `TokenBuilder.mint_root()`:
 ```python
 from contextcore.tokens import TokenBuilder
 
-builder = TokenBuilder(enabled=True, private_key_path="/path/to/key")
+builder = TokenBuilder()
 
 token = builder.mint_root(
     user_ctx={},
