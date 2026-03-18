@@ -29,7 +29,7 @@ They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
 ### How It Works
 
 1. Project has `contextunity.project.yaml` — declares graph, nodes, tools, secrets
-2. `ProjectBootstrapConfig.from_env()` validates env (URLs, project_id)
+2. `ProjectBootstrapConfig.from_env()` validates env (service URLs). `project_id` comes from manifest at bootstrap.
 3. On startup, `register_and_start(config=...)` reads the manifest, resolves secrets,
    validates service URLs, sends `RegisterManifest` gRPC to Router, opens BiDi stream
 4. Secret flow depends on Shield mode:
@@ -220,8 +220,8 @@ ALLOWED_HOSTS=localhost,127.0.0.1
 
 # ── ContextUnity SDK Config ──────────────────────────────────────
 # ProjectBootstrapConfig reads these automatically via from_env()
-CU_PROJECT_ID=my-project
-CU_PROJECT_SECRET=your_32_byte_base64_secret_here  # REQUIRED: HMAC bootstrap secret
+# project_id comes from manifest (project.id), NOT from env
+CU_PROJECT_SECRET=your_32_byte_base64_secret_here  # REQUIRED: HMAC signing
 CONTEXTROUTER_GRPC_URL=localhost:50050
 
 # Shield (required when services.shield.enabled: true in manifest)
@@ -286,8 +286,8 @@ class ChatConfig(AppConfig):
         from contextcore.sdk.config import ProjectBootstrapConfig
 
         config = ProjectBootstrapConfig.from_env(
-            # Override with Django settings if needed
-            router_url=getattr(settings, "CONTEXTROUTER_URL", ""),
+            # Standard env: CONTEXTROUTER_GRPC_URL. Override if Django uses different name.
+            router_url=getattr(settings, "CONTEXTROUTER_GRPC_URL", "") or getattr(settings, "CONTEXTROUTER_URL", ""),
             manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
         )
 
@@ -300,9 +300,11 @@ class ChatConfig(AppConfig):
         # ── Project-side tool handler ──
         # The SDK stream is pure transport — it calls this handler for every
         # tool execution request from Router. The project owns the executor.
+        from contextcore.sdk import FederatedToolCallContext
         from .tools import execute_safe_query
 
-        def tool_handler(tool_name: str, args: dict) -> dict:
+        def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
+            assert auth_context.caller_tenant
             sql = args.get("sql", "")
             return execute_safe_query(sql)
 

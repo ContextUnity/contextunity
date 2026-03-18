@@ -1,6 +1,6 @@
 ---
 name: security_model
-description: ContextUnity security model — token permissions, Three-Layer enforcement, SECURITY_ENFORCEMENT modes, and project compliance checklist. Use when implementing security features or auditing project integrations.
+description: ContextUnity security model — per-project signing (HMAC/Shield), token permissions, defense-in-depth, and project compliance. Use when implementing security features or auditing project integrations.
 ---
 
 # ContextUnity Security Model
@@ -10,8 +10,31 @@ description: ContextUnity security model — token permissions, Three-Layer enfo
 - Adding auth to a new service or project
 - Debugging `PermissionError` / `PERMISSION_DENIED` gRPC errors
 - Auditing token permissions for correctness
-- Checking if a project is ready for `SECURITY_ENFORCEMENT=enforce`
-- Understanding the difference between service tokens and user tokens
+- Understanding per-project signing (HMAC vs Shield)
+- Migrating from legacy shared-secret to per-project isolation
+
+---
+
+## Per-Project Signing (Always On)
+
+Security is **always enforced**. There is no toggle.
+
+| Mode | Env var | Signing | Permissions |
+|------|---------|---------|-------------|
+| **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
+| **Enterprise** | `CONTEXTSHIELD_GRPC_URL` | Ed25519 (Shield signs) | Shield policy controls |
+| Both set | Enterprise wins | Shield signs | Shield policy |
+
+**Removed:** `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`, `UnsignedBackend`, `EnforcementMode`.
+
+```bash
+# Generate HMAC secret for a project
+python -m contextcore.cli.mint hmac
+
+# Add to project .env
+CU_PROJECT_SECRET=<generated>
+CONTEXTROUTER_GRPC_URL=localhost:50050
+```
 
 ---
 
@@ -32,25 +55,24 @@ Each layer operates **independently**. Bypassing one does NOT bypass the others.
 ## Token Basics
 
 ```python
+import time
 from contextcore.tokens import ContextToken
+from contextcore.permissions import Permissions
+from contextcore.sdk.identity import get_tenant_id, get_project_id
 
-# Service token (machine-to-machine, no expiry)
+# Service token (machine-to-machine)
 token = ContextToken(
     token_id="my-service",
     permissions=("dispatcher:execute", "tool:execute_my_sql", "brain:read"),
     allowed_tenants=("my_tenant",),  # Empty = admin (all tenants)
 )
 
-# User token (human, short TTL)
-from contextcore.tokens import TokenBuilder
-builder = TokenBuilder(enabled=True)
-token = builder.mint_root(
-    user_ctx={"user_id": "u-001"},
-    permissions=["brain:read"],
-    ttl_s=3600,
-    allowed_tenants=["my_tenant"],
-    user_id="u-001",
-    agent_id="my-agent",
+# Use get_tenant_id() / get_project_id() from manifest (not env)
+token = ContextToken(
+    token_id=f"{get_project_id()}-service",
+    permissions=(Permissions.ROUTER_INVOKE, Permissions.DISPATCHER_EXECUTE),
+    allowed_tenants=(get_tenant_id() or "my-project",),
+    exp_unix=time.time() + 3600,
 )
 ```
 
@@ -60,233 +82,71 @@ token = builder.mint_root(
 |-----------|-------------|--------|
 | `dispatcher:execute` | Project → Router | Call `ExecuteDispatcher` RPC |
 | `tools:register:{project_id}` | Project → Router startup | Register tools for THIS project |
-| `tools:register` | Admin only | Register tools for ANY project |
 | `tool:execute_my_sql` | Project dispatch token | Execute specific tool by name |
 | `tool:*` | ⚠️ Avoid in prod | All tools (logs warning) |
 | `brain:read` | Any service reading Brain | Read knowledge/traces |
-| `brain:write` | Any service writing Brain | Write knowledge/traces |
-| `memory:read/write` | Router, Worker | Episodic memory operations |
-| `trace:write` | Any service | Write agent traces |
 | `stream:executor` | Project stream token | Open ToolExecutorStream |
-| `admin:all` | Dashboard only | Bypasses ALL checks (god-mode) |
-| `tools:register:nszu` | NSZU specifically | NSZU project registration |
-
----
-
-## Security Enforcement Modes
-
-Controlled by `SECURITY_ENFORCEMENT` env var (all services):
-
-```bash
-# In *.env.j2 (Ansible):
-SECURITY_ENFORCEMENT=warn      # Log violations but don't block (staging/first deploy)
-SECURITY_ENFORCEMENT=enforce   # Block all violations (production)
-SECURITY_ENFORCEMENT=disabled  # No checks — dev only, logs CRITICAL warning
-```
-
-**Current state (2026-02-19):** `warn` in all Ansible templates.
-**Target:** `enforce` after full audit + all projects updated to specific permissions.
-
-```python
-# contextcore/config.py — reads from env
-class SharedSecurityConfig(BaseSettings):
-    security_enforcement: str = Field(default="warn", env="SECURITY_ENFORCEMENT")
-    # warn → log PermissionError but allow through
-    # enforce → raise PermissionError immediately
-    # disabled → skip all checks (logs CRITICAL)
-```
 
 ---
 
 ## Project Integration: Security Checklist
 
-### ✅ Registration Token (apps.py)
+### ✅ Manifest-Driven Bootstrap
 
 ```python
-token = ContextToken(
-    token_id=f"{PROJECT_ID}-service",
-    permissions=(f"tools:register:{PROJECT_ID}",),  # ✅ Tenant-specific
-    allowed_tenants=(PROJECT_ID,),                   # ✅ Layer A
-)
-# ❌ WRONG: permissions=("tools:register",)  — too broad
-# ❌ WRONG: missing allowed_tenants → Layer A fails
+# Identity comes from manifest, NOT env
+from contextcore.sdk.identity import get_tenant_id, get_project_id
+
+config = ProjectBootstrapConfig.from_env(manifest_path="contextunity.project.yaml")
+register_and_start(config=config, tool_handler=my_handler)
+# project_id, tenant_id cached from manifest
 ```
 
-### ✅ Stream Token (stream_executor.py)
+### ✅ Dispatch Token
 
 ```python
-token = ContextToken(
-    token_id=f"{PROJECT_ID}-stream",
-    permissions=(
-        f"tool:execute_{PROJECT_ID}_sql",   # ✅ Specific tool
-        "stream:executor",                   # ✅ Bidi stream permission
-    ),
-    allowed_tenants=(PROJECT_ID,),
-)
-# After registration: Router returns stream_secret
-# stream_executor must use it in the "ready" handshake
-```
+import time
+from contextcore.tokens import ContextToken
+from contextcore.permissions import Permissions
+from contextcore.sdk.identity import get_tenant_id, get_project_id
 
-### ✅ Dispatch Token (views.py)
-
-```python
 token = ContextToken(
-    token_id=f"{PROJECT_ID}-service",
+    token_id=f"{get_project_id()}-service",
     permissions=(
-        "dispatcher:execute",
-        f"tool:execute_{PROJECT_ID}_sql",  # ✅ Specific, not tool:*
-        "brain:read",
+        Permissions.ROUTER_INVOKE,
+        Permissions.DISPATCHER_EXECUTE,
+        f"tool:execute_{tool_name}",  # Specific, not tool:*
+        Permissions.BRAIN_READ,
     ),
-    allowed_tenants=(PROJECT_ID,),
+    allowed_tenants=(get_tenant_id() or "my-project",),
+    exp_unix=time.time() + 3600,
 )
-# ❌ WRONG: "tool:*" — logs warning in warn mode, blocked in enforce mode
-# ❌ WRONG: missing dispatcher:execute → PERMISSION_DENIED on ExecuteDispatcher
 ```
 
 ### ✅ Channel Creation
 
 ```python
-# ✅ CORRECT — TLS-aware
 from contextcore.grpc_utils import create_channel_sync
-channel = create_channel_sync(router_url)  # Uses GRPC_TLS_ENABLED env var
-
-# ❌ WRONG — bypasses TLS config
-channel = grpc.insecure_channel(router_url)
+channel = create_channel_sync(router_url)  # TLS-aware via GRPC_TLS_ENABLED
 ```
-
----
-
-## NSZU: Current Compliance Status
-
-| Component | File | Permission | Status |
-|-----------|------|-----------|--------|
-| Registration | `chat/apps.py` | `tools:register:nszu` | ✅ Correct |
-| Stream | `register_router.py` | `tools:register:nszu` | ✅ Correct |
-| Stream executor | `chat/stream_executor.py` | `tool:execute_medical_sql` + `stream:executor` | ✅ Correct |
-| Dispatch | `chat/router_client.py L57` | `tool:execute_medical_sql` | ✅ Fixed (was `tool:*`) |
-| Dispatch | `chat/router_client.py L151` | `tool:execute_medical_sql` | ✅ Fixed (was `tool:*`) |
-| SQL validation | `chat/tools.py` | quote-aware, forbidden funcs, LIMIT | ✅ Correct |
-| DB user | `settings.py` | Default Django connection | ⚠️ No read-only user yet |
-
----
-
-## Tool Security: Preventing Tenant Forgery
-
-When writing tools (especially those handling memory, state, or sensitive external APIs), **never trust `tenant_id`, `user_id`, or `permissions` arguments provided by the LLM.** The LLM can easily be manipulated via prompt injection to provide a different `tenant_id`.
-
-**Rules for Secure Tools ("Secure by Default"):**
-1. **Never manually call `get_current_access_token()` inside the tool to enforce permissions or tenant isolation.** The `SecureTool` wrapper at the system level automatically extracts the authoritative `tenant_id`, `user_id`, `permissions`, and `token_id` from the active access token and overwrites any LLM-provided kwargs with those verified values.
-2. **Accept `tenant_id` as an argument:** Your tool should accept `tenant_id` (and other context vars) in its signature. `SecureTool` will inject the correct value before execution.
-3. **Fail closed on ImportError:** Never wrap security or context imports in `try/except ImportError: pass`. If a security module is missing, the system must loudly crash (`Fail Fast / Loud`) rather than failing open. (e.g., `raise PermissionError` instead).
-
-### ✅ Secure Tool Pattern
-
-```python
-from langchain_core.tools import tool
-
-@tool
-async def my_secure_tool(data: str, tenant_id: str = "default") -> dict:
-    # 1. NO manual token checking!
-    # The SecureTool wrapper has ALREADY verified the user and injected
-    # the authoritative `tenant_id` into the arguments, overwriting
-    # whatever the LLM requested.
-
-    # 2. Proceed securely with the guaranteed-safe tenant_id
-    return db.save(data, tenant_id=tenant_id)
-```
-
-### ❌ Vulnerable Tool Patterns (DO NOT USE)
-
-```python
-# 1. Manual check duplication (Antipattern)
-@tool
-async def redundant_tool(data: str, tenant_id: str) -> dict:
-    # WRONG: Do not do this. SecureTool already does it!
-    from contextrouter.cortex.runtime_context import get_current_access_token
-    token = get_current_access_token()
-    if not token.can_access_tenant(tenant_id):
-        return {"error": "..."}
-    return db.save(data, tenant_id=tenant_id)
-
-# 2. Silent bypass of security features
-# WRONG: NEVER fail open if security libraries are missing
-try:
-    from contextcore.permissions import has_tool_access
-except ImportError:
-    pass # CRITICAL VULNERABILITY: Silent Security Bypass
-```
-
-### SQL Sandboxing
-When creating SQL tools, always use `validate_sql` from `contextrouter.modules.tools.sql` to prevent Sandbox Escapes. It checks for blocklisted keywords (`INSERT`, `INTO`, `DROP`) and dangerous PostgreSQL functions (`pg_read_file`, `dblink`, etc.).
-
----
-
-## Service Tokens Reference
-
-Each service has a canonical token in its `core/brain_token.py` or equivalent:
-
-| Service | Token ID | Key Permissions |
-|---------|----------|----------------|
-| ContextRouter | `router-brain-service` | `brain:read, brain:write, memory:read, memory:write, trace:write` |
-| ContextView | `view-brain-service` | `brain:read, memory:read, trace:read` |
-| ContextCommerce | `commerce-brain-service` | `brain:read, brain:write` |
-| ContextWorker | `worker-brain-service` | `brain:read, brain:write, trace:write` |
-| NSZU dispatch | `nszu-service` | `dispatcher:execute, tool:execute_medical_sql, brain:read` |
-| NSZU registration | `nszu-service` | `tools:register:nszu` |
-
----
-
-## Debugging Permission Errors
-
-```bash
-# gRPC PERMISSION_DENIED from Router:
-# Check: does the token have dispatcher:execute?
-# Check: does the token have tool:{name} (or tool:*)?
-# Check: is allowed_tenants set correctly?
-
-# gRPC PERMISSION_DENIED during tool call:
-# Check: SecureTool.required_permission = "tool:{name}"
-# Check: token.has_permission("tool:{name}") must be True
-# Check: token.allowed_tenants contains tool's bound_tenant
-
-# PermissionError at registration:
-# Layer A: project_id ∈ token.allowed_tenants?
-# Layer B: has_registration_access(perms, project_id)?
-# Layer C: Redis registry — is there already an owner?
-
-# Check current SECURITY_ENFORCEMENT level:
-grep -r "SECURITY_ENFORCEMENT" infrastructure/ansible/
-# Should all be "warn" until full audit complete
-```
-
----
-
-## Known GAPs
-
-| # | GAP | Service | Priority |
-|---|-----|---------|---------|
-| GAP-5 | NSZU read-only DB user not configured | NSZU | ⚠️ Open |
-
-See: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` for full tracking.
 
 ---
 
 ## Key Files
 
 | File | Purpose |
-|------|--------|
+|------|---------|
+| `contextcore/signing.py` | AuthBackend, HmacBackend, SessionTokenBackend, get_signing_backend |
 | `contextcore/tokens.py` | ContextToken, TokenBuilder |
-| `contextcore/permissions/access.py` | `has_tool_access()`, `has_registration_access()`, `has_graph_access()`, `check_tool_scope()` |
-| `contextcore/permissions/policy.py` | `ToolRisk`, `ToolScope`, `ToolPolicy` constants |
-| `contextcore/permissions/constants.py` | `Permissions` class — canonical permission string builder |
-| `contextcore/token_utils.py` | `serialize_token`, `parse_token_string`, `create_grpc_metadata_with_token` |
-| `contextcore/security/interceptors.py` | `ServicePermissionInterceptor`, `BrainPermissionInterceptor`, `EnforcementMode` |
-| `contextcore/security/guard.py` | `SecurityConfig`, `SecurityGuard`, `GuardResult` |
-| `contextcore/grpc_utils.py` | `create_channel()`, `create_channel_sync()` — TLS-aware |
-| `contextrouter/modules/tools/secure.py` | `SecureTool` — tool-level enforcement |
-| `contextrouter/service/mixins/registration.py` | Three-Layer `RegisterTools` |
-| `contextrouter/service/security.py` | `validate_dispatcher_access()` |
-| `contextshield/signing/ed25519.py` | `Ed25519Backend` — production signing |
-| `docs/security_architecture.md` | Full security architecture reference |
-| `docs/security/adr-001-token-auth.md` | Token auth ADR (design decisions) |
-| `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` | Risk mitigation master plan |
+| `contextcore/permissions/` | has_tool_access, Permissions constants |
+| `contextcore/token_utils.py` | serialize_token, parse_token_string, verify_token_string |
+| `contextcore/security/interceptors.py` | ServicePermissionInterceptor (per-project verification) |
+| `contextcore/sdk/bootstrap.py` | register_and_start, set_signing_backend at bootstrap |
+
+---
+
+## References
+
+- `plans/security_asymmetric_isolation.plan.md` — implementation plan
+- `docs/website/src/content/docs/core/security.md` — Security Integration (website source)
+- `AGENTS.md` — Security section

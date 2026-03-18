@@ -25,49 +25,60 @@ There is no `UnsignedBackend` or `SECURITY_ENFORCEMENT` toggle. **Security is al
 
 ## Token Handling & Interceptors
 
-gRPC interceptors for automatic token handling protect all boundaries:
+### Server-side: SecurityGuard + ServicePermissionInterceptor
+
+Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `contextrouter.service.interceptors` or `contextbrain.service.interceptors` for examples.
+
+> **Note:** `get_security_interceptors()` is **deprecated** — it returns an empty list. Services must add their own interceptors.
 
 ```python
+import grpc
 from contextcore import (
     ServicePermissionInterceptor,   # Server-side: checks per-RPC permissions
-    BrainPermissionInterceptor,     # Server-side: restricts Brain access
+    get_security_guard,             # Token validation, Shield firewall
     TokenMetadataInterceptor,       # Client-side: injects token into metadata
-    get_security_interceptors,      # Factory: creates appropriate interceptors
 )
 
-# Server-side setup (Auto-applies Shield Ed25519 or HMAC verification)
-interceptors = get_security_interceptors(config)
-server = grpc.aio.server(interceptors=interceptors)
+# In handler: validate token and Shield checks
+guard = get_security_guard()
+async def MyMethod(self, request, context):
+    token = guard.validate_token(context)
+    result = await guard.check_input(user_input)
+    if result.blocked:
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, result.reason)
+```
 
-# Client-side: auto-inject token into every call
+### Client-side: TokenMetadataInterceptor
+
+```python
+from contextcore import TokenMetadataInterceptor
+
 interceptor = TokenMetadataInterceptor(token)
 channel = grpc.aio.insecure_channel("brain:50051", interceptors=[interceptor])
 ```
 
-## Cryptographic Signing Backends
+## Auth Backends
 
-The `ContextToken` uses cryptographic backends to prove its identity and access rights.
+The SDK uses `AuthBackend` for token attachment. Verification happens service-side.
 
 ```python
 from contextcore import (
-    SigningBackend,    # Protocol (abstract interface)
-    HmacBackend,       # Open Source: basic symmetric HMAC-SHA256
+    AuthBackend,         # Protocol
+    HmacBackend,         # Open Source: HMAC-SHA256
     SessionTokenBackend, # Enterprise: Ed25519 signed by Shield
     get_signing_backend,
     set_signing_backend,
 )
 
-# Get backend based on auto-detected environment (Singleton)
+# Backend is set at bootstrap (register_and_start)
 backend = get_signing_backend()
-
-# Verify
-payload = backend.verify(token_str)  # Returns ContextToken mapping or None
+metadata = backend.get_auth_metadata()  # For gRPC calls
 ```
 
-| Backend | Package | Mode | Config Trigger |
-|---------|---------|----------|----------------|
-| `HmacBackend` | `contextcore` | Open Source | Default (Fallback) |
-| `SessionTokenBackend` | `contextcore` | Enterprise | `CONTEXTSHIELD_GRPC_URL` |
+| Backend | Mode | Config Trigger |
+|---------|------|----------------|
+| `HmacBackend` | Open Source | `CU_PROJECT_SECRET` |
+| `SessionTokenBackend` | Enterprise | `CONTEXTSHIELD_GRPC_URL` |
 
 ## Redis Integrity Protection (Encrypt-then-MAC)
 

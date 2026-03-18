@@ -4,11 +4,11 @@
 
 | What | Where |
 |------|--------|
-| **Doc sites** (Astro Starlight) | `docs/core/`, `docs/router/`, `docs/brain/`, `docs/commerce/`, `docs/worker/`, … — one site per component, deploy to *.dev |
-| **Landing page** (Astro) | `docs/unity/` — contextunity.com landing; markdown: `ecosystem.md`, `repositories.md`, `audit_report.md` |
-| **Ecosystem markdown** | `docs/*.md` at this level (architecture, deployment, project config); vision/ecosystem/repos in `docs/unity/*.md` |
-| **Plans** | `plans/` — all implementation plans; each service uses `plans/<service>/readme.md` and `plans/<service>/done/` |
-| **Service-specific reference** | `services/<name>/<name>-fulldoc.md` — canonical in-repo service technical reference |
+| **Unified docs site** | `docs/website/` — Astro Starlight, deploy to docs.contextunity.com |
+| **Root markdown** | `docs/*.md` — architecture, deployment, projects, DOCS_INDEX |
+| **Plans** | `plans/` — implementation plans; `plans/readme.md` for overview |
+| **Service fulldocs** | `services/<name>/<name>-fulldoc.md` — canonical service reference |
+| **Quick index** | `docs/DOCS_INDEX.md` — find docs by topic |
 
 ## Canonical Status Tracking
 
@@ -16,8 +16,8 @@
 - Consolidated architecture docs:
   - `docs/architecture.md` — service mesh, protocols, design principles
   - `docs/deployment.md` — local startup, endpoints, infrastructure
-  - `docs/projects.md` — project integration, SDK usage, conventions
-  - `docs/security_architecture.md` — token lifecycle, signing, policy engine, privacy
+  - `docs/projects.md` — project integration, manifest-driven SDK, conventions
+  - `docs/website/` — unified docs site (Security, ContextToken, etc. under `core/`)
 
 ## Documentation Sites
 
@@ -29,19 +29,22 @@
 - **[contextcommerce.dev](https://contextcommerce.dev)** — The Platform: Django-based e-commerce with AI agents
 - **[contextworker.dev](https://contextworker.dev)** — The Executor: Temporal-based workflow engine
 
-### 📦 Components
+### 📦 Unified Docs Site
 
-Each documentation site is a separate Astro Starlight project:
+A single Astro Starlight site at `docs/website/` with content organized by topic:
 
 ```
-docs/
-├── core/          # ContextCore documentation (contextcore.dev)
-├── router/        # ContextRouter documentation (contextrouter.dev)
-├── brain/         # ContextBrain documentation (contextbrain.dev)
-├── commerce/      # ContextCommerce documentation (contextcommerce.dev)
-├── worker/        # ContextWorker documentation (contextworker.dev)
-├── view/          # ContextView documentation — coming soon
-└── spatial/       # ContextSpatial documentation — coming soon
+docs/website/
+├── src/content/docs/
+│   ├── core/       # Security, SDK, configuration, permissions
+│   ├── router/     # Agents, tools, dispatcher, cortex
+│   ├── brain/      # Knowledge, memory, RAG
+│   ├── commerce/   # Enrichment, matcher, gardener
+│   ├── worker/     # Workflows, schedules
+│   ├── projects/   # Project integration
+│   └── ...
+├── astro.config.mjs
+└── package.json
 ```
 
 ## Technology Stack
@@ -61,16 +64,9 @@ All documentation sites use:
 
 ### Development
 
-Each documentation site can be developed independently:
-
 ```bash
-# Navigate to a specific site
-cd docs/core
-
-# Install dependencies
+cd docs/website
 pnpm install
-
-# Start development server
 pnpm dev
 ```
 
@@ -79,10 +75,8 @@ Visit `http://localhost:4321` to view the documentation.
 ### Build
 
 ```bash
-# Build for production
+cd docs/website
 pnpm build
-
-# Preview production build
 pnpm preview
 ```
 
@@ -112,8 +106,8 @@ docs/{component}/
 
 ### Adding Documentation
 
-1. Navigate to the appropriate component directory (e.g., `docs/core/`)
-2. Create or edit `.md` or `.mdx` files in `src/content/docs/`
+1. Navigate to `docs/website/`
+2. Create or edit `.md` or `.mdx` files in `src/content/docs/` (e.g. `core/`, `router/`, `brain/`)
 3. Each file needs frontmatter:
    ```markdown
    ---
@@ -146,27 +140,24 @@ See [ContextCore Logging Guide](/core/guides/logging/) for details.
 
 ### Cloudflare Pages
 
-Each site is configured for Cloudflare Pages deployment:
+The docs site is configured for Cloudflare Pages deployment:
 
 1. Connect the repository to Cloudflare Pages
-2. Set build command: `pnpm build`
+2. Set build command: `pnpm build` (from `docs/website/`)
 3. Set output directory: `dist`
 4. Configure custom domain in `public/CNAME`
 
 ### Manual Deployment
 
 ```bash
-# Build the site
-cd docs/{component}
+cd docs/website
 pnpm build
-
-# Deploy to Cloudflare Pages
 npx wrangler pages deploy dist
 ```
 
 ## Environment Variables
 
-Some sites may require environment variables for build-time features. Create `.env` files in the component directory (these are gitignored):
+The site may require environment variables for build-time features. Create `.env` in `docs/website/` (gitignored):
 
 ```bash
 # .env
@@ -178,25 +169,14 @@ PUBLIC_API_URL=https://api.example.com
 ### Updating Dependencies
 
 ```bash
-# Update all dependencies in a site
-cd docs/{component}
+cd docs/website
 pnpm update
-
-# Update Astro/Starlight
 pnpm add astro@latest @astrojs/starlight@latest
 ```
 
-### Adding a New Documentation Site
+### Adding a New Section
 
-1. Create new directory: `docs/{component}/`
-2. Initialize Astro Starlight project:
-   ```bash
-   npm create astro@latest -- --template starlight
-   ```
-3. Configure `astro.config.mjs` with component-specific settings
-4. Add `CNAME` file in `public/` for custom domain
-5. Configure `wrangler.toml` for Cloudflare Pages
-6. Add entry to this README
+Add new `.md` or `.mdx` files under `docs/website/src/content/docs/` in the appropriate subdirectory (core, router, brain, etc.). Update `astro.config.mjs` sidebar if needed.
 
 ## Links
 
