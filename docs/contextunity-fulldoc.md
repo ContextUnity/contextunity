@@ -59,7 +59,7 @@ ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It s
 │  (token/tenant validation)       ├── config/                              │
 │                                  │   ├── main.py      (redis_url, etc.)   │
 │                                  │   └── security.py                      │
-│                                  ├── tokens.py  (AccessManager)           │
+│                                  ├── tokens.py  (legacy compat)          │
 │                                  └── exceptions.py                        │
 │                                                                            │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
@@ -282,9 +282,27 @@ This calls `token.can_access_tenant(tenant_id)` and aborts with `PERMISSION_DENI
 
 ```python
 interceptors = [
-    BrainPermissionInterceptor(),   # Check RPC permissions
+    BrainPermissionInterceptor(),   # RPC-level permission check
 ]
+# Creates VerifiedAuthContext → available via get_auth_context()
 ```
+
+### Handler-Level Authorization
+
+Handlers use `validate_token_for_read/write()` which delegates to
+the canonical `authorize()` engine from `contextcore.authz`:
+
+```python
+from contextbrain.service.helpers import validate_token_for_read
+
+async def Search(self, request, context):
+    token = validate_token_for_read(context, params.tenant_id)
+    # ... perform search ...
+```
+
+This provides two-layer defense:
+1. **Interceptor** — RPC-level permission gate
+2. **Handler** — tenant binding + resource-level authorization
 
 ---
 
@@ -608,7 +626,7 @@ uv run pytest --cov=contextbrain
 | `payloads.py` | Pydantic validation models |
 | `core/config/main.py` | Configuration management (`redis_url`, embeddings, etc.) |
 | `core/config/security.py` | Security policies (permissions) |
-| `core/tokens.py` | AccessManager for permission verification |
+| `core/tokens.py` | Legacy AccessManager (delegating to contextcore.authz) |
 
 ---
 
@@ -1377,11 +1395,19 @@ src/contextcore/
 ├── logging.py               ← setup_logging, get_context_unit_logger, safe_preview
 ├── interfaces.py            ← BaseTransformer, Transformer (ABC)
 │
-├── security.py              ← SecurityGuard
-├── signing.py               ← SigningBackend protocol, HmacBackend (stdlib-only)
-├── token_utils.py           ← Token extraction (gRPC/HTTP), serialization, forwarding
-├── discovery.py             ← ServiceInfo, register/deregister/discover via Redis
-├── exceptions.py            ← ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
+├── authz/                   ← Unified Authorization Engine
+│   ├── engine.py            ← authorize(), AuthzDecision, VerifiedAuthContext
+│   └── __init__.py          ← get_auth_context(), set_auth_context()
+│
+├── security/                ← Security Infrastructure
+│   ├── interceptors.py      ← ServicePermissionInterceptor (base for all services)
+│   ├── guard.py             ← SecurityGuard (legacy compat)
+│   └── __init__.py          ← check_permission, get_security_guard
+│
+├── permissions/             ← Permission Registry
+│   ├── constants.py         ← Permissions class, NAMESPACE_PROFILES
+│   ├── inheritance.py       ← PERMISSION_INHERITANCE, expand_permissions
+│   └── access.py            ← has_tool_access, has_graph_access, etc.
 │
 ├── brain_pb2.py             ← Generated: BrainService (17 RPCs)
 ├── commerce_pb2.py          ← Generated: CommerceService (8 RPCs)
@@ -1562,27 +1588,69 @@ check_tool_scope(perms, "sql", "write")             # "safe" | "confirm" | "deny
 
 ## Security Infrastructure
 
-### SecurityGuard (`security.py`)
+### Unified Authorization Engine (`authz/engine.py`)
 
-Unified security integration point that all gRPC services use:
+All authorization decisions go through a single `authorize()` function:
 
 ```python
-from contextcore import SecurityGuard, SecurityConfig
+from contextcore.authz import authorize, get_auth_context, VerifiedAuthContext
 
-guard = get_security_guard()
-
-# Validate token from gRPC metadata
-token = guard.validate_token(context)
-
-# Check input through AI firewall (auto-activates when contextshield is installed)
-result = await guard.check_input(text, token)
-if result.blocked:
-    # Request rejected by firewall
-    ...
+# In gRPC handler — get verified context from interceptor
+auth_ctx = get_auth_context()
+decision = authorize(
+    auth_ctx,
+    permission="brain:write",
+    tenant_id="traverse",
+    tool_name="sql",
+    service="brain",
+    rpc_name="Upsert",
+)
+if decision.denied:
+    context.abort(grpc.StatusCode.PERMISSION_DENIED, decision.reason)
 ```
 
-- **Token validation** — always available via contextcore
-- **Shield firewall** — auto-activates when `contextshield` is installed
+Checks performed in order:
+1. **Token expiry** — fail-closed if expired
+2. **Tenant binding** — verify token's `allowed_tenants` covers target tenant
+3. **Explicit permission** — check via inheritance-expanded permissions
+4. **Tool access** — wildcards (`tool:*`, `admin:all`) resolved
+5. **Graph access** — `graph:*` or `graph:{id}` check
+6. **Registration access** — `tools:register` or `tools:register:{project_id}`
+
+### ServicePermissionInterceptor (`security/interceptors.py`)
+
+Base interceptor class used by every gRPC service. Maps RPC methods
+to required permissions and creates `VerifiedAuthContext`:
+
+```python
+from contextcore.security import ServicePermissionInterceptor
+
+class BrainPermissionInterceptor(ServicePermissionInterceptor):
+    def __init__(self, *, shield_url: str = ""):
+        super().__init__(
+            RPC_PERMISSION_MAP,  # {"Search": "brain:read", ...}
+            service_name="Brain",
+            shield_url=shield_url,
+        )
+```
+
+Every service has its own interceptor:
+- `BrainPermissionInterceptor` — 17 RPCs
+- `RouterPermissionInterceptor` — 8 RPCs
+- `WorkerPermissionInterceptor` — 3 RPCs
+- `ShieldPermissionInterceptor` — 17 RPCs
+- `ZeroPermissionInterceptor` — 6 RPCs
+- `ViewPermissionInterceptor` — 18 RPCs
+
+All enforced by proto-driven parity tests that auto-fail when a new
+RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
+
+### SecurityGuard (legacy, `security/guard.py`)
+
+> **Deprecated in favor of `authorize()` engine + interceptors.**
+
+Still exists for backward compatibility but delegates to the new model
+internally. New code MUST use `authorize()` directly.
 
 ### Token Utilities (`token_utils.py`)
 
@@ -1803,7 +1871,6 @@ Security is always on — no toggle needed. Backend is auto-detected from enviro
 | `CU_PROJECT_SECRET` | str | None | HMAC secret (Open Source mode) |
 | `CONTEXTSHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
 | `REDIS_SECRET_KEY` | str | false | Redis encryption key (false = disabled) |
-| `TOKEN_TTL_SECONDS` | int | 3600 | Token time-to-live |
 | `READ_PERMISSION` | str | brain:read | Default read permission |
 | `WRITE_PERMISSION` | str | brain:write | Default write permission |
 
@@ -1901,7 +1968,9 @@ uv run pytest --cov=contextcore --cov-report=html
 | `permissions.py` | ~300 | Permission constants, access checkers, ToolPolicy |
 | `config.py` | ~330 | SharedConfig, SharedSecurityConfig, LogLevel |
 | `logging.py` | ~200 | Structured logging, secret redaction |
-| `security.py` | ~360 | SecurityGuard |
+| `authz/engine.py` | ~260 | authorize(), AuthzDecision, VerifiedAuthContext |
+| `security/interceptors.py` | ~200 | ServicePermissionInterceptor base class |
+| `security/guard.py` | ~360 | SecurityGuard (legacy compat) |
 | `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |
@@ -3601,7 +3670,8 @@ Primary responsibilities:
 src/
 ├── contextunity/             ← Main Django app
 │   ├── service/
-│   │   ├── admin_service.py  ← gRPC AdminService (11 RPCs)
+│   │   ├── admin_service.py  ← gRPC AdminService (18 RPCs)
+│   │   ├── interceptors.py   ← ViewPermissionInterceptor (admin:read/write)
 │   │   └── server.py         ← gRPC server setup
 │   │
 │   ├── api/
@@ -3692,21 +3762,53 @@ class Agent(models.Model):
 
 ---
 
-## AdminService gRPC (11 RPCs)
+## Security & Access Control
 
-| RPC | Category | Description |
-|-----|----------|-------------|
-| `ListAgents` | Agents | List agents with permissions |
-| `GetAgentConfig` | Agents | Get agent config by ID |
-| `UpdateAgentPermissions` | Agents | Update agent permission list |
-| `UpdateAgentTools` | Agents | Update allowed/denied tools |
-| `GetAgentActivity` | Agents | Activity log (last N hours) |
-| `GetTraceDetails` | Traces | Full trace from Brain |
-| `SearchTraces` | Traces | Search by service/agent/status |
-| `GetTraceLangfuse` | Traces | Langfuse URL cross-reference |
-| `GetMemoryStats` | Memory | Real counts from Brain |
-| `BrowseMemory` | Memory | Browse episodic/entity memory |
-| `GetServiceHealth` | Health | Health of all services |
+All Admin RPCs are protected by `ViewPermissionInterceptor`:
+
+```python
+# interceptors.py
+RPC_PERMISSION_MAP = {
+    "ListAgents": "admin:read",
+    "GetAgentConfig": "admin:read",
+    "UpdateAgentPermissions": "admin:write",
+    "UpdateAgentTools": "admin:write",
+    # ... 18 total RPCs
+}
+```
+
+Two-layer enforcement:
+1. **Interceptor** — `ViewPermissionInterceptor` verifies RPC-level permission, creates `VerifiedAuthContext`
+2. **Handler** — `_require_admin()` calls `authorize()` for defense-in-depth
+
+Read operations require `admin:read`. Write operations (UpdateAgentPermissions, UpdateAgentTools, TriggerSelfHealing, DetectSystemErrors) require `admin:write`.
+
+---
+
+## AdminService gRPC (18 RPCs)
+
+| RPC | Category | Permission | Description |
+|-----|----------|-----------|-------------|
+| `ListAgents` | Agents | admin:read | List agents with permissions |
+| `GetAgentConfig` | Agents | admin:read | Get agent config by ID |
+| `UpdateAgentPermissions` | Agents | admin:write | Update agent permission list |
+| `UpdateAgentTools` | Agents | admin:write | Update allowed/denied tools |
+| `GetAgentActivity` | Agents | admin:read | Activity log (last N hours) |
+| `GetTraceDetails` | Traces | admin:read | Full trace from Brain |
+| `SearchTraces` | Traces | admin:read | Search by service/agent/status |
+| `GetTraceChainOfThought` | Traces | admin:read | CoT reasoning chain |
+| `GetTraceLangfuse` | Traces | admin:read | Langfuse URL cross-reference |
+| `GetMemoryStats` | Memory | admin:read | Real counts from Brain |
+| `GetMemoryLayerStats` | Memory | admin:read | Per-layer stats |
+| `BrowseMemory` | Memory | admin:read | Browse episodic/entity memory |
+| `GetServiceHealth` | Health | admin:read | Health of all services |
+| `GetServiceMetrics` | Health | admin:read | Service metrics |
+| `CheckServiceConnectivity` | Health | admin:read | Connectivity check |
+| `GetSystemAnalytics` | Analytics | admin:read | System analytics |
+| `GetErrorAnalytics` | Analytics | admin:read | Error analytics |
+| `DetectSystemErrors` | Healing | admin:write | Detect error patterns |
+| `TriggerSelfHealing` | Healing | admin:write | Trigger recovery |
+| `GetHealingStatus` | Healing | admin:read | Recovery status |
 
 ---
 
@@ -3774,7 +3876,8 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `service/admin_service.py` | ~700 | AdminService gRPC (11 RPCs) |
+| `service/admin_service.py` | ~700 | AdminService gRPC (18 RPCs) |
+| `service/interceptors.py` | ~75 | ViewPermissionInterceptor (admin:read/write) |
 | `service/server.py` | ~80 | gRPC server setup |
 | `api/admin_client.py` | ~400 | AdminClient SDK |
 | `mcp/server.py` | ~335 | FastMCP tools server (7 tools) |
@@ -3786,7 +3889,7 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 ---
 
-*Last updated: February 2026*
+*Last updated: March 2026*
 
 
 ---

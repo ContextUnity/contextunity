@@ -127,8 +127,12 @@ The manifest-driven pattern is the canonical integration:
 3. **Tool handler** is a simple callback in project code — pure transport
 
 ```python
-def tool_handler(tool_name: str, args: dict) -> dict:
+from contextcore.sdk import FederatedToolCallContext
+
+
+def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
     """Project-side tool execution — runs in YOUR process."""
+    assert auth_context.caller_tenant
     sql = args.get("sql", "")
     return execute_safe_query(sql)
 ```
@@ -203,9 +207,9 @@ API keys declared via `model_secret_ref` in manifest nodes are handled automatic
 | Project | Location | Archetype | Manifest | Status |
 |---------|----------|-----------|----------|--------|
 | **NSZU** (ContextMed) | `cu-projects/nszu/` | remote-router | ✅ Live | ✅ Production |
-| **Traverse** | `cu-projects/traverse/` | commerce-overlay | ⏳ Pending | ✅ Production |
-| **Pink Pony** | `cu-projects/pinkpony/` | embedded-router | ⏳ Pending | ✅ Production |
-| **Tagrai** | `cu-projects/tagrai/` | deep-embedded-router | ⏳ Pending | ✅ Production |
+| **Traverse** | `cu-projects/traverse/` | commerce-overlay | ✅ Live | ✅ Production |
+| **Pink Pony** | `cu-projects/pinkpony/` | remote-router | ✅ Live | ✅ Production |
+| **Tagrai** | `cu-projects/tagrai/` | remote-router | ✅ Live | ✅ Production |
 
 ## Project Structure Convention
 

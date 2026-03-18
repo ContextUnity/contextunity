@@ -48,6 +48,7 @@ export default defineConfig({
 						{ label: 'Overview', link: '/' },
 						{ label: 'Architecture', link: '/architecture/' },
 						{ label: 'Quick Start', link: '/quickstart/' },
+						{ label: 'Project Integration', link: '/projects/' },
 					],
 				},
 				{
