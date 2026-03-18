@@ -75,10 +75,12 @@ todos:
     status: done
   - id: pilot-nszu-traverse
     content: "Пілотна міграція nszu (remote-router) та traverse (commerce-overlay)"
-    status: pending
+    status: done
+    notes: "NSZU: manifest complete (contextunity.project.yaml in cu-projects/nszu). Traverse: manifest + migration overlay created (feature/contextunity-manifest branch). Schema validated. Gaps: path coupling (PROJECT_DIR), mise startup, env identity, direct queue import. 4-phase migration path documented."
   - id: pilot-pinkpony-tagrai
     content: "Міграція pinkpony та tagrai, після чого оновлення Workshop UX"
-    status: pending
+    status: done
+    notes: "PinkPony: manifest (news_engine template, 4 LLM nodes) + migration overlay created (feature/contextunity-manifest branch). Gaps: 8 direct router imports, direct Temporal bypass, env identity. 4-phase migration path. Tagrai: manifest (rag_retrieval template, 4 Vertex AI nodes) + migration overlay created. Gaps: 25+ deep router imports, config mutation, manual identity. 4-phase migration path. All schemas validated."
 isProject: false
 ---
 
@@ -86,6 +88,7 @@ isProject: false
 
 **Related Plans:**
 - [Security: Per-Project Signing & Token Isolation](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)
+- [Authorization: Unified AccessManager & Permissions](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md)
 
 
 ## Goal
@@ -663,9 +666,13 @@ Projects provide a `tool_handler` callback to `register_and_start()`:
 
 ```python
 # In your project's apps.py or startup code:
-def my_tool_handler(tool_name: str, args: dict) -> dict:
+from contextcore.sdk import FederatedToolCallContext
+
+
+def my_tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
     """Handle tool execution requests from Router."""
     if tool_name == "execute_medical_sql":
+        assert auth_context.caller_tenant
         return tools.execute_safe_query(args["sql"])
     raise ValueError(f"Unknown tool: {tool_name}")
 
@@ -1018,7 +1025,6 @@ Per-item required:
 
 - `name`
 - `type`
-- `permission`
 - `execution`
 
 Optional:
@@ -1027,6 +1033,11 @@ Optional:
 - `config_ref`
 - `group` (e.g. `commerce-matcher` for bulk tool definitions)
 - `source` (e.g. `commerce`)
+- `authz`
+  - `scope`
+  - `tenant_binding`
+  - `risk`
+  - `permission_override`
 
 Allowed values:
 
@@ -1038,6 +1049,8 @@ Allowed values:
 Rule:
 
 - Commerce BiDi tools (like `fetch_vendor_data`, `bulk_link_products`) must be explicitly declared as federated or router-local tool groups in the manifest, rather than implicitly loaded.
+- Standard tool permissions should be derived from tool identity and execution semantics; the stable manifest should not require redundant `permission: tool:<tool_name>` noise unless an explicit non-standard override is needed.
+- Detailed authorization modeling for tools is defined in the [Authorization Plan](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md).
 
 #### `router.federated_execution`
 
@@ -1145,8 +1158,9 @@ Required when `services.shield.enabled = true`:
 
 **Session Token Model (see [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)):**
 When Shield is enabled, the project receives **session tokens** from Shield at startup.
-Shield controls permissions via per-project **policy store** — the manifest does NOT
-declare permissions. Shield signs Ed25519 session tokens with policy-controlled fields.
+Shield remains the authoritative signer and policy enforcer in Shield mode.
+The manifest may still declare authorization intent and generated authz bundles,
+but runtime permissions must be intersected with Shield policy rather than override it.
 The project caches only the signed token string (no private keys in memory).
 
 Security signing env vars (`CU_PROJECT_SECRET` or `CONTEXTSHIELD_GRPC_URL`)
@@ -1686,7 +1700,6 @@ router:
   tools:
     - name: execute_medical_sql
       type: sql
-      permission: tool:execute_medical_sql
       execution: federated
 
   federated_execution:
@@ -1747,6 +1760,7 @@ Rules:
 - project executor must validate token and tool permissions before executing the call;
 - authorization must remain explicit and contract-driven, not inferred from network location;
 - tenant scope must be preserved across the full request path.
+- Detailed permission inheritance, AccessManager unification, manifest-driven authz generation, and tool authz derivation are defined in the [Authorization Plan](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md).
 
 ### Error contract
 
@@ -2101,7 +2115,6 @@ router:
   tools:
     - name: execute_medical_sql
       type: sql
-      permission: tool:execute_medical_sql
       execution: federated
       config_ref: router/tools/execute_medical_sql.yaml
 
@@ -2170,7 +2183,6 @@ router:
   tools:
     - name: traverse_matcher
       type: custom
-      permission: tool:traverse_matcher
       execution: router-local
       config_ref: router/tools/traverse_matcher.yaml
 
@@ -2863,7 +2875,13 @@ The following plans can remain in place, but must be treated as manifest-depende
 | Phase 5: NSZU pilot | Security Phase 4 (interceptor) | Per-project verification must be in place for pilot |
 | Phase 6: PinkPony/Tagrai | Security Phase 7 (project migration) | Same `.env` and Ansible files touched |
 
-**Execution order:** Security Phases 1-4 → This plan Phase 5 → Security Phase 7 + This plan Phase 6
+| This plan's phase | Depends on (Authorization plan) | Nature |
+|---|---|---|
+| Phase 1-4: Schema + generators + Router unification | Authorization Phases 1-3 | Manifest authz surface and generated bundles must match the canonical authorization engine |
+| Phase 5: NSZU pilot | Authorization Phase 4 | NSZU pilot must validate derived tool permissions, tenant binding and verified auth context |
+| Phase 6: PinkPony/Tagrai | Authorization Phase 5 | Project manifest/overlay migration must move together with authz migration and runtime cleanup |
+
+**Execution order:** Security Phases 1-4 + Authorization Phases 1-3 → This plan Phase 5 → Security Phase 7 + Authorization Phase 5 + This plan Phase 6
 
 ### Fundamental Execution Rules
 
