@@ -21,7 +21,7 @@ from pathlib import Path
 import grpc
 import grpc.aio
 
-from contextcore import get_context_unit_logger
+from .logging import get_context_unit_logger
 
 __all__ = [
     "create_channel",

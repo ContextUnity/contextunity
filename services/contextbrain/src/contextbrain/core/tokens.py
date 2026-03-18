@@ -35,7 +35,7 @@ def require_permission(permission: str) -> Callable[[Callable[..., Any]], Callab
             if permission not in token.permissions:
                 raise PermissionError(f"Missing permission: {permission}")
 
-            env = kwargs.get("envelope") or kwargs.get("data")
+            env = kwargs.get("unit") or kwargs.get("data")
             if isinstance(env, ContextUnit):
                 # Ensure token_id is set for audit trails
                 payload = env.payload or {}

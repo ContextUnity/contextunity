@@ -12,7 +12,7 @@ from typing import Any
 
 import grpc
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 from ..tokens import ContextToken
 

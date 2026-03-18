@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from contextcore import get_context_unit_logger
+from .logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
 

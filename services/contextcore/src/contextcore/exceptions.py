@@ -24,7 +24,7 @@ import asyncio
 import functools
 from typing import Any, Callable, TypeVar, cast
 
-from contextcore import get_context_unit_logger
+from .logging import get_context_unit_logger
 
 __all__ = [
     # Base hierarchy

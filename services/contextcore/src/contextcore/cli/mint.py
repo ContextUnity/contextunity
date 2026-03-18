@@ -15,7 +15,7 @@ import base64
 import secrets
 import sys
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 from .brain import BrainClient
 from .worker_client import WorkerClient

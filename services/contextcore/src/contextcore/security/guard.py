@@ -15,7 +15,7 @@ from typing import Optional
 
 import grpc
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 from ..token_utils import extract_token_from_grpc_metadata
 from ..tokens import ContextToken

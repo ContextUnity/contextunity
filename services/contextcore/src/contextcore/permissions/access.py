@@ -7,7 +7,7 @@ the security guard node.
 
 from __future__ import annotations
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 from .constants import Permissions
 from .policy import ToolPolicy, ToolRisk, ToolScope

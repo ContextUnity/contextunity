@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 from .context_unit import ContextUnit
 

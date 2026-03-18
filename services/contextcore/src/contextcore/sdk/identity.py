@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import threading
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
 

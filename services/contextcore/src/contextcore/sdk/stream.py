@@ -19,7 +19,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable
 
-from contextcore import get_context_unit_logger
+from contextcore.logging import get_context_unit_logger
 
 if TYPE_CHECKING:
     from contextcore.security.protocols import AuthBackend

@@ -18,8 +18,7 @@ from typing import Optional
 
 import grpc
 
-from contextcore import get_context_unit_logger
-
+from .logging import get_context_unit_logger
 from .signing import AuthBackend
 from .tokens import ContextToken
 
