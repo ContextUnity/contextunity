@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 
 from contextcore import context_unit_pb2, get_context_unit_logger, shield_pb2_grpc
-from contextcore.token_utils import extract_token_from_grpc_metadata
+from contextcore.authz.context import get_auth_context
 from contextshield.config import ShieldConfig
 from contextshield.firewall import Shield
 from contextshield.secrets.factory import create_secret_backend
@@ -19,7 +19,9 @@ def _validate_tenant_access(context, tenant_id: str) -> None:
     if not tenant_id:
         return
 
-    token = extract_token_from_grpc_metadata(context)
+    auth_ctx = get_auth_context()
+    token = auth_ctx.token if auth_ctx else None
+
     if not token:
         # If no token, we assume ServicePermissionInterceptor already denied it unless security is OFF.
         # But if security is OFF, token is None, so we pass. If it's ON and we have a token, we check.

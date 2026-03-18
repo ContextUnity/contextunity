@@ -34,6 +34,10 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "MintToken": "shield:token:mint",
     "VerifyToken": Permissions.SHIELD_CHECK,
     "RevokeToken": "shield:token:revoke",
+    # Per-project PKI
+    "IssueSessionToken": Permissions.SHIELD_SESSION_TOKEN_ISSUE,
+    "GetProjectPublicKey": Permissions.SHIELD_PROJECT_KEY_READ,
+    "RotateProjectKey": Permissions.SHIELD_PROJECT_KEY_ROTATE,
     # Admin
     "GetStats": Permissions.SHIELD_CHECK,
 }
