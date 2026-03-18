@@ -169,6 +169,7 @@ class TestZeroPermissionInterceptor:
         interceptor = ZeroPermissionInterceptor()
         assert interceptor._service_name == "Zero"
 
+
 # ── Proto-driven coverage ───────────────────────────────────────
 
 
@@ -188,16 +189,12 @@ class TestProtoPermissionCoverage:
     def test_every_proto_method_in_map(self):
         proto_methods = _get_proto_rpc_names()
         missing = proto_methods - set(RPC_PERMISSION_MAP.keys())
-        assert not missing, (
-            f"These ZeroService RPCs are missing from RPC_PERMISSION_MAP: {sorted(missing)}"
-        )
+        assert not missing, f"These ZeroService RPCs are missing from RPC_PERMISSION_MAP: {sorted(missing)}"
 
     def test_no_phantom_entries_in_map(self):
         proto_methods = _get_proto_rpc_names()
         phantom = set(RPC_PERMISSION_MAP.keys()) - proto_methods
-        assert not phantom, (
-            f"These RPC_PERMISSION_MAP entries have no matching proto RPC: {sorted(phantom)}"
-        )
+        assert not phantom, f"These RPC_PERMISSION_MAP entries have no matching proto RPC: {sorted(phantom)}"
 
     def test_map_and_proto_in_sync(self):
         proto_methods = _get_proto_rpc_names()
