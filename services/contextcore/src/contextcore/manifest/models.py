@@ -77,14 +77,28 @@ class RouterEdge(BaseModel):
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
-    mode: Literal["template", "declarative"]
-    template: (
-        Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine", "tagrai_assistant"] | None
-    ) = None
+    mode: Literal["template"]
+    template: Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine"] | None = None
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
     config: dict | None = None
+
+    @model_validator(mode="after")
+    def validate_template_graph(self) -> Self:
+        if not self.template:
+            raise ValueError("router.graph.template is required for mode='template'")
+        if self.nodes or self.edges:
+            raise ValueError("router.graph.nodes/edges are not supported in v1alpha template mode")
+        return self
+
+
+class RouterToolAuthz(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: str | None = None
+    tenant_binding: Literal["explicit", "inferred", "none"] | None = None
+    risk: Literal["low", "standard", "high"] | None = None
+    permission_override: str | None = None
 
 
 class RouterTool(BaseModel):
@@ -92,6 +106,7 @@ class RouterTool(BaseModel):
     name: str
     type: str | None = None
     permission: str | None = None
+    authz: RouterToolAuthz | None = None
     execution: Literal["federated", "router-local", "worker-trigger"]
     executor_id: str | None = None
     entrypoint: str | None = None
@@ -150,6 +165,22 @@ class AiModelPolicy(BaseModel):
         return v
 
 
+class RouterAuthzPolicy(BaseModel):
+    """Project-level authorization defaults for the Router.
+
+    Defines the default scope, tenant binding, risk level, and role bindings
+    so that individual tools don't need to repeat authz boilerplate.
+    Per-tool ``RouterToolAuthz`` overrides these defaults.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    default_scope: str | None = None  # e.g. "read"
+    tenant_binding: Literal["explicit", "inferred", "none"] = "inferred"
+    default_risk: Literal["low", "standard", "high"] = "standard"
+    role_bindings: dict[str, list[str]] | None = None  # role → permissions
+    admin_permissions: list[str] | None = None  # explicit admin-level permissions
+
+
 class RouterPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allowed_tools: list[str] | None = None
@@ -157,6 +188,7 @@ class RouterPolicy(BaseModel):
     ai_model_policy: AiModelPolicy | None = None
     prompts_ref: str | None = None
     tracing_enabled: bool | None = None
+    authz: RouterAuthzPolicy | None = None
 
     @model_validator(mode="after")
     def check_ai_policy_mutually_exclusive(self) -> Self:

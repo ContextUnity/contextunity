@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,7 +20,12 @@ from contextcore.security import (
     reset_security_guard,
     shield_status,
 )
-from contextcore.token_utils import serialize_token
+from contextcore.token_utils import (
+    build_verifier_backend_from_token_string,
+    extract_and_verify_token_from_http_request,
+    serialize_token,
+    verify_token_string,
+)
 from contextcore.tokens import ContextToken
 
 
@@ -204,6 +210,56 @@ class TestCheckPermission:
         result = check_permission(token, Permissions.BRAIN_READ, tenant_id="tenant-b")
         assert result is not None
         assert "tenant access denied" in result
+
+
+class TestHttpTokenVerification:
+    """Tests for verified HTTP token extraction helpers."""
+
+    def test_build_verifier_backend_from_token_string_uses_project_secret(self, monkeypatch):
+        from contextcore.signing import HmacBackend
+
+        backend = HmacBackend("test_proj", "test_secret")
+        token = ContextToken(
+            token_id="http-token",
+            permissions=(Permissions.BRAIN_READ,),
+            allowed_tenants=("tenant-a",),
+        )
+        token_str = serialize_token(token, backend=backend)
+
+        monkeypatch.setattr(
+            "contextcore.discovery.get_project_key",
+            lambda project_id, **kwargs: {"project_secret": "test_secret"},
+        )
+
+        verifier = build_verifier_backend_from_token_string(token_str)
+        assert verifier is not None
+        verified = verify_token_string(token_str, verifier)
+        assert verified is not None
+        assert verified.token_id == token.token_id
+
+    def test_extract_and_verify_token_from_http_request(self, monkeypatch):
+        from contextcore.signing import HmacBackend
+
+        backend = HmacBackend("test_proj", "test_secret")
+        token = ContextToken(
+            token_id="http-token",
+            permissions=(Permissions.BRAIN_READ,),
+            allowed_tenants=("tenant-a",),
+        )
+        token_str = serialize_token(token, backend=backend)
+        request = SimpleNamespace(
+            META={"HTTP_AUTHORIZATION": f"Bearer {token_str}"},
+            headers={},
+        )
+
+        monkeypatch.setattr(
+            "contextcore.token_utils.build_verifier_backend_from_token_string",
+            lambda *args, **kwargs: backend,
+        )
+
+        verified = extract_and_verify_token_from_http_request(request)
+        assert verified is not None
+        assert verified.token_id == token.token_id
 
 
 # ── ServicePermissionInterceptor ────────────────────────────────

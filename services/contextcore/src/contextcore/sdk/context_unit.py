@@ -191,5 +191,20 @@ class ContextUnit(BaseModel):
 
         return cls(**kwargs)
 
+    @classmethod
+    def from_protobuf_bytes(cls, data: bytes, pb_module) -> "ContextUnit":
+        """Deserialize raw protobuf bytes to Pydantic ContextUnit.
+
+        This is the conformant way to deserialize bytes without creating
+        a bare pb2 constructor in production code.
+
+        Args:
+            data: Serialized protobuf bytes
+            pb_module: The context_unit_pb2 module
+        """
+        pb = pb_module.ContextUnit()
+        pb.ParseFromString(data)
+        return cls.from_protobuf(pb)
+
 
 __all__ = ["ContextUnit"]

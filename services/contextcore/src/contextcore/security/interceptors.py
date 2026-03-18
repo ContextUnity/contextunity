@@ -53,7 +53,8 @@ def check_permission(
 ) -> str | None:
     """Check if token has the required permission and tenant access.
 
-    Supports wildcard expansion via ``contextcore.permissions.expand_permissions``.
+    Uses ``token.has_permission()`` which is inheritance-aware
+    (``admin:all`` implies ``brain:read``, etc.).
 
     Args:
         token: The caller's ContextToken.
@@ -63,12 +64,8 @@ def check_permission(
     Returns:
         None if allowed, or a human-readable denial reason.
     """
-    from ..permissions import expand_permissions
-
-    if required not in token.permissions:
-        expanded = expand_permissions(token.permissions)
-        if required not in expanded:
-            return f"missing permission: {required}"
+    if not token.has_permission(required):
+        return f"missing permission: {required}"
 
     if tenant_id and hasattr(token, "can_access_tenant"):
         if not token.can_access_tenant(tenant_id):
@@ -106,10 +103,73 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
     async def _fetch_public_key_from_shield(self, project_id: str, kid: str) -> tuple[str, str]:
-        """Fetch Ed25519 public key from Shield."""
-        # TODO: Implement RPC to Shield when ContextShield is available
-        # This will be fully implemented in Phase 3/4.
-        raise NotImplementedError("Fetching public keys from Shield is not yet implemented")
+        """Fetch Ed25519 public key from Shield via GetProjectPublicKey RPC.
+
+        On success, caches the key in Redis so subsequent calls don't hit Shield.
+
+        Args:
+            project_id: Project whose public key is needed.
+            kid: Full composite kid (e.g. ``nszu:session-v1``) for logging.
+
+        Returns:
+            Tuple of ``(public_key_b64, kid)`` from Shield.
+
+        Raises:
+            RuntimeError: If shield_url is not configured or the RPC fails.
+        """
+        if not self._shield_url:
+            raise RuntimeError("Cannot fetch public key: shield_url not configured")
+
+        from google.protobuf.json_format import MessageToDict
+
+        from .. import context_unit_pb2, shield_pb2_grpc
+        from ..grpc_utils import create_channel
+        from ..permissions import Permissions
+        from ..signing import get_signing_backend
+        from ..token_utils import create_grpc_metadata_with_token
+        from ..tokens import mint_service_token
+
+        channel = create_channel(self._shield_url)
+        try:
+            stub = shield_pb2_grpc.ShieldServiceStub(channel)
+
+            backend = get_signing_backend(project_id=self._service_name.lower())
+            token = mint_service_token(
+                f"{self._service_name.lower()}-shield-public-key-{project_id}",
+                permissions=(Permissions.SHIELD_PROJECT_KEY_READ,),
+                allowed_tenants=(project_id,),
+            )
+            metadata = create_grpc_metadata_with_token(token=token, backend=backend)
+
+            from ..sdk.context_unit import ContextUnit as PydanticUnit
+
+            unit = PydanticUnit(
+                payload={"project_id": project_id},
+                provenance=[f"{self._service_name.lower()}:fetch_public_key"],
+            )
+            req = unit.to_protobuf(context_unit_pb2)
+
+            resp = await stub.GetProjectPublicKey(req, metadata=metadata, timeout=10.0)
+            resp_dict = MessageToDict(resp.payload)
+
+            pub_key_b64 = resp_dict.get("publicKeyB64") or resp_dict.get("public_key_b64", "")
+            returned_kid = resp_dict.get("kid", kid)
+
+            if not pub_key_b64:
+                raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
+
+            # Cache in Redis for future lookups
+            from ..discovery import update_project_public_key
+
+            update_project_public_key(project_id, pub_key_b64, returned_kid)
+            logger.info(
+                "Fetched and cached public key from Shield: project=%s kid=%s",
+                project_id,
+                returned_kid,
+            )
+            return pub_key_b64, returned_kid
+        finally:
+            await channel.close()
 
     async def _build_verifier_backend(self, token_str: str) -> Any | None:
         """Parse the kid and build the appropriate verifier backend.
@@ -143,6 +203,23 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             key_data = None
 
         if not key_data:
+            if "session" in key_version and self._shield_url:
+                try:
+                    pub_key_b64, returned_kid = await self._fetch_public_key_from_shield(project_id, kid)
+                    try:
+                        from contextshield.signing import Ed25519Backend
+
+                        return Ed25519Backend(public_key_b64=pub_key_b64, kid=returned_kid)
+                    except ImportError:
+                        logger.error("contextshield not installed, cannot verify Ed25519 tokens")
+                        return None
+                except Exception as e:
+                    logger.warning(
+                        "Failed bootstrap public-key fetch from Shield for %s: %s",
+                        kid,
+                        e,
+                    )
+                    return None
             # Fallback: CU_PROJECT_SECRET env var (dev/testing, or single-project setup)
             import os
 
@@ -161,7 +238,6 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             if not pub_key_b64 and self._shield_url:
                 try:
                     pub_key_b64, returned_kid = await self._fetch_public_key_from_shield(project_id, kid)
-                    # Ideally we would save this to Redis here, but we will do it later
                 except Exception as e:
                     logger.warning("Failed to fetch public key from Shield for %s: %s", kid, e)
                     return None
@@ -277,10 +353,35 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             _deny_msg = f"{self._service_name}: {rpc_name} denied — {deny_reason}"
             _deny_status = deny_code
 
-            async def _denied(request, context):
+            async def _denied_unary_unary(request, context):
                 await context.abort(_deny_status, _deny_msg)
 
-            return grpc.unary_unary_rpc_method_handler(_denied)
+            async def _denied_unary_stream(request, context):
+                await context.abort(_deny_status, _deny_msg)
+                yield
+
+            async def _denied_stream_unary(request_iterator, context):
+                await context.abort(_deny_status, _deny_msg)
+
+            async def _denied_stream_stream(request_iterator, context):
+                await context.abort(_deny_status, _deny_msg)
+                yield
+
+            handler = await continuation(handler_call_details)
+            if not handler:
+                return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
+
+            req_stream = getattr(handler, "request_streaming", False)
+            res_stream = getattr(handler, "response_streaming", False)
+
+            if req_stream and res_stream:
+                return grpc.stream_stream_rpc_method_handler(_denied_stream_stream)
+            elif req_stream:
+                return grpc.stream_unary_rpc_method_handler(_denied_stream_unary)
+            elif res_stream:
+                return grpc.unary_stream_rpc_method_handler(_denied_unary_stream)
+            else:
+                return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
 
         logger.debug(
             "%s ALLOWED '%s' for token '%s'",
@@ -288,6 +389,23 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             rpc_name,
             token.token_id if token else "anonymous",
         )
+
+        # ── Set verified auth context for downstream handlers ─────
+        if token is not None and token_str:
+            from ..authz.context import VerifiedAuthContext, set_auth_context
+
+            # Extract project_id from kid
+            project_id = None
+            parts = token_str.split(".")
+            if len(parts) == 3 and ":" in parts[0]:
+                project_id = parts[0].split(":", 1)[0]
+
+            auth_ctx = VerifiedAuthContext.from_token(
+                token,
+                token_str,
+                project_id=project_id,
+            )
+            set_auth_context(auth_ctx)
 
         return await continuation(handler_call_details)
 

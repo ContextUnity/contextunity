@@ -77,21 +77,25 @@ def get_security_interceptors(
 ) -> list[grpc.aio.ServerInterceptor]:
     """Get gRPC server interceptors for security.
 
-    Returns a list of interceptors to pass to ``grpc.aio.server()``.
-
-    Args:
-        config: Security configuration.
+    .. deprecated::
+        This function returns an empty list. Each service must construct
+        its own ``ServicePermissionInterceptor`` with a service-specific
+        ``RPC_PERMISSION_MAP``. See ``contextrouter.service.interceptors``
+        or ``contextbrain.service.interceptors`` for examples.
 
     Returns:
-        List of gRPC interceptors.
-
-    Usage::
-
-        server = grpc.aio.server(interceptors=get_security_interceptors())
+        Empty list. Services MUST add their own interceptors.
     """
-    interceptors = []
-    # Services are expected to pass their own ServicePermissionInterceptor
-    return interceptors
+    import warnings
+
+    warnings.warn(
+        "get_security_interceptors() returns an empty list. "
+        "Each service must create its own ServicePermissionInterceptor "
+        "with an RPC_PERMISSION_MAP. See service/interceptors.py in any service.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return []
 
 
 def shield_status() -> dict[str, Any]:

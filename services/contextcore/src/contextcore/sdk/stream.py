@@ -17,6 +17,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 from contextcore.logging import get_context_unit_logger
@@ -36,8 +37,20 @@ TOKEN_TTL_STREAM = 3600  # 1 hour
 _session_counter = 0
 _session_lock = threading.Lock()
 
-# Type alias for tool handler: (tool_name, args_dict) -> result_dict
-ToolHandler = Callable[[str, dict[str, Any]], dict[str, Any]]
+
+@dataclass(frozen=True)
+class FederatedToolCallContext:
+    """Verified caller context forwarded from Router to project-owned tools."""
+
+    project_id: str
+    tool_name: str
+    request_id: str
+    caller_tenant: str
+    caller_user: str | None = None
+
+
+# Type alias for tool handler: (tool_name, args_dict, auth_context) -> result_dict
+ToolHandler = Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]]
 
 
 def _next_session() -> int:
@@ -284,7 +297,17 @@ def _handle_execute(
 
     request_id = payload.get("request_id", "")
     tool_name = payload.get("tool", "")
-    args = payload.get("args", {})
+    args = dict(payload.get("args", {}) or {})
+
+    caller_tenant = payload.get("caller_tenant", "")
+    caller_user = payload.get("caller_user", "")
+    auth_context = FederatedToolCallContext(
+        project_id=project_id,
+        tool_name=tool_name,
+        request_id=request_id,
+        caller_tenant=caller_tenant,
+        caller_user=caller_user or None,
+    )
 
     sql_preview = args.get("sql", "").replace("\n", " ")[:100]
     logger.info(
@@ -298,7 +321,7 @@ def _handle_execute(
     start = time.time()
     try:
         # Delegate to project-provided handler
-        result = tool_handler(tool_name, args)
+        result = tool_handler(tool_name, args, auth_context)
         elapsed_ms = int((time.time() - start) * 1000)
         result["action"] = "result"
         result["request_id"] = request_id
@@ -330,3 +353,10 @@ def _handle_execute(
         provenance=[f"{project_id}:stream_executor:result"],
     )
     response_queue.put(resp_unit.to_protobuf(context_unit_pb2))
+
+
+__all__ = [
+    "FederatedToolCallContext",
+    "ToolHandler",
+    "run_stream_loop",
+]

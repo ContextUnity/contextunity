@@ -146,7 +146,11 @@ class SecurityGuard:
         *,
         require: bool = True,
     ) -> Optional[ContextToken]:
-        """Extract and validate ContextToken from gRPC metadata.
+        """Extract and validate ContextToken from gRPC context.
+
+        Prefers ``VerifiedAuthContext`` from the interceptor (already cryptographically
+        verified). Falls back to legacy ``extract_token_from_grpc_metadata`` for
+        backward compatibility with services that don't yet use interceptor-based auth.
 
         Args:
             context: gRPC servicer context.
@@ -155,6 +159,17 @@ class SecurityGuard:
         Returns:
             ContextToken or None (if not required and missing).
         """
+        # Prefer verified auth context from interceptor (Step 3)
+        from ..authz.context import get_auth_context
+
+        auth_ctx = get_auth_context()
+        if auth_ctx is not None:
+            return auth_ctx.token
+
+        # Legacy fallback: parse-only extraction (unsafe — no signature verification)
+        logger.debug(
+            "SecurityGuard: falling back to legacy token extraction (interceptor did not set VerifiedAuthContext)"
+        )
         token = extract_token_from_grpc_metadata(context)
 
         if token is None:

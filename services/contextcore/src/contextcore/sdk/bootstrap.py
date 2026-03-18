@@ -53,6 +53,7 @@ from contextcore.logging import get_context_unit_logger
 
 if TYPE_CHECKING:
     from contextcore.sdk.config import ProjectBootstrapConfig
+    from contextcore.sdk.stream import FederatedToolCallContext
     from contextcore.security.protocols import AuthBackend
 
 logger = get_context_unit_logger(__name__)
@@ -71,7 +72,7 @@ def register_and_start(
     *,
     config: ProjectBootstrapConfig | None = None,
     prompt_map: dict[str, Any] | None = None,
-    tool_handler: Callable[[str, dict], dict] | None = None,
+    tool_handler: Callable[[str, dict, FederatedToolCallContext], dict] | None = None,
     background: bool = True,
     # Legacy params — used if config is not provided
     manifest_path: str = "",
@@ -87,7 +88,8 @@ def register_and_start(
             in one validated object. If not provided, falls back to
             manifest_path/router_url/project_id params.
         prompt_map: Maps prompt_ref strings to actual prompt values.
-        tool_handler: Project-provided callback: (tool_name, args_dict) -> result_dict.
+        tool_handler: Project-provided callback:
+            ``(tool_name, args_dict, auth_context) -> result_dict``.
         background: If True (default), run in a background daemon thread.
 
     Returns:
@@ -151,9 +153,14 @@ def register_and_start(
     # Resolve secrets via config (validated, not raw os.environ.get)
     resolved_secrets = config.resolve_secrets(manifest)
 
-    # Compile bundle locally — pass pre-resolved secrets
+    # Compile manifest into runtime bindings locally.
     generator = ArtifactGenerator(manifest)
     bundle = generator.generate_router_registration_bundle(resolved_secrets=resolved_secrets)
+    worker_bindings = generator.generate_worker_bindings()
+
+    from contextcore.sdk.identity import set_worker_bindings
+
+    set_worker_bindings(worker_bindings)
 
     if not bundle:
         logger.warning("Empty bundle — manifest has no router config")
@@ -178,9 +185,13 @@ def register_and_start(
     # Extract tool names for the stream executor
     tool_names = []
     if manifest.router and manifest.router.tools:
-        for tool in manifest.router.tools:
-            if tool.execution == "federated":
-                tool_names.append(tool.name)
+        for item in manifest.router.tools:
+            if hasattr(item, "tools"):
+                for t in item.tools:
+                    if t.execution == "federated" or item.execution == "federated":
+                        tool_names.append(t.name)
+            elif getattr(item, "execution", None) == "federated":
+                tool_names.append(item.name)
 
     backend = config.get_auth_backend()
 
@@ -377,7 +388,7 @@ def _bootstrap_loop(
     project_id: str,
     payload: dict,
     tool_names: list[str],
-    tool_handler: Callable[[str, dict], dict] | None,
+    tool_handler: Callable[[str, dict, FederatedToolCallContext], dict] | None,
     resolved_secrets: dict[str, str] | None = None,
     shield_enabled: bool = False,
     shield_url: str = "",

@@ -36,7 +36,7 @@ router:
   graph:
     id: "my-project"
     mode: "template"           # Use a built-in graph template
-    template: "sql_analytics"  # Available: sql_analytics, gardener, dispatcher, rag_retrieval
+    template: "sql_analytics"  # Available: sql_analytics, gardener, dispatcher, rag_retrieval, news_engine
 
     # ── Graph Nodes ──────────────────────────────────────────────
     # Each node is self-contained: model, prompt, PII — all declared here.

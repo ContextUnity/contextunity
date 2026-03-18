@@ -31,6 +31,7 @@ logger = get_context_unit_logger(__name__)
 _lock = threading.Lock()
 _project_id: str = ""
 _tenant_id: str = ""
+_worker_bindings: dict = {}
 
 
 def set_project_identity(*, project_id: str, tenant_id: str) -> None:
@@ -40,6 +41,18 @@ def set_project_identity(*, project_id: str, tenant_id: str) -> None:
         _project_id = project_id
         _tenant_id = tenant_id
     logger.debug("Project identity set: project_id=%s, tenant_id=%s", project_id, tenant_id)
+
+
+def set_worker_bindings(bindings: dict | None) -> None:
+    """Cache compiled worker bindings from manifest bootstrap."""
+    global _worker_bindings
+    with _lock:
+        _worker_bindings = dict(bindings or {})
+
+
+def get_worker_bindings() -> dict:
+    """Get cached worker bindings compiled from the manifest."""
+    return dict(_worker_bindings)
 
 
 def get_project_id() -> str:
@@ -60,10 +73,17 @@ def get_tenant_id() -> str:
 
 def _reset() -> None:
     """Reset identity — for testing only."""
-    global _project_id, _tenant_id
+    global _project_id, _tenant_id, _worker_bindings
     with _lock:
         _project_id = ""
         _tenant_id = ""
+        _worker_bindings = {}
 
 
-__all__ = ["get_project_id", "get_tenant_id", "set_project_identity"]
+__all__ = [
+    "get_project_id",
+    "get_tenant_id",
+    "get_worker_bindings",
+    "set_project_identity",
+    "set_worker_bindings",
+]

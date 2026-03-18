@@ -32,6 +32,9 @@ class Permissions:
     BRAIN_READ = "brain:read"
     BRAIN_WRITE = "brain:write"
     SHIELD_CHECK = "shield:check"
+    SHIELD_SESSION_TOKEN_ISSUE = "shield:session_token:issue"
+    SHIELD_PROJECT_KEY_READ = "shield:project_key:read"
+    SHIELD_PROJECT_KEY_ROTATE = "shield:project_key:rotate"
     ZERO_ALL = "zero:*"  # Wildcard — access to all Zero operations
     ZERO_ANONYMIZE = "zero:anonymize"
     ZERO_DEANONYMIZE = "zero:deanonymize"

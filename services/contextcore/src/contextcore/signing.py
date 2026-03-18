@@ -185,6 +185,11 @@ class HmacBackend:
         return self._project_id
 
     @property
+    def secret(self) -> str:
+        """Raw project secret (used only during SDK bootstrap)."""
+        return self._secret.decode()
+
+    @property
     def active_kid(self) -> str:
         return self._kid
 
@@ -206,7 +211,10 @@ class HmacBackend:
         parts = token_str.strip().split(".")
 
         if len(parts) == 3:
-            _kid, payload_b64, sig_b64 = parts
+            token_kid, payload_b64, sig_b64 = parts
+            if token_kid != self._kid:
+                logger.warning("Rejecting HMAC token with unexpected kid: %s", token_kid)
+                return None
         elif len(parts) == 2:
             payload_b64, sig_b64 = parts
         else:
@@ -227,14 +235,19 @@ class HmacBackend:
             return None
 
     def get_auth_metadata(self) -> list[tuple[str, str]]:
+        from .permissions import Permissions
         from .tokens import TokenBuilder
 
         token = TokenBuilder().mint_root(
             user_ctx={},
-            permissions=[],  # Will be overridden by manifest/default
+            permissions=[
+                Permissions.SHIELD_SESSION_TOKEN_ISSUE,
+                Permissions.SHIELD_PROJECT_KEY_ROTATE,
+            ],
             ttl_s=3600,
-            allowed_tenants=(),
+            allowed_tenants=(self._project_id,),
             user_id="system",
+            agent_id=f"project:{self._project_id}",
         )
 
         # Serialize logic (inline to avoid loop)
@@ -243,7 +256,9 @@ class HmacBackend:
         data = {
             "token_id": token.token_id,
             "permissions": list(token.permissions),
+            "allowed_tenants": list(token.allowed_tenants),
             "user_id": token.user_id,
+            "agent_id": token.agent_id,
             "user_namespace": token.user_namespace,
         }
         if token.exp_unix is not None:
@@ -267,16 +282,33 @@ def _request_session_token(project_id: str, shield_url: str, hmac_backend: HmacB
     Returns:
         tuple of (session_token_str, kid, expires_at_unix)
     """
-    from . import shield_pb2, shield_pb2_grpc
+    from . import shield_pb2_grpc
     from .grpc_utils import create_channel_sync
 
     channel = create_channel_sync(shield_url)
     try:
         stub = shield_pb2_grpc.ShieldServiceStub(channel)
         metadata = hmac_backend.get_auth_metadata()
-        req = shield_pb2.IssueSessionTokenRequest(project_id=project_id)
+
+        from google.protobuf.json_format import MessageToDict
+
+        from . import context_unit_pb2
+        from .sdk.context_unit import ContextUnit as PydanticUnit
+
+        unit = PydanticUnit(
+            payload={"project_id": project_id},
+            provenance=["core:issue_session_token"],
+        )
+        req = unit.to_protobuf(context_unit_pb2)
+
         resp = stub.IssueSessionToken(req, metadata=metadata, timeout=10.0)
-        return resp.session_token, resp.kid, resp.expires_at
+        resp_dict = MessageToDict(resp.payload)
+        session_token = resp_dict.get("session_token", "")
+        kid = resp_dict.get("kid", "")
+        expires_at = resp_dict.get("expires_at", 0.0)
+        if not session_token or not kid or not expires_at:
+            raise RuntimeError(f"Shield returned incomplete IssueSessionToken response for project '{project_id}'")
+        return session_token, kid, expires_at
     finally:
         channel.close()
 

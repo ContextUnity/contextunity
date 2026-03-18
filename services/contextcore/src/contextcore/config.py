@@ -123,6 +123,10 @@ class SharedConfig(BaseModel):
         default="localhost:50051",
         description="ContextBrain gRPC endpoint",
     )
+    shield_url: str = Field(
+        default="localhost:50054",
+        description="ContextShield gRPC endpoint",
+    )
 
     # Security — unified config, replaces per-service SecurityConfig
     security: SharedSecurityConfig = Field(
@@ -195,6 +199,7 @@ def load_shared_config_from_env() -> SharedConfig:
         grpc_host=os.getenv("GRPC_HOST", "localhost"),
         router_url=os.getenv("CONTEXTROUTER_GRPC_URL", "localhost:50051"),
         brain_url=os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051"),
+        shield_url=os.getenv("CONTEXTSHIELD_GRPC_URL", "localhost:50054"),
         security=security,
     )
 

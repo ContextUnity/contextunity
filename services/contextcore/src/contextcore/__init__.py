@@ -103,6 +103,7 @@ from .sdk import (
     BrainClient,
     ContextUnit,
     CotStep,
+    FederatedToolCallContext,
     RouterClient,
     SearchResult,
     SecurityScopes,
@@ -133,8 +134,10 @@ from .token_utils import (
     TokenMetadataInterceptor,
     create_grpc_metadata_with_token,
     create_http_headers_with_token,
+    extract_and_verify_token_from_http_request,
     extract_token_from_grpc_metadata,
     extract_token_from_http_request,
+    extract_token_string_from_http_request,
     parse_token_string,
     serialize_token,
 )
@@ -166,6 +169,7 @@ __all__ = [
     "CotStep",
     "UnitMetrics",
     "SearchResult",
+    "FederatedToolCallContext",
     # Exceptions
     "ContextUnityError",
     "ConfigurationError",
@@ -210,7 +214,9 @@ __all__ = [
     # Token utilities
     "extract_token_from_grpc_metadata",
     "create_grpc_metadata_with_token",
+    "extract_token_string_from_http_request",
     "extract_token_from_http_request",
+    "extract_and_verify_token_from_http_request",
     "create_http_headers_with_token",
     "TokenMetadataInterceptor",
     "serialize_token",

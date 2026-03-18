@@ -58,11 +58,19 @@ src/contextcore/
 ├── logging.py               ← setup_logging, get_context_unit_logger, safe_preview
 ├── interfaces.py            ← BaseTransformer, Transformer (ABC)
 │
-├── security.py              ← SecurityGuard
-├── signing.py               ← SigningBackend protocol, HmacBackend (stdlib-only)
-├── token_utils.py           ← Token extraction (gRPC/HTTP), serialization, forwarding
-├── discovery.py             ← ServiceInfo, register/deregister/discover via Redis
-├── exceptions.py            ← ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
+├── authz/                   ← Unified Authorization Engine
+│   ├── engine.py            ← authorize(), AuthzDecision, VerifiedAuthContext
+│   └── __init__.py          ← get_auth_context(), set_auth_context()
+│
+├── security/                ← Security Infrastructure
+│   ├── interceptors.py      ← ServicePermissionInterceptor (base for all services)
+│   ├── guard.py             ← SecurityGuard (legacy compat)
+│   └── __init__.py          ← check_permission, get_security_guard
+│
+├── permissions/             ← Permission Registry
+│   ├── constants.py         ← Permissions class, NAMESPACE_PROFILES
+│   ├── inheritance.py       ← PERMISSION_INHERITANCE, expand_permissions
+│   └── access.py            ← has_tool_access, has_graph_access, etc.
 │
 ├── brain_pb2.py             ← Generated: BrainService (17 RPCs)
 ├── commerce_pb2.py          ← Generated: CommerceService (8 RPCs)
@@ -243,27 +251,69 @@ check_tool_scope(perms, "sql", "write")             # "safe" | "confirm" | "deny
 
 ## Security Infrastructure
 
-### SecurityGuard (`security.py`)
+### Unified Authorization Engine (`authz/engine.py`)
 
-Unified security integration point that all gRPC services use:
+All authorization decisions go through a single `authorize()` function:
 
 ```python
-from contextcore import SecurityGuard, SecurityConfig
+from contextcore.authz import authorize, get_auth_context, VerifiedAuthContext
 
-guard = get_security_guard()
-
-# Validate token from gRPC metadata
-token = guard.validate_token(context)
-
-# Check input through AI firewall (auto-activates when contextshield is installed)
-result = await guard.check_input(text, token)
-if result.blocked:
-    # Request rejected by firewall
-    ...
+# In gRPC handler — get verified context from interceptor
+auth_ctx = get_auth_context()
+decision = authorize(
+    auth_ctx,
+    permission="brain:write",
+    tenant_id="traverse",
+    tool_name="sql",
+    service="brain",
+    rpc_name="Upsert",
+)
+if decision.denied:
+    context.abort(grpc.StatusCode.PERMISSION_DENIED, decision.reason)
 ```
 
-- **Token validation** — always available via contextcore
-- **Shield firewall** — auto-activates when `contextshield` is installed
+Checks performed in order:
+1. **Token expiry** — fail-closed if expired
+2. **Tenant binding** — verify token's `allowed_tenants` covers target tenant
+3. **Explicit permission** — check via inheritance-expanded permissions
+4. **Tool access** — wildcards (`tool:*`, `admin:all`) resolved
+5. **Graph access** — `graph:*` or `graph:{id}` check
+6. **Registration access** — `tools:register` or `tools:register:{project_id}`
+
+### ServicePermissionInterceptor (`security/interceptors.py`)
+
+Base interceptor class used by every gRPC service. Maps RPC methods
+to required permissions and creates `VerifiedAuthContext`:
+
+```python
+from contextcore.security import ServicePermissionInterceptor
+
+class BrainPermissionInterceptor(ServicePermissionInterceptor):
+    def __init__(self, *, shield_url: str = ""):
+        super().__init__(
+            RPC_PERMISSION_MAP,  # {"Search": "brain:read", ...}
+            service_name="Brain",
+            shield_url=shield_url,
+        )
+```
+
+Every service has its own interceptor:
+- `BrainPermissionInterceptor` — 17 RPCs
+- `RouterPermissionInterceptor` — 8 RPCs
+- `WorkerPermissionInterceptor` — 3 RPCs
+- `ShieldPermissionInterceptor` — 17 RPCs
+- `ZeroPermissionInterceptor` — 6 RPCs
+- `ViewPermissionInterceptor` — 18 RPCs
+
+All enforced by proto-driven parity tests that auto-fail when a new
+RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
+
+### SecurityGuard (legacy, `security/guard.py`)
+
+> **Deprecated in favor of `authorize()` engine + interceptors.**
+
+Still exists for backward compatibility but delegates to the new model
+internally. New code MUST use `authorize()` directly.
 
 ### Token Utilities (`token_utils.py`)
 
@@ -581,7 +631,9 @@ uv run pytest --cov=contextcore --cov-report=html
 | `permissions.py` | ~300 | Permission constants, access checkers, ToolPolicy |
 | `config.py` | ~330 | SharedConfig, SharedSecurityConfig, LogLevel |
 | `logging.py` | ~200 | Structured logging, secret redaction |
-| `security.py` | ~360 | SecurityGuard |
+| `authz/engine.py` | ~260 | authorize(), AuthzDecision, VerifiedAuthContext |
+| `security/interceptors.py` | ~200 | ServicePermissionInterceptor base class |
+| `security/guard.py` | ~360 | SecurityGuard (legacy compat) |
 | `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |

@@ -121,6 +121,21 @@ def test_reject_unmapped_federated_tools(minimal_nszu_payload):
     assert "must have executor_id" in str(exc.value)
 
 
+def test_reject_declarative_router_graph_mode(minimal_nszu_payload):
+    """Negative: v1alpha runtime no longer accepts declarative graph mode."""
+    minimal_nszu_payload["router"]["graph"] = {
+        "id": "nszu",
+        "mode": "declarative",
+        "nodes": [{"name": "planner", "type": "llm", "model": "openai/gpt-5-mini"}],
+        "edges": [{"from": "planner", "to": "planner"}],
+    }
+
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityProject(**minimal_nszu_payload)
+
+    assert "Input should be 'template'" in str(exc.value)
+
+
 def test_reject_worker_trigger_without_workflows(minimal_nszu_payload):
     """Negative: worker mode trigger-only requires workflows to be declared."""
     minimal_nszu_payload["services"]["worker"]["enabled"] = True
