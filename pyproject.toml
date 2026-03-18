@@ -31,6 +31,7 @@ dev = [
 testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
+addopts = ["--import-mode=importlib"]
 markers = [
     "integration: cross-service integration tests (deps: contextcore, optional live services)",
 ]
