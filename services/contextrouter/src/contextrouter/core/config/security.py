@@ -12,8 +12,8 @@ class SecurityPoliciesConfig(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    read_permission: str = Permissions.BRAIN_READ
-    write_permission: str = Permissions.BRAIN_WRITE
+    read_permission: str = Permissions.ROUTER_INVOKE
+    write_permission: str = Permissions.ROUTER_INVOKE
 
     # Default permissions granted to new tokens
     default_permissions: tuple[str, ...] = (

@@ -55,7 +55,9 @@ class BrainProvider(BaseProvider, IRead):
             self._channel = create_channel(self.endpoint)
             self._stub = brain_pb2_grpc.BrainServiceStub(self._channel)
 
-    @secured()
+    from contextcore.permissions import Permissions
+
+    @secured(permission=Permissions.BRAIN_READ)
     async def read(
         self,
         query: str,
