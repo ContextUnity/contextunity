@@ -7,11 +7,11 @@ from contextcore.permissions import (
     Permissions,
     expand_permissions,
 )
+from contextcore.security import check_permission
 from contextcore.security.interceptors import _extract_rpc_name
 from contextzero.service.interceptors import (
     RPC_PERMISSION_MAP,
     ZeroPermissionInterceptor,
-    check_zero_permission,
 )
 
 # ── Permission Constants ────────────────────────────────────────
@@ -133,7 +133,7 @@ class TestCheckZeroPermission:
             token_id="t1",
             permissions=(Permissions.ZERO_ANONYMIZE,),
         )
-        result = check_zero_permission(token, Permissions.ZERO_ANONYMIZE)
+        result = check_permission(token, Permissions.ZERO_ANONYMIZE)
         assert result is None
 
     def test_inherited_permission_allowed(self):
@@ -144,7 +144,7 @@ class TestCheckZeroPermission:
             token_id="t2",
             permissions=(Permissions.ZERO_ANONYMIZE,),
         )
-        result = check_zero_permission(token, Permissions.ZERO_DEANONYMIZE)
+        result = check_permission(token, Permissions.ZERO_DEANONYMIZE)
         assert result is None
 
     def test_missing_permission_denied(self):
@@ -154,7 +154,7 @@ class TestCheckZeroPermission:
             token_id="t3",
             permissions=(Permissions.BRAIN_READ,),
         )
-        result = check_zero_permission(token, Permissions.ZERO_ANONYMIZE)
+        result = check_permission(token, Permissions.ZERO_ANONYMIZE)
         assert result is not None
         assert "missing permission" in result
 
@@ -168,6 +168,40 @@ class TestZeroPermissionInterceptor:
     def test_instantiates(self):
         interceptor = ZeroPermissionInterceptor()
         assert interceptor._service_name == "Zero"
+
+# ── Proto-driven coverage ───────────────────────────────────────
+
+
+def _get_proto_rpc_names() -> set[str]:
+    """Extract all RPC method names from ZeroService descriptor."""
+    import contextcore.zero_pb2 as zero_pb2
+
+    service = zero_pb2.DESCRIPTOR.services_by_name.get("ZeroService")
+    if service is None:
+        raise RuntimeError("ZeroService not found in zero_pb2.DESCRIPTOR")
+    return {method.name for method in service.methods}
+
+
+class TestProtoPermissionCoverage:
+    """Proto-driven: every RPC in zero.proto must be in RPC_PERMISSION_MAP."""
+
+    def test_every_proto_method_in_map(self):
+        proto_methods = _get_proto_rpc_names()
+        missing = proto_methods - set(RPC_PERMISSION_MAP.keys())
+        assert not missing, (
+            f"These ZeroService RPCs are missing from RPC_PERMISSION_MAP: {sorted(missing)}"
+        )
+
+    def test_no_phantom_entries_in_map(self):
+        proto_methods = _get_proto_rpc_names()
+        phantom = set(RPC_PERMISSION_MAP.keys()) - proto_methods
+        assert not phantom, (
+            f"These RPC_PERMISSION_MAP entries have no matching proto RPC: {sorted(phantom)}"
+        )
+
+    def test_map_and_proto_in_sync(self):
+        proto_methods = _get_proto_rpc_names()
+        assert set(RPC_PERMISSION_MAP.keys()) == proto_methods
 
 
 # ── Helpers ─────────────────────────────────────────────────────

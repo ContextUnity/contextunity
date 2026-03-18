@@ -36,11 +36,14 @@ _ext_dirs_env = os.environ.get("CU_EXTERNAL_SCAN_DIRS", "")
 EXTERNAL_PROJECTS = [Path(p) for p in _ext_dirs_env.split(":") if p.strip() and Path(p.strip()).exists()]
 
 # Files that are ALLOWED to use raw pb2 constructors.
-# These are proto layer tests that verify protobuf field structure.
+# These are proto layer tests that verify protobuf field structure,
+# or the SDK bridge that implements to_protobuf/from_protobuf_bytes.
 ALLOWED_RAW_PB2_FILES = {
     # Tests verifying proto compilation (field existence checks)
     "services/contextcore/tests/test_protobuf.py",
     "services/contextrouter/tests/unit/test_service_contracts.py",
+    # SDK bridge: Pydantic ↔ protobuf (to_protobuf, from_protobuf_bytes)
+    "services/contextcore/src/contextcore/sdk/context_unit.py",
 }
 
 # Directories to skip
@@ -247,6 +250,8 @@ class TestContextUnitProtocolConformance:
         violations = []
 
         for filepath in self.all_files:
+            if _is_allowed(filepath):
+                continue
             try:
                 content = filepath.read_text(encoding="utf-8", errors="replace")
             except Exception:

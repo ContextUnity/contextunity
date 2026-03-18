@@ -12,7 +12,6 @@ from __future__ import annotations
 from contextcore.permissions import Permissions
 from contextcore.security import (
     ServicePermissionInterceptor,
-    check_permission,
 )
 
 # ── RPC → Permission mapping ──────────────────────────────────
@@ -25,11 +24,6 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "DestroySession": Permissions.ZERO_ANONYMIZE,
     "GetStats": Permissions.ZERO_AUDIT,
 }
-
-
-def check_zero_permission(token, required: str) -> str | None:
-    """Backward-compatible alias for ``check_permission``."""
-    return check_permission(token, required)
 
 
 class ZeroPermissionInterceptor(ServicePermissionInterceptor):
@@ -55,5 +49,4 @@ class ZeroPermissionInterceptor(ServicePermissionInterceptor):
 __all__ = [
     "ZeroPermissionInterceptor",
     "RPC_PERMISSION_MAP",
-    "check_zero_permission",
 ]

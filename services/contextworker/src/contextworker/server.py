@@ -34,7 +34,7 @@ async def serve() -> None:
     from .interceptors import WorkerPermissionInterceptor
 
     interceptors = list(get_security_interceptors())
-    interceptors.append(WorkerPermissionInterceptor())
+    interceptors.append(WorkerPermissionInterceptor(shield_url=config.shield_url))
 
     server = grpc.aio.server(
         interceptors=interceptors,
