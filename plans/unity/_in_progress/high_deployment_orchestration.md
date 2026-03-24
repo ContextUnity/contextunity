@@ -117,12 +117,12 @@ contextcore.discover_endpoints("brain", tenant_id="traverse")
 BrainClient(endpoint=chosen_endpoint)
 ```
 
-**SDK Enhancement: `SmartBrainClient`**
+**SDK Enhancement: `BrainClient`**
 
 ```python
 # contextcore/sdk/smart_client.py
 
-class SmartBrainClient(BrainClient):
+class BrainClient(BrainClient):
     """BrainClient with auto-discovery and failover."""
 
     def __init__(self, tenant_id: str, redis_url: str | None = None):
@@ -159,7 +159,7 @@ class SmartBrainClient(BrainClient):
                              │ discover_endpoints()
                     ┌────────▼────────────┐
                     │   Client / Project  │
-                    │  SmartBrainClient    │
+                    │  BrainClient    │
                     │  (round-robin /     │
                     │   weighted pick)     │
                     └─────────────────────┘
@@ -177,7 +177,7 @@ class SmartBrainClient(BrainClient):
 **gRPC-native client-side balancing** (for non-K8s):
 
 ```python
-# In SmartBrainClient or BrainClient factory
+# In BrainClient or BrainClient factory
 import grpc
 
 def _create_channel(endpoints: list[str]) -> grpc.aio.Channel:

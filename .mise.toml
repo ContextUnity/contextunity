@@ -5,3 +5,15 @@
 [tools]
 python = "3.13"
 uv = "latest"
+
+[tasks.mint-hmac]
+description = "Generate a new CU_PROJECT_SECRET for Open Source authentication"
+run = "uv run --directory services/contextcore python -m contextcore.cli.mint hmac"
+
+[tasks.mint-shield]
+description = "Generate a new SHIELD_MASTER_KEY for ContextShield Enterprise"
+run = "uv run --directory services/contextcore python -m contextcore.cli.mint shield"
+
+[tasks.mint-redis]
+description = "Generate a new REDIS_SECRET_KEY to encrypt project tokens in Redis"
+run = "uv run --directory services/contextcore python -m contextcore.cli.mint redis"

@@ -25,6 +25,7 @@ Guidance for AI agents and contributors working in the ContextUnity monorepo.
 - **Build/test**: From repo root, `uv sync` then `uv run pytest tests/` or `uv run --package contextrouter pytest`
 - **Run services**: `./infrastructure/scripts/start_contextunity_services.sh services` (Brain, Router, Worker). Set `PROJECTS_ROOT` if projects live in another repo (e.g. cu-projects).
 - **PyPI**: Build and publish per-service via `uv build` in each `services/<name>/`; see `infrastructure/` for deploy/publish scripts.
+- **Minting Security Keys**: Use `mise run mint-hmac` (for `CU_PROJECT_SECRET`), `mise run mint-shield` (for `SHIELD_MASTER_KEY`), and `mise run mint-redis` (for `REDIS_SECRET_KEY`). (These wrap `python -m contextcore.cli.mint <type>`).
 
 ## Agent governance
 
@@ -85,9 +86,9 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 
 - **ContextUnit Protocol** (NOT "Biscuit") — our native capability-based access control. `ContextToken` provides permissions, tenant isolation, TTL, and attenuation.
 - **SharedSecurityConfig** — unified security config in contextcore. Services MUST NOT define standalone `SecurityConfig` classes. Extend `SharedSecurityConfig` if service-specific fields are needed.
-- **SigningBackend** — auto-detected from env:
-  - `CU_PROJECT_SECRET` → `HmacBackend` (Open Source, stdlib only)
-  - `CONTEXTSHIELD_GRPC_URL` → `SessionTokenBackend` (Enterprise, Shield-signed, permissions controlled by Shield policy)
+- **SigningBackend** — auto-detected during bootstrap:
+  - `SessionTokenBackend` (Enterprise): If `services.shield.enabled` is `true` in `contextunity.project.yaml` and `CONTEXTSHIELD_GRPC_URL` is set, the system makes a gRPC request to Shield to obtain a ready-to-use Session Token and caches this backend.
+  - `HmacBackend` (Open Source): If Shield is absent but `CU_PROJECT_SECRET` is set, the classic HMAC backend is created.
 - **Permissions:** Open Source = self-declared in token. Enterprise = Shield policy.
 - Security always on. No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
 - **Singleton Backend:** `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (no args).

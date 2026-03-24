@@ -101,8 +101,8 @@ ContextUnity token enforcement is broken:
 #### Step 1.4: Add interceptor to Router
 - [x] ✅ **COMPLETED (2026-02-19)** — New `RouterPermissionInterceptor`
 - [x] `RPC_PERMISSION_MAP` covers all 7 RPCs:
-  - `ExecuteAgent`, `StreamAgent` → `router:invoke`
-  - `ExecuteDispatcher`, `StreamDispatcher` → `dispatcher:execute`
+  - `ExecuteAgent`, `StreamAgent` → `router:execute`
+  - `ExecuteDispatcher`, `StreamDispatcher` → `router:execute`
   - `RegisterTools`, `DeregisterTools`, `ToolExecutorStream` → `tools:register`
 - [x] Wired into `server.py` (reads `SECURITY_ENABLED` env var)
 - [x] 14 new tests pass

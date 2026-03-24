@@ -8,7 +8,7 @@ Analysis of colleague's recommendations for "Secure OpenClaw" implementation and
 
 1. **gRPC Service**: `ExecuteDispatcher` and `StreamDispatcher` methods exist
 2. **ContextUnit Protocol**: All requests/responses use ContextUnit
-3. **SecurityScopes**: Basic scope checking at service level (`dispatcher:execute`)
+3. **SecurityScopes**: Basic scope checking at service level (`router:execute`)
 4. **Tool Discovery**: Automatic tool discovery system
 5. **Redis Memory**: Memory tools for caching and session management
 

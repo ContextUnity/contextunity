@@ -312,7 +312,7 @@ class ChatConfig(AppConfig):
         from contextcore.sdk.bootstrap import register_and_start
 
         register_and_start(
-            config=config,
+            manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
             prompt_map={
                 "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
                 "src/chat/prompts.py::VERIFIER_PROMPT": VERIFIER_PROMPT,
@@ -326,7 +326,67 @@ That's it. No gRPC boilerplate, no stream executor, no Shield sync — the SDK h
 
 ---
 
-## Step 5: prompts.py
+## Step 6: Calling Router from the Project (Initiating AI Requests)
+
+When your Django views or background tasks need to start an AI agent, use the SDK's native `SyncRouterClient` or `RouterClient`. It encapsulates all gRPC channel lifecycle, `ContextToken` minting, and ecosystem tracing (Langfuse).
+
+```python
+# chat/views.py (or similar inside your project)
+from django.http import StreamingHttpResponse
+from contextcore.sdk.clients.router import SyncRouterClient
+from contextcore.sdk.streaming.heartbeat import stream_with_heartbeat
+from django.conf import settings
+
+def chat_send(request):
+    messages = [{"role": "user", "content": "Analyze my data"}]
+    user_id = str(request.user.id) if request.user.is_authenticated else "anonymous"
+
+    def _grpc_gen():
+        # SyncRouterClient automatically mints a Client ContextToken, 
+        # secures the gRPC channel, and resolves platform/tenant metadata.
+        with SyncRouterClient() as client:
+            yield from client.stream_agent(
+                graph_name=settings.CU_AGENT_ID,
+                payload={"messages": messages},
+                metadata={"caller_user": user_id}
+            )
+
+    def event_stream():
+        """Yield SSE chunks for the browser."""
+        # stream_with_heartbeat manages blocking gRPC streams and yields None 
+        # every 2s to prevent Nginx/browser timeout.
+        final_state = None
+        
+        for item in stream_with_heartbeat(_grpc_gen, timeout=2.0):
+            if item is None:
+                yield ": heartbeat\\n\\n"
+                continue
+                
+            event_type, event_data, e_metrics = item
+
+            if event_type == "progress":
+                yield f"event: status\\ndata: {event_data.get('node')}\\n\\n"
+            elif event_type == "result":
+                final_state = event_data
+            elif event_type == "done":
+                # Router sent explicit completion
+                break
+            elif event_type == "error":
+                yield f"data: {{'error': '{event_data}'}}\\n\\n"
+                return
+                
+        # Generator finished successfully, emit final payload
+        if final_state:
+            yield f"data: {final_state}\\n\\n"
+
+    return StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+```
+
+Because `SyncRouterClient` automatically handles AuthBackend resolution (HMAC vs Shield Session Tokens), the `caller_user` injection, and the PII processing scope, the SDK client stays perfectly Clean and framework-agnostic.
+
+---
+
+## Step 7: prompts.py
 
 ```python
 DB_SCHEMA = """

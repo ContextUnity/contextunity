@@ -19,11 +19,10 @@ description: ContextUnity security model — per-project signing (HMAC/Shield), 
 
 Security is **always enforced**. There is no toggle.
 
-| Mode | Env var | Signing | Permissions |
-|------|---------|---------|-------------|
+| Mode | Conf | Signing | Permissions |
+|------|------|---------|-------------|
 | **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
-| **Enterprise** | `CONTEXTSHIELD_GRPC_URL` | Ed25519 (Shield signs) | Shield policy controls |
-| Both set | Enterprise wins | Shield signs | Shield policy |
+| **Enterprise** | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
 
 **Removed:** `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`, `UnsignedBackend`, `EnforcementMode`.
 

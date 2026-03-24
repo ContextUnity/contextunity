@@ -378,7 +378,7 @@ Rules:
 Recommended direction:
 
 - keep service namespaces explicit:
-  - `router:invoke`
+  - `router:execute`
   - `brain:read`
   - `worker:submit`
   - `shield:put_secret`

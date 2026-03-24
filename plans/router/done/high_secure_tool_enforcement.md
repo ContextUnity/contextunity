@@ -27,7 +27,7 @@ including a security node.
 | 1 | NSZU `router_client.py` ×2 (L57, L151) | Token: `permissions=("tool:*", ...)` | Wildcard = all tools pass |
 | 2 | NSZU `stream_executor.py` (L173) | Token: `permissions=("tool:execute_medical_sql", "stream:executor")` | ✅ Fixed — specific permissions |
 | 3 | NSZU `apps.py` (L90) | Token: `permissions=("tools:register:nszu",)` | ✅ Fixed — project-specific registration |
-| 4 | Router `security.py` (L50) | `verify_read(token, "dispatcher:execute")` | ✅ gRPC boundary gate |
+| 4 | Router `security.py` (L50) | `verify_read(token, "router:execute")` | ✅ gRPC boundary gate |
 | 5 | Router `config/security.py` (L19–28) | `default_permissions` for internal RAG | ✅ Uses specific `tool:brain_search` etc. |
 | 6 | Router `dispatcher.py` `_resolve_allowed_tools()` | Extracts tool names from token → state | `[]` → all allowed 🚨 |
 | 7 | `security_guard_node` | Permission check per tool call | **Only used in dispatcher graph** 🚨 |

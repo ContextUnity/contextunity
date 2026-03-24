@@ -111,7 +111,7 @@ facts = await client.get_user_facts(
 
 ### Traces (agent execution logging)
 ```python
-from contextcore.sdk.brain.traces import TraceEntry
+from contextcore.sdk.clients.brain.traces import TraceEntry
 
 await client.log_trace(
     tenant_id="tenant_123",

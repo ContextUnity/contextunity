@@ -78,7 +78,7 @@ worker:gardener               # Worker workflow
 
 ## Authorization: ContextUnit Protocol (NOT Biscuit)
 - `token_id`: Unique identifier for audit trails
-- `permissions`: Capability strings (e.g., "catalog:read", "dispatcher:execute")
+- `permissions`: Capability strings (e.g., "catalog:read", "router:execute")
 - `allowed_tenants`: Tenant isolation — empty = admin (all tenants)
 - `exp_unix`: Expiration timestamp
 - **Attenuation**: `TokenBuilder.attenuate()` reduces permissions (no escalation)

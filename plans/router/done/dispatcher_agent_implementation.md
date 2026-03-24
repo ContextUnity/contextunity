@@ -186,7 +186,7 @@ result = await invoke_dispatcher(
 - `StreamDispatcher`: Streaming execution
 
 **Security**:
-- Requires `dispatcher:execute` read scope
+- Requires `router:execute` read scope
 - Validates SecurityScopes from ContextUnit
 - Returns errors as ContextUnit with provenance
 
@@ -210,7 +210,7 @@ All requests/responses use ContextUnit:
 
 ### Security Scopes
 
-**Required Scope**: `dispatcher:execute` (read)
+**Required Scope**: `router:execute` (read)
 
 **Example**:
 ```python
@@ -218,7 +218,7 @@ from contextcore import ContextUnit, SecurityScopes
 
 unit = ContextUnit(
     payload={...},
-    security=SecurityScopes(read=["dispatcher:execute"]),
+    security=SecurityScopes(read=["router:execute"]),
 )
 ```
 
