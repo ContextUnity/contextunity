@@ -206,6 +206,8 @@ class Config(BaseModel):
             self.openai.api_key = openai_key
         if openai_org := get_env("OPENAI_ORGANIZATION"):
             self.openai.organization = openai_org
+        if openai_embedding_model := get_env("OPENAI_EMBEDDING_MODEL"):
+            self.openai.embedding_model = openai_embedding_model
 
         # Local OpenAI-compatible servers (vLLM/Ollama)
         if v := get_env("LOCAL_OLLAMA_BASE_URL"):

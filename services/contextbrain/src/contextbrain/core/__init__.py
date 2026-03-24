@@ -15,7 +15,7 @@ import importlib
 import types
 
 # Note: registry is imported dynamically via __getattr__ to avoid circular imports
-from contextcore import ContextUnit
+from contextcore import ContextToken, ContextUnit, TokenBuilder
 
 from contextbrain.core.config import (
     Config,
@@ -35,7 +35,6 @@ from contextbrain.core.interfaces import (
 )
 from contextbrain.core.models import Citation, RetrievedDoc
 from contextbrain.core.registry import agent_registry, graph_registry
-from contextbrain.core.tokens import AccessManager, ContextToken, TokenBuilder
 
 # UserCtx moved or removed - check if needed
 # from contextbrain.core.types import UserCtx
@@ -61,7 +60,6 @@ __all__ = [
     "graph_registry",  # Direct access for compatibility
     "registry",  # Access via contextbrain.core.registry
     # Security
-    "AccessManager",
     "ContextToken",
     "TokenBuilder",
     # Models

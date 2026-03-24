@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextcore import ContextUnit
+from contextcore import ContextToken, ContextUnit
 
 from contextbrain.core import get_core_config
 from contextbrain.core.interfaces import BaseProvider, IRead, IWrite
 from contextbrain.core.models import RetrievedDoc
-from contextbrain.core.tokens import AccessManager, ContextToken
 from contextbrain.core.types import coerce_struct_data
 
 # NOTE: Router-specific logic (model_registry, get_rag_retrieval_settings) removed.
@@ -43,7 +42,6 @@ def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
 class PostgresProvider(BaseProvider, IRead, IWrite):
     def __init__(self, *, store: PostgresKnowledgeStore | None = None) -> None:
         cfg = get_core_config()
-        self._access = AccessManager.from_core_config()
         if store is not None:
             self._store = store
         else:
@@ -68,8 +66,6 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         NOTE: This is a simplified version for brain. Full retrieval logic
         (reranking, fusion, etc.) belongs in router.
         """
-        self._access.verify_read(token)
-
         tenant_id = (filters or {}).get("tenant_id")
         if not tenant_id:
             raise PermissionError("tenant_id is required for Postgres retrieval")
@@ -83,7 +79,6 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         )
 
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
-        self._access.verify_unit_write(data, token)
         payload = data.payload or {}
         content = payload.get("content")
         if isinstance(content, RetrievedDoc):

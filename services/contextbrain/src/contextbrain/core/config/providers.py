@@ -37,6 +37,7 @@ class OpenAIConfig(BaseModel):
 
     api_key: str = ""
     organization: str | None = None
+    embedding_model: str | None = None
 
 
 class LocalOpenAIConfig(BaseModel):

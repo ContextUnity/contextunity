@@ -11,7 +11,6 @@ from contextcore import (
     load_shared_config_from_env,
     setup_logging,
 )
-from contextcore.security import get_security_interceptors
 
 from .brain_service import BrainService
 from .commerce_service import HAS_COMMERCE
@@ -40,7 +39,7 @@ async def serve():
     # Build interceptor list: security + domain permission checks
     from .interceptors import BrainPermissionInterceptor
 
-    interceptors = list(get_security_interceptors())
+    interceptors = []
     interceptors.append(BrainPermissionInterceptor(shield_url=config.shield_url))
 
     server = grpc.aio.server(
