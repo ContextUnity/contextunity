@@ -99,7 +99,7 @@ class TestDelegationChain:
 
         # Router creates root
         root = chain.mint_root(
-            permissions=["dispatcher:execute", "brain:read", "brain:write"],
+            permissions=["router:execute", "brain:read", "brain:write"],
             allowed_tenants=["traverse"],
             ttl=3600,
         )

@@ -284,9 +284,10 @@ class ComplianceChecker:
 
     def _check_signing_enabled(self, standard: str) -> ComplianceFinding:
         """Check if token signing is enabled."""
-        import os
 
-        secret = os.getenv("CU_PROJECT_SECRET")
+        from contextcore.config import get_core_config
+
+        secret = get_core_config().security.project_secret
         return ComplianceFinding(
             check_id=f"{standard.upper()}-SIGN",
             standard=ComplianceStandard(standard),
@@ -298,9 +299,10 @@ class ComplianceChecker:
     def _check_audit_logging(self, standard: str) -> ComplianceFinding:
         """Check if audit logging is configured."""
         # SHIELD_AUDIT_LOG_PATH is Shield-specific, not in SharedConfig — check via known var
-        import os
 
-        audit_path = os.environ.get("SHIELD_AUDIT_LOG_PATH")  # Shield-specific extension
+        from contextshield.config import load_shield_config
+
+        audit_path = getattr(load_shield_config(), "shield_audit_log_path", "")
         return ComplianceFinding(
             check_id=f"{standard.upper()}-AUDIT",
             standard=ComplianceStandard(standard),
@@ -311,9 +313,10 @@ class ComplianceChecker:
 
     def _check_key_management(self, standard: str) -> ComplianceFinding:
         """Check key file permissions (now managed via CU_PROJECT_SECRET)."""
-        import os
 
-        has_secret = bool(os.getenv("CU_PROJECT_SECRET"))
+        from contextcore.config import get_core_config
+
+        has_secret = bool(get_core_config().security.project_secret)
         return ComplianceFinding(
             check_id=f"{standard.upper()}-KEYMGMT",
             standard=ComplianceStandard(standard),

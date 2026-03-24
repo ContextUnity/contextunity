@@ -30,7 +30,7 @@ class TestEd25519Signing:
 
         token = ContextToken(
             token_id="secure123",
-            permissions=("dispatcher:execute", "brain:read"),
+            permissions=("router:execute", "brain:read"),
             allowed_tenants=("traverse",),
             exp_unix=9999999999.0,
         )
@@ -40,7 +40,7 @@ class TestEd25519Signing:
         parsed = verify_token_string(signed, verifier_backend=verifier)
         assert parsed is not None
         assert parsed.token_id == "secure123"
-        assert parsed.permissions == ("dispatcher:execute", "brain:read")
+        assert parsed.permissions == ("router:execute", "brain:read")
         assert parsed.allowed_tenants == ("traverse",)
         assert parsed.exp_unix == 9999999999.0
 
@@ -70,7 +70,7 @@ class TestEd25519Signing:
 
         token = ContextToken(
             token_id="legit",
-            permissions=("dispatcher:execute",),
+            permissions=("router:execute",),
             allowed_tenants=("traverse",),
         )
         signed = serialize_token(token, backend=signer)
@@ -99,7 +99,7 @@ class TestEd25519Signing:
 
         token = ContextToken(
             token_id="test",
-            permissions=("dispatcher:execute",),
+            permissions=("router:execute",),
         )
         signed = serialize_token(token, backend=signer)
 

@@ -183,15 +183,18 @@ Tools are auto-registered when `contextshield` is installed:
 
 Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_URL`).
 
-### As Middleware
+### As Inline Firewall via gRPC (Router Integration)
 
-Pre-LLM guard in Router request pipeline:
+ContextRouter invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
+This allows the Router to enforce security without loading validators into its local memory.
 
 ```python
-from contextshield import ShieldMiddleware, MiddlewareConfig
+# contextrouter/service/shield_check.py
+# The caller's end-user token is propagated directly to Shield (SPOT pattern)
+resp = await stub.Scan(req, metadata=_shield_metadata())
 
-middleware = ShieldMiddleware(config=MiddlewareConfig())
-result: MiddlewareResult = middleware.process(request)
+# Shield allows 'router:execute' tokens to be scanned
+# because of the 'shield:check' inheritance mapped in contextcore
 ```
 
 ---
@@ -222,7 +225,7 @@ Environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
-| `SHIELD_DB_PATH` | `/opt/contextshield/data/shield.db` | Path to Shield's local database |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
 | `CONTEXTSHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
 | `CONTEXTSHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
 | `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |

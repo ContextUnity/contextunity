@@ -118,7 +118,6 @@ class Ed25519Backend:
         """Verify Ed25519 signature and return payload.
 
         Format: kid.payload_b64.signature_b64 (3 parts)
-        Also supports legacy 2-part format: payload_b64.signature_b64
 
         Args:
             token_str: serialized token string
@@ -135,12 +134,10 @@ class Ed25519Backend:
 
         parts = token_str.strip().split(".")
 
-        if len(parts) == 3:
-            kid, payload_b64, sig_b64 = parts
-        elif len(parts) == 2:
-            payload_b64, sig_b64 = parts
-        else:
+        if len(parts) != 3:
             return None
+
+        kid, payload_b64, sig_b64 = parts
 
         if not sig_b64:
             # Empty signature — unsigned token

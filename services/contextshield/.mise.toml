@@ -49,25 +49,29 @@ run = "uv run python -m contextshield --service"
 # Security CLI (contextctl)
 # =============================================================================
 
-[tasks.keygen]
-description = "Generate Ed25519 keypair for signing"
-run = "uv run contextctl keygen --out keys/"
+[tasks.project-create]
+description = "Create a new project identity and ED25519 keys (e.g. mise run project-create <project_id>)"
+run = "uv run contextctl project-create"
 
-[tasks.mint]
-description = "Mint a ContextToken (e.g., mise run mint -- --permissions 'read:*' --ttl 3600)"
-run = "uv run contextctl mint"
+[tasks.project-sync]
+description = "Parse project manifest and sync permissions automatically (e.g. mise run project-sync <path>)"
+run = "uv run contextctl project-sync"
 
-[tasks.verify]
-description = "Verify a ContextToken (e.g., mise run verify -- --token 'kid.payload.sig')"
-run = "uv run contextctl verify"
+[tasks.project-list]
+description = "List all registered projects in Shield DB"
+run = "uv run contextctl project-list"
 
-[tasks.rotate]
-description = "Rotate signing keys (e.g., mise run rotate -- --old-kid key-001 --new-kid key-002)"
-run = "uv run contextctl rotate --out keys/"
+[tasks.project-rotate]
+description = "Rotate keys for an existing project (e.g. mise run project-rotate <project_id>)"
+run = "uv run contextctl project-rotate"
 
-[tasks.status]
-description = "Show security infrastructure status"
-run = "uv run contextctl status"
+[tasks.project-delete]
+description = "Delete a project from Shield DB (e.g. mise run project-delete <project_id>)"
+run = "uv run contextctl project-delete"
+
+[tasks.project-policy]
+description = "Manage token policies for a project"
+run = "uv run contextctl project-policy"
 
 [tasks.compliance]
 description = "Run compliance checks (SOC2, HIPAA, GDPR)"

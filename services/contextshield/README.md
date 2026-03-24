@@ -173,7 +173,7 @@ contextshield/
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
-| `SHIELD_DB_PATH` | `/opt/contextshield/data/shield.db` | Path to Shield's local database |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
 | `SHIELD_SIGNING_KEY_ID` | `ed25519-001` | Active key identifier |
 | `SHIELD_PRIVATE_KEY_PATH` | — | Path to Ed25519 private key |
 | `SHIELD_PUBLIC_KEY_PATH` | — | Path to Ed25519 public key |

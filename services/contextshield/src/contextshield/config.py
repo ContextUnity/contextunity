@@ -52,12 +52,16 @@ class ShieldConfig(SharedConfig):
 
     # PKI Database
     shield_db_path: str = Field(
-        default="/opt/contextshield/data/shield.db",
+        default="data/shield.db",
         description="Path to Shield's SQLite PKI database",
     )
     shield_master_key: str = Field(
         default="",
         description="Fernet key for encrypting private keys at rest",
+    )
+    shield_audit_log_path: str = Field(
+        default="",
+        description="Path to compliance audit log files",
     )
 
     @field_validator("shield_encryption_key")
@@ -80,8 +84,9 @@ def load_shield_config() -> ShieldConfig:
         shield_encryption_backend=os.getenv("SHIELD_ENCRYPTION_BACKEND", "fernet"),
         shield_encryption_key=os.getenv("SHIELD_ENCRYPTION_KEY", ""),
         shield_secret_acl_path=os.getenv("SHIELD_SECRET_ACL_PATH", ""),
-        shield_db_path=os.getenv("SHIELD_DB_PATH", "/opt/contextshield/data/shield.db"),
+        shield_db_path=os.getenv("SHIELD_DB_PATH", "data/shield.db"),
         shield_master_key=os.getenv("SHIELD_MASTER_KEY", ""),
+        shield_audit_log_path=os.getenv("SHIELD_AUDIT_LOG_PATH", ""),
     )
 
 
