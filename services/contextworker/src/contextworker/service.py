@@ -29,7 +29,6 @@ def parse_unit(request) -> ContextUnit:
 def _get_verified_token(context):
     """Get the verified token from VerifiedAuthContext (set by interceptor).
 
-    Falls back to legacy extraction for backward compatibility.
     Always fail-closed: no token = abort UNAUTHENTICATED.
 
     Returns:

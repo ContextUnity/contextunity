@@ -16,7 +16,6 @@ Config keys:
 """
 
 import http.cookiejar
-import os
 import re
 import urllib.error
 import urllib.parse
@@ -49,8 +48,10 @@ class FormLoginFetcher(BaseFetcher):
         username_env = self.config.get("username_env", "COMMON_USERNAME")
         password_env = self.config.get("password_env", "")
 
-        username = os.getenv(username_env, "")
-        password = os.getenv(password_env, "")
+        from django.conf import settings
+
+        username = getattr(settings, username_env, "")
+        password = getattr(settings, password_env, "")
 
         if not password:
             raise ValueError(f"Password not configured. Set {password_env} environment variable.")

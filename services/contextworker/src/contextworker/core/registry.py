@@ -111,9 +111,10 @@ class WorkerRegistry:
         ]
 
         # Prepend dynamic modules from env (highest priority)
-        import os
 
-        if env_modules := os.getenv("WORKER_MODULES"):
+        from contextworker.config import get_config
+
+        if env_modules := get_config().worker_modules:
             custom = [m.strip() for m in env_modules.split(",") if m.strip()]
             KNOWN_PACKAGES = custom + KNOWN_PACKAGES
 

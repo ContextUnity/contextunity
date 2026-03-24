@@ -63,64 +63,12 @@ def traces_search(request):
         meta = t.get("metadata") or {}
         model_key = meta.get("model_key", "")
 
-        # If no top-level usage, try to sum from nested steps (backward compatibility)
-        calculated_usd = 0.0
-        if total == 0:
-            import re
-
-            steps = meta.get("steps", [])
-
-            def count_steps_tokens(node_list):
-                nonlocal inp, out, total, calculated_usd
-                for step in node_list:
-                    step_in = step.get("tokens_in", 0)
-                    step_out = step.get("tokens_out", 0)
-                    step_tok = step.get("tokens", 0)
-
-                    if not step_in and not step_out and not step_tok:
-                        res_str = step.get("result_json", "")
-                        if res_str and isinstance(res_str, str):
-                            m_in = re.search(
-                                r"['\"]?(?:input|prompt)_tokens['\"]?\s*:\s*(\d+)", res_str
-                            )
-                            m_out = re.search(
-                                r"['\"]?(?:output|completion)_tokens['\"]?\s*:\s*(\d+)", res_str
-                            )
-                            if m_in or m_out:
-                                step_in = int(m_in.group(1)) if m_in else 0
-                                step_out = int(m_out.group(1)) if m_out else 0
-
-                    if step_in or step_out:
-                        inp += step_in
-                        out += step_out
-                        total += step_in + step_out
-                        if not step.get("is_group"):
-                            calculated_usd += brain_db.estimate_trace_cost(
-                                {
-                                    "token_usage": {
-                                        "input_tokens": step_in,
-                                        "output_tokens": step_out,
-                                    },
-                                    "metadata": {"model_key": model_key},
-                                }
-                            )
-                    elif step_tok and isinstance(step_tok, int):
-                        total += step_tok
-
-                    if step.get("children"):
-                        count_steps_tokens(step["children"])
-
-            count_steps_tokens(steps)
-
         t["tokens_display"] = f"{total:,}" if total else ""
         t["tokens_detail"] = f"{inp:,} in / {out:,} out" if total and (inp or out) else ""
 
         # Cost estimation
-        if calculated_usd > 0:
-            t["cost_usd"] = f"{calculated_usd:.6f}"
-        else:
-            est = brain_db.estimate_trace_cost(t)
-            t["cost_usd"] = f"{est:.6f}" if est > 0 else ""
+        est = brain_db.estimate_trace_cost(t)
+        t["cost_usd"] = f"{est:.6f}" if est > 0 else ""
 
         t["model_key"] = model_key
         t["platform"] = meta.get("platform", "")
@@ -239,7 +187,7 @@ def trace_detail(request, trace_id):
 
         # Provenance — ContextUnit data journey labels
         # Stored in metadata.provenance or trace.provenance (list of strings like
-        # "contextmed:chat", "router:dispatcher:execute", "sdk:brain_client:log_trace")
+        # "contextmed:chat", "router:router:execute", "sdk:brain_client:log_trace")
         provenance = meta.get("provenance") or trace.get("provenance")
         if isinstance(provenance, list) and provenance:
             trace["provenance"] = provenance
@@ -278,18 +226,6 @@ def trace_detail(request, trace_id):
                             except Exception:
                                 pass  # Keep original string
 
-                # Backward compatibility: extract tokens from old AIMessage repr strings
-                if not s.get("tokens_in") and not s.get("tokens_out") and not s.get("tokens"):
-                    import re
-
-                    res_str = s.get("result_json", "")
-                    m_in = re.search(r"['\"]?(?:input|prompt)_tokens['\"]?\s*:\s*(\d+)", res_str)
-                    m_out = re.search(
-                        r"['\"]?(?:output|completion)_tokens['\"]?\s*:\s*(\d+)", res_str
-                    )
-                    if m_in or m_out:
-                        s["tokens_in"] = int(m_in.group(1)) if m_in else 0
-                        s["tokens_out"] = int(m_out.group(1)) if m_out else 0
                 # Tokens and Costs for UI
                 in_tok = s.get("tokens_in", 0)
                 out_tok = s.get("tokens_out", 0)
@@ -377,10 +313,6 @@ def trace_detail(request, trace_id):
             if "query" in args:
                 trace["user_prompt"] = args["query"][:500]
                 break
-
-        # Keep old tool_calls for backward compat (iteration markers)
-        for idx, tc in enumerate(tool_calls):
-            tc["index"] = idx + 1
 
         # Build filtered metadata — only keys NOT already shown elsewhere
         _shown_keys = {

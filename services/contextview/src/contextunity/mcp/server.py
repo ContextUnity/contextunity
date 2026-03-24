@@ -41,11 +41,11 @@ mcp = FastMCP(
 
 def _get_brain_client():
     """Create a BrainClient connected to the configured Brain endpoint."""
-    from contextcore import SmartBrainClient
+    from contextcore import BrainClient
 
     from contextunity.core.brain_token import get_brain_service_token
 
-    return SmartBrainClient(tenant_id=None, token=get_brain_service_token())
+    return BrainClient(tenant_id=None, token=get_brain_service_token())
 
 
 # ============================================================================

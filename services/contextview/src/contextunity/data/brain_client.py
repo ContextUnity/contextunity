@@ -33,11 +33,11 @@ class BrainDataClient:
             key_prefix: Prefix for cache keys
             tenant_id: Tenant to discover (if None, discovers shared/any)
         """
-        from contextcore import SmartBrainClient
+        from contextcore import BrainClient
 
         from contextunity.core.brain_token import get_brain_service_token
 
-        self.brain = SmartBrainClient(
+        self.brain = BrainClient(
             tenant_id=tenant_id,
             redis_url=redis_url,
             host=brain_endpoint if brain_endpoint else None,

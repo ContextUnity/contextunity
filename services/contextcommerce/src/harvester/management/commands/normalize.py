@@ -11,7 +11,6 @@ Usage:
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from contextcore import get_context_unit_logger
@@ -60,8 +59,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--project",
             type=str,
-            default=os.getenv("PROJECT_DIR", ""),
-            help="Project directory (default: PROJECT_DIR env)",
+            default=None,
+            help="Project directory (default: settings.PROJECT_DIR)",
         )
         parser.add_argument(
             "--dry-run",
@@ -78,6 +77,11 @@ class Command(BaseCommand):
         batch_size = options["batch"]
         project_dir = options.get("project")
         dry_run = options.get("dry_run")
+
+        from django.conf import settings
+
+        if not project_dir:
+            project_dir = getattr(settings, "PROJECT_DIR", "")
 
         if not brand and not dealer and not normalize_all:
             self.stderr.write(self.style.ERROR("Specify --brand <name>, --dealer <code>, or --all"))
@@ -122,7 +126,9 @@ class Command(BaseCommand):
                     return path
 
         # Try HARVESTER_CONFIG_DIR env
-        config_dir = os.getenv("HARVESTER_CONFIG_DIR")
+        from django.conf import settings
+
+        config_dir = getattr(settings, "HARVESTER_CONFIG_DIR", "")
         if config_dir:
             metadata = Path(config_dir).parent / "metadata"
             if metadata.exists():

@@ -1,7 +1,7 @@
 """Centralized service endpoint resolution for ContextCommerce.
 
 All service code must use get_brain_endpoint()
-instead of os.getenv() or settings.
+instead of os env get or settings.
 Endpoints are resolved once at first call (settings → env → Redis auto-discovery → default).
 """
 

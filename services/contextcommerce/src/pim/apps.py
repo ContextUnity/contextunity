@@ -223,12 +223,11 @@ class PimConfig(AppConfig):
             try:
                 stub = router_pb2_grpc.RouterServiceStub(channel)
                 unit = ContextUnit(
-                    payload=payload,
-                    provenance=["contextcommerce:register_tools"],
-                    security=SecurityScopes(write=[f"tools:register:{project_id}"]),
+                    payload={"bundle": payload},
+                    provenance=["contextcommerce:register_manifest"],
                 )
                 pb = unit.to_protobuf(context_unit_pb2)
-                response = stub.RegisterTools(pb, metadata=metadata, wait_for_ready=True, timeout=15)
+                response = stub.RegisterManifest(pb, metadata=metadata, wait_for_ready=True, timeout=15)
 
                 result = dict(response.payload)
                 tool_names = [t["name"] for t in payload["tools"]]

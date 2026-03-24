@@ -8,7 +8,6 @@ Config keys:
     api_key_param: str - query parameter name (default: "key")
 """
 
-import os
 import time
 import urllib.error
 import urllib.parse
@@ -42,7 +41,9 @@ class ApiKeyFetcher(BaseFetcher):
         api_key_env = self.config.get("api_key_env", "")
         api_key_param = self.config.get("api_key_param", "key")
 
-        api_key = os.getenv(api_key_env, "")
+        from django.conf import settings
+
+        api_key = getattr(settings, api_key_env, "")
         if not api_key:
             raise ValueError(f"API key not configured. Set {api_key_env} environment variable.")
 

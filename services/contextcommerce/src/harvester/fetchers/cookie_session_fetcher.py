@@ -12,7 +12,6 @@ Config keys:
     extract_format: str - file type to extract from ZIP ("xls", "xml", etc.)
 """
 
-import os
 import zipfile
 from pathlib import Path
 from typing import Optional
@@ -45,7 +44,8 @@ class CookieSessionFetcher(BaseFetcher):
         # Try Dealer DB credential first, then env var
         cookie_value = self._get_cookie_from_db(dealer_code)
         if not cookie_value:
-            cookie_value = os.getenv(cookie_env, "")
+            from django.conf import settings
+        cookie_value = getattr(settings, cookie_env, "")
         if not cookie_value:
             raise ValueError(
                 f"Session cookie not configured. Set {cookie_env} environment variable "

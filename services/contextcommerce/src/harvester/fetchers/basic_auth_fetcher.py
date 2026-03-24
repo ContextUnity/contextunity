@@ -9,7 +9,6 @@ Config keys:
 """
 
 import base64
-import os
 import time
 import urllib.error
 import urllib.request
@@ -45,8 +44,10 @@ class BasicAuthFetcher(BaseFetcher):
         username_env = self.config.get("username_env", "COMMON_USERNAME")
         password_env = self.config.get("password_env", "")
 
-        username = os.getenv(username_env, "")
-        password = os.getenv(password_env, "")
+        from django.conf import settings
+
+        username = getattr(settings, username_env, "")
+        password = getattr(settings, password_env, "")
 
         if not username or not password:
             raise ValueError(

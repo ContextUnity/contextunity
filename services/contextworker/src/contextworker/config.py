@@ -46,6 +46,18 @@ class WorkerConfig(BaseSettings):
         description="Worker gRPC port",
         validation_alias="WORKER_PORT",
     )
+    worker_instance_name: str = Field(
+        default="default",
+        validation_alias="WORKER_INSTANCE_NAME",
+    )
+    worker_tenants: str = Field(
+        default="",
+        validation_alias="WORKER_TENANTS",
+    )
+    worker_modules: str = Field(
+        default="",
+        validation_alias="WORKER_MODULES",
+    )
 
     # Logging
     log_level: str = Field(default="INFO")

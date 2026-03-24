@@ -85,7 +85,7 @@ AGENTS = [
         "config": {},
     },
     # NOTE: External project agents (e.g. NSZU, Traverse) self-register
-    # dynamically via Router's RegisterTools gRPC call on project startup.
+    # dynamically via Router's RegisterManifest gRPC call on project startup.
     # Do NOT add project-specific entries here — this file must stay platform-agnostic.
 ]
 

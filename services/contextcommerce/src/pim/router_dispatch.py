@@ -16,7 +16,7 @@ from contextcore import get_context_unit_logger
 logger = get_context_unit_logger(__name__)
 
 # Standard permissions for Commerce → Router graph dispatch
-_COMMERCE_PERMISSIONS = ("agent:execute", "router:invoke", "dispatcher:execute")
+_COMMERCE_PERMISSIONS = ("router:execute",)
 _TOKEN_TTL_S = 3600
 
 
