@@ -182,8 +182,8 @@ def _get_or_create_client(ctx: LangfuseRequestCtx | None) -> object | None:
         import os
 
         service_name = cfg.langfuse.service_name
-        if service_name and not os.environ.get("OTEL_SERVICE_NAME"):
-            os.environ["OTEL_SERVICE_NAME"] = service_name
+        if service_name:
+            os.environ.setdefault("OTEL_SERVICE_NAME", service_name)
         _ensure_threading_instrumented()
 
     try:

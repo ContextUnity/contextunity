@@ -372,7 +372,7 @@ def discover_all_tools() -> list[SecureTool]:
             secure_tools.append(t)
         else:
             wrapped = SecureTool.wrap(t)
-            logger.warning(
+            logger.debug(
                 "Tool '%s' discovered as raw BaseTool — auto-wrapped to SecureTool",
                 t.name,
             )

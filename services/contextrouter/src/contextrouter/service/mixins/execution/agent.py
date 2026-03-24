@@ -19,6 +19,7 @@ from contextrouter.service.decorators import grpc_error_handler, grpc_stream_err
 from contextrouter.service.helpers import make_response, parse_unit
 from contextrouter.service.payloads import ExecuteAgentPayload
 from contextrouter.service.security import sanitize_for_struct, validate_dispatcher_access
+from contextrouter.service.shield_check import check_user_input
 
 from .helpers import (
     _resolve_tenant_id,
@@ -58,7 +59,7 @@ class AgentExecutionMixin:
         metadata = {}
 
         if last_user_msg:
-            guard_result = await self._guard.check_input(
+            guard_result = await check_user_input(
                 last_user_msg,
                 request_id=str(unit.trace_id),
                 tenant=tenant_id,
@@ -179,7 +180,7 @@ class AgentExecutionMixin:
         metadata = {}
 
         if last_user_msg:
-            guard_result = await self._guard.check_input(
+            guard_result = await check_user_input(
                 last_user_msg,
                 request_id=str(unit.trace_id),
                 tenant=tenant_id,

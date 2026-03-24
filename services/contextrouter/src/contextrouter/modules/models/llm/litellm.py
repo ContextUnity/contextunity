@@ -26,8 +26,9 @@ from __future__ import annotations
 
 from typing import AsyncIterator
 
+from contextcore.tokens import ContextToken
+
 from contextrouter.core import Config
-from contextrouter.core.tokens import ContextToken
 
 from ..base import BaseModel
 from ..registry import model_registry

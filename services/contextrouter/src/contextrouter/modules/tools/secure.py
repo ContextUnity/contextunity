@@ -79,7 +79,7 @@ class SecureTool(BaseTool):
 
     # Tenant binding — if set, the tool can only be executed by tokens
     # that include this tenant in their ``allowed_tenants``.
-    # Set during registration (project_id from RegisterTools payload).
+    # Set during registration (project_id from RegisterManifest payload).
     # Empty string = no tenant restriction (internal Router tools).
     bound_tenant: str = ""
 

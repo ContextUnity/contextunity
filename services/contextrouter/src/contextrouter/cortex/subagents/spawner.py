@@ -57,20 +57,6 @@ class IsolationContext:
             subagent_id=data.get("subagent_id", ""),
         )
 
-    def to_context_unit(self) -> ContextUnit:
-        """Convert to ContextUnit for gRPC calls."""
-        from contextcore import SecurityScopes
-
-        return ContextUnit(
-            payload={},
-            provenance=[f"subagent:{self.subagent_id}"],
-            security=SecurityScopes(
-                read=[f"tenant:{self.tenant_id}:read"] if self.tenant_id else [],
-                write=[f"tenant:{self.tenant_id}:write"] if self.tenant_id else [],
-            ),
-            trace_id=self.trace_id,
-        )
-
 
 class SubAgentSpawner:
     """Spawns sub-agents for task execution."""

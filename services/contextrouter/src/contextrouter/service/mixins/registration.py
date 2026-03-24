@@ -8,7 +8,6 @@ from contextcore import get_context_unit_logger
 
 from contextrouter.service.decorators import grpc_error_handler
 from contextrouter.service.helpers import make_response, parse_unit
-from contextrouter.service.payloads import DeregisterToolsPayload, RegisterToolsPayload
 from contextrouter.service.tool_factory import create_tool_from_config
 
 logger = get_context_unit_logger(__name__)
@@ -32,46 +31,6 @@ def _extract_registration_token_string(context) -> str:
         return auth_header[7:].strip()
 
     return ""
-
-
-async def _fetch_registration_public_key(
-    project_id: str, kid: str, shield_url: str
-) -> tuple[str, str]:
-    """Fetch a project's public key directly from Shield during bootstrap."""
-    from contextcore import context_unit_pb2, shield_pb2_grpc
-    from contextcore.grpc_utils import create_channel
-    from contextcore.permissions import Permissions
-    from contextcore.sdk.context_unit import ContextUnit as PydanticUnit
-    from contextcore.signing import get_signing_backend
-    from contextcore.token_utils import create_grpc_metadata_with_token
-    from contextcore.tokens import mint_service_token
-    from google.protobuf.json_format import MessageToDict
-
-    channel = create_channel(shield_url)
-    try:
-        stub = shield_pb2_grpc.ShieldServiceStub(channel)
-        backend = get_signing_backend(project_id="router")
-        token = mint_service_token(
-            "router-shield-public-key-bootstrap",
-            permissions=(Permissions.SHIELD_PROJECT_KEY_READ,),
-            allowed_tenants=(project_id,),
-        )
-        metadata = create_grpc_metadata_with_token(token=token, backend=backend)
-        req = PydanticUnit(
-            payload={"project_id": project_id},
-            provenance=["router:register_manifest:fetch_public_key"],
-        ).to_protobuf(context_unit_pb2)
-        response = await stub.GetProjectPublicKey(req, metadata=metadata, timeout=10.0)
-        response_dict = MessageToDict(response.payload)
-        public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get(
-            "public_key_b64", ""
-        )
-        returned_kid = response_dict.get("kid", kid)
-        if not public_key_b64:
-            raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
-        return public_key_b64, returned_kid
-    finally:
-        await channel.close()
 
 
 async def _build_registration_verifier(
@@ -114,10 +73,13 @@ async def _build_registration_verifier(
                     f"No public key cached for project '{project_id}' and Shield is not configured"
                 )
 
-            public_key_b64, returned_kid = await _fetch_registration_public_key(
+            from contextcore.token_utils import fetch_project_public_key_async
+
+            public_key_b64, returned_kid = await fetch_project_public_key_async(
                 project_id,
                 kid,
                 shield_url,
+                provenance="router:register_manifest:fetch_public_key",
             )
 
             from contextcore.discovery import update_project_public_key
@@ -180,137 +142,7 @@ async def _get_verified_registration_auth_context(
 
 
 class RegistrationMixin:
-    """Mixin providing RegisterTools, DeregisterTools, and graph management."""
-
-    @grpc_error_handler
-    async def RegisterTools(self, request, context):
-        """Register project tools and graph in Router.
-
-        Creates real BaseTool instances in Router's process.
-        DB URLs are stored securely in closure scope.
-
-        Security: Requires 'tools:register' write scope.
-        """
-        unit = parse_unit(request)
-
-        try:
-            params = RegisterToolsPayload(**unit.payload)
-        except Exception as e:
-            raise ValueError(f"Invalid RegisterTools payload: {e}") from e
-
-        # ── VULN-5: Validate graph config (prompt injection defense) ──
-        if params.graph and hasattr(params.graph, "config"):
-            cfg = params.graph.config if isinstance(params.graph.config, dict) else {}
-            prompt = cfg.get("planner_prompt", "")
-            if isinstance(prompt, str) and len(prompt) > 10_000:
-                raise ValueError(
-                    f"planner_prompt exceeds maximum length (10,000 chars, "
-                    f"got {len(prompt)}). Reduce prompt size to prevent "
-                    f"context window exhaustion."
-                )
-
-        from contextcore.authz import authorize
-        from contextcore.discovery import register_project, verify_project_owner
-
-        auth_ctx = await _get_verified_registration_auth_context(
-            context,
-            project_id=params.project_id,
-        )
-        decision = authorize(
-            auth_ctx,
-            registration_project_id=params.project_id,
-            tenant_id=params.project_id,
-            service="router",
-            rpc_name="RegisterTools",
-        )
-        if decision.denied:
-            raise PermissionError(
-                f"Registration denied for project '{params.project_id}': {decision.reason}"
-            )
-
-        if not verify_project_owner(params.project_id, params.project_id):
-            raise PermissionError(
-                f"Project '{params.project_id}' is already registered by "
-                "a different owner. Cannot hijack."
-            )
-        register_project(
-            params.project_id,
-            params.project_id,
-            tools=[t.name for t in params.tools],
-        )
-
-        # Idempotent re-registration
-        if params.project_id in self._project_tools:
-            self._deregister_project(params.project_id)
-
-        registered_tools: list[str] = []
-
-        for tool_def in params.tools:
-            try:
-                tools = create_tool_from_config(
-                    name=tool_def.name,
-                    tool_type=tool_def.type,
-                    description=tool_def.description,
-                    config=tool_def.config,
-                )
-                from contextrouter.modules.tools import register_tool
-
-                for tool_instance in tools:
-                    register_tool(tool_instance, tenant=params.project_id)
-                    registered_tools.append(tool_instance.name)
-                    logger.info(
-                        "Registered tool '%s' for project '%s'",
-                        tool_instance.name,
-                        params.project_id,
-                    )
-            except Exception as e:
-                logger.error(
-                    "Failed to create tool '%s' for project '%s': %s",
-                    tool_def.name,
-                    params.project_id,
-                    e,
-                )
-                raise ValueError(f"Failed to create tool '{tool_def.name}': {e}") from e
-
-        self._project_tools[params.project_id] = registered_tools
-
-        graph_name = None
-        if params.graph:
-            graph_name = self._register_graph(params.project_id, params.graph)
-
-        await self._persist_registration(params.project_id, unit.payload)
-
-        # ── Per-registration stream secret (one-time use) ──────────
-        # Generated here, stored in Router memory, returned to project.
-        # Consumed (deleted) on first stream connect → one-time use.
-        # Enterprise deployments can additionally use Shield for audit.
-        stream_secret = secrets.token_urlsafe(32)
-        with self._stream_secrets_lock:
-            self._stream_secrets[params.project_id] = stream_secret
-
-        logger.info(
-            "Project '%s' registered: %d tools, graph=%s",
-            params.project_id,
-            len(registered_tools),
-            graph_name or "none",
-        )
-
-        from contextrouter.service.shield_client import _get_shield_url
-
-        response_payload = {
-            "registered_tools": registered_tools,
-            "graph": graph_name,
-            "status": "ok",
-            "stream_secret": stream_secret,
-            "shield_url": _get_shield_url(),
-        }
-
-        return make_response(
-            payload=response_payload,
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["router:register_tools"],
-            security=unit.security,
-        )
+    """Mixin providing RegisterManifest, and graph management."""
 
     @grpc_error_handler
     async def RegisterManifest(self, request, context):
@@ -415,16 +247,9 @@ class RegistrationMixin:
 
         from contextrouter.service.payloads import GraphConfig, ToolConfig
 
-        # Instantiate tools
         for tool_dict in bundle.get("tools", []):
             try:
-                execution = tool_dict.get("execution", "router-local")
                 tool_name = tool_dict.get("name")
-                if execution == "federated":
-                    logger.debug("Skipping local instantiation for federated tool %s", tool_name)
-                    registered_tools.append(tool_name)
-                    continue
-
                 tool_def = ToolConfig(**tool_dict)
                 tools = create_tool_from_config(
                     name=tool_def.name,
@@ -485,52 +310,6 @@ class RegistrationMixin:
             payload=response_payload,
             trace_id=str(unit.trace_id),
             provenance=list(unit.provenance) + ["router:register_manifest"],
-            security=unit.security,
-        )
-
-    @grpc_error_handler
-    async def DeregisterTools(self, request, context):
-        """Deregister project tools and graph.
-
-        Security: Enforces tenant ownership — only the project owner
-        can deregister their own tools.
-        """
-        unit = parse_unit(request)
-
-        try:
-            params = DeregisterToolsPayload(**unit.payload)
-        except Exception as e:
-            raise ValueError(f"Invalid DeregisterTools payload: {e}") from e
-
-        from contextcore.authz import authorize
-
-        auth_ctx = await _get_verified_registration_auth_context(
-            context,
-            project_id=params.project_id,
-        )
-        decision = authorize(
-            auth_ctx,
-            registration_project_id=params.project_id,
-            tenant_id=params.project_id,
-            service="router",
-            rpc_name="DeregisterTools",
-        )
-        if decision.denied:
-            raise PermissionError(
-                f"Deregistration denied for project '{params.project_id}': {decision.reason}"
-            )
-
-        deregistered = self._deregister_project(params.project_id)
-        await self._remove_persisted_registration(params.project_id)
-
-        # Clean up stream secret (thread-safe)
-        with self._stream_secrets_lock:
-            self._stream_secrets.pop(params.project_id, None)
-
-        return make_response(
-            payload={"deregistered": deregistered, "status": "ok"},
-            trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["router:deregister_tools"],
             security=unit.security,
         )
 

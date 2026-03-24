@@ -55,39 +55,6 @@ def make_response(
     return unit.to_protobuf(context_unit_pb2)
 
 
-def check_security_scopes(
-    unit: ContextUnit,
-    required_read: list[str] | None = None,
-    required_write: list[str] | None = None,
-) -> bool:
-    """Check if ContextUnit has required security scopes.
-
-    Args:
-        unit: ContextUnit to check
-        required_read: Required read scopes (e.g., ["dispatcher:execute"])
-        required_write: Required write scopes
-
-    Returns:
-        True if all required scopes are present
-    """
-    if not unit.security:
-        return False
-
-    if required_read:
-        unit_read = set(unit.security.read or [])
-        required_read_set = set(required_read)
-        if not required_read_set.issubset(unit_read):
-            return False
-
-    if required_write:
-        unit_write = set(unit.security.write or [])
-        required_write_set = set(required_write)
-        if not required_write_set.issubset(unit_write):
-            return False
-
-    return True
-
-
 def router_error_response_factory(request: Any, context: Any, error: Exception) -> bytes:
     """Factory to create standardized ContextUnit error responses for Router.
 
@@ -121,4 +88,4 @@ def router_error_response_factory(request: Any, context: Any, error: Exception) 
     )
 
 
-__all__ = ["parse_unit", "make_response", "check_security_scopes", "router_error_response_factory"]
+__all__ = ["parse_unit", "make_response", "router_error_response_factory"]

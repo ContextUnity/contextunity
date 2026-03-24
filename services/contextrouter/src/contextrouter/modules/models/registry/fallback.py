@@ -23,8 +23,9 @@ except ImportError:
             return default
 
 
+from contextcore.tokens import ContextToken
+
 from contextrouter.core import Config
-from contextrouter.core.tokens import ContextToken
 
 from ..types import (
     BaseModel,

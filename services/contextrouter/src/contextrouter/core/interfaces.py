@@ -21,9 +21,9 @@ from contextcore import get_context_unit_logger
 
 if TYPE_CHECKING:
     from contextcore import ContextUnit
+    from contextcore.tokens import ContextToken
 
     from contextrouter.core.state import AgentState
-    from contextrouter.core.tokens import ContextToken
 else:
     ContextUnit = Any  # type: ignore[misc,assignment]
     ContextToken = Any  # type: ignore[misc,assignment]
@@ -41,9 +41,8 @@ def secured(permission: str | None = None) -> Callable:
     def decorator(func: Callable):
         @functools.wraps(func)
         async def wrapper(self, *args, **kwargs):
+            from contextcore.authz import AccessManager
             from contextcore.exceptions import SecurityError
-
-            from contextrouter.core.tokens import AccessManager
 
             token = kwargs.get("token")
             if token is None:
@@ -51,7 +50,7 @@ def secured(permission: str | None = None) -> Callable:
                 # (Assumes standard signature: read(query, limit, filters, token))
                 # or write(data, token)
                 for arg in args:
-                    from contextrouter.core.tokens import ContextToken
+                    from contextcore.tokens import ContextToken
 
                     if isinstance(arg, ContextToken):
                         token = arg
@@ -61,7 +60,13 @@ def secured(permission: str | None = None) -> Callable:
                 # We allow sink to be called without token if it delegates to write which is secured
                 pass
 
-            access = AccessManager.from_core_config()
+            from contextrouter.core import get_core_config
+
+            cfg = get_core_config()
+            access = AccessManager(
+                read_permission=cfg.security.policies.read_permission,
+                write_permission=cfg.security.policies.write_permission,
+            )
             try:
                 if "read" in func.__name__:
                     access.verify_read(token, permission=permission)

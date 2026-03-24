@@ -8,10 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 from contextcore import ContextToken, ContextUnit
+from contextcore.authz import AccessManager
 
 from contextrouter.core import get_core_config
 from contextrouter.core.interfaces import BaseProvider, IRead, IWrite
-from contextrouter.core.tokens import AccessManager
 from contextrouter.core.types import coerce_struct_data
 from contextrouter.modules.models import model_registry
 from contextrouter.modules.retrieval.rag.models import RetrievedDoc
@@ -47,7 +47,10 @@ def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
 class PostgresProvider(BaseProvider, IRead, IWrite):
     def __init__(self, *, store: PostgresKnowledgeStore | None = None) -> None:
         cfg = get_core_config()
-        self._access = AccessManager.from_core_config()
+        self._access = AccessManager(
+            read_permission=cfg.security.policies.read_permission,
+            write_permission=cfg.security.policies.write_permission,
+        )
         if store is not None:
             self._store = store
         else:

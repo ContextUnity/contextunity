@@ -9,10 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from contextcore import ContextToken, ContextUnit, get_context_unit_logger
+from contextcore.authz import AccessManager
 from contextcore.exceptions import ProviderError
 
 from contextrouter.core.interfaces import BaseProvider, IRead, IWrite
-from contextrouter.core.tokens import AccessManager
 
 logger = get_context_unit_logger(__name__)
 
@@ -28,8 +28,14 @@ class GCSProvider(BaseProvider, IRead, IWrite):
     """
 
     def __init__(self, *, default_bucket: str = "") -> None:
+        from contextrouter.core import get_core_config
+
+        cfg = get_core_config()
         self._default_bucket = default_bucket
-        self._access = AccessManager.from_core_config()
+        self._access = AccessManager(
+            read_permission=cfg.security.policies.read_permission,
+            write_permission=cfg.security.policies.write_permission,
+        )
         self._client: Any = None
 
     def _get_client(self) -> Any:

@@ -13,9 +13,9 @@ from __future__ import annotations
 from typing import AsyncIterator
 
 from contextcore import get_context_unit_logger
+from contextcore.tokens import ContextToken
 
 from contextrouter.core import Config
-from contextrouter.core.tokens import ContextToken
 
 from ..base import BaseModel
 from ..registry import model_registry

@@ -78,13 +78,23 @@ async def _grpc_call(rpc_name: str, payload: dict) -> dict:
     )
     req = unit.to_protobuf(context_unit_pb2)
 
-    # Service-level token with Zero permissions
-    token = mint_service_token(
-        "router-zero-service",
-        permissions=("zero:anonymize", "zero:deanonymize"),
-    )
-    backend = get_signing_backend()
-    metadata = create_grpc_metadata_with_token(token, backend=backend)
+    from contextcore.authz.context import get_auth_context
+
+    ctx = get_auth_context()
+    if ctx and ctx.token_string:
+        metadata = [("authorization", f"Bearer {ctx.token_string}")]
+    else:
+        # Fallback to local minting if background task
+        from contextcore.signing import get_signing_backend
+        from contextcore.token_utils import create_grpc_metadata_with_token
+        from contextcore.tokens import mint_service_token
+
+        token = mint_service_token(
+            "router-zero-service",
+            permissions=("zero:anonymize", "zero:deanonymize"),
+        )
+        backend = get_signing_backend(project_id="router")
+        metadata = create_grpc_metadata_with_token(token, backend=backend)
 
     rpc = getattr(stub, rpc_name)
     resp = await rpc(req, metadata=metadata)

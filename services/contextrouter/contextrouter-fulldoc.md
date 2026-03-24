@@ -686,6 +686,16 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
 - Security violation events are observable and auditable.
 
+### AI Firewall (Shield) Inline Checks (Enterprise / Pro)
+
+Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **ContextShield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
+This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space. 
+*Note: In the Open Source version (when `CONTEXTSHIELD_GRPC_URL` is unset), the Router fails-open and skips these enterprise firewall checks completely.*
+
+**SPOT Authentication**: The Router implements the **Token as Single Point of Truth (SPOT)** pattern when calling Shield. Instead of making the gRPC `Scan` call under a generic "Router" service token, the Router **propagates the end-user's token** as `authorization: Bearer <token_string>` directly to Shield structure context (`_shield_metadata()`). 
+
+**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `contextcore.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
+
 ### Token as Single Point of Truth (SPOT)
 
 Identity fields are **never** carried in request payloads. `ContextToken` is the exclusive source of truth for:

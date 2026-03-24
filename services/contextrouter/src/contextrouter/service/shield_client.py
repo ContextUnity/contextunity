@@ -53,7 +53,16 @@ def _shield_metadata():
     """Create gRPC metadata with service token for Shield authentication.
 
     Single source of truth for all Router → Shield gRPC calls.
+    Propagates caller token if available (SPOT pattern).
     """
+    from contextcore.authz.context import get_auth_context
+
+    # Ensure caller token gets propagated to Shield
+    ctx = get_auth_context()
+    if ctx and ctx.token_string:
+        return [("authorization", f"Bearer {ctx.token_string}")]
+
+    # Fallback to local minting if background task
     from contextcore.signing import get_signing_backend
     from contextcore.token_utils import create_grpc_metadata_with_token
     from contextcore.tokens import mint_service_token
@@ -68,7 +77,7 @@ def _shield_metadata():
             "shield:secrets:read",
         ),
     )
-    backend = get_signing_backend()
+    backend = get_signing_backend(project_id="router")
     return create_grpc_metadata_with_token(token, backend=backend)
 
 

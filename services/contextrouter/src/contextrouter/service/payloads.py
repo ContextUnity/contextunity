@@ -140,28 +140,6 @@ class GraphConfig(BaseModel):
     edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
 
 
-class RegisterToolsPayload(BaseModel):
-    """Payload for RegisterTools RPC.
-
-    Request payload structure:
-    {
-        "project_id": "contextmed",
-        "tools": [{name, type, description, config}],
-        "graph": {name, template, config}
-    }
-    """
-
-    project_id: str = Field(..., min_length=1, description="Unique project identifier")
-    tools: list[ToolConfig] = Field(default_factory=list, description="Tools to register")
-    graph: GraphConfig | None = Field(None, description="Optional graph to register")
-
-
-class DeregisterToolsPayload(BaseModel):
-    """Payload for DeregisterTools RPC."""
-
-    project_id: str = Field(..., min_length=1, description="Project to deregister")
-
-
 class RegisterManifestPayload(BaseModel):
     """Payload for RegisterManifest RPC.
 
@@ -192,7 +170,5 @@ __all__ = [
     "StreamDispatcherEventPayload",
     "ToolConfig",
     "GraphConfig",
-    "RegisterToolsPayload",
     "RegisterManifestPayload",
-    "DeregisterToolsPayload",
 ]

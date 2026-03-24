@@ -17,14 +17,12 @@ from contextcore.security.interceptors import _extract_rpc_name
 
 RPC_PERMISSION_MAP: dict[str, str] = {
     # Execution
-    "ExecuteAgent": Permissions.ROUTER_INVOKE,
-    "StreamAgent": Permissions.ROUTER_INVOKE,
-    "ExecuteDispatcher": Permissions.DISPATCHER_EXECUTE,
-    "StreamDispatcher": Permissions.DISPATCHER_EXECUTE,
+    "ExecuteAgent": Permissions.ROUTER_EXECUTE,
+    "StreamAgent": Permissions.ROUTER_EXECUTE,
+    "ExecuteDispatcher": Permissions.ROUTER_EXECUTE,
+    "StreamDispatcher": Permissions.ROUTER_EXECUTE,
     # Tool Registration (project ↔ router binding)
-    "RegisterTools": Permissions.TOOLS_REGISTER,
     "RegisterManifest": Permissions.TOOLS_REGISTER,
-    "DeregisterTools": Permissions.TOOLS_REGISTER,
     # BiDi Stream (federated tool execution)
     "ToolExecutorStream": Permissions.TOOLS_REGISTER,
 }
@@ -48,7 +46,7 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
             service_name="Router",
             shield_url=shield_url,
         )
-        self._bootstrap_rpcs = {"RegisterTools", "RegisterManifest", "DeregisterTools"}
+        self._bootstrap_rpcs = {"RegisterManifest"}
 
     async def intercept_service(self, continuation, handler_call_details):
         """Let registration handlers perform bootstrap-aware verification."""

@@ -11,10 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from contextcore.authz import AccessManager
+from contextcore.tokens import ContextToken, TokenBuilder
+
 from contextrouter.core.config import Config, FlowConfig, get_core_config
 from contextrouter.core.interfaces import BaseConnector, BaseProvider, BaseTransformer
 from contextrouter.core.registry import ComponentFactory, Registry
-from contextrouter.core.tokens import AccessManager, ContextToken, TokenBuilder
 
 
 @dataclass(frozen=True)
@@ -41,8 +43,11 @@ class FlowManager:
         self._providers = provider_registry
         self._config = config or get_core_config()
         self._token_builder = token_builder or TokenBuilder()
+        cfg = get_core_config()
         self._access = access_manager or AccessManager(
-            config=self._config, token_builder=self._token_builder
+            read_permission=cfg.security.policies.read_permission,
+            write_permission=cfg.security.policies.write_permission,
+            token_builder=self._token_builder,
         )
 
     async def run(self, flow: FlowConfig, *, token: ContextToken) -> FlowResult:

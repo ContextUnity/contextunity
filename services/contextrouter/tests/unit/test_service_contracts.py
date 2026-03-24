@@ -342,62 +342,6 @@ class TestShieldAPIContract:
 
 
 # ============================================================================
-# 4. SecurityGuard Contract — delegates to Shield.check()
-# ============================================================================
-
-
-class TestSecurityGuardContract:
-    """Verify SecurityGuard wraps Shield correctly."""
-
-    def test_guard_check_input_signature(self):
-        """SecurityGuard.check_input() must accept user_input and related params."""
-        from contextcore.security import SecurityGuard
-
-        sig = inspect.signature(SecurityGuard.check_input)
-        params = list(sig.parameters.keys())
-        assert "user_input" in params
-        assert "context_text" in params
-        assert "rag_chunks" in params
-
-    def test_guard_result_has_allowed_and_blocked(self):
-        """GuardResult must have .allowed and .blocked properties."""
-        from contextcore.security import GuardResult
-
-        r = GuardResult(allowed=True)
-        assert r.allowed is True
-        assert r.blocked is False
-
-        r2 = GuardResult(allowed=False, reason="test")
-        assert not r2.allowed
-        assert r2.blocked
-
-    def test_guard_validate_token_signature(self):
-        """SecurityGuard.validate_token() must accept context and require params."""
-        from contextcore.security import SecurityGuard
-
-        sig = inspect.signature(SecurityGuard.validate_token)
-        params = list(sig.parameters.keys())
-        assert "context" in params
-        assert "require" in params
-
-    def test_security_config_defaults(self):
-        """SecurityConfig defaults: shield ON, fail_open OFF."""
-        from contextcore.security import SecurityConfig
-
-        cfg = SecurityConfig()
-        assert cfg.shield_enabled is True
-        assert cfg.fail_open is False
-
-    def test_shield_status_returns_dict(self):
-        """shield_status() must return a dict with shield_installed key."""
-        from contextcore.security import shield_status
-
-        status = shield_status()
-        assert isinstance(status, dict)
-        assert "shield_installed" in status
-        assert "shield_active" in status
-
-
 # ============================================================================
 # 5. Token Lifecycle — mint → serialize → parse → verify
 # ============================================================================

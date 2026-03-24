@@ -33,21 +33,12 @@ _brain_clients: dict[str, object] = {}
 def _get_brain_client(tenant_id: str):
     """Get or create BrainClient for a specific tenant."""
     if tenant_id not in _brain_clients:
-        from contextcore.permissions import Permissions
-        from contextcore.sdk import SmartBrainClient
-        from contextcore.tokens import mint_service_token
+        from contextcore.authz.context import get_auth_context
+        from contextcore.sdk import BrainClient
 
-        _brain_clients[tenant_id] = SmartBrainClient(
+        _brain_clients[tenant_id] = BrainClient(
             tenant_id=tenant_id,
-            token=lambda: mint_service_token(
-                "router-trace-service",
-                permissions=(
-                    Permissions.TRACE_WRITE,
-                    Permissions.TRACE_READ,
-                    Permissions.MEMORY_WRITE,
-                    Permissions.MEMORY_READ,
-                ),
-            ),
+            token=lambda: get_auth_context().token_string,
         )
     return _brain_clients[tenant_id]
 

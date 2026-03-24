@@ -56,7 +56,7 @@ def validate_dispatcher_access(
     # Use canonical authorize() engine
     decision = authorize(
         auth_ctx if auth_ctx is not None else token,
-        permission="dispatcher:execute",
+        permission="router:execute",
         service="router",
         rpc_name="ExecuteDispatcher",
     )

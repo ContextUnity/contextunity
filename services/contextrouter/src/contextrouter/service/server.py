@@ -11,7 +11,6 @@ from contextcore import (
     router_pb2_grpc,
     setup_logging,
 )
-from contextcore.security import get_security_interceptors
 
 from .dispatcher_service import DispatcherService
 
@@ -37,7 +36,7 @@ async def serve():
     # Build interceptor list: security + domain permission checks
     from .interceptors import RouterPermissionInterceptor
 
-    interceptors = list(get_security_interceptors())
+    interceptors = []
     interceptors.append(
         RouterPermissionInterceptor(
             shield_url=cfg.router.contextshield_grpc_host or config.shield_url,
