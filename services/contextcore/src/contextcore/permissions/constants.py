@@ -27,8 +27,7 @@ class Permissions:
     """
 
     # ── Service Access ──────────────────────────────────
-    DISPATCHER_EXECUTE = "dispatcher:execute"
-    ROUTER_INVOKE = "router:invoke"
+    ROUTER_EXECUTE = "router:execute"
     BRAIN_READ = "brain:read"
     BRAIN_WRITE = "brain:write"
     SHIELD_CHECK = "shield:check"

@@ -64,8 +64,7 @@ src/contextcore/
 │
 ├── security/                ← Security Infrastructure
 │   ├── interceptors.py      ← ServicePermissionInterceptor (base for all services)
-│   ├── guard.py             ← SecurityGuard (legacy compat)
-│   └── __init__.py          ← check_permission, get_security_guard
+│   └── __init__.py          ← check_permission
 │
 ├── permissions/             ← Permission Registry
 │   ├── constants.py         ← Permissions class, NAMESPACE_PROFILES
@@ -308,13 +307,6 @@ Every service has its own interceptor:
 All enforced by proto-driven parity tests that auto-fail when a new
 RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
 
-### SecurityGuard (legacy, `security/guard.py`)
-
-> **Deprecated in favor of `authorize()` engine + interceptors.**
-
-Still exists for backward compatibility but delegates to the new model
-internally. New code MUST use `authorize()` directly.
-
 ### Token Utilities (`token_utils.py`)
 
 Centralized token extraction and forwarding for cross-service calls:
@@ -344,25 +336,31 @@ interceptor = TokenMetadataInterceptor(token)
 
 ### Signing (`signing.py`)
 
-Defines the `SigningBackend` protocol. Security is always on — auto-detected from environment:
+Defines the `AuthBackend` protocol. Security is always on — auto-detected during bootstrap:
 
-- `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
-- `CONTEXTSHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
+- `SessionTokenBackend` (Enterprise, Shield-signed): Used if `services.shield.enabled` is `true` in manifest and `CONTEXTSHIELD_GRPC_URL` is set.
+- `HmacBackend` (Open Source, stdlib only): Used if Shield is disabled but `CU_PROJECT_SECRET` is set.
 - `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
 - No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
 - Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
 
-### Open Source Token Minting (`cli/mint.py`)
+### Security Utilities (`cli/mint.py`)
 
-ContextCore provides a built-in CLI for generating project secrets and minting HMAC-signed tokens:
+ContextCore provides a built-in CLI for generating Master Keys and project secrets. Because `contextcore` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
 
 ```bash
 # Generate a new CU_PROJECT_SECRET
-uv run python -m contextcore.cli.mint hmac
+python -m contextcore.cli.mint hmac
 
-# Mint a token for a specific tenant
+# Generate a new SHIELD_MASTER_KEY
+python -m contextcore.cli.mint shield
+
+# Generate a new REDIS_SECRET_KEY
+python -m contextcore.cli.mint redis
+
+# Mint a developer token for a specific tenant
 CU_PROJECT_SECRET="your-secret-here" \
-uv run python -m contextcore.cli.mint token \
+python -m contextcore.cli.mint token \
   --project-id "nszu" \
   --tenant "nszu" \
   --permissions "tools:register,tools:execute" \
@@ -624,7 +622,7 @@ uv run pytest --cov=contextcore --cov-report=html
 | `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
 | `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
 | `sdk/router_client.py` | ~180 | RouterClient (execute_tool, execute_agent) |
-| `sdk/smart_client.py` | ~120 | SmartBrainClient, SmartWorkerClient (auto-discovery) |
+| `sdk/smart_client.py` | ~120 | BrainClient, WorkerClient (auto-discovery) |
 | `sdk/brain/` | ~600 | BrainClient (modular: knowledge, commerce, news, memory, traces) |
 | `sdk/worker_client.py` | ~100 | WorkerClient gRPC wrapper |
 | `tokens.py` | ~150 | ContextToken, TokenBuilder |
@@ -633,7 +631,6 @@ uv run pytest --cov=contextcore --cov-report=html
 | `logging.py` | ~200 | Structured logging, secret redaction |
 | `authz/engine.py` | ~260 | authorize(), AuthzDecision, VerifiedAuthContext |
 | `security/interceptors.py` | ~200 | ServicePermissionInterceptor base class |
-| `security/guard.py` | ~360 | SecurityGuard (legacy compat) |
 | `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |

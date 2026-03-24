@@ -107,21 +107,12 @@ from .sdk import (
     RouterClient,
     SearchResult,
     SecurityScopes,
-    SmartBrainClient,
-    SmartWorkerClient,
     UnitMetrics,
     WorkerClient,
 )
 from .security import (
-    GuardResult,
-    SecurityConfig,
-    SecurityGuard,
     ServicePermissionInterceptor,
     check_permission,
-    get_security_guard,
-    get_security_interceptors,
-    reset_security_guard,
-    shield_status,
 )
 from .signing import (
     AuthBackend,
@@ -163,8 +154,6 @@ __all__ = [
     "BrainClient",
     "RouterClient",
     "WorkerClient",
-    "SmartBrainClient",
-    "SmartWorkerClient",
     "SecurityScopes",
     "CotStep",
     "UnitMetrics",
@@ -238,15 +227,8 @@ __all__ = [
     "verify_project_owner",
     "get_registered_projects",
     # Security integration
-    "SecurityConfig",
-    "SecurityGuard",
-    "GuardResult",
     "check_permission",
-    "get_security_guard",
-    "reset_security_guard",
     "ServicePermissionInterceptor",
-    "get_security_interceptors",
-    "shield_status",
     # Proto modules (gRPC) — all 8 services
     "context_unit_pb2",
     "admin_pb2",

@@ -20,9 +20,11 @@ from contextcore.logging import get_context_unit_logger
 logger = get_context_unit_logger(__name__)
 
 
-def generate_hmac_secret() -> str:
-    """Generate a new 32-byte secure random secret for HMAC."""
+def generate_hmac_secret(urlsafe: bool = False) -> str:
+    """Generate a new 32-byte secure random secret for HMAC or Fernet."""
     raw = secrets.token_bytes(32)
+    if urlsafe:
+        return base64.urlsafe_b64encode(raw).decode("utf-8")
     return base64.b64encode(raw).decode("utf-8")
 
 
@@ -36,6 +38,35 @@ def cmd_hmac(args: argparse.Namespace) -> int:
     print("Keep it safe. Do NOT commit it to version control.\n")
     print("🔑 Add this to your project .env:")
     print(f"CU_PROJECT_SECRET={secret}")
+
+    return 0
+
+
+def cmd_shield(args: argparse.Namespace) -> int:
+    """Handle the 'shield' subcommand."""
+    # Fernet strict url-safe requirement
+    secret = generate_hmac_secret(urlsafe=True)
+
+    print("🛡️ ContextShield Master Key Generated")
+    print("====================================")
+    print("This secret is used to encrypt the Shield SQLite Database.")
+    print("Keep it safe. Do NOT commit it to version control.\n")
+    print("🔑 Add this to your ContextShield .env:")
+    print(f"SHIELD_MASTER_KEY={secret}")
+
+    return 0
+
+
+def cmd_redis(args: argparse.Namespace) -> int:
+    """Handle the 'redis' subcommand."""
+    secret = generate_hmac_secret(urlsafe=True)
+
+    print("🗄️ Redis Encryption Key Generated")
+    print("====================================")
+    print("This secret is used to encrypt project keys inside Redis.")
+    print("Keep it safe. Do NOT commit it to version control.\n")
+    print("🔑 Add this to your Router, Brain, and Worker .env files:")
+    print(f"REDIS_SECRET_KEY={secret}")
 
     return 0
 
@@ -95,6 +126,12 @@ def main(argv: list[str] | None = None) -> int:
     # Subcommand: hmac
     subparsers.add_parser("hmac", help="Generate a new CU_PROJECT_SECRET for Open Source authentication")
 
+    # Subcommand: shield
+    subparsers.add_parser("shield", help="Generate a new SHIELD_MASTER_KEY for ContextShield Enterprise")
+
+    # Subcommand: redis
+    subparsers.add_parser("redis", help="Generate a new REDIS_SECRET_KEY to encrypt project tokens in Redis")
+
     # Subcommand: rotate
     rotate_parser = subparsers.add_parser(
         "rotate", help="Rotate the active key for a project in Redis (admin operation)"
@@ -106,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "hmac":
         return cmd_hmac(args)
+    elif args.command == "shield":
+        return cmd_shield(args)
+    elif args.command == "redis":
+        return cmd_redis(args)
     elif args.command == "rotate":
         return cmd_rotate(args)
 

@@ -54,6 +54,14 @@ class SharedSecurityConfig(BaseModel):
         default="data:write",
         description="Default write permission string",
     )
+    redis_secret_key: str = Field(
+        default="",
+        description="Key used to encrypt project keys in Redis encrypt-then-MAC",
+    )
+    project_secret: str = Field(
+        default="",
+        description="Project HMAC secret for open-source token signing",
+    )
 
 
 class SharedConfig(BaseModel):
@@ -98,7 +106,6 @@ class SharedConfig(BaseModel):
         description="OpenTelemetry collector endpoint",
     )
 
-    # Service identification
     service_name: Optional[str] = Field(
         default=None,
         description="Service name for observability (e.g., 'contextbrain', 'contextrouter')",
@@ -106,6 +113,42 @@ class SharedConfig(BaseModel):
     service_version: Optional[str] = Field(
         default=None,
         description="Service version for observability",
+    )
+    cu_platform: Optional[str] = Field(
+        default=None,
+        description="ContextUnity platform identifier",
+    )
+    langfuse_enabled: bool = Field(
+        default=False,
+        description="Enable Langfuse OpenTelemetry tracing",
+    )
+    langfuse_project_id: Optional[str] = Field(
+        default=None,
+        description="Langfuse project ID",
+    )
+
+    # TLS configurations
+    tls_enabled: bool = Field(
+        default=False,
+        description="Enable TLS for gRPC channels",
+    )
+    tls_ca_cert: Optional[str] = Field(
+        default=None,
+    )
+    tls_client_cert: Optional[str] = Field(
+        default=None,
+    )
+    tls_client_key: Optional[str] = Field(
+        default=None,
+    )
+    tls_server_cert: Optional[str] = Field(
+        default=None,
+    )
+    tls_server_key: Optional[str] = Field(
+        default=None,
+    )
+    tls_require_client_auth: bool = Field(
+        default=True,
     )
 
     # Service discovery (Redis registration)
@@ -126,6 +169,22 @@ class SharedConfig(BaseModel):
     shield_url: str = Field(
         default="localhost:50054",
         description="ContextShield gRPC endpoint",
+    )
+    worker_url: str = Field(
+        default="localhost:50052",
+        description="ContextWorker gRPC endpoint",
+    )
+    brain_mode: str = Field(
+        default="grpc",
+        description="ContextBrain execution mode",
+    )
+    worker_mode: str = Field(
+        default="grpc",
+        description="ContextWorker execution mode",
+    )
+    temporal_host: str = Field(
+        default="localhost:7233",
+        description="Temporal server endpoint",
     )
 
     # Security — unified config, replaces per-service SecurityConfig
@@ -185,7 +244,10 @@ def load_shared_config_from_env() -> SharedConfig:
     import os
 
     # Security defaults
-    security = SharedSecurityConfig()
+    security = SharedSecurityConfig(
+        redis_secret_key=os.getenv("REDIS_SECRET_KEY", ""),
+        project_secret=os.getenv("CU_PROJECT_SECRET", ""),
+    )
 
     return SharedConfig(
         log_level=os.getenv("LOG_LEVEL", "INFO"),
@@ -196,10 +258,24 @@ def load_shared_config_from_env() -> SharedConfig:
         otel_endpoint=os.getenv("OTEL_ENDPOINT"),
         service_name=os.getenv("SERVICE_NAME"),
         service_version=os.getenv("SERVICE_VERSION"),
+        cu_platform=os.getenv("CU_PLATFORM"),
+        langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in ("true", "1", "yes", "on"),
+        langfuse_project_id=os.getenv("LANGFUSE_PROJECT_ID"),
+        tls_enabled=os.getenv("GRPC_TLS_ENABLED", "false").lower() in ("true", "1", "yes", "on"),
+        tls_ca_cert=os.getenv("GRPC_TLS_CA_CERT"),
+        tls_client_cert=os.getenv("GRPC_TLS_CLIENT_CERT"),
+        tls_client_key=os.getenv("GRPC_TLS_CLIENT_KEY"),
+        tls_server_cert=os.getenv("GRPC_TLS_SERVER_CERT"),
+        tls_server_key=os.getenv("GRPC_TLS_SERVER_KEY"),
+        tls_require_client_auth=os.getenv("GRPC_TLS_REQUIRE_CLIENT_AUTH", "true").lower() not in ("false", "0", "no"),
         grpc_host=os.getenv("GRPC_HOST", "localhost"),
         router_url=os.getenv("CONTEXTROUTER_GRPC_URL", "localhost:50051"),
         brain_url=os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051"),
         shield_url=os.getenv("CONTEXTSHIELD_GRPC_URL", "localhost:50054"),
+        worker_url=os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052"),
+        brain_mode=os.getenv("CONTEXTBRAIN_MODE", "grpc"),
+        worker_mode=os.getenv("CONTEXT_WORKER_MODE", "grpc"),
+        temporal_host=os.getenv("TEMPORAL_HOST", "localhost:7233"),
         security=security,
     )
 
