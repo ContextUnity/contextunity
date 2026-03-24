@@ -71,14 +71,9 @@ router:
 ```python
 # Django apps.py — single entry point
 from contextcore.sdk.bootstrap import register_and_start
-from contextcore.sdk.config import ProjectBootstrapConfig
-
-config = ProjectBootstrapConfig.from_env(
-    manifest_path="contextunity.project.yaml",
-)
 
 register_and_start(
-    config=config,
+    manifest_path="contextunity.project.yaml",
     prompt_map={
         "src/app/prompts.py::SYSTEM_PROMPT": MY_ACTUAL_PROMPT,
     },
@@ -137,32 +132,23 @@ def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallCont
     return execute_safe_query(sql)
 ```
 
-### Pattern B: Direct gRPC (Runtime Requests)
+### Pattern B: SDK Router Client (Runtime Requests)
 
-For per-request calls (chat dispatch, Brain search), use direct gRPC:
+For per-request calls to the Router (chat dispatch, agent execution), never manually open gRPC channels or mint tokens. Use the SDK clients (`SyncRouterClient` or `AsyncRouterClient`) which automatically handle metadata, token minting, and tracing headers:
 
 ```python
-from contextcore import ContextUnit, context_unit_pb2, router_pb2_grpc
-from contextcore.grpc_utils import create_channel_sync
-from contextcore.token_utils import create_grpc_metadata_with_token
-from contextcore.tokens import ContextToken
+from contextcore.sdk.clients.router import SyncRouterClient
 
-token = ContextToken(
-    token_id="myproject-service",
-    permissions=(
-        "router:invoke",
-        "dispatcher:execute",
-        "tool:my_sql_tool",    # Specific tool permission
-        "brain:read",
-    ),
-    allowed_tenants=("my-project",),
-    exp_unix=time.time() + 120,
-)
-metadata = create_grpc_metadata_with_token(token)
-
-channel = create_channel_sync("localhost:50050")
-stub = router_pb2_grpc.RouterServiceStub(channel)
-response = stub.ExecuteAgent(unit.to_protobuf(context_unit_pb2), metadata=metadata, timeout=120)
+def call_ai(messages: list, user_id: str):
+    # The client automatically mints a short-lived ContextToken,
+    # manages the gRPC channel, and resolves platform settings.
+    with SyncRouterClient() as client:
+        result, metrics = client.execute_agent(
+            graph_name="my-project",
+            payload={"messages": messages},
+            metadata={"caller_user": user_id}
+        )
+        return result
 ```
 
 ### Pattern C: Brain SDK (Knowledge Store)
@@ -195,7 +181,7 @@ API keys declared via `model_secret_ref` in manifest nodes are handled automatic
 |---|---|---|
 | Register manifest | `tools:register:{tenant}` | SDK handles this automatically |
 | Open BiDi stream | `stream:executor` | For federated tool execution |
-| Dispatch (AI execution) | `dispatcher:execute`, `tool:{name}`, `brain:read` | Specific tool permission (not wildcard!) |
+| Dispatch (AI execution) | `router:execute`, `tool:{name}`, `brain:read` | Specific tool permission (not wildcard!) |
 | Brain search | `brain:read` | |
 | Brain write | `brain:read`, `brain:write` | |
 

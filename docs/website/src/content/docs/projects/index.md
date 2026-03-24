@@ -46,13 +46,9 @@ router:
 
 ```python
 from contextcore.sdk.bootstrap import register_and_start
-from contextcore.sdk.config import ProjectBootstrapConfig
 
-config = ProjectBootstrapConfig.from_env(
-    manifest_path="contextunity.project.yaml",
-)
 register_and_start(
-    config=config,
+    manifest_path="contextunity.project.yaml",
     prompt_map={"src/app/prompts.py::PROMPT": MY_PROMPT},
     tool_handler=my_tool_handler,
 )

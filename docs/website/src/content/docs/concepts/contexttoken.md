@@ -142,8 +142,8 @@ Security is **always on** — the backend is auto-detected from environment:
 
 | Backend | Use Case | Configuration |
 |---------|----------|---------------|
-| **HmacBackend** | Open Source, per-project | `CU_PROJECT_SECRET` (auto-detected) |
-| **SessionTokenBackend** | Enterprise (via ContextShield) | `CONTEXTSHIELD_GRPC_URL` (auto-detected) |
+| **SessionTokenBackend** | Enterprise (via ContextShield) | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` |
+| **HmacBackend** | Open Source, per-project | Shield disabled + `CU_PROJECT_SECRET` |
 
 :::note
 There is no way to disable security. `set_signing_backend()` is called once at bootstrap, and `get_signing_backend()` returns the cached singleton for all subsequent operations.

@@ -72,24 +72,28 @@ from contextcore import (
 
 # Backend is set at bootstrap (register_and_start)
 backend = get_signing_backend()
-metadata = backend.get_auth_metadata()  # For gRPC calls
+metadata = backend.create_grpc_metadata(token)  # For gRPC calls
 ```
 
 | Backend | Mode | Config Trigger |
 |---------|------|----------------|
-| `HmacBackend` | Open Source | `CU_PROJECT_SECRET` |
-| `SessionTokenBackend` | Enterprise | `CONTEXTSHIELD_GRPC_URL` |
+| `HmacBackend` | Open Source | Shield disabled + `CU_PROJECT_SECRET` |
+| `SessionTokenBackend` | Enterprise | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` |
 
 ## Redis Integrity Protection (Encrypt-then-MAC)
 
-ContextUnity uses Redis to store project secrets (HMAC) and public keys (Ed25519) so the Router can verify incoming project registrations. Because Redis might be hosted externally, we never store these secrets in plaintext.
+ContextUnity uses a centralized Redis registry (`discovery.py`) so all services can verify incoming gRPC requests. For Open Source projects, this registry stores their HMAC `project_secret`. Because Redis might be hosted externally, these secrets are never stored in plaintext.
 
-Required Configuration for production services:
+Required Configuration for **all** ContextUnity platform services (Router, Brain, Worker, View, etc.):
 ```bash
 REDIS_SECRET_KEY=yoursecret32bytes...
 ```
 
-If `REDIS_SECRET_KEY` is present, the Router automatically uses **Encrypt-then-MAC** (AES-GCM + HMAC derivation) to encrypt `CU_PROJECT_SECRET` strings before saving them to Redis, ensuring no extraction is possible even if Redis is compromised. For local development, set `REDIS_SECRET_KEY=false`.
+When `REDIS_SECRET_KEY` is configured:
+1. The **Router** (during registration) uses **Encrypt-then-MAC** (HMAC counter-mode keystream + SHA256 MAC) to encrypt HMAC strings before saving them. 
+2. **All other services** (Brain, Worker, etc.) use this exact same `REDIS_SECRET_KEY` to decrypt the HMAC secret when they intercept an incoming gRPC request, allowing them to verify the token signature.
+
+> **Note on Enterprise Shield mode**: For projects using ContextShield, the Router asks Shield for the `public_key` (Ed25519) and stores it in Redis in plaintext JSON. Because these are public keys, the `_decrypt` function safely bypasses them. However, `REDIS_SECRET_KEY` must still be configured identically across the entire service cluster so that the platform can simultaneously support both Enterprise and HMAC projects in a Hybrid mode. For local development, set `REDIS_SECRET_KEY=false`.
 
 ## Migrating from Open-Source (HMAC) to Enterprise (Shield)
 

@@ -1401,8 +1401,7 @@ src/contextcore/
 │
 ├── security/                ← Security Infrastructure
 │   ├── interceptors.py      ← ServicePermissionInterceptor (base for all services)
-│   ├── guard.py             ← SecurityGuard (legacy compat)
-│   └── __init__.py          ← check_permission, get_security_guard
+│   └── __init__.py          ← check_permission
 │
 ├── permissions/             ← Permission Registry
 │   ├── constants.py         ← Permissions class, NAMESPACE_PROFILES
@@ -1645,13 +1644,6 @@ Every service has its own interceptor:
 All enforced by proto-driven parity tests that auto-fail when a new
 RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
 
-### SecurityGuard (legacy, `security/guard.py`)
-
-> **Deprecated in favor of `authorize()` engine + interceptors.**
-
-Still exists for backward compatibility but delegates to the new model
-internally. New code MUST use `authorize()` directly.
-
 ### Token Utilities (`token_utils.py`)
 
 Centralized token extraction and forwarding for cross-service calls:
@@ -1681,25 +1673,31 @@ interceptor = TokenMetadataInterceptor(token)
 
 ### Signing (`signing.py`)
 
-Defines the `SigningBackend` protocol. Security is always on — auto-detected from environment:
+Defines the `AuthBackend` protocol. Security is always on — auto-detected during bootstrap:
 
-- `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
-- `CONTEXTSHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
+- `SessionTokenBackend` (Enterprise, Shield-signed): Used if `services.shield.enabled` is `true` in manifest and `CONTEXTSHIELD_GRPC_URL` is set.
+- `HmacBackend` (Open Source, stdlib only): Used if Shield is disabled but `CU_PROJECT_SECRET` is set.
 - `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
 - No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
 - Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
 
-### Open Source Token Minting (`cli/mint.py`)
+### Security Utilities (`cli/mint.py`)
 
-ContextCore provides a built-in CLI for generating project secrets and minting HMAC-signed tokens:
+ContextCore provides a built-in CLI for generating Master Keys and project secrets. Because `contextcore` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
 
 ```bash
 # Generate a new CU_PROJECT_SECRET
-uv run python -m contextcore.cli.mint hmac
+python -m contextcore.cli.mint hmac
 
-# Mint a token for a specific tenant
+# Generate a new SHIELD_MASTER_KEY
+python -m contextcore.cli.mint shield
+
+# Generate a new REDIS_SECRET_KEY
+python -m contextcore.cli.mint redis
+
+# Mint a developer token for a specific tenant
 CU_PROJECT_SECRET="your-secret-here" \
-uv run python -m contextcore.cli.mint token \
+python -m contextcore.cli.mint token \
   --project-id "nszu" \
   --tenant "nszu" \
   --permissions "tools:register,tools:execute" \
@@ -1961,7 +1959,7 @@ uv run pytest --cov=contextcore --cov-report=html
 | `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
 | `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
 | `sdk/router_client.py` | ~180 | RouterClient (execute_tool, execute_agent) |
-| `sdk/smart_client.py` | ~120 | SmartBrainClient, SmartWorkerClient (auto-discovery) |
+| `sdk/smart_client.py` | ~120 | BrainClient, WorkerClient (auto-discovery) |
 | `sdk/brain/` | ~600 | BrainClient (modular: knowledge, commerce, news, memory, traces) |
 | `sdk/worker_client.py` | ~100 | WorkerClient gRPC wrapper |
 | `tokens.py` | ~150 | ContextToken, TokenBuilder |
@@ -1970,7 +1968,6 @@ uv run pytest --cov=contextcore --cov-report=html
 | `logging.py` | ~200 | Structured logging, secret redaction |
 | `authz/engine.py` | ~260 | authorize(), AuthzDecision, VerifiedAuthContext |
 | `security/interceptors.py` | ~200 | ServicePermissionInterceptor base class |
-| `security/guard.py` | ~360 | SecurityGuard (legacy compat) |
 | `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |
@@ -2683,6 +2680,15 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `security_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
 - All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
 - Security violation events are observable and auditable.
+
+### AI Firewall (Shield) Inline Checks
+
+Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **ContextShield microservice** via a gRPC `Scan` call (`shield_check.py`).
+This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space.
+
+**SPOT Authentication**: The Router implements the **Token as Single Point of Truth (SPOT)** pattern when calling Shield. Instead of making the gRPC `Scan` call under a generic "Router" service token, the Router **propagates the end-user's token** as `authorization: Bearer <token_string>` directly to Shield structure context (`_shield_metadata()`). 
+
+**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `contextcore.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
 
 ### Token as Single Point of Truth (SPOT)
 
@@ -3572,15 +3578,18 @@ Tools are auto-registered when `contextshield` is installed:
 
 Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_URL`).
 
-### As Middleware
+### As Inline Firewall via gRPC (Router Integration)
 
-Pre-LLM guard in Router request pipeline:
+ContextRouter invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
+This allows the Router to enforce security without loading validators into its local memory.
 
 ```python
-from contextshield import ShieldMiddleware, MiddlewareConfig
+# contextrouter/service/shield_check.py
+# The caller's end-user token is propagated directly to Shield (SPOT pattern)
+resp = await stub.Scan(req, metadata=_shield_metadata())
 
-middleware = ShieldMiddleware(config=MiddlewareConfig())
-result: MiddlewareResult = middleware.process(request)
+# Shield allows 'router:execute' tokens to be scanned
+# because of the 'shield:check' inheritance mapped in contextcore
 ```
 
 ---
@@ -3611,7 +3620,7 @@ Environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
-| `SHIELD_DB_PATH` | `/opt/contextshield/data/shield.db` | Path to Shield's local database |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
 | `CONTEXTSHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
 | `CONTEXTSHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
 | `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |
