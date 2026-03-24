@@ -124,7 +124,12 @@ class ProjectBootstrapConfig(BaseModel):
         # Apply overrides last (explicit > env > defaults)
         env_values.update(overrides)
 
-        return cls(**env_values)
+        try:
+            return cls(**env_values)
+        except Exception as e:
+            from contextcore.exceptions import ConfigurationError
+
+            raise ConfigurationError(f"Bootstrap config invalid: {str(e)}") from e
 
     def resolve_secrets(self, manifest: Any) -> dict[str, str]:
         """Resolve model_secret_ref env vars from manifest nodes.

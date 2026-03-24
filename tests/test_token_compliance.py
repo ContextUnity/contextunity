@@ -55,6 +55,7 @@ BRAIN_CLIENT_TOKEN_ALLOWLIST = {
     # SDK definition itself
     "contextcore/sdk/brain/__init__.py",
     "contextcore/sdk/brain/base.py",
+    "contextcore/sdk/clients/brain/__init__.py",
     "contextcore/sdk/smart_client.py",
     # Test files — test isolation, mocks
     "core/tests.py",
@@ -472,8 +473,7 @@ class TestRPCPermissionMapCompleteness:
             "StreamAgent",
             "ExecuteDispatcher",
             "StreamDispatcher",
-            "RegisterTools",
-            "DeregisterTools",
+            "RegisterManifest",
             "ToolExecutorStream",
         }
         mapped = set(RPC_PERMISSION_MAP.keys())

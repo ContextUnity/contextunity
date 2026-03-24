@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ..context_unit import ContextUnit
-from ..models import SearchResult
+from ...context_unit import ContextUnit
+from ...models import SearchResult
 from .base import BrainClientBase, get_context_unit_pb2, logger
 
 if TYPE_CHECKING:

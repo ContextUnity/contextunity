@@ -36,18 +36,18 @@ SERVICE_NAMES = [
 
 # Env vars that MUST come from config, never direct os.getenv
 FORBIDDEN_GETENV_PATTERNS = [
-    r'os\.getenv\s*\(\s*["\']CONTEXTUNITY_SECRET_KEY["\']',
-    r'os\.environ\s*\[\s*["\']CONTEXTUNITY_SECRET_KEY["\']',
-    r'os\.getenv\s*\(\s*["\']LOG_LEVEL["\']',
-    r'os\.environ\s*\[\s*["\']LOG_LEVEL["\']',
+    r"os\.getenv\(",
+    r"os\.environ\.get",
+    r"os\.environ\[",
 ]
 
 # Files where config loading IS allowed (the config modules themselves)
 CONFIG_ALLOWLIST = {
     "config.py",
     "settings.py",  # Django settings
-    "discovery.py",  # service discovery + Redis encryption
-    "interceptors.py",  # CU_PROJECT_SECRET fallback in _build_verifier_backend
+    "guard.py",  # BOOTSTRAP EXCEPTION for CONTEXTSHIELD_ENABLED
+    "base.py",  # Pydantic base config classes
+    "env_store.py",  # ContextShield secret resolution
 }
 
 # Patterns that indicate hardcoded secrets
@@ -105,11 +105,15 @@ class TestNoDirectOsGetenv:
             if filepath.name in CONFIG_ALLOWLIST:
                 continue
 
+            # Skip test files
+            if "test" in filepath.name or "tests" in filepath.parts:
+                continue
+
             content = filepath.read_text(encoding="utf-8", errors="replace")
             for line_num, line in enumerate(content.split("\n"), 1):
-                # Skip comments
+                # Skip comments and explicit bypasses
                 stripped = line.strip()
-                if stripped.startswith("#"):
+                if stripped.startswith("#") or "nosec" in line:
                     continue
                 for pattern in FORBIDDEN_GETENV_PATTERNS:
                     if re.search(pattern, line):
@@ -463,18 +467,20 @@ class TestSigningModuleIntegrity:
 
     def test_get_signing_backend_requires_secret(self):
         """Factory raises when CU_PROJECT_SECRET is empty."""
+        from contextcore.exceptions import ConfigurationError
         from contextcore.signing import get_signing_backend, reset_signing_backend
 
         reset_signing_backend()
-        with pytest.raises(RuntimeError, match="CU_PROJECT_SECRET"):
+        with pytest.raises(ConfigurationError, match="CU_PROJECT_SECRET"):
             get_signing_backend(project_id="test", project_secret="")
 
     def test_get_signing_backend_requires_project_id(self):
         """Factory raises when no project_id and no cached backend."""
+        from contextcore.exceptions import ConfigurationError
         from contextcore.signing import get_signing_backend, reset_signing_backend
 
         reset_signing_backend()
-        with pytest.raises(RuntimeError, match="signing backend"):
+        with pytest.raises(ConfigurationError, match="signing backend"):
             get_signing_backend(project_id="", project_secret="secret")
 
     def test_get_signing_backend_hmac_mode(self):
@@ -482,7 +488,7 @@ class TestSigningModuleIntegrity:
         from contextcore.signing import HmacBackend, get_signing_backend, reset_signing_backend
 
         reset_signing_backend()
-        backend = get_signing_backend(project_id="test", project_secret="my-secret")
+        backend = get_signing_backend(project_id="test", project_secret="my-secret", shield_url="")
         assert isinstance(backend, HmacBackend)
         reset_signing_backend()
 

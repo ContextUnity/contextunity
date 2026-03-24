@@ -121,7 +121,7 @@ class TestSetupLogging:
         config = SharedConfig(log_level=LogLevel.DEBUG)
         setup_logging(config=config, json_format=False)
 
-        root_logger = get_context_unit_logger()
+        root_logger = logging.getLogger()
         assert root_logger.level == logging.DEBUG
 
     def test_setup_with_env(self) -> None:
@@ -132,7 +132,7 @@ class TestSetupLogging:
 
         setup_logging(json_format=False)
 
-        root_logger = get_context_unit_logger()
+        root_logger = logging.getLogger()
         assert root_logger.level == logging.WARNING
 
         # Cleanup

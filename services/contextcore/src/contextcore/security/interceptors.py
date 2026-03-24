@@ -102,75 +102,6 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         self._shield_url = shield_url
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
-    async def _fetch_public_key_from_shield(self, project_id: str, kid: str) -> tuple[str, str]:
-        """Fetch Ed25519 public key from Shield via GetProjectPublicKey RPC.
-
-        On success, caches the key in Redis so subsequent calls don't hit Shield.
-
-        Args:
-            project_id: Project whose public key is needed.
-            kid: Full composite kid (e.g. ``nszu:session-v1``) for logging.
-
-        Returns:
-            Tuple of ``(public_key_b64, kid)`` from Shield.
-
-        Raises:
-            RuntimeError: If shield_url is not configured or the RPC fails.
-        """
-        if not self._shield_url:
-            raise RuntimeError("Cannot fetch public key: shield_url not configured")
-
-        from google.protobuf.json_format import MessageToDict
-
-        from .. import context_unit_pb2, shield_pb2_grpc
-        from ..grpc_utils import create_channel
-        from ..permissions import Permissions
-        from ..signing import get_signing_backend
-        from ..token_utils import create_grpc_metadata_with_token
-        from ..tokens import mint_service_token
-
-        channel = create_channel(self._shield_url)
-        try:
-            stub = shield_pb2_grpc.ShieldServiceStub(channel)
-
-            backend = get_signing_backend(project_id=self._service_name.lower())
-            token = mint_service_token(
-                f"{self._service_name.lower()}-shield-public-key-{project_id}",
-                permissions=(Permissions.SHIELD_PROJECT_KEY_READ,),
-                allowed_tenants=(project_id,),
-            )
-            metadata = create_grpc_metadata_with_token(token=token, backend=backend)
-
-            from ..sdk.context_unit import ContextUnit as PydanticUnit
-
-            unit = PydanticUnit(
-                payload={"project_id": project_id},
-                provenance=[f"{self._service_name.lower()}:fetch_public_key"],
-            )
-            req = unit.to_protobuf(context_unit_pb2)
-
-            resp = await stub.GetProjectPublicKey(req, metadata=metadata, timeout=10.0)
-            resp_dict = MessageToDict(resp.payload)
-
-            pub_key_b64 = resp_dict.get("publicKeyB64") or resp_dict.get("public_key_b64", "")
-            returned_kid = resp_dict.get("kid", kid)
-
-            if not pub_key_b64:
-                raise RuntimeError(f"Shield returned empty public key for project '{project_id}'")
-
-            # Cache in Redis for future lookups
-            from ..discovery import update_project_public_key
-
-            update_project_public_key(project_id, pub_key_b64, returned_kid)
-            logger.info(
-                "Fetched and cached public key from Shield: project=%s kid=%s",
-                project_id,
-                returned_kid,
-            )
-            return pub_key_b64, returned_kid
-        finally:
-            await channel.close()
-
     async def _build_verifier_backend(self, token_str: str) -> Any | None:
         """Parse the kid and build the appropriate verifier backend.
 
@@ -205,7 +136,16 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         if not key_data:
             if "session" in key_version and self._shield_url:
                 try:
-                    pub_key_b64, returned_kid = await self._fetch_public_key_from_shield(project_id, kid)
+                    from ..discovery import update_project_public_key
+                    from ..token_utils import fetch_project_public_key_async
+
+                    pub_key_b64, returned_kid = await fetch_project_public_key_async(
+                        project_id,
+                        kid,
+                        self._shield_url,
+                        provenance=f"{self._service_name.lower()}:fetch_public_key",
+                    )
+                    update_project_public_key(project_id, pub_key_b64, returned_kid)
                     try:
                         from contextshield.signing import Ed25519Backend
 
@@ -221,9 +161,10 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                     )
                     return None
             # Fallback: CU_PROJECT_SECRET env var (dev/testing, or single-project setup)
-            import os
 
-            secret = os.getenv("CU_PROJECT_SECRET")
+            from contextcore.config import get_core_config
+
+            secret = get_core_config().security.project_secret
             if secret:
                 from ..signing import HmacBackend
 
@@ -237,7 +178,16 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             pub_key_b64 = key_data.get("public_key_b64")
             if not pub_key_b64 and self._shield_url:
                 try:
-                    pub_key_b64, returned_kid = await self._fetch_public_key_from_shield(project_id, kid)
+                    from ..discovery import update_project_public_key
+                    from ..token_utils import fetch_project_public_key_async
+
+                    pub_key_b64, returned_kid = await fetch_project_public_key_async(
+                        project_id,
+                        kid,
+                        self._shield_url,
+                        provenance=f"{self._service_name.lower()}:fetch_public_key",
+                    )
+                    update_project_public_key(project_id, pub_key_b64, returned_kid)
                 except Exception as e:
                     logger.warning("Failed to fetch public key from Shield for %s: %s", kid, e)
                     return None

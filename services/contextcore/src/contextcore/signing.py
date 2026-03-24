@@ -23,8 +23,12 @@ import hashlib
 import hmac
 import time
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+if TYPE_CHECKING:
+    from .tokens import ContextToken
+
+from .exceptions import ConfigurationError, SecurityError
 from .logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
@@ -77,6 +81,10 @@ class AuthBackend(Protocol):
 
     def get_auth_metadata(self) -> list[tuple[str, str]]:
         """Return gRPC metadata containing the serialized token."""
+        ...
+
+    def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
+        """Create gRPC metadata for a specific token, applying backend-specific logic."""
         ...
 
     def verify(self, token_str: str) -> bytes | None:
@@ -147,6 +155,16 @@ class SessionTokenBackend:
 
         return [("authorization", f"Bearer {self._token}")]
 
+    def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
+        """Create metadata for token. In Enterprise mode, we just propagate the SessionToken
+        unless the token is already a pre-serialized string.
+        """
+        if isinstance(token, str):
+            if not token.startswith("Bearer "):
+                return [("authorization", f"Bearer {token}")]
+            return [("authorization", token)]
+        return self.get_auth_metadata()
+
     def update_token(self, new_token: str, new_kid: str, expires_at: float) -> None:
         self._token = new_token
         self._kid = new_kid
@@ -210,14 +228,12 @@ class HmacBackend:
 
         parts = token_str.strip().split(".")
 
-        if len(parts) == 3:
-            token_kid, payload_b64, sig_b64 = parts
-            if token_kid != self._kid:
-                logger.warning("Rejecting HMAC token with unexpected kid: %s", token_kid)
-                return None
-        elif len(parts) == 2:
-            payload_b64, sig_b64 = parts
-        else:
+        if len(parts) != 3:
+            return None
+
+        token_kid, payload_b64, sig_b64 = parts
+        if token_kid != self._kid:
+            logger.warning("Rejecting HMAC token with unexpected kid: %s", token_kid)
             return None
 
         if not sig_b64:
@@ -270,6 +286,17 @@ class HmacBackend:
         signed = self.sign(payload)
         return [("authorization", f"Bearer {signed.serialize()}")]
 
+    def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
+        if isinstance(token, str):
+            if not token.startswith("Bearer "):
+                return [("authorization", f"Bearer {token}")]
+            return [("authorization", token)]
+
+        from contextcore.token_utils.serialization import serialize_token
+
+        token_str = serialize_token(token, backend=self)
+        return [("authorization", f"Bearer {token_str}")]
+
 
 # =========================================
 # Internal Helpers
@@ -307,8 +334,30 @@ def _request_session_token(project_id: str, shield_url: str, hmac_backend: HmacB
         kid = resp_dict.get("kid", "")
         expires_at = resp_dict.get("expires_at", 0.0)
         if not session_token or not kid or not expires_at:
-            raise RuntimeError(f"Shield returned incomplete IssueSessionToken response for project '{project_id}'")
+            error_response = resp_dict.get("error")
+            error_message = resp_dict.get("message")
+            if error_response:
+                raise SecurityError(
+                    message=f"Shield denied IssueSessionToken: [{error_response}] {error_message}",
+                    code="SHIELD_DENIED_ERROR",
+                )
+
+            raise SecurityError(
+                message=f"Shield returned incomplete IssueSessionToken response for project '{project_id}'",
+                code="SHIELD_INVALID_RESPONSE",
+            )
         return session_token, kid, expires_at
+    except Exception as e:
+        import grpc
+
+        if isinstance(e, grpc.RpcError):
+            status_code = getattr(e, "code", lambda: None)()
+            details = getattr(e, "details", lambda: "")()
+            raise SecurityError(
+                message=f"Shield RPC failed [{status_code.name if hasattr(status_code, 'name') else status_code}]: {details}",
+                code="SHIELD_RPC_ERROR",
+            ) from e
+        raise
     finally:
         channel.close()
 
@@ -366,22 +415,24 @@ def get_signing_backend(
     if _active_backend is not None and project_id is None:
         return _active_backend
 
-    import os
+    if project_secret is None or shield_url is None:
+        from contextcore.config import get_core_config
 
-    if project_secret is None:
-        project_secret = os.getenv("CU_PROJECT_SECRET", "")
-    if shield_url is None:
-        shield_url = os.getenv("CONTEXTSHIELD_GRPC_URL", "")
+        config = get_core_config()
+        if project_secret is None:
+            project_secret = config.security.project_secret
+        if shield_url is None:
+            shield_url = config.shield_url
 
     if not project_id:
-        raise RuntimeError(
-            "No signing backend configured. Either:\n"
-            "  1. Call set_signing_backend() during bootstrap, or\n"
-            "  2. Pass project_id= and set CU_PROJECT_SECRET env var."
+        raise ConfigurationError(
+            message="No signing backend configured. Either:\n  1. Call set_signing_backend() during bootstrap, or\n  2. Pass project_id= and set CU_PROJECT_SECRET env var.",
+            code="CONFIGURATION_ERROR",
         )
     if not project_secret:
-        raise RuntimeError(
-            "CU_PROJECT_SECRET is required. Set it via env var or pass project_secret= to get_signing_backend()."
+        raise ConfigurationError(
+            message="CU_PROJECT_SECRET is required. Set it via env var or pass project_secret= to get_signing_backend().",
+            code="CONFIGURATION_ERROR",
         )
 
     # 2. Enterprise Mode (Shield-issued Session Tokens)

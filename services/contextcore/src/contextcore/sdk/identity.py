@@ -23,6 +23,10 @@ Set by bootstrap — not meant to be called by project code directly:
 from __future__ import annotations
 
 import threading
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from contextcore.tokens import ContextToken
 
 from contextcore.logging import get_context_unit_logger
 
@@ -80,10 +84,61 @@ def _reset() -> None:
         _worker_bindings = {}
 
 
+def mint_client_token(
+    user_id: str | None = None, ttl_s: int = 120, extra_permissions: list[str] | None = None
+) -> "ContextToken":
+    """Mint a per-request ContextToken for invoking Router/Brain services.
+
+    Automatically grants sensible defaults for a project backend making
+    requests on behalf of a user within the project's own tenant boundary:
+    (ROUTER_EXECUTE, GRAPH_ALL, TOOL_ALL, BRAIN_READ/WRITE, TRACE_WRITE, ZERO_ALL).
+
+    Args:
+        user_id: The ID/email of the user initiating the request.
+        ttl_s: Token validity in seconds (default 2 minutes).
+        extra_permissions: Optional extra permission constants to include.
+    """
+    import time
+
+    from contextcore.permissions import Permissions
+    from contextcore.tokens import ContextToken
+
+    uid = user_id or "service"
+
+    perms = {
+        Permissions.ROUTER_EXECUTE,
+        Permissions.GRAPH_ALL,
+        Permissions.TOOL_ALL,
+        Permissions.BRAIN_READ,
+        Permissions.BRAIN_WRITE,
+        Permissions.TRACE_WRITE,
+        Permissions.ZERO_ALL,
+        Permissions.MEMORY_READ,
+        Permissions.MEMORY_WRITE,
+        Permissions.WORKER_EXECUTE,
+        Permissions.WORKER_READ,
+    }
+    if extra_permissions:
+        perms.update(extra_permissions)
+
+    project_id = get_project_id()
+    if not project_id:
+        raise ValueError("Cannot mint client token: project_id is empty (SDK bootstrap not run)")
+
+    return ContextToken(
+        token_id=f"{project_id}-client-{uid}",
+        user_id=uid,
+        permissions=tuple(perms),
+        allowed_tenants=(get_tenant_id(),),
+        exp_unix=time.time() + ttl_s,
+    )
+
+
 __all__ = [
     "get_project_id",
     "get_tenant_id",
     "get_worker_bindings",
     "set_project_identity",
     "set_worker_bindings",
+    "mint_client_token",
 ]

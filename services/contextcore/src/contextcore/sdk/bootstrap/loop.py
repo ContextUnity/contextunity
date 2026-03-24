@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Callable
+
+from contextcore.logging import get_context_unit_logger
+
+from .client import _do_register, _put_secrets_to_shield
+
+if TYPE_CHECKING:
+    from contextcore.sdk.streaming.bidi import FederatedToolCallContext
+    from contextcore.security.protocols import AuthBackend
+
+logger = get_context_unit_logger(__name__)
+
+
+def _bootstrap_loop(
+    router_url: str,
+    project_id: str,
+    payload: dict,
+    tool_names: list[str],
+    tool_handler: Callable[[str, dict, FederatedToolCallContext], dict] | None,
+    resolved_secrets: dict[str, str] | None = None,
+    shield_enabled: bool = False,
+    shield_url: str = "",
+    backend: AuthBackend | None = None,
+) -> None:
+    """Main bootstrap: [Shield sync] → register → stream loop."""
+    from contextcore.sdk.streaming.bidi import run_stream_loop
+
+    if resolved_secrets and shield_enabled:
+        if not shield_url:
+            logger.critical(
+                "Shield is enabled in manifest but shield_url is not configured. "
+                "Set CONTEXTSHIELD_GRPC_URL in env or config. Aborting bootstrap."
+            )
+            return
+
+        try:
+            synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url, backend)
+            logger.info("Synced %d API key(s) to Shield: %s", len(synced), ", ".join(synced))
+        except Exception as e:
+            logger.critical("Shield sync FAILED for project '%s': %s. Aborting bootstrap.", project_id, e)
+            return
+
+    logger.info("Registering with Router at %s...", router_url)
+    try:
+        stream_secret, _shield_url = _do_register(router_url, project_id, payload, backend)
+    except Exception as e:
+        logger.error("Registration failed: %s", e)
+        return
+
+    if not stream_secret:
+        logger.warning("No stream_secret returned — stream auth may fail. Check Router security config.")
+
+    if not tool_names:
+        logger.info("No federated tools — skipping stream executor")
+        return
+
+    if not tool_handler:
+        logger.warning("No tool_handler provided — stream executor has no tool to run.")
+        return
+
+    def re_register():
+        return _do_register(router_url, project_id, payload, backend)
+
+    run_stream_loop(
+        router_url=router_url,
+        project_id=project_id,
+        tool_names=tool_names,
+        tool_handler=tool_handler,
+        register_fn=re_register,
+        stream_secret=stream_secret,
+        backend=backend,
+    )

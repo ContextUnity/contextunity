@@ -88,8 +88,6 @@ class RouterGraph(BaseModel):
     def validate_template_graph(self) -> Self:
         if not self.template:
             raise ValueError("router.graph.template is required for mode='template'")
-        if self.nodes or self.edges:
-            raise ValueError("router.graph.nodes/edges are not supported in v1alpha template mode")
         return self
 
 

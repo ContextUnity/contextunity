@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import hashlib
 import hmac as hmac_mod
 import json
@@ -278,7 +279,7 @@ def discover_endpoints(
     }
 
 
-# ── Project Registry (VULN-4 Layer C: server-side ownership) ────────
+# ── Project Registry ───────────────────────────────────────
 
 
 PROJECTS_PREFIX = "contextunity:projects"
@@ -286,19 +287,19 @@ PROJECTS_PREFIX = "contextunity:projects"
 
 # ── Redis Encryption (stdlib-only, zero deps) ───────────────────
 #
-# HMAC counter-mode keystream + encrypt-then-MAC.
-# See: security_asymmetric_isolation.plan.md AD-3.
-#
 # REDIS_SECRET_KEY=false             → No encryption (dev/testing) + WARNING
 # REDIS_SECRET_KEY=<32 bytes b64>    → Encrypt + integrity-protect
 
 
-_REDIS_SECRET_KEY = os.environ.get("REDIS_SECRET_KEY", "")
-_ENCRYPTION_DISABLED = not _REDIS_SECRET_KEY or _REDIS_SECRET_KEY.lower() in ("false", "0", "no", "")
+def _get_redis_secret_key() -> str:
+    from .config import load_shared_config_from_env
+
+    return load_shared_config_from_env().security.redis_secret_key.strip()
 
 
 def _should_encrypt() -> bool:
-    return bool(_REDIS_SECRET_KEY) and not _ENCRYPTION_DISABLED
+    secret_key = _get_redis_secret_key()
+    return bool(secret_key) and secret_key.lower() not in ("false", "0", "no", "")
 
 
 def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
@@ -314,13 +315,25 @@ def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
     return stream[:length]
 
 
+@functools.cache
+def _log_crypto_status_once() -> None:
+    if _should_encrypt():
+        logger.info("Redis encryption + integrity protection enabled")
+    else:
+        logger.warning(
+            "REDIS_SECRET_KEY not set (or 'false'). Project secrets stored UNENCRYPTED in Redis. "
+            "Set REDIS_SECRET_KEY=<base64 key> for production use."
+        )
+
+
 def _encrypt(plaintext: str) -> str:
     """Encrypt a string for Redis storage. Returns prefixed string."""
     if not plaintext:
         return plaintext
+    _log_crypto_status_once()
     if not _should_encrypt():
         return plaintext
-    key = base64.b64decode(_REDIS_SECRET_KEY)
+    key = base64.b64decode(_get_redis_secret_key())
     nonce = os.urandom(16)
     data = plaintext.encode()
 
@@ -342,12 +355,13 @@ def _decrypt(ciphertext: str) -> str:
     """Decrypt a string from Redis storage."""
     if not ciphertext:
         return ciphertext
+    _log_crypto_status_once()
     if not ciphertext.startswith("enc:"):
         return ciphertext  # Plaintext (dev or legacy)
     if not _should_encrypt():
         logger.error("Cannot decrypt: REDIS_SECRET_KEY not set but encrypted data found")
         return ""
-    key = base64.b64decode(_REDIS_SECRET_KEY)
+    key = base64.b64decode(_get_redis_secret_key())
     raw = base64.b64decode(ciphertext[4:])
     nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
 
@@ -363,16 +377,6 @@ def _decrypt(ciphertext: str) -> str:
     enc_key = hmac_mod.new(key, b"encrypt" + nonce, hashlib.sha256).digest()
     ks = _keystream(enc_key, nonce, len(ct))
     return bytes(a ^ b for a, b in zip(ct, ks)).decode()
-
-
-# Log encryption status at import time
-if _should_encrypt():
-    logger.info("Redis encryption + integrity protection enabled")
-else:
-    logger.warning(
-        "REDIS_SECRET_KEY not set (or 'false'). Project secrets stored UNENCRYPTED in Redis. "
-        "Set REDIS_SECRET_KEY=<base64 key> for production use."
-    )
 
 
 def _project_key(project_id: str) -> str:
@@ -391,7 +395,7 @@ def register_project(
 ) -> bool:
     """Register a project in the global project registry.
 
-    Called during RegisterTools. Stores who owns the project so Router
+    Called during RegisterManifest. Stores who owns the project so Router
     can verify ownership on subsequent requests.
 
     If project is already registered by a DIFFERENT owner, returns False

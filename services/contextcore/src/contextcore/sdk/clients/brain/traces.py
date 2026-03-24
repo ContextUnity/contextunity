@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ..context_unit import ContextUnit
+from ...context_unit import ContextUnit
 from .base import BrainClientBase, get_context_unit_pb2
 
 if TYPE_CHECKING:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 from contextcore.logging import get_context_unit_logger
@@ -23,14 +22,14 @@ def _ensure_protos():
     global context_unit_pb2, brain_pb2_grpc, commerce_pb2_grpc
     if context_unit_pb2 is None:
         try:
-            from ... import brain_pb2_grpc as brain_grpc
-            from ... import context_unit_pb2 as cu_pb2
+            from .... import brain_pb2_grpc as brain_grpc
+            from .... import context_unit_pb2 as cu_pb2
 
             context_unit_pb2 = cu_pb2
             brain_pb2_grpc = brain_grpc
 
             try:
-                from ... import commerce_pb2_grpc as commerce_grpc
+                from .... import commerce_pb2_grpc as commerce_grpc
 
                 commerce_pb2_grpc = commerce_grpc
             except ImportError:
@@ -53,17 +52,22 @@ class BrainClientBase:
         host: str | None = None,
         mode: str | None = None,
         token: "ContextToken | None" = None,
+        tenant_id: str | None = None,
     ):
         """Initialize BrainClient.
 
         Args:
-            host: Brain gRPC endpoint (e.g., "brain:50051")
+            host: Specific Brain gRPC endpoint (bypasses discovery)
             mode: "grpc" or "local"
             token: Optional ContextToken for authorization
+            tenant_id: Explicit tenant to discover Brain for
         """
 
-        self.mode = mode or os.getenv("CONTEXTBRAIN_MODE", "grpc")
-        self.host = host or os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
+        from contextcore.config import get_core_config
+
+        config = get_core_config()
+        self.mode = mode or config.brain_mode
+        self.host = host
         self.token = token
         self._stub = None
         self._commerce_stub = None
@@ -71,6 +75,13 @@ class BrainClientBase:
         self.channel = None
 
         if self.mode == "grpc":
+            from contextcore.discovery import resolve_service_endpoint
+            from contextcore.sdk.identity import get_tenant_id
+
+            t_id = tenant_id or get_tenant_id()
+            self.host = host or resolve_service_endpoint(
+                "brain", configured_host=config.brain_url, default_host="localhost:50051", tenant_id=t_id
+            )
             _ensure_protos()
             from contextcore.grpc_utils import create_channel
 
@@ -97,6 +108,9 @@ class BrainClientBase:
         from contextcore.signing import get_signing_backend
 
         actual_token = self.token() if callable(self.token) else self.token
+        if isinstance(actual_token, str):
+            return [("authorization", f"Bearer {actual_token}")]
+
         backend = get_signing_backend()
         return create_grpc_metadata_with_token(actual_token, backend=backend)
 

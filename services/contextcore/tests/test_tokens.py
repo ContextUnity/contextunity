@@ -118,7 +118,7 @@ class TestContextToken:
         """Admin token (empty allowed_tenants) can access any tenant."""
         token = ContextToken(
             token_id="admin",
-            permissions=("dispatcher:execute",),
+            permissions=("router:execute",),
             allowed_tenants=(),  # admin
         )
         assert token.can_access_tenant("traverse") is True
@@ -129,7 +129,7 @@ class TestContextToken:
         """Scoped token can only access listed tenants."""
         token = ContextToken(
             token_id="traverse_token",
-            permissions=("dispatcher:execute",),
+            permissions=("router:execute",),
             allowed_tenants=("traverse",),
         )
         assert token.can_access_tenant("traverse") is True
@@ -140,7 +140,7 @@ class TestContextToken:
         """Token scoped to multiple tenants."""
         token = ContextToken(
             token_id="multi_token",
-            permissions=("dispatcher:execute",),
+            permissions=("router:execute",),
             allowed_tenants=("traverse", "pinkpony"),
         )
         assert token.can_access_tenant("traverse") is True
@@ -151,7 +151,7 @@ class TestContextToken:
         """Empty tenant_id is always rejected, even for admin tokens."""
         admin_token = ContextToken(
             token_id="admin",
-            permissions=("dispatcher:execute",),
+            permissions=("router:execute",),
             allowed_tenants=(),
         )
         assert admin_token.can_access_tenant("") is False
@@ -186,7 +186,7 @@ class TestTokenBuilder:
         builder = TokenBuilder()
         token = builder.mint_root(
             user_ctx={},
-            permissions=["dispatcher:execute"],
+            permissions=["router:execute"],
             ttl_s=3600,
             allowed_tenants=["traverse", "pinkpony"],
         )

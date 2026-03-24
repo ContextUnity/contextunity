@@ -367,7 +367,7 @@ _BRAIN_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
         Permissions.MEMORY_READ,
         Permissions.TRACE_WRITE,
         Permissions.WORKER_EXECUTE,
-        Permissions.ROUTER_INVOKE,
+        Permissions.ROUTER_EXECUTE,
     ),
     "zero": (Permissions.TRACE_WRITE,),
 }

@@ -366,7 +366,7 @@ class TestPermissionBuilders:
     def test_service_builder_matches_constant(self) -> None:
         """Builder output matches predefined constants."""
         assert Permissions.service("brain", "read") == Permissions.BRAIN_READ
-        assert Permissions.service("dispatcher", "execute") == Permissions.DISPATCHER_EXECUTE
+        assert Permissions.service("router", "execute") == Permissions.ROUTER_EXECUTE
 
     def test_builder_in_mint_root(self) -> None:
         """Builders work with TokenBuilder.mint_root()."""

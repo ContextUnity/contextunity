@@ -5,12 +5,11 @@ Uses ContextUnit protocol for all gRPC communication.
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 from contextcore.logging import get_context_unit_logger
 
-from .context_unit import ContextUnit
+from ..context_unit import ContextUnit
 
 if TYPE_CHECKING:
     from contextcore import ContextToken
@@ -27,8 +26,8 @@ def _ensure_protos():
     global context_unit_pb2, worker_pb2_grpc
     if context_unit_pb2 is None:
         try:
-            from .. import context_unit_pb2 as cu_pb2
-            from .. import worker_pb2_grpc as worker_grpc
+            from contextcore import context_unit_pb2 as cu_pb2
+            from contextcore import worker_pb2_grpc as worker_grpc
 
             context_unit_pb2 = cu_pb2
             worker_pb2_grpc = worker_grpc
@@ -53,23 +52,35 @@ class WorkerClient:
         host: str | None = None,
         mode: str | None = None,
         token: "ContextToken | None" = None,
+        tenant_id: str | None = None,
     ):
         """Initialize WorkerClient.
 
         Args:
-            host: Worker gRPC endpoint (e.g., "worker:50052")
+            host: Specific Worker gRPC endpoint (bypasses discovery)
             mode: "grpc" or "local"
             token: Optional ContextToken for authorization
+            tenant_id: Explicit tenant to discover Worker for
         """
 
-        self.mode = mode or os.getenv("CONTEXT_WORKER_MODE", "grpc")
-        self.host = host or os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
-        self.temporal_host = os.getenv("TEMPORAL_HOST", "localhost:7233")
+        from contextcore.config import get_core_config
+
+        config = get_core_config()
+        self.mode = mode or config.worker_mode
+        self.temporal_host = config.temporal_host
         self.token = token
         self._stub = None
         self.channel = None
+        self.host = host
 
         if self.mode == "grpc":
+            from contextcore.discovery import resolve_service_endpoint
+            from contextcore.sdk.identity import get_tenant_id
+
+            t_id = tenant_id or get_tenant_id()
+            self.host = host or resolve_service_endpoint(
+                "worker", configured_host=config.worker_url, default_host="localhost:50052", tenant_id=t_id
+            )
             _ensure_protos()
             from contextcore.grpc_utils import create_channel
 
@@ -86,6 +97,9 @@ class WorkerClient:
         from contextcore.signing import get_signing_backend
 
         actual_token = self.token() if callable(self.token) else self.token
+        if isinstance(actual_token, str):
+            return [("authorization", f"Bearer {actual_token}")]
+
         backend = get_signing_backend()
         return create_grpc_metadata_with_token(actual_token, backend=backend)
 
