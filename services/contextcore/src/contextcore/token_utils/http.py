@@ -120,7 +120,7 @@ def build_verifier_backend_from_token_string(
 
         if public_key_b64:
             try:
-                from contextshield.signing import Ed25519Backend
+                from contextcore.ed25519 import Ed25519Backend
 
                 return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
             except ImportError:

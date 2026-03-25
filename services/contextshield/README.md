@@ -52,7 +52,7 @@ result = await middleware.pre_llm_guard(
 ### Token Signing
 
 ```python
-from contextshield.signing import Ed25519Backend, create_backend
+from contextcore.ed25519 import Ed25519Backend
 from contextcore.token_utils import serialize_token
 
 backend = Ed25519Backend(private_key_path="keys/signing.key")

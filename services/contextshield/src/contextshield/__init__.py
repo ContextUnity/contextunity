@@ -5,7 +5,8 @@ Firewall (Prompt Injection / Jailbreak / PII Detection):
     from contextshield.firewall import RAGContextValidator
 
 Signing (Ed25519 / KMS):
-    from contextshield.signing import Ed25519Backend, KmsBackend
+    from contextcore.ed25519 import Ed25519Backend
+    from contextshield.signing import KmsBackend
 
 Policy Engine (Declarative Authorization):
     from contextshield.policy import PolicyEngine, Policy, PolicyResult

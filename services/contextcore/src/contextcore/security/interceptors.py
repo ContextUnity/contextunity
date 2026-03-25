@@ -147,7 +147,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                     )
                     update_project_public_key(project_id, pub_key_b64, returned_kid)
                     try:
-                        from contextshield.signing import Ed25519Backend
+                        from contextcore.ed25519 import Ed25519Backend
 
                         return Ed25519Backend(public_key_b64=pub_key_b64, kid=returned_kid)
                     except ImportError:
@@ -194,7 +194,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
 
             if pub_key_b64:
                 try:
-                    from contextshield.signing import Ed25519Backend
+                    from contextcore.ed25519 import Ed25519Backend
 
                     return Ed25519Backend(public_key_b64=pub_key_b64, kid=kid)
                 except ImportError:

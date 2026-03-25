@@ -65,6 +65,10 @@ run = "uv run contextctl project-list"
 description = "Rotate keys for an existing project (e.g. mise run project-rotate <project_id>)"
 run = "uv run contextctl project-rotate"
 
+[tasks.rotate-master-key]
+description = "Re-encrypt the ContextShield database with a new SHIELD_MASTER_KEY"
+run = "uv run python -m contextshield.cli rotate-master-key"
+
 [tasks.project-delete]
 description = "Delete a project from Shield DB (e.g. mise run project-delete <project_id>)"
 run = "uv run contextctl project-delete"

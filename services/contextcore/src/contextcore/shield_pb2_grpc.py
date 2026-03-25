@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-from . import context_unit_pb2 as context__unit__pb2
+import context_unit_pb2 as context__unit__pb2
 
 GRPC_GENERATED_VERSION = '1.78.0'
 GRPC_VERSION = grpc.__version__
@@ -109,6 +109,11 @@ class ShieldServiceStub(object):
                 _registered_method=True)
         self.Decrypt = channel.unary_unary(
                 '/contextshield.ShieldService/Decrypt',
+                request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+                response_deserializer=context__unit__pb2.ContextUnit.FromString,
+                _registered_method=True)
+        self.SyncProjectPolicy = channel.unary_unary(
+                '/contextshield.ShieldService/SyncProjectPolicy',
                 request_serializer=context__unit__pb2.ContextUnit.SerializeToString,
                 response_deserializer=context__unit__pb2.ContextUnit.FromString,
                 _registered_method=True)
@@ -282,7 +287,7 @@ class ShieldServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def IssueSessionToken(self, request, context):
+    def SyncProjectPolicy(self, request, context):
         """=====================================================
         Per-Project PKI RPCs
         =====================================================
@@ -291,7 +296,16 @@ class ShieldServiceServicer(object):
         and receive Shield-signed session tokens.
         =====================================================
 
-        IssueSessionToken — Project authenticates and gets a session token
+        Sync project policy given a manifest
+        Request payload: { project_id, manifest_yaml }
+        Response payload: { updated: true, allowed_permissions: [...] }
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def IssueSessionToken(self, request, context):
+        """IssueSessionToken — Project authenticates and gets a session token
         Request payload: { project_id: string, hmac_proof: string }
         Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...] }
         """
@@ -387,6 +401,11 @@ def add_ShieldServiceServicer_to_server(servicer, server):
             ),
             'Decrypt': grpc.unary_unary_rpc_method_handler(
                     servicer.Decrypt,
+                    request_deserializer=context__unit__pb2.ContextUnit.FromString,
+                    response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
+            ),
+            'SyncProjectPolicy': grpc.unary_unary_rpc_method_handler(
+                    servicer.SyncProjectPolicy,
                     request_deserializer=context__unit__pb2.ContextUnit.FromString,
                     response_serializer=context__unit__pb2.ContextUnit.SerializeToString,
             ),
@@ -790,6 +809,33 @@ class ShieldService(object):
             request,
             target,
             '/contextshield.ShieldService/Decrypt',
+            context__unit__pb2.ContextUnit.SerializeToString,
+            context__unit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SyncProjectPolicy(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/contextshield.ShieldService/SyncProjectPolicy',
             context__unit__pb2.ContextUnit.SerializeToString,
             context__unit__pb2.ContextUnit.FromString,
             options,

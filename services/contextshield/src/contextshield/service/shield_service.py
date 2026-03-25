@@ -273,6 +273,9 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
     # --- PKI RPCs ---
 
+    async def SyncProjectPolicy(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.sync_project_policy(request, context)
+
     async def IssueSessionToken(self, request: ContextUnit, context) -> ContextUnit:
         return await self._pki.issue_session_token(request, context)
 

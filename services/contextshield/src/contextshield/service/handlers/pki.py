@@ -148,6 +148,60 @@ class PKIHandler:
             }
         )
 
+    async def sync_project_policy(self, request: ContextUnit, context) -> ContextUnit:
+        """Parse manifest and sync project policy.
+
+        Request payload: { project_id, manifest_yaml }
+        """
+        import yaml
+        from contextshield.manifest import extract_permissions_from_manifest
+
+        payload = _parse(request)
+        project_id = payload.get("projectId") or payload.get("project_id", "")
+        manifest_yaml = payload.get("manifestYaml") or payload.get("manifest_yaml", "")
+
+        if not project_id:
+            return self._respond({"error": "validation", "message": "Missing 'project_id'"})
+        if not manifest_yaml:
+            return self._respond({"error": "validation", "message": "Missing 'manifest_yaml'"})
+
+        try:
+            manifest_dict = yaml.safe_load(manifest_yaml)
+        except yaml.YAMLError as e:
+            return self._respond({"error": "validation", "message": f"Invalid YAML: {e}"})
+
+        manifest_project_id = manifest_dict.get("project", {}).get("id")
+        if manifest_project_id and manifest_project_id != project_id:
+            return self._respond(
+                {
+                    "error": "validation",
+                    "message": f"Project ID mismatch: request={project_id}, manifest={manifest_project_id}",
+                }
+            )
+
+        permissions = extract_permissions_from_manifest(manifest_dict)
+
+        policy = self._db.get_policy(project_id)
+        if policy:
+            logger.info("Syncing existing policy via gRPC for '%s'", project_id)
+            updated_policy = self._db.update_policy(project_id, only_permissions=list(permissions))
+        else:
+            logger.info("Auto-creating project '%s' via gRPC sync...", project_id)
+            from contextcore.cli.mint import generate_hmac_secret
+
+            hmac_secret = generate_hmac_secret(urlsafe=True)
+            self._db.create_project(project_id, hmac_secret=hmac_secret, permissions=list(permissions))
+            updated_policy = self._db.get_policy(project_id)
+
+        return self._respond(
+            {
+                "updated": True,
+                "allowed_permissions": list(updated_policy.allowed_permissions)
+                if updated_policy
+                else list(permissions),
+            }
+        )
+
     async def get_project_public_key(self, request: ContextUnit, context) -> ContextUnit:
         """Return project's Ed25519 public key for verification.
 

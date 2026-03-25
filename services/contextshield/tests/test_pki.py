@@ -6,8 +6,8 @@ import base64
 import json
 
 import pytest
+from contextcore.ed25519 import Ed25519Backend
 from contextshield.db import DEFAULT_PERMISSIONS, ShieldDB
-from contextshield.signing import Ed25519Backend
 
 # ── ShieldDB Tests ──────────────────────────────────────────────
 

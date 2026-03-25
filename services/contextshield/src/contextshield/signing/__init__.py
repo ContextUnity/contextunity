@@ -17,7 +17,8 @@ Usage:
     verifier = Ed25519Backend(public_key_b64="...", kid="project:session-v1")
 """
 
-from .ed25519 import Ed25519Backend
+from contextcore.ed25519 import Ed25519Backend
+
 from .kms import KmsBackend
 
 __all__ = [

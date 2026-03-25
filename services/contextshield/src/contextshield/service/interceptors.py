@@ -38,6 +38,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "IssueSessionToken": Permissions.SHIELD_SESSION_TOKEN_ISSUE,
     "GetProjectPublicKey": Permissions.SHIELD_PROJECT_KEY_READ,
     "RotateProjectKey": Permissions.SHIELD_PROJECT_KEY_ROTATE,
+    "SyncProjectPolicy": Permissions.SHIELD_POLICY_WRITE,
     # Admin
     "GetStats": Permissions.SHIELD_CHECK,
 }
@@ -89,6 +90,17 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         project_id, key_version = kid.split(":", 1)
 
         db = self._get_db()
+
+        # Support for Admin/Infrastructure Tokens
+        if project_id == "system" and "hmac" in key_version:
+            from contextcore.signing import HmacBackend
+            from contextshield.config import load_shield_config
+
+            master_key = getattr(load_shield_config(), "shield_master_key", "")
+            if master_key:
+                return HmacBackend(project_id="system", secret=master_key)
+            return None
+
         key_info = db.get_public_key(project_id)
         if not key_info:
             return None

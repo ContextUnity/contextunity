@@ -107,6 +107,11 @@ service ShieldService {
     // and receive Shield-signed session tokens.
     // =====================================================
 
+    // Sync project policy given a manifest
+    // Request payload: { project_id, manifest_yaml }
+    // Response payload: { updated: true, allowed_permissions: [...] }
+    rpc SyncProjectPolicy(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+
     // IssueSessionToken — Project authenticates and gets a session token
     // Request payload: { project_id: string, hmac_proof: string }
     // Response payload: { session_token: string, kid: string, expires_at: float, permissions: [...] }
