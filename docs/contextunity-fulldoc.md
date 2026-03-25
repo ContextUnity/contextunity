@@ -1706,6 +1706,21 @@ python -m contextcore.cli.mint token \
 
 Produces a `CONTEXTUNITY_ROUTER_TOKEN` that can be loaded into client environments.
 
+### Administrative Commands (`cli/admin.py`)
+
+`contextcore` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
+
+#### Project Policy Sync
+Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `ContextShield` (which persists the definitions into its authoritative database):
+
+```bash
+SHIELD_MASTER_KEY="your_vaulted_master_key" \
+CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
+```
+
+*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. ContextShield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
+
 ---
 
 ## Service Discovery (`discovery.py`)
@@ -2041,7 +2056,7 @@ src/contextrouter/
 │   │   ├── registry.py                  ← LLM provider registry, BUILTIN_LLMS
 │   │   ├── base.py                      ← BaseLLMProvider
 │   │   ├── types.py                     ← ModelRequest, error types
-│   │   ├── llm/                         ← 13 LLM providers
+│   │   ├── llm/                         ← 12 LLM providers
 │   │   │   ├── openai.py                ← OpenAI (GPT-5, o1, o3)
 │   │   │   ├── anthropic.py             ← Anthropic (Claude Sonnet/Haiku)
 │   │   │   ├── vertex.py                ← Google Vertex AI (Gemini)
@@ -2051,7 +2066,6 @@ src/contextrouter/
 │   │   │   ├── huggingface.py           ← HuggingFace Inference
 │   │   │   ├── hf_hub.py                ← HuggingFace Hub
 │   │   │   ├── openrouter.py            ← OpenRouter (multi-provider)
-│   │   │   ├── litellm.py               ← LiteLLM (universal adapter)
 │   │   │   ├── local_openai.py          ← Local OpenAI-compat (Ollama, vLLM)
 │   │   │   ├── openai_batch.py          ← OpenAI Batch API
 │   │   │   ├── runpod.py                ← RunPod inference
@@ -2316,7 +2330,7 @@ model = model_registry.get_llm_with_fallback(
 model = model_registry.create_llm("perplexity/sonar", config=config)
 ```
 
-### Supported Providers (13 LLM + 2 Embedding)
+### Supported Providers (12 LLM + 2 Embedding)
 
 | Provider | Module | Models | Use Case |
 |----------|--------|--------|----------|
@@ -2327,7 +2341,6 @@ model = model_registry.create_llm("perplexity/sonar", config=config)
 | **Groq** | `groq.py` | Llama 3.3 70B | Ultra-fast inference |
 | **RLM** | `rlm.py` | Recursive LM | Massive context (50k+ items) |
 | **OpenRouter** | `openrouter.py` | Multi-provider | Aggregated access |
-| **LiteLLM** | `litellm.py` | Universal | Adapter for any provider |
 | **Local OpenAI** | `local_openai.py` | Ollama, vLLM | Development, privacy |
 | **RunPod** | `runpod.py` | Custom models | GPU inference |
 | **HuggingFace** | `huggingface.py` | HF Inference | HuggingFace models |
@@ -2681,10 +2694,11 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
 - Security violation events are observable and auditable.
 
-### AI Firewall (Shield) Inline Checks
+### AI Firewall (Shield) Inline Checks (Enterprise / Pro)
 
-Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **ContextShield microservice** via a gRPC `Scan` call (`shield_check.py`).
-This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space.
+Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **ContextShield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
+This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space. 
+*Note: In the Open Source version (when `CONTEXTSHIELD_GRPC_URL` is unset), the Router fails-open and skips these enterprise firewall checks completely.*
 
 **SPOT Authentication**: The Router implements the **Token as Single Point of Truth (SPOT)** pattern when calling Shield. Instead of making the gRPC `Scan` call under a generic "Router" service token, the Router **propagates the end-user's token** as `authorization: Bearer <token_string>` directly to Shield structure context (`_shield_metadata()`). 
 
@@ -3156,7 +3170,6 @@ model = model_registry.get_llm_with_fallback(
 | **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `contextrouter[models-openai]`. Vision models support images. |
 | **HuggingFace Transformers** | `hf/*` | Task-dependent (Text/Image/Audio) | Local inference. Task controls modality: text-gen, ASR, image-classification. |
 | **RLM (Recursive)** | `rlm/*` | Text | Wraps any LLM with recursive REPL. For massive contexts (50k+ items). Requires `pip install rlm`. |
-| **LiteLLM** | `litellm/*` | - | **Stub only** (not implemented). |
 
 ### HuggingFace Transformers ⚠️
 
@@ -3234,15 +3247,6 @@ Write code to match products efficiently.
 | `docker` | Production | High (isolated container) |
 | `modal` | Cloud scaling | High |
 | `prime` | High-performance cloud | High |
-
-### LiteLLM (stub)
-
-`litellm/*` exists as a **stub provider** (raises `NotImplementedError`).
-
-Reasons:
-- We prefer explicit providers (Vertex/OpenAI/Anthropic/OpenRouter/local) for clearer debugging and control.
-- LiteLLM would add another abstraction layer that can complicate streaming/multimodal/error mapping.
-- Observability/cost tracking is handled via Langfuse + our own normalized `UsageStats`.
 
 ### Running Local Models (vLLM / Ollama)
 

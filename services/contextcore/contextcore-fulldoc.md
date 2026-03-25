@@ -369,6 +369,21 @@ python -m contextcore.cli.mint token \
 
 Produces a `CONTEXTUNITY_ROUTER_TOKEN` that can be loaded into client environments.
 
+### Administrative Commands (`cli/admin.py`)
+
+`contextcore` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
+
+#### Project Policy Sync
+Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `ContextShield` (which persists the definitions into its authoritative database):
+
+```bash
+SHIELD_MASTER_KEY="your_vaulted_master_key" \
+CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
+```
+
+*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. ContextShield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
+
 ---
 
 ## Service Discovery (`discovery.py`)

@@ -19,7 +19,7 @@ Used when deploying independent projects without the centralized Enterprise Shie
 Used in large, multi-tenant deployments managed by ContextShield.
 - **Config:** `CONTEXTSHIELD_GRPC_URL` is set.
 - **Backend:** `SessionTokenBackend` (Ed25519).
-- **Flow:** Projects still authenticate to Shield using their `CU_PROJECT_SECRET`. Shield verifies this secret and returns a **short-lived Session Token** signed with Shield's private Ed25519 node key. All services (Brain, Router, Worker) verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
+- **Flow:** Projects establish a zero-trust binding to Shield. A project's tools and permissions are registered **out-of-band** by an Infrastructure Operator using the Admin CLI (`uv run python -m contextcore.cli.admin sync-policy manifest.yaml`). At runtime, Shield issues a **short-lived Session Token** signed with its private Ed25519 node key. All services verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
 
 There is no `UnsignedBackend` or `SECURITY_ENFORCEMENT` toggle. **Security is always enforced.**
 
@@ -100,10 +100,14 @@ When `REDIS_SECRET_KEY` is configured:
 To upgrade a project to the ContextShield zero-trust architecture:
 
 1. Deploy the ContextShield service and point `CONTEXTSHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
-2. Bind the existing project's HMAC secret to Shield using the CLI:
+2. Register the project's manifest and tools to Shield using the Admin CLI. In project environments using our standard `deploy.sh` script, you can run:
    ```bash
-   # Run inside the shield container:
-   contextshield-cli keygen <project_id> --secret <existing_hmac_secret>
+   ./deploy.sh shield_register_project
+   ```
+   *Alternatively, run it manually providing your vault's `SHIELD_MASTER_KEY`:*
+   ```bash
+   SHIELD_MASTER_KEY="your-secret" CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+   uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
    ```
 3. Set `CONTEXTSHIELD_GRPC_URL` in the project's own `.env`.
    
