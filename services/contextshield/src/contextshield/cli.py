@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 
 from contextcore import get_context_unit_logger
@@ -56,7 +57,11 @@ def cmd_project_create(args: argparse.Namespace) -> None:
     # Generate an HMAC secret for Shield authentication
     from contextcore.cli.mint import generate_hmac_secret
 
-    hmac_secret = generate_hmac_secret(urlsafe=True)
+    if args.hmac_secret:
+        hmac_secret = args.hmac_secret
+        print("🛡️  Using provided HMAC secret.")
+    else:
+        hmac_secret = generate_hmac_secret(urlsafe=True)
 
     permissions = set()
     if args.services:
@@ -194,10 +199,24 @@ def cmd_project_sync(args: argparse.Namespace) -> None:
 
     router = manifest_dict.get("router", {})
 
-    for tool in router.get("tools", []):
-        tool_name = tool.get("name")
-        if tool_name:
-            permissions.add(f"tool:{tool_name}")
+    # Extract tools from explicit tools list
+    for tool_group in router.get("tools", []):
+        # Handle both RouterTool and RouterToolGroup
+        tools_list = tool_group.get("tools", [tool_group]) if "tools" in tool_group else [tool_group]
+        for tool in tools_list:
+            tool_name = tool.get("name")
+            if tool_name:
+                permissions.add(f"tool:{tool_name}")
+                permissions.add(f"tool:{tool_name}_validate")
+
+    # Extract inline tools from graph nodes
+    graph = router.get("graph", {})
+    for node in graph.get("nodes", []):
+        if node.get("type") == "tool":
+            tool_binding = node.get("tool_binding")
+            if tool_binding:
+                permissions.add(f"tool:{tool_binding}")
+                permissions.add(f"tool:{tool_binding}_validate")
 
     # Derive graph from template mode
     graph = router.get("graph", {})
@@ -227,8 +246,17 @@ def cmd_project_sync(args: argparse.Namespace) -> None:
             print(f"   Max TTL:         {policy.max_ttl_seconds} seconds")
             print(f"   Allowed:         {', '.join(policy.allowed_permissions)}")
         else:
-            print(f"⚠️  Project '{project_id}' not found in ShieldDB. Expected auto-creation? Use project-create first.")
-            sys.exit(1)
+            if getattr(args, "hmac_secret", None):
+                print(f"🔄 Auto-creating project '{project_id}' from manifest...")
+                record = db.create_project(project_id, hmac_secret=args.hmac_secret, permissions=list(permissions))
+                print(f"✅ Project '{project_id}' created successfully.")
+                print(f"   Key ID (kid):    {record.kid}")
+                print(f"   Permissions:     {', '.join(list(permissions)) or '(none)'}")
+            else:
+                print(
+                    f"⚠️  Project '{project_id}' not found in ShieldDB. Expected auto-creation? Pass --hmac-secret to project-sync."
+                )
+                sys.exit(1)
 
     except ValueError as e:
         print(f"❌ Error: {e}")
@@ -253,6 +281,87 @@ def cmd_project_list(args: argparse.Namespace) -> None:
     print("-" * 60)
 
 
+def cmd_rotate_master_key(args: argparse.Namespace) -> None:
+    """Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY."""
+    from contextshield.config import load_shield_config
+    from contextshield.db import ShieldDB
+
+    config = load_shield_config()
+    db_path = config.shield_db_path or "/opt/contextshield/data/shield.db"
+
+    import getpass
+    import os
+
+    current_env_key = os.getenv("SHIELD_MASTER_KEY", config.shield_master_key)
+    prompt_text = (
+        "Enter current OLD SHIELD_MASTER_KEY (press Enter to use from .env): "
+        if current_env_key
+        else "Enter current OLD SHIELD_MASTER_KEY: "
+    )
+
+    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key
+    if not old_key:
+        print("❌ Error: No OLD key provided and SHIELD_MASTER_KEY not found in environment.")
+        return
+
+    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")
+    if not new_key:
+        print("❌ Error: New key cannot be empty.")
+        return
+
+    print(f"🔄 Rotating SHIELD_MASTER_KEY for DB: {db_path}")
+
+    # 1. Open with old key
+    old_db = ShieldDB(db_path, master_key=old_key)
+    projects = old_db.list_projects()
+
+    if not projects:
+        print("✅ No projects to re-encrypt. You can just start using the new key.")
+        return
+
+    # 2. Extract plaintext keys using the old Fernet
+    plaintext_data = {}
+    for p in projects:
+        # We need to decrypt them manually because `ShieldDB` doesn't expose plaintext private keys easily.
+        conn = old_db._conn()
+        row = conn.execute(
+            "SELECT private_key_encrypted, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
+            (p.project_id,),
+        ).fetchone()
+        conn.close()
+
+        if row:
+            enc_priv, enc_hmac = row
+            # Use _fernet from old_db to decrypt
+            dec_priv = old_db._fernet.decrypt(enc_priv) if old_db._fernet else enc_priv
+            dec_hmac = old_db._fernet.decrypt(enc_hmac.encode()).decode() if enc_hmac and old_db._fernet else enc_hmac
+            plaintext_data[p.project_id] = (dec_priv, dec_hmac)
+
+    # 3. Create a temporary 'new_db' instance with the new key just for encryption
+    from cryptography.fernet import Fernet
+
+    new_fernet = Fernet(new_key.encode() if isinstance(new_key, str) else new_key)
+
+    # 4. Update the database inline
+    conn = sqlite3.connect(db_path)
+    count = 0
+    for pid, (dec_priv, dec_hmac) in plaintext_data.items():
+        new_enc_priv = new_fernet.encrypt(dec_priv)
+        new_enc_hmac = new_fernet.encrypt(dec_hmac.encode()).decode() if dec_hmac else None
+
+        conn.execute(
+            "UPDATE project_keys SET private_key_encrypted = ?, hmac_secret_encrypted = ? WHERE project_id = ?",
+            (new_enc_priv, new_enc_hmac, pid),
+        )
+        count += 1
+    conn.commit()
+    conn.close()
+
+    print(f"✅ Successfully re-encrypted {count} project records.")
+    print("=====================================================")
+    print("🔑 Update your infrastructure/ansible (vault_shield_master_key) with the NEW key!")
+
+
 # ── Entry Point ──────────────────────────────────────────────────
 
 
@@ -272,6 +381,7 @@ def main(argv: list[str] | None = None) -> None:
     p_create = sub.add_parser("project-create", help="Create project and generate PKI keys")
     p_create.add_argument("project_id", help="Project identifier")
     p_create.add_argument("--services", help="Comma-separated list of services to grant (brain,router,zero...)")
+    p_create.add_argument("--hmac-secret", help="Exact HMAC secret to use (auto-generates if not provided)")
 
     # project-list
     sub.add_parser("project-list", help="List all registered projects in ShieldDB")
@@ -279,6 +389,8 @@ def main(argv: list[str] | None = None) -> None:
     # project-rotate
     p_rotate_proj = sub.add_parser("project-rotate", help="Rotate project's PKI keys")
     p_rotate_proj.add_argument("project_id", help="Project identifier")
+
+    sub.add_parser("rotate-master-key", help="Re-encrypt the backend DB with a new master key")
 
     # project-policy
     p_policy = sub.add_parser("project-policy", help="Manage project's token policy")
@@ -291,6 +403,7 @@ def main(argv: list[str] | None = None) -> None:
     # project-sync
     p_sync = sub.add_parser("project-sync", help="Parse project manifest and sync permissions automatically")
     p_sync.add_argument("manifest_path", help="Path to project directory or contextunity.project.yaml")
+    p_sync.add_argument("--hmac-secret", help="Optional existing HMAC secret (if the project needs auto-creation)")
 
     args = parser.parse_args(argv)
 
@@ -298,6 +411,7 @@ def main(argv: list[str] | None = None) -> None:
         "project-create": cmd_project_create,
         "project-list": cmd_project_list,
         "project-rotate": cmd_project_rotate,
+        "rotate-master-key": cmd_rotate_master_key,
         "project-policy": cmd_project_policy,
         "project-delete": cmd_project_delete,
         "project-sync": cmd_project_sync,
