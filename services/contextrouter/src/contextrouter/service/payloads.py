@@ -130,8 +130,8 @@ class GraphConfig(BaseModel):
     """
 
     name: str = Field(..., min_length=1, description="Graph name (used as registry key)")
-    template: str | None = Field(
-        None, description="Built-in template: sql_analytics, rag_retrieval, dispatcher"
+    template: str = Field(
+        ..., description="Built-in template name OR 'custom' for dynamic graph."
     )
     config: dict[str, Any] = Field(
         default_factory=dict, description="Template config (prompts, tool_bindings, etc.)"

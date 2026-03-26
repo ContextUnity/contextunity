@@ -241,28 +241,27 @@ async def dedupe_node(state: NewsEngineState) -> Dict[str, Any]:
 
 
 async def store_node(state: NewsEngineState) -> Dict[str, Any]:
-    """Convert raw items to facts and store in Brain via gRPC."""
+    """Convert raw items to facts and store in Brain via generic Vector UPSERT."""
     raw_items = state.get("raw_items", [])
     tenant_id = state.get("tenant_id", "default")
 
-    logger.info("[%s] Storing %s facts to Brain", tenant_id, len(raw_items))
+    logger.info("[%s] Storing %s facts to Brain (Generic Vector Storage)", tenant_id, len(raw_items))
 
+    import uuid
     facts = []
-    config = get_core_config()
     stored_count = 0
+    config = get_core_config()
 
     try:
-        import uuid
-
         from contextcore import BrainClient
 
         from contextrouter.core.brain_token import get_brain_service_token
-
         client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
         for item in raw_items:
+            fact_id = str(uuid.uuid4())
             fact = {
-                "id": str(uuid.uuid4()),
+                "id": fact_id,
                 "headline": item.get("headline", ""),
                 "summary": item.get("summary", ""),
                 "url": item.get("url", ""),
@@ -270,42 +269,32 @@ async def store_node(state: NewsEngineState) -> Dict[str, Any]:
                 "significance_score": item.get("significance_score", 5),
                 "suggested_agents": item.get("suggested_agents", []),
                 "source": item.get("source", "unknown"),
-                "raw_id": item.get("brain_id"),  # Link to raw item if available
             }
 
             try:
-                fact_id = await client.upsert_news_item(
+                # Upsert into generic knowledge graph (ContextBrain)
+                content_text = f"{fact['headline']}\\n\\n{fact['summary']}"
+                await client.upsert(
                     tenant_id=tenant_id,
-                    url=fact["url"],
-                    headline=fact["headline"],
-                    summary=fact["summary"],
-                    item_type="fact",
-                    category=fact["category"],
+                    content=content_text,
+                    source_type="news_fact",
+                    doc_id=fact_id,
                     metadata={
+                        "url": fact["url"],
+                        "category": fact["category"],
                         "significance_score": str(fact["significance_score"]),
-                        "source": fact["source"],
-                        "suggested_agents": ",".join(fact["suggested_agents"])
-                        if fact["suggested_agents"]
-                        else "",
-                    },
+                        "source": fact["source"]
+                    }
                 )
-
-                if fact_id:
-                    stored_count += 1
-                    fact["brain_id"] = fact_id
-
+                stored_count += 1
+                fact["brain_id"] = fact_id
             except Exception as e:
-                logger.warning("Failed to store fact to Brain: %s", e)
+                logger.warning("Failed to upsert fact generically: %s", e)
 
             facts.append(fact)
 
-        logger.info("[%s] Stored %s/%s facts to Brain", tenant_id, stored_count, len(facts))
-
     except ImportError:
-        logger.warning("contextcore not available, facts won't be stored to Brain")
-        # Still create facts for the pipeline
-        import uuid
-
+        logger.warning("contextcore not available, facts won't be stored")
         for item in raw_items:
             fact = {
                 "id": str(uuid.uuid4()),
@@ -319,7 +308,7 @@ async def store_node(state: NewsEngineState) -> Dict[str, Any]:
             }
             facts.append(fact)
     except Exception as e:
-        logger.error("Brain storage error: %s", e)
+        logger.error("Brain generic storage error: %s", e)
 
     return {
         "facts": facts,

@@ -276,7 +276,7 @@ Return 5-10 stories as JSON array with:
 
 
 async def store_raw_to_brain_node(state: NewsEngineState) -> dict[str, Any]:
-    """Store raw harvested items to Brain for audit trail."""
+    """Store raw harvested items to Brain via generic Vector UPSERT."""
     raw_items = state.get("raw_items", [])
     tenant_id = state.get("tenant_id", "default")
     harvest_source = state.get("harvest_source", "unknown")
@@ -284,11 +284,13 @@ async def store_raw_to_brain_node(state: NewsEngineState) -> dict[str, Any]:
     if not raw_items:
         return {}
 
-    logger.info("[%s] Storing %s raw items to Brain", tenant_id, len(raw_items))
+    logger.info("[%s] Storing %s raw items to Brain generic storage", tenant_id, len(raw_items))
 
     config = get_core_config()
 
     try:
+        import uuid
+
         from contextcore import BrainClient
 
         from contextrouter.core.brain_token import get_brain_service_token
@@ -298,26 +300,28 @@ async def store_raw_to_brain_node(state: NewsEngineState) -> dict[str, Any]:
         stored_count = 0
         for item in raw_items:
             try:
-                item_id = await client.upsert_news_item(
+                item_id = str(uuid.uuid4())
+                content_text = f"{item.get('headline', '')}\\n\\n{item.get('summary', '')}"
+
+                await client.upsert(
                     tenant_id=tenant_id,
-                    url=item.get("url", ""),
-                    headline=item.get("headline", ""),
-                    summary=item.get("summary", ""),
-                    item_type="raw",
-                    category=item.get("category", ""),
-                    source_api=harvest_source,
+                    content=content_text,
+                    source_type="raw_item",
+                    doc_id=item_id,
                     metadata={
+                        "url": item.get("url", ""),
+                        "category": item.get("category", ""),
+                        "source_api": harvest_source,
                         "significance_score": str(item.get("significance_score", 5)),
                         "source": item.get("source", ""),
                     },
                 )
 
-                if item_id:
-                    stored_count += 1
-                    item["brain_id"] = item_id
+                stored_count += 1
+                item["brain_id"] = item_id
 
             except Exception as e:
-                logger.warning("Failed to store raw item to Brain: %s", e)
+                logger.warning("Failed to store raw item generically: %s", e)
 
         logger.info("[%s] Stored %s/%s raw items to Brain", tenant_id, stored_count, len(raw_items))
 
@@ -338,8 +342,7 @@ def _should_fallback(state: NewsEngineState) -> str:
     # Fallback if no items OR if there were errors
     return "llm_fallback"
 
-
-def _after_llm_fallback(state: NewsEngineState) -> str:
+def _after_fallback(state: NewsEngineState) -> str:
     """After LLM fallback, store to Brain if we have items."""
     items = state.get("raw_items", [])
     if items:
@@ -348,7 +351,7 @@ def _after_llm_fallback(state: NewsEngineState) -> str:
 
 
 def create_harvest_subgraph():
-    """Create harvest subgraph with Perplexity + LLM fallback + Brain storage.
+    """Create harvest subgraph with Perplexity + LLM fallback.
 
     Flow:
         perplexity → (if no items) → llm_fallback → store_to_brain → END
@@ -372,7 +375,7 @@ def create_harvest_subgraph():
     )
     graph.add_conditional_edges(
         "llm_fallback",
-        _after_llm_fallback,
+        _after_fallback,
         {
             "store_to_brain": "store_to_brain",
             END: END,

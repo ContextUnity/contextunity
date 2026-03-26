@@ -47,6 +47,7 @@ class TestExtraProviders:
         assert model.capabilities.supports_image is True
 
     def test_hf_hub_initialization(self, mock_config):
+        pytest.importorskip("huggingface_hub")
         model = HuggingFaceHubLLM(mock_config, model_name="mistralai/Mistral-7B-Instruct-v0.2")
         assert isinstance(model.capabilities, ModelCapabilities)
         assert model.capabilities.supports_text is True
@@ -72,6 +73,7 @@ class TestExtraProviders:
 
     @pytest.mark.anyio
     async def test_hf_hub_generate_text(self, mock_config):
+        pytest.importorskip("huggingface_hub")
         # Patch the AsyncInferenceClient class that was mocked in sys.modules
         with patch("huggingface_hub.AsyncInferenceClient") as mock_client_class:
             mock_client = mock_client_class.return_value

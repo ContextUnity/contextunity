@@ -275,7 +275,9 @@ class RegistrationMixin:
         if graph_dict:
             graph_config = GraphConfig(
                 name=graph_dict["id"],
-                template=graph_dict.get("template"),
+                template=graph_dict.get("template", "custom"),
+                nodes=graph_dict.get("nodes", []),
+                edges=graph_dict.get("edges", []),
                 config=graph_dict.get("config", {}),
             )
             graph_name = self._register_graph(project_id, graph_config)
@@ -324,7 +326,7 @@ class RegistrationMixin:
         original_name = graph_config.name
         name = f"project:{project_id}:{original_name}"
 
-        if graph_config.template:
+        if graph_config.template and graph_config.template != "custom":
             template = graph_config.template
             config = graph_config.config
 
@@ -374,13 +376,24 @@ class RegistrationMixin:
             )
             return original_name
 
-        elif graph_config.nodes and graph_config.edges:
-            raise ValueError(
-                "Declarative graph registration is not supported in v1alpha. "
-                "Use a template-based graph."
-            )
+        elif graph_config.template == "custom":
+            name = f"project:{project_id}:{graph_config.name}"
+
+            def builder():
+                from contextrouter.cortex.graphs.custom.builder import build_custom_graph
+                return build_custom_graph(graph_config.nodes, graph_config.edges, graph_config.config)
+
+            from contextrouter.core.registry import graph_registry
+            graph_registry.register(name, builder, overwrite=True)
+            self._project_graphs[project_id] = name
+            if isinstance(graph_config.config, dict):
+                self._project_configs[project_id] = graph_config.config
+
+            logger.info("Registered custom graph '%s' for project '%s'", name, project_id)
+            return graph_config.name
+
         else:
-            raise ValueError("Graph config must have either 'template' or 'nodes'+'edges'")
+            raise ValueError("Graph config must have either template=<name> or template='custom'")
 
     def _build_sql_analytics_graph_factory(self, config: dict):
         """Create a graph builder function for sql_analytics template."""
