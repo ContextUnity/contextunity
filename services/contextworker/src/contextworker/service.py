@@ -213,20 +213,17 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     return response_unit.to_protobuf(context_unit_pb2)
                 return response_unit.to_protobuf()
             else:
-                # Generic workflow - use workflow_type as workflow class name
-                logger.warning(f"Unknown workflow type: {workflow_type}, creating placeholder")
-                # For now, return error for unknown types
-                error_unit = ContextUnit(
-                    payload={
-                        "error": f"Unknown workflow type: {workflow_type}",
-                        "workflow_id": None,
-                    },
-                    trace_id=unit.trace_id,
-                    provenance=list(unit.provenance) + ["worker:start_workflow:error"],
+                task_queue = unit.payload.get("task_queue", f"{tenant_id}-tasks")
+                workflow_args = unit.payload.get("args", [])
+
+                logger.info(f"Starting generic workflow '{workflow_type}' on queue '{task_queue}'")
+
+                handle = await client.start_workflow(
+                    workflow_type,
+                    args=workflow_args,
+                    id=f"{workflow_type}-{unit.unit_id}",
+                    task_queue=task_queue,
                 )
-                if context_unit_pb2:
-                    return error_unit.to_protobuf(context_unit_pb2)
-                return error_unit.to_protobuf()
 
             # Create response unit
             response_unit = ContextUnit(
@@ -359,6 +356,80 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 provenance=(list(unit.provenance) + ["worker:get_task_status:error"])
                 if "unit" in locals()
                 else ["worker:get_task_status:error"],
+            )
+            if context_unit_pb2:
+                return error_unit.to_protobuf(context_unit_pb2)
+            return error_unit.to_protobuf()
+
+    async def RegisterSchedules(self, request, context):
+        """Register project schedules into Temporal.
+
+        Request payload:
+            - project_id: Project identifier
+            - tenant_id: Tenant identifier
+            - schedules: List of schedule dictionaries
+
+        Response payload:
+            - status: "ok"
+            - registered_count: Number of schedules registered
+        """
+        try:
+            unit = parse_unit(request)
+            token = _get_verified_token(context)
+
+            _authorize_worker(
+                context,
+                token,
+                permission="worker:execute",
+                rpc_name="RegisterSchedules",
+            )
+
+            project_id = unit.payload.get("project_id")
+            tenant_id = unit.payload.get("tenant_id")
+            schedules = unit.payload.get("schedules", [])
+
+            if not project_id or not tenant_id:
+                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "project_id and tenant_id are required")
+
+            client = await self.get_client()
+
+            from contextworker.schedules import ScheduleConfig, create_schedule
+
+            registered_count = 0
+            for sched_data in schedules:
+                try:
+                    config = ScheduleConfig(**sched_data)
+                    await create_schedule(client, config, tenant_id=tenant_id)
+                    registered_count += 1
+                except Exception as e:
+                    logger.error(f"Failed to register schedule {sched_data.get('id')}: {e}")
+
+            response_unit = ContextUnit(
+                payload={
+                    "status": "ok",
+                    "registered_count": registered_count,
+                },
+                trace_id=unit.trace_id,
+                provenance=list(unit.provenance) + ["worker:register_schedules"],
+            )
+
+            if context_unit_pb2:
+                return response_unit.to_protobuf(context_unit_pb2)
+            return response_unit.to_protobuf()
+
+        except Exception as e:
+            logger.error(f"RegisterSchedules failed: {e}", exc_info=True)
+            from uuid import uuid4
+
+            error_unit = ContextUnit(
+                payload={
+                    "error": str(e),
+                    "error_type": type(e).__name__,
+                },
+                trace_id=unit.trace_id if "unit" in locals() else uuid4(),
+                provenance=(list(unit.provenance) + ["worker:register_schedules:error"])
+                if "unit" in locals()
+                else ["worker:register_schedules:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)

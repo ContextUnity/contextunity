@@ -34,13 +34,10 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     # Traces
     "LogTrace": Permissions.TRACE_WRITE,
     "GetTraces": Permissions.TRACE_READ,
-    # Commerce (via CommerceService — same server)
-    "GetProduct": Permissions.BRAIN_READ,
-    "UpsertProduct": Permissions.BRAIN_WRITE,
-    "SearchProducts": Permissions.BRAIN_READ,
-    "UpsertNewsPost": Permissions.BRAIN_WRITE,
-    "GetNewsFeed": Permissions.BRAIN_READ,
-    "CheckNewsPostExists": Permissions.BRAIN_READ,
+    # Taxonomy
+    "UpsertTaxonomy": Permissions.BRAIN_WRITE,
+    "CreateKGRelation": Permissions.BRAIN_WRITE,
+    # Other
     "MatchDuckDB": Permissions.BRAIN_READ,
 }
 
