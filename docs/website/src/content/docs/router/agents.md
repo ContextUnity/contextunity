@@ -66,11 +66,53 @@ These Agent graphs are defined in `cortex/graphs/` using LangGraph's `StateGraph
 | **Analytics** | Data analytics pipeline | `graphs/analytics/` |
 | **Self-healing** | Auto-recovery logic | `graphs/self_healing/` |
 
-## Plugin Architecture
+## Plugin Architecture & Manifest Assembly
 
-Because ContextRouter acts as the central brain for multiple distinct projects (like `ContextCommerce` or Medical systems), it cannot contain domain-specific logic in its core.
+Because ContextRouter acts as the central brain for multiple distinct projects, it does not contain hardcoded project-specific pipelines. Instead, Graph Architecture is **manifest-driven** and assembled dynamically when a project connects.
 
-The Router supports a dynamic plugin system. When the router boots, it discovers plugins which inject specific domain knowledge into the global context, allowing the router to adapt its capabilities based on the connected tenant.
+Projects register their graphs in two ways using `contextunity.project.yaml`:
+
+### 1. Template Instantiation 
+Used for standardized topologies (like RAG or Medical SQL Analyst). The project references a predefined `template` and provides `nodes` just to pass configuration (like prompts and model keys). The `type` and `description` fields of nodes are ignored for templates.
+```yaml
+router:
+  graph:
+    id: "nszu_analyst"
+    template: "sql_analytics"
+    nodes:
+      - name: "planner"
+        model: "openai/gpt-5-mini"
+```
+
+### 2. Custom Dynamic Assembly
+Used when a project needs a unique topology (like Pink Pony). If `template` isn't provided, or is explicitly set to `custom` (without quotes), ContextRouter dynamically compiles a StateGraph from the declarative `nodes` and `edges`.
+
+```yaml
+router:
+  graph:
+    id: "pinkpony"
+    template: custom # Or simply omit template
+    nodes:
+      - name: "tech_reporter"
+        type: "llm"  # Required for custom
+        model: "openai/gpt-5-mini"
+      - name: "store_outputs"
+        type: "tool"
+    edges:
+      - from: "__start__"
+        to: "tech_reporter"
+      # Conditional routing (Agentic Loops)
+      - from: "tech_reporter"
+        condition_key: "agent_action"
+        condition_map:
+          "call_tool": "store_outputs"
+          "finish": "__end__"
+```
+ContextRouter's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
+
+
+## Legacy Python Plugins
+(Deprecated) Historically, the router supported a dynamic python plugin system:
 
 ```python
 from contextrouter.core.plugins import PluginManager
