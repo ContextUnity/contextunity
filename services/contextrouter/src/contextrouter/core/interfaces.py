@@ -6,13 +6,11 @@ Business logic lives in modules; orchestration lives in brain.
 
 from __future__ import annotations
 
-import functools
 from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
     Any,
     AsyncIterator,
-    Callable,
     Protocol,
     runtime_checkable,
 )
@@ -30,57 +28,6 @@ else:
     AgentState = Any  # type: ignore[misc,assignment]
 
 logger = get_context_unit_logger(__name__)
-
-
-def secured(permission: str | None = None) -> Callable:
-    """Decorator to enforce ContextUnit protocol security on IRead/IWrite methods.
-
-    If permission is None, it uses the default permission from core config.
-    """
-
-    def decorator(func: Callable):
-        @functools.wraps(func)
-        async def wrapper(self, *args, **kwargs):
-            from contextcore.authz import AccessManager
-            from contextcore.exceptions import SecurityError
-
-            token = kwargs.get("token")
-            if token is None:
-                # Try to find token in positional args if not in kwargs
-                # (Assumes standard signature: read(query, limit, filters, token))
-                # or write(data, token)
-                for arg in args:
-                    from contextcore.tokens import ContextToken
-
-                    if isinstance(arg, ContextToken):
-                        token = arg
-                        break
-
-            if token is None and "sink" not in func.__name__:
-                # We allow sink to be called without token if it delegates to write which is secured
-                pass
-
-            from contextrouter.core import get_core_config
-
-            cfg = get_core_config()
-            access = AccessManager(
-                read_permission=cfg.security.policies.read_permission,
-                write_permission=cfg.security.policies.write_permission,
-            )
-            try:
-                if "read" in func.__name__:
-                    access.verify_read(token, permission=permission)
-                elif "write" in func.__name__ or "sink" in func.__name__:
-                    access.verify_write(token, permission=permission)
-            except Exception as e:
-                # Map to our internal exception hierarchy
-                raise SecurityError(f"Security verification failed: {str(e)}") from e
-
-            return await func(self, *args, **kwargs)
-
-        return wrapper
-
-    return decorator
 
 
 class BaseAgent(ABC):

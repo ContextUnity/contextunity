@@ -8,7 +8,6 @@ from __future__ import annotations
 from typing import Any
 
 from contextcore import ContextToken, ContextUnit
-from contextcore.authz import AccessManager
 
 from contextrouter.core import get_core_config
 from contextrouter.core.interfaces import BaseProvider, IRead, IWrite
@@ -47,10 +46,6 @@ def _flatten_keywords(metadata: dict[str, Any]) -> str | None:
 class PostgresProvider(BaseProvider, IRead, IWrite):
     def __init__(self, *, store: PostgresKnowledgeStore | None = None) -> None:
         cfg = get_core_config()
-        self._access = AccessManager(
-            read_permission=cfg.security.policies.read_permission,
-            write_permission=cfg.security.policies.write_permission,
-        )
         if store is not None:
             self._store = store
         else:
@@ -70,7 +65,6 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         filters: dict[str, Any] | None = None,
         token: ContextToken,
     ) -> list[ContextUnit]:
-        self._access.verify_read(token)
         cfg = get_core_config()
         rag_cfg = get_rag_retrieval_settings()
 
@@ -113,7 +107,6 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         return units
 
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
-        self._access.verify_write(token)
         payload = data.payload or {}
         content = payload.get("content")
 

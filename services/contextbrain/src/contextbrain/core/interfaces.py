@@ -6,13 +6,11 @@ Business logic lives in modules; orchestration lives in brain.
 
 from __future__ import annotations
 
-import functools
 from abc import ABC, abstractmethod
 from typing import (
     TYPE_CHECKING,
     Any,
     AsyncIterator,
-    Callable,
     Protocol,
     runtime_checkable,
 )
@@ -30,23 +28,6 @@ else:
     AgentState = Any  # type: ignore[misc,assignment]
 
 logger = get_context_unit_logger(__name__)
-
-
-def secured(permission: str | None = None) -> Callable:
-    """Decorator to enforce ContextUnit protocol security on IRead/IWrite methods.
-
-    DEPRECATED: Security is now handled exclusively via gRPC interceptors.
-    This decorator is kept as a no-op for backward compatibility.
-    """
-
-    def decorator(func: Callable):
-        @functools.wraps(func)
-        async def wrapper(self, *args, **kwargs):
-            return await func(self, *args, **kwargs)
-
-        return wrapper
-
-    return decorator
 
 
 class BaseAgent(ABC):

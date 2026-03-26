@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from contextcore import ContextUnit, get_context_unit_logger
-from contextcore.authz import AccessManager
 
 from contextrouter.core import (
     ContextToken,
@@ -29,17 +28,8 @@ class RetrievalResult:
 class RetrievalOrchestrator:
     """Fan-out retrieval across IRead providers and merge results."""
 
-    def __init__(self, *, access: AccessManager | None = None) -> None:
-        if access:
-            self._access = access
-        else:
-            from contextrouter.core import get_core_config
-
-            cfg = get_core_config()
-            self._access = AccessManager(
-                read_permission=cfg.security.policies.read_permission,
-                write_permission=cfg.security.policies.write_permission,
-            )
+    def __init__(self) -> None:
+        pass
 
     async def search(
         self,
@@ -50,8 +40,6 @@ class RetrievalOrchestrator:
         token: ContextToken,
         providers: list[str] | None = None,
     ) -> RetrievalResult:
-        self._access.verify_read(token)
-
         query_text, extra = normalize_query(query)
         merged_filters: dict[str, Any] | None
         if filters is None and extra is None:

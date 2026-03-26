@@ -46,7 +46,7 @@ src/contextrouter/
 │   │   ├── registry.py                  ← LLM provider registry, BUILTIN_LLMS
 │   │   ├── base.py                      ← BaseLLMProvider
 │   │   ├── types.py                     ← ModelRequest, error types
-│   │   ├── llm/                         ← 13 LLM providers
+│   │   ├── llm/                         ← 12 LLM providers
 │   │   │   ├── openai.py                ← OpenAI (GPT-5, o1, o3)
 │   │   │   ├── anthropic.py             ← Anthropic (Claude Sonnet/Haiku)
 │   │   │   ├── vertex.py                ← Google Vertex AI (Gemini)
@@ -56,7 +56,6 @@ src/contextrouter/
 │   │   │   ├── huggingface.py           ← HuggingFace Inference
 │   │   │   ├── hf_hub.py                ← HuggingFace Hub
 │   │   │   ├── openrouter.py            ← OpenRouter (multi-provider)
-│   │   │   ├── litellm.py               ← LiteLLM (universal adapter)
 │   │   │   ├── local_openai.py          ← Local OpenAI-compat (Ollama, vLLM)
 │   │   │   ├── openai_batch.py          ← OpenAI Batch API
 │   │   │   ├── runpod.py                ← RunPod inference
@@ -321,7 +320,7 @@ model = model_registry.get_llm_with_fallback(
 model = model_registry.create_llm("perplexity/sonar", config=config)
 ```
 
-### Supported Providers (13 LLM + 2 Embedding)
+### Supported Providers (12 LLM + 2 Embedding)
 
 | Provider | Module | Models | Use Case |
 |----------|--------|--------|----------|
@@ -332,7 +331,6 @@ model = model_registry.create_llm("perplexity/sonar", config=config)
 | **Groq** | `groq.py` | Llama 3.3 70B | Ultra-fast inference |
 | **RLM** | `rlm.py` | Recursive LM | Massive context (50k+ items) |
 | **OpenRouter** | `openrouter.py` | Multi-provider | Aggregated access |
-| **LiteLLM** | `litellm.py` | Universal | Adapter for any provider |
 | **Local OpenAI** | `local_openai.py` | Ollama, vLLM | Development, privacy |
 | **RunPod** | `runpod.py` | Custom models | GPU inference |
 | **HuggingFace** | `huggingface.py` | HF Inference | HuggingFace models |
@@ -1162,7 +1160,6 @@ model = model_registry.get_llm_with_fallback(
 | **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `contextrouter[models-openai]`. Vision models support images. |
 | **HuggingFace Transformers** | `hf/*` | Task-dependent (Text/Image/Audio) | Local inference. Task controls modality: text-gen, ASR, image-classification. |
 | **RLM (Recursive)** | `rlm/*` | Text | Wraps any LLM with recursive REPL. For massive contexts (50k+ items). Requires `pip install rlm`. |
-| **LiteLLM** | `litellm/*` | - | **Stub only** (not implemented). |
 
 ### HuggingFace Transformers ⚠️
 
@@ -1240,15 +1237,6 @@ Write code to match products efficiently.
 | `docker` | Production | High (isolated container) |
 | `modal` | Cloud scaling | High |
 | `prime` | High-performance cloud | High |
-
-### LiteLLM (stub)
-
-`litellm/*` exists as a **stub provider** (raises `NotImplementedError`).
-
-Reasons:
-- We prefer explicit providers (Vertex/OpenAI/Anthropic/OpenRouter/local) for clearer debugging and control.
-- LiteLLM would add another abstraction layer that can complicate streaming/multimodal/error mapping.
-- Observability/cost tracking is handled via Langfuse + our own normalized `UsageStats`.
 
 ### Running Local Models (vLLM / Ollama)
 

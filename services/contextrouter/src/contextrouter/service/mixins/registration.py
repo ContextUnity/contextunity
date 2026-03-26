@@ -87,9 +87,9 @@ async def _build_registration_verifier(
             update_project_public_key(project_id, public_key_b64, returned_kid)
 
         try:
-            from contextshield.signing import Ed25519Backend
+            from contextcore.ed25519 import Ed25519Backend
         except ImportError as exc:
-            raise PermissionError("contextshield is required to verify session tokens") from exc
+            raise PermissionError("contextcore.ed25519 failed to import") from exc
 
         return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
 

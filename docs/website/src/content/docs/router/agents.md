@@ -40,7 +40,6 @@ response = await model.generate(request)
 | **RLM** | Recursive Language Model | `rlm.py` |
 | **HuggingFace** | HF Inference / Hub | `huggingface.py` |
 | **OpenRouter** | Multi-provider gateway | `openrouter.py` |
-| **LiteLLM** | Universal adapter | `litellm.py` |
 | **Local** | Ollama, vLLM (OpenAI-compat) | `local_openai.py` |
 | **RunPod** | Serverless inference | `runpod.py` |
 

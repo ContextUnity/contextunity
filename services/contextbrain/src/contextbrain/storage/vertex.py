@@ -13,7 +13,7 @@ from typing import Any
 
 from contextcore import ContextUnit, get_context_unit_logger
 
-from contextbrain.core.interfaces import BaseProvider, IRead, IWrite, secured
+from contextbrain.core.interfaces import BaseProvider, IRead, IWrite
 from contextbrain.core.tokens import ContextToken
 
 logger = get_context_unit_logger(__name__)
@@ -36,7 +36,6 @@ def parse_search_result(result: object) -> Any | None:  # type: ignore[return-va
 
 
 class VertexProvider(BaseProvider, IRead, IWrite):
-    @secured()
     async def read(
         self,
         query: str,
@@ -71,7 +70,6 @@ class VertexProvider(BaseProvider, IRead, IWrite):
             out.append(env)
         return out
 
-    @secured()
     async def write(self, data: ContextUnit, *, token: ContextToken) -> None:
         _ = data, token
         raise NotImplementedError("VertexProvider.write is not implemented yet")

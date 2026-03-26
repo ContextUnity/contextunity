@@ -33,6 +33,7 @@ EXCLUDES=(
     '.pytest_cache'
     '__pycache__'
     'dist'
+    'done'                            # completed plans
 )
 
 MODE="symlink"   # default

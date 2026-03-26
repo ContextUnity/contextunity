@@ -17,3 +17,10 @@ run = "uv run --directory services/contextcore python -m contextcore.cli.mint sh
 [tasks.mint-redis]
 description = "Generate a new REDIS_SECRET_KEY to encrypt project tokens in Redis"
 run = "uv run --directory services/contextcore python -m contextcore.cli.mint redis"
+[tasks.rotate-shield]
+description = "Re-encrypt the ContextShield database with a new SHIELD_MASTER_KEY"
+run = "uv run --directory services/contextshield python -m contextshield.cli rotate-master-key"
+
+[tasks.rotate-redis]
+description = "Re-encrypt the Redis project secrets with a new REDIS_SECRET_KEY"
+run = "uv run --directory services/contextcore python -m contextcore.cli.mint rotate-redis-key"

@@ -54,9 +54,9 @@ def _get_shield_channel(url: str):
     """Get or create the global async gRPC channel for Shield."""
     global _shield_channel
     if _shield_channel is None:
-        import grpc
+        from contextcore.grpc_utils import create_channel_async
 
-        _shield_channel = grpc.aio.insecure_channel(url)
+        _shield_channel = create_channel_async(url)
     return _shield_channel
 
 

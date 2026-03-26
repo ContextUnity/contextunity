@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from contextcore.authz import AccessManager
 from contextcore.tokens import ContextToken, TokenBuilder
 
 from contextrouter.core.config import Config, FlowConfig, get_core_config
@@ -36,19 +35,12 @@ class FlowManager:
         provider_registry: Registry[type[BaseProvider]],
         config: Config | None = None,
         token_builder: TokenBuilder | None = None,
-        access_manager: AccessManager | None = None,
     ) -> None:
         self._connectors = connector_registry
         self._transformers = transformer_registry
         self._providers = provider_registry
         self._config = config or get_core_config()
         self._token_builder = token_builder or TokenBuilder()
-        cfg = get_core_config()
-        self._access = access_manager or AccessManager(
-            read_permission=cfg.security.policies.read_permission,
-            write_permission=cfg.security.policies.write_permission,
-            token_builder=self._token_builder,
-        )
 
     async def run(self, flow: FlowConfig, *, token: ContextToken) -> FlowResult:
         connector = ComponentFactory.create_connector(flow.source, **(flow.source_params or {}))
@@ -98,8 +90,7 @@ class FlowManager:
             else:
                 if provider is None:
                     raise ValueError("Provider must be initialized for sink operations")
-                # Enforce write permission + unit token_id consistency at external sink boundary.
-                self._access.verify_unit_write(cur, token)
+                # Enforce external sink boundary through gRPC interceptors.
                 results.append(await provider.sink(cur, token=token))
             processed += 1
 

@@ -20,7 +20,7 @@ from contextcore import (
 )
 
 from contextrouter.core.config import get_core_config
-from contextrouter.core.interfaces import BaseProvider, IRead, secured
+from contextrouter.core.interfaces import BaseProvider, IRead
 
 logger = get_context_unit_logger(__name__)
 
@@ -57,7 +57,6 @@ class BrainProvider(BaseProvider, IRead):
 
     from contextcore.permissions import Permissions
 
-    @secured(permission=Permissions.BRAIN_READ)
     async def read(
         self,
         query: str,

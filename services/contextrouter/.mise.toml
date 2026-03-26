@@ -135,3 +135,7 @@ run = "uv build"
 [tasks.compile-protos]
 description = "Compile protobuf files (runs in contextcore)"
 run = "cd ../contextcore && ./compile_protos.sh"
+
+[tasks.rotate-redis]
+description = "Re-encrypt the Redis project secrets with a new REDIS_SECRET_KEY"
+run = "uv run python -m contextcore.cli.mint rotate-redis-key"
