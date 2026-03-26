@@ -49,6 +49,19 @@ def _bootstrap_loop(
         logger.error("Registration failed: %s", e)
         return
 
+    from contextcore.sdk.identity import get_worker_bindings
+
+    schedules = get_worker_bindings().get("schedules", [])
+    if schedules:
+        logger.info("Registering %s worker schedules...", len(schedules))
+        try:
+            from .client import _register_schedules
+
+            registered = _register_schedules(project_id, schedules, backend)
+            logger.info("Successfully registered %s worker schedules", registered)
+        except Exception as e:
+            logger.error("Failed to register schedules: %s", e)
+
     if not stream_secret:
         logger.warning("No stream_secret returned — stream auth may fail. Check Router security config.")
 

@@ -57,7 +57,7 @@ class ServicesSection(BaseModel):
 class RouterNode(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
-    type: Literal["llm", "tool", "router"]
+    type: Literal["llm", "tool", "router"] | None = None
     model: str | None = None
     model_secret_ref: str | None = None
     prompt_ref: str | None = None
@@ -68,26 +68,34 @@ class RouterNode(BaseModel):
 
 
 class RouterEdge(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    from_: str = Field(alias="from")
-    to: str
-    condition: str | None = None
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(alias="from")
+    target: str | None = Field(default=None, alias="to")
+    condition_key: str | None = None
+    condition_map: dict[str, str] | None = None
+
+    @model_validator(mode="after")
+    def validate_edge(self) -> Self:
+        if not self.target and not self.condition_key:
+            raise ValueError("Edge must have either 'to' or 'condition_key'")
+        if self.condition_key and not self.condition_map:
+            raise ValueError("Edge with 'condition_key' must provide 'condition_map'")
+        return self
 
 
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
-    mode: Literal["template"]
-    template: Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine"] | None = None
+    template: Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine", "custom"]
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
     config: dict | None = None
 
     @model_validator(mode="after")
-    def validate_template_graph(self) -> Self:
-        if not self.template:
-            raise ValueError("router.graph.template is required for mode='template'")
+    def validate_graph(self) -> Self:
+        if self.template == "custom" and (not self.nodes or not self.edges):
+            raise ValueError("router.graph with template='custom' requires both 'nodes' and 'edges'")
         return self
 
 

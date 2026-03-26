@@ -83,7 +83,6 @@ class ArtifactGenerator:
             "tenant_id": self.manifest.project.tenant,
             "graph": {
                 "id": router.graph.id,
-                "mode": router.graph.mode,
                 "template": router.graph.template,
                 "nodes": [n.model_dump(exclude_none=True, exclude={"model_secret_ref"}) for n in router.graph.nodes]
                 if router.graph.nodes

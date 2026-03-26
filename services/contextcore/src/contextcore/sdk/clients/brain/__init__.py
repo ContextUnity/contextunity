@@ -10,13 +10,11 @@ from .base import BrainClientBase
 from .commerce import CommerceMixin
 from .knowledge import KnowledgeMixin
 from .memory import MemoryMixin
-from .news import NewsMixin
 from .traces import TraceMixin
 
 
 class BrainClient(
     KnowledgeMixin,
-    NewsMixin,
     CommerceMixin,
     MemoryMixin,
     TraceMixin,

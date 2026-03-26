@@ -139,11 +139,45 @@ class WorkerClient:
             unit.payload["workflow_id"] = handle.id
             return unit
 
+    async def register_schedules(self, unit: ContextUnit) -> ContextUnit:
+        """Register schedules via ContextWorker.
+
+        Args:
+            unit: ContextUnit with schedules data in payload
+                  - schedules: list of schedule dicts
+                  - project_id: string
+                  - tenant_id: string
+        """
+        unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
+
+        if self.mode == "grpc":
+            req = unit.to_protobuf(context_unit_pb2)
+            metadata = self._get_metadata()
+            response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
+            return ContextUnit.from_protobuf(response_pb)
+        else:
+            from contextworker.schedules import ScheduleConfig, create_schedule
+            from temporalio.client import Client
+
+            client = await Client.connect(self.temporal_host)
+            schedules = unit.payload.get("schedules", [])
+            tenant_id = unit.payload.get("tenant_id")
+
+            registered_count = 0
+            for sched_data in schedules:
+                config = ScheduleConfig(**sched_data)
+                await create_schedule(client, config, tenant_id=tenant_id)
+                registered_count += 1
+
+            unit.payload["registered_count"] = registered_count
+            unit.payload["status"] = "ok"
+            return unit
+
     async def get_task_status(self, workflow_id: str) -> ContextUnit:
         """Get status of a running workflow.
 
         Args:
-            workflow_id: The workflow ID to check.
+            workflow_id: Workflow identifier.
 
         Returns:
             ContextUnit with status, result, or error in payload.
