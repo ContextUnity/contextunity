@@ -79,6 +79,12 @@
   tags: [sync]
 
 # -- Install dependencies (uv pip install, no workspace needed) --
+- name: "{{ svc }} - Remove old venv for clean install"
+  file:
+    path: "{{ svc_install_dir }}/.venv"
+    state: absent
+  tags: [install]
+
 - name: "{{ svc }} - Create venv"
   command: "{{ uv_bin }} venv --python {{ cu_python_version | default('3.13') }} {{ svc_install_dir }}/.venv"
   args:

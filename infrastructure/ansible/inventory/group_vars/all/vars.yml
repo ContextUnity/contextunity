@@ -17,7 +17,6 @@ service_ports:
   zero: 50053
   shield: 50054
   view: 8300
-  workshop: 8302
 
 # -- PostgreSQL --
 postgres_version: "16"
@@ -105,8 +104,4 @@ cu_service_config:
     port: "{{ service_ports.shield }}"
     env_template: shield.env.j2
 
-  workshop:
-    description: "ContextWorkshop -- MCP DevTools Server"
-    exec: "python -m contextworkshop --sse --port {{ service_ports.workshop }}"
-    port: "{{ service_ports.workshop }}"
-    env_template: workshop.env.j2
+

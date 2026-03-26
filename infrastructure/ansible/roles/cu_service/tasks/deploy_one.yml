@@ -14,6 +14,29 @@
   when: grpc_tls_enabled | default(false) | bool
   tags: [tls]
 
+# -- Key Rotation (Optional) --
+- name: "{{ svc }} - Rotate Shield Master Key"
+  command: >
+    {{ uv_bin }} run python -m contextshield.cli rotate-master-key
+  args:
+    chdir: "{{ svc_install_dir }}"
+  environment:
+    NEW_KEY: "{{ shield_master_key | default('') }}"
+  become_user: contextunity
+  when: svc == "shield" and cu_rotate_shield_key | default(false) | bool
+  tags: [rotate_keys]
+
+- name: "{{ svc }} - Rotate Redis Secret Key"
+  command: >
+    {{ uv_bin }} run python -m contextcore.cli.mint rotate-redis-key
+  args:
+    chdir: "{{ svc_install_dir }}"
+  environment:
+    NEW_KEY: "{{ redis_secret_key | default('') }}"
+  become_user: contextunity
+  when: svc == "router" and cu_rotate_redis_key | default(false) | bool
+  tags: [rotate_keys]
+
 # -- Environment file --
 - name: "{{ svc }} - Deploy environment file"
   template:

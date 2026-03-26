@@ -31,8 +31,11 @@
     state: present
 
 - name: Set timezone
-  timezone:
-    name: "{{ cu_timezone | default('UTC') }}"
+  file:
+    src: "/usr/share/zoneinfo/{{ cu_timezone | default('UTC') }}"
+    dest: /etc/localtime
+    state: link
+    force: true
 
 - name: Create contextunity system user
   user:
@@ -59,42 +62,34 @@
         state: present
 
     - name: Allow SSH
-      ufw:
-        rule: allow
-        port: "22"
-        proto: tcp
+      command: ufw allow 22/tcp
+      changed_when: false
 
     - name: Allow service ports
-      ufw:
-        rule: allow
-        port: "{{ item.value | string }}"
-        proto: tcp
+      command: ufw allow {{ item.value | string }}/tcp
       loop: "{{ service_ports | dict2items }}"
       when: item.key in (cu_app_services | default([]))
+      changed_when: false
 
     - name: Allow PostgreSQL from internal network
-      ufw:
-        rule: allow
-        port: "5432"
-        proto: tcp
+      command: ufw allow 5432/tcp
       when: "'postgresql' in (cu_data_services | default([]))"
+      changed_when: false
 
     - name: Allow Redis from internal network
-      ufw:
-        rule: allow
-        port: "6379"
-        proto: tcp
+      command: ufw allow 6379/tcp
       when: "'redis' in (cu_data_services | default([]))"
+      changed_when: false
 
     - name: Allow Temporal from internal network
-      ufw:
-        rule: allow
-        port: "7233"
-        proto: tcp
+      command: ufw allow 7233/tcp
       when: "'temporal' in (cu_data_services | default([]))"
+      changed_when: false
+
+    - name: Set ufw default incoming policy
+      command: ufw default deny incoming
+      changed_when: false
 
     - name: Enable ufw
-      ufw:
-        state: enabled
-        policy: deny
-        direction: incoming
+      command: ufw --force enable
+      changed_when: false
