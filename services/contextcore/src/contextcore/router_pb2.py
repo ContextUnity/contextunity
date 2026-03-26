@@ -22,7 +22,7 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
-import context_unit_pb2 as context__unit__pb2
+from . import context_unit_pb2 as context__unit__pb2
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0crouter.proto\x12\rcontextrouter\x1a\x12\x63ontext_unit.proto2\xc1\x03\n\rRouterService\x12\x42\n\x0c\x45xecuteAgent\x12\x18.contextcore.ContextUnit\x1a\x18.contextcore.ContextUnit\x12\x43\n\x0bStreamAgent\x12\x18.contextcore.ContextUnit\x1a\x18.contextcore.ContextUnit0\x01\x12G\n\x11\x45xecuteDispatcher\x12\x18.contextcore.ContextUnit\x1a\x18.contextcore.ContextUnit\x12H\n\x10StreamDispatcher\x12\x18.contextcore.ContextUnit\x1a\x18.contextcore.ContextUnit0\x01\x12\x46\n\x10RegisterManifest\x12\x18.contextcore.ContextUnit\x1a\x18.contextcore.ContextUnit\x12L\n\x12ToolExecutorStream\x12\x18.contextcore.ContextUnit\x1a\x18.contextcore.ContextUnit(\x01\x30\x01\x62\x06proto3')
