@@ -868,6 +868,10 @@ shield cleanup-keys --max-age 90d             # cleanup archived rotated keys
 
 #### 5.5 Shield Ed25519Backend — add composite kid + project_id.
 
+#### 5.6 Admin CLI (Option 1: gRPC Registration)
+
+Added `contextcore.cli.admin sync-policy` tool. This runs on the infrastructure operator's machine or CI/CD, dynamically generating an admin token using `SHIELD_MASTER_KEY` and communicating directly with Shield over gRPC (`SyncProjectPolicy`). This replaces legacy Ansible `project-sync` tasks that relied on locally probing the Shield server's SQLite database via SSH.
+
 ---
 
 ### Phase 6: Infrastructure & Ansible

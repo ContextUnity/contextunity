@@ -29,10 +29,10 @@ They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
 ### How It Works
 
 1. Project has `contextunity.project.yaml` — declares graph, nodes, tools, secrets
-2. `ProjectBootstrapConfig.from_env()` validates env (service URLs). `project_id` comes from manifest at bootstrap.
-3. On startup, `register_and_start(config=...)` reads the manifest, resolves secrets,
-   validates service URLs, sends `RegisterManifest` gRPC to Router, opens BiDi stream
-4. Secret flow depends on Shield mode:
+2. The infrastructure operator runs `contextcore admin sync-policy` to read the manifest, extract required tools, and save them to Shield's database via gRPC. (In the future, this will be handled via the ContextView UI).
+3. `ProjectBootstrapConfig.from_env()` validates env (service URLs). `project_id` comes from manifest at bootstrap.
+4. On startup, `register_and_start(config=...)` reads the manifest, resolves secrets, validates service URLs, sends `RegisterManifest` gRPC to Router, opens BiDi stream. It then receives an Ed25519-signed `SessionToken` from Shield *with* those authorized capabilities.
+5. Secret flow depends on Shield mode:
    - **Shield ON** (production): secrets → Shield via gRPC, never in bundle
    - **Shield OFF** (dev/staging): secrets inline in bundle + WARNING
 5. Secrets, DSN, and domain logic **never leave the project process**
@@ -516,6 +516,7 @@ def execute_safe_query(sql: str) -> dict:
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` for nested protobuf |
 | Hardcoded project names in Core | Core is project-agnostic — project identity via config/manifest |
 | Shield fails silently | Shield ON + sync fail → CRITICAL abort. No silent fallback. |
+| Missing ContextShield `project-sync` | The project starts, but receives `PERMISSION_DENIED` logs when attempting to use tools. Solution: The operator must manually run `contextcore admin sync-policy` to authorize the project's new tools. |
 
 ---
 
