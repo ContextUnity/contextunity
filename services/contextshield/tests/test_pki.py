@@ -7,7 +7,7 @@ import json
 
 import pytest
 from contextcore.ed25519 import Ed25519Backend
-from contextshield.db import DEFAULT_PERMISSIONS, ShieldDB
+from contextshield.db import ShieldDB
 
 # ── ShieldDB Tests ──────────────────────────────────────────────
 
@@ -130,8 +130,7 @@ class TestShieldDB:
         assert policy is not None
         assert policy.project_id == "policy-project"
         assert policy.max_ttl_seconds == 86400
-        assert set(policy.allowed_permissions) == set(DEFAULT_PERMISSIONS)
-        assert policy.denied_permissions == ()
+        assert policy.allowed_permissions == ()  # default: empty (no permissions granted)
 
     def test_update_policy_ttl(self, db):
         """Test updating policy TTL."""
@@ -140,12 +139,14 @@ class TestShieldDB:
         updated = db.update_policy("ttl-project", max_ttl_seconds=3600)
         assert updated.max_ttl_seconds == 3600
 
-    def test_update_policy_deny(self, db):
-        """Test adding denied permission."""
-        db.create_project("deny-project")
+    def test_update_policy_remove_allow(self, db):
+        """Test removing an allowed permission."""
+        db.create_project("remove-project")
+        db.update_policy("remove-project", add_allow=["brain:write", "router:read"])
 
-        updated = db.update_policy("deny-project", deny_permission="brain:write")
-        assert "brain:write" in updated.denied_permissions
+        updated = db.update_policy("remove-project", remove_allow=["brain:write"])
+        assert "brain:write" not in updated.allowed_permissions
+        assert "router:read" in updated.allowed_permissions
 
     def test_update_policy_only(self, db):
         """Test whitelisting permissions."""

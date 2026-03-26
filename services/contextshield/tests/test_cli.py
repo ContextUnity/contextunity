@@ -11,6 +11,7 @@ class TestProjectCreate:
         db_path = str(tmp_path / "shield.db")
         monkeypatch.setenv("SHIELD_DB_PATH", db_path)
         monkeypatch.setenv("SHIELD_MASTER_KEY", "JFCeRbIcHZiiaEMgWpSaX9fH8oiKyWpDFmoA3pw0yIY=")
+        monkeypatch.setattr("builtins.input", lambda _: "y")
 
         main(["project-create", "test-proj"])
         captured = capsys.readouterr()
@@ -20,6 +21,7 @@ class TestProjectCreate:
         db_path = str(tmp_path / "shield.db")
         monkeypatch.setenv("SHIELD_DB_PATH", db_path)
         monkeypatch.setenv("SHIELD_MASTER_KEY", "JFCeRbIcHZiiaEMgWpSaX9fH8oiKyWpDFmoA3pw0yIY=")
+        monkeypatch.setattr("builtins.input", lambda _: "y")
 
         main(["project-create", "kid-proj"])
         captured = capsys.readouterr()
@@ -42,6 +44,7 @@ class TestProjectList:
         db_path = str(tmp_path / "shield.db")
         monkeypatch.setenv("SHIELD_DB_PATH", db_path)
         monkeypatch.setenv("SHIELD_MASTER_KEY", "JFCeRbIcHZiiaEMgWpSaX9fH8oiKyWpDFmoA3pw0yIY=")
+        monkeypatch.setattr("builtins.input", lambda _: "y")
 
         main(["project-create", "list-test"])
         capsys.readouterr()  # drain create output
@@ -58,6 +61,7 @@ class TestProjectRotate:
         db_path = str(tmp_path / "shield.db")
         monkeypatch.setenv("SHIELD_DB_PATH", db_path)
         monkeypatch.setenv("SHIELD_MASTER_KEY", "JFCeRbIcHZiiaEMgWpSaX9fH8oiKyWpDFmoA3pw0yIY=")
+        monkeypatch.setattr("builtins.input", lambda _: "y")
 
         main(["project-create", "rotate-proj"])
         capsys.readouterr()
@@ -82,6 +86,7 @@ class TestProjectPolicy:
         db_path = str(tmp_path / "shield.db")
         monkeypatch.setenv("SHIELD_DB_PATH", db_path)
         monkeypatch.setenv("SHIELD_MASTER_KEY", "JFCeRbIcHZiiaEMgWpSaX9fH8oiKyWpDFmoA3pw0yIY=")
+        monkeypatch.setattr("builtins.input", lambda _: "y")
 
         main(["project-create", "policy-proj"])
         capsys.readouterr()
@@ -94,6 +99,7 @@ class TestProjectPolicy:
         db_path = str(tmp_path / "shield.db")
         monkeypatch.setenv("SHIELD_DB_PATH", db_path)
         monkeypatch.setenv("SHIELD_MASTER_KEY", "JFCeRbIcHZiiaEMgWpSaX9fH8oiKyWpDFmoA3pw0yIY=")
+        monkeypatch.setattr("builtins.input", lambda _: "y")
 
         main(["project-create", "ttl-proj"])
         capsys.readouterr()

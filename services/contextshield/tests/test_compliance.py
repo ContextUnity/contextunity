@@ -67,6 +67,9 @@ class TestComplianceChecker:
 
     def test_encryption_key_configured(self, monkeypatch):
         monkeypatch.setenv("SHIELD_ENCRYPTION_KEY", "test-key")
+        from contextcore.config import load_shared_config_from_env
+
+        monkeypatch.setattr("contextcore.config.get_core_config", load_shared_config_from_env)
         checker = ComplianceChecker(standards=["gdpr"])
         report = checker.check()
         enc_finding = next(
@@ -78,6 +81,9 @@ class TestComplianceChecker:
 
     def test_signing_enabled(self, monkeypatch):
         monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret")
+        from contextcore.config import load_shared_config_from_env
+
+        monkeypatch.setattr("contextcore.config.get_core_config", load_shared_config_from_env)
         checker = ComplianceChecker(standards=["soc2"])
         report = checker.check()
         sign_finding = next(

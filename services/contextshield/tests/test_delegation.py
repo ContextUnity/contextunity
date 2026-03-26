@@ -9,7 +9,7 @@ from contextshield.delegation import AttenuationBlock, ChainToken, DelegationCha
 @pytest.fixture
 def keypair(tmp_path):
     """Generate Ed25519 keypair for testing."""
-    from contextshield.signing.ed25519 import Ed25519Backend
+    from contextcore.ed25519 import Ed25519Backend
 
     priv = str(tmp_path / "chain.key")
     pub = str(tmp_path / "chain.pub")
@@ -19,14 +19,14 @@ def keypair(tmp_path):
 
 @pytest.fixture
 def signer(keypair):
-    from contextshield.signing.ed25519 import Ed25519Backend
+    from contextcore.ed25519 import Ed25519Backend
 
     return Ed25519Backend(private_key_path=keypair[0])
 
 
 @pytest.fixture
 def verifier(keypair):
-    from contextshield.signing.ed25519 import Ed25519Backend
+    from contextcore.ed25519 import Ed25519Backend
 
     return Ed25519Backend(public_key_path=keypair[1])
 
@@ -193,7 +193,7 @@ class TestDelegationChain:
 
     def test_wrong_key_rejected(self, signer, tmp_path) -> None:
         """Chain signed with different key is rejected."""
-        from contextshield.signing.ed25519 import Ed25519Backend
+        from contextcore.ed25519 import Ed25519Backend
 
         # Different verifier keypair
         other_pub = str(tmp_path / "other.pub")
