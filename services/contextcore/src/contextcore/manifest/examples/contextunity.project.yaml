@@ -105,7 +105,7 @@ router:
       default_ai_model: "openai/gpt-5-mini"        # Fallback for nodes without explicit model
       fallback_ai_models:                           # Retry chain on model failure
         - "anthropic/claude-3-5-sonnet-20241022"
-    tracing_enabled: true                           # Write traces to Brain
+    langfuse_tracing_enabled: true                           # Write traces to Brain
 
 # ── Secrets ──────────────────────────────────────────────────────
 # Declare env vars the project needs. Grouped by owner.

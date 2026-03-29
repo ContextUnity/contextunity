@@ -116,8 +116,7 @@ class RouterClient:
         if config.cu_platform:
             meta["platform"] = config.cu_platform
 
-        if config.langfuse_enabled:
-            meta["langfuse_enabled"] = True
+        meta["langfuse_enabled"] = config.langfuse_enabled
 
         if config.langfuse_project_id:
             meta["langfuse_project_id"] = config.langfuse_project_id
@@ -313,8 +312,7 @@ class SyncRouterClient:
         if config.cu_platform:
             meta["platform"] = config.cu_platform
 
-        if config.langfuse_enabled:
-            meta["langfuse_enabled"] = True
+        meta["langfuse_enabled"] = config.langfuse_enabled
 
         if config.langfuse_project_id:
             meta["langfuse_project_id"] = config.langfuse_project_id

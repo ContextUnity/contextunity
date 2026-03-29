@@ -17,10 +17,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 import yaml
 from contextcore import get_context_unit_logger
+from harvester.schemas import HarvesterTaxonomySummary, RawProduct
 
 logger = get_context_unit_logger(__name__)
 
@@ -296,7 +296,7 @@ class DeterministicNormalizer:
 
     def normalize(
         self,
-        products: list[dict[str, Any]],
+        products: list[RawProduct],
     ) -> tuple[list[NormalizedProduct], list[NormalizedProduct]]:
         """
         Normalize a batch of products using deterministic rules.
@@ -337,7 +337,7 @@ class DeterministicNormalizer:
         )
         return resolved, needs_llm
 
-    def _normalize_single(self, product: dict[str, Any]) -> NormalizedProduct:
+    def _normalize_single(self, product: RawProduct) -> NormalizedProduct:
         """Normalize a single product."""
         result = NormalizedProduct(
             id=product.get("id", 0),
@@ -410,7 +410,7 @@ class DeterministicNormalizer:
         """Return categories taxonomy."""
         return self._categories
 
-    def get_taxonomy_summary(self) -> dict[str, Any]:
+    def get_taxonomy_summary(self) -> HarvesterTaxonomySummary:
         """Return a summary of loaded taxonomies for LLM prompt context."""
         return {
             "colors": self.color_keys,

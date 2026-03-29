@@ -113,8 +113,13 @@ def _register_and_start_impl(
 
     resolved_secrets = config.resolve_secrets(manifest)
 
+    if manifest.router and manifest.router.policy and manifest.router.policy.langfuse_tracing_enabled is not None:
+        from contextcore.config import get_core_config
+
+        get_core_config().langfuse_enabled = manifest.router.policy.langfuse_tracing_enabled
+
     generator = ArtifactGenerator(manifest)
-    bundle = generator.generate_router_registration_bundle(resolved_secrets=resolved_secrets)
+    bundle = generator.generate_router_registration_bundle()
     worker_bindings = generator.generate_worker_bindings()
 
     from contextcore.sdk.identity import set_worker_bindings

@@ -98,7 +98,9 @@ class ArtifactGenerator:
                 "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),
                 "ai_model_policy_ref": (router.policy.ai_model_policy_ref if router.policy else None),
                 "prompts_ref": (router.policy.prompts_ref if router.policy else None),
-                "tracing_enabled": (router.policy.tracing_enabled or False if router.policy else False),
+                "langfuse_tracing_enabled": (
+                    router.policy.langfuse_tracing_enabled or False if router.policy else False
+                ),
             },
         }
 

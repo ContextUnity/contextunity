@@ -193,7 +193,7 @@ class RouterPolicy(BaseModel):
     ai_model_policy_ref: str | None = None
     ai_model_policy: AiModelPolicy | None = None
     prompts_ref: str | None = None
-    tracing_enabled: bool | None = None
+    langfuse_tracing_enabled: bool | None = None
     authz: RouterAuthzPolicy | None = None
 
     @model_validator(mode="after")

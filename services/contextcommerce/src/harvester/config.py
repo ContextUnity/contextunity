@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from harvester.schemas import BrandsMapping
 from pydantic import BaseModel, Field  # pyright: ignore[reportMissingImports]
 
 
@@ -171,7 +172,7 @@ def load_all_suppliers(config_dir: Path | None = None) -> dict[str, SupplierConf
     return suppliers
 
 
-def load_brands_config(config_dir: Path | None = None) -> dict[str, Any]:
+def load_brands_config(config_dir: Path | None = None) -> BrandsMapping | dict[str, Any]:
     """Load brand-country mappings."""
     if config_dir is None:
         config_dir = find_config_dir()
