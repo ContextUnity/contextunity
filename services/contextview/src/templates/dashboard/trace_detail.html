@@ -9,9 +9,12 @@
     <h1 style="font-size:1.5rem; font-weight:800; margin-top:0.25rem">📊 Trace Detail</h1>
     <div style="margin-top:0.25rem">
         <code style="font-size:0.75rem">{{trace_id}}</code>
-        {% if langfuse_url %}
+        {% if trace.langfuse_enabled != False and langfuse_url %}
         <a href="{{langfuse_url}}" target="_blank" class="cu-badge"
             style="background:rgba(255,0,189,0.1); color:#ff00bd; border:1px solid #ff00bd">🛡️ Langfuse</a>
+        {% else %}
+        <span class="cu-badge"
+            style="background:rgba(128,128,128,0.1); color:#888; border:1px dashed #888">🛡️ Langfuse (Disabled)</span>
         {% endif %}
     </div>
 </div>
@@ -56,43 +59,45 @@
 </style>
 
 <div class="cu-card animate-in" style="margin-bottom:1rem">
-    <div class="cu-card-header">
-        <h2>📦 ContextUnit</h2>
-    </div>
-    <div class="cu-card-body">
-        <div class="cu-meta-grid">
-            <div>
-                <div class="cu-meta-label">Modality</div>
-                <div class="cu-meta-value"><span class="cu-badge cu-badge-slate">{{trace.modality|default:"text"}}</span></div>
+    <div class="cu-card-body" style="padding:0.75rem 1rem">
+        <div style="display:flex; flex-wrap:wrap; gap:1.25rem; font-size:0.82rem; align-items:center;">
+            <div style="font-weight:700; letter-spacing:0.02em; display:flex; gap:0.4rem; align-items:center;">
+                📦 CONTEXTUNIT
+            </div>
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Modality:</span>
+                <span class="cu-badge cu-badge-slate" style="padding:0.1rem 0.3rem; font-size:0.7rem">{{trace.modality|default:"text"}}</span>
             </div>
             {% if trace.model_key %}
-            <div>
-                <div class="cu-meta-label">Model</div>
-                <div class="cu-meta-value"><span class="cu-badge cu-badge-cyan">{{trace.model_key}}</span></div>
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Model:</span>
+                <span class="cu-badge cu-badge-cyan" style="padding:0.1rem 0.3rem; font-size:0.7rem">{{trace.model_key}}</span>
             </div>
             {% endif %}
-            <div>
-                <div class="cu-meta-label">Iterations</div>
-                <div class="cu-meta-value"><strong>{{trace.iterations}}</strong></div>
+            <div style="display:flex; gap:0.3rem; align-items:center;" title="Number of agentic cycles the graph performed">
+                <span style="color:var(--cm-muted)">Iterations:</span>
+                <strong>{{trace.iterations}}</strong>
             </div>
-            <div>
-                <div class="cu-meta-label">Messages</div>
-                <div class="cu-meta-value"><strong>{{trace.message_count}}</strong></div>
+            <div style="display:flex; gap:0.3rem; align-items:center;" title="Total number of final messages returned by the trace">
+                <span style="color:var(--cm-muted)">Messages:</span>
+                <strong>{{trace.message_count}}</strong>
             </div>
-            <div>
-                <div class="cu-meta-label">Created</div>
-                <div class="cu-meta-value">{{trace.created_at|human_date}}</div>
+            <div style="display:flex; gap:0.3rem; align-items:center; margin-left:auto">
+                <span style="color:var(--cm-muted)">Created:</span>
+                <span>{{trace.created_at|human_date}}</span>
             </div>
         </div>
 
         {# Provenance chain — data journey through services #}
         {% if trace.provenance %}
-        <div style="margin-top:0.75rem; padding-top:0.6rem; border-top:1px solid var(--cm-border)">
-            <div class="cu-meta-label" style="margin-bottom:0.35rem">Provenance</div>
-            <div style="display:flex; flex-wrap:wrap; gap:0.25rem; align-items:center">
+        <div style="margin-top:1.25rem; padding-top:0.75rem; border-top:1px solid var(--cm-border)">
+            <div class="cu-meta-label" style="margin-bottom:0.5rem; font-weight:600">Provenance Flow</div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center; padding-bottom:0.5rem">
                 {% for p in trace.provenance %}
-                {% if not forloop.first %}<span style="color:var(--cm-muted); font-size:0.6rem">→</span>{% endif %}
-                <span class="cu-badge cu-badge-slate" style="font-size:0.65rem">{{p}}</span>
+                {% if not forloop.first %}
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--cm-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                {% endif %}
+                <span class="cu-badge cu-badge-slate" style="font-size:0.72rem; white-space:nowrap; padding:0.25rem 0.5rem; background:rgba(0,0,0,0.15)">{{p}}</span>
                 {% endfor %}
             </div>
         </div>
@@ -103,54 +108,67 @@
 {# ── ContextToken ── #}
 {% with sf=trace.security_flags %}
 <div class="cu-card animate-in" style="margin-bottom:1rem">
-    <div class="cu-card-header">
-        <h2>🔑 ContextToken</h2>
-    </div>
-    <div class="cu-card-body">
-        <div class="cu-meta-grid">
-            <div>
-                <div class="cu-meta-label">Tenant</div>
-                <div class="cu-meta-value"><code>{{trace.tenant_id}}</code></div>
+    <div class="cu-card-body" style="padding:0.75rem 1rem">
+        <div style="display:flex; flex-wrap:wrap; gap:1.25rem; font-size:0.82rem; align-items:center;">
+            <div style="font-weight:700; letter-spacing:0.02em; display:flex; gap:0.4rem; align-items:center; color:var(--cm-text)">
+                🔑 CONTEXTTOKEN
             </div>
-            <div>
-                <div class="cu-meta-label">Agent</div>
-                <div class="cu-meta-value"><code>{{trace.agent_id}}</code></div>
+            
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Tenant:</span>
+                <code>{{trace.tenant_id}}</code>
             </div>
-            <div>
-                <div class="cu-meta-label">User</div>
-                <div class="cu-meta-value"><code>{{trace.user_id|default:"anon"}}</code></div>
+            
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Agent:</span>
+                <code>{{trace.agent_id}}</code>
             </div>
+            
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">User:</span>
+                <code>{{trace.user_id|default:"anon"}}</code>
+            </div>
+            
             {% if sf.user_namespace %}
-            <div>
-                <div class="cu-meta-label">Namespace</div>
-                <div class="cu-meta-value"><span class="cu-badge cu-badge-violet" style="font-size:0.68rem">{{sf.user_namespace}}</span></div>
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Namespace:</span>
+                <span class="cu-badge cu-badge-violet" style="padding:0.1rem 0.3rem; font-size:0.7rem">{{sf.user_namespace}}</span>
             </div>
             {% endif %}
+            
             {% if sf.token_id %}
-            <div>
-                <div class="cu-meta-label">Token ID</div>
-                <div class="cu-meta-value"><code style="font-size:0.72rem">{{sf.token_id}}</code></div>
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Token ID:</span>
+                <code style="font-size:0.72rem">{{sf.token_id}}</code>
             </div>
             {% endif %}
-            <div>
-                <div class="cu-meta-label">Platform</div>
-                <div class="cu-meta-value"><span class="cu-badge cu-badge-slate">{{trace.platform|default:"—"}}</span></div>
+            
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+                <span style="color:var(--cm-muted)">Platform:</span>
+                <span class="cu-badge cu-badge-slate" style="padding:0.1rem 0.3rem; font-size:0.7rem">{{trace.platform|default:"—"}}</span>
+            </div>
+            
+            <div style="display:flex; gap:0.3rem; align-items:center; margin-left:auto">
+                <span style="color:var(--cm-muted)">Signature Backend:</span>
+                {% if trace.shield_enabled %}
+                <span class="cu-badge cu-badge-emerald" title="Managed by ContextShield">🛡️ Shield</span>
+                {% else %}
+                <span class="cu-badge cu-badge-amber" title="HMAC Legacy Signature">🔑 HMAC</span>
+                {% endif %}
             </div>
         </div>
 
         {# Permissions #}
         {% if sf.permissions %}
-        <div style="margin-top:0.75rem; padding-top:0.6rem; border-top:1px solid var(--cm-border)">
-            <div class="cu-meta-label" style="margin-bottom:0.35rem">Permissions</div>
-            <div style="display:flex; flex-wrap:wrap; gap:0.25rem">
+        <div style="margin-top:0.75rem; padding-top:0.75rem; border-top:1px solid var(--cm-border); display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+            <div style="color:var(--cm-muted); font-size:0.82rem; font-weight:600">Permissions:</div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.3rem">
                 {% for perm in sf.permissions %}
-                <span class="cu-badge cu-badge-indigo" style="font-size:0.62rem">{{perm}}</span>
+                <span class="cu-badge cu-badge-indigo" style="font-size:0.65rem; padding:0.1rem 0.35rem">{{perm}}</span>
                 {% endfor %}
             </div>
         </div>
         {% endif %}
-
-
     </div>
 </div>
 {% endwith %}
