@@ -27,6 +27,7 @@ from contextcore import get_context_unit_logger
 from langchain_core.tools import tool
 
 from contextrouter.modules.tools import register_tool
+from contextrouter.modules.tools.schemas import DataToolResult
 
 logger = get_context_unit_logger(__name__)
 
@@ -149,7 +150,7 @@ async def anonymize_text(
     text: str,
     session_id: str,
     persona_name: str | None = None,
-) -> dict[str, Any]:
+) -> DataToolResult:
     """Mask PII (names, phones, emails, medical data) before sending to external LLM.
 
     ALWAYS use this when the user's message contains personal data that should
@@ -255,7 +256,7 @@ async def deanonymize_text(text: str, session_id: str) -> str:
 
 
 @tool
-async def check_pii(text: str) -> dict[str, Any]:
+async def check_pii(text: str) -> DataToolResult:
     """Check if text contains PII without modifying it.
 
     Use for audit and compliance — scan text for personal data

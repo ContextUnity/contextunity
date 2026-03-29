@@ -25,6 +25,7 @@ from contextzero.config import ZeroConfig, get_config
 from contextzero.masking import EntityRule, MappingStore, MaskingConfig
 from contextzero.masking.encryption import EphemeralAES256Backend
 from contextzero.persona import PersonaEngine
+from contextzero.schemas import ZeroStats
 
 logger = get_context_unit_logger(__name__)
 
@@ -282,7 +283,7 @@ class ProxyService:
             logger.info("Cleaned up %d expired sessions", len(expired))
         return len(expired)
 
-    def get_stats(self) -> dict[str, Any]:
+    def get_stats(self) -> ZeroStats:
         """Service statistics."""
         return {
             "active_sessions": len(self._sessions),

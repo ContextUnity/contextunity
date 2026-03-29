@@ -11,6 +11,8 @@ from typing import Any
 from contextcore import get_context_unit_logger
 from langchain_core.tools import tool
 
+from contextrouter.modules.tools.schemas import MemoryRecallResult, MemoryStoreResult
+
 logger = get_context_unit_logger(__name__)
 
 # Per-tenant BrainClient cache — each tenant gets a properly scoped client
@@ -42,7 +44,7 @@ async def remember_episode(
     session_id: str,
     tenant_id: str = "default",
     metadata: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> MemoryStoreResult:
     """Store a conversation episode in long-term memory.
 
     Use this to persist important interaction moments that should be
@@ -87,7 +89,7 @@ async def recall_episodes(
     user_id: str,
     tenant_id: str = "default",
     limit: int = 5,
-) -> dict[str, Any]:
+) -> MemoryStoreResult:
     """Recall recent conversation episodes from long-term memory.
 
     Use this to retrieve past interactions with a user, providing
@@ -132,7 +134,7 @@ async def learn_user_fact(
     value: str,
     tenant_id: str = "default",
     confidence: float = 1.0,
-) -> dict[str, Any]:
+) -> MemoryRecallResult:
     """Store a persistent fact about the user.
 
     Use this to remember user preferences, attributes, and other
@@ -180,7 +182,7 @@ async def learn_user_fact(
 async def recall_user_facts(
     user_id: str,
     tenant_id: str = "default",
-) -> dict[str, Any]:
+) -> MemoryRecallResult:
     """Recall all known facts about a user.
 
     Use this to retrieve persistent knowledge about a user,

@@ -7,7 +7,7 @@ from contextcore import get_context_unit_logger
 from django.conf import settings
 from django.shortcuts import render
 
-from contextunity.data import brain_db
+from contextview.data import brain_db
 
 logger = get_context_unit_logger(__name__)
 
@@ -149,8 +149,8 @@ def trace_detail(request, trace_id):
         tu["total_tokens"] = tu["input_tokens"] + tu["output_tokens"]
         trace["token_usage"] = tu
 
-        # Cost estimation
-        cost_usd = brain_db.estimate_trace_cost(trace)
+        # Cost estimation: Prefer the exact cost calculated by Router, fallback to db heuristic
+        cost_usd = float(tu.get("total_cost") or brain_db.estimate_trace_cost(trace))
 
         # Model info from metadata
         meta = trace.get("metadata") or {}
@@ -169,6 +169,7 @@ def trace_detail(request, trace_id):
         trace["platform"] = meta.get("platform", "")
         trace["allowed_tools_list"] = meta.get("allowed_tools", [])
         trace["denied_tools_list"] = meta.get("denied_tools", [])
+        trace["langfuse_enabled"] = meta.get("langfuse_enabled", True)
 
         # ContextZero / Shield status from security_flags
         sf = trace.get("security_flags") or {}
@@ -206,6 +207,9 @@ def trace_detail(request, trace_id):
             agg_usd = 0.0
 
             for s in steps:
+                # Ensure 'tool' key exists to prevent Django Template KeyError
+                s.setdefault("tool", s.get("node") or s.get("name") or "")
+
                 s["display_name"] = (
                     s.get("tool") or s.get("node") or s.get("name") or s.get("type") or "Unknown"
                 )
@@ -236,12 +240,12 @@ def trace_detail(request, trace_id):
 
                 s["tokens"] = tot_tok
 
-                step_usd = 0.0
-                if tot_tok > 0 and not s.get("is_group"):
+                step_usd = s.get("cost_usd", 0.0) or 0.0
+                if step_usd == 0.0 and tot_tok > 0 and not s.get("is_group"):
                     step_usd = brain_db.estimate_trace_cost(
                         {
                             "token_usage": {"input_tokens": in_tok, "output_tokens": out_tok},
-                            "metadata": {"model_key": trace.get("model_key")},
+                            "metadata": {"model_key": s.get("tool") or trace.get("model_key")},
                         }
                     )
                     s["cost_usd"] = step_usd
@@ -264,7 +268,9 @@ def trace_detail(request, trace_id):
 
                 if s.get("is_group"):
                     s["cumulative_tokens"] = step_agg_tokens
-                    s["cumulative_usd"] = step_agg_usd
+                    # Preserve auto-tracer cumulative_usd if present,
+                    # else fallback to max(0, child_usd)
+                    s["cumulative_usd"] = s.get("cumulative_usd", 0.0) or step_agg_usd
 
                 total_steps += step_count
                 agg_tokens += step_agg_tokens
@@ -276,7 +282,7 @@ def trace_detail(request, trace_id):
             total_count, total_tok, total_usd = enrich_steps(nested_steps)
             trace["total_steps"] = total_count
             trace["total_tokens"] = total_tok
-            trace["total_usd"] = total_usd
+            trace["total_usd"] = max(cost_usd, total_usd)
 
             trace["nested_steps"] = nested_steps
 
@@ -295,9 +301,9 @@ def trace_detail(request, trace_id):
             trace["token_usage"] = trace.get("token_usage") or {}
             if trace["token_usage"].get("total_tokens", 0) == 0 and total_tok > 0:
                 trace["token_usage"]["total_tokens"] = total_tok
-            if total_usd > 0:
+            if total_usd > cost_usd:
                 cost_usd = total_usd
-                trace["cost_usd"] = total_usd
+            trace["cost_usd"] = cost_usd
         else:
             trace["total_steps"] = 0
             trace["nested_steps"] = []

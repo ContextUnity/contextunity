@@ -6,6 +6,7 @@ import json
 
 from contextcore import get_context_unit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
@@ -14,6 +15,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     invoke_model,
 )
 from contextrouter.cortex.graphs.sql_analytics.pii import PiiSession
+from contextrouter.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
 
@@ -37,7 +39,9 @@ def make_verifier_node(
     automatically by BrainAutoTracer callbacks — no manual _steps needed.
     """
 
-    async def verifier_node(state: SqlAnalyticsState):
+    async def verifier_node(
+        state: SqlAnalyticsState, config: RunnableConfig
+    ) -> SqlAnalyticsStateUpdate:
         if not verifier_prompt:
             return {"validation": {"valid": True}}
 
@@ -75,6 +79,7 @@ def make_verifier_node(
             session_id=session_id,
             anonymize_tool=anonymize_tool if pii_masking else None,
             deanonymize_tool=deanonymize_tool if pii_masking else None,
+            config=config,
         ) as pii:
             prompt = await pii.hide(prompt)
 
@@ -85,7 +90,7 @@ def make_verifier_node(
             )
 
             try:
-                response, usage = await invoke_model(llm, messages)
+                response, usage = await invoke_model(llm, messages, config=config)
                 content = response.content
                 content = await pii.reveal(content)
 

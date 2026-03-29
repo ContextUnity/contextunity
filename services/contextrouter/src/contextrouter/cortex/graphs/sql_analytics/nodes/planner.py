@@ -7,6 +7,7 @@ from typing import Any
 
 from contextcore import get_context_unit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
@@ -17,6 +18,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
 from contextrouter.cortex.graphs.sql_analytics.pii import (
     PiiSession,
 )
+from contextrouter.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
 
@@ -42,7 +44,9 @@ def make_planner_node(
     automatically by BrainAutoTracer callbacks — no manual _steps needed.
     """
 
-    async def planner_node(state: SqlAnalyticsState):
+    async def planner_node(
+        state: SqlAnalyticsState, config: RunnableConfig
+    ) -> SqlAnalyticsStateUpdate:
         # Record pipeline start time on first entry
         updates: dict[str, Any] = {}
         if not state.get("_start_ts"):
@@ -82,6 +86,7 @@ def make_planner_node(
             session_id=session_id,
             anonymize_tool=anonymize_tool if pii_masking else None,
             deanonymize_tool=deanonymize_tool if pii_masking else None,
+            config=config,
         ) as pii:
             history = await pii.hide(history)
 
@@ -108,7 +113,8 @@ def make_planner_node(
                 )
 
             try:
-                response, usage = await invoke_model(llm, [sys_msg, *history])
+                response, usage = await invoke_model(llm, [sys_msg, *history], config=config)
+
                 raw_content = response.content or ""
                 logger.info(
                     "planner_node: raw LLM response len=%d, first_500=%s",

@@ -72,8 +72,9 @@ def build_sql_analytics_graph(config: dict) -> Any:
         anonymize_tool = all_tools.get("anonymize_text")
         deanonymize_tool = all_tools.get("deanonymize_text")
         if not anonymize_tool or not deanonymize_tool:
-            logger.error("pii_masking=True but privacy tools not found — PII masking disabled")
-            pii_masking = False
+            raise RuntimeError(
+                "pii_masking=True but privacy tools (anonymize_text, deanonymize_text) not found. Cannot guarantee PII protection."
+            )
         else:
             # Check if Zero backend is reachable (resolved at config startup)
             from contextrouter.modules.tools.privacy_tools import _get_grpc_stub
@@ -87,12 +88,12 @@ def build_sql_analytics_graph(config: dict) -> Any:
 
                     logger.info("PII masking enabled (local mode)")
                 except ImportError:
-                    logger.warning(
-                        "pii_masking=True but ContextZero unreachable: "
-                        "no endpoint resolved at startup (env/Redis/default) "
-                        "and contextzero package not installed. PII masking DISABLED."
+                    # Both gRPC and Local modes are unavailable
+                    raise RuntimeError(
+                        "pii_masking=True but ContextZero is unreachable "
+                        "(no gRPC endpoint resolved and local contextzero package not installed). "
+                        "Strict PII isolation cannot be guaranteed."
                     )
-                    pii_masking = False
 
     if sql_tool:
         logger.info("SQL tool resolved: %s", sql_tool.name)

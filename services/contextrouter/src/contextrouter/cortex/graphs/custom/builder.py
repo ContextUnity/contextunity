@@ -12,8 +12,10 @@ from langgraph.graph import END, START, StateGraph
 
 logger = logging.getLogger(__name__)
 
+
 class CustomGraphState(TypedDict):
     """Generic State for Custom Graphs."""
+
     tenant_id: str
     messages: Annotated[list[Any], operator.add]
     intermediate_results: dict[str, Any]
@@ -41,7 +43,7 @@ def make_llm_node(node_spec: dict, config: dict):
         # Here we just mock generating a post for demonstration
         result_post = {
             "source": node_name,
-            "content": f"Generated result from {node_name} using {model_name}"
+            "content": f"Generated result from {node_name} using {model_name}",
         }
 
         # Return state update using operator.add aggregator
@@ -66,14 +68,13 @@ def make_tool_node(node_spec: dict, config: dict):
 
         try:
             from contextcore.sdk.clients.router import RouterClient
+
             client = RouterClient()
             logger.info("[%s] Dispatching %d posts to %s...", node_name, len(posts), tool_binding)
 
             # Execute tool bound to this project
             await client.execute_tool(
-                tool_name=tool_binding,
-                args={"results": posts},
-                target_project=tenant_id
+                tool_name=tool_binding, args={"results": posts}, target_project=tenant_id
             )
         except Exception as e:
             logger.error("[%s] Tool execution failed: %s", node_name, e)
@@ -89,7 +90,9 @@ def _create_condition(condition_key: str):
         if not val:
             val = state.get(condition_key)
         return str(val) if val else "default"
+
     return _condition_func
+
 
 def build_custom_graph(nodes: list[dict], edges: list[dict], config: dict) -> object:
     """Build LangGraph from manifest nodes and edges."""
@@ -132,11 +135,7 @@ def build_custom_graph(nodes: list[dict], edges: list[dict], config: dict) -> ob
                 else:
                     mapped_cond_map[k] = v
 
-            graph.add_conditional_edges(
-                from_node,
-                _create_condition(cond_key),
-                mapped_cond_map
-            )
+            graph.add_conditional_edges(from_node, _create_condition(cond_key), mapped_cond_map)
         elif to_node:
             if to_node == "__end__":
                 to_node = END

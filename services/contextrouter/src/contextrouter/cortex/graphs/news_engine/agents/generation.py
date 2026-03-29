@@ -237,8 +237,6 @@ Write the post following the language and style rules from your system prompt.""
     }
 
 
-
-
 async def store_posts_node(state: NewsEngineState) -> Dict[str, Any]:
     """Store generated posts by calling the federated tool on the client."""
     posts = state.get("posts", [])
@@ -247,7 +245,9 @@ async def store_posts_node(state: NewsEngineState) -> Dict[str, Any]:
     if not posts:
         return {"result": {"status": "no_posts", "posts_count": 0}}
 
-    logger.info("[%s] Calling federated tool 'store_news_results' to store %s posts", tenant_id, len(posts))
+    logger.info(
+        "[%s] Calling federated tool 'store_news_results' to store %s posts", tenant_id, len(posts)
+    )
 
     try:
         from contextcore.sdk.clients.router import RouterClient
@@ -258,9 +258,7 @@ async def store_posts_node(state: NewsEngineState) -> Dict[str, Any]:
         # which will proxy it to the connected bi-di client.
         client = RouterClient()
         await client.execute_tool(
-            tool_name="store_news_results",
-            target_project=tenant_id,
-            args={"posts": posts}
+            tool_name="store_news_results", target_project=tenant_id, args={"posts": posts}
         )
         logger.info("[%s] Successfully executed 'store_news_results'.", tenant_id)
 
@@ -274,6 +272,7 @@ async def store_posts_node(state: NewsEngineState) -> Dict[str, Any]:
             "errors_count": len(state.get("generation_errors", [])),
         },
     }
+
 
 def create_agents_subgraph():
     """Build the agents subgraph."""

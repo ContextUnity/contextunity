@@ -183,6 +183,10 @@ def prepare_execution(
         langfuse_ctx=langfuse_ctx,
     )
 
+    # Ensure the actual enabled state is stored back in metadata
+    # so ContextView can display the 'Langfuse (Disabled)' badge
+    metadata["langfuse_enabled"] = langfuse_ctx.enabled
+
     auto_tracer = BrainAutoTracer()
     if hasattr(callbacks, "callbacks"):
         callbacks.callbacks.append(auto_tracer)
@@ -192,7 +196,7 @@ def prepare_execution(
     return execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx
 
 
-def merge_token_usage(auto_tracer: BrainAutoTracer, state: dict) -> dict[str, int]:
+def merge_token_usage(auto_tracer: BrainAutoTracer, state: dict) -> dict[str, int | float]:
     """Merge token usage from AutoTracer callbacks and graph state."""
     auto_tokens = auto_tracer.get_token_usage()
     state_tokens = state.get("_token_usage", {}) if isinstance(state, dict) else {}
@@ -203,6 +207,7 @@ def merge_token_usage(auto_tracer: BrainAutoTracer, state: dict) -> dict[str, in
         "output_tokens": max(
             auto_tokens.get("output_tokens", 0), state_tokens.get("output_tokens", 0)
         ),
+        "total_cost": max(auto_tokens.get("total_cost", 0.0), state_tokens.get("total_cost", 0.0)),
     }
 
 

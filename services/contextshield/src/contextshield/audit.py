@@ -24,6 +24,8 @@ from typing import Any
 
 from contextcore import get_context_unit_logger
 
+from contextshield.schemas import AuditEventDict
+
 logger = get_context_unit_logger(__name__)
 
 
@@ -68,7 +70,7 @@ class AuditEvent:
         if not self.timestamp:
             self.timestamp = datetime.now(timezone.utc).isoformat()
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> AuditEventDict:
         """Serialize to dict for JSON export."""
         d = asdict(self)
         d["event_type"] = self.event_type.value

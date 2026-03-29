@@ -125,12 +125,16 @@ class PKIHandler:
         now = time.time()
         expires_at = now + max_ttl
 
+        # Determine if project has administrative access (empty allowed_tenants = all tenants)
+        is_admin = "admin:read" in permissions or "admin:write" in permissions
+        allowed_tenants = [] if is_admin else [project_id]
+
         # Build ContextToken-compatible payload and sign with project's Ed25519 key
         token_payload = json.dumps(
             {
                 "token_id": f"session:{project_id}:{int(now)}",
                 "permissions": permissions,
-                "allowed_tenants": [project_id],
+                "allowed_tenants": allowed_tenants,
                 "exp_unix": expires_at,
                 "agent_id": f"project:{project_id}",
             }

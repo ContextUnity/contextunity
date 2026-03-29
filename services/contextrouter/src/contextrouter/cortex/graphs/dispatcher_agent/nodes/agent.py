@@ -8,14 +8,17 @@ from typing import Any
 from contextcore import get_context_unit_logger
 
 from contextrouter.cortex.graphs.dispatcher_agent.prompts import SYSTEM_PROMPT
-from contextrouter.cortex.graphs.dispatcher_agent.state import DispatcherState
+from contextrouter.cortex.graphs.dispatcher_agent.state import (
+    DispatcherState,
+    DispatcherStateUpdate,
+)
 from contextrouter.modules.models import model_registry
 from contextrouter.modules.tools import discover_all_tools
 
 logger = get_context_unit_logger(__name__)
 
 
-async def agent_node(state: DispatcherState) -> dict[str, Any]:
+async def agent_node(state: DispatcherState) -> DispatcherStateUpdate:
     """LLM reasoning node — decides which tools to use."""
     # Record pipeline start time on first iteration
     updates: dict[str, Any] = {}

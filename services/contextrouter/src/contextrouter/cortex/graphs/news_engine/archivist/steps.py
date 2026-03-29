@@ -245,9 +245,12 @@ async def store_node(state: NewsEngineState) -> Dict[str, Any]:
     raw_items = state.get("raw_items", [])
     tenant_id = state.get("tenant_id", "default")
 
-    logger.info("[%s] Storing %s facts to Brain (Generic Vector Storage)", tenant_id, len(raw_items))
+    logger.info(
+        "[%s] Storing %s facts to Brain (Generic Vector Storage)", tenant_id, len(raw_items)
+    )
 
     import uuid
+
     facts = []
     stored_count = 0
     config = get_core_config()
@@ -256,6 +259,7 @@ async def store_node(state: NewsEngineState) -> Dict[str, Any]:
         from contextcore import BrainClient
 
         from contextrouter.core.brain_token import get_brain_service_token
+
         client = BrainClient(host=config.brain.grpc_endpoint, token=get_brain_service_token())
 
         for item in raw_items:
@@ -283,8 +287,8 @@ async def store_node(state: NewsEngineState) -> Dict[str, Any]:
                         "url": fact["url"],
                         "category": fact["category"],
                         "significance_score": str(fact["significance_score"]),
-                        "source": fact["source"]
-                    }
+                        "source": fact["source"],
+                    },
                 )
                 stored_count += 1
                 fact["brain_id"] = fact_id

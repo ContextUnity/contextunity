@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import Any, TypedDict
 
 from contextcore import get_context_unit_logger
 from langgraph.graph import END, StateGraph
+
+from contextzero.schemas import ZeroState, ZeroStateUpdate
 
 logger = get_context_unit_logger(__name__)
 
@@ -31,45 +32,12 @@ logger = get_context_unit_logger(__name__)
 # ============================================================================
 
 
-class ZeroState(TypedDict):
-    """State for the ContextZero privacy pipeline graph."""
-
-    # Identity
-    session_id: str
-    tenant_id: str
-
-    # Input
-    raw_prompt: str
-    messages: list[dict[str, Any]]
-
-    # Privacy pipeline
-    anonymized_prompt: str
-    persona_name: str
-    persona_injected: bool
-    final_prompt: str  # After persona injection
-
-    # LLM
-    llm_response: str
-    restored_response: str
-
-    # Audit
-    entities_masked: int
-    entity_types: list[str]
-    pii_leaked: bool
-    latency_ms: float
-    audit: dict[str, Any]
-
-    # Control
-    error: str
-    forward_to_llm: bool  # If False, skip LLM call (dry-run / scan-only)
-
-
 # ============================================================================
 # Graph Nodes
 # ============================================================================
 
 
-async def session_init_node(state: ZeroState) -> dict[str, Any]:
+async def session_init_node(state: ZeroState) -> ZeroStateUpdate:
     """Initialize privacy session with ephemeral AES-256 encryption."""
 
     session_id = state.get("session_id") or f"zero-{uuid.uuid4().hex[:12]}"
@@ -86,7 +54,7 @@ async def session_init_node(state: ZeroState) -> dict[str, Any]:
     }
 
 
-async def anonymize_node(state: ZeroState) -> dict[str, Any]:
+async def anonymize_node(state: ZeroState) -> ZeroStateUpdate:
     """Anonymize PII in the raw prompt."""
     from contextzero import ProxyRequest
 
@@ -117,7 +85,7 @@ async def anonymize_node(state: ZeroState) -> dict[str, Any]:
         }
 
 
-async def leak_check_node(state: ZeroState) -> dict[str, Any]:
+async def leak_check_node(state: ZeroState) -> ZeroStateUpdate:
     """Verify no PII leaked through anonymization (PostMaskScanner)."""
     from contextzero.masking.scanner import PostMaskScanner
 
@@ -137,7 +105,7 @@ async def leak_check_node(state: ZeroState) -> dict[str, Any]:
     return {"pii_leaked": False}
 
 
-async def persona_inject_node(state: ZeroState) -> dict[str, Any]:
+async def persona_inject_node(state: ZeroState) -> ZeroStateUpdate:
     """Inject persona system prompt if configured."""
     if state.get("error"):
         return {"final_prompt": state.get("anonymized_prompt", "")}
@@ -165,7 +133,7 @@ async def persona_inject_node(state: ZeroState) -> dict[str, Any]:
     }
 
 
-async def forward_node(state: ZeroState) -> dict[str, Any]:
+async def forward_node(state: ZeroState) -> ZeroStateUpdate:
     """Forward anonymized prompt to LLM (placeholder — actual LLM call is external).
 
     In production, this node either:
@@ -185,7 +153,7 @@ async def forward_node(state: ZeroState) -> dict[str, Any]:
     return {}
 
 
-async def deanonymize_node(state: ZeroState) -> dict[str, Any]:
+async def deanonymize_node(state: ZeroState) -> ZeroStateUpdate:
     """Restore PII in the LLM response."""
     if state.get("error") or not state.get("llm_response"):
         return {"restored_response": state.get("llm_response", "")}
@@ -207,7 +175,7 @@ async def deanonymize_node(state: ZeroState) -> dict[str, Any]:
         return {"restored_response": state["llm_response"]}
 
 
-async def audit_node(state: ZeroState) -> dict[str, Any]:
+async def audit_node(state: ZeroState) -> ZeroStateUpdate:
     """Generate audit trail for the privacy pipeline.
 
     Also logs a trace to Brain (if available) for observability.
@@ -263,7 +231,7 @@ async def audit_node(state: ZeroState) -> dict[str, Any]:
     return {"audit": audit}
 
 
-async def session_cleanup_node(state: ZeroState) -> dict[str, Any]:
+async def session_cleanup_node(state: ZeroState) -> ZeroStateUpdate:
     """Destroy session and wipe keys from RAM."""
     service = _ensure_service()
     try:

@@ -12,6 +12,7 @@ from contextrouter.cortex.graphs.sql_analytics.helpers import (
     is_debug,
     validate_sql_syntax,
 )
+from contextrouter.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 
 logger = get_context_unit_logger(__name__)
@@ -28,7 +29,7 @@ def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):
     so BrainAutoTracer captures it automatically — no manual _steps needed.
     """
 
-    async def execute_node(state: SqlAnalyticsState):
+    async def execute_node(state: SqlAnalyticsState) -> SqlAnalyticsStateUpdate:
         if not sql_tool:
             logger.error("No SQL tool configured! tool_bindings=%s", tool_names)
             return {

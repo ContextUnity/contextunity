@@ -6,7 +6,7 @@ Reads memory data directly from Brain's PostgreSQL schema.
 from contextcore import get_context_unit_logger
 from django.shortcuts import render
 
-from contextunity.data import brain_db
+from contextview.data import brain_db
 
 logger = get_context_unit_logger(__name__)
 

@@ -57,6 +57,10 @@ run = "uv run contextctl project-create"
 description = "Parse project manifest and sync permissions automatically (e.g. mise run project-sync <path>)"
 run = "uv run contextctl project-sync"
 
+[tasks.create-view]
+description = "Create the ContextView project in Shield with predefined dashboard permissions"
+run = "uv run contextctl create-view"
+
 [tasks.project-list]
 description = "List all registered projects in Shield DB"
 run = "uv run contextctl project-list"

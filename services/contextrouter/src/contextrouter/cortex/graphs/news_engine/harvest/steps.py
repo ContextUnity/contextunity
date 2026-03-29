@@ -4,8 +4,6 @@ Harvest subgraph steps - fetch news using Perplexity with LLM fallback.
 
 from __future__ import annotations
 
-from typing import Any
-
 from contextcore import get_context_unit_logger
 from langgraph.graph import END, START, StateGraph
 
@@ -20,7 +18,7 @@ from .prompts import DEFAULT_HARVESTER_PROMPT
 logger = get_context_unit_logger(__name__)
 
 
-async def harvest_perplexity_node(state: NewsEngineState) -> dict[str, Any]:
+async def harvest_perplexity_node(state: NewsEngineState) -> NewsEngineState:
     """Use Perplexity to harvest news with built-in search."""
     tenant_id = state.get("tenant_id", "unknown")
     logger.info("[%s] Harvesting via Perplexity", tenant_id)
@@ -162,7 +160,7 @@ async def harvest_perplexity_node(state: NewsEngineState) -> dict[str, Any]:
     }
 
 
-async def harvest_llm_fallback_node(state: NewsEngineState) -> dict[str, Any]:
+async def harvest_llm_fallback_node(state: NewsEngineState) -> NewsEngineState:
     """Fallback to OpenAI with web search if Perplexity failed or returned no results.
 
     Uses model_registry.create_llm with enable_web_search=True to activate
@@ -275,7 +273,7 @@ Return 5-10 stories as JSON array with:
         }
 
 
-async def store_raw_to_brain_node(state: NewsEngineState) -> dict[str, Any]:
+async def store_raw_to_brain_node(state: NewsEngineState) -> NewsEngineState:
     """Store raw harvested items to Brain via generic Vector UPSERT."""
     raw_items = state.get("raw_items", [])
     tenant_id = state.get("tenant_id", "default")
@@ -341,6 +339,7 @@ def _should_fallback(state: NewsEngineState) -> str:
         return "store_to_brain"
     # Fallback if no items OR if there were errors
     return "llm_fallback"
+
 
 def _after_fallback(state: NewsEngineState) -> str:
     """After LLM fallback, store to Brain if we have items."""

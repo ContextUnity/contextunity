@@ -23,6 +23,12 @@ from contextcore import get_context_unit_logger
 from langchain_core.tools import tool
 
 from contextrouter.modules.tools import register_tool
+from contextrouter.modules.tools.schemas import (
+    EpisodeResult,
+    ToolCallSummary,
+    TotalTokenUsage,
+    TraceResult,
+)
 
 logger = get_context_unit_logger(__name__)
 
@@ -55,8 +61,8 @@ async def log_execution_trace(
     session_id: str,
     user_id: str,
     graph_name: str,
-    tool_calls: list[dict[str, Any]],
-    token_usage: dict[str, int],
+    tool_calls: list[ToolCallSummary],
+    token_usage: TotalTokenUsage,
     timing_ms: int,
     # ── Rich trace fields (used by ContextView dashboard) ──
     steps: list[dict[str, Any]] | None = None,
@@ -71,7 +77,7 @@ async def log_execution_trace(
     provenance: list[str] | None = None,
     security_flags: dict[str, Any] | None = None,
     record_episode: bool = True,
-) -> dict[str, Any]:
+) -> TraceResult:
     """Log a full execution trace to ContextBrain for observability.
 
     Call this at the end of any graph execution to persist the trace.
@@ -214,11 +220,11 @@ async def record_execution_episode(
     user_query: str,
     final_answer: str,
     trace_id: str = "",
-    tool_calls: list[dict[str, Any]] | None = None,
-    token_usage: dict[str, int] | None = None,
+    tool_calls: list[ToolCallSummary] | None = None,
+    token_usage: dict[str, int | float] | None = None,
     timing_ms: int = 0,
     platform: str = "",
-) -> dict[str, Any]:
+) -> EpisodeResult:
     """Record an execution episode in Brain's episodic memory.
 
     Creates a rich episodic memory entry summarizing the agent's execution.

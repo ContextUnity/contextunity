@@ -64,7 +64,7 @@ INSTALLED_APPS = [
     "django_tables2",
     "django_filters",
     # Project apps
-    "contextunity",
+    "contextview",
     "dashboard",
 ]
 
@@ -147,7 +147,7 @@ JAZZMIN_SETTINGS = {
     "site_icon": None,
     "welcome_sign": "Welcome to ContextUnity Admin",
     "copyright": "ContextUnity",
-    "search_model": ["contextunity.Agent"],
+    "search_model": ["contextview.Agent"],
     "user_avatar": None,
     "topmenu_links": [
         {"name": "Dashboard", "url": "dashboard:index", "permissions": ["auth.view_user"]},
@@ -159,9 +159,9 @@ JAZZMIN_SETTINGS = {
     "navigation_expanded": True,
     "hide_apps": [],
     "hide_models": [],
-    "order_with_respect_to": ["contextunity"],
+    "order_with_respect_to": ["contextview"],
     "custom_links": {
-        "contextunity": [
+        "contextview": [
             {
                 "name": "Dashboard",
                 "url": "dashboard:index",
@@ -171,7 +171,7 @@ JAZZMIN_SETTINGS = {
         ]
     },
     "icons": {
-        "contextunity.Agent": "fas fa-robot",
+        "contextview.Agent": "fas fa-robot",
     },
     "default_icon_parents": "fas fa-circle",
     "default_icon_children": "fas fa-circle",
@@ -182,7 +182,7 @@ JAZZMIN_SETTINGS = {
     "show_ui_builder": False,
     "changeform_format": "horizontal_tabs",
     "changeform_format_overrides": {
-        "contextunity.agent": "collapsible",
+        "contextview.agent": "collapsible",
     },
 }
 

@@ -9,6 +9,7 @@ from langchain_core.tools import tool
 
 from contextrouter.cortex.subagents.spawner import SubAgentSpawner
 from contextrouter.modules.tools import register_tool
+from contextrouter.modules.tools.schemas import DataToolResult
 
 logger = get_context_unit_logger(__name__)
 
@@ -31,7 +32,7 @@ async def spawn_subagent(
     strategy: str = "sequential",
     tenant_id: str | None = None,
     session_id: str | None = None,
-) -> dict[str, Any]:
+) -> DataToolResult:
     """Spawn a sub-agent to handle a specific task.
 
     Use this tool when:

@@ -206,6 +206,43 @@ def cmd_project_sync(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_create_view(args: argparse.Namespace) -> None:
+    """Create the 'contextview' project in Shield with necessary admin permissions."""
+    db = _get_shield_db()
+
+    # ContextView requires broad read/metrics permissions and agent config/admin capabilities
+    permissions = [
+        "brain:read",
+        "trace:read",
+        "memory:read",
+        "admin:read",
+        "admin:write",
+        "zero:*",
+        "worker:*",
+    ]
+
+    from contextcore.cli.mint import generate_hmac_secret
+
+    if args.hmac_secret:
+        hmac_secret = args.hmac_secret
+        print("🛡️  Using provided HMAC secret for contextview.")
+    else:
+        hmac_secret = generate_hmac_secret(urlsafe=True)
+
+    try:
+        record = db.create_project("contextview", hmac_secret=hmac_secret, permissions=permissions)
+
+        print("\n✅ ContextView project created successfully in Shield.")
+        print(f"   Key ID (kid):    {record.kid}")
+        print(f"   Permissions:     {', '.join(permissions)}")
+        if record.hmac_secret:
+            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO CONTEXTVIEW .env AS CU_PROJECT_SECRET")
+
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        sys.exit(1)
+
+
 def cmd_project_list(args: argparse.Namespace) -> None:
     """List all registered projects and their keys."""
     db = _get_shield_db()
@@ -348,6 +385,12 @@ def main(argv: list[str] | None = None) -> None:
     p_sync.add_argument("manifest_path", help="Path to project directory or contextunity.project.yaml")
     p_sync.add_argument("--hmac-secret", help="Optional existing HMAC secret (if the project needs auto-creation)")
 
+    # create-view
+    p_create_view = sub.add_parser(
+        "create-view", help="Create the contextview project with predefined admin permissions"
+    )
+    p_create_view.add_argument("--hmac-secret", help="Exact HMAC secret to use (auto-generates if not provided)")
+
     args = parser.parse_args(argv)
 
     commands = {
@@ -358,6 +401,7 @@ def main(argv: list[str] | None = None) -> None:
         "project-policy": cmd_project_policy,
         "project-delete": cmd_project_delete,
         "project-sync": cmd_project_sync,
+        "create-view": cmd_create_view,
     }
 
     commands[args.command](args)

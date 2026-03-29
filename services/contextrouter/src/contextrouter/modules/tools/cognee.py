@@ -9,6 +9,8 @@ from typing import Any
 
 from contextcore import get_context_unit_logger
 
+from contextrouter.modules.tools.schemas import DataToolResult
+
 logger = get_context_unit_logger(__name__)
 
 
@@ -83,7 +85,7 @@ class CogneeGraphTool:
     def __init__(self) -> None:
         self.builder = CogneeGraphBuilder()
 
-    def run(self, content: str) -> dict[str, Any]:
+    def run(self, content: str) -> DataToolResult:
         """Run cognee graph extraction on content.
 
         Args:

@@ -381,9 +381,13 @@ class RegistrationMixin:
 
             def builder():
                 from contextrouter.cortex.graphs.custom.builder import build_custom_graph
-                return build_custom_graph(graph_config.nodes, graph_config.edges, graph_config.config)
+
+                return build_custom_graph(
+                    graph_config.nodes, graph_config.edges, graph_config.config
+                )
 
             from contextrouter.core.registry import graph_registry
+
             graph_registry.register(name, builder, overwrite=True)
             self._project_graphs[project_id] = name
             if isinstance(graph_config.config, dict):

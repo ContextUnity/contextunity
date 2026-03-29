@@ -21,6 +21,7 @@ from typing import Any
 
 from contextcore import get_context_unit_logger
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
 
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
@@ -32,6 +33,7 @@ from contextrouter.cortex.graphs.sql_analytics.pii import (
     PiiSession,
     pii_deanonymize,
 )
+from contextrouter.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
 from contextrouter.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextrouter.modules.models import model_registry
 
@@ -102,7 +104,9 @@ def make_visualizer_node(
     else:
         logger.info("Visualizer: single-call mode")
 
-    async def visualizer_node(state: SqlAnalyticsState):
+    async def visualizer_node(
+        state: SqlAnalyticsState, config: RunnableConfig
+    ) -> SqlAnalyticsStateUpdate:
         sql_result = state.get("sql_result") or {}
         rows = sql_result.get("rows", []) if isinstance(sql_result, dict) else []
         columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
@@ -140,6 +144,7 @@ def make_visualizer_node(
             session_id=session_id,
             anonymize_tool=anonymize_tool if pii_masking else None,
             deanonymize_tool=deanonymize_tool if pii_masking else None,
+            config=config,
         ) as pii:
             data_context = await pii.hide(data_context)
 
@@ -155,6 +160,7 @@ def make_visualizer_node(
                         data_context,
                         rows,
                         columns,
+                        config=config,
                     )
                 else:
                     comps, usage = await _single_path(
@@ -162,6 +168,7 @@ def make_visualizer_node(
                         visualizer_prompt,
                         data_context,
                         rows,
+                        config=config,
                     )
 
                 comps = await pii.reveal(comps)
@@ -195,10 +202,11 @@ async def _single_path(
     prompt: str,
     data_context: str,
     rows: list,
+    config: RunnableConfig,
 ) -> tuple[list[dict], dict]:
     """Single LLM call path."""
     messages = [SystemMessage(content=prompt), HumanMessage(content=data_context)]
-    response, usage = await invoke_model(llm, messages)
+    response, usage = await invoke_model(llm, messages, config=config)
 
     data = extract_json(response.content)
     comps = data.get("components", []) if data else []
@@ -217,6 +225,7 @@ async def _parallel_path(
     data_context: str,
     rows: list,
     columns: list,
+    config: RunnableConfig,
 ) -> tuple[list[dict], dict]:
     """Parallel LLM calls path — runs report/table/chart concurrently."""
     # Determine which sub-calls to run
@@ -226,7 +235,7 @@ async def _parallel_path(
     if _needs_chart(rows, columns) and "chart" in sub_prompts:
         tasks["chart"] = sub_prompts["chart"]
 
-    results = await _run_parallel_calls(llm, tasks, data_context)
+    results = await _run_parallel_calls(llm, tasks, data_context, config)
 
     # Merge components in order and accumulate usage
     all_components, total_usage = _merge_results(results, rows)
@@ -287,12 +296,13 @@ async def _run_parallel_calls(
     llm: Any,
     tasks: dict[str, str],
     data_context: str,
+    config: RunnableConfig,
 ) -> dict[str, tuple[list[dict], dict]]:
     """Run sub-calls in parallel and return {name: (components, usage)}."""
 
     async def _one_call(name: str, system_prompt: str) -> tuple[str, list[dict], dict]:
         messages = [SystemMessage(content=system_prompt), HumanMessage(content=data_context)]
-        response, usage = await invoke_model(llm, messages)
+        response, usage = await invoke_model(llm, messages, config=config)
         data = extract_json(response.content)
         comps = data.get("components", []) if data else []
         return name, comps, usage

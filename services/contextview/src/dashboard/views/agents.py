@@ -9,8 +9,8 @@ import json
 from contextcore import get_context_unit_logger
 from django.shortcuts import get_object_or_404, render
 
-from contextunity.data import brain_db
-from contextunity.models import Agent
+from contextview.data import brain_db
+from contextview.models import Agent
 
 logger = get_context_unit_logger(__name__)
 
