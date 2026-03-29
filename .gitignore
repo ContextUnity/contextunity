@@ -48,3 +48,5 @@ uv.lock
 
 # LLM context collection (auto-generated symlinks)
 docs/contextunity-llm-context/
+shield.db
+*.sqlite3
