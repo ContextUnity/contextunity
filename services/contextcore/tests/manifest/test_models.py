@@ -24,7 +24,6 @@ def minimal_nszu_payload() -> dict:
         "router": {
             "graph": {
                 "id": "nszu",
-                "mode": "template",
                 "template": "sql_analytics",
                 "config_ref": "router/sql_analytics.yaml",
             },
@@ -32,30 +31,16 @@ def minimal_nszu_payload() -> dict:
                 {
                     "name": "execute_medical_sql",
                     "type": "sql",
-                    "permission": "tool:execute_medical_sql",
                     "execution": "federated",
-                    "executor_id": "nszu-sql",
+                    "description": "SQL Tool",
                     "config_ref": "router/tools/execute_medical_sql.yaml",
                 }
             ],
-            "federated_execution": {
-                "enabled": True,
-                "stream": {"required": True, "bootstrap": "generated", "auth_mode": "context_token"},
-                "executors": [
-                    {
-                        "executor_id": "nszu-sql",
-                        "tool_names": ["execute_medical_sql"],
-                        "runtime": "python",
-                        "location": "project",
-                        "entrypoint": "src/chat/stream_executor.py",
-                    }
-                ],
-            },
             "policy": {
                 "allowed_tools": ["execute_medical_sql"],
                 "ai_model_policy_ref": "router/ai_models.yaml",
                 "prompts_ref": "router/prompts/",
-                "tracing_enabled": True,
+                "langfuse_tracing_enabled": True,
             },
         },
         "brain": {
@@ -111,16 +96,6 @@ def test_mutually_exclusive_policy_refs(minimal_nszu_payload):
     assert "mutually exclusive" in str(exc.value)
 
 
-def test_reject_unmapped_federated_tools(minimal_nszu_payload):
-    """Negative: A federated tool is declared but not assigned to any executor."""
-    minimal_nszu_payload["router"]["tools"].append({"name": "unmapped_tool", "execution": "federated"})
-
-    with pytest.raises(ValidationError) as exc:
-        ContextUnityProject(**minimal_nszu_payload)
-
-    assert "must have executor_id" in str(exc.value)
-
-
 def test_reject_declarative_router_graph_mode(minimal_nszu_payload):
     """Negative: v1alpha runtime no longer accepts declarative graph mode."""
     minimal_nszu_payload["router"]["graph"] = {
@@ -133,7 +108,7 @@ def test_reject_declarative_router_graph_mode(minimal_nszu_payload):
     with pytest.raises(ValidationError) as exc:
         ContextUnityProject(**minimal_nszu_payload)
 
-    assert "Input should be 'template'" in str(exc.value)
+    assert "Extra inputs are not permitted" in str(exc.value)
 
 
 def test_reject_worker_trigger_without_workflows(minimal_nszu_payload):
@@ -161,11 +136,9 @@ def test_valid_commerce_tool_group(minimal_nszu_payload):
             "group": "commerce-matcher",
             "source": "commerce",
             "execution": "federated",
-            "tools": [{"name": "bulk_link_products", "execution": "federated", "executor_id": "nszu-sql"}],
+            "tools": [{"name": "bulk_link_products", "execution": "federated"}],
         }
     ]
-    # Re-map the executor mapping to reflect this new tool
-    minimal_nszu_payload["router"]["federated_execution"]["executors"][0]["tool_names"] = ["bulk_link_products"]
 
     project = ContextUnityProject(**minimal_nszu_payload)
     assert project.router.tools[0].group == "commerce-matcher"

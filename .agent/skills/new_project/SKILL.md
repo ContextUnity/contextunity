@@ -117,7 +117,6 @@ services:
 router:
   graph:
     id: "my-project"
-    mode: "template"
     template: "sql_analytics"
     nodes:
       - name: "planner"
@@ -150,8 +149,6 @@ router:
     - name: "my_sql_tool"
       type: "sql"
       execution: "federated"
-      executor_id: "my-project-executor"
-      entrypoint: "chat.tools.execute_safe_query"
       config:
         read_only: true
         max_rows: 500

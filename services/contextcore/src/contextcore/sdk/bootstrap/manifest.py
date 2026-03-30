@@ -9,7 +9,7 @@ from contextcore.logging import get_context_unit_logger
 logger = get_context_unit_logger(__name__)
 
 
-def _load_manifest(manifest_path: str) -> dict | None:
+def _load_manifest(manifest_path: str) -> dict[str, Any] | None:
     """Load and return manifest dict from YAML file."""
     try:
         with open(manifest_path, encoding="utf-8") as f:
@@ -23,7 +23,7 @@ def _load_manifest(manifest_path: str) -> dict | None:
 
 
 def _resolve_prompt_refs(
-    manifest_dict: dict,
+    manifest_dict: dict[str, Any],
     prompt_map: dict[str, Any],
     project_id: str,
 ) -> None:

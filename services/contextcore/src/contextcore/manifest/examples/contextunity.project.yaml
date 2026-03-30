@@ -92,8 +92,6 @@ router:
     - name: "my_sql_tool"
       type: "sql"
       execution: "federated"                       # Runs in your process
-      executor_id: "my-project-executor"            # ID for stream multiplexing
-      entrypoint: "app.tools.my_sql_tool.handle"    # Python callable (see examples/)
       config:
         read_only: true
         max_rows: 500

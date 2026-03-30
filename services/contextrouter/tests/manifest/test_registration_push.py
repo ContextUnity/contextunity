@@ -56,10 +56,6 @@ def nszu_bundle() -> dict:
             "allowed_tools": ["execute_medical_sql"],
         },
         "project_secret": "bootstrap-secret",
-        "federated_execution": {
-            "enabled": True,
-            "stream_secret": "test-secret-123",
-        },
     }
 
 

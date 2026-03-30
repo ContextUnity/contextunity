@@ -27,7 +27,11 @@ Usage:
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from contextcore.manifest.models import ContextUnityProject
+    from contextcore.signing import AuthBackend
 
 from pydantic import BaseModel, Field
 
@@ -82,17 +86,18 @@ class ProjectBootstrapConfig(BaseModel):
     zero_url: str = Field(default="", description="ContextZero gRPC URL")
     commerce_url: str = Field(default="", description="ContextCommerce gRPC URL")
 
-    def get_auth_backend(self) -> Any:
+    def get_auth_backend(self, shield_enabled: bool = True) -> AuthBackend:
         """Get the authentication backend based on config.
 
-        Uses Shield if shield_url is set, otherwise falls back to HMAC.
+        Uses Shield if shield_url is set AND shield_enabled is True.
+        Otherwise falls back to HMAC.
         project_id comes from manifest (via this config), CU_PROJECT_SECRET from env.
         """
         from contextcore.signing import get_signing_backend
 
         return get_signing_backend(
             project_id=self.project_id,
-            shield_url=self.shield_url,
+            shield_url=self.shield_url if shield_enabled else "",
         )
 
     @classmethod
@@ -131,7 +136,7 @@ class ProjectBootstrapConfig(BaseModel):
 
             raise ConfigurationError(f"Bootstrap config invalid: {str(e)}") from e
 
-    def resolve_secrets(self, manifest: Any) -> dict[str, str]:
+    def resolve_secrets(self, manifest: "ContextUnityProject") -> dict[str, str]:
         """Resolve model_secret_ref env vars from manifest nodes.
 
         Reads each node's model_secret_ref, finds the value in os.environ,
@@ -183,7 +188,7 @@ class ProjectBootstrapConfig(BaseModel):
 
         return secrets
 
-    def validate_service_urls(self, manifest: Any) -> None:
+    def validate_service_urls(self, manifest: "ContextUnityProject") -> None:
         """Validate that URLs are set for all services enabled in manifest.
 
         Call this after loading the manifest to get actionable error messages.

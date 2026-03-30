@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from contextcore.logging import get_context_unit_logger
 
@@ -16,9 +16,9 @@ logger = get_context_unit_logger(__name__)
 def _bootstrap_loop(
     router_url: str,
     project_id: str,
-    payload: dict,
+    payload: dict[str, Any],
     tool_names: list[str],
-    tool_handler: Callable[[str, dict, FederatedToolCallContext], dict] | None,
+    tool_handler: Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]] | None,
     resolved_secrets: dict[str, str] | None = None,
     shield_enabled: bool = False,
     shield_url: str = "",

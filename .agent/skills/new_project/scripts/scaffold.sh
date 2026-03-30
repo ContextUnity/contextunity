@@ -136,7 +136,6 @@ services:
 router:
   graph:
     id: "$TENANT_ID"
-    mode: "template"
     template: "sql_analytics"
     nodes:
       - name: "planner"
@@ -154,8 +153,6 @@ router:
     - name: "execute_${TENANT_ID}_sql"
       type: "sql"
       execution: "federated"
-      executor_id: "${TENANT_ID}-executor"
-      entrypoint: "chat.tools.execute_safe_query"
 YAML
 
 # ── Django project package ──────────────────────────────────────

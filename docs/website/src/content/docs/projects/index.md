@@ -32,14 +32,11 @@ services:
 router:
   graph:
     id: "my-project"
-    mode: "template"
     template: "sql_analytics"
   tools:
     - name: "my_sql_tool"
       type: "sql"
       execution: "federated"
-      executor_id: "my-executor"
-      entrypoint: "app.tools.handle"
 ```
 
 ### 2. Bootstrap in One Call

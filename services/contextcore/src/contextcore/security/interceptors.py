@@ -8,7 +8,10 @@ Provides:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Awaitable, Callable
+
+if TYPE_CHECKING:
+    from contextcore.signing import AuthBackend
 
 import grpc
 
@@ -102,7 +105,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         self._shield_url = shield_url
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
-    async def _build_verifier_backend(self, token_str: str) -> Any | None:
+    async def _build_verifier_backend(self, token_str: str) -> "AuthBackend | None":
         """Parse the kid and build the appropriate verifier backend.
 
         Loads project_secret or public key from Redis via discovery.py.
@@ -214,7 +217,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
 
     async def intercept_service(
         self,
-        continuation: Any,
+        continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler]],
         handler_call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler:
         """Intercept incoming gRPC calls for permission validation."""

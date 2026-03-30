@@ -99,23 +99,11 @@ class RouterGraph(BaseModel):
         return self
 
 
-class RouterToolAuthz(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    scope: str | None = None
-    tenant_binding: Literal["explicit", "inferred", "none"] | None = None
-    risk: Literal["low", "standard", "high"] | None = None
-    permission_override: str | None = None
-
-
 class RouterTool(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     type: str | None = None
-    permission: str | None = None
-    authz: RouterToolAuthz | None = None
     execution: Literal["federated", "router-local", "worker-trigger"]
-    executor_id: str | None = None
-    entrypoint: str | None = None
     description: str | None = None
     config_ref: str | None = None
     config: dict | None = None
@@ -127,29 +115,6 @@ class RouterToolGroup(BaseModel):
     source: str
     execution: Literal["federated", "router-local", "worker-trigger"]
     tools: list[RouterTool]
-
-
-class StreamConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    required: bool
-    bootstrap: Literal["generated"]
-    auth_mode: Literal["context_token"]
-
-
-class FederatedExecutor(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    executor_id: str
-    tool_names: list[str]
-    runtime: str
-    location: Literal["project"]
-    entrypoint: str
-
-
-class FederatedExecution(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool
-    stream: StreamConfig
-    executors: list[FederatedExecutor]
 
 
 class AiModelPolicy(BaseModel):
@@ -209,19 +174,7 @@ class RouterSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     graph: RouterGraph
     tools: list[RouterToolGroup | RouterTool] | None = None
-    federated_execution: FederatedExecution | None = None
     policy: RouterPolicy
-
-    @model_validator(mode="after")
-    def check_federated_tools(self) -> Self:
-        if not self.tools:
-            return self
-
-        for item in self.tools:
-            if isinstance(item, RouterTool) and item.execution == "federated":
-                if not item.executor_id:
-                    raise ValueError(f"Federated tool '{item.name}' must have executor_id")
-        return self
 
 
 # -----------------------------------------------------------------------------

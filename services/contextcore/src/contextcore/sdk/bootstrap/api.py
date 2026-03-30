@@ -19,7 +19,7 @@ def register_and_start(
     *,
     config: ProjectBootstrapConfig | None = None,
     prompt_map: dict[str, Any] | None = None,
-    tool_handler: Callable[[str, dict, FederatedToolCallContext], dict] | None = None,
+    tool_handler: Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]] | None = None,
     background: bool = True,
     graceful_fallback: bool = True,
     manifest_path: str = "",
@@ -51,7 +51,7 @@ def _register_and_start_impl(
     *,
     config: ProjectBootstrapConfig | None = None,
     prompt_map: dict[str, Any] | None = None,
-    tool_handler: Callable[[str, dict, FederatedToolCallContext], dict] | None = None,
+    tool_handler: Callable[[str, dict[str, Any], FederatedToolCallContext], dict[str, Any]] | None = None,
     background: bool = True,
     manifest_path: str = "",
     router_url: str = "",
@@ -153,7 +153,7 @@ def _register_and_start_impl(
             elif getattr(item, "execution", None) == "federated":
                 tool_names.append(item.name)
 
-    backend = config.get_auth_backend()
+    backend = config.get_auth_backend(shield_enabled=shield_enabled)
 
     from contextcore.signing import set_signing_backend
 

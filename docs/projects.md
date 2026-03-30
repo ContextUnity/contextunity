@@ -37,7 +37,6 @@ services:
 router:
   graph:
     id: "my-project"
-    mode: "template"
     template: "sql_analytics"  # Built-in: sql_analytics, gardener, dispatcher, rag_retrieval
     nodes:
       - name: "planner"
@@ -55,8 +54,6 @@ router:
     - name: "my_sql_tool"
       type: "sql"
       execution: "federated"           # Runs in YOUR process, not Router
-      executor_id: "my-executor"
-      entrypoint: "app.tools.handle"
 
   policy:
     ai_model_policy:
