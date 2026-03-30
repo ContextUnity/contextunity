@@ -42,12 +42,18 @@ def _bootstrap_loop(
             logger.critical("Shield sync FAILED for project '%s': %s. Aborting bootstrap.", project_id, e)
             return
 
+    import time
+
     logger.info("Registering with Router at %s...", router_url)
-    try:
-        stream_secret, _shield_url = _do_register(router_url, project_id, payload, backend)
-    except Exception as e:
-        logger.error("Registration failed: %s", e)
-        return
+    stream_secret: str | None = None
+    _shield_url: str = ""
+    while True:
+        try:
+            stream_secret, _shield_url = _do_register(router_url, project_id, payload, backend)
+            break
+        except Exception as e:
+            logger.error("Registration failed: %s. Retrying in 5 seconds...", e)
+            time.sleep(5)
 
     from contextcore.sdk.identity import get_worker_bindings
 
