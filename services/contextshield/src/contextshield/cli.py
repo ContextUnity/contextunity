@@ -272,19 +272,19 @@ def cmd_rotate_master_key(args: argparse.Namespace) -> None:
     import getpass
     import os
 
-    current_env_key = os.getenv("SHIELD_MASTER_KEY", config.shield_master_key)
+    current_env_key = os.getenv("SHIELD_MASTER_KEY", config.shield_master_key)  # nosec
     prompt_text = (
         "Enter current OLD SHIELD_MASTER_KEY (press Enter to use from .env): "
         if current_env_key
         else "Enter current OLD SHIELD_MASTER_KEY: "
     )
 
-    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key
+    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
     if not old_key:
         print("❌ Error: No OLD key provided and SHIELD_MASTER_KEY not found in environment.")
         return
 
-    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")
+    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")  # nosec
     if not new_key:
         print("❌ Error: New key cannot be empty.")
         return

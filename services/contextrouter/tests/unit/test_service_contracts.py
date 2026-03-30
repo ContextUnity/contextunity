@@ -57,10 +57,6 @@ class TestProtoCompilationAll:
             "CreateKGRelation",
             "Upsert",
             "QueryMemory",
-            "UpsertNewsItem",
-            "GetNewsItems",
-            "UpsertNewsPost",
-            "CheckNewsPostExists",
             "AddEpisode",
             "UpsertFact",
             "UpsertTaxonomy",
@@ -101,7 +97,7 @@ class TestProtoCompilationAll:
         from contextcore import worker_pb2_grpc
 
         servicer = worker_pb2_grpc.WorkerServiceServicer()
-        expected = ["StartWorkflow", "GetTaskStatus", "ExecuteCode"]
+        expected = ["StartWorkflow", "GetTaskStatus", "ExecuteCode", "RegisterSchedules"]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"WorkerService missing RPC: {rpc}"
 

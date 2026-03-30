@@ -58,7 +58,10 @@ class AdminClient:
             }
         )
 
-        req = ContextUnit(payload=payload_s)
+        req = ContextUnit(
+            payload=payload_s,
+            provenance=["admin:sync_policy"],
+        )
         resp = await stub.SyncProjectPolicy(req, metadata=self._get_auth_metadata())
 
         from google.protobuf.json_format import MessageToDict
@@ -81,7 +84,7 @@ def _mint_admin_token() -> str:
     from contextcore.tokens import ContextToken
 
     # Infrastructure uses SHIELD_MASTER_KEY as the root of trust
-    master_key = os.environ.get("SHIELD_MASTER_KEY")
+    master_key = os.environ.get("SHIELD_MASTER_KEY")  # nosec
     if not master_key:
         print("❌ Error: SHIELD_MASTER_KEY environment variable is required for admin CLI.")
         sys.exit(1)

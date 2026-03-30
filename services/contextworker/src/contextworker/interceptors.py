@@ -18,6 +18,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "StartWorkflow": Permissions.WORKER_EXECUTE,
     "GetTaskStatus": Permissions.WORKER_READ,
     "ExecuteCode": Permissions.WORKER_EXECUTE,
+    "RegisterSchedules": Permissions.WORKER_EXECUTE,
 }
 
 

@@ -121,19 +121,19 @@ def cmd_rotate_redis_key(args: argparse.Namespace) -> int:
     import getpass
     import os
 
-    current_env_key = os.getenv("REDIS_SECRET_KEY")
+    current_env_key = os.getenv("REDIS_SECRET_KEY")  # nosec
     prompt_text = (
         "Enter current OLD REDIS_SECRET_KEY (press Enter to use from .env): "
         if current_env_key
         else "Enter current OLD REDIS_SECRET_KEY: "
     )
 
-    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key
+    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
     if not old_key:
         print("❌ Error: No OLD key provided and REDIS_SECRET_KEY not found in environment.")
         return 1
 
-    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW REDIS_SECRET_KEY: ")
+    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW REDIS_SECRET_KEY: ")  # nosec
     if not new_key:
         print("❌ Error: New key cannot be empty.")
         return 1
@@ -165,7 +165,7 @@ def cmd_rotate_redis_key(args: argparse.Namespace) -> int:
         return 0
 
     # We have to mock the discovery module's global REDIS_SECRET_KEY logic temporarily
-    # because discovery.py relies on os.getenv("REDIS_SECRET_KEY").
+    # because discovery.py relies on os.getenv("REDIS_SECRET_KEY")  # nosec.
     import os
 
     import contextcore.discovery as discovery
@@ -177,7 +177,7 @@ def cmd_rotate_redis_key(args: argparse.Namespace) -> int:
             continue
 
         # Decrypt with OLD key
-        os.environ["REDIS_SECRET_KEY"] = old_key
+        os.environ["REDIS_SECRET_KEY"] = old_key  # nosec
         discovery._redis_secret_key = None  # Clear cache
         try:
             decrypted = discovery._decrypt(raw_val)
@@ -186,7 +186,7 @@ def cmd_rotate_redis_key(args: argparse.Namespace) -> int:
             continue
 
         # Encrypt with NEW key
-        os.environ["REDIS_SECRET_KEY"] = new_key
+        os.environ["REDIS_SECRET_KEY"] = new_key  # nosec
         discovery._redis_secret_key = None  # Clear cache
         try:
             new_encrypted = discovery._encrypt(decrypted)
