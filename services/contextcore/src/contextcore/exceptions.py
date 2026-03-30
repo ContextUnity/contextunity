@@ -279,7 +279,10 @@ def grpc_error_handler(method=None, *, response_factory=None):
                 return response_factory(request, context, e)
 
             await context.abort(status_code, error_message)
-            return  # Explicit return — prevent implicit None response
+            # Raise CancelledError to prevent Cython from proceeding to serialize None
+            import asyncio
+
+            raise asyncio.CancelledError("Aborted via ContextUnityError")
 
         except Exception as e:
             import grpc
@@ -302,7 +305,9 @@ def grpc_error_handler(method=None, *, response_factory=None):
                 return response_factory(request, context, e)
 
             await context.abort(status_code, err_msg)
-            return  # Explicit return — prevent implicit None response
+            import asyncio
+
+            raise asyncio.CancelledError("Aborted via Exception")
 
     return wrapper
 
@@ -355,7 +360,9 @@ def grpc_stream_error_handler(method=None, *, response_factory=None):
                 return
 
             await context.abort(status_code, error_message)
-            return  # Explicit return — prevent implicit None response
+            import asyncio
+
+            raise asyncio.CancelledError("Aborted via ContextUnityError")
 
         except Exception as e:
             import grpc
@@ -379,6 +386,8 @@ def grpc_stream_error_handler(method=None, *, response_factory=None):
                 return
 
             await context.abort(status_code, err_msg)
-            return  # Explicit return — prevent implicit None response
+            import asyncio
+
+            raise asyncio.CancelledError("Aborted via Exception")
 
     return wrapper
