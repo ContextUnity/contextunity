@@ -254,7 +254,7 @@ def grpc_error_handler(method=None, *, response_factory=None):
             return await method(self, request, context)
         except asyncio.CancelledError:
             logger.info("Request %s cancelled (client disconnected or server shutting down)", method.__name__)
-            return
+            raise
         except ContextUnityError as e:
             import grpc
 
@@ -329,7 +329,7 @@ def grpc_stream_error_handler(method=None, *, response_factory=None):
                 yield item
         except asyncio.CancelledError:
             logger.info("Stream %s cancelled (client disconnected or server shutting down)", method.__name__)
-            return
+            raise
         except ContextUnityError as e:
             import grpc
 
