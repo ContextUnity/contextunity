@@ -51,16 +51,6 @@ def make_reflect_node():
                 user_query = msg.get("content", "")
                 break
 
-        # ── Build provenance chain ──
-        provenance = [
-            f"agent:{metadata.get('agent_id', 'sql_analytics')}",
-            "router:sql_analytics:execute",
-        ]
-        if has_pii:
-            provenance.append("zero:pii_masking")
-        for tc in tool_calls_summary:
-            provenance.append(f"tool:{tc['tool']}")
-
         # ── Token usage ──
         token_usage_raw = state.get("_token_usage") or {}
         token_usage = {
@@ -115,7 +105,6 @@ def make_reflect_node():
                         "langfuse_trace_id": metadata.get("langfuse_trace_id", ""),
                         "langfuse_trace_url": metadata.get("langfuse_trace_url", ""),
                     },
-                    "provenance": provenance,
                     "security_flags": token_info,
                     "record_episode": True,
                 }

@@ -51,7 +51,7 @@ message ContextUnit {
     Modality modality = 4;
     google.protobuf.Struct payload = 5; // The actual data (domain-specific)
 
-    repeated string provenance = 6;     // Data journey labels
+    // field 6 (provenance) removed to enforce Token-based cryptographic provenance auditing
     repeated CotStep chain_of_thought = 7;
 
     UnitMetrics metrics = 8;

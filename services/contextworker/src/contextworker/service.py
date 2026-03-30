@@ -206,7 +206,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                         "error": execution_result.get("error"),
                     },
                     trace_id=unit.trace_id,
-                    provenance=list(unit.provenance) + ["worker:start_workflow:subagent"],
                 )
 
                 if context_unit_pb2:
@@ -233,7 +232,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "status": "started",
                 },
                 trace_id=unit.trace_id,
-                provenance=list(unit.provenance) + ["worker:start_workflow"],
             )
 
             if context_unit_pb2:
@@ -250,9 +248,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "error_type": type(e).__name__,
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
-                provenance=(list(unit.provenance) + ["worker:start_workflow:error"])
-                if "unit" in locals()
-                else ["worker:start_workflow:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -336,7 +331,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             response_unit = ContextUnit(
                 payload=payload,
                 trace_id=unit.trace_id,
-                provenance=list(unit.provenance) + ["worker:get_task_status"],
             )
 
             if context_unit_pb2:
@@ -353,9 +347,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "error_type": type(e).__name__,
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
-                provenance=(list(unit.provenance) + ["worker:get_task_status:error"])
-                if "unit" in locals()
-                else ["worker:get_task_status:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -410,7 +401,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "registered_count": registered_count,
                 },
                 trace_id=unit.trace_id,
-                provenance=list(unit.provenance) + ["worker:register_schedules"],
             )
 
             if context_unit_pb2:
@@ -427,9 +417,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "error_type": type(e).__name__,
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
-                provenance=(list(unit.provenance) + ["worker:register_schedules:error"])
-                if "unit" in locals()
-                else ["worker:register_schedules:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -481,7 +468,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "stderr": "ExecuteCode not yet implemented",
                 },
                 trace_id=unit.trace_id,
-                provenance=list(unit.provenance) + ["worker:execute_code:not_implemented"],
             )
 
             if context_unit_pb2:
@@ -498,9 +484,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     "error_type": type(e).__name__,
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
-                provenance=(list(unit.provenance) + ["worker:execute_code:error"])
-                if "unit" in locals()
-                else ["worker:execute_code:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)

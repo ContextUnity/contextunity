@@ -118,7 +118,6 @@ class DispatcherExecutionMixin:
         return make_response(
             payload=response_payload.model_dump(),
             trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["router:router:execute"],
             security=unit.security,
         )
 
@@ -174,7 +173,6 @@ class DispatcherExecutionMixin:
                 yield make_response(
                     payload=event_payload.model_dump(),
                     trace_id=str(unit.trace_id),
-                    provenance=list(unit.provenance) + ["router:dispatcher:stream"],
                     security=unit.security,
                 )
         finally:

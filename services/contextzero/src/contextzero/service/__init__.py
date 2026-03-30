@@ -64,16 +64,12 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         """Build a ContextUnit response with provenance tracking."""
         from contextcore import ContextUnit
 
-        prov = []
         trace_id = None
         if parent_unit:
-            prov = list(parent_unit.provenance)
             trace_id = parent_unit.trace_id
-        prov.append(provenance_label)
 
         unit = ContextUnit(
             payload=payload,
-            provenance=prov,
             **({"trace_id": trace_id} if trace_id else {}),
         )
         return unit.to_protobuf(context_unit_pb2)
@@ -87,16 +83,12 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         """Build an error ContextUnit response."""
         from contextcore import ContextUnit
 
-        prov = []
         trace_id = None
         if parent_unit:
-            prov = list(parent_unit.provenance)
             trace_id = parent_unit.trace_id
-        prov.append(provenance_label)
 
         unit = ContextUnit(
             payload={"error": error, "error_type": "ZeroServiceError"},
-            provenance=prov,
             **({"trace_id": trace_id} if trace_id else {}),
         )
         return unit.to_protobuf(context_unit_pb2)

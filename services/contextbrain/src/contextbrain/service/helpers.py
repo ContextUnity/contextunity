@@ -187,7 +187,6 @@ def validate_user_access(
 def make_response(
     payload: dict,
     trace_id: str | UUID | None = None,
-    provenance: list[str] | None = None,
     parent_unit: ContextUnit | None = None,
 ) -> bytes:
     """Create ContextUnit response protobuf.
@@ -195,8 +194,7 @@ def make_response(
     Args:
         payload: Response payload data
         trace_id: Trace identifier (inherited from parent_unit if None)
-        provenance: Provenance chain (extended from parent_unit if None)
-        parent_unit: Optional parent ContextUnit to inherit trace_id/provenance from
+        parent_unit: Optional parent ContextUnit to inherit trace_id from
 
     Returns:
         Serialized protobuf bytes
@@ -211,20 +209,9 @@ def make_response(
     elif trace_id is None:
         trace_id = uuid.uuid4()
 
-    # Extend provenance from parent if provided
-    if provenance is None:
-        if parent_unit:
-            provenance = list(parent_unit.provenance) + ["brain:response"]
-        else:
-            provenance = ["brain:response"]
-    elif parent_unit:
-        # Extend parent provenance if both provided
-        provenance = list(parent_unit.provenance) + provenance
-
     unit = ContextUnit(
         payload=payload,
         trace_id=trace_id,
-        provenance=provenance,
     )
     return unit.to_protobuf(context_unit_pb2)
 

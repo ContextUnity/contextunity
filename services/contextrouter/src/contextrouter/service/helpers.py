@@ -16,7 +16,6 @@ def parse_unit(request) -> ContextUnit:
 def make_response(
     payload: dict[str, Any],
     trace_id: str | None = None,
-    provenance: list[str] | None = None,
     security: SecurityScopes | None = None,
     parent_unit: ContextUnit | None = None,
 ) -> bytes:
@@ -25,9 +24,8 @@ def make_response(
     Args:
         payload: Response payload data
         trace_id: Trace identifier (inherited from parent_unit/request if None)
-        provenance: Provenance labels to append (extended from parent if given)
         security: Security scopes (inherited from request if None)
-        parent_unit: Parent ContextUnit to inherit trace_id and provenance from
+        parent_unit: Parent ContextUnit to inherit trace_id from
 
     Returns:
         Serialized protobuf bytes
@@ -35,18 +33,9 @@ def make_response(
     if trace_id is None and parent_unit:
         trace_id = parent_unit.trace_id
 
-    if provenance is None:
-        if parent_unit:
-            provenance = list(parent_unit.provenance) + ["router:response"]
-        else:
-            provenance = ["router:response"]
-    elif parent_unit:
-        provenance = list(parent_unit.provenance) + provenance
-
     kwargs: dict[str, Any] = {
         "payload": payload,
         "trace_id": trace_id or uuid.uuid4(),
-        "provenance": provenance,
     }
     if security is not None:
         kwargs["security"] = security
@@ -72,18 +61,15 @@ def router_error_response_factory(request: Any, context: Any, error: Exception) 
     try:
         unit = parse_unit(request)
         trace_id = str(unit.trace_id)
-        provenance = list(unit.provenance) + ["router:error"]
         security = unit.security
     except Exception:
         # Fallback if request is malformed
         trace_id = str(uuid.uuid4())
-        provenance = ["router:error"]
         security = None
 
     return make_response(
         payload={"error": str(error) or repr(error), "error_type": error_type},
         trace_id=trace_id,
-        provenance=provenance,
         security=security,
     )
 

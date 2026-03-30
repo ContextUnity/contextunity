@@ -112,7 +112,6 @@ async def analyze_products_node(state: LexiconState) -> dict:
             tenant_id=state["tenant_id"],
             product_ids=product_ids,
             trace_id=state.get("trace_id", ""),
-            parent_provenance=["router:lexicon:analyze"],
         )
     except Exception as e:
         logger.error("Lexicon: failed to fetch products from Brain: %s", e)
@@ -375,7 +374,6 @@ async def write_results_node(state: LexiconState) -> dict:
                 enrichment=enrichment,
                 trace_id=state.get("trace_id", ""),
                 status="content_generated",
-                parent_provenance=["router:lexicon:write_results"],
             )
             products_updated += 1
 

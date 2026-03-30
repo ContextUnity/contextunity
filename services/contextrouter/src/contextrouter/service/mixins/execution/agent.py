@@ -150,7 +150,6 @@ class AgentExecutionMixin:
         return make_response(
             payload=result if isinstance(result, dict) else {"output": result},
             trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + [f"router:agent:{graph_name}"],
             security=unit.security,
         )
 
@@ -246,8 +245,6 @@ class AgentExecutionMixin:
                                 {"event_type": "progress", "node": name, "step": {}}
                             ),
                             trace_id=str(unit.trace_id),
-                            provenance=list(unit.provenance)
-                            + [f"router:agent:{graph_name}:stream"],
                             security=unit.security,
                         )
                     elif kind == "on_chain_end":
@@ -265,8 +262,6 @@ class AgentExecutionMixin:
                                         }
                                     ),
                                     trace_id=str(unit.trace_id),
-                                    provenance=list(unit.provenance)
-                                    + [f"router:agent:{graph_name}:stream"],
                                     security=unit.security,
                                 )
         except Exception as exc:
@@ -310,6 +305,5 @@ class AgentExecutionMixin:
         yield make_response(
             payload={"event_type": "result", **final_state},
             trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + [f"router:agent:{graph_name}"],
             security=unit.security,
         )

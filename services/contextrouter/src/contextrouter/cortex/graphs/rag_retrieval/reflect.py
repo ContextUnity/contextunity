@@ -130,14 +130,6 @@ async def reflect_interaction(state: AgentState) -> dict:
     # Determine graph_name from platform/source
     graph_name = "rag_retrieval"  # Default; dispatcher will pass its own
 
-    # Build provenance chain
-    provenance = [f"agent:router:{graph_name}"]
-    for tc in tool_calls:
-        tool_name = tc.get("tool", "")
-        if tool_name:
-            provenance.append(f"tool:{tool_name}")
-    provenance.append(f"router:{graph_name}:reflect")
-
     try:
         brain_host = getattr(config.providers, "brain_host", "localhost:50051")
 
@@ -159,7 +151,6 @@ async def reflect_interaction(state: AgentState) -> dict:
                 "message_count": len(state.get("messages", [])),
                 "security_flags": list(state.get("security_flags", [])),
             },
-            provenance=provenance,
         )
         logger.info("Logged trace for session %s", session_id)
     except Exception as e:

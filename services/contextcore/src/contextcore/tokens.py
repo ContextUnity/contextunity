@@ -45,6 +45,9 @@ class ContextToken:
     agent_id: str | None = None  # Executing agent identity (None = unspecified)
     user_namespace: str = "default"  # Access tier: free, pro, admin, system
 
+    # Traceability — cryptographically tied data lineage
+    delegation_chain: tuple[str, ...] = ()
+
     def __post_init__(self) -> None:
         """Pre-compute expanded permissions for inheritance-aware access checks.
 
@@ -157,6 +160,9 @@ class TokenBuilder:
         token_id = secrets.token_urlsafe(16)
         revocation_id = f"rev-{secrets.token_urlsafe(12)}"
         exp_unix = time.time() + float(ttl_s)
+
+        identity = user_id or agent_id or "system"
+
         return ContextToken(
             token_id=token_id,
             permissions=tuple(permissions),
@@ -166,6 +172,7 @@ class TokenBuilder:
             user_id=user_id,
             agent_id=agent_id,
             user_namespace=user_namespace,
+            delegation_chain=(f"root:{identity}",),
         )
 
     def attenuate(
@@ -212,6 +219,10 @@ class TokenBuilder:
         else:
             perms = token.permissions
 
+        new_chain = token.delegation_chain
+        if agent_id is not None and agent_id != token.agent_id:
+            new_chain = token.delegation_chain + (f"attenuated:{agent_id}",)
+
         return ContextToken(
             token_id=token.token_id,
             permissions=perms,
@@ -221,6 +232,7 @@ class TokenBuilder:
             user_id=token.user_id,
             agent_id=agent_id if agent_id is not None else token.agent_id,
             user_namespace=token.user_namespace,
+            delegation_chain=new_chain,
         )
 
     def verify(self, token: ContextToken, *, required_permission: str) -> None:
@@ -328,6 +340,7 @@ def mint_service_token(
             permissions=tuple(permissions),
             allowed_tenants=tuple(allowed_tenants),
             exp_unix=time.time() + float(ttl_s),
+            delegation_chain=(f"service:{token_id}",),
         )
         _service_token_cache[token_id] = token
         return token

@@ -22,6 +22,7 @@ def serialize_token(
     data = {
         "token_id": token.token_id,
         "permissions": list(token.permissions),
+        "delegation_chain": list(token.delegation_chain),
     }
     if token.allowed_tenants:
         data["allowed_tenants"] = list(token.allowed_tenants)
@@ -71,6 +72,7 @@ def verify_token_string(
             user_id=data.get("user_id"),
             agent_id=data.get("agent_id"),
             user_namespace=data.get("user_namespace", "default"),
+            delegation_chain=tuple(data.get("delegation_chain", [])),
         )
     except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
         logger.warning("Failed to decode token payload after verification")
@@ -105,6 +107,7 @@ def parse_token_string(token_str: str) -> Optional[ContextToken]:
                 user_id=data.get("user_id"),
                 agent_id=data.get("agent_id"),
                 user_namespace=data.get("user_namespace", "default"),
+                delegation_chain=tuple(data.get("delegation_chain", [])),
             )
         except Exception:
             pass

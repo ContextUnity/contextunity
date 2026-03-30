@@ -193,10 +193,6 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
     )
 
     graph_name = meta.get("graph_name", "dispatcher")
-    provenance = [f"agent:{agent_id}"]
-    for tc in tool_calls_summary:
-        provenance.append(f"tool:{tc['tool']}")
-    provenance.append(f"router:{graph_name}:execute")
 
     # ── Log via universal tool ──
     try:
@@ -226,7 +222,6 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
                     "langfuse_trace_id": meta.get("langfuse_trace_id", ""),
                     "langfuse_trace_url": meta.get("langfuse_trace_url", ""),
                 },
-                "provenance": provenance,
                 "security_flags": {"events": security_flags, **token_info},
                 "record_episode": True,
             }

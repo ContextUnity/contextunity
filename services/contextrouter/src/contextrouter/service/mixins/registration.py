@@ -225,7 +225,6 @@ class RegistrationMixin:
                         "shield_url": _get_shield_url(),
                     },
                     trace_id=str(unit.trace_id),
-                    provenance=list(unit.provenance) + ["router:register_manifest"],
                     security=unit.security,
                 )
 
@@ -311,7 +310,6 @@ class RegistrationMixin:
         return make_response(
             payload=response_payload,
             trace_id=str(unit.trace_id),
-            provenance=list(unit.provenance) + ["router:register_manifest"],
             security=unit.security,
         )
 

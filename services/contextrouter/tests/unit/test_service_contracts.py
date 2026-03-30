@@ -40,7 +40,7 @@ class TestProtoCompilationAll:
         assert unit.unit_id == "test-1"
         assert hasattr(unit, "payload")
         assert hasattr(unit, "trace_id")
-        assert hasattr(unit, "provenance")
+        assert not hasattr(unit, "provenance")
         assert hasattr(unit, "chain_of_thought")
         assert hasattr(unit, "metrics")
         assert hasattr(unit, "security")
@@ -188,7 +188,6 @@ class TestContextUnitProtobufRoundtrip:
 
         original = ContextUnit(
             payload={"tenant_id": "nszu", "query": "test", "count": 42},
-            provenance=["router:dispatcher", "brain:search"],
             security=SecurityScopes(read=["sql:select"], write=["product:patch"]),
         )
 
@@ -196,7 +195,6 @@ class TestContextUnitProtobufRoundtrip:
         pb = original.to_protobuf(context_unit_pb2)
         assert pb.unit_id == str(original.unit_id)
         assert pb.payload["tenant_id"] == "nszu"
-        assert list(pb.provenance) == ["router:dispatcher", "brain:search"]
         assert list(pb.security.read) == ["sql:select"]
         assert list(pb.security.write) == ["product:patch"]
 
@@ -205,7 +203,6 @@ class TestContextUnitProtobufRoundtrip:
         assert restored.unit_id == original.unit_id
         assert restored.payload["tenant_id"] == "nszu"
         assert restored.payload["count"] == 42
-        assert restored.provenance == original.provenance
         assert restored.security.read == original.security.read
         assert restored.security.write == original.security.write
 

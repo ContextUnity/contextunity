@@ -89,7 +89,6 @@ async def test_register_manifest_success(nszu_bundle):
     mock_unit = MagicMock()
     mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
-    mock_unit.provenance = []
     from contextcore import SecurityScopes
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
@@ -121,7 +120,6 @@ async def test_register_manifest_hash_match(nszu_bundle):
     mock_unit = MagicMock()
     mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
-    mock_unit.provenance = []
     from contextcore import SecurityScopes
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
@@ -144,7 +142,6 @@ async def test_register_manifest_prefers_stored_secret_over_bundle_secret(nszu_b
     mock_unit = MagicMock()
     mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
-    mock_unit.provenance = []
     from contextcore import SecurityScopes
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
@@ -175,7 +172,6 @@ async def test_register_manifest_no_token_rejects(nszu_bundle):
     mock_unit = MagicMock()
     mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
-    mock_unit.provenance = []
     from contextcore import SecurityScopes
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
