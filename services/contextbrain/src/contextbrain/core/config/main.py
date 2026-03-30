@@ -42,7 +42,6 @@ class Config(BaseModel):
     schema_name: str = "brain"
     database_url: str = ""
     tenants: list[str] = Field(default_factory=list)
-    news_engine: bool = False
     embedder_type: str = ""  # "openai", "local", or "" (auto-detect)
     redis_url: str = ""  # Redis URL for embedding cache (fallback: in-memory)
     project_path: str = ""
@@ -247,8 +246,6 @@ class Config(BaseModel):
             self.database_url = v
         if v := get_env("BRAIN_TENANTS"):
             self.tenants = [t.strip() for t in v.split(",") if t.strip()]
-        if get_bool_env("BRAIN_NEWS_ENGINE"):
-            self.news_engine = True
         if v := get_env("EMBEDDER_TYPE"):
             self.embedder_type = v.lower()
 

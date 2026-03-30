@@ -57,7 +57,6 @@ async def serve():
     include_commerce = HAS_COMMERCE
     await brain.storage.ensure_schema(
         include_commerce=include_commerce,
-        include_news_engine=brain_config.news_engine,
         vector_dim=brain_config.postgres.vector_dim,
     )
 

@@ -381,7 +381,6 @@ def build_schema_sql(
     *,
     vector_dim: int,
     include_commerce: bool = False,
-    include_news_engine: bool = False,
 ) -> Sequence[str]:
     """Build schema SQL statements.
 

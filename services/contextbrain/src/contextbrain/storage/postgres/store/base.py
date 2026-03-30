@@ -133,7 +133,6 @@ class PostgresStoreBase(KnowledgeStoreInterface):
         self,
         *,
         include_commerce: bool = False,
-        include_news_engine: bool = False,
         vector_dim: int = 768,
     ) -> None:
         """Ensure database schema and tables exist.
@@ -151,7 +150,6 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
         Args:
             include_commerce: Create commerce/taxonomy tables
-            include_news_engine: Create news pipeline tables
             vector_dim: Embedding vector dimension (must match embedder output)
         """
 
@@ -182,7 +180,6 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                 statements = build_schema_sql(
                     vector_dim=vector_dim,
                     include_commerce=include_commerce,
-                    include_news_engine=include_news_engine,
                 )
                 for stmt in statements:
                     await conn.execute(stmt)
@@ -209,10 +206,9 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                         )
 
                 logger.info(
-                    "Schema ensured: %s (core=yes, commerce=%s, news=%s, rls=yes)",
+                    "Schema ensured: %s (core=yes, commerce=%s, rls=yes)",
                     self._schema,
                     include_commerce,
-                    include_news_engine,
                 )
             except Exception:
                 logger.error("Failed to ensure schema '%s'", self._schema, exc_info=True)
