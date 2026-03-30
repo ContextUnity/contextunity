@@ -25,7 +25,7 @@ def _bootstrap_loop(
     backend: AuthBackend | None = None,
 ) -> None:
     """Main bootstrap: [Shield sync] → register → stream loop."""
-    from contextcore.sdk.streaming.bidi import run_stream_loop
+    from contextcore.sdk.streaming.bidi import format_grpc_error, run_stream_loop
 
     if resolved_secrets and shield_enabled:
         if not shield_url:
@@ -35,12 +35,20 @@ def _bootstrap_loop(
             )
             return
 
-        try:
-            synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url, backend)
-            logger.info("Synced %d API key(s) to Shield: %s", len(synced), ", ".join(synced))
-        except Exception as e:
-            logger.critical("Shield sync FAILED for project '%s': %s. Aborting bootstrap.", project_id, e)
-            return
+        while True:
+            try:
+                synced = _put_secrets_to_shield(project_id, resolved_secrets, shield_url, backend)
+                logger.info("Synced %d API key(s) to Shield: %s", len(synced), ", ".join(synced))
+                break
+            except Exception as e:
+                logger.error(
+                    "Shield sync FAILED for project '%s': %s. Retrying in 15 seconds...",
+                    project_id,
+                    format_grpc_error(e),
+                )
+                import time
+
+                time.sleep(15)
 
     import time
 
@@ -51,7 +59,7 @@ def _bootstrap_loop(
             stream_secret, _ = _do_register(router_url, project_id, payload, backend)
             break
         except Exception as e:
-            logger.error("Registration failed: %s. Retrying in 5 seconds...", e)
+            logger.error("Registration failed: %s. Retrying in 15 seconds...", format_grpc_error(e))
             time.sleep(15)
 
     from contextcore.sdk.identity import get_worker_bindings
@@ -67,7 +75,7 @@ def _bootstrap_loop(
                 logger.info("Successfully registered %s worker schedules", registered)
                 break
             except Exception as e:
-                logger.error("Failed to register schedules: %s. Retrying in 15 seconds...", e)
+                logger.error("Failed to register schedules: %s. Retrying in 15 seconds...", format_grpc_error(e))
                 time.sleep(15)
 
     if not stream_secret:
