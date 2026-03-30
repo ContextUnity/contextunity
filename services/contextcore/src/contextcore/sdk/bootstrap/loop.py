@@ -52,20 +52,23 @@ def _bootstrap_loop(
             break
         except Exception as e:
             logger.error("Registration failed: %s. Retrying in 5 seconds...", e)
-            time.sleep(5)
+            time.sleep(15)
 
     from contextcore.sdk.identity import get_worker_bindings
 
     schedules = get_worker_bindings().get("schedules", [])
     if schedules:
         logger.info("Registering %s worker schedules...", len(schedules))
-        try:
-            from .client import _register_schedules
+        from .client import _register_schedules
 
-            registered = _register_schedules(project_id, schedules, backend)
-            logger.info("Successfully registered %s worker schedules", registered)
-        except Exception as e:
-            logger.error("Failed to register schedules: %s", e)
+        while True:
+            try:
+                registered = _register_schedules(project_id, schedules, backend)
+                logger.info("Successfully registered %s worker schedules", registered)
+                break
+            except Exception as e:
+                logger.error("Failed to register schedules: %s. Retrying in 15 seconds...", e)
+                time.sleep(15)
 
     if not stream_secret:
         logger.warning("No stream_secret returned — stream auth may fail. Check Router security config.")
