@@ -148,6 +148,44 @@ def _ensure_builtin_graphs_loaded():
             logger.warning("Failed to load graph module %s: %s", mod_name, e)
 
 
+def _redact_sensitive_keys(data: Any) -> Any:
+    """Recursively redact large or sensitive values for observability persistence.
+
+    Domain considerations:
+    - ContextBrain (Storage/UI): Redact bulky texts (`_prompt`, `_prompts`, `schema_description`)
+      to prevent DB bloat and ensure fast rendering in ContextView traces.
+    - ContextShield (Security): Redact cryptographic artifacts (`_signature`) from
+      telemetry to minimize exposure of verification hashes outside the execution boundary.
+    """
+    if isinstance(data, dict):
+        return {
+            k: "**REDACTED**"
+            if isinstance(k, str)
+            and (k.endswith(("_signature", "_prompt", "_prompts")) or k == "schema_description")
+            else _redact_sensitive_keys(v)
+            for k, v in data.items()
+        }
+    return [_redact_sensitive_keys(i) for i in data] if isinstance(data, list) else data
+
+
+def _clean_for_trace(metadata: dict) -> dict:
+    """Prepare execution metadata for Brain trace persistence.
+
+    Domain boundary: ContextRouter (Execution) -> ContextBrain (Observability).
+    The `project_config` contains heavy manifest definitions needed by ContextRouter
+    at runtime (e.g., SecureNode verification, tool resolution).
+    Before sending this payload over gRPC to Brain, we redact payload-heavy and
+    security-sensitive properties, preserving only the structural telemetry data.
+    """
+    clean_meta = dict(metadata)
+    config = clean_meta.get("project_config")
+
+    if isinstance(config, dict):
+        # Apply domain-appropriate redactions to the manifest configuration
+        clean_meta["project_config"] = _redact_sensitive_keys(config)
+    return clean_meta
+
+
 def prepare_execution(
     params: ExecuteAgentPayload,
     tenant_id: str,
@@ -165,13 +203,13 @@ def prepare_execution(
     if not isinstance(metadata, dict):
         metadata = {}
 
-    if not metadata.get("system_prompt") and project_config.get("planner_prompt"):
-        metadata["system_prompt"] = project_config["planner_prompt"]
-
     metadata["tenant_id"] = tenant_id
     metadata["agent_id"] = params.agent_id or ""
     metadata["platform"] = metadata.get("platform") or "grpc"
+
+    # Fully intact config for the graph runtime
     metadata["project_config"] = project_config
+
     execution_input["metadata"] = metadata
 
     effective_user_id = getattr(token, "user_id", None) if token else None
@@ -284,6 +322,13 @@ async def log_execution_trace(
             if isinstance(step, str):
                 provenance_flat.append(step)
 
+        steps_list = auto_tracer.get_nested_steps()
+        if error:
+            metadata["graph_error"] = error
+            steps_list.append(
+                {"tool": "graph_failure", "status": "error", "timing_ms": wall_ms, "result": error}
+            )
+
         kwargs = {
             "tenant_id": tenant_id,
             "agent_id": params.agent_id or "",
@@ -293,14 +338,14 @@ async def log_execution_trace(
             "tool_calls": auto_tracer.get_tool_calls_summary(),
             "token_usage": token_usage,
             "timing_ms": wall_ms,
-            "steps": auto_tracer.get_nested_steps(),
+            "steps": steps_list,
             "platform": metadata.get("platform", ""),
             "model_key": metadata.get("model_key", ""),
             "iterations": 1,
             "message_count": len(execution_input.get("messages", [])),
             "user_query": last_user_msg,
             "final_answer": answer_content,
-            "metadata": metadata,
+            "metadata": _clean_for_trace(metadata),
             "provenance": provenance_flat,
             "provenances": [],
             "security_flags": {

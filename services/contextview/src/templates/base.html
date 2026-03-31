@@ -22,31 +22,34 @@
     <!-- ── Navigation ── -->
     <nav class="cu-nav" id="main-nav">
         <div class="cu-nav-inner">
-            <a href="{% url 'dashboard:index' %}" class="cu-nav-brand">
-                <span class="brand-dot"></span>
-                ContextUnity
+            <a href="{% url 'dashboard:index' %}" class="cu-nav-brand" style="display:flex; align-items:baseline; gap:0.5rem">
+                <div><span class="brand-dot"></span> ContextUnity</div>
+                <div style="font-size:0.65rem; font-weight:500; color:var(--cm-muted); letter-spacing:0.02em; text-transform:none">dashboard</div>
             </a>
-            <a href="{% url 'dashboard:index' %}"
-                class="cu-nav-link {% if request.resolver_match.url_name|eq:'index' %}active{% endif %}">
-                📊 Overview
-            </a>
-            <a href="{% url 'dashboard:agents_list' %}"
-                class="cu-nav-link {% if 'agent' in request.resolver_match.url_name %}active{% endif %}">
-                🤖 Agents
-            </a>
-            <a href="{% url 'dashboard:traces_search' %}"
-                class="cu-nav-link {% if 'trace' in request.resolver_match.url_name %}active{% endif %}">
-                🔍 Traces
-            </a>
-            <a href="{% url 'dashboard:events_search' %}"
-                class="cu-nav-link {% if 'event' in request.resolver_match.url_name %}active{% endif %}">
-                ⚡ Events
-            </a>
-            <a href="{% url 'dashboard:memory_stats' %}"
-                class="cu-nav-link {% if 'memory' in request.resolver_match.url_name %}active{% endif %}">
-                🧠 Memory
-            </a>
-            <span class="cu-nav-spacer"></span>
+            
+            <div style="display:flex; flex-grow:1; justify-content:center; gap:0.5rem">
+                <a href="{% url 'dashboard:index' %}"
+                    class="cu-nav-link {% if request.resolver_match.url_name|eq:'index' %}active{% endif %}">
+                    📊 Overview
+                </a>
+                <a href="{% url 'dashboard:agents_list' %}"
+                    class="cu-nav-link {% if 'agent' in request.resolver_match.url_name %}active{% endif %}">
+                    🤖 Agents
+                </a>
+                <a href="{% url 'dashboard:traces_search' %}"
+                    class="cu-nav-link {% if 'trace' in request.resolver_match.url_name %}active{% endif %}">
+                    🔍 Traces
+                </a>
+                <a href="{% url 'dashboard:events_search' %}"
+                    class="cu-nav-link {% if 'event' in request.resolver_match.url_name %}active{% endif %}">
+                    ⚡ Events
+                </a>
+                <a href="{% url 'dashboard:memory_stats' %}"
+                    class="cu-nav-link {% if 'memory' in request.resolver_match.url_name %}active{% endif %}">
+                    🧠 Memory
+                </a>
+            </div>
+            <span class="cu-nav-spacer" style="flex-grow:0; width:150px"></span>
             <button class="cu-theme-toggle" onclick="toggleTheme()" title="Toggle theme" id="theme-toggle">🌙</button>
         </div>
     </nav>

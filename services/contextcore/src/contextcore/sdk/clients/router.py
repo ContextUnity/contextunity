@@ -91,7 +91,7 @@ class RouterClient:
         if self.channel:
             await self.channel.close()
 
-    def _get_metadata(self) -> list[tuple[str, str]]:
+    def _get_metadata(self, custom_metadata: dict | None = None) -> list[tuple[str, str]]:
         """Get gRPC metadata with token for requests."""
         from contextcore import create_grpc_metadata_with_token
         from contextcore.sdk.identity import mint_client_token
@@ -99,7 +99,8 @@ class RouterClient:
 
         actual_token = self.token() if callable(self.token) else self.token
         if actual_token is None:
-            actual_token = mint_client_token()
+            user_id = custom_metadata.get("user_id") if custom_metadata else None
+            actual_token = mint_client_token(user_id=user_id)
 
         if isinstance(actual_token, str):
             return [("authorization", f"Bearer {actual_token}")]
@@ -201,7 +202,7 @@ class RouterClient:
         )
 
         req = unit.to_protobuf(context_unit_pb2)
-        grpc_metadata = self._get_metadata()
+        grpc_metadata = self._get_metadata(metadata)
         response_pb = await self._stub.ExecuteAgent(req, metadata=grpc_metadata)
         response = ContextUnit.from_protobuf(response_pb)
         return dict(response.payload)
@@ -239,7 +240,7 @@ class RouterClient:
         )
 
         req = unit.to_protobuf(context_unit_pb2)
-        grpc_metadata = self._get_metadata()
+        grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
 
         async for response_pb in self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120):
@@ -288,14 +289,15 @@ class SyncRouterClient:
         if self.channel:
             self.channel.close()
 
-    def _get_metadata(self) -> list[tuple[str, str]]:
+    def _get_metadata(self, custom_metadata: dict | None = None) -> list[tuple[str, str]]:
         from contextcore import create_grpc_metadata_with_token
         from contextcore.sdk.identity import mint_client_token
         from contextcore.signing import get_signing_backend
 
         actual_token = self.token() if callable(self.token) else self.token
         if actual_token is None:
-            actual_token = mint_client_token()
+            user_id = custom_metadata.get("user_id") if custom_metadata else None
+            actual_token = mint_client_token(user_id=user_id)
 
         if isinstance(actual_token, str):
             return [("authorization", f"Bearer {actual_token}")]
@@ -346,7 +348,7 @@ class SyncRouterClient:
         )
 
         req = unit.to_protobuf(context_unit_pb2)
-        grpc_metadata = self._get_metadata()
+        grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
         response_pb = self._stub.ExecuteAgent(req, metadata=grpc_metadata, timeout=120)
         wall_ms = (time.monotonic() - t0) * 1000
@@ -386,7 +388,7 @@ class SyncRouterClient:
         )
 
         req = unit.to_protobuf(context_unit_pb2)
-        grpc_metadata = self._get_metadata()
+        grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
 
         for response_pb in self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120):

@@ -198,6 +198,19 @@ def trace_detail(request, trace_id):
         # ── Walk auto_tracer Steps Tree ──
         nested_steps = meta.get("steps", [])
 
+        # Build prompt_version queue from provenance: {llm_name: [hash1, hash2, ...]}
+        _prompt_versions: dict[str, list[str]] = {}
+        for prov_entry in trace.get("provenance") or []:
+            if isinstance(prov_entry, str) and prov_entry.startswith("prompt:"):
+                # Format: prompt:llm_name:hash
+                parts = prov_entry.split(":", 2)
+                if len(parts) >= 3:
+                    llm_name = parts[1]
+                    pv = parts[2]
+                    if llm_name not in _prompt_versions:
+                        _prompt_versions[llm_name] = []
+                    _prompt_versions[llm_name].append(pv)
+
         def enrich_steps(steps):
             import ast
             import json
@@ -213,6 +226,12 @@ def trace_detail(request, trace_id):
                 s["display_name"] = (
                     s.get("tool") or s.get("node") or s.get("name") or s.get("type") or "Unknown"
                 )
+
+                if s.get("type") == "assistant":
+                    step_tool = s.get("tool")
+                    if step_tool and step_tool in _prompt_versions and _prompt_versions[step_tool]:
+                        # Pop the first available hash for this LLM name (sequential mapping)
+                        s["prompt_version"] = _prompt_versions[step_tool].pop(0)
 
                 # Format JSON strings
                 for key in ["args_json", "result_json"]:
@@ -256,6 +275,7 @@ def trace_detail(request, trace_id):
 
                 if s.get("children"):
                     child_count, child_tokens, child_usd = enrich_steps(s["children"])
+
                     if s.get("is_group"):
                         step_count += (
                             child_count - 1

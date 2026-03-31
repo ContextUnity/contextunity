@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from contextcore.logging import get_context_unit_logger
 
 from .loop import _bootstrap_loop
-from .manifest import _load_manifest, _resolve_prompt_refs
+from .manifest import _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
 
 if TYPE_CHECKING:
     from contextcore.sdk.config import ProjectBootstrapConfig
@@ -94,6 +94,8 @@ def _register_and_start_impl(
 
     if prompt_map:
         _resolve_prompt_refs(manifest_dict, prompt_map, config.project_id)
+
+    _sign_prompt_integrity(manifest_dict, config.project_id)
 
     try:
         from contextcore.manifest import ArtifactGenerator, ContextUnityProject

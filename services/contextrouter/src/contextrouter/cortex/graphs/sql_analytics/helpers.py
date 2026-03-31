@@ -68,6 +68,7 @@ async def invoke_model(
     messages: list[BaseMessage],
     *,
     config: Any = None,
+    prompt_version: str | None = None,
 ) -> tuple[AIMessage, dict]:
     """Bridge LangChain messages to Router model.generate() API.
 
@@ -125,6 +126,11 @@ async def invoke_model(
         messages=[messages],
     )
     run_manager = rms[0] if rms else None
+
+    if prompt_version:
+        from contextrouter.cortex.runtime_context import append_provenance
+
+        append_provenance(f"prompt:{llm_name}:{prompt_version}")
 
     response = await model.generate(request)
 

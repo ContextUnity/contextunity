@@ -346,7 +346,7 @@ def chat_send(request):
             yield from client.stream_agent(
                 graph_name=settings.CU_AGENT_ID,
                 payload={"messages": messages},
-                metadata={"caller_user": user_id}
+                metadata={"user_id": user_id}
             )
 
     def event_stream():
@@ -380,7 +380,7 @@ def chat_send(request):
     return StreamingHttpResponse(event_stream(), content_type="text/event-stream")
 ```
 
-Because `SyncRouterClient` automatically handles AuthBackend resolution (HMAC vs Shield Session Tokens), the `caller_user` injection, and the PII processing scope, the SDK client stays perfectly Clean and framework-agnostic.
+Because `SyncRouterClient` automatically handles AuthBackend resolution (HMAC vs Shield Session Tokens), the `user_id` injection, and the PII processing scope, the SDK client stays perfectly Clean and framework-agnostic.
 
 ---
 

@@ -91,7 +91,11 @@ def make_verifier_node(
             )
 
             try:
-                response, usage = await invoke_model(llm, messages, config=config)
+                project_config = metadata.get("project_config", {})
+                prompt_version = project_config.get("verifier_prompt_version")
+                response, usage = await invoke_model(
+                    llm, messages, config=config, prompt_version=prompt_version
+                )
                 content = response.content
                 content = await pii.reveal(content)
 

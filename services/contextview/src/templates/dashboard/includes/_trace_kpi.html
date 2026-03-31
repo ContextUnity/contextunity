@@ -86,18 +86,6 @@
 
 {% with tu=trace.token_usage %}
 <div class="td-kpi-row animate-in animate-in-delay-1">
-    {# Tenant #}
-    <div class="td-kpi">
-        <div class="td-kpi-ic" style="background:rgba(129,140,248,0.1)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round">
-                <path d="M3 21h18M9 8h1M9 12h1M9 16h1M14 8h1M14 12h1M14 16h1M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16" />
-            </svg>
-        </div>
-        <div>
-            <div class="td-kpi-val">{{trace.tenant_id}}</div>
-            <div class="td-kpi-lbl">Tenant</div>
-        </div>
-    </div>
     {# Agent #}
     <a href="{% url 'dashboard:agents_list' %}" class="td-kpi td-kpi--link">
         <div class="td-kpi-ic" style="background:rgba(168,85,247,0.1)">
@@ -111,18 +99,6 @@
             <div class="td-kpi-lbl">{{trace.agent_service}} <span style="color:var(--cm-accent)">↗</span></div>
         </div>
     </a>
-    {# Graph #}
-    <div class="td-kpi td-kpi--click" onclick="openGraphModal()">
-        <div class="td-kpi-ic" style="background:rgba(34,211,238,0.1)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round">
-                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-        </div>
-        <div>
-            <div class="td-kpi-val" title="{{trace.graph_name}}">{{trace.graph_display|default:"-"}}</div>
-            <div class="td-kpi-lbl">Graph <span style="color:var(--cm-accent);font-size:0.55rem">ⓘ</span></div>
-        </div>
-    </div>
     {# Token KPIs #}
     {% if tu.total_tokens %}
     <div class="td-kpi">

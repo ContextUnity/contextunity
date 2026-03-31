@@ -116,7 +116,11 @@ def make_planner_node(
                 )
 
             try:
-                response, usage = await invoke_model(llm, [sys_msg, *history], config=config)
+                project_config = metadata.get("project_config", {})
+                prompt_version = project_config.get("planner_prompt_version")
+                response, usage = await invoke_model(
+                    llm, [sys_msg, *history], config=config, prompt_version=prompt_version
+                )
 
                 raw_content = response.content or ""
                 logger.info(

@@ -134,6 +134,24 @@ channel = create_channel_sync(router_url)  # TLS-aware via GRPC_TLS_ENABLED
 
 ---
 
+## Prompt Integrity (Tamper-Proofing)
+
+LLM prompts are signed at bootstrap and verified at runtime. Content-addressable versioning provides zero-overhead prompt tracking.
+
+### Flow
+
+1. **SDK Bootstrap** (`_sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): After `prompt_ref` resolution, each prompt text is hashed (SHA-256[:8] → `prompt_version`) and HMAC-signed (→ `prompt_signature`) using `CU_PROJECT_SECRET`.
+2. **ArtifactGenerator**: Fields pass through into the Router registration bundle.
+3. **SecureNode** (`secure_node.py`): Before LLM invocation, verifies `prompt_signature` against the actual prompt text. Mismatch → `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
+4. **Provenance**: `prompt:{node_name}:{version}` recorded in execution trace.
+5. **ContextView**: Renders `📝 v:a1b2c3d4` badge in trace step headers.
+
+### When signing is skipped
+
+- Node has no `prompt_ref` (tool nodes, routing nodes) — nothing to sign
+
+---
+
 ## Key Files
 
 | File | Purpose |
@@ -143,7 +161,9 @@ channel = create_channel_sync(router_url)  # TLS-aware via GRPC_TLS_ENABLED
 | `contextcore/permissions/` | has_tool_access, Permissions constants |
 | `contextcore/token_utils.py` | serialize_token, parse_token_string, verify_token_string |
 | `contextcore/security/interceptors.py` | ServicePermissionInterceptor (per-project verification) |
-| `contextcore/sdk/bootstrap.py` | register_and_start, set_signing_backend at bootstrap |
+| `contextcore/sdk/bootstrap/` | register_and_start, set_signing_backend, _sign_prompt_integrity |
+| `contextcore/sdk/prompt_integrity.py` | compute_prompt_version, sign_prompt, verify_prompt |
+| `contextrouter/cortex/graphs/secure_node.py` | Runtime prompt verification + provenance injection |
 
 ---
 

@@ -4,93 +4,26 @@
 {% block title %}Trace {{trace_id|truncate_id:12}}{% endblock %}
 
 {% block content %}
-<div class="animate-in" style="margin-bottom:1rem">
-    <a href="{% url 'dashboard:traces_search' %}" style="color:var(--cm-muted); font-size:0.75rem">← Back</a>
-    <h1 style="font-size:1.5rem; font-weight:800; margin-top:0.25rem">📊 Trace Detail</h1>
-    <div style="margin-top:0.25rem">
-        <code style="font-size:0.75rem">{{trace_id}}</code>
-        {% if trace.langfuse_enabled != False and langfuse_url %}
-        <a href="{{langfuse_url}}" target="_blank" class="cu-badge"
-            style="background:rgba(255,0,189,0.1); color:#ff00bd; border:1px solid #ff00bd">🛡️ Langfuse</a>
-        {% else %}
-        <span class="cu-badge"
-            style="background:rgba(128,128,128,0.1); color:#888; border:1px dashed #888">🛡️ Langfuse (Disabled)</span>
-        {% endif %}
+<div class="animate-in" style="margin-bottom:1.5rem; display:flex; align-items:center;">
+    <a href="{% url 'dashboard:traces_search' %}" style="color:var(--cm-muted); font-size:0.85rem; text-decoration:none; margin-right:1.25rem; font-weight:500">← Back</a>
+
+    <code style="font-size:0.95rem; font-weight:600; padding:0.3rem 0.6rem; background:rgba(255,255,255,0.05); border-radius:6px; color:var(--cm-text)">trace_id:{{trace_id}}</code>
+    
+    {% if trace.langfuse_enabled != False and langfuse_url %}
+    <a href="{{langfuse_url}}" target="_blank" class="cu-badge"
+        style="background:rgba(255,0,189,0.1); color:#ff00bd; border:1px solid #ff00bd; margin-left:1rem;">🛡️ Langfuse</a>
+    {% else %}
+    <span class="cu-badge"
+        style="background:rgba(128,128,128,0.1); color:#888; border:1px dashed #888; margin-left:1rem;">🛡️ Langfuse (Disabled)</span>
+    {% endif %}
+
+    <div style="margin-left:auto; font-size:0.85rem; display:flex; align-items:center; gap:0.4rem;">
+        <span style="color:var(--cm-muted)">Created:</span>
+        <span style="font-weight:600; color:var(--cm-text)">{{trace.created_at|human_date}}</span>
     </div>
 </div>
 
 {% if trace %}
-{% include "dashboard/includes/_trace_kpi.html" %}
-
-{# ── ContextUnit ── #}
-<style>
-    .cu-meta-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: 0.5rem 1.25rem;
-        font-size: 0.82rem;
-    }
-    .cu-meta-grid .cu-meta-label {
-        color: var(--cm-muted);
-        font-size: 0.72rem;
-    }
-    .cu-meta-grid .cu-meta-value {
-        margin-top: 0.1rem;
-    }
-    .cu-section-label {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-bottom: 0.75rem;
-    }
-    .cu-section-label span.label-text {
-        font-size: 0.68rem;
-        font-weight: 800;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        white-space: nowrap;
-    }
-    .cu-section-label .label-line {
-        flex: 1;
-        height: 1px;
-        background: var(--cm-border);
-        opacity: 0.3;
-    }
-</style>
-
-<div class="cu-card animate-in" style="margin-bottom:1rem">
-    <div class="cu-card-body" style="padding:0.75rem 1rem">
-        <div style="display:flex; flex-wrap:wrap; gap:1.25rem; font-size:0.82rem; align-items:center;">
-            <div style="font-weight:700; letter-spacing:0.02em; display:flex; gap:0.4rem; align-items:center;">
-                📦 CONTEXTUNIT
-            </div>
-            <div style="display:flex; gap:0.3rem; align-items:center;">
-                <span style="color:var(--cm-muted)">Modality:</span>
-                <span class="cu-badge cu-badge-slate" style="padding:0.1rem 0.3rem; font-size:0.7rem">{{trace.modality|default:"text"}}</span>
-            </div>
-            {% if trace.model_key %}
-            <div style="display:flex; gap:0.3rem; align-items:center;">
-                <span style="color:var(--cm-muted)">Model:</span>
-                <span class="cu-badge cu-badge-cyan" style="padding:0.1rem 0.3rem; font-size:0.7rem">{{trace.model_key}}</span>
-            </div>
-            {% endif %}
-            <div style="display:flex; gap:0.3rem; align-items:center;" title="Number of agentic cycles the graph performed">
-                <span style="color:var(--cm-muted)">Iterations:</span>
-                <strong>{{trace.iterations}}</strong>
-            </div>
-            <div style="display:flex; gap:0.3rem; align-items:center;" title="Total number of final messages returned by the trace">
-                <span style="color:var(--cm-muted)">Messages:</span>
-                <strong>{{trace.message_count}}</strong>
-            </div>
-            <div style="display:flex; gap:0.3rem; align-items:center; margin-left:auto">
-                <span style="color:var(--cm-muted)">Created:</span>
-                <span>{{trace.created_at|human_date}}</span>
-            </div>
-        </div>
-
-
-    </div>
-</div>
 
 {# ── ContextToken ── #}
 {% with sf=trace.security_flags %}
@@ -103,12 +36,12 @@
             
             <div style="display:flex; gap:0.3rem; align-items:center;">
                 <span style="color:var(--cm-muted)">Tenant:</span>
-                <code>{{trace.tenant_id}}</code>
+                <a href="{% url 'dashboard:agents_list' %}?tenant_id={{trace.tenant_id}}" style="color:var(--cm-accent); text-decoration:none;"><code>{{trace.tenant_id}}</code></a>
             </div>
             
             <div style="display:flex; gap:0.3rem; align-items:center;">
                 <span style="color:var(--cm-muted)">Agent:</span>
-                <code>{{trace.agent_id}}</code>
+                <a href="{% url 'dashboard:traces_search' %}?agent_id={{trace.agent_id}}" style="color:var(--cm-accent); text-decoration:none;"><code>{{trace.agent_id}}</code></a>
             </div>
             
             <div style="display:flex; gap:0.3rem; align-items:center;">
@@ -246,6 +179,8 @@
                                 bClass = 'cu-badge-violet'; // Distinct color for internal execution
                                 icon = '⚡ ';
                                 displayStep = step.replace('zero_tool:', 'zero_tool:'); // Optional formatting
+                            } else if (step.startsWith('prompt:')) {
+                                return;
                             } else if (step.startsWith('tool:')) {
                                 bClass = 'cu-badge-zinc';
                                 icon = '🛠️ ';

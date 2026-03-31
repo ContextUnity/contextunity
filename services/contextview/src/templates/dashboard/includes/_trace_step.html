@@ -30,6 +30,10 @@
             <span class="cu-badge" style="background:rgba(147,51,234,0.15); color:rgb(168,85,247); border:1px solid rgba(168,85,247,0.3); font-size:0.55rem; padding:0.1rem 0.3rem" title="Federated remote tool execution">⚡ federated</span>
         {% endif %}
 
+        {% if step.prompt_version %}
+            <span class="cu-badge" style="background:rgba(20,184,166,0.12); color:#2dd4bf; font-size:0.55rem; padding:0.1rem 0.3rem" title="Prompt version (content-addressable hash)">📝 prompt_version: {{ step.prompt_version }}</span>
+        {% endif %}
+
         <div class="cu-tl-meta">
             {% if step.timing_ms %}<span title="Execution time" class="{% if step.timing_ms > 15000 %}cu-timing-slow{% elif step.timing_ms > 5000 %}cu-timing-mid{% else %}cu-timing-fast{% endif %}">⏱ {{ step.timing_ms|format_ms }}</span>{% endif %}
             {% if step.type == "assistant" or "llm" in step.type or step.tokens_in or step.tokens_out %}

@@ -41,6 +41,7 @@
 | `plans/shield/high_rust_pyo3_performance_core.md` | Rust/PyO3 Performance Core for ContextShield | PLANNED |
 | `plans/shield/high_secrets_vault_and_encryption.md` | Secrets Vault & Encryption Engine for ContextShield | PLANNED |
 | `plans/shield/mid_grpc_tls_implementation.md` | gRPC TLS Implementation Plan | PLAN |
+| *(inline)* | Prompt Integrity — HMAC tamper-proofing & content-addressable versioning | ✅ Implemented (contextcore, contextrouter, contextview) |
 
 ### Spatial (4 active plans)
 

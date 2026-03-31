@@ -56,6 +56,7 @@ from .exceptions import (
     RetrievalError,
     SecurityError,
     StorageError,
+    TamperDetectedError,
     TransformerError,
     error_registry,
     get_grpc_status_code,
@@ -109,6 +110,11 @@ from .sdk import (
     SecurityScopes,
     UnitMetrics,
     WorkerClient,
+)
+from .sdk.prompt_integrity import (
+    compute_prompt_version,
+    sign_prompt,
+    verify_prompt,
 )
 from .security import (
     ServicePermissionInterceptor,
@@ -166,6 +172,7 @@ __all__ = [
     "IntentDetectionError",
     "ProviderError",
     "SecurityError",
+    "TamperDetectedError",
     "ConnectorError",
     "ModelError",
     "IngestionError",
@@ -256,4 +263,8 @@ __all__ = [
     "get_brain_service_token",
     # Proto enums
     "Modality",
+    # Prompt integrity
+    "compute_prompt_version",
+    "sign_prompt",
+    "verify_prompt",
 ]

@@ -344,6 +344,29 @@ Defines the `AuthBackend` protocol. Security is always on — auto-detected duri
 - No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
 - Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
 
+### Prompt Integrity (`sdk/prompt_integrity.py`)
+
+Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
+
+**Flow:**
+1. SDK `register_and_start()` resolves `prompt_ref` → text via `_resolve_prompt_refs()`
+2. `_sign_prompt_integrity()` signs each resolved prompt with `HmacBackend(project_id, CU_PROJECT_SECRET)`
+3. `prompt_version` (SHA-256[:8]) and `prompt_signature` (serialized `SignedPayload`) are injected into `RouterNode` model fields
+4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
+5. `SecureNode` verifies the signature at runtime before LLM invocation
+6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
+7. `prompt_version` is injected into provenance as `prompt:{node_name}:{hash}` for ContextView observability
+
+```python
+from contextcore.sdk.prompt_integrity import (
+    compute_prompt_version,  # SHA-256[:8] → "a1b2c3d4"
+    sign_prompt,             # HMAC sign → "kid.payload.signature"
+    verify_prompt,           # Constant-time HMAC verify → bool
+)
+```
+
+Signing is automatic when `CU_PROJECT_SECRET` is set. No configuration needed.
+
 ### Security Utilities (`cli/mint.py`)
 
 ContextCore provides a built-in CLI for generating Master Keys and project secrets. Because `contextcore` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):

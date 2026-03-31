@@ -242,6 +242,30 @@ if manager.is_available("acme", "execute_analytics_sql"):
 - SQL validation enforced on the project side (SELECT/WITH only)
 - Statement timeout and row limits applied per tool config
 
+### SecureNode Execution Wrapper (`cortex/graphs/secure_node.py`)
+
+Every LLM and tool node in a registered graph is wrapped via `make_secure_node()`.
+This wrapper enforces three security boundaries at runtime:
+
+1. **Capability Stripping** — Attenuates the `ContextToken` to the minimum scope required by the node before execution.
+2. **Prompt Integrity Verification** — If the node has a `prompt_signature` (set during SDK bootstrap), `SecureNode` verifies the prompt text against its HMAC signature before LLM invocation. A mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
+3. **Provenance Injection** — Records `node:{name}`, `shield:secrets:read:{path}`, and `prompt:{name}:{version}` entries into the execution provenance for observability.
+
+```python
+workflow.add_node(
+    "planner",
+    make_secure_node(
+        "planner",
+        planner,
+        pii_masking=pii_masking,
+        model_secret_ref=planner_shield_key,
+        prompt_signature=config.get("planner_prompt_signature"),
+        schema_tools=_get_tools("planner", "schema"),
+        execute_tools=_get_tools("planner", "execute"),
+    ),
+)
+```
+
 ---
 
 ## Agents (cortex/graphs/)

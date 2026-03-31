@@ -1,22 +1,6 @@
 {# Trace Detail — Modals (graph info, messages flow) #}
 {# Step modal removed — replaced by inline accordion in _trace_journey.html #}
 
-{# ── Graph Info Modal ── #}
-<div id="graph-modal" class="cu-modal-overlay" onclick="if(event.target===this)closeGraphModal()">
-    <div class="cu-modal-box" style="width:min(90vw,600px)">
-        <div class="cu-modal-header">
-            <div
-                style="width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.1rem; background:rgba(34,211,238,0.12); color:#22d3ee">
-                📐</div>
-            <div style="flex:1">
-                <div id="graph-modal-name" style="font-size:1.1rem; font-weight:700" class="mono"></div>
-                <div style="font-size:0.72rem; color:var(--cm-muted)">LangGraph Execution</div>
-            </div>
-            <button onclick="closeGraphModal()" class="cu-modal-close" title="Close (Esc)">✕</button>
-        </div>
-        <div id="graph-modal-body" style="flex:1; overflow:auto; padding:1.25rem; font-size:0.82rem"></div>
-    </div>
-</div>
 
 {# ── Messages Flow Modal ── #}
 <div id="messages-modal" class="cu-modal-overlay" onclick="if(event.target===this)closeMessagesModal()">
@@ -36,5 +20,4 @@
 </div>
 
 {# Hidden JSON data for JS #}
-<script type="application/json" id="graph-info-data">{{graph_info_json|safe}}</script>
 <script type="application/json" id="messages-flow-data">{{messages_flow_json|safe}}</script>

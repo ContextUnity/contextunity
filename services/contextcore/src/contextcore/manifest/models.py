@@ -62,6 +62,8 @@ class RouterNode(BaseModel):
     model_secret_ref: str | None = None
     prompt_ref: str | None = None
     prompt_variants_ref: str | None = None
+    prompt_signature: str | None = None
+    prompt_version: str | None = None
     pii_masking: bool | None = None
     tool_binding: str | list[str] | None = None
     description: str | None = None

@@ -70,6 +70,12 @@ class ArtifactGenerator:
                 if node.pii_masking:
                     graph_config["pii_masking"] = True
 
+                # Prompt integrity — pass-through from SDK bootstrap signing
+                if node.prompt_signature:
+                    graph_config[f"{node_name}_prompt_signature"] = node.prompt_signature
+                if node.prompt_version:
+                    graph_config[f"{node_name}_prompt_version"] = node.prompt_version
+
                 # Tool binding for tool nodes
                 if node.tool_binding:
                     if "node_tool_bindings" not in graph_config:

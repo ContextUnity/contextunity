@@ -26,6 +26,7 @@ def make_secure_node(
     requires_llm: bool = True,
     pii_masking: bool = False,
     model_secret_ref: str | None = None,
+    prompt_signature: str | None = None,
     schema_tools: list[str] | None = None,
     execute_tools: list[str] | None = None,
 ) -> Callable[[StateT], ReturnT]:
@@ -40,6 +41,7 @@ def make_secure_node(
         requires_llm: Whether this node invokes LLMs. If False, skips granting shield:secrets:read.
         pii_masking: If true, node gets 'zero:anonymize' and 'zero:deanonymize' permissions.
         model_secret_ref: Secret reference. Will grant 'shield:secrets:read:<tenant>/api_keys/<ref>'.
+        prompt_signature: Serialized HMAC signature for prompt tamper-proofing.
         schema_tools: List of tool names bound for schema reading only. No execution permissions granted.
         execute_tools: List of tool names bound for execution. Will grant 'tool:<name>'.
     """
@@ -142,8 +144,51 @@ def make_secure_node(
                 ]
             )
 
-        required_scopes.append("router:execute")
         return required_scopes
+
+    def _check_prompt_integrity(state: StateT) -> None:
+        """Verify prompt has not been modified since manifest registration."""
+        if not isinstance(state, dict):
+            return
+
+        metadata = state.get("metadata", {})
+        project_config = metadata.get("project_config", {})
+
+        # Dynamic resolution: prefer manifest config over build-time parameter
+        actual_signature = project_config.get(f"{node_name}_prompt_signature") or prompt_signature
+        if not actual_signature:
+            return
+
+        # Resolve the actual prompt text (same key convention as graph builder)
+        prompt_text = project_config.get(f"{node_name}_prompt") or project_config.get(
+            "system_prompt"
+        )
+        if not prompt_text:
+            return
+
+        project_id = project_config.get("project_id") or metadata.get("tenant_id", "")
+
+        from contextcore.config import get_core_config
+
+        project_secret = get_core_config().security.project_secret
+
+        if not project_secret:
+            logger.debug("No project_secret for integrity check on node '%s' — skipping", node_name)
+            return
+
+        from contextcore.sdk.prompt_integrity import verify_prompt
+        from contextcore.signing import HmacBackend
+
+        backend = HmacBackend(project_id, project_secret)
+        if not verify_prompt(prompt_text, actual_signature, backend):
+            from contextcore.exceptions import TamperDetectedError
+
+            raise TamperDetectedError(
+                message=f"Prompt integrity violation on node '{node_name}': "
+                f"signature does not match stored prompt content. "
+                f"Possible infrastructure-level prompt injection.",
+                node_name=node_name,
+            )
 
     if inspect.iscoroutinefunction(node_func):
 
@@ -164,6 +209,9 @@ def make_secure_node(
                 if req.startswith("shield:secrets:read:") and req.count(":") >= 3:
                     # Log the specific secret path accessed
                     append_provenance(req)
+
+            # Prompt integrity: verify signature before execution
+            _check_prompt_integrity(state)
 
             if token_ref is None:
                 return await node_func(state, *args, **kwargs)
@@ -192,6 +240,9 @@ def make_secure_node(
             if req.startswith("shield:secrets:read:") and req.count(":") >= 3:
                 # Log the specific secret path accessed
                 append_provenance(req)
+
+        # Prompt integrity: verify signature before execution
+        _check_prompt_integrity(state)
 
         if token_ref is None:
             return node_func(state, *args, **kwargs)

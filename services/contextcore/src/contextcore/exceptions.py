@@ -34,6 +34,7 @@ __all__ = [
     "IntentDetectionError",
     "ProviderError",
     "SecurityError",
+    "TamperDetectedError",
     "ConnectorError",
     "ModelError",
     "IngestionError",
@@ -104,6 +105,12 @@ class SecurityError(ContextUnityError):
     """Authorization/security failure (token missing/invalid/expired)."""
 
     code: str = "SECURITY_ERROR"
+
+
+class TamperDetectedError(SecurityError):
+    """Prompt integrity violation — signature does not match content."""
+
+    code: str = "TAMPER_DETECTED"
 
 
 class ConnectorError(ContextUnityError):
@@ -195,6 +202,7 @@ error_registry.register("RETRIEVAL_ERROR", RetrievalError)
 error_registry.register("INTENT_ERROR", IntentDetectionError)
 error_registry.register("PROVIDER_ERROR", ProviderError)
 error_registry.register("SECURITY_ERROR", SecurityError)
+error_registry.register("TAMPER_DETECTED", TamperDetectedError)
 error_registry.register("CONNECTOR_ERROR", ConnectorError)
 error_registry.register("MODEL_ERROR", ModelError)
 error_registry.register("INGESTION_ERROR", IngestionError)
@@ -220,6 +228,7 @@ def get_grpc_status_code(error: ContextUnityError) -> int:
         "PERMISSION_DENIED": grpc.StatusCode.PERMISSION_DENIED,
         "CONFIGURATION_ERROR": grpc.StatusCode.FAILED_PRECONDITION,
         "SECURITY_ERROR": grpc.StatusCode.PERMISSION_DENIED,
+        "TAMPER_DETECTED": grpc.StatusCode.ABORTED,
         "RETRIEVAL_ERROR": grpc.StatusCode.NOT_FOUND,
         "PROVIDER_ERROR": grpc.StatusCode.UNAVAILABLE,
         "STORAGE_ERROR": grpc.StatusCode.UNAVAILABLE,

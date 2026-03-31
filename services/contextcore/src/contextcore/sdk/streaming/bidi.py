@@ -46,7 +46,7 @@ class FederatedToolCallContext:
     tool_name: str
     request_id: str
     caller_tenant: str
-    caller_user: str | None = None
+    user_id: str | None = None
 
 
 # Type alias for tool handler: (tool_name, args_dict, auth_context) -> result_dict
@@ -300,13 +300,12 @@ def _handle_execute(
     args = dict(payload.get("args", {}) or {})
 
     caller_tenant = payload.get("caller_tenant", "")
-    caller_user = payload.get("caller_user", "")
     auth_context = FederatedToolCallContext(
         project_id=project_id,
         tool_name=tool_name,
         request_id=request_id,
         caller_tenant=caller_tenant,
-        caller_user=caller_user or None,
+        user_id=payload.get("user_id", payload.get("caller_user")) or None,
     )
 
     sql_preview = args.get("sql", "").replace("\n", " ")[:100]

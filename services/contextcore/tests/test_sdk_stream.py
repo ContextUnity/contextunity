@@ -23,7 +23,7 @@ class TestFederatedToolStream:
                 "tool": "execute_medical_sql",
                 "args": {"sql": "SELECT 1"},
                 "caller_tenant": "nszu",
-                "caller_user": "doctor-42",
+                "user_id": "doctor-42",
             },
             tool_handler=tool_handler,
             project_id="nszu",
@@ -38,7 +38,7 @@ class TestFederatedToolStream:
             tool_name="execute_medical_sql",
             request_id="req-123",
             caller_tenant="nszu",
-            caller_user="doctor-42",
+            user_id="doctor-42",
         )
 
         response = response_queue.get_nowait()

@@ -162,6 +162,7 @@ def make_visualizer_node(
                         rows,
                         columns,
                         config=config,
+                        project_config=metadata.get("project_config", {}),
                     )
                 else:
                     comps, usage = await _single_path(
@@ -170,6 +171,9 @@ def make_visualizer_node(
                         data_context,
                         rows,
                         config=config,
+                        prompt_version=metadata.get("project_config", {}).get(
+                            "visualizer_prompt_version"
+                        ),
                     )
 
                 comps = await pii.reveal(comps)
@@ -204,10 +208,13 @@ async def _single_path(
     data_context: str,
     rows: list,
     config: RunnableConfig,
+    prompt_version: str | None = None,
 ) -> tuple[list[dict], dict]:
     """Single LLM call path."""
     messages = [SystemMessage(content=prompt), HumanMessage(content=data_context)]
-    response, usage = await invoke_model(llm, messages, config=config)
+    response, usage = await invoke_model(
+        llm, messages, config=config, prompt_version=prompt_version
+    )
 
     data = extract_json(response.content)
     comps = data.get("components", []) if data else []
@@ -227,14 +234,23 @@ async def _parallel_path(
     rows: list,
     columns: list,
     config: RunnableConfig,
+    project_config: dict[str, Any],
 ) -> tuple[list[dict], dict]:
     """Parallel LLM calls path — runs report/table/chart concurrently."""
-    # Determine which sub-calls to run
-    tasks: dict[str, str] = {"report": sub_prompts["report"]}
+    # Determine which sub-calls to run and grab their pre-computed bootstrap hashes
+    tasks: dict[str, tuple[str, str | None]] = {
+        "report": (sub_prompts["report"], project_config.get("visualizer_report_prompt_version"))
+    }
     if _needs_table(rows) and "table" in sub_prompts:
-        tasks["table"] = sub_prompts["table"]
+        tasks["table"] = (
+            sub_prompts["table"],
+            project_config.get("visualizer_table_prompt_version"),
+        )
     if _needs_chart(rows, columns) and "chart" in sub_prompts:
-        tasks["chart"] = sub_prompts["chart"]
+        tasks["chart"] = (
+            sub_prompts["chart"],
+            project_config.get("visualizer_chart_prompt_version"),
+        )
 
     results = await _run_parallel_calls(llm, tasks, data_context, config)
 
@@ -295,20 +311,24 @@ def _build_data_context(
 
 async def _run_parallel_calls(
     llm: Any,
-    tasks: dict[str, str],
+    tasks: dict[str, tuple[str, str | None]],
     data_context: str,
     config: RunnableConfig,
 ) -> dict[str, tuple[list[dict], dict]]:
     """Run sub-calls in parallel and return {name: (components, usage)}."""
 
-    async def _one_call(name: str, system_prompt: str) -> tuple[str, list[dict], dict]:
+    async def _one_call(
+        name: str, system_prompt: str, prompt_version: str | None
+    ) -> tuple[str, list[dict], dict]:
         messages = [SystemMessage(content=system_prompt), HumanMessage(content=data_context)]
-        response, usage = await invoke_model(llm, messages, config=config)
+        response, usage = await invoke_model(
+            llm, messages, config=config, prompt_version=prompt_version
+        )
         data = extract_json(response.content)
         comps = data.get("components", []) if data else []
         return name, comps, usage
 
-    coros = [_one_call(name, prompt) for name, prompt in tasks.items()]
+    coros = [_one_call(name, prompt, pv) for name, (prompt, pv) in tasks.items()]
     results_list = await asyncio.gather(*coros, return_exceptions=True)
 
     results: dict[str, tuple[list[dict], dict]] = {}

@@ -143,7 +143,7 @@ def call_ai(messages: list, user_id: str):
         result, metrics = client.execute_agent(
             graph_name="my-project",
             payload={"messages": messages},
-            metadata={"caller_user": user_id}
+            metadata={"user_id": user_id}
         )
         return result
 ```

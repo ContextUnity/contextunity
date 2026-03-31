@@ -155,14 +155,14 @@ class StreamExecutorManager:
         # audit trail and project-side tenant filtering (VULN-7 fix).
         # When security is enabled, caller_tenant is MANDATORY.
         caller_tenant = ""
-        caller_user = ""
+        user_id = ""
         try:
             from contextrouter.cortex.runtime_context import get_current_access_token
 
             token = get_current_access_token()
             if token:
                 caller_tenant = (getattr(token, "allowed_tenants", None) or ("",))[0]
-                caller_user = getattr(token, "user_id", "") or ""
+                user_id = getattr(token, "user_id", "") or ""
         except ImportError:
             raise PermissionError("contextcore module unavailable (fail-closed)")
         except Exception:
@@ -183,7 +183,7 @@ class StreamExecutorManager:
             "request_id": request_id,
             "args": args,
             "caller_tenant": caller_tenant,
-            "caller_user": caller_user,
+            "user_id": user_id,
         }
         await executor.send_queue.put(message)
 
