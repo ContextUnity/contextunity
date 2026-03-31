@@ -47,8 +47,10 @@ def extract_permissions_from_manifest(manifest_dict: dict) -> set[str]:
         if node.get("type") == "tool":
             tool_binding = node.get("tool_binding")
             if tool_binding:
-                permissions.add(f"tool:{tool_binding}")
-                permissions.add(f"tool:{tool_binding}_validate")
+                # Strip mode suffix if present e.g. "medical_sql:execute" -> "medical_sql"
+                tool_name = tool_binding.split(":")[0] if ":" in tool_binding else tool_binding
+                permissions.add(f"tool:{tool_name}")
+                permissions.add(f"tool:{tool_name}_validate")
 
     # Derive graph from template mode
     graph = router.get("graph", {})

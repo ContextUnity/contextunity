@@ -137,19 +137,15 @@ class ProjectBootstrapConfig(BaseModel):
             raise ConfigurationError(f"Bootstrap config invalid: {str(e)}") from e
 
     def resolve_secrets(self, manifest: "ContextUnityProject") -> dict[str, str]:
-        """Resolve model_secret_ref env vars from manifest nodes.
+        """Resolve API key secrets from manifest into Shield path suffixes.
 
-        Reads each node's model_secret_ref, finds the value in os.environ,
-        and maps to provider name.
+        Returns ``{path_suffix: api_key}`` where path_suffix is appended to
+        ``{tenant}/api_keys/`` to form the full Shield storage path.
 
-        Args:
-            manifest: Validated ContextUnityProject instance.
-
-        Returns:
-            {provider: api_key} dict.
-
-        Raises:
-            ValueError: If model_secret_ref references a non-provider-qualified model.
+        Path convention:
+          - Per-node (has ``model_secret_ref``):  ``{node_name}/{env_var_name}``
+          - Default model (policy):               ``{provider}/{model}`` (= model key)
+          - Fallback models (policy):             ``{provider}/{model}`` (= model key)
         """
         if not manifest.router or not manifest.router.graph.nodes:
             return {}
@@ -157,31 +153,38 @@ class ProjectBootstrapConfig(BaseModel):
         secrets: dict[str, str] = {}
         missing: list[str] = []
 
+        # 1. Per-node secrets: path = {node_name}/model_secret_ref
         for node in manifest.router.graph.nodes:
             if not node.model_secret_ref:
                 continue
-
-            env_var = node.model_secret_ref
-            value = os.environ.get(env_var, "")
-
-            # Validate provider-qualified model
-            if not node.model or "/" not in node.model:
-                raise ValueError(
-                    f"Node '{node.name}' has model_secret_ref='{env_var}' "
-                    f"but model='{node.model}' is not provider-qualified "
-                    f"(expected 'provider/model-name')"
-                )
-
-            provider = node.model.split("/")[0]
-
+            value = os.environ.get(node.model_secret_ref, "")
             if not value:
-                missing.append(f"{env_var} (node={node.name}, provider={provider})")
+                missing.append(f"{node.model_secret_ref} (node={node.name})")
             else:
-                secrets[provider] = value
+                secrets[f"{node.name}/model_secret_ref"] = value
+
+        # 2. Default model secret: path = {provider}/{model} (= default_ai_model)
+        policy = manifest.router.policy
+        ai = policy.ai_model_policy if policy else None
+        if ai and ai.default_model_secret_ref:
+            value = os.environ.get(ai.default_model_secret_ref, "")
+            if not value:
+                missing.append(f"{ai.default_model_secret_ref} (policy default)")
+            else:
+                secrets[ai.default_ai_model] = value
+
+        # 3. Fallback model secrets: path = {provider}/{model} (= fallback_ai_models[i])
+        if ai and ai.fallback_ai_models and ai.fallback_model_secret_refs:
+            for model, ref in zip(ai.fallback_ai_models, ai.fallback_model_secret_refs):
+                value = os.environ.get(ref, "")
+                if not value:
+                    missing.append(f"{ref} (fallback {model})")
+                else:
+                    secrets[model] = value
 
         if missing:
             logger.warning(
-                "Missing %d model_secret_ref env var(s): %s",
+                "Missing %d secret env var(s): %s",
                 len(missing),
                 "; ".join(missing),
             )

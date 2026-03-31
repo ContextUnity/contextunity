@@ -117,6 +117,7 @@ def mint_client_token(
         Permissions.MEMORY_WRITE,
         Permissions.WORKER_EXECUTE,
         Permissions.WORKER_READ,
+        Permissions.SHIELD_SECRETS_WRITE,
     }
     if extra_permissions:
         perms.update(extra_permissions)

@@ -91,14 +91,13 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
 
         db = self._get_db()
 
-        # Support for Admin/Infrastructure Tokens
         if project_id == "system" and "hmac" in key_version:
             from contextcore.signing import HmacBackend
             from contextshield.config import load_shield_config
 
             master_key = getattr(load_shield_config(), "shield_master_key", "")
             if master_key:
-                return HmacBackend(project_id="system", secret=master_key)
+                return HmacBackend(project_id="system", project_secret=master_key)
             return None
 
         key_info = db.get_public_key(project_id)

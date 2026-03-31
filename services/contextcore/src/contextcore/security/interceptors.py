@@ -171,7 +171,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             if secret:
                 from ..signing import HmacBackend
 
-                return HmacBackend(project_id, secret)
+                return HmacBackend(project_id, project_secret=secret)
             logger.warning("No key material found in Redis for project %s", project_id)
             return None
 
@@ -213,7 +213,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
 
             from ..signing import HmacBackend
 
-            return HmacBackend(project_id, secret)
+            return HmacBackend(project_id, project_secret=secret)
 
     async def intercept_service(
         self,

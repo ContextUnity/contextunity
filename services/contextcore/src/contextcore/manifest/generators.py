@@ -61,16 +61,32 @@ class ArtifactGenerator:
                 if node.model:
                     graph_config[f"{node_name}_model_key"] = node.model
 
+                # Shield key: per-node path suffix for secret lookup
+                # e.g. planner_shield_key = "planner/model_secret_ref"
+                if node.model_secret_ref:
+                    graph_config[f"{node_name}_shield_key"] = f"{node_name}/model_secret_ref"
+
                 # PII masking — if ANY node enables it, graph gets pii_masking=True
                 if node.pii_masking:
                     graph_config["pii_masking"] = True
 
                 # Tool binding for tool nodes
                 if node.tool_binding:
-                    if "tool_bindings" not in graph_config:
-                        graph_config["tool_bindings"] = []
-                    if node.tool_binding not in graph_config["tool_bindings"]:
-                        graph_config["tool_bindings"].append(node.tool_binding)
+                    if "node_tool_bindings" not in graph_config:
+                        graph_config["node_tool_bindings"] = {}
+
+                    # Ensure node key exists
+                    if node_name not in graph_config["node_tool_bindings"]:
+                        graph_config["node_tool_bindings"][node_name] = {}
+
+                    bindings = node.tool_binding if isinstance(node.tool_binding, list) else [node.tool_binding]
+                    for binding in bindings:
+                        if ":" in binding:
+                            tool_name, mode = binding.split(":", 1)
+                        else:
+                            tool_name, mode = binding, "execute"  # default to execute if unspecified
+
+                        graph_config["node_tool_bindings"][node_name][tool_name] = mode
 
         # If no model_key set explicitly, use default from policy
         if "model_key" not in graph_config and router.policy and router.policy.ai_model_policy:
@@ -84,9 +100,7 @@ class ArtifactGenerator:
             "graph": {
                 "id": router.graph.id,
                 "template": router.graph.template,
-                "nodes": [n.model_dump(exclude_none=True, exclude={"model_secret_ref"}) for n in router.graph.nodes]
-                if router.graph.nodes
-                else None,
+                "nodes": [n.model_dump(exclude_none=True) for n in router.graph.nodes] if router.graph.nodes else None,
                 "edges": [e.model_dump(by_alias=True, exclude_none=True) for e in router.graph.edges]
                 if router.graph.edges
                 else None,
@@ -118,8 +132,10 @@ class ArtifactGenerator:
 
         # Flatten tools
         if router.tools:
+            from contextcore.manifest.models import RouterTool, RouterToolGroup
+
             for item in router.tools:
-                if hasattr(item, "group"):
+                if isinstance(item, RouterToolGroup):
                     for subtool in item.tools:
                         bundle["tools"].append(
                             self._dump_tool(
@@ -128,7 +144,7 @@ class ArtifactGenerator:
                                 source=item.source,
                             )
                         )
-                else:
+                elif isinstance(item, RouterTool):
                     bundle["tools"].append(self._dump_tool(item))
 
         return bundle

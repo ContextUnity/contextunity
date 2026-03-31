@@ -34,6 +34,46 @@ def _validate_tenant_access(context, tenant_id: str) -> None:
         context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Tenant access denied: {tenant_id}")
 
 
+def _validate_secret_path_access(context, requested_path: str) -> None:
+    """Validate if token has path-restricted access to this exact secret."""
+    from contextcore.authz.context import get_auth_context
+
+    auth_ctx = get_auth_context()
+    token = auth_ctx.token if auth_ctx else None
+
+    if not token or not requested_path:
+        return
+
+    permissions = getattr(token, "permissions", ())
+
+    # If the token has unrestricted read access, allow immediately
+    if "shield:secrets:read" in permissions:
+        return
+
+    # Check for specifically scoped paths
+    # Because interceptor demands "shield:secrets:read" we now do NOT drop it in Router,
+    # Wait, Router DOES inject "shield:secrets:read" + "shield:secrets:read:<path>".
+    # Therefore, if "shield:secrets:read" exists, it passes.
+    # We must RE-EVALUATE: if "shield:secrets:read:" with any path exists, we must restrict to it!
+    # If the token contains ANY narrowed paths, it MUST match one of them.
+
+    narrowed_paths = [
+        p.replace("shield:secrets:read:", "") for p in permissions if p.startswith("shield:secrets:read:")
+    ]
+
+    # If there are narrowed path constraints, they override the generic read access
+    if narrowed_paths and requested_path not in narrowed_paths:
+        import grpc
+
+        logger.warning(
+            "Token provenance %s attempted to read '%s' but is restricted to %s",
+            getattr(token, "provenance", []),
+            requested_path,
+            narrowed_paths,
+        )
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Token scope restricts reading secret: {requested_path}")
+
+
 def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUnit:
     """Helper to create a response ContextUnit."""
     from google.protobuf.struct_pb2 import Struct
@@ -130,6 +170,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             return make_response({"error": "validation", "message": "Missing 'path'"})
 
         _validate_tenant_access(context, tenant_id)
+        _validate_secret_path_access(context, path)
 
         secret = await self.secrets._backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:

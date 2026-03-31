@@ -63,7 +63,7 @@ class RouterNode(BaseModel):
     prompt_ref: str | None = None
     prompt_variants_ref: str | None = None
     pii_masking: bool | None = None
-    tool_binding: str | None = None
+    tool_binding: str | list[str] | None = None
     description: str | None = None
 
 
@@ -118,9 +118,18 @@ class RouterToolGroup(BaseModel):
 
 
 class AiModelPolicy(BaseModel):
+    """AI model selection policy.
+
+    Secret refs are env var names whose values are stored in Shield.
+    Per-node refs use path ``{node_name}/{env_var}``; policy-level refs
+    use path ``{provider}/{model}`` (derived from the model key).
+    """
+
     model_config = ConfigDict(extra="forbid")
     default_ai_model: str
+    default_model_secret_ref: str | None = None
     fallback_ai_models: list[str] | None = None
+    fallback_model_secret_refs: list[str] | None = None
 
     @field_validator("default_ai_model", mode="after")
     @classmethod
@@ -134,6 +143,17 @@ class AiModelPolicy(BaseModel):
             for item in v:
                 _validate_provider_qualified(item)
         return v
+
+    @model_validator(mode="after")
+    def validate_fallback_refs_length(self) -> Self:
+        if self.fallback_ai_models and self.fallback_model_secret_refs:
+            if len(self.fallback_ai_models) != len(self.fallback_model_secret_refs):
+                raise ValueError(
+                    f"fallback_ai_models ({len(self.fallback_ai_models)}) and "
+                    f"fallback_model_secret_refs ({len(self.fallback_model_secret_refs)}) "
+                    f"must have equal length"
+                )
+        return self
 
 
 class RouterAuthzPolicy(BaseModel):

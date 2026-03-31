@@ -145,13 +145,16 @@ def _register_and_start_impl(
 
     tool_names = []
     if manifest.router and manifest.router.tools:
+        from contextcore.manifest.models import RouterTool, RouterToolGroup
+
         for item in manifest.router.tools:
-            if hasattr(item, "tools"):
+            if isinstance(item, RouterToolGroup):
                 for t in item.tools:
-                    if getattr(t, "execution", None) == "federated" or getattr(item, "execution", None) == "federated":
+                    if t.execution == "federated" or item.execution == "federated":
                         tool_names.append(t.name)
-            elif getattr(item, "execution", None) == "federated":
-                tool_names.append(item.name)
+            elif isinstance(item, RouterTool):
+                if item.execution == "federated":
+                    tool_names.append(item.name)
 
     backend = config.get_auth_backend(shield_enabled=shield_enabled)
 

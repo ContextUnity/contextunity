@@ -47,22 +47,16 @@ class AdminClient:
 
         stub = shield_pb2_grpc.ShieldServiceStub(self.channel)
 
-        # We must package payload into Struct
-        from google.protobuf.struct_pb2 import Struct
-
-        payload_s = Struct()
-        payload_s.update(
-            {
+        req = ContextUnit(
+            payload={
                 "project_id": project_id,
                 "manifest_yaml": manifest_yaml,
-            }
-        )
-
-        req = ContextUnit(
-            payload=payload_s,
+            },
             provenance=["admin:sync_policy"],
         )
-        resp = await stub.SyncProjectPolicy(req, metadata=self._get_auth_metadata())
+        from contextcore import context_unit_pb2
+
+        resp = await stub.SyncProjectPolicy(req.to_protobuf(context_unit_pb2), metadata=self._get_auth_metadata())
 
         from google.protobuf.json_format import MessageToDict
 
@@ -76,40 +70,31 @@ def _mint_admin_token() -> str:
     a self-signed token that Shield will trust.
     Valid for 5 minutes.
     """
-    import os
     import time
 
+    from contextcore.config import get_core_config
     from contextcore.signing import HmacBackend
     from contextcore.token_utils import serialize_token
     from contextcore.tokens import ContextToken
 
-    # Infrastructure uses SHIELD_MASTER_KEY as the root of trust
-    master_key = os.environ.get("SHIELD_MASTER_KEY")  # nosec
+    config = get_core_config()
+    master_key = config.shield_master_key
     if not master_key:
         print("❌ Error: SHIELD_MASTER_KEY environment variable is required for admin CLI.")
         sys.exit(1)
 
-    # Note: the master key is used to sign the token directly as an HMAC
-    # For a real CA setup, this might be a dedicated INFRA_KEY.
-    # For now, using SHIELD_MASTER_KEY ensures it's accepted by Shield's HmacBackend
-    # Wait, the central Shield verifies token signatures using it's project key, OR
-    # if the `kid` is "shield-master", does it verify using master key?
-    # Let's check how central Shield verifies tokens.
-
-    # Actually, the simplest way is to mint it with a known valid admin key.
-    # We will just construct a token signed by SHIELD_MASTER_KEY but scoped as "system".
-    backend = HmacBackend(project_id="system", secret=master_key)
+    backend = HmacBackend(project_id="system", project_secret=master_key)
 
     token = ContextToken(
         token_id="admin-sync",
+        user_id="system",
+        permissions=(Permissions.SHIELD_POLICY_WRITE,),
+        allowed_tenants=("*",),
+        exp_unix=time.time() + 300,
         agent_id="ansible-deploy",
-        permissions=[Permissions.SHIELD_POLICY_WRITE],
-        tenant_access="*",
-        issued_at=time.time(),
-        expires_at=time.time() + 300,  # 5 minutes
     )
 
-    return serialize_token(token, backend)
+    return serialize_token(token, backend=backend)
 
 
 async def _async_sync_policy(manifest_path: Path):
@@ -136,7 +121,7 @@ async def _async_sync_policy(manifest_path: Path):
 
     # Get Shield URL
     config = get_core_config()
-    shield_url = config.services.shield.grpc_url
+    shield_url = config.shield_url
     if not shield_url:
         print("❌ CONTEXTSHIELD_GRPC_URL not set.")
         sys.exit(1)

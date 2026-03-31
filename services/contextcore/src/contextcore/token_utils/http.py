@@ -134,7 +134,7 @@ def build_verifier_backend_from_token_string(
 
     from ..signing import HmacBackend
 
-    return HmacBackend(project_id, secret)
+    return HmacBackend(project_id, project_secret=secret)
 
 
 def extract_and_verify_token_from_http_request(

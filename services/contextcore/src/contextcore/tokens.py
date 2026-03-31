@@ -46,7 +46,7 @@ class ContextToken:
     user_namespace: str = "default"  # Access tier: free, pro, admin, system
 
     # Traceability — cryptographically tied data lineage
-    delegation_chain: tuple[str, ...] = ()
+    provenance: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Pre-compute expanded permissions for inheritance-aware access checks.
@@ -172,7 +172,7 @@ class TokenBuilder:
             user_id=user_id,
             agent_id=agent_id,
             user_namespace=user_namespace,
-            delegation_chain=(f"root:{identity}",),
+            provenance=(f"*{identity}",),
         )
 
     def attenuate(
@@ -210,18 +210,45 @@ class TokenBuilder:
 
             parent_expanded = frozenset(expand_permissions(token.permissions))
             child_expanded = frozenset(expand_permissions(requested))
-            excess = child_expanded - parent_expanded
+            excess = set(child_expanded - parent_expanded)
+
             if excess:
-                raise PermissionError(
-                    f"Attenuation violation: requested permissions exceed parent scope: {sorted(excess)}"
-                )
+                unauthorized = set()
+                for perm in excess:
+                    parts = perm.split(":")
+                    if len(parts) >= 2:
+                        prefix = parts[0]
+                        if f"{prefix}:*" in parent_expanded:
+                            continue
+
+                        # Hierarchical sub-scope: parent a:b:c covers child a:b:c:d:e.
+                        # Check all prefix segments from broadest to narrowest.
+                        allowed = False
+                        for depth in range(2, len(parts)):
+                            ancestor = ":".join(parts[:depth])
+                            if ancestor in parent_expanded:
+                                allowed = True
+                                break
+                        if allowed:
+                            continue
+
+                    unauthorized.add(perm)
+
+                if unauthorized:
+                    raise PermissionError(
+                        f"Attenuation violation: requested permissions exceed parent scope: {sorted(unauthorized)}. Parent had: {sorted(parent_expanded)}"
+                    )
             perms = requested
         else:
             perms = token.permissions
 
-        new_chain = token.delegation_chain
+        # ── Update Provenance ──
+        new_provenance = list(token.provenance)
+
+        # Provenance tracks the delegation chain (who → who).
+        # Scopes are NOT recorded here — they are in token.permissions.
         if agent_id is not None and agent_id != token.agent_id:
-            new_chain = token.delegation_chain + (f"attenuated:{agent_id}",)
+            new_provenance.append(f">{agent_id}")
 
         return ContextToken(
             token_id=token.token_id,
@@ -232,7 +259,7 @@ class TokenBuilder:
             user_id=token.user_id,
             agent_id=agent_id if agent_id is not None else token.agent_id,
             user_namespace=token.user_namespace,
-            delegation_chain=new_chain,
+            provenance=tuple(new_provenance),
         )
 
     def verify(self, token: ContextToken, *, required_permission: str) -> None:
@@ -340,7 +367,7 @@ def mint_service_token(
             permissions=tuple(permissions),
             allowed_tenants=tuple(allowed_tenants),
             exp_unix=time.time() + float(ttl_s),
-            delegation_chain=(f"service:{token_id}",),
+            provenance=(f"service:{token_id}",),
         )
         _service_token_cache[token_id] = token
         return token

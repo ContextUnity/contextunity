@@ -119,7 +119,7 @@ unit = ContextUnit(
     parent_unit_id=None,            # Parent reference (for DAG)
     modality="text",                # text | audio | spatial
     payload={"query": "..."},       # Actual content
-    provenance=["source:web"],      # Data journey trail
+    provenance=["source:web"],      # Data journey / delegation chain
     security=SecurityScopes(        # Access control
         read=["knowledge:read"],
         write=["catalog:write"]
@@ -189,7 +189,7 @@ if token.can_read(unit.security):
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `token_id` | str | Unique identifier for audit trails |
+| `token_id` | str | Unique identifier for audit provenance |
 | `user_id` | str? | User identity — SPOT for all services |
 | `permissions` | tuple[str] | Capability strings (e.g., `"brain:read"`) |
 | `allowed_tenants` | tuple[str] | Tenant IDs — SPOT for tenant resolution (empty = admin) |
