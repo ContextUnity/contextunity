@@ -65,7 +65,7 @@ class BrainDataClient:
             for t in traces:
                 tool_calls = t.get("tool_calls", [])
                 token_usage = t.get("token_usage", {})
-                metadata = t.get("metadata", {})
+
                 total_tokens = token_usage.get("input_tokens", 0) + token_usage.get(
                     "output_tokens", 0
                 )
@@ -88,8 +88,8 @@ class BrainDataClient:
                         "completed_at": t.get("created_at"),
                         "tool_calls": tool_calls,
                         "graph_name": t.get("graph_name", ""),
-                        "platform": metadata.get("platform", ""),
-                        "iterations": metadata.get("iterations", 0),
+                        "platform": t.get("platform", ""),
+                        "iterations": t.get("iterations", 0),
                     }
                 )
 

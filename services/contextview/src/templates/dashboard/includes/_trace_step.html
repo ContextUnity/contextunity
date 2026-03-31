@@ -18,6 +18,10 @@
         {% elif step.status == "call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.55rem; padding:0.1rem 0.3rem">→ call</span>
         {% endif %}
 
+        {% if step.type != "chain" %}
+        <div class="prov-chips" data-node="{{ step.display_name }}" style="display:flex; align-items:center; gap:0.3rem; margin-left:0.5rem; flex-wrap:wrap;"></div>
+        {% endif %}
+
         {% if trace.shield_enabled and 'pii_' in step.display_name or 'anon' in step.display_name %}
             <span style="font-size:0.6rem" title="PII masking/unmasking">🎭</span>
         {% endif %}

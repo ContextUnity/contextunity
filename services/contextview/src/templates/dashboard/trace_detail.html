@@ -88,20 +88,7 @@
             </div>
         </div>
 
-        {# Provenance chain — data journey through services #}
-        {% if trace.provenance %}
-        <div style="margin-top:1.25rem; padding-top:0.75rem; border-top:1px solid var(--cm-border)">
-            <div class="cu-meta-label" style="margin-bottom:0.5rem; font-weight:600">Provenance Flow</div>
-            <div style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center; padding-bottom:0.5rem">
-                {% for p in trace.provenance %}
-                {% if not forloop.first %}
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--cm-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                {% endif %}
-                <span class="cu-badge cu-badge-slate" style="font-size:0.72rem; white-space:nowrap; padding:0.25rem 0.5rem; background:rgba(0,0,0,0.15)">{{p}}</span>
-                {% endfor %}
-            </div>
-        </div>
-        {% endif %}
+
     </div>
 </div>
 
@@ -155,6 +142,13 @@
                 {% else %}
                 <span class="cu-badge cu-badge-amber" title="HMAC Legacy Signature">🔑 HMAC</span>
                 {% endif %}
+                
+                {% if trace.provenances or trace.provenance %}
+                <button onclick="document.getElementById('provenanceModal').showModal()" class="cu-btn" style="background:#334155; color:#e2e8f0; border:1px solid #475569; margin-left:0.5rem; padding:0.15rem 0.5rem; font-size:0.75rem; display:flex; gap:0.3rem; align-items:center;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    Provenance
+                </button>
+                {% endif %}
             </div>
         </div>
 
@@ -168,6 +162,122 @@
                 {% endfor %}
             </div>
         </div>
+        {% endif %}
+
+        {# Provenance chain Dialog #}
+        {% if trace.provenances or trace.provenance %}
+        {{ trace.provenances|default:trace.provenance|json_script:"provenance-data" }}
+        <dialog id="provenanceModal" class="cu-modal-dialog" style="top:50%; left:50%; transform:translate(-50%, -50%); margin:0; border:1px solid #475569; border-radius:10px; padding:1.5rem; width:90vw; height:fit-content; max-height:85vh; max-width:1600px; background:var(--cm-bg); color:var(--cm-fg); box-shadow:0 10px 30px rgba(0,0,0,0.6); overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid #475569; padding-bottom:0.75rem;">
+                <h3 style="margin:0; font-size:1.1rem; color:var(--cm-fg-strong)">Cryptographic Provenance Tree</h3>
+                <div style="display:flex; gap:0.5rem;">
+                    <button onclick="navigator.clipboard.writeText(JSON.stringify(JSON.parse(document.getElementById('provenance-data').textContent), null, 2)).then(() => alert('Copied to clipboard!'))" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Export JSON</button>
+                    <button onclick="document.getElementById('provenanceModal').close()" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Close</button>
+                </div>
+            </div>
+            
+            <div id="provenanceTreeContainer" style="overflow-y:auto; overflow-x:auto; max-height:calc(85vh - 80px);">
+                <!-- Tree will be rendered here by JS -->
+            </div>
+        </dialog>
+        
+        <script>
+            document.addEventListener('DOMContentLoaded', () => {
+                const pModal = document.getElementById('provenanceModal');
+                if (pModal) {
+                    pModal.addEventListener('click', (e) => {
+                        const rect = pModal.getBoundingClientRect();
+                        const isInDialog = (rect.top <= e.clientY && e.clientY <= rect.bottom &&
+                                          rect.left <= e.clientX && e.clientX <= rect.right);
+                        if (!isInDialog) pModal.close();
+                    });
+                }
+
+                const dataEl = document.getElementById('provenance-data');
+                if (!dataEl) return;
+                try {
+                    const raw = JSON.parse(dataEl.textContent);
+                    if (!Array.isArray(raw) || raw.length === 0) return;
+
+                    // Provenance is always a flat list of strings now:
+                    // ["*user", ">agent:nszu", "node:planner", "federated_tool:medical_sql:execute", "node:verifier", ...]
+                    const steps = raw.map(s => typeof s === 'string' ? s.replace(/^>/, '') : String(s));
+
+                    function escapeHtml(s) {
+                        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                    }
+
+                    // Build tree: group tools under their preceding node
+                    const root = {};
+                    let currentGraphNode = null;
+                    steps.forEach(step => {
+                        if (step.startsWith('node:')) {
+                            if (!root[step]) root[step] = {};
+                            currentGraphNode = root[step];
+                        } else {
+                            if (currentGraphNode) {
+                                if (!currentGraphNode[step]) currentGraphNode[step] = {};
+                            } else {
+                                if (!root[step]) root[step] = {};
+                            }
+                        }
+                    });
+
+                    // Inject type badges into Graph Journey prov-chips containers
+                    document.querySelectorAll('.prov-chips').forEach(container => {
+                        const nodeName = container.getAttribute('data-node');
+                        // Find tools that ran under this node
+                        const nodeKey = `node:${nodeName}`;
+                        const nodeChildren = root[nodeKey] || {};
+                        const toolSteps = Object.keys(nodeChildren);
+
+                        if (toolSteps.length === 0) return;
+
+                        let html = '';
+                        toolSteps.forEach(step => {
+                            let bClass = 'cu-badge-zinc';
+                            let icon = '🛠️ ';
+                            let displayStep = step;
+
+                            if (step.startsWith('federated_tool:')) {
+                                bClass = 'cu-badge-indigo';
+                                icon = '🌐 ';
+                            } else if (step.startsWith('zero_tool:')) {
+                                bClass = 'cu-badge-violet'; // Distinct color for internal execution
+                                icon = '⚡ ';
+                                displayStep = step.replace('zero_tool:', 'zero_tool:'); // Optional formatting
+                            } else if (step.startsWith('tool:')) {
+                                bClass = 'cu-badge-zinc';
+                                icon = '🛠️ ';
+                            } else if (step.startsWith('shield:secrets:read:') || step.startsWith('scope:shield:secrets:')) {
+                                bClass = 'cu-badge-sky';
+                                icon = '🔐 ';
+                                displayStep = step.replace('scope:', '');
+                            } else if (step.startsWith('scope:zero:')) {
+                                bClass = 'cu-badge-emerald'; // Authorization boundary shield (legacy traces)
+                                icon = '🛡️ ';
+                                displayStep = step.replace('scope:', '');
+                            } else if (step.startsWith('scope:')) {
+                                bClass = 'cu-badge-slate';
+                                icon = '🔑 ';
+                                displayStep = step.replace('scope:', '');
+                            }
+                            html += `<span class="cu-badge ${bClass}" style="padding:0.15rem 0.4rem; font-size:0.6rem; border:1px solid rgba(255,255,255,0.05); border-radius:4px; white-space:nowrap;">${icon}${escapeHtml(displayStep)}</span>`;
+                        });
+                        container.innerHTML = html;
+                    });
+
+                    // Render JSON Tree for Modal
+                    const container = document.getElementById('provenanceTreeContainer');
+                    if (container) {
+                        const rawJsonHtml = escapeHtml(JSON.stringify(root, null, 4));
+                        container.innerHTML = `<pre style="margin:0; padding:1.5rem; font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:0.85rem; background:rgba(0,0,0,0.25); border-radius:8px; color:#a5b4fc; overflow-x:auto;">${rawJsonHtml}</pre>`;
+                    }
+                } catch(e) {
+                    console.error('Failed to parse provenance tree', e);
+                }
+            });
+        </script>
         {% endif %}
     </div>
 </div>

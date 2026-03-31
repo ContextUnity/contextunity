@@ -52,7 +52,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetServiceHealth(
@@ -67,7 +66,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"service_endpoint": service_endpoint},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetServiceMetrics(
@@ -82,7 +80,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"service_endpoint": service_endpoint},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.CheckServiceConnectivity(
@@ -97,7 +94,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"tenant_id": tenant_id} if tenant_id else {},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetMemoryStats(
@@ -119,7 +115,6 @@ class AdminClient:
                 "layer": layer,
                 "tenant_id": tenant_id,
             },
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetMemoryLayerStats(
@@ -134,7 +129,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"tenant_id": tenant_id} if tenant_id else {},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetMemoryUsage(
@@ -149,7 +143,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"service": service} if service else {},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.ListAgents(
@@ -164,7 +157,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"agent_id": agent_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetAgentConfig(
@@ -186,7 +178,6 @@ class AdminClient:
                 "agent_id": agent_id,
                 "permissions": permissions,
             },
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.UpdateAgentPermissions(
@@ -208,7 +199,6 @@ class AdminClient:
                 "agent_id": agent_id,
                 "hours": hours,
             },
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetAgentActivity(
@@ -223,7 +213,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"trace_id": trace_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetTraceDetails(
@@ -252,7 +241,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload=payload,
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.SearchTraces(
@@ -267,7 +255,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"trace_id": trace_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetTraceChainOfThought(
@@ -282,7 +269,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"trace_id": trace_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetTraceLangfuse(
@@ -314,7 +300,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload=payload,
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.BrowseMemory(
@@ -329,7 +314,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"hours": hours},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetSystemAnalytics(
@@ -344,7 +328,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"hours": hours},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetErrorAnalytics(
@@ -359,7 +342,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"hours": hours},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetPerformanceAnalytics(
@@ -374,7 +356,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.DetectErrors(
@@ -397,7 +378,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload=payload,
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.HealService(
@@ -415,7 +395,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"service_endpoint": service_endpoint} if service_endpoint else {},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetHealingStatus(
@@ -437,7 +416,6 @@ class AdminClient:
                 "service_endpoint": service_endpoint,
                 "lines": lines,
             },
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.GetServiceLogs(
@@ -452,7 +430,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"agent_id": agent_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.RestartAgent(
@@ -467,7 +444,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"agent_id": agent_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.PauseAgent(
@@ -482,7 +458,6 @@ class AdminClient:
 
         unit = ContextUnit(
             payload={"agent_id": agent_id},
-            provenance=["unity:admin"],
         )
 
         response = await self._stub.ResumeAgent(

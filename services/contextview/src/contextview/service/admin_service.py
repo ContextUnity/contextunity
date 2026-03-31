@@ -127,7 +127,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "service_filter": service_filter,
                     "tenant_id": tenant_id,
                 },
-                provenance=["unity:admin:list_agents"],
             )
 
             if context_unit_pb2:
@@ -143,7 +142,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error": str(e),
                     "error_type": type(e).__name__,
                 },
-                provenance=["unity:admin:list_agents:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -224,7 +222,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "status": status,
                     "retrieved_at": datetime.now().isoformat(),
                 },
-                provenance=["unity:admin:get_trace_details"],
             )
 
             if context_unit_pb2:
@@ -238,7 +235,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error": str(e),
                     "error_type": type(e).__name__,
                 },
-                provenance=["unity:admin:get_trace_details:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -284,7 +280,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                         "request_count": agent.request_count,
                     },
                 },
-                provenance=["unity:admin:get_agent_config"],
             )
 
             if context_unit_pb2:
@@ -297,7 +292,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error": f"Agent {agent_id} not found",
                     "error_type": "NotFoundError",
                 },
-                provenance=["unity:admin:get_agent_config:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -309,7 +303,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error": str(e),
                     "error_type": type(e).__name__,
                 },
-                provenance=["unity:admin:get_agent_config:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -327,7 +320,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     },
                     "timestamp": datetime.now().isoformat(),
                 },
-                provenance=["unity:admin:get_service_health"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -336,7 +328,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"GetServiceHealth failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:get_service_health:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -406,7 +397,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "tenant_id": tenant_id,
                     "timestamp": datetime.now().isoformat(),
                 },
-                provenance=["unity:admin:get_memory_stats"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -415,7 +405,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"GetMemoryStats failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:get_memory_stats:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -452,7 +441,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                         "hours": hours,
                     },
                 },
-                provenance=["unity:admin:search_traces"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -461,7 +449,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"SearchTraces failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:search_traces:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -490,7 +477,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "total_executions": len(executions),
                     "hours": hours,
                 },
-                provenance=["unity:admin:get_agent_activity"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -499,7 +485,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"GetAgentActivity failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:get_agent_activity:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -526,7 +511,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "agent_id": agent_id,
                     "permissions": permissions,
                 },
-                provenance=["unity:admin:update_agent_permissions"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -537,7 +521,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error": f"Agent {agent_id} not found",
                     "error_type": "NotFoundError",
                 },
-                provenance=["unity:admin:update_agent_permissions:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -546,7 +529,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"UpdateAgentPermissions failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:update_agent_permissions:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -576,7 +558,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "allowed_tools": agent.allowed_tools,
                     "denied_tools": agent.denied_tools,
                 },
-                provenance=["unity:admin:update_agent_tools"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -587,7 +568,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error": f"Agent {agent_id} not found",
                     "error_type": "NotFoundError",
                 },
-                provenance=["unity:admin:update_agent_tools:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -596,7 +576,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"UpdateAgentTools failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:update_agent_tools:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -655,7 +634,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                         "hours": hours,
                     },
                 },
-                provenance=["unity:admin:browse_memory"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -664,7 +642,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"BrowseMemory failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:browse_memory:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)
@@ -708,7 +685,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "langfuse_trace_id": trace_id,
                     "langfuse_host": langfuse_host,
                 },
-                provenance=["unity:admin:get_trace_langfuse"],
             )
             if context_unit_pb2:
                 return response_unit.to_protobuf(context_unit_pb2)
@@ -717,7 +693,6 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             logger.error(f"GetTraceLangfuse failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
-                provenance=["unity:admin:get_trace_langfuse:error"],
             )
             if context_unit_pb2:
                 return error_unit.to_protobuf(context_unit_pb2)

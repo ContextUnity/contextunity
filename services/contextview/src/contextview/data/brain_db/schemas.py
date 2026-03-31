@@ -18,6 +18,7 @@ class TraceRow(TypedDict):
     timing_ms: int
     created_at: str
     metadata: NotRequired[dict[str, Any]]
+    provenance: NotRequired[list[str]]
     auth_subject: NotRequired[str]
     client_ip: NotRequired[str]
 
