@@ -1,9 +1,9 @@
 """Trace reading layer."""
 
-import os
 from typing import Any
 
 from contextcore import get_context_unit_logger
+from contextcore.config import get_core_config
 
 from .helpers import _estimate_cost, _format_row, _hours_to_interval, get_db_cursor
 from .schemas import TraceRow, TraceStats
@@ -211,8 +211,9 @@ def get_langfuse_url(trace_id: str) -> str:
     if not trace_id:
         return ""
 
-    host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
-    project_id = os.environ.get("LANGFUSE_PROJECT_ID", "")
+    config = get_core_config()
+    host = config.langfuse_host or "https://cloud.langfuse.com"
+    project_id = config.langfuse_project_id or ""
 
     clean_host = host.rstrip("/")
     if project_id:

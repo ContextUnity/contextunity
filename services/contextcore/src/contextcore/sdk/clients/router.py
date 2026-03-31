@@ -122,6 +122,9 @@ class RouterClient:
         if config.langfuse_project_id:
             meta["langfuse_project_id"] = config.langfuse_project_id
 
+        if config.langfuse_host:
+            meta["langfuse_host"] = config.langfuse_host
+
         return meta
 
     async def execute_tool(
@@ -318,6 +321,9 @@ class SyncRouterClient:
 
         if config.langfuse_project_id:
             meta["langfuse_project_id"] = config.langfuse_project_id
+
+        if config.langfuse_host:
+            meta["langfuse_host"] = config.langfuse_host
 
         return meta
 

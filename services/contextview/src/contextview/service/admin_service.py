@@ -7,6 +7,7 @@ from datetime import datetime
 import grpc
 from contextcore import ContextUnit, get_context_unit_logger
 from contextcore.authz import authorize, get_auth_context
+from contextcore.config import get_core_config
 from contextcore.permissions import Permissions
 
 logger = get_context_unit_logger(__name__)
@@ -667,10 +668,9 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 raise ValueError("trace_id is required")
 
             # Langfuse URL construction
-            import os
-
-            langfuse_host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com")
-            langfuse_project_id = os.environ.get("LANGFUSE_PROJECT_ID", "")
+            config = get_core_config()
+            langfuse_host = config.langfuse_host or "https://cloud.langfuse.com"
+            langfuse_project_id = config.langfuse_project_id or ""
 
             langfuse_url = ""
             if langfuse_project_id:
