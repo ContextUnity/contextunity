@@ -43,7 +43,9 @@ uv run --package contextrouter contextrouter serve
 
 ## Security & Key Management
 
-ContextUnity enforces Zero-Trust per-project token isolation. Keys are minted via the `contextcore.cli.mint` module, which is available in any environment where ContextUnity or its SDK is installed!
+ContextUnity enforces Zero-Trust per-project token isolation and **Manifest-Driven Capability Stripping** (ABAC). At runtime, `ContextRouter` dynamically attenuates token permissions for every LangGraph node execution based strictly on project manifest requirements.
+
+Keys are minted via the `contextcore.cli.mint` module, which is available in any environment where ContextUnity or its SDK is installed!
 
 ```bash
 # Generate Open-Source Project HMAC Secret 

@@ -128,7 +128,7 @@ router:
 
       - name: "tool_execution"
         type: "tool"
-        tool_binding: "my_sql_tool"
+        tool_binding: "my_sql_tool:execute" # EXECUTION CAPABILITY
 
       - name: "verifier"
         type: "llm"
@@ -166,6 +166,7 @@ secrets:
 
 Key principles:
 - Each LLM node carries its own `model`, `model_secret_ref`, `prompt_ref`, `pii_masking`
+- Tools bindings MUST have a suffix (`:schema`, `:execute`, or `:read`) to enforce capability isolation.
 - Tools with `execution: federated` run in **your** process — DSN never leaves
 - `model_secret_ref` declares the env var name, `ProjectBootstrapConfig.resolve_secrets()` validates & resolves
 

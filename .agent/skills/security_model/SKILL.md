@@ -40,12 +40,15 @@ CONTEXTROUTER_GRPC_URL=localhost:50050
 ## Architecture: Defense in Depth
 
 ```
+Layer 6: ROUTER ────── Manifest-Driven Capability Stripping (Token Attenuation per-node)
 Layer 5: DATABASE ───── PostgreSQL RLS (app.current_tenant per-query)
 Layer 4: STORAGE ────── tenant_connection() context manager (fail-closed)
 Layer 3: TOOL ──────── SecureTool.bound_tenant + required_permission
 Layer 2: SERVICE ────── ServicePermissionInterceptor (gRPC boundary)
 Layer 1: REGISTRATION ─ Three-Layer project ownership (token + granular perm + Redis)
 ```
+
+**Manifest-Driven Capability Stripping:** Inside ContextRouter's LangGraph, every node execution is wrapped. Before invoking the LLM, the router automatically attenuates the in-memory token to grant *only* the scopes declared for that specific node in `contextunity.project.yaml` (e.g., `shield:secrets:read:<tenant>/api_keys/SPECIFIC_KEY`), dropping all other privileges. This limits the blast radius of any prompt injection attack.
 
 Each layer operates **independently**. Bypassing one does NOT bypass the others.
 

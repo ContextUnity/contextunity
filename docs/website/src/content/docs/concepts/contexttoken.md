@@ -14,7 +14,7 @@ from contextcore.tokens import ContextToken
 
 @dataclass(frozen=True)
 class ContextToken:
-    token_id: str                          # Unique identifier for audit trails
+    token_id: str                          # Unique identifier for audit provenance
     permissions: tuple[str, ...] = ()      # Capabilities (e.g., "catalog:read")
     allowed_tenants: tuple[str, ...] = ()  # Tenant IDs (empty = admin/all)
     exp_unix: float | None = None          # Expiration timestamp

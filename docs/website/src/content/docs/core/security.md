@@ -23,6 +23,16 @@ Used in large, multi-tenant deployments managed by ContextShield.
 
 There is no `UnsignedBackend` or `SECURITY_ENFORCEMENT` toggle. **Security is always enforced.**
 
+## Universal Capability Stripping (Manifest-Driven ABAC)
+
+ContextUnity implements zero-trust execution boundaries at the node level via **Universal Capability Stripping**. When a LangGraph node or tool is executed by ContextRouter:
+
+1. **Manifest Parsing:** The router reads the node's declarative `contextunity.project.yaml` definition.
+2. **Scope Derivation:** It calculates the absolute minimum permissions needed (e.g., `shield:secrets:read:<tenant>/api_keys/MY_MODEL_KEY`, `zero:anonymize`, `tool:my_tool`).
+3. **Token Attenuation:** The router invokes `TokenBuilder().attenuate()` right before calling the node's function, stripping all other privileges from the in-memory ContextToken and appending the node's name (`>node:model_executor`) to the cryptographically signed `provenance` chain.
+
+This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via ContextShield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
+
 ## Token Handling & Interceptors
 
 ### Server-side: SecurityGuard + ServicePermissionInterceptor
