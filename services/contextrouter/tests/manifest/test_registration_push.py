@@ -100,10 +100,14 @@ async def test_register_manifest_success(nszu_bundle):
     ):
         response = await service.RegisterManifest(request=MagicMock(), context=_make_context())
 
-        assert response.payload["status"] == "ok"
-        assert response.payload["hash_matched"] is False
-        assert response.payload["graph"] == "nszu"
-        assert "execute_medical_sql" in response.payload["registered_tools"]
+        from google.protobuf.json_format import MessageToDict
+
+        payload_dict = MessageToDict(response.payload)
+
+        assert payload_dict["status"] == "ok"
+        assert payload_dict["hash_matched"] is False
+        assert payload_dict["graph"] == "nszu"
+        assert "execute_medical_sql" in payload_dict["registered_tools"]
         assert "execute_medical_sql" in service._project_tools["nszu"]
 
 
@@ -128,11 +132,14 @@ async def test_register_manifest_hash_match(nszu_bundle):
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
         patch("contextcore.discovery.verify_project_owner", return_value=True),
         patch("contextcore.discovery.register_project"),
+        patch("contextcore.token_utils.verify_token_string", return_value=_make_mock_token()),
     ):
         # Hash matches so it should skip registration
         response = await service.RegisterManifest(request=MagicMock(), context=_make_context())
+        from google.protobuf.json_format import MessageToDict
 
-        assert response.payload["hash_matched"] is True
+        payload_dict = MessageToDict(response.payload)
+        assert payload_dict["hash_matched"] is True
 
 
 @pytest.mark.asyncio
