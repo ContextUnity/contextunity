@@ -7,6 +7,8 @@ from __future__ import annotations
 from contextcore import get_context_unit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from contextrouter.cortex.graphs.config_resolution import get_node_manifest_config
+
 from .state import WriterState
 
 logger = get_context_unit_logger(__name__)
@@ -16,14 +18,13 @@ def make_generate_descriptions():
     async def generate_descriptions(state: WriterState) -> dict:
         from contextrouter.modules.models.registry import model_registry
 
-        model_key = state.get("model_key")
-        if not model_key:
-            model_key = "openai/gpt-4o-mini"
+        node_config = get_node_manifest_config(state, "generate")
+        model_name = node_config.get("model", "openai/gpt-4o-mini")
 
         tenant_id = state.get("tenant_id", "traverse")
 
         llm = model_registry.create_llm(
-            model_key, tenant_id=tenant_id, shield_key_name="generation_llm"
+            model_name, tenant_id=tenant_id, shield_key_name="generation_llm"
         )
 
         title = state.get("title", "")

@@ -7,6 +7,8 @@ from typing import Any
 
 from contextcore import get_context_unit_logger
 
+from contextrouter.core import get_core_config
+from contextrouter.cortex.graphs.config_resolution import get_node_manifest_config
 from contextrouter.cortex.graphs.dispatcher_agent.prompts import SYSTEM_PROMPT
 from contextrouter.cortex.graphs.dispatcher_agent.state import (
     DispatcherState,
@@ -25,7 +27,11 @@ async def agent_node(state: DispatcherState) -> DispatcherStateUpdate:
     if not state.get("_start_ts"):
         updates["_start_ts"] = time.monotonic()
 
-    llm = model_registry.get_llm_with_fallback()
+    node_config = get_node_manifest_config(state, "agent")
+    config = get_core_config()
+    model_name = node_config.get("model", config.models.default_llm)
+
+    llm = model_registry.create_llm(model_name)
 
     # Self-healing trigger
     if state.get("error_detected") and not state.get("healing_triggered"):

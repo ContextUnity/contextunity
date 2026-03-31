@@ -8,6 +8,7 @@ from contextcore import get_context_unit_logger
 from langgraph.graph import END, START, StateGraph
 
 from contextrouter.core import get_core_config
+from contextrouter.cortex.graphs.config_resolution import get_node_manifest_config
 from contextrouter.modules.models import model_registry
 from contextrouter.modules.models.types import ModelRequest, TextPart
 
@@ -21,13 +22,12 @@ logger = get_context_unit_logger(__name__)
 async def harvest_perplexity_node(state: NewsEngineState) -> NewsEngineState:
     """Use Perplexity to harvest news with built-in search."""
     tenant_id = state.get("tenant_id", "unknown")
-    logger.info("[%s] Harvesting via Perplexity", tenant_id)
+    logger.info("[%s] Harvesting via LLM Search", tenant_id)
 
     config = get_core_config()
 
-    if not config.perplexity.api_key:
-        logger.warning("Perplexity API key not configured, skipping")
-        return {"harvest_errors": ["Perplexity API key not configured"]}
+    node_config = get_node_manifest_config(state, "perplexity")
+    model_name = node_config.get("model", "perplexity/sonar")
 
     # Get prompt override or use default
     overrides = state.get("prompt_overrides", {})
@@ -48,7 +48,7 @@ async def harvest_perplexity_node(state: NewsEngineState) -> NewsEngineState:
     for attempt in range(max_retries):
         try:
             model = model_registry.create_llm(
-                "perplexity/sonar",
+                model_name,
                 config=config,
                 search_recency_filter="day",
                 return_citations=True,
@@ -176,16 +176,19 @@ async def harvest_llm_fallback_node(state: NewsEngineState) -> NewsEngineState:
     tenant_id = state.get("tenant_id", "unknown")
     config = get_core_config()
 
-    logger.info("[%s] Falling back to OpenAI with web search", tenant_id)
+    logger.info("[%s] Falling back to LLM with web search", tenant_id)
 
     # Get prompt override or use default
     overrides = state.get("prompt_overrides", {})
+
+    node_config = get_node_manifest_config(state, "llm_fallback")
+    model_name = node_config.get("model", "openai/gpt-4o-mini")
     system_prompt = overrides.get("harvester", DEFAULT_HARVESTER_PROMPT)
 
     try:
         # Use model_registry with enable_web_search=True (architecture-compliant)
         model = model_registry.create_llm(
-            "openai/gpt-4o-mini",
+            model_name,
             config=config,
             enable_web_search=True,
         )
@@ -356,11 +359,21 @@ def create_harvest_subgraph():
         perplexity → (if no items) → llm_fallback → store_to_brain → END
                    → (if items)   → store_to_brain → END
     """
+    from contextrouter.cortex.graphs.secure_node import make_secure_node
+
     graph = StateGraph(NewsEngineState)
 
-    graph.add_node("perplexity", harvest_perplexity_node)
-    graph.add_node("llm_fallback", harvest_llm_fallback_node)
-    graph.add_node("store_to_brain", store_raw_to_brain_node)
+    secure_perplexity = make_secure_node(
+        "perplexity", harvest_perplexity_node, model_secret_ref="perplexity"
+    )
+    secure_fallback = make_secure_node(
+        "llm_fallback", harvest_llm_fallback_node, model_secret_ref="openai"
+    )
+    secure_store = make_secure_node("store_to_brain", store_raw_to_brain_node)
+
+    graph.add_node("perplexity", secure_perplexity)
+    graph.add_node("llm_fallback", secure_fallback)
+    graph.add_node("store_to_brain", secure_store)
 
     graph.add_edge(START, "perplexity")
     graph.add_conditional_edges(

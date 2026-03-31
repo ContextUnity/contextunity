@@ -54,54 +54,6 @@ class BrainAutoTracer(AsyncCallbackHandler):
         walk(self.root_spans, summary)
         return summary
 
-    # Tools that are internal infrastructure — never show in provenance
-    _INFRA_TOOLS = frozenset(
-        {
-            "log_execution_trace",
-            "brain_client_log_trace",
-        }
-    )
-
-    def get_provenance(self) -> list[str]:
-        """Build a provenance chain from executed graph nodes and tools.
-
-        Returns an ordered, deduplicated list of provenance labels like:
-        ["router:node:planner", "tool:anonymize_text", "router:node:execute_sql",
-         "tool:execute_medical_sql", "router:node:verifier", "router:node:visualizer"]
-
-        Includes graph nodes and real tool calls. Excludes:
-        - LLM class names (ChatOpenAI, etc.) — internal implementation detail
-        - Infrastructure tools (log_execution_trace) — trace logging itself
-        - SDK/brain internal calls
-        """
-        seen: set[str] = set()
-        chain: list[str] = []
-
-        def _add(label: str) -> None:
-            if label not in seen:
-                seen.add(label)
-                chain.append(label)
-
-        def walk(spans: list) -> None:
-            for s in spans:
-                node = s.get("node", "")
-                tool_name = s.get("tool", "")
-                stype = s.get("type", "")
-
-                if stype == "chain" and node and not node.startswith("__"):
-                    _add(f"router:node:{node}")
-                elif stype == "tool_call" and tool_name:
-                    # Skip infra tools that log traces
-                    if tool_name not in self._INFRA_TOOLS:
-                        _add(f"tool:{tool_name}")
-                # Skip "assistant" (LLM class names) — not useful in provenance
-
-                if s.get("children"):
-                    walk(s["children"])
-
-        walk(self.root_spans)
-        return chain
-
     def get_token_usage(self) -> dict[str, float]:
         """Aggregate token usage and cost across all LLM spans."""
         input_tokens = 0

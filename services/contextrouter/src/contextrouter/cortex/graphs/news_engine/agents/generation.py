@@ -13,6 +13,7 @@ from contextcore import get_context_unit_logger
 from langgraph.graph import END, StateGraph
 
 from contextrouter.core import get_core_config
+from contextrouter.cortex.graphs.config_resolution import get_node_manifest_config
 from contextrouter.modules.models import model_registry
 from contextrouter.modules.models.types import ModelRequest, TextPart
 
@@ -98,10 +99,11 @@ async def generate_posts_node(state: NewsEngineState) -> Dict[str, Any]:
         init_language_tool(lang=config.news_engine.language_tool_lang)
 
     try:
-        model = model_registry.get_llm_with_fallback(
-            key=config.models.default_llm,
-            fallback_keys=config.models.fallback_llms,
-            strategy="fallback",
+        node_config = get_node_manifest_config(state, "generate")
+        model_name = node_config.get("model", config.models.default_llm)
+
+        model = model_registry.create_llm(
+            model_name,
             config=config,
         )
 
@@ -276,11 +278,26 @@ async def store_posts_node(state: NewsEngineState) -> Dict[str, Any]:
 
 def create_agents_subgraph():
     """Build the agents subgraph."""
+    from contextrouter.cortex.graphs.secure_node import make_secure_node
+
     workflow = StateGraph(NewsEngineState)
 
-    workflow.add_node("load_context", load_context_node)
-    workflow.add_node("generate", generate_posts_node)
-    workflow.add_node("store", store_posts_node)
+    logger.debug("Building agents subgraph")
+
+    try:
+        from contextrouter.core import get_core_config
+
+        provider = get_core_config().models.default_llm.split("/")[0]
+    except Exception:
+        provider = "openai"
+
+    secure_load = make_secure_node("load_context", load_context_node)
+    secure_generate = make_secure_node("generate", generate_posts_node, model_secret_ref=provider)
+    secure_store = make_secure_node("store", store_posts_node)
+
+    workflow.add_node("load_context", secure_load)
+    workflow.add_node("generate", secure_generate)
+    workflow.add_node("store", secure_store)
     workflow.set_entry_point("load_context")
     workflow.add_edge("load_context", "generate")
     workflow.add_edge("generate", "store")

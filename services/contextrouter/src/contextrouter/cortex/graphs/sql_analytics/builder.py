@@ -39,7 +39,14 @@ def build_sql_analytics_graph(config: dict) -> Any:
             - max_retries: max retry attempts (default: 2)
             - pii_masking: whether to mask PII (default: False)
     """
-    tool_names = config.get("tool_bindings", [])
+    node_bindings = config.get("node_tool_bindings", {})
+
+    # Consolidate all tool names required by any node to discover the master sql_tool
+    tool_names_set = set(config.get("tool_bindings", []))
+    for tools in node_bindings.values():
+        tool_names_set.update(tools.keys())
+    tool_names = list(tool_names_set)
+
     default_model_key = config.get("model_key")
     fallback_keys = config.get("fallback_keys")
 
@@ -47,6 +54,12 @@ def build_sql_analytics_graph(config: dict) -> Any:
     planner_model_key = config.get("planner_model_key") or default_model_key
     verifier_model_key = config.get("verifier_model_key") or default_model_key
     visualizer_model_key = config.get("visualizer_model_key") or default_model_key
+
+    # Per-node Shield key (from ArtifactGenerator: "{node_name}/{env_var_name}")
+    # If set, this overrides the default model-key-based Shield path.
+    planner_shield_key = config.get("planner_shield_key")
+    verifier_shield_key = config.get("verifier_shield_key")
+    visualizer_shield_key = config.get("visualizer_shield_key")
 
     max_retries = config.get("max_retries", 2)
     pii_masking = config.get("pii_masking", False)
@@ -122,6 +135,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
         planner_prompt=planner_prompt,
         default_model_key=planner_model_key,
         fallback_keys=fallback_keys,
+        shield_key_name=planner_shield_key,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
@@ -131,6 +145,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
         verifier_prompt=verifier_prompt,
         default_model_key=verifier_model_key,
         fallback_keys=fallback_keys,
+        shield_key_name=verifier_shield_key,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
@@ -140,18 +155,67 @@ def build_sql_analytics_graph(config: dict) -> Any:
         visualizer_sub_prompts=visualizer_sub_prompts,
         default_model_key=visualizer_model_key,
         fallback_keys=fallback_keys,
+        shield_key_name=visualizer_shield_key,
         pii_masking=pii_masking,
         anonymize_tool=anonymize_tool,
         deanonymize_tool=deanonymize_tool,
     )
 
-    # 4. Graph structure
+    # 4. Graph structure — wrap nodes in SecureNode for provenance + capability stripping
+    from contextrouter.cortex.graphs.secure_node import make_secure_node
+
     workflow = StateGraph(SqlAnalyticsState)
 
-    workflow.add_node("planner", planner)
-    workflow.add_node("execute_sql", executor)
-    workflow.add_node("verifier", verifier)
-    workflow.add_node("visualizer", visualizer)
+    # PII tools (anonymize_text, deanonymize_text, check_pii) are NOT
+    # added as execute_tools — they are internal Zero wrappers authorized
+    # via zero: permission scopes (handled by pii_masking= in make_secure_node).
+
+    def _get_tools(node_key: str, mode: str) -> list[str]:
+        return [t for t, m in node_bindings.get(node_key, {}).items() if m == mode]
+
+    workflow.add_node(
+        "planner",
+        make_secure_node(
+            "planner",
+            planner,
+            pii_masking=pii_masking,
+            model_secret_ref=planner_shield_key,
+            schema_tools=_get_tools("planner", "schema"),
+            execute_tools=_get_tools("planner", "execute"),
+        ),
+    )
+    workflow.add_node(
+        "execute_sql",
+        make_secure_node(
+            "execute_sql",
+            executor,
+            requires_llm=False,
+            schema_tools=_get_tools("tool_execution", "schema"),
+            execute_tools=_get_tools("tool_execution", "execute"),
+        ),
+    )
+    workflow.add_node(
+        "verifier",
+        make_secure_node(
+            "verifier",
+            verifier,
+            pii_masking=pii_masking,
+            model_secret_ref=verifier_shield_key,
+            schema_tools=_get_tools("verifier", "schema"),
+            execute_tools=_get_tools("verifier", "execute"),
+        ),
+    )
+    workflow.add_node(
+        "visualizer",
+        make_secure_node(
+            "visualizer",
+            visualizer,
+            pii_masking=pii_masking,
+            model_secret_ref=visualizer_shield_key,
+            schema_tools=_get_tools("visualizer", "schema"),
+            execute_tools=_get_tools("visualizer", "execute"),
+        ),
+    )
 
     workflow.set_entry_point("planner")
 

@@ -27,6 +27,7 @@ def make_verifier_node(
     verifier_prompt: str | None,
     default_model_key: str | None,
     fallback_keys: list[str] | None = None,
+    shield_key_name: str | None = None,
     pii_masking: bool = False,
     anonymize_tool: BaseTool | None = None,
     deanonymize_tool: BaseTool | None = None,
@@ -86,7 +87,7 @@ def make_verifier_node(
             messages = [SystemMessage(content=verifier_prompt), HumanMessage(content=prompt)]
 
             llm = model_registry.get_llm_with_fallback(
-                default_model_key, fallback_keys=fallback_keys
+                default_model_key, fallback_keys=fallback_keys, shield_key_name=shield_key_name
             )
 
             try:

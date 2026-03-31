@@ -351,20 +351,23 @@ async def destroy_privacy_session(session_id: str) -> str:
     return f"Session '{session_id}' destroyed. All encryption keys wiped from RAM."
 
 
-# ============================================================================
-# Auto-register tools on import
-# ============================================================================
-
-_PRIVACY_TOOLS = [
-    anonymize_text,
-    deanonymize_text,
-    check_pii,
-    apply_persona,
-    destroy_privacy_session,
+# Privacy tools are internal wrappers around the Zero service.
+# Their authorization uses the canonical zero: permission namespace,
+# NOT tool:anonymize_text — Shield issues zero:* permissions from
+# the project manifest, and we must not require Shield to know
+# about Router-internal tool names.
+_PRIVACY_TOOL_PERMISSIONS: list[tuple] = [
+    (anonymize_text, "zero:anonymize"),
+    (deanonymize_text, "zero:deanonymize"),
+    (check_pii, "zero:check_pii"),
+    (apply_persona, "zero:anonymize"),  # persona injection is part of anonymization
+    (destroy_privacy_session, "zero:audit"),  # session cleanup is an audit operation
 ]
 
-for _t in _PRIVACY_TOOLS:
-    register_tool(_t)
+_PRIVACY_TOOLS = [t for t, _ in _PRIVACY_TOOL_PERMISSIONS]
+
+for _t, _perm in _PRIVACY_TOOL_PERMISSIONS:
+    register_tool(_t, permission=_perm, scope="execute")
 
 logger.info("Registered %d ContextZero privacy tools", len(_PRIVACY_TOOLS))
 

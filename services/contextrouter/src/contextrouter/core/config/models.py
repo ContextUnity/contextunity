@@ -30,25 +30,6 @@ def _selector_factory(model: str):
     return partial(ModelSelector, model=model)
 
 
-class _ModelsGroup(BaseModel):
-    """Shared base for model-group configs (RAG, ingestion, etc.)."""
-
-    model_config = ConfigDict(extra="ignore")
-
-
-class RagModelsConfig(_ModelsGroup):
-    """Per-RAG-component model configuration (canonical)."""
-
-    intent: ModelSelector = Field(default_factory=_selector_factory("vertex/gemini-2.5-flash-lite"))
-    suggestions: ModelSelector = Field(
-        default_factory=_selector_factory("vertex/gemini-2.5-flash-lite")
-    )
-    generation: ModelSelector = Field(default_factory=_selector_factory("vertex/gemini-2.5-flash"))
-    no_results: ModelSelector = Field(
-        default_factory=_selector_factory("vertex/gemini-2.5-flash-lite")
-    )
-
-
 class ModelsConfig(BaseModel):
     # Accept both `default_llm` and canonical `default` from TOML/env.
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
@@ -60,9 +41,6 @@ class ModelsConfig(BaseModel):
     # Set via CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,google/gemini-2.5-flash"
     fallback_llms: list[str] = Field(default_factory=list)
     allow_global_fallback: bool = False
-
-    # Canonical per-component configuration:
-    rag: RagModelsConfig = Field(default_factory=RagModelsConfig)
 
 
 class LLMConfig(BaseModel):
@@ -83,15 +61,6 @@ class LLMConfig(BaseModel):
 
 class RouterConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
-
-    override_path: str | None = None
-    # Which cortex graph to run (lookup key in graph registry).
-    # Examples: "rag_retrieval", "rag_ingestion", "brain" (if you register it)
-    graph: str = "rag_retrieval"
-    # Graph assembly mode:
-    # - "agent": class-based nodes registered in `agent_registry` (default)
-    # - "direct": function-based nodes (simple flows, no agent instantiation)
-    mode: Literal["agent", "direct"] = "agent"
 
     # ── Server settings ───────────────────────────────────────────
     port: str = "50050"

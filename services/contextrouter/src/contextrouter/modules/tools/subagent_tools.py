@@ -78,6 +78,19 @@ async def spawn_subagent(
         # when the tool is called from within the dispatcher graph
         trace_id = None  # Will be set by dispatcher graph integration
         tenant_id = tenant_id or "default"
+        from contextcore.tokens import TokenBuilder
+
+        from contextrouter.cortex.runtime_context import get_current_access_token
+
+        current_token = get_current_access_token()
+        attenuated_token = None
+        if current_token:
+            attenuated_token = TokenBuilder().attenuate(
+                current_token,
+                permissions=None,
+                agent_id=f"subagent:{agent_type}",
+            )
+
         subagent_id = await spawner.spawn_subagent(
             parent_agent_id="dispatcher",
             task=task,
@@ -86,7 +99,7 @@ async def spawn_subagent(
             trace_id=trace_id,
             agent_type=agent_type,
             config={"strategy": strategy},
-            token=None,  # Spawner will fetch token from runtime context if needed
+            token=attenuated_token,
         )
 
         logger.info(

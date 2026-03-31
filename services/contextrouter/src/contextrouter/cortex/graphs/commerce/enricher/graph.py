@@ -42,33 +42,47 @@ def build_enricher_graph(config: dict) -> Any:
 
     model_key = config.get("model_key", "")
     perplexity_model = config.get("perplexity_model", "perplexity/sonar")
-    reasoning_effort = config.get("reasoning_effort", "none") or "none"
 
     if not model_key:
         logger.error("Enricher graph config missing 'model_key'")
 
     # Create nodes with config baked in (closure pattern)
     init_credentials = make_init_credentials()
-    normalize_raw = make_normalize_raw(model_key=model_key, reasoning_effort=reasoning_effort)
+    normalize_raw = make_normalize_raw()
     search_images = make_search_images()
-    generate_description = make_generate_description(model_key=perplexity_model)
-    ner_technologies = make_ner_technologies(model_key=model_key)
+    generate_description = make_generate_description()
+    ner_technologies = make_ner_technologies()
     verify_technologies_bidi = make_verify_technologies_bidi()
-    create_missing_technology_articles = make_create_missing_technology_articles(
-        model_key=model_key
-    )
-    map_attributes = make_map_attributes(model_key=model_key)
+    create_missing_technology_articles = make_create_missing_technology_articles()
+    map_attributes = make_map_attributes()
+
+    from contextrouter.cortex.graphs.secure_node import make_secure_node
 
     graph = StateGraph(ProductEnricherState)
 
-    graph.add_node("init_credentials", init_credentials)
-    graph.add_node("normalize_raw", normalize_raw)
-    graph.add_node("search_images", search_images)
-    graph.add_node("generate_description", generate_description)
-    graph.add_node("ner_technologies", ner_technologies)
-    graph.add_node("verify_technologies_bidi", verify_technologies_bidi)
-    graph.add_node("create_missing_technology_articles", create_missing_technology_articles)
-    graph.add_node("map_attributes", map_attributes)
+    secure_init = make_secure_node("init_credentials", init_credentials)
+    secure_normalize = make_secure_node("normalize_raw", normalize_raw, model_secret_ref=model_key)
+    secure_search = make_secure_node("search_images", search_images)
+    secure_desc = make_secure_node(
+        "generate_description", generate_description, model_secret_ref=perplexity_model
+    )
+    secure_ner = make_secure_node("ner_technologies", ner_technologies, model_secret_ref=model_key)
+    secure_verify = make_secure_node("verify_technologies_bidi", verify_technologies_bidi)
+    secure_create = make_secure_node(
+        "create_missing_technology_articles",
+        create_missing_technology_articles,
+        model_secret_ref=model_key,
+    )
+    secure_map = make_secure_node("map_attributes", map_attributes, model_secret_ref=model_key)
+
+    graph.add_node("init_credentials", secure_init)
+    graph.add_node("normalize_raw", secure_normalize)
+    graph.add_node("search_images", secure_search)
+    graph.add_node("generate_description", secure_desc)
+    graph.add_node("ner_technologies", secure_ner)
+    graph.add_node("verify_technologies_bidi", secure_verify)
+    graph.add_node("create_missing_technology_articles", secure_create)
+    graph.add_node("map_attributes", secure_map)
 
     graph.add_edge(START, "init_credentials")
     graph.add_edge("init_credentials", "normalize_raw")

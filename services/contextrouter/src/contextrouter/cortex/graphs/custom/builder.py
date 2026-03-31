@@ -105,10 +105,32 @@ def build_custom_graph(nodes: list[dict], edges: list[dict], config: dict) -> ob
         type_ = node_spec.get("type", "llm")
         logger.info("Adding custom node: %s (type: %s)", name, type_)
 
+        from contextrouter.cortex.graphs.secure_node import make_secure_node
+
+        model_ref = node_spec.get("model_secret_ref")
+        pii = node_spec.get("pii_masking", False)
+        tools = node_spec.get("tools", [])
+        if type_ == "tool" and node_spec.get("tool_binding"):
+            tools.append(node_spec.get("tool_binding"))
+
         if type_ == "llm":
-            graph.add_node(name, make_llm_node(node_spec, config))
+            node_func = make_secure_node(
+                name,
+                make_llm_node(node_spec, config),
+                pii_masking=pii,
+                model_secret_ref=model_ref,
+                tools=tools,
+            )
+            graph.add_node(name, node_func)
         elif type_ == "tool":
-            graph.add_node(name, make_tool_node(node_spec, config))
+            node_func = make_secure_node(
+                name,
+                make_tool_node(node_spec, config),
+                pii_masking=pii,
+                model_secret_ref=model_ref,
+                tools=tools,
+            )
+            graph.add_node(name, node_func)
         else:
             raise ValueError(f"Custom graph unsupported node type: {type_}")
 

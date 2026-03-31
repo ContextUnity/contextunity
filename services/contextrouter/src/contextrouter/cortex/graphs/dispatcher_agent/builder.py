@@ -37,16 +37,27 @@ def build_dispatcher_graph() -> StateGraph:
                              → blocked → agent (with error)
                              → end → reflect → END
     """
+
+    from contextrouter.cortex.graphs.secure_node import make_secure_node
+
     tools = discover_all_tools()
+    tool_names = [t.name for t in tools] if tools else []
     logger.info("Building dispatcher graph with %d tools", len(tools))
 
     tool_node = ToolNode(tools) if tools else None
 
     workflow = StateGraph(DispatcherState)
 
-    workflow.add_node("agent", agent_node)
+    dispatcher_model_secret = None
+
+    secure_agent = make_secure_node(
+        "agent", agent_node, execute_tools=tool_names, model_secret_ref=dispatcher_model_secret
+    )
+    secure_reflect = make_secure_node("reflect", reflect_dispatcher)
+
+    workflow.add_node("agent", secure_agent)
     workflow.add_node("security", security_guard_node)
-    workflow.add_node("reflect", reflect_dispatcher)
+    workflow.add_node("reflect", secure_reflect)
 
     if tool_node:
         workflow.add_node("tools", tool_node)

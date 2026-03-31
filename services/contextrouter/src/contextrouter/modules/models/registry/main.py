@@ -73,11 +73,35 @@ class ModelRegistry:
         # intercept and process tenant_id/shield_key_name for api_key retrieval
         tenant_id = kwargs.pop("tenant_id", None)
         if tenant_id and "api_key" not in kwargs:
-            purpose = kwargs.pop("shield_key_name", None)
-            provider = k.split("/")[0]
-            shield_path = (
-                f"{tenant_id}/api_keys/{purpose}" if purpose else f"{tenant_id}/api_keys/{provider}"
-            )
+            shield_key_name = kwargs.pop("shield_key_name", None)
+
+            # Auto-infer shield_key_name from ContextToken capabilities
+            # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
+            if not shield_key_name:
+                try:
+                    from contextrouter.cortex.runtime_context import get_current_access_token
+
+                    ctx_token = get_current_access_token()
+                    if ctx_token:
+                        prefix = f"shield:secrets:read:{tenant_id}/api_keys/"
+                        allowed_paths = [
+                            p[len(prefix) :] for p in ctx_token.permissions if p.startswith(prefix)
+                        ]
+                        if len(allowed_paths) == 1:
+                            shield_key_name = allowed_paths[0]
+                            logger.debug(
+                                "Inferred single shield_key_name from token: %s", shield_key_name
+                            )
+                        elif k in allowed_paths:
+                            shield_key_name = k
+                except Exception as e:
+                    logger.debug("Token inference failed for shield_key_name: %s", e)
+
+            # shield_key_name: per-node path suffix, e.g. "planner/CONTEXTROUTER_PLANNER_MODEL_KEY"
+            # fallback: model key itself, e.g. "openai/gpt-5-mini" — matches default/fallback storage
+            path_suffix = shield_key_name or k
+            shield_path = f"{tenant_id}/api_keys/{path_suffix}"
+
             # Try Shield first
             try:
                 from contextrouter.service.shield_client import shield_get_secret
@@ -88,19 +112,19 @@ class ModelRegistry:
             except Exception as e:
                 logger.debug("Shield lookup failed for %s: %s", shield_path, e)
 
-            # Fallback: inline secrets stored during RegisterManifest (no-Shield mode)
+            # Fallback: inline secrets (HMAC mode, same key structure)
             if "api_key" not in kwargs:
                 try:
                     from contextrouter.service.mixins.registration import _project_secrets
 
                     if tenant_id in _project_secrets:
-                        fallback_key = _project_secrets[tenant_id].get(purpose or provider)
+                        fallback_key = _project_secrets[tenant_id].get(path_suffix)
                         if fallback_key:
                             kwargs["api_key"] = fallback_key
                             logger.debug(
                                 "Using inline API key for %s/%s (no-Shield fallback)",
                                 tenant_id,
-                                purpose or provider,
+                                path_suffix,
                             )
                 except Exception:
                     pass

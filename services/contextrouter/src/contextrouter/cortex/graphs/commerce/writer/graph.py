@@ -19,10 +19,14 @@ def build_writer_graph():
     Flow:
         generate → END
     """
+    from contextrouter.cortex.graphs.secure_node import make_secure_node
+
     graph = StateGraph(WriterState)
 
     node_gen = make_generate_descriptions()
-    graph.add_node("generate", node_gen)
+    secure_gen = make_secure_node("generate", node_gen, model_secret_ref="generation_llm")
+
+    graph.add_node("generate", secure_gen)
 
     graph.add_edge(START, "generate")
     graph.add_edge("generate", END)

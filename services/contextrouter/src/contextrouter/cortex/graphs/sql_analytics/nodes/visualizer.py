@@ -75,6 +75,7 @@ def make_visualizer_node(
     visualizer_sub_prompts: dict[str, str] | None = None,
     default_model_key: str | None,
     fallback_keys: list[str] | None = None,
+    shield_key_name: str | None = None,
     pii_masking: bool = False,
     anonymize_tool: BaseTool | None = None,
     deanonymize_tool: BaseTool | None = None,
@@ -149,7 +150,7 @@ def make_visualizer_node(
             data_context = await pii.hide(data_context)
 
             llm = model_registry.get_llm_with_fallback(
-                default_model_key, fallback_keys=fallback_keys
+                default_model_key, fallback_keys=fallback_keys, shield_key_name=shield_key_name
             )
 
             try:

@@ -281,6 +281,13 @@ class RegistrationMixin:
             )
             graph_name = self._register_graph(project_id, graph_config)
 
+            # Enrich the stored config with manifest-level metadata required for execution (policies, nodes)
+            if project_id not in self._project_configs:
+                self._project_configs[project_id] = {}
+            self._project_configs[project_id]["nodes"] = graph_dict.get("nodes", [])
+            self._project_configs[project_id]["policy"] = bundle.get("policy", {})
+            self._project_configs[project_id]["tools"] = bundle.get("tools", [])
+
         await self._persist_registration(project_id, bundle)
 
         if params.hash:

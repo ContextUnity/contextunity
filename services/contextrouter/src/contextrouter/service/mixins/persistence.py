@@ -131,12 +131,6 @@ class PersistenceMixin:
                     # Re-create tools
                     registered_tools: list[str] = []
                     for tool_dict in payload.get("tools", []):
-                        execution = tool_dict.get("execution", "router-local")
-                        tool_name = tool_dict.get("name")
-                        if execution == "federated":
-                            registered_tools.append(tool_name)
-                            continue
-
                         tool_def = ToolConfig(**tool_dict)
                         tools = create_tool_from_config(
                             name=tool_def.name,
@@ -159,9 +153,17 @@ class PersistenceMixin:
                         graph_config = GraphConfig(
                             name=graph_dict["id"],
                             template=graph_dict.get("template"),
+                            nodes=graph_dict.get("nodes", []),
+                            edges=graph_dict.get("edges", []),
                             config=graph_dict.get("config", {}),
                         )
                         graph_name = self._register_graph(project_id, graph_config)
+
+                        if project_id not in self._project_configs:
+                            self._project_configs[project_id] = {}
+                        self._project_configs[project_id]["nodes"] = graph_dict.get("nodes", [])
+                        self._project_configs[project_id]["policy"] = payload.get("policy", {})
+                        self._project_configs[project_id]["tools"] = payload.get("tools", [])
 
                     logger.info(
                         "Restored project '%s': %d tools, graph=%s",

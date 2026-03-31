@@ -244,15 +244,6 @@ class Config(BaseModel):
         # Model configuration
         if llm_val := get_env("CONTEXTROUTER_DEFAULT_LLM"):
             self.models.default_llm = llm_val
-        if intent_val := get_env("CONTEXTROUTER_INTENT_LLM"):
-            self.models.rag.intent.model = intent_val
-        if suggestions_val := get_env("CONTEXTROUTER_SUGGESTIONS_LLM"):
-            self.models.rag.suggestions.model = suggestions_val
-        if generation_val := get_env("CONTEXTROUTER_GENERATION_LLM"):
-            self.models.rag.generation.model = generation_val
-        if no_results_val := get_env("CONTEXTROUTER_NO_RESULTS_LLM"):
-            self.models.rag.no_results.model = no_results_val
-
         # Fallback LLM chain - comma-separated list of model keys
         if fallback_val := get_env("CONTEXTROUTER_FALLBACK_LLMS"):
             self.models.fallback_llms = [m.strip() for m in fallback_val.split(",") if m.strip()]

@@ -13,6 +13,8 @@ from pathlib import Path
 
 from contextcore import get_context_unit_logger
 
+from contextrouter.cortex.graphs.config_resolution import get_node_manifest_config
+
 from .bidi import EnricherBiDi
 from .state import ProductEnricherState
 
@@ -50,7 +52,7 @@ def make_init_credentials():
     return init_credentials
 
 
-def make_normalize_raw(model_key: str, reasoning_effort: str):
+def make_normalize_raw():
     async def normalize_raw(state: ProductEnricherState) -> dict:
         start = time.time()
         products = state.get("dealer_products", [])
@@ -65,8 +67,11 @@ def make_normalize_raw(model_key: str, reasoning_effort: str):
 
         from contextrouter.modules.models.registry import model_registry
 
+        node_config = get_node_manifest_config(state, "normalize_raw")
+        model_name = node_config.get("model", "openai/gpt-4o-mini")
+
         llm = model_registry.create_llm(
-            model_key,
+            model_name,
             tenant_id=tenant_id,
             shield_key_name="normalizer_llm",
         )
@@ -159,7 +164,7 @@ def make_search_images():
     return search_images
 
 
-def make_generate_description(model_key: str):
+def make_generate_description():
     async def generate_description(state: ProductEnricherState) -> dict:
         start = time.time()
         products = state.get("dealer_products", [])
@@ -168,8 +173,11 @@ def make_generate_description(model_key: str):
 
         from contextrouter.modules.models.registry import model_registry
 
+        node_config = get_node_manifest_config(state, "generate_description")
+        model_name = node_config.get("model", "perplexity/sonar")
+
         llm = model_registry.create_llm(
-            model_key,
+            model_name,
             tenant_id=tenant_id,
             shield_key_name="generation_llm",
         )
@@ -270,7 +278,7 @@ def make_generate_description(model_key: str):
     return generate_description
 
 
-def make_ner_technologies(model_key: str):
+def make_ner_technologies():
     async def ner_technologies(state: ProductEnricherState) -> dict:
         start = time.time()
         tenant_id = state.get("tenant_id", "traverse")
@@ -278,8 +286,11 @@ def make_ner_technologies(model_key: str):
 
         from contextrouter.modules.models.registry import model_registry
 
+        node_config = get_node_manifest_config(state, "ner_technologies")
+        model_name = node_config.get("model", "openai/gpt-4o-mini")
+
         llm = model_registry.create_llm(
-            model_key,
+            model_name,
             tenant_id=tenant_id,
             shield_key_name="normalizer_llm",
         )
@@ -366,7 +377,7 @@ def should_create_technologies(state: ProductEnricherState) -> str:
     return "skip"
 
 
-def make_create_missing_technology_articles(model_key: str):
+def make_create_missing_technology_articles():
     async def create_missing_technology_articles(state: ProductEnricherState) -> dict:
         start = time.time()
         missing = state.get("missing_technologies", [])
@@ -375,8 +386,11 @@ def make_create_missing_technology_articles(model_key: str):
 
         from contextrouter.modules.models.registry import model_registry
 
+        node_config = get_node_manifest_config(state, "create_missing_technology_articles")
+        model_name = node_config.get("model", "openai/gpt-4o-mini")
+
         llm = model_registry.create_llm(
-            model_key,
+            model_name,
             tenant_id=tenant_id,
             shield_key_name="normalizer_llm",
         )
@@ -419,7 +433,7 @@ def make_create_missing_technology_articles(model_key: str):
     return create_missing_technology_articles
 
 
-def make_map_attributes(model_key: str):
+def make_map_attributes():
     async def map_attributes(state: ProductEnricherState) -> dict:
         start = time.time()
         tenant_id = state.get("tenant_id", "traverse")
@@ -428,8 +442,11 @@ def make_map_attributes(model_key: str):
 
         from contextrouter.modules.models.registry import model_registry
 
+        node_config = get_node_manifest_config(state, "map_attributes")
+        model_name = node_config.get("model", "openai/gpt-4o-mini")
+
         llm = model_registry.create_llm(
-            model_key,
+            model_name,
             tenant_id=tenant_id,
             shield_key_name="normalizer_llm",
         )

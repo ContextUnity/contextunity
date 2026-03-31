@@ -30,6 +30,7 @@ def make_planner_node(
     planner_prompt: str,
     default_model_key: str | None,
     fallback_keys: list[str] | None = None,
+    shield_key_name: str | None = None,
     pii_masking: bool,
     anonymize_tool: BaseTool | None,
     deanonymize_tool: BaseTool | None = None,
@@ -55,7 +56,9 @@ def make_planner_node(
             updates["_start_ts"] = time.monotonic()
 
         messages = state["messages"]
-        llm = model_registry.get_llm_with_fallback(default_model_key, fallback_keys=fallback_keys)
+        llm = model_registry.get_llm_with_fallback(
+            default_model_key, fallback_keys=fallback_keys, shield_key_name=shield_key_name
+        )
 
         # Increment retry count if returning from error or failed validation
         current_retry = state.get("retry_count", 0)

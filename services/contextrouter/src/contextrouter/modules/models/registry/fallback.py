@@ -91,24 +91,9 @@ class FallbackModel(BaseModel):
             for key in self._candidate_keys:
                 try:
                     model_kwargs = dict(self._kwargs)
-                    model_kwargs.pop("api_key_shield_path", None)  # ignore old hardcoded paths
 
                     if tenant_id:
-                        purpose = model_kwargs.get("shield_key_name")
-                        provider = key.split("/")[0] if "/" in key else key
-                        shield_path = (
-                            f"{tenant_id}/api_keys/{purpose}"
-                            if purpose
-                            else f"{tenant_id}/api_keys/{provider}"
-                        )
-                        try:
-                            from contextrouter.service.shield_client import shield_get_secret
-
-                            secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
-                            if secret_val:
-                                model_kwargs["api_key"] = secret_val
-                        except Exception as e:
-                            logger.warning("Failed to fetch API key from shield for %s: %s", key, e)
+                        model_kwargs["tenant_id"] = tenant_id
 
                     model = self._registry.create_llm(key, config=self._config, **model_kwargs)
                     self._candidates.append((key, model))

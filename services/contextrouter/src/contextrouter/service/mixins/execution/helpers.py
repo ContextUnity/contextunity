@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
-from contextcore import get_context_unit_logger
+from contextcore import ContextToken, get_context_unit_logger
 
 from contextrouter.core.registry import graph_registry
 from contextrouter.modules.observability import (
@@ -16,15 +17,6 @@ from contextrouter.service.payloads import ExecuteAgentPayload
 
 logger = get_context_unit_logger(__name__)
 
-# Permissions for internal graph tools (PII masking, etc.)
-# Router authorizes these when executing graphs — the user's token
-# doesn't need to carry them explicitly.
-_GRAPH_INTERNAL_PERMISSIONS = (
-    "tool:anonymize_text",
-    "tool:deanonymize_text",
-    "tool:check_pii",
-)
-
 
 def _resolve_tenant_id(token) -> str:
     """Derive tenant_id from token. Token is the single point of truth."""
@@ -33,36 +25,47 @@ def _resolve_tenant_id(token) -> str:
     return "default"
 
 
-def build_execution_token(token):
-    """Create an execution token augmented with graph-internal tool permissions.
+def build_execution_token(
+    token,
+    project_config: dict | None = None,
+    agent_id: str | None = None,
+    platform: str | None = None,
+):
+    """Attenuate a project token for graph execution.
 
-    The Router has already validated the user's identity and access.
-    Graphs need to call internal infrastructure tools (PII masking, etc.)
-    that the user's project token doesn't explicitly authorize.
-    We augment the token with these permissions so SecureTool checks pass.
-
-    The original token is not mutated (ContextToken is frozen).
+    Pure attenuation — NO permission augmentation.
+    The root token (minted by SDK's `mint_client_token`) already carries
+    all necessary permissions (tool:*, zero:*, shield:secrets:read).
+    This function only sets the agent_id for provenance tracking.
     """
     if token is None:
         return token
 
-    from contextcore import ContextToken
+    from contextcore.tokens import TokenBuilder
 
-    existing = set(token.permissions)
-    needed = [p for p in _GRAPH_INTERNAL_PERMISSIONS if p not in existing]
-    if not needed:
-        return token  # Already has all permissions
+    # Determine the provenance identity for this execution entry
+    effective_agent_id = f"agent:{agent_id}" if agent_id else None
 
-    return ContextToken(
-        token_id=token.token_id,
-        permissions=token.permissions + tuple(needed),
-        allowed_tenants=token.allowed_tenants,
-        exp_unix=token.exp_unix,
-        revocation_id=token.revocation_id,
-        user_id=token.user_id,
-        agent_id=token.agent_id,
-        user_namespace=token.user_namespace,
-    )
+    # If no identity to set, return token unchanged
+    if not effective_agent_id and not platform:
+        return token
+
+    # For tokens without upstream provenance, inject platform origin
+    # so the execution chain doesn't look orphaned.
+    has_provenance = bool(getattr(token, "provenance", ()))
+
+    if not has_provenance and platform:
+        # Bootstrap provenance with platform origin, then attenuate with agent_id
+        clean_platform = platform if not platform.startswith("agent:") else platform[6:]
+        token = dataclasses.replace(token, provenance=(clean_platform,))
+
+    if effective_agent_id:
+        return TokenBuilder().attenuate(
+            token,
+            agent_id=effective_agent_id,
+        )
+
+    return token
 
 
 def extract_last_user_msg(input_data: dict) -> str:
@@ -167,6 +170,8 @@ def prepare_execution(
 
     metadata["tenant_id"] = tenant_id
     metadata["agent_id"] = params.agent_id or ""
+    metadata["platform"] = metadata.get("platform") or "grpc"
+    metadata["project_config"] = project_config
     execution_input["metadata"] = metadata
 
     effective_user_id = getattr(token, "user_id", None) if token else None
@@ -242,7 +247,7 @@ async def log_execution_trace(
     *,
     auto_tracer: BrainAutoTracer,
     result: dict,
-    unit: Any,
+    token: ContextToken | None,
     tenant_id: str,
     params: ExecuteAgentPayload,
     metadata: dict,
@@ -266,7 +271,18 @@ async def log_execution_trace(
     try:
         token_usage = merge_token_usage(auto_tracer, result)
         answer_content = extract_answer(result)
-        suffix = ":stream" if stream else ""
+
+        base_prov = list(token.provenance) if token and hasattr(token, "provenance") else []
+        inner_prov = metadata.get("_inner_provenance", [])
+
+        # Accumulator stores flat strings (node:X, tool:Y:mode, scope:Z).
+        # Merge token provenance (delegation chain) with execution trace.
+        # Do not use global deduplication ('step not in provenance_flat') here,
+        # as it destroys identical scopes used by subsequent nodes. UI handles its own per-node deduplication.
+        provenance_flat = list(base_prov)
+        for step in inner_prov:
+            if isinstance(step, str):
+                provenance_flat.append(step)
 
         kwargs = {
             "tenant_id": tenant_id,
@@ -285,11 +301,8 @@ async def log_execution_trace(
             "user_query": last_user_msg,
             "final_answer": answer_content,
             "metadata": metadata,
-            "provenance": (
-                list(unit.provenance)
-                + [f"router:agent:{graph_name}{suffix}"]
-                + auto_tracer.get_provenance()
-            ),
+            "provenance": provenance_flat,
+            "provenances": [],
             "security_flags": {
                 "shield_enabled": guard_result is not None,
                 **(
