@@ -386,3 +386,33 @@ class TestTokenEdgeCases:
         token = ContextToken(token_id="empty", permissions=())
         scopes = SecurityScopes(write=["write:data"])
         assert not token.can_write(scopes)
+
+    def test_mint_root_populates_provenance(self) -> None:
+        """Test minting a root token correctly sets initial agent provenance."""
+        builder = TokenBuilder()
+        token = builder.mint_root(user_ctx={}, permissions=["router:execute"], ttl_s=3600, agent_id="test_agent")
+        assert token.provenance == ("*test_agent",)
+
+        token_default = builder.mint_root(
+            user_ctx={},
+            permissions=[],
+            ttl_s=3600,
+        )
+        assert token_default.provenance == ("*system",)
+
+    def test_attenuate_appends_provenance(self) -> None:
+        """Test attenuation correctly appends the delegation chain to provenance."""
+        builder = TokenBuilder()
+        root_token = builder.mint_root(
+            user_ctx={}, permissions=["router:execute", "brain:write"], ttl_s=3600, agent_id="router_agent"
+        )
+        assert root_token.provenance == ("*router_agent",)
+
+        # Attenuating without changing agent_id does NOT append to provenance
+        same_agent = builder.attenuate(root_token, permissions=["brain:write"])
+        assert same_agent.provenance == ("*router_agent",)
+
+        # Changing agent_id DOES append to provenance
+        delegated_token = builder.attenuate(root_token, permissions=["brain:write"], agent_id="tool_agent")
+        assert delegated_token.provenance == ("*router_agent", ">tool_agent")
+        assert delegated_token.agent_id == "tool_agent"

@@ -179,6 +179,56 @@ class TestPermissionEnforcement:
         finally:
             _reset_token(ref)
 
+    def test_tool_execution_logs_provenance(self, secure_wrapped):
+        """Execution appends flat provenance trail (prefix:name:mode) via runtime_context."""
+        from contextrouter.cortex.runtime_context import (
+            get_accumulated_provenance,
+            init_provenance_accumulator,
+            reset_provenance_accumulator,
+        )
+
+        token = _make_token(
+            permissions=(
+                "tool:raw_dummy",
+                "tool:raw_dummy:read",
+            )
+        )
+        ref = _set_token(token)
+        # We must initialize the accumulator context to capture provenance
+        accum_ref = init_provenance_accumulator()
+
+        try:
+            secure_wrapped._run(query="provenance")
+            history = get_accumulated_provenance()
+            assert len(history) == 1
+            assert history[0] == "tool:raw_dummy:read"  # extracted read scope from token
+        finally:
+            reset_provenance_accumulator(accum_ref)
+            _reset_token(ref)
+
+    def test_tool_execution_logs_federated_provenance(self, raw_tool):
+        """Execution appends federated provenance if federated tag is present."""
+        from contextrouter.cortex.runtime_context import (
+            get_accumulated_provenance,
+            init_provenance_accumulator,
+            reset_provenance_accumulator,
+        )
+
+        raw_tool.tags = ["federated"]
+        federated_secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy")
+
+        token = _make_token(permissions=("tool:raw_dummy", "tool:raw_dummy:execute"))
+        ref = _set_token(token)
+        accum_ref = init_provenance_accumulator()
+
+        try:
+            federated_secure._run(query="provenance")
+            history = get_accumulated_provenance()
+            assert "federated_tool:raw_dummy:execute" in history
+        finally:
+            reset_provenance_accumulator(accum_ref)
+            _reset_token(ref)
+
 
 # ─── Test: Async Enforcement ───
 

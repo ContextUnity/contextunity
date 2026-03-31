@@ -97,6 +97,7 @@ async def test_register_manifest_success(nszu_bundle):
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
         patch("contextcore.discovery.verify_project_owner", return_value=True),
         patch("contextcore.discovery.register_project"),
+        patch("contextcore.token_utils.verify_token_string", return_value=_make_mock_token()),
     ):
         response = await service.RegisterManifest(request=MagicMock(), context=_make_context())
 
@@ -162,6 +163,7 @@ async def test_register_manifest_prefers_stored_secret_over_bundle_secret(nszu_b
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
         patch("contextcore.discovery.verify_project_owner", return_value=True),
         patch("contextcore.discovery.register_project"),
+        patch("contextcore.token_utils.verify_token_string", return_value=_make_mock_token()),
     ):
         response = await service.RegisterManifest(
             request=MagicMock(),
