@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
 
+from contextrouter.cortex.graphs.config_resolution import get_node_attr
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
     acc_tokens,
     extract_json,
@@ -92,7 +93,7 @@ def make_verifier_node(
 
             try:
                 project_config = metadata.get("project_config", {})
-                prompt_version = project_config.get("verifier_prompt_version")
+                prompt_version = get_node_attr(project_config, "verifier", "prompt_version")
                 response, usage = await invoke_model(
                     llm, messages, config=config, prompt_version=prompt_version
                 )

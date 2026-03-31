@@ -93,32 +93,27 @@ def _sign_prompt_integrity(
     backend = HmacBackend(project_id, project_secret)
     signed_count = 0
 
-    # Scan all config keys to pre-compute hashes at bootstrap
-    for key, prompt_val in list(config.items()):
-        if key.endswith("_prompt") and isinstance(prompt_val, str):
-            base_key = key[:-7]  # remove '_prompt'
-            pv_key = f"{base_key}_prompt_version"
-            sig_key = f"{base_key}_prompt_signature"
+    # Pre-compute hashes and signatures directly into the node object
+    for node in nodes:
+        node_name = node.get("name")
+        if not node_name:
+            continue
 
-            config[pv_key] = compute_prompt_version(prompt_val)
-            config[sig_key] = sign_prompt(prompt_val, backend)
+        # Single prompts
+        prompt_key = f"{node_name}_prompt"
+        if prompt_key in config and isinstance(config[prompt_key], str):
+            prompt_val = config[prompt_key]
+            node["prompt_version"] = compute_prompt_version(prompt_val)
+            node["prompt_signature"] = sign_prompt(prompt_val, backend)
             signed_count += 1
 
-            # Also inject into specific nodes if it matches `{node_name}_prompt` exactly (for legacy)
-            for node in nodes:
-                if node.get("name") == base_key:
-                    node["prompt_version"] = config[pv_key]
-                    node["prompt_signature"] = config[sig_key]
-
-        elif key.endswith("_sub_prompts") and isinstance(prompt_val, dict):
-            # For prompt_variants_ref mapped dictionaries (e.g. {"report": "...", "table": "..."})
-            base_key = key[:-12]  # remove '_sub_prompts'
-            for sub_key, sub_text in prompt_val.items():
+        # Variants map
+        sub_prompts_key = f"{node_name}_sub_prompts"
+        if sub_prompts_key in config and isinstance(config[sub_prompts_key], dict):
+            node["prompt_variants_versions"] = {}
+            for sub_key, sub_text in config[sub_prompts_key].items():
                 if isinstance(sub_text, str):
-                    pv_key = f"{base_key}_{sub_key}_prompt_version"
-                    sig_key = f"{base_key}_{sub_key}_prompt_signature"
-                    config[pv_key] = compute_prompt_version(sub_text)
-                    config[sig_key] = sign_prompt(sub_text, backend)
+                    node["prompt_variants_versions"][sub_key] = compute_prompt_version(sub_text)
                     signed_count += 1
 
     if signed_count:

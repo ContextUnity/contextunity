@@ -40,7 +40,7 @@ def nszu_bundle() -> dict:
             "id": "nszu",
             "template": "sql_analytics",
             "config": {
-                "system_prompt": "You are 医療 analyst",
+                "planner_prompt": "You are 医療 analyst",
             },
         },
         "tools": [

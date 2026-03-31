@@ -24,6 +24,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
 
+from contextrouter.cortex.graphs.config_resolution import get_node_attr, get_node_config
 from contextrouter.cortex.graphs.sql_analytics.helpers import (
     acc_tokens,
     extract_json,
@@ -154,6 +155,7 @@ def make_visualizer_node(
             )
 
             try:
+                project_config = metadata.get("project_config", {})
                 if use_parallel:
                     comps, usage = await _parallel_path(
                         llm,
@@ -162,7 +164,7 @@ def make_visualizer_node(
                         rows,
                         columns,
                         config=config,
-                        project_config=metadata.get("project_config", {}),
+                        project_config=project_config,
                     )
                 else:
                     comps, usage = await _single_path(
@@ -171,8 +173,8 @@ def make_visualizer_node(
                         data_context,
                         rows,
                         config=config,
-                        prompt_version=metadata.get("project_config", {}).get(
-                            "visualizer_prompt_version"
+                        prompt_version=get_node_attr(
+                            project_config, "visualizer", "prompt_version"
                         ),
                     )
 
@@ -237,19 +239,22 @@ async def _parallel_path(
     project_config: dict[str, Any],
 ) -> tuple[list[dict], dict]:
     """Parallel LLM calls path — runs report/table/chart concurrently."""
+    visualizer_node = get_node_config(project_config, "visualizer")
+    variants_versions = visualizer_node.get("prompt_variants_versions", {})
+
     # Determine which sub-calls to run and grab their pre-computed bootstrap hashes
     tasks: dict[str, tuple[str, str | None]] = {
-        "report": (sub_prompts["report"], project_config.get("visualizer_report_prompt_version"))
+        "report": (sub_prompts["report"], variants_versions.get("report"))
     }
     if _needs_table(rows) and "table" in sub_prompts:
         tasks["table"] = (
             sub_prompts["table"],
-            project_config.get("visualizer_table_prompt_version"),
+            variants_versions.get("table"),
         )
     if _needs_chart(rows, columns) and "chart" in sub_prompts:
         tasks["chart"] = (
             sub_prompts["chart"],
-            project_config.get("visualizer_chart_prompt_version"),
+            variants_versions.get("chart"),
         )
 
     results = await _run_parallel_calls(llm, tasks, data_context, config)

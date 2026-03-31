@@ -17,6 +17,7 @@ from typing import Any
 from contextcore import get_context_unit_logger
 from langgraph.graph import END, StateGraph
 
+from contextrouter.cortex.graphs.config_resolution import get_node_attr, make_shield_path
 from contextrouter.cortex.graphs.sql_analytics.nodes import (
     make_execute_node,
     make_planner_node,
@@ -51,15 +52,18 @@ def build_sql_analytics_graph(config: dict) -> Any:
     fallback_keys = config.get("fallback_keys")
 
     # Per-node model overrides (falls back to default)
-    planner_model_key = config.get("planner_model_key") or default_model_key
-    verifier_model_key = config.get("verifier_model_key") or default_model_key
-    visualizer_model_key = config.get("visualizer_model_key") or default_model_key
+    planner_model_key = get_node_attr(config, "planner", "model", default_model_key)
+    verifier_model_key = get_node_attr(config, "verifier", "model", default_model_key)
+    visualizer_model_key = get_node_attr(config, "visualizer", "model", default_model_key)
 
-    # Per-node Shield key (from ArtifactGenerator: "{node_name}/{env_var_name}")
-    # If set, this overrides the default model-key-based Shield path.
-    planner_shield_key = config.get("planner_shield_key")
-    verifier_shield_key = config.get("verifier_shield_key")
-    visualizer_shield_key = config.get("visualizer_shield_key")
+    # Compute Shield key from node's model_secret_ref, if it exists
+    planner_secret = get_node_attr(config, "planner", "model_secret_ref")
+    verifier_secret = get_node_attr(config, "verifier", "model_secret_ref")
+    visualizer_secret = get_node_attr(config, "visualizer", "model_secret_ref")
+
+    planner_shield_key = make_shield_path("planner") if planner_secret else None
+    verifier_shield_key = make_shield_path("verifier") if verifier_secret else None
+    visualizer_shield_key = make_shield_path("visualizer") if visualizer_secret else None
 
     max_retries = config.get("max_retries", 2)
     pii_masking = config.get("pii_masking", False)
@@ -180,7 +184,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
             planner,
             pii_masking=pii_masking,
             model_secret_ref=planner_shield_key,
-            prompt_signature=config.get("planner_prompt_signature"),
+            prompt_signature=get_node_attr(config, "planner", "prompt_signature"),
             schema_tools=_get_tools("planner", "schema"),
             execute_tools=_get_tools("planner", "execute"),
         ),
@@ -202,7 +206,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
             verifier,
             pii_masking=pii_masking,
             model_secret_ref=verifier_shield_key,
-            prompt_signature=config.get("verifier_prompt_signature"),
+            prompt_signature=get_node_attr(config, "verifier", "prompt_signature"),
             schema_tools=_get_tools("verifier", "schema"),
             execute_tools=_get_tools("verifier", "execute"),
         ),
@@ -214,7 +218,7 @@ def build_sql_analytics_graph(config: dict) -> Any:
             visualizer,
             pii_masking=pii_masking,
             model_secret_ref=visualizer_shield_key,
-            prompt_signature=config.get("visualizer_prompt_signature"),
+            prompt_signature=get_node_attr(config, "visualizer", "prompt_signature"),
             schema_tools=_get_tools("visualizer", "schema"),
             execute_tools=_get_tools("visualizer", "execute"),
         ),

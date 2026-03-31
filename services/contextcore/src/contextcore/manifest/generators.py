@@ -57,24 +57,9 @@ class ArtifactGenerator:
             for node in router.graph.nodes:
                 node_name = node.name
 
-                # Model key: planner_model_key, verifier_model_key, etc.
-                if node.model:
-                    graph_config[f"{node_name}_model_key"] = node.model
-
-                # Shield key: per-node path suffix for secret lookup
-                # e.g. planner_shield_key = "planner/model_secret_ref"
-                if node.model_secret_ref:
-                    graph_config[f"{node_name}_shield_key"] = f"{node_name}/model_secret_ref"
-
                 # PII masking — if ANY node enables it, graph gets pii_masking=True
                 if node.pii_masking:
                     graph_config["pii_masking"] = True
-
-                # Prompt integrity — pass-through from SDK bootstrap signing
-                if node.prompt_signature:
-                    graph_config[f"{node_name}_prompt_signature"] = node.prompt_signature
-                if node.prompt_version:
-                    graph_config[f"{node_name}_prompt_version"] = node.prompt_version
 
                 # Tool binding for tool nodes
                 if node.tool_binding:

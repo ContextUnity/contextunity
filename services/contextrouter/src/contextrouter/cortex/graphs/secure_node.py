@@ -72,15 +72,15 @@ def make_secure_node(
             metadata = state.get("metadata", {})
             project_config = metadata.get("project_config", {})
 
-            # For dynamic resolution we look up what the generator computed in `node_tool_bindings`
-            nodes = project_config.get("nodes", [])
-            for node in nodes:
-                if node.get("name") == node_name:
-                    dynamic_secret_ref = node.get("model_secret_ref")
-                    dynamic_pii_masking = node.get("pii_masking")
-                    if "type" in node:
-                        actual_requires_llm = node.get("type") == "llm"
-                    break
+            # Resolve node-level overrides from the structured manifest
+            from contextrouter.cortex.graphs.config_resolution import get_node_config
+
+            node_cfg = get_node_config(project_config, node_name)
+            if node_cfg:
+                dynamic_secret_ref = node_cfg.get("model_secret_ref")
+                dynamic_pii_masking = node_cfg.get("pii_masking")
+                if "type" in node_cfg:
+                    actual_requires_llm = node_cfg.get("type") == "llm"
 
             # Permissions stay canonical: tool:name:mode — never federated_tool: in permissions.
             # The federated distinction is a provenance/observability concern only.
@@ -153,16 +153,17 @@ def make_secure_node(
 
         metadata = state.get("metadata", {})
         project_config = metadata.get("project_config", {})
+        from contextrouter.cortex.graphs.config_resolution import get_node_attr
 
         # Dynamic resolution: prefer manifest config over build-time parameter
-        actual_signature = project_config.get(f"{node_name}_prompt_signature") or prompt_signature
+        actual_signature = get_node_attr(
+            project_config, node_name, "prompt_signature", prompt_signature
+        )
         if not actual_signature:
             return
 
         # Resolve the actual prompt text (same key convention as graph builder)
-        prompt_text = project_config.get(f"{node_name}_prompt") or project_config.get(
-            "system_prompt"
-        )
+        prompt_text = project_config.get(f"{node_name}_prompt")
         if not prompt_text:
             return
 
