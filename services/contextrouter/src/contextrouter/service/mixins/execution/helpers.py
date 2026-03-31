@@ -224,6 +224,9 @@ def prepare_execution(
     execution_input["metadata"] = metadata
 
     effective_user_id = getattr(token, "user_id", None) if token else None
+    if not effective_user_id:
+        effective_user_id = metadata.get("user_id")
+
     if effective_user_id:
         metadata["user_id"] = effective_user_id
 
