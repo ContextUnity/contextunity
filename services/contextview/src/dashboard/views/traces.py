@@ -299,6 +299,19 @@ def trace_detail(request, trace_id):
             return total_steps, agg_tokens, agg_usd
 
         if isinstance(nested_steps, list):
+            _seen = set()
+            _iters = 1
+            for step in nested_steps:
+                s_name = step.get("node") or step.get("name") or step.get("tool") or ""
+                if s_name:
+                    if s_name in _seen:
+                        _iters += 1
+                        _seen = {s_name}
+                    else:
+                        _seen.add(s_name)
+
+            trace["iterations"] = max(trace.get("iterations", 0), _iters)
+
             total_count, total_tok, total_usd = enrich_steps(nested_steps)
             trace["total_steps"] = total_count
             trace["total_tokens"] = total_tok
