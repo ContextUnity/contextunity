@@ -126,6 +126,10 @@ class SharedConfig(BaseModel):
         default=None,
         description="Langfuse project ID",
     )
+    langfuse_host: Optional[str] = Field(
+        default="https://cloud.langfuse.com",
+        description="Langfuse host URL",
+    )
 
     # TLS configurations
     tls_enabled: bool = Field(
@@ -261,6 +265,7 @@ def load_shared_config_from_env() -> SharedConfig:
         cu_platform=os.getenv("CU_PLATFORM"),
         langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in ("true", "1", "yes", "on"),
         langfuse_project_id=os.getenv("LANGFUSE_PROJECT_ID"),
+        langfuse_host=os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com"),
         tls_enabled=os.getenv("GRPC_TLS_ENABLED", "false").lower() in ("true", "1", "yes", "on"),
         tls_ca_cert=os.getenv("GRPC_TLS_CA_CERT"),
         tls_client_cert=os.getenv("GRPC_TLS_CLIENT_CERT"),

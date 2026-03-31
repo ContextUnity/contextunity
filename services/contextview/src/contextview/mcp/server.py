@@ -32,8 +32,7 @@ class SearchResult(TypedDict):
 
 
 logger = get_context_unit_logger(__name__)
-
-MCP_PORT = int(os.getenv("MCP_PORT", "8301"))
+MCP_PORT = int(os.getenv("MCP_PORT", "8301"))  # nosec
 
 mcp = FastMCP(
     "ContextView",

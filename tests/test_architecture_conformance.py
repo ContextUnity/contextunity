@@ -31,6 +31,7 @@ SERVICE_NAMES = [
     "contextcore",
     "contextrouter",
     "contextshield",
+    "contextview",
     "contextworker",
 ]
 

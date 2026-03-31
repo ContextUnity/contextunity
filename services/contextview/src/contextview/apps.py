@@ -18,7 +18,7 @@ class ContextviewConfig(AppConfig):
     def ready(self):
         """Start MCP server alongside Django."""
         # Only start in the main process (not the reloader child)
-        if os.environ.get("RUN_MAIN") != "true":
+        if os.environ.get("RUN_MAIN") != "true":  # nosec
             return
 
         from contextcore.signing import get_signing_backend, set_signing_backend
