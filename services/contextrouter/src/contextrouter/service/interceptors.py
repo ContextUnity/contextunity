@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from contextcore.permissions import Permissions
 from contextcore.security import ServicePermissionInterceptor
-from contextcore.security.interceptors import _extract_rpc_name
 
 # ── RPC → Permission mapping ──────────────────────────────────
 
@@ -46,14 +45,6 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
             service_name="Router",
             shield_url=shield_url,
         )
-        self._bootstrap_rpcs = {"RegisterManifest"}
-
-    async def intercept_service(self, continuation, handler_call_details):
-        """Let registration handlers perform bootstrap-aware verification."""
-        rpc_name = _extract_rpc_name(handler_call_details.method or "")
-        if rpc_name in self._bootstrap_rpcs:
-            return await continuation(handler_call_details)
-        return await super().intercept_service(continuation, handler_call_details)
 
 
 __all__ = [

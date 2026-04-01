@@ -232,9 +232,11 @@ async def reflect_dispatcher(state: DispatcherState) -> DispatcherStateUpdate:
             len(steps),
         )
     except Exception as e:
-        detail = e.details() if hasattr(e, "details") else str(e)
-        code = e.code() if hasattr(e, "code") else ""
-        logger.error("Brain trace failed [%s]: %s", code or type(e).__name__, detail)
+        detail_attr = getattr(e, "details", None)
+        detail = detail_attr() if callable(detail_attr) else str(detail_attr or e)
+        code_attr = getattr(e, "code", None)
+        code = code_attr() if callable(code_attr) else str(code_attr or type(e).__name__)
+        logger.error("Brain trace failed [%s]: %s", code, detail)
 
     return {}
 

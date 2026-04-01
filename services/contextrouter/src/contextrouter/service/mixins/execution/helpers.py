@@ -34,9 +34,10 @@ def build_execution_token(
     """Attenuate a project token for graph execution.
 
     Pure attenuation — NO permission augmentation.
-    The root token (minted by SDK's `mint_client_token`) already carries
-    all necessary permissions (tool:*, zero:*, shield:secrets:read).
-    This function only sets the agent_id for provenance tracking.
+    The root token (minted by SDK's `mint_client_token`) carries
+    scopes needed by SecureNode/SecureTool (tool:*, shield:secrets:read,
+    zero:*, graph:*). This function only sets the agent_id for
+    provenance tracking.
     """
     if token is None:
         return token
@@ -252,8 +253,6 @@ def prepare_execution(
     execution_input["metadata"] = metadata
 
     effective_user_id = getattr(token, "user_id", None) if token else None
-    if not effective_user_id:
-        effective_user_id = metadata.get("user_id")
 
     if effective_user_id:
         metadata["user_id"] = effective_user_id
@@ -340,15 +339,18 @@ async def log_execution_trace(
     stream: bool = False,
     error: str = "",
 ) -> None:
-    """Log execution trace to Brain via the log_execution_trace tool."""
-    import contextrouter.modules.tools.brain_trace_tools  # noqa
-    from contextrouter.modules.tools import get_tool
+    """Log execution trace to Brain via brain_trace_tools.
 
-    trace_tool = get_tool("log_execution_trace")
-    if not trace_tool:
-        return
-
+    Calls the underlying async function directly (not via LangChain ainvoke)
+    because this is an infrastructure call — LangChain schema validation on
+    TypedDict annotations (ToolCallSummary, TotalTokenUsage) causes
+    ``'dict' object is not callable`` errors.
+    """
     try:
+        from contextrouter.modules.tools.brain_trace_tools import (
+            log_execution_trace as _trace_fn,
+        )
+
         token_usage = merge_token_usage(auto_tracer, result)
         answer_content = extract_answer(result)
 
@@ -371,58 +373,34 @@ async def log_execution_trace(
                 {"tool": "graph_failure", "status": "error", "timing_ms": wall_ms, "result": error}
             )
 
-        kwargs = {
-            "tenant_id": tenant_id,
-            "agent_id": params.agent_id or "",
-            "session_id": metadata.get("session_id", ""),
-            "user_id": effective_user_id or "",
-            "graph_name": graph_name,
-            "tool_calls": auto_tracer.get_tool_calls_summary(),
-            "token_usage": token_usage,
-            "timing_ms": wall_ms,
-            "steps": steps_list,
-            "platform": metadata.get("platform", ""),
-            "model_key": metadata.get("model_key", ""),
-            "iterations": 1,
-            "message_count": len(execution_input.get("messages", [])),
-            "user_query": last_user_msg,
-            "final_answer": answer_content,
-            "metadata": _clean_for_trace(metadata),
-            "provenance": provenance_flat,
-            "provenances": [],
-            "security_flags": {
-                "shield_enabled": guard_result is not None,
-                **(
-                    {
-                        "error": error,
-                    }
-                    if error
-                    else {}
-                ),
-            }
-            if last_user_msg or error
-            else {},
-        }
+        # Pre-compute security flags to avoid inline conditional expression
+        sec_flags: dict = {}
+        if last_user_msg or error:
+            sec_flags["shield_enabled"] = guard_result is not None
+            if error:
+                sec_flags["error"] = error
 
-        from contextcore import ContextToken
-
-        from contextrouter.cortex.runtime_context import (
-            reset_current_access_token as _reset,
-        )
-        from contextrouter.cortex.runtime_context import (
-            set_current_access_token as _set,
-        )
-
-        admin_token = ContextToken(
-            token_id="internal-trace",  # nosec B106 — service identity, not a password
-            permissions=("admin", "tool:log_execution_trace"),
-            allowed_tenants=(tenant_id,),
+        # Call the underlying coroutine directly — bypasses LangChain @tool
+        # schema validation which fails on TypedDict annotations.
+        await _trace_fn.coroutine(
+            tenant_id=tenant_id,
+            agent_id=params.agent_id or "",
+            session_id=metadata.get("session_id", ""),
             user_id=effective_user_id or "",
+            graph_name=graph_name,
+            tool_calls=auto_tracer.get_tool_calls_summary(),
+            token_usage=token_usage,
+            timing_ms=wall_ms,
+            steps=steps_list,
+            platform=metadata.get("platform", ""),
+            model_key=metadata.get("model_key", ""),
+            iterations=1,
+            message_count=len(execution_input.get("messages", [])),
+            user_query=last_user_msg,
+            final_answer=answer_content,
+            metadata=_clean_for_trace(metadata),
+            provenance=provenance_flat,
+            security_flags=sec_flags,
         )
-        ref = _set(admin_token)
-        try:
-            await trace_tool.ainvoke(kwargs)
-        finally:
-            _reset(ref)
     except Exception as tr_err:
-        logger.warning("AutoTracer failed to log execution: %s", tr_err)
+        logger.warning("AutoTracer failed to log execution: %s", tr_err, exc_info=True)
