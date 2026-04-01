@@ -204,41 +204,9 @@ class TokenBuilder:
             exp_unix = min(exp_unix or (time.time() + ttl_s), time.time() + ttl_s)
 
         if permissions is not None:
-            requested = tuple(permissions)
-            # ── Real attenuation: child ⊆ parent (expanded) ──
-            from .permissions.inheritance import expand_permissions
+            from .permissions.validation import validate_attenuation_permissions
 
-            parent_expanded = frozenset(expand_permissions(token.permissions))
-            child_expanded = frozenset(expand_permissions(requested))
-            excess = set(child_expanded - parent_expanded)
-
-            if excess:
-                unauthorized = set()
-                for perm in excess:
-                    parts = perm.split(":")
-                    if len(parts) >= 2:
-                        prefix = parts[0]
-                        if f"{prefix}:*" in parent_expanded:
-                            continue
-
-                        # Hierarchical sub-scope: parent a:b:c covers child a:b:c:d:e.
-                        # Check all prefix segments from broadest to narrowest.
-                        allowed = False
-                        for depth in range(2, len(parts)):
-                            ancestor = ":".join(parts[:depth])
-                            if ancestor in parent_expanded:
-                                allowed = True
-                                break
-                        if allowed:
-                            continue
-
-                    unauthorized.add(perm)
-
-                if unauthorized:
-                    raise PermissionError(
-                        f"Attenuation violation: requested permissions exceed parent scope: {sorted(unauthorized)}. Parent had: {sorted(parent_expanded)}"
-                    )
-            perms = requested
+            perms = validate_attenuation_permissions(token.permissions, tuple(permissions))
         else:
             perms = token.permissions
 

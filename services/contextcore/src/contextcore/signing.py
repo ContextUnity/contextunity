@@ -156,14 +156,30 @@ class SessionTokenBackend:
         return [("authorization", f"Bearer {self._token}")]
 
     def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
-        """Create metadata for token. In Enterprise mode, we just propagate the SessionToken
-        unless the token is already a pre-serialized string.
+        """Create gRPC metadata with dual headers for Enterprise mode.
+
+        - ``authorization``: Ed25519 SessionToken (project-level authn)
+        - ``x-context-token``: HMAC-signed per-request ContextToken (user identity)
+
+        The interceptor verifies ``authorization`` for project auth, then
+        parses ``x-context-token`` for user identity — eliminating the need
+        for unsigned metadata fallbacks.
         """
         if isinstance(token, str):
             if not token.startswith("Bearer "):
                 return [("authorization", f"Bearer {token}")]
             return [("authorization", token)]
-        return self.get_auth_metadata()
+
+        # Project-level SessionToken in authorization header
+        metadata = self.get_auth_metadata()
+
+        # Per-request ContextToken (carries user_id) signed via HMAC
+        from contextcore.token_utils.serialization import serialize_token
+
+        user_token_str = serialize_token(token, backend=self._hmac_backend)
+        metadata.append(("x-context-token", user_token_str))
+
+        return metadata
 
     def update_token(self, new_token: str, new_kid: str, expires_at: float) -> None:
         self._token = new_token

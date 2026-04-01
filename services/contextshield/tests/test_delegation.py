@@ -123,7 +123,7 @@ class TestDelegationChain:
         assert chain.verify(worker_token, verifier=verifier) is True
 
     def test_expansion_clamped(self, signer, verifier) -> None:
-        """Attempting to expand permissions is silently clamped."""
+        """Attempting to expand permissions raises an explicit PermissionError."""
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read"],
@@ -131,13 +131,11 @@ class TestDelegationChain:
             ttl=3600,
         )
         # Try to add a permission that root doesn't have
-        attenuated = chain.attenuate(
-            root,
-            permissions=["brain:read", "admin:write"],  # admin:write not in root!
-        )
-        # Should be clamped to just brain:read
-        assert attenuated.effective_permissions == ("brain:read",)
-        assert chain.verify(attenuated, verifier=verifier) is True
+        with pytest.raises(PermissionError, match="Delegation violation: requested permissions exceed parent scope"):
+            chain.attenuate(
+                root,
+                permissions=["brain:read", "admin:write"],  # admin:write not in root!
+            )
 
     def test_serialization_roundtrip(self, signer, verifier) -> None:
         """Chain serializes and deserializes correctly."""

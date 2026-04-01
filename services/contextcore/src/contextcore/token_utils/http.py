@@ -63,7 +63,12 @@ def extract_token_from_http_request(request) -> Optional[ContextToken]:
                     return ContextToken(
                         token_id=token_data.get("token_id", ""),
                         permissions=tuple(token_data.get("permissions", [])),
+                        allowed_tenants=tuple(token_data.get("allowed_tenants", [])),
                         exp_unix=token_data.get("exp_unix"),
+                        user_id=token_data.get("user_id"),
+                        user_namespace=token_data.get("user_namespace"),
+                        agent_id=token_data.get("agent_id", ""),
+                        provenance=tuple(token_data.get("provenance", [])),
                     )
                 elif isinstance(token_data, ContextToken):
                     return token_data

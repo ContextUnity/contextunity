@@ -220,7 +220,15 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler]],
         handler_call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler:
-        """Intercept incoming gRPC calls for permission validation."""
+        """Intercept incoming gRPC calls for permission validation.
+
+        Dual-header flow (Enterprise mode with SessionTokenBackend):
+          - ``authorization``: Ed25519 SessionToken → project-level authn + permission check
+          - ``x-context-token``: HMAC ContextToken → per-request user identity
+
+        Single-header flow (HMAC mode):
+          - ``authorization``: HMAC ContextToken → both authn and user identity
+        """
         method = handler_call_details.method or ""
 
         # Skip health checks / reflection
@@ -230,11 +238,18 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         rpc_name = _extract_rpc_name(method)
         metadata = dict(handler_call_details.invocation_metadata or [])
 
-        token_str = metadata.get("x-context-token", "").strip()
-        if not token_str:
-            auth = metadata.get("authorization", "")
-            if auth.startswith("Bearer "):
-                token_str = auth[7:].strip()
+        # ── Extract token strings ─────────────────────────────────
+        # Primary: authorization header (project auth / single-header)
+        auth_token_str = ""
+        auth = metadata.get("authorization", "")
+        if auth.startswith("Bearer "):
+            auth_token_str = auth[7:].strip()
+
+        # Secondary: x-context-token (user identity in dual-header mode)
+        user_token_str = metadata.get("x-context-token", "").strip()
+
+        # Pick the primary token string for auth/permission verification
+        token_str = auth_token_str or user_token_str
 
         # Build Verifier Backend & Verify Token
         token: ContextToken | None = None
@@ -343,6 +358,33 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             token.token_id if token else "anonymous",
         )
 
+        # ── User identity enrichment from x-context-token ─────────
+        # In dual-header mode (Enterprise), the primary token (SessionToken)
+        # has no user_id. If x-context-token is present and different from
+        # the auth token, verify it and extract user identity.
+        user_identity_token: ContextToken | None = None
+        if token is not None and user_token_str and auth_token_str and user_token_str != auth_token_str:
+            user_id_from_auth = getattr(token, "user_id", None)
+            if not user_id_from_auth or user_id_from_auth == "system":
+                from ..token_utils import verify_token_string
+
+                user_backend = await self._build_verifier_backend(user_token_str)
+                if user_backend:
+                    try:
+                        user_identity_token = verify_token_string(user_token_str, user_backend)
+                        if user_identity_token and user_identity_token.user_id:
+                            logger.debug(
+                                "%s: enriched user identity from x-context-token: user_id=%s",
+                                self._service_name,
+                                user_identity_token.user_id,
+                            )
+                    except Exception as e:
+                        logger.warning(
+                            "%s: failed to verify x-context-token for user identity: %s",
+                            self._service_name,
+                            e,
+                        )
+
         # ── Set verified auth context for downstream handlers ─────
         if token is not None and token_str:
             from ..authz.context import VerifiedAuthContext, set_auth_context
@@ -353,8 +395,20 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             if len(parts) == 3 and ":" in parts[0]:
                 project_id = parts[0].split(":", 1)[0]
 
+            # If we have a verified user identity token, build the auth context
+            # with user_id from that token (cryptographically proven, not metadata)
+            effective_token = token
+            if user_identity_token and user_identity_token.user_id:
+                import dataclasses
+
+                effective_token = dataclasses.replace(
+                    token,
+                    user_id=user_identity_token.user_id,
+                    user_namespace=user_identity_token.user_namespace,
+                )
+
             auth_ctx = VerifiedAuthContext.from_token(
-                token,
+                effective_token,
                 token_str,
                 project_id=project_id,
             )

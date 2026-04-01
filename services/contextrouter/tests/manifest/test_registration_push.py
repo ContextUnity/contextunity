@@ -55,7 +55,6 @@ def nszu_bundle() -> dict:
         "policy": {
             "allowed_tools": ["execute_medical_sql"],
         },
-        "project_secret": "bootstrap-secret",
     }
 
 
@@ -144,33 +143,36 @@ async def test_register_manifest_hash_match(nszu_bundle):
 
 
 @pytest.mark.asyncio
-async def test_register_manifest_prefers_stored_secret_over_bundle_secret(nszu_bundle, monkeypatch):
+async def test_register_manifest_rejects_bundle_with_project_secret():
+    """Security hardening: bundles containing project_secret are rejected."""
     service = DummyService()
 
+    # Bundle with project_secret — should be rejected
+    bad_bundle = {
+        "project_id": "nszu",
+        "tenant_id": "nszu",
+        "graph": {"id": "nszu", "template": "sql_analytics", "config": {}},
+        "tools": [],
+        "policy": {},
+        "project_secret": "leaked-secret",
+    }
+
     mock_unit = MagicMock()
-    mock_unit.payload = {"bundle": nszu_bundle, "hash": "abcd123"}
+    mock_unit.payload = {"bundle": bad_bundle, "hash": "abcd123"}
     mock_unit.trace_id = __import__("uuid").uuid4()
     from contextcore import SecurityScopes
 
     mock_unit.security = SecurityScopes(write=["tools:register"])
 
-    monkeypatch.setattr(
-        "contextcore.discovery.get_project_key",
-        lambda project_id, **kwargs: {"project_secret": "stored-secret"},
-    )
-
     with (
         patch("contextrouter.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextcore.discovery.verify_project_owner", return_value=True),
-        patch("contextcore.discovery.register_project"),
         patch("contextcore.token_utils.verify_token_string", return_value=_make_mock_token()),
     ):
-        response = await service.RegisterManifest(
-            request=MagicMock(),
-            context=_make_context("stored-secret"),
-        )
+        mock_context = _make_context()
+        await service.RegisterManifest(request=MagicMock(), context=mock_context)
 
-    assert response.payload["status"] == "ok"
+    # grpc_error_handler should set INTERNAL (ValueError is wrapped)
+    mock_context.set_code.assert_called()
 
 
 @pytest.mark.asyncio

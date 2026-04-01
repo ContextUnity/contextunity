@@ -105,19 +105,27 @@ def mint_client_token(
 
     uid = user_id or "service"
 
+    # Per-request client tokens carry scopes that SecureNode/SecureTool
+    # will attenuate during graph execution. Each scope listed here is
+    # verified by TokenBuilder.attenuate — if missing, the node raises
+    # PermissionError.
+    #
+    # NOT included (separate service tokens used instead):
+    #   brain:*            → get_brain_service_token() (read permissions)
+    #   worker:*           → service-level token in client.py
+    #   shield:secrets:write → bootstrap-only, never per-request
     perms = {
         Permissions.ROUTER_EXECUTE,
-        Permissions.GRAPH_ALL,
-        Permissions.TOOL_ALL,
-        Permissions.BRAIN_READ,
-        Permissions.BRAIN_WRITE,
         Permissions.TRACE_WRITE,
-        Permissions.ZERO_ALL,
-        Permissions.MEMORY_READ,
         Permissions.MEMORY_WRITE,
-        Permissions.WORKER_EXECUTE,
-        Permissions.WORKER_READ,
-        Permissions.SHIELD_SECRETS_WRITE,
+        # SecureNode: tool bindings → SecureTool._enforce_permission
+        Permissions.TOOL_ALL,
+        # SecureNode: LLM key access via shield:secrets:read
+        Permissions.SHIELD_SECRETS_READ,
+        # SecureNode: PII masking (zero:anonymize, zero:deanonymize)
+        Permissions.ZERO_ALL,
+        # Subagent spawning
+        Permissions.GRAPH_ALL,
     }
     if extra_permissions:
         perms.update(extra_permissions)

@@ -204,17 +204,20 @@ class DelegationChain:
         """Add an attenuation block to the chain.
 
         The new block can only RESTRICT permissions/tenants/ttl.
-        Any attempt to expand is silently clamped to the parent's scope.
+        Any attempt to expand raises ``PermissionError`` (fail-closed).
         """
         if self._signer is None:
             raise RuntimeError("Cannot attenuate: no signer configured")
 
         last = chain_token.chain[-1]
 
-        # Clamp permissions (intersection with parent)
         new_perms = last.permissions
         if permissions is not None:
-            new_perms = tuple(p for p in permissions if p in last.permissions)
+            from contextcore.permissions.validation import validate_attenuation_permissions
+
+            new_perms = validate_attenuation_permissions(
+                parent_permissions=last.permissions, requested_permissions=tuple(permissions)
+            )
 
         # Clamp tenants (intersection)
         new_tenants = last.allowed_tenants

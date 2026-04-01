@@ -39,11 +39,6 @@ def _do_register(
     try:
         stub = router_pb2_grpc.RouterServiceStub(channel)
 
-        from contextcore.signing import HmacBackend
-
-        if isinstance(backend, HmacBackend) and "bundle" in payload:
-            payload["bundle"]["project_secret"] = backend.secret
-
         unit = ContextUnit(
             payload=payload,
             provenance=[f"{project_id}:register_manifest"],

@@ -37,9 +37,14 @@ async def _build_registration_verifier(
     *,
     token_str: str,
     project_id: str,
-    project_secret: str | None = None,
 ):
-    """Build a verifier backend for registration/auth bootstrap."""
+    """Build a verifier backend for registration/auth bootstrap.
+
+    Resolution order:
+    1. Redis: stored project_secret or public_key (from previous registration)
+    2. Shield: fetch Ed25519 public key (Enterprise mode)
+    3. Env: CU_PROJECT_SECRET from SharedConfig (HMAC single-project mode)
+    """
     parts = token_str.split(".")
     if len(parts) != 3:
         raise PermissionError("Registration token must use composite kid wire format")
@@ -93,31 +98,31 @@ async def _build_registration_verifier(
 
         return Ed25519Backend(public_key_b64=public_key_b64, kid=kid)
 
+    # HMAC mode: try stored secret first, then env fallback
     if stored_secret:
         from contextcore.signing import HmacBackend
 
         return HmacBackend(project_id, stored_secret)
 
-    if project_secret:
+    # Env fallback: CU_PROJECT_SECRET from SharedConfig
+    from contextcore.config import get_core_config
+
+    env_secret = get_core_config().security.project_secret
+    if env_secret:
         from contextcore.signing import HmacBackend
 
-        return HmacBackend(project_id, project_secret)
+        return HmacBackend(project_id, env_secret)
 
-    if not stored_secret:
-        raise PermissionError(
-            f"No bootstrap secret cached for project '{project_id}'. "
-            "First HMAC registration must use RegisterManifest with bundle.project_secret."
-        )
-    from contextcore.signing import HmacBackend
-
-    return HmacBackend(project_id, stored_secret)
+    raise PermissionError(
+        f"No HMAC secret available for project '{project_id}'. "
+        f"Set CU_PROJECT_SECRET env var or use Shield mode (Ed25519)."
+    )
 
 
 async def _get_verified_registration_auth_context(
     context,
     *,
     project_id: str,
-    project_secret: str | None = None,
 ):
     """Verify registration token and return canonical auth context."""
     from contextcore.authz.context import VerifiedAuthContext
@@ -130,7 +135,6 @@ async def _get_verified_registration_auth_context(
     backend = await _build_registration_verifier(
         token_str=token_str,
         project_id=project_id,
-        project_secret=project_secret,
     )
     token = verify_token_string(token_str, backend)
     if token is None:
@@ -173,7 +177,13 @@ class RegistrationMixin:
 
         project_id = bundle.get("project_id", "")
         tenant_id = bundle.get("tenant_id", project_id)
-        project_secret = bundle.get("project_secret")
+
+        if "project_secret" in bundle:
+            raise ValueError(
+                "RegisterManifest payload must NOT contain 'project_secret'. "
+                "HMAC secrets are resolved from CU_PROJECT_SECRET env var. "
+                "Update your contextcore SDK."
+            )
 
         from contextcore.authz import authorize
         from contextcore.discovery import register_project, verify_project_owner
@@ -181,7 +191,6 @@ class RegistrationMixin:
         auth_ctx = await _get_verified_registration_auth_context(
             context,
             project_id=project_id,
-            project_secret=project_secret,
         )
         decision = authorize(
             auth_ctx,
@@ -200,8 +209,7 @@ class RegistrationMixin:
                 f"Project '{project_id}' is already registered to "
                 f"a different tenant. Cannot hijack identity."
             )
-        register_project(project_id, tenant_id, tools=[], project_secret=project_secret)
-        bundle.pop("project_secret", None)
+        register_project(project_id, tenant_id, tools=[])
 
         # Hash Idempotency check
         if params.hash:
