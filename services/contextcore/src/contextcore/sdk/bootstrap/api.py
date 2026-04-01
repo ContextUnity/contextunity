@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from contextcore.logging import get_context_unit_logger
 
 from .loop import _bootstrap_loop
-from .manifest import _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
+from .manifest import _auto_resolve_prompt_refs, _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
 
 if TYPE_CHECKING:
     from contextcore.sdk.config import ProjectBootstrapConfig
@@ -58,6 +58,11 @@ def _register_and_start_impl(
     project_id: str = "",
 ) -> threading.Thread | None:
     """Internal registry logic."""
+    # Auto-wire ToolRegistry if no explicit handler given
+    if tool_handler is None:
+        from contextcore.sdk.tools import ToolRegistry
+
+        tool_handler = ToolRegistry.build_handler()
     if config is None:
         from contextcore.sdk.config import ProjectBootstrapConfig
 
@@ -91,6 +96,10 @@ def _register_and_start_impl(
         project_id=project_section["id"],
         tenant_id=project_section.get("tenant", project_section["id"]),
     )
+
+    if not prompt_map:
+        # Auto-resolve prompt_ref values from project Python modules / YAML files
+        prompt_map = _auto_resolve_prompt_refs(manifest_dict, config.manifest_path)
 
     if prompt_map:
         _resolve_prompt_refs(manifest_dict, prompt_map, config.project_id)

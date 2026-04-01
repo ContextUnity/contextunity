@@ -36,7 +36,7 @@ def _find_manifest_path(hint: str = "") -> str:
     if hint:
         return hint
 
-    env_path = os.environ.get("CONTEXTUNITY_MANIFEST_PATH", "")  # nosec
+    env_path = os.environ.get("CONTEXTUNITY_MANIFEST_PATH", "")
     if env_path:
         return env_path
 
@@ -130,39 +130,31 @@ def bootstrap_django(
     *,
     prompts: dict[str, Any] | None = None,
     manifest_path: str = "",
-    skip_in_dev_parent: bool = True,
 ) -> None:
     """Bootstrap ContextUnity from a Django ``AppConfig.ready()`` call.
-
-    Handles Django-specific concerns:
-      - Skips in the autoreload parent process (``RUN_MAIN`` check)
-      - Under Gunicorn, always runs
-      - Auto-resolves manifest path from Django ``settings.BASE_DIR``
 
     Args:
         prompts: Prompt map — either full-ref or short-key (node names).
         manifest_path: Override manifest location. If empty, auto-resolves.
-        skip_in_dev_parent: If True (default), skip bootstrap in the
-            runserver parent process to avoid duplicate initialization.
 
     Example::
 
+        import os
+        import sys
         from contextcore.sdk.bootstrap import bootstrap_django
 
         class ChatConfig(AppConfig):
             def ready(self):
-                import chat.tools  # triggers @federated_tool registration
+                # Avoid double startup in runserver parent process
+                is_runserver = "runserver" in sys.argv
+                is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
 
-                from chat.prompts import PLANNER_PROMPT, DB_SCHEMA
-                bootstrap_django(prompts={"planner": PLANNER_PROMPT, "schema_description": DB_SCHEMA})
+                if is_gunicorn or (is_runserver and os.environ.get("RUN_MAIN") == "true"):
+                    import chat.tools  # triggers @federated_tool registration
+                    from chat.prompts import PLANNER_PROMPT, DB_SCHEMA
+
+                    bootstrap_django(prompts={"planner": PLANNER_PROMPT, "schema_description": DB_SCHEMA})
     """
-    if skip_in_dev_parent:
-        server_sw = os.environ.get("SERVER_SOFTWARE", "")  # nosec
-        is_gunicorn = "gunicorn" in server_sw
-        is_dev_child = os.environ.get("RUN_MAIN", "") == "true"  # nosec
-        if not is_gunicorn and not is_dev_child:
-            return
-
     # Auto-resolve manifest path from Django settings if not given
     if not manifest_path:
         try:

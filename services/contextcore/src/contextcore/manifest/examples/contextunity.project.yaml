@@ -7,8 +7,8 @@
 #   1. Copy this file to your project root as `contextunity.project.yaml`
 #   2. Edit project.id, project.name, project.tenant
 #   3. Define your graph nodes (LLM + tool nodes)
-#   4. Implement your tool handler (see examples/my_tool.py)
-#   5. Start your app — contextcore SDK handles registration + stream
+#   4. Implement your tools using @federated_tool (e.g. src/my_project/tools.py)
+#   5. Start your app — contextcore SDK handles everything via bootstrap_standalone() or bootstrap_django()
 #
 # Docs: services/contextcore/contextcore-fulldoc.md
 

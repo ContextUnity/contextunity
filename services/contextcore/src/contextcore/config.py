@@ -191,6 +191,12 @@ class SharedConfig(BaseModel):
         description="Temporal server endpoint",
     )
 
+    # Bootstrap / Environment state
+    manifest_path: str = Field(
+        default="",
+        description="Path to contextunity.project.yaml",
+    )
+
     # Security — unified config, replaces per-service SecurityConfig
     security: SharedSecurityConfig = Field(
         default_factory=SharedSecurityConfig,
@@ -281,6 +287,7 @@ def load_shared_config_from_env() -> SharedConfig:
         brain_mode=os.getenv("CONTEXTBRAIN_MODE", "grpc"),
         worker_mode=os.getenv("CONTEXT_WORKER_MODE", "grpc"),
         temporal_host=os.getenv("TEMPORAL_HOST", "localhost:7233"),
+        manifest_path=os.getenv("CONTEXTUNITY_MANIFEST_PATH", ""),
         security=security,
     )
 
