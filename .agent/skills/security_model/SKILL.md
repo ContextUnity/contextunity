@@ -143,7 +143,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 1. **SDK Bootstrap** (`_sign_prompt_integrity` in `sdk/bootstrap/manifest.py`): After `prompt_ref` resolution, each prompt text is hashed (SHA-256[:8] → `prompt_version`) and HMAC-signed (→ `prompt_signature`) using `CU_PROJECT_SECRET`.
 2. **ArtifactGenerator**: Fields pass through into the Router registration bundle.
 3. **SecureNode** (`secure_node.py`): Before LLM invocation, verifies `prompt_signature` against the actual prompt text. Mismatch → `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
-4. **Provenance**: `prompt:{node_name}:{version}` recorded in execution trace.
+4. **Provenance**: `prompt:{llm_name}:{version}` recorded in execution trace.
 5. **ContextView**: Renders `📝 v:a1b2c3d4` badge in trace step headers.
 
 ### When signing is skipped

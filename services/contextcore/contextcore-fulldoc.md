@@ -355,7 +355,7 @@ Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
 4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
 5. `SecureNode` verifies the signature at runtime before LLM invocation
 6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
-7. `prompt_version` is injected into provenance as `prompt:{node_name}:{hash}` for ContextView observability
+7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for ContextView observability
 
 ```python
 from contextcore.sdk.prompt_integrity import (

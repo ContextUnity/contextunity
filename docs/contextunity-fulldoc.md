@@ -1692,7 +1692,7 @@ Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
 4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
 5. `SecureNode` verifies the signature at runtime before LLM invocation
 6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
-7. `prompt_version` is injected into provenance as `prompt:{node_name}:{hash}` for ContextView observability
+7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for ContextView observability
 
 ```python
 from contextcore.sdk.prompt_integrity import (
@@ -2282,7 +2282,7 @@ This wrapper enforces three security boundaries at runtime:
 
 1. **Capability Stripping** — Attenuates the `ContextToken` to the minimum scope required by the node before execution.
 2. **Prompt Integrity Verification** — If the node has a `prompt_signature` (set during SDK bootstrap), `SecureNode` verifies the prompt text against its HMAC signature before LLM invocation. A mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
-3. **Provenance Injection** — Records `node:{name}`, `shield:secrets:read:{path}`, and `prompt:{name}:{version}` entries into the execution provenance for observability.
+3. **Provenance Injection** — Records `node:{name}`, `shield:secrets:read:{path}`, and `prompt:{llm_name}:{version}` entries into the execution provenance for observability.
 
 ```python
 workflow.add_node(
