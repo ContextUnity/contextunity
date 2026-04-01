@@ -41,7 +41,7 @@ Paths inside scripts: `$CU_ROOT` = repo root; services under `$CU_ROOT/services/
 |----|-------------|
 | `cu/projects/traverse/` | `cu-projects/traverse/` |
 | `cu/projects/pinkpony/` | `cu-projects/pinkpony/` |
-| `cu/projects/nszu_report_analyst/` | `cu-projects/nszu/` or keep name |
+| `cu/projects/contextmed_report_analyst/` | `cu-projects/contextmed/` or keep name |
 | `cu/projects/command-pm/` | `cu-projects/command-pm/` |
 | `cu/projects/second_brain/` | `cu-projects/second_brain/` |
 | `cu/projects/values_in_action/` | `cu-projects/values_in_action/` |

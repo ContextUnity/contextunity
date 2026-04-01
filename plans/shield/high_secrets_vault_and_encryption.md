@@ -2,7 +2,7 @@
 
 > Created: 2026-02-15
 > Priority: HIGH
-> Status: PLANNED
+> Status: PENDING
 
 ## Goal
 
@@ -81,7 +81,7 @@ Examples:
   production/contextbrain/postgres/connection_string
   staging/pink-pony/telegram/bot_token
   production/contextshield/signing/ed25519_private_key
-  production/nszu/helsi/api_token
+  production/contextmed/helsi/api_token
 ```
 
 **Rules:**
@@ -643,7 +643,7 @@ SHIELD_ENCRYPTION_KEY  (env var / KMS / Kubernetes Secret)
 ┌─────────────────────────────────────────────────────┐
 │  PgSecretStore (PostgreSQL — shield.secrets table)  │
 │                                                     │
-│  tenants/nszu/signing_key      → 0x8A3F... (bytea) │
+│  tenants/contextmed/signing_key      → 0x8A3F... (bytea) │
 │  tenants/traverse/signing_key  → 0xC1D2... (bytea) │
 │  production/openai/api_key     → 0x7B9E... (bytea) │
 │                                                     │
@@ -708,7 +708,7 @@ Shield (key owner)                     Redis                          Brain/Work
 ### Redis key schema
 
 ```
-contextunity:keys:nszu:pub       → PEM-encoded public key
+contextunity:keys:contextmed:pub       → PEM-encoded public key
 contextunity:keys:traverse:pub   → PEM-encoded public key
 contextunity:keys:_index         → JSON set of all tenant IDs with keys
 contextunity:keys:_version       → monotonic counter (incremented on any change)
@@ -802,17 +802,17 @@ ALTER TABLE agent_traces
 ### 6.2 Encryption Flow (Write Path)
 
 ```
-Router executes graph for tenant "nszu"
+Router executes graph for tenant "contextmed"
   ↓
-  tool_calls = [{"name": "search", "args": {"query": "пацієнт..."}, "result": "..."}]
+  tool_calls = [{"name": "search", "args": {"query": "patient..."}, "result": "..."}]
   ↓
   tool_calls_summary = [{"name": "search", "status": "ok", "timing_ms": 230}]
   ↓
-  Shield.Encrypt(json.dumps(tool_calls), tenant_id="nszu")
-  ↓  Shield uses nszu's per-tenant encryption key
+  Shield.Encrypt(json.dumps(tool_calls), tenant_id="contextmed")
+  ↓  Shield uses contextmed's per-tenant encryption key
   tool_calls_encrypted = 0xA3B7C1...
   ↓
-  Brain.LogTrace(tool_calls_summary=..., tool_calls_encrypted=..., encryption_kid="nszu-v2")
+  Brain.LogTrace(tool_calls_summary=..., tool_calls_encrypted=..., encryption_kid="contextmed-v2")
 ```
 
 ### 6.3 Decryption Flow (Read Path — ContextView)
@@ -820,23 +820,23 @@ Router executes graph for tenant "nszu"
 ```
 ContextView                          Shield
 ───────────                          ──────
-1. User logs in as nszu admin
-2. GET /traces/?tenant_id=nszu
+1. User logs in as contextmed admin
+2. GET /traces/?tenant_id=contextmed
 3. SELECT tool_calls_encrypted,
           tool_calls_summary,
           encryption_kid
    FROM agent_traces
-   WHERE tenant_id = 'nszu'
+   WHERE tenant_id = 'contextmed'
 
 For each trace:
 4. Show tool_calls_summary immediately  ← no decryption needed, fast
 5. User clicks "Show Details" on a trace
-6. Decrypt(blob, kid)  ────────────────►  7. Verify token (tenant=nszu) ✅
+6. Decrypt(blob, kid)  ────────────────►  7. Verify token (tenant=contextmed) ✅
                                           8. Lookup key by kid
                                           9. Decrypt
 10. Show full tool_calls  ◄──────────────  ← plaintext
 
-Platform Admin (not nszu tenant):
+Platform Admin (not contextmed tenant):
 5. Clicks "Show Details"  → "🔒 Encrypted — only tenant admin can view"
 ```
 
@@ -865,7 +865,7 @@ Tenant admin can upload their own signing/encryption key:
 
 ```bash
 # Via CLI:
-python -m contextshield tenant upload-key nszu --private-key my-key.pem
+python -m contextshield tenant upload-key contextmed --private-key my-key.pem
 
 # Via ContextView UI:
 #   Settings → Security → Upload Private Key (PEM)
@@ -873,7 +873,7 @@ python -m contextshield tenant upload-key nszu --private-key my-key.pem
 ```
 
 After upload:
-- Shield stores the key as `tenants/nszu/signing_key_v{N}` (encrypted with Master Key)
+- Shield stores the key as `tenants/contextmed/signing_key_v{N}` (encrypted with Master Key)
 - Old key (if exists) transitions to `decrypt-only` status
 - Public key is published to Redis
 - New traces are encrypted with the new key
@@ -904,15 +904,15 @@ t=1   Admin triggers rotation
       Old traces → still readable via v1
 
 t=2   Temporal workflow starts: ReEncryptTracesActivity
-      For each trace WHERE encryption_kid = 'nszu-v1':
-        Shield.Decrypt(blob, kid='nszu-v1')
-        Shield.Encrypt(plaintext, kid='nszu-v2')
-        UPDATE agent_traces SET ... encryption_kid = 'nszu-v2'
+      For each trace WHERE encryption_kid = 'contextmed-v1':
+        Shield.Decrypt(blob, kid='contextmed-v1')
+        Shield.Encrypt(plaintext, kid='contextmed-v2')
+        UPDATE agent_traces SET ... encryption_kid = 'contextmed-v2'
       Progress: 0% → 25% → 50% → 75% → 100%
 
 t=3   All traces re-encrypted
       Shield: DESTROY key_v1 (wiped from PgSecretStore)
-      Audit log: "Key nszu-v1 destroyed after full re-encryption"
+      Audit log: "Key contextmed-v1 destroyed after full re-encryption"
 
       System now has ONLY key_v2
       Rotation complete ✅
@@ -1184,7 +1184,7 @@ give access — the attacker must breach ALL layers simultaneously.
 
 | Risk | Mitigation |
 |------|------------|
-| **🟡 EnvSecretStore loses secrets on Shield restart** — Originally NSZU stored `DATABASE_URL` via `PutSecret` at startup; Router read via `GetSecret` for SQL queries. If Shield restarted, DSN was lost. **Resolved by BiDi Binding (Phase 1 done)**: NSZU's DSN now stays in NSZU's process; Router executes SQL via `ToolExecutorStream` bidi callback. Shield's new role: store **platform infrastructure secrets** (OpenAI keys, Redis passwords), NOT client business secrets. See [`unity/high_federated_tool_execution.md`](../unity/high_federated_tool_execution.md). | **Short term**: PgSecretStore (Phase 1) for platform secrets. **Long term**: ✅ BiDi Binding implemented — client DSNs never touch Shield. |
+| **🟡 EnvSecretStore loses secrets on Shield restart** — Originally CONTEXTMED stored `DATABASE_URL` via `PutSecret` at startup; Router read via `GetSecret` for SQL queries. If Shield restarted, DSN was lost. **Resolved by BiDi Binding (Phase 1 done)**: CONTEXTMED's DSN now stays in CONTEXTMED's process; Router executes SQL via `ToolExecutorStream` bidi callback. Shield's new role: store **platform infrastructure secrets** (OpenAI keys, Redis passwords), NOT client business secrets. See [`unity/high_federated_tool_execution.md`](../unity/high_federated_tool_execution.md). | **Short term**: PgSecretStore (Phase 1) for platform secrets. **Long term**: ✅ BiDi Binding implemented — client DSNs never touch Shield. |
 | PostgreSQL as secret store isn't "enterprise enough" | Phase 5 adds Vault backend. PgStore is defense-in-depth (app-level encryption + DB encryption at rest) |
 | age library (`pyrage`) stability | Optional dependency, Fernet is the default |
 | Complexity creep | Protocol-based design: start with EnvStore (dev), graduate to PgStore (staging), then Vault (prod) |

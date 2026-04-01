@@ -1,96 +1,93 @@
-# План реалізації: Менеджер прайсів (Price List Manager)
+# Price List Manager (ContextCommerce PIM)
 
-Цей документ описує архітектурний та технічний план для додавання функіоналу роботи з прайс-листами у ContextCommerce.
+## 1. Description & Goal
+A functional module within ContextCommerce to manage raw price lists received from suppliers via email (IMAP) or manual upload. It stores the raw file, identifies its type (Preorder, Sale, Restock), and ties it to the Supplier.
 
-## 1. Архітектура та Моделі Бази Даних
+### Model `Supplier`
+The core (parent) entity for all price lists. This is the source from which we obtain information.
+- `name` (CharField): Name of the supplier.
+- `code` (SlugField): Readable identifier of the supplier.
+- `contact_email` (EmailField): Contact email of the supplier (optional).
+- `is_active` (BooleanField): Whether this supplier is currently active.
 
-Нам потрібно створити нові моделі для зберігання метаданих прайсів, типи прайсів, сутності постачальників та абстракцію для налаштування автозавантаження з пошти.
+### Model `PriceListType`
+Directory of price list types. This allows flexible expansion of types (e.g., adding new ones via admin).
+- `name` (CharField): Name of the type ("Preorder", "Price", "Sale", "Stock", etc.)
+- `code` (SlugField): Unique code for system use (e.g., `preorder`, `sale`)
+- `is_active` (BooleanField): Whether the type is currently active.
 
-### Модель `Supplier`
-Основна (батьківська) сутність для всіх прайс-листів. Це джерело, від якого ми отримуємо інформацію.
-- `name` (CharField): Назва постачальника.
-- `code` (SlugField): Зрозумілий ідентифікатор постачальника.
-- `contact_email` (EmailField): Контактний e-mail постачальника (опціонально).
-- `is_active` (BooleanField): Чи активний цей постачальник.
+### Model `PriceList`
+The main entity to store information about the uploaded price list:
+- `title` (CharField): Title of the price list
+- `supplier` (ForeignKey to `Supplier` model): Link to the parent supplier (who this price list is from)
+- `type` (ForeignKey `PriceListType`): Type of the price list (from the directory above)
+- `season_year` (CharField): Season and year (e.g., "SS2026", "Autumn-Winter 2026", or split into 2 fields `season` and `year`)
+- `file` (FileField): Uploaded file (supports `.csv`, `.xls`, `.xlsx`, `.xml`)
+- `source` (CharField, choices): Upload source (`MANUAL`, `IMAP`)
+- `status` (CharField, choices): Current processing status (`NEW`, `PROCESSING`, `COMPLETED`, `FAILED`)
+- `created_at` / `updated_at` (DateTimeField): Audit
 
-### Модель `PriceListType`
-Довідник типів прайс-листів. Це дозволить гнучко розширювати типи (наприклад, додавати нові через адмінку).
-- `name` (CharField): Назва типу ("Передзамовлення", "Прайс", "Розпродаж", "Залишки", тощо)
-- `code` (SlugField): Унікальний код для системного використання (наприклад, `preorder`, `sale`)
-- `is_active` (BooleanField): Чи активний тип наразі.
-
-### Модель `PriceList`
-Основна сутність для збереження інформації про завантажений прайс-лист:
-- `title` (CharField): Назва прайса
-- `supplier` (ForeignKey до моделі `Supplier`): Прив'язка до батьківського постачальника (від кого цей прайс)
-- `type` (ForeignKey `PriceListType`): Тип прайса (з довідника вище)
-- `season_year` (CharField): Сезон та рік (наприклад, "SS2026", "Осінь-Зима 2026", або розбиття на 2 поля `season` та `year`)
-- `file` (FileField): Завантажений файл (підтримка `.csv`, `.xls`, `.xlsx`, `.xml`)
-- `source` (CharField, choices): Джерело завантаження (`MANUAL`, `IMAP`)
-- `status` (CharField, choices): Поточний статус обробки (`NEW`, `PROCESSING`, `COMPLETED`, `FAILED`)
-- `created_at` / `updated_at` (DateTimeField): Аудит
-
-### Модель `IMAPRule` (або `IMAPConfig`)
-Оскільки конфігурація підключення до пошти (email, пароль/токен, сервер) задається глобально через змінні оточення (наприклад, інтеграція з Google Workspace), ця модель зберігатиме лише *правила* обробки листів:
-- `folder` (CharField): Папка для сканування (за замовчуванням `INBOX`)
-- `search_criteria` (CharField / JSONField): Правила для пошуку листа (наприклад, "відправник: vendor@brand.com", "тема містить: прайс")
-- `supplier` (ForeignKey до моделі `Supplier`): До якого постачальника пов'язувати знайдений файл
-- `default_type` (ForeignKey `PriceListType`): Який тип ставити знайденим файлам за замовчуванням
-- `is_active` (BooleanField): Вмикає/вимикає авто-синк.
+### Model `IMAPRule` (or `IMAPConfig`)
+Since the email connection configuration (email, password/token, server) is set globally via environment variables (e.g., Google Workspace integration), this model will store only the *rules* for processing emails:
+- `folder` (CharField): Folder to scan (default `INBOX`)
+- `search_criteria` (CharField / JSONField): Rules for email search (e.g., "sender: vendor@brand.com", "subject contains: price")
+- `supplier` (ForeignKey to `Supplier` model): Which supplier to link the found file to
+- `default_type` (ForeignKey `PriceListType`): Which type to set for found files by default
+- `is_active` (BooleanField): Enables/disables auto-sync.
 
 ---
 
-## 2. UI / Сторінка завантаження прайсів
+## 2. UI / Price Upload Page
 
-Сторінка буде розділена на "Шапку" (з елементами управління та пошуком) і "Контент" (таблицю або сітку).
+The page will be divided into a "Header" (with controls and search) and "Content" (table or grid).
 
-### Шапка (Фільтри та Пошук)
-- **Випадаючий список "Постачальник":** Select2 (або подібний AJAX-селект) із можливістю швидкого вибору постачальника.
-- **Швидкий текстовий пошук:** Поле `search input` для миттєвого пошуку по назві прайса (`title`).
-- **Фільтр по типу:** Випадаючий список з моделі `PriceListType`.
-- **Кнопка "Завантажити прайс":** Відкриває модальне вікно для ручного завантаження.
+### Header (Filters & Search)
+- **"Supplier" Dropdown:** Select2 (or similar AJAX select) with rapid supplier selection.
+- **Quick text search:** `search input` field for instant search by price list `title`.
+- **Type Filter:** Dropdown list from the `PriceListType` model.
+- **"Upload Price" Button:** Opens a modal window for manual upload.
 
-### Модальне вікно або форма "Завантажити вручну"
-- Поле для завантаження файлу (Drag-and-Drop).
-- Текстове поле "Назва прайса" (можна автогенерувати з назви файлу).
-- Вибір "Постачальник" (обов'язково).
-- Вибір "Тип прайса" (обов'язково).
-- Поле "Сезон / Рік" (обов'язково).
+### "Upload Manually" Modal or Form
+- File upload field (Drag-and-Drop).
+- "Price List Title" text field (can auto-generate from filename).
+- "Supplier" selection (required).
+- "Price List Type" selection (required).
+- "Season / Year" field (required).
 
-### Таблиця із завантаженими прайсами (Data View)
-Поля у таблиці:
-1. **Назва та Файл** (можливість клікнути, щоб скачати оригінальний файл)
-2. **Постачальник**
-3. **Тип** та **Сезон/Рік**
-4. **Джерело** (Позначка: Завантажено вручну чи Автоматично з пошти)
-5. **Дата завантаження**
-6. **Дії** (Видалити, Розпочати застосування прайса/парсинг)
-
----
-
-## 3. Фонова Обробка (IMAP Auto-Download)
-
-Для автоматичного завантаження прайсів потрібно реалізувати фонові завдання (за допомогою `Huey` або `Temporal`):
-
-1. **Periodic Task (наприклад, щогодини):**
-   - Робочий процес ітерує по всіх активних `IMAPConfig`.
-   - Підключається до відповідної пошти по протоколу IMAP.
-   - Шукає **непрочитані** листи, які відповідають `search_criteria`.
-2. **Обробка Листа:**
-   - Читає прикріплені файли у листі. Якщо файл відповідає форматам (`xls`, `xlsx`, `csv`), завдання скачує його у тимчасову директорію.
-3. **Створення `PriceList`:**
-   - Створює запис у базі `PriceList`. 
-   - `source` встановлюється в `IMAP`.
-   - `title` формується з теми листа або імені прикріпленого файлу.
-   - Автоматично прикріплюємо файл до моделі.
-4. **Завершення:**
-   - Лист помічається як "Прочитаний" (щоб уникнути повторного завантаження), або йому вішається спеціальний тег.
+### Uploaded Prices Table (Data View)
+Table columns:
+1. **Title and File** (clickable to download the original file)
+2. **Supplier**
+3. **Type** and **Season/Year**
+4. **Source** (Badge: Uploaded Manually or Automatically via Email)
+5. **Upload Date**
+6. **Actions** (Delete, Start applying price/parsing)
 
 ---
 
-## 4. Подальші кроки (Next Steps)
+## 3. Background Processing (IMAP Auto-Download)
 
-1. **Фаза 1: Створення моделей.** (Додавання таблиць до бази даних, створення адмін-панелі Django для `Supplier`, `IMAPConfig` та `PriceListType`).
-2. **Фаза 2: Інтерфейс (Frontend/Backend View).** (Роутинг, створення сторінки, HTML-шаблонів, форми мануального завантаження, інтеграція Select-віджетів для пошуку).
-3. **Фаза 3: Інтеграція `imaplib`.** Написання сервісу, що вигрібає листи і завантажує їх у новостворені `PriceList`. Підключення до Huey / Celery / Temporal cron-розкладу.
-4. *(На майбутнє) Фаза 4: Універсальні парсери для розпізнавання товарів по SKU з цього прайса.*
+To automatically download prices, background tasks must be implemented (using `Huey` or `Temporal`):
+
+1. **Periodic Task (e.g., hourly):**
+   - The workflow iterates over all active `IMAPConfig`s.
+   - Connects to the corresponding email via IMAP protocol.
+   - Searches for **unread** emails that match `search_criteria`.
+2. **Email Processing:**
+   - Reads attached files in the email. If the file matches formats (`xls`, `xlsx`, `csv`), the task downloads it to a temporary directory.
+3. **Creating `PriceList`:**
+   - Creates a record in the `PriceList` database.
+   - `source` is set to `IMAP`.
+   - `title` is generated from the email subject or attached filename.
+   - The file is automatically attached to the model.
+4. **Completion:**
+   - The email is marked as "Read" (to avoid re-downloading), or assigned a special tag.
+
+---
+
+## 4. Next Steps
+
+1. **Phase 1: Model Creation.** (Adding tables to the database, creating Django admin panels for `Supplier`, `IMAPConfig`, and `PriceListType`).
+2. **Phase 2: Interface (Frontend/Backend View).** (Routing, page creation, HTML templates, manual upload form, integration of Select widgets for search).
+3. **Phase 3: `imaplib` Integration.** Writing a service that fetches emails and uploads them into newly created `PriceList`s. Connecting to Huey / Celery / Temporal cron schedule.
+4. *(For the future) Phase 4: Universal parsers to process products by SKU from this price list.*

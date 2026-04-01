@@ -112,14 +112,14 @@ Additional knobs (later):
 
 ### Proposed Locations (Minimal Coupling)
 
-- New module: `services/contextrouter/src/contextrouter/evals/`
+- New module: `services/contextworkshop/src/contextworkshop/evals/`
   - `cases/` (eval sets)
   - `variants.py` (generation + validation)
   - `runner.py` (exec + caching)
   - `judge.py` (prompts + JSON parsing)
   - `report.py` (aggregation + markdown/json output)
 - CLI entrypoint:
-  - `python -m contextrouter.evals.rag_sweep ...`
+  - `python -m contextworkshop.evals.rag_sweep ...`
 
 ### Langfuse Observability + Querying (MCP vs API)
 
@@ -150,13 +150,13 @@ To support the queries above and integrate results into sweep reports, implement
 - Writing/updating prompts in Langfuse (MCP already covers that scope).
 
 **Proposed locations**:
-- `services/contextrouter/src/contextrouter/modules/tools/langfuse_query/`
+- `services/contextworkshop/src/contextworkshop/modules/tools/langfuse_query/`
   - `cli.py` (argparse/typer)
   - `client.py` (Langfuse API wrapper; pagination + retries)
   - `query.py` (query schema + validation)
   - `aggregate.py` (grouping + bucketing)
   - `render.py` (markdown/json outputs)
-- `services/contextrouter/tests/unit/test_langfuse_query_*.py`
+- `services/contextworkshop/tests/unit/test_langfuse_query_*.py`
 
 **Conventions**:
 - Tags (stable, low-cardinality):

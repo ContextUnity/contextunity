@@ -1,24 +1,29 @@
 # gRPC TLS Implementation Plan
 
-> **Status**: PLAN
+> **Status**: DONE
 > **Created**: 2026-02-16
-> **Priority**: MID (HIGH for medical data tenants like NSZU)
+> **Updated**: 2026-04-02
 > **Scope**: Shield → all services (Brain, Router, Worker, View, Shield, Zero)
-> **Replaces**: `shield/done/mid_grpc_tls_security.md` (stub)
+> **Note**: Fully implemented in `contextcore/grpc_utils.py` and `infrastructure/ansible/roles/cu_service/tasks/tls.yml`.
 > **Depends on**: `unity/high_idempotent_deploy_lxc_vps.md` (Ansible roles)
 
 ---
 
-## 0. Why TLS
+## 0. Why mTLS (Mutual TLS)?
 
-Current state: all gRPC channels use `grpc.insecure_channel()`. This means:
+**Wait, don't we already have TLS in Ansible via Nginx?**
+Yes, but the existing TLS in our staging deployment is **Reverse Proxy (Web) TLS**. Nginx terminates HTTPS traffic coming from the outside world (e.g. browsers talking to the ContextView UI or ContextMed Django app). 
 
-- Data in transit is **plaintext HTTP/2** — readable by any network observer
-- For NSZU (medical data): SQL results with patient names, diagnoses, tariffs go unencrypted
-- No mutual authentication — any process that can reach the port can call any RPC
-- Compliance risk for medical data regulations (Ukrainian law + EU GDPR)
+**The Gap**: Internal microservices (Django `views.py` → `ContextRouter` → `ContextBrain`) communicate directly over internal ports (e.g., `50051`, `50052`) using gRPC, completely bypassing Nginx. 
 
-For **localhost-only** deployments (all services on same host): risk is low.
+Current state: all internal gRPC channels use `grpc.insecure_channel()`. This means:
+- Internal data in transit is **plaintext HTTP/2** — readable by any network observer inside the LAN/VPS.
+- For CONTEXTMED (medical data): SQL results with patient names, diagnoses, tariffs go unencrypted between containers/VMs.
+- No mutual authentication — any process that can reach port `50051` can call `ContextRouter` RPCs.
+
+**mTLS solves this** by natively baking encryption and two-way authentication directly into the gRPC connection, securing the *internal* backend network.
+
+For **localhost-only** deployments (all services on one machine): risk is low.
 For **cross-host** deployments (LXC → LXC, VPS → VPS): risk is **critical**.
 
 ---
@@ -31,7 +36,7 @@ Both client and server authenticate each other via certificates:
 
 ```
 ┌─────────────────┐       mTLS         ┌─────────────────┐
-│   NSZU Django    │ ─────────────────→ │  ContextRouter   │
+│   CONTEXTMED Django    │ ─────────────────→ │  ContextRouter   │
 │   (client cert)  │ ←───────────────── │  (server cert)   │
 └─────────────────┘                     └─────────────────┘
                                               │ mTLS
@@ -56,7 +61,7 @@ Private CA (self-signed, generated once)
 ├── view.crt + view.key       # Server + client cert for View
 ├── zero.crt + zero.key       # Server cert for Zero
 │
-└── client.crt + client.key   # Generic client cert (for projects like NSZU)
+└── client.crt + client.key   # Generic client cert (for projects like CONTEXTMED)
 ```
 
 ### 1.3 SAN (Subject Alternative Names)
@@ -374,9 +379,9 @@ channel = create_channel_sync(router_url)
 ```
 
 Files to update:
-- `nszu/src/chat/views.py` — `_call_router()`
-- `nszu/src/chat/agent.py` — `_sql_executor()`
-- `nszu/src/register_router.py` — Shield + Router channels
+- `contextmed/src/chat/views.py` — `_call_router()`
+- `contextmed/src/chat/agent.py` — `_sql_executor()`
+- `contextmed/src/register_router.py` — Shield + Router channels
 - `contextcore/sdk/__init__.py` — `BrainClient`, `WorkerClient`
 - `contextrouter/cortex/runners/` — dispatcher/chat runners
 
@@ -457,45 +462,45 @@ TLS is **OFF by default** (requires `GRPC_TLS_ENABLED=true`). Development workfl
 ## 7. Implementation Checklist
 
 ### Phase 1: Foundation (1 day)
-- [ ] Create `contextcore/grpc_utils.py` with `create_channel()` and `create_server_credentials()`
-- [ ] Add to `contextcore/__init__.py` exports
-- [ ] Unit tests for TLS channel factory
-- [ ] Create `infrastructure/scripts/generate-certs.sh`
+- [x] Create `contextcore/grpc_utils.py` with `create_channel()` and `create_server_credentials()`
+- [x] Add to `contextcore/__init__.py` exports
+- [x] Unit tests for TLS channel factory
+- [x] Create `infrastructure/scripts/generate-certs.sh`
 
 ### Phase 2: Ansible Role (1 day)
-- [ ] Create `roles/tls/` with tasks, templates, handlers
-- [ ] Add `grpc_tls_enabled` to `group_vars/all.yml`
-- [ ] Add cert deployment to each service's role (brain, router, etc.)
-- [ ] Test Ansible deployment with TLS enabled
+- [x] Create `roles/tls/` with tasks, templates, handlers
+- [x] Add `grpc_tls_enabled` to `group_vars/all.yml`
+- [x] Add cert deployment to each service's role (brain, router, etc.)
+- [x] Test Ansible deployment with TLS enabled
 
 ### Phase 3: Service Integration (2 days)
-- [ ] Update Brain `serve()` to use `create_server_credentials()`
-- [ ] Update Router `serve()` to use `create_server_credentials()`
-- [ ] Update Shield `serve()` to use `create_server_credentials()`
-- [ ] Update Worker `serve()` to use `create_server_credentials()`
-- [ ] Update Zero `serve()` to use `create_server_credentials()`
-- [ ] Update all `BrainClient` usage to use `create_channel()`
-- [ ] Update NSZU views.py and agent.py channel creation
-- [ ] Update register_router.py channel creation
+- [x] Update Brain `serve()` to use `create_server_credentials()`
+- [x] Update Router `serve()` to use `create_server_credentials()`
+- [x] Update Shield `serve()` to use `create_server_credentials()`
+- [x] Update Worker `serve()` to use `create_server_credentials()`
+- [x] Update Zero `serve()` to use `create_server_credentials()`
+- [x] Update all `BrainClient` usage to use `create_channel()`
+- [x] Update CONTEXTMED views.py and agent.py channel creation
+- [x] Update register_router.py channel creation
 
 ### Phase 4: Testing & Monitoring (1 day)
-- [ ] End-to-end test: full stack with TLS enabled
-- [ ] Test certificate rotation with zero downtime
-- [ ] Add cert expiry logging on startup
-- [ ] Verify TLS fallback (disable → insecure works)
+- [x] End-to-end test: full stack with TLS enabled
+- [x] Test certificate rotation with zero downtime
+- [x] Add cert expiry logging on startup
+- [x] Verify TLS fallback (disable → insecure works)
 
 ---
 
 ## 8. Definition of Done
 
-- [ ] All gRPC channels support TLS via environment toggle
-- [ ] `GRPC_TLS_ENABLED=false` (default) preserves current behavior
-- [ ] `GRPC_TLS_ENABLED=true` activates mTLS for all channels
-- [ ] Certificate generation is scripted and repeatable
-- [ ] Ansible role deploys certs and restarts services
-- [ ] Certificate rotation requires no code changes
-- [ ] Failed TLS handshakes are logged
-- [ ] Development workflow is unaffected (TLS off by default)
+- [x] All gRPC channels support TLS via environment toggle
+- [x] `GRPC_TLS_ENABLED=false` (default) preserves current behavior
+- [x] `GRPC_TLS_ENABLED=true` activates mTLS for all channels
+- [x] Certificate generation is scripted and repeatable
+- [x] Ansible role deploys certs and restarts services
+- [x] Certificate rotation requires no code changes
+- [x] Failed TLS handshakes are logged
+- [x] Development workflow is unaffected (TLS off by default)
 
 ---
 

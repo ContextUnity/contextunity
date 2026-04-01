@@ -1,16 +1,16 @@
-# GAP-3: Router — відсутній gRPC Permission Interceptor
+# GAP-3: Router — Missing gRPC Permission Interceptor
 
-**Статус:** ✅ ЗАКРИТО (раніше зафіксовано як GAP, фактично вже реалізовано)
-**Пріоритет:** High
-**Сервіс:** ContextRouter
+**Status:** ✅ CLOSED (previously recorded as a GAP, actually already implemented)
+**Priority:** High
+**Service:** ContextRouter
 
-## Проблема (як було зафіксовано)
+## Problem (as recorded)
 
-GAP фіксував що Router не має gRPC-рівневого interceptor'а і перевіряє лише `dispatcher_access` вручну в коді — без єдиного місця де всі RPC методи перевіряються.
+The GAP recorded that the Router lacked a gRPC-level interceptor and only checked `dispatcher_access` manually in code — without a central place where all RPC methods are verified.
 
-## Поточний стан — ЗАКРИТО
+## Current State — CLOSED
 
-Аудит виявив що interceptor вже **реалізований і підключений**:
+The audit revealed that the interceptor is **already implemented and connected**:
 
 ### `contextrouter/service/interceptors.py`
 
@@ -33,18 +33,18 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
 
 ```python
 interceptors = list(get_security_interceptors())
-interceptors.append(RouterPermissionInterceptor())  # ✅ підключено
+interceptors.append(RouterPermissionInterceptor())  # ✅ connected
 server = grpc.aio.server(interceptors=interceptors)
 ```
 
-`RouterPermissionInterceptor` делегує до `contextcore.security.ServicePermissionInterceptor` — уніфікованої логіки перевірки токенів для всіх сервісів.
+`RouterPermissionInterceptor` delegates to `contextcore.security.ServicePermissionInterceptor` — the unified token verification logic for all services.
 
-## Що ще перевірити (Open Items)
+## What Else To Check (Open Items)
 
-- [ ] Переконатись що `SECURITY_ENFORCEMENT=enforce` виставлено в Ansible після всіх GAPs закрито
-- [ ] Тест: спробувати ExecuteDispatcher без `tools:dispatch:*` пермішена → має отримати PERMISSION_DENIED
-- [ ] Аудит: чи всі нові RPC методи що додаються до RouterService автоматично потрапляють в `RPC_PERMISSION_MAP`
+- [x] Security is always enforced by default (no SECURITY_ENFORCEMENT var needed).
+- [ ] Test: try ExecuteDispatcher without `tools:dispatch:*` permission → should get PERMISSION_DENIED
+- [ ] Audit: ensure all new RPC methods added to RouterService automatically get placed in `RPC_PERMISSION_MAP`
 
-## Уроки
+## Lessons
 
-GAP не варто закривати без перевірки — статус GAP був зафіксований до того як `interceptors.py` був написаний. Варто мати автоматичний тест що перевіряє що всі методи proto є в `RPC_PERMISSION_MAP`.
+A GAP shouldn't be closed without verification — the GAP status was recorded before `interceptors.py` was written. It is worth having an automated test that checks if all proto methods exist in `RPC_PERMISSION_MAP`.

@@ -20,7 +20,7 @@
 - Manual normalization triggering buttons are moved to the end of the interface rows.
 
 ### 1.4 Gardener Prompt Update (The "Extra" Field)
-The `Normalizer` prompt is updated to include an `"extra" (додатково)` field. LLMs are strictly instructed that any descriptive words, specifications, or characteristics found in the supplier's product title that cannot be definitively classified into the specific target schema (e.g. unknown size standards, random numbers, special edition labels) MUST be dumped into this `"додатково"` field. This prevents any data loss from the original title.
+The `Normalizer` prompt is updated to include an `"extra"` field. LLMs are strictly instructed that any descriptive words, specifications, or characteristics found in the supplier's product title that cannot be definitively classified into the specific target schema (e.g. unknown size standards, random numbers, special edition labels) MUST be dumped into this `"extra"` field. This prevents any data loss from the original title.
 
 ---
 
@@ -46,7 +46,7 @@ The modal stacks multiple selected items in a local state memory, allowing the o
 ### 2.2 Middle Column: LLM Normalizer & Perplexity Enricher
 - **"Auto-Fill (LLM)" Core Button**: Located at the top right, it triggers the `Normalizer` node. The raw supplier title is parsed and distributed into a structured, editable table beneath the button.
   - *In-Place Updates*: Resolving data through the normalizer immediately updates the rows/UI without requiring a full page reload.
-  - *Autocomplete Fields*: The `Type`, `Model`, and `Extra (додатково)` fields feature a lightweight dropdown/autocomplete suggesting previously used/past values (to ensure consistency without heavy table lookups). 
+  - *Autocomplete Fields*: The `Type`, `Model`, and `Extra` fields feature a lightweight dropdown/autocomplete suggesting previously used/past values (to ensure consistency without heavy table lookups). 
 - **Enrichment Transition**: After reviewing the parsed table, the operator initiates the **Enricher**.
 - **Perplexity Description Generator**: Uses the `perplexity/sonar` model (credentials injected securely via ContextShield/BrainClient) to generate high-quality, technically accurate product descriptions in two languages (UK/EN).
 - **SEO Metadata Preview**: Below the generated description, small input fields display the automatically generated SEO tags (H1, Meta Title, Meta Description, Slug) for final review.
@@ -102,7 +102,7 @@ class ProductEnricherState(TypedDict):
 ### 3.2 Nodes & Logic (`nodes.py` & `graph.py`)
 
 1. **`init_credentials`**: Fetches tenant-specific credentials (Perplexity keys, Write tokens, SerpApi keys) via ContextShield to strictly isolate execution.
-2. **`normalize_raw`**: Executes Gardener's Prompt logic parsing the supplier title into structured data and the mandatory `"додатково"` (Extra) string. Unclassified info is safely stored.
+2. **`normalize_raw`**: Executes Gardener's Prompt logic parsing the supplier title into structured data and the mandatory `"extra"` (Extra) string. Unclassified info is safely stored.
 3. **`search_images`**: Executes a Google Image Search via SerpApi/Google Custom Search to retrieve a list of potential image URLs.
 4. **`generate_description`**: Triggers the Perplexity LLM. Crafts marketing texts, technical specs and localized SEO meta.
 5. **`ner_technologies`**: Standard NER extraction. Identifies entities like patented systems or fabrics from the text.

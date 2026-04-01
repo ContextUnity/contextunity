@@ -1,84 +1,84 @@
 ---
 name: Unified Project Manifest
-overview: Створити один canonical master-plan для уніфікації підключення зовнішніх проектів до ContextUnity через прозорий project-to-platform contract, стабільний runtime boundary у `contextcore`/`contextrouter`, оновлену роль `Workshop` як future Integration Studio та послідовну міграцію `nszu`, `traverse`, `pinkpony`, `tagrai`.
+overview: Create a single canonical master-plan to unify the connection of external projects to ContextUnity through a transparent project-to-platform contract, stable runtime boundary in `contextcore`/`contextrouter`, updated role of `Workshop` as a future Integration Studio, and sequential migration of existing platform integrations.
 todos:
   - id: verify-runtime-boundary
-    content: "Зафіксувати canonical runtime boundary: `contextcore` contracts + `contextrouter` registration/stream execution + tenant/project ownership"
+    content: "Establish canonical runtime boundary: `contextcore` contracts + `contextrouter` registration/stream execution + tenant/project ownership"
     status: done
   - id: catalog-integration-patterns
-    content: Зафіксувати 4 наявні стилі інтеграції (`nszu`, `traverse`, `pinkpony`, `tagrai`) як вхідні archetypes для canonical project contract
+    content: Fix existing integration styles as input archetypes for the canonical project contract
     status: done
   - id: define-project-schema
-    content: Спроєктувати `ContextUnityProject` schema та projection model для Router/Commerce/Worker/env/tasks без дублювання runtime semantics
+    content: Design `ContextUnityProject` schema and projection model for Router/Commerce/Worker/env/tasks without duplicating runtime semantics
     status: done
   - id: formalize-bidi-execution
-    content: Зафіксувати BiDi federated execution як first-class project execution boundary через Router graphs
+    content: Establish BiDi federated execution as a first-class project execution boundary via Router graphs
     status: done
   - id: router-extension-unification
-    content: Уніфікувати conceptual model для `RegisterTools`, plugin manifests, dev overrides та embedded Router usage навколо одного runtime contract
+    content: Unify the conceptual model for `RegisterTools`, plugin manifests, dev overrides, and embedded Router usage around a single runtime contract
     status: done
   - id: reframe-workshop-role
-    content: Переформулювати `ContextWorkshop` як optional declarative/compiler layer і майбутній Integration Studio поверх canonical project contract
+    content: Reformulate `ContextWorkshop` as an optional declarative/compiler layer and future Integration Studio on top of the canonical project contract
     status: done
   - id: move-second-wave-drift
-    content: Перенести або пере-класифікувати наступну хвилю drifting plans (`high_runtime_dispatcher_and_sandboxes`, `service-mesh-plan`) і проставити dependency notes в суміжних планах
+    content: Move or reclassify the next wave of drifting plans (`high_runtime_dispatcher_and_sandboxes`, `service-mesh-plan`) and add dependency notes in adjacent plans
     status: done
   - id: service-boundary-remediation
-    content: Скласти backlog архітектурних змін у `contextcore`, `contextrouter`, `contextcommerce` для усунення tenant/path/startup antipatterns
+    content: Create a backlog of architectural changes in `contextcore`, `contextrouter`, `contextcommerce` to eliminate tenant/path/startup antipatterns
     status: done
   - id: publish-updated-integration-model
-    content: Оновити master-plan і docs так, щоб onboarding нового проєкту пояснювався через один прозорий контракт без project-specific bootstrap
+    content: Update the master-plan and docs so that new project onboarding is explained through a single transparent contract without project-specific bootstrap
     status: done
-    notes: "docs/projects.md updated to describe manifest-driven onboarding flow. NSZU migrated to ProjectBootstrapConfig.from_env() as reference. Post-migration cleanup note updated."
+    notes: "docs/projects.md updated to describe manifest-driven onboarding flow. CONTEXTMED migrated to ProjectBootstrapConfig.from_env() as reference. Post-migration cleanup note updated."
   - id: target-schema-spec
-    content: Оформити окрему `v1alpha Target Schema spec` з allowed sections, enums, validation rules і semantic constraints
+    content: Document a separate `v1alpha Target Schema spec` with allowed sections, enums, validation rules, and semantic constraints
     status: done
   - id: migration-overlay-spec
-    content: Оформити окремий `Migration Overlay` format для existing projects без змішування з stable ContextUnity contract
+    content: Document a separate `Migration Overlay` format for existing projects without mixing it with the stable ContextUnity contract
     status: done
   - id: project-overlay-mapping
-    content: Прогнати `nszu`, `traverse`, `pinkpony`, `tagrai` через `Target Schema + Migration Overlay` і зафіксувати exact gaps
+    content: Run existing projects through `Target Schema + Migration Overlay` and document exact gaps
     status: done
-    notes: "NSZU: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with contextcore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct contextrouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
+    notes: "CONTEXTMED: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with contextcore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct contextrouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
   - id: bidi-spec
-    content: Винести `BiDi federated execution` в окремий mini-spec як first-class execution boundary для project-owned tools
+    content: Extract `BiDi federated execution` into a separate mini-spec as a first-class execution boundary for project-owned tools
     status: done
   - id: worker-adoption-spec
-    content: Зафіксувати `Worker adoption model` як maturity ladder (`disabled`, `trigger-only`, `durable-orchestrator`) з contract semantics
+    content: Establish the `Worker adoption model` as a maturity ladder (`disabled`, `trigger-only`, `durable-orchestrator`) with contract semantics
     status: done
   - id: workshop-refresh
-    content: Переосмислити `Workshop` тільки після стабілізації schema, migration overlay, BiDi spec і Worker model
+    content: Rethink `Workshop` only after stabilizing schema, migration overlay, BiDi spec, and Worker model
     status: done
   - id: project-migration-sequence
-    content: Розписати послідовну міграцію `nszu` -> `traverse` -> `pinkpony` -> `tagrai` з причинами такого порядку
+    content: Detail the sequential migration of existing integrations with reasons for this order
     status: done
   - id: code-verified-current-state
-    content: Зафіксувати code-verified поточний стан кожного проекту (зокрема pinkpony direct Temporal, traverse zero Worker, tagrai 25+ deep imports)
+    content: Document the code-verified current state of each project integration
     status: done
   - id: graph-template-registry
-    content: Зафіксувати graph template registry model (hardcoded templates в registration.py) і відобразити в schema
+    content: Establish the graph template registry model (hardcoded templates in registration.py) and reflect it in the schema
     status: done
   - id: brain-embedding-contract
-    content: Розширити brain секцію schema — embedding model (Brain-level), KG capabilities, retention policy
+    content: Expand the brain section of the schema — embedding model (Brain-level), KG capabilities, retention policy
     status: done
   - id: shield-zero-contracts
-    content: Додати shield/zero contract blocks (secret resolution, PII pipeline) замість тільки enabled/disabled
+    content: Add shield/zero contract blocks (secret resolution, PII pipeline) instead of just enabled/disabled
     status: done
   - id: schema-versioning
-    content: Визначити schema evolution strategy (v1alpha → v1beta → v1) з backward compatibility rules
+    content: Define schema evolution strategy (v1alpha → v1beta → v1) with backward compatibility rules
     status: done
   - id: commerce-bidi-tool-model
-    content: Зафіксувати Commerce як BiDi tool provider (15 tools) окремо від overlay model
+    content: Establish Commerce as a BiDi tool provider (15 tools) separately from the overlay model
     status: done
   - id: health-readiness-testing
-    content: Додати operational contracts — health probes, readiness checks, manifest validation, testing mode
+    content: Add operational contracts — health probes, readiness checks, manifest validation, testing mode
     status: done
-  - id: pilot-nszu-traverse
-    content: "Пілотна міграція nszu (remote-router) та traverse (commerce-overlay)"
+  - id: pilot-contextmed-traverse
+    content: "Pilot migration of contextmed (remote-router) and traverse (commerce-overlay)"
     status: done
-    notes: "NSZU: manifest complete (contextunity.project.yaml in cu-projects/nszu). Traverse: manifest + migration overlay created (feature/contextunity-manifest branch). Schema validated. Gaps: path coupling (PROJECT_DIR), mise startup, env identity, direct queue import. 4-phase migration path documented."
+    notes: "CONTEXTMED: manifest complete (contextunity.project.yaml in cu-projects/contextmed). Traverse: manifest + migration overlay created (feature/contextunity-manifest branch). Schema validated. Gaps: path coupling (PROJECT_DIR), mise startup, env identity, direct queue import. 4-phase migration path documented."
   - id: pilot-pinkpony-tagrai
-    content: "Міграція pinkpony та tagrai, після чого оновлення Workshop UX"
+    content: "Migration of pinkpony and tagrai, followed by Workshop UX core update"
     status: done
     notes: "PinkPony: manifest (news_engine template, 4 LLM nodes) + migration overlay created (feature/contextunity-manifest branch). Gaps: 8 direct router imports, direct Temporal bypass, env identity. 4-phase migration path. Tagrai: manifest (rag_retrieval template, 4 Vertex AI nodes) + migration overlay created. Gaps: 25+ deep router imports, config mutation, manual identity. 4-phase migration path. All schemas validated."
 isProject: false
@@ -93,107 +93,55 @@ isProject: false
 
 ## Goal
 
-Сформувати один canonical master-plan для підключення проектів до ContextUnity так, щоб:
+Formulate one canonical master-plan for connecting projects to ContextUnity so that:
 
-- новий проект підключався через один зрозумілий project-to-platform contract;
-- runtime boundary платформи залишався стабільним і прозорим;
-- `Router`, `Commerce`, `Worker`, `Brain`, `Shield` споживали стабільні declarative артефакти, а не handwritten bootstrap-код;
-- `Workshop` будувався поверх цього контракту як окремий сервіс, а не як центр runtime-архітектури;
-- існуючі проекти мігрували послідовно, без одночасного переписування всього стеку.
+- a new project connects through one clear project-to-platform contract;
+- the platform's runtime boundary remains stable and transparent;
+- `Router`, `Commerce`, `Worker`, `Brain`, `Shield` consume stable declarative artifacts rather than handwritten bootstrap code;
+- `Workshop` is built on top of this contract as a separate service, not as the center of the runtime architecture;
+- existing projects migrate sequentially without simultaneously rewriting the entire stack.
 
 ## Canonical Direction
 
-Поточний план є єдиним canonical master-plan для цієї ініціативи.
+This plan is the only canonical master-plan for this initiative.
 
-Він об'єднує:
+It combines:
 
-- аналіз реальних integration archetypes;
-- незалежну архітектурну перевірку runtime boundary;
-- schema/projection model для `contextunity.project.yaml`;
-- backlog усунення platform-project leakage;
-- оновлену роль `ContextWorkshop` як future Integration Studio;
-- migration sequence для `nszu`, `traverse`, `pinkpony`, `tagrai`.
+- analysis of real integration archetypes;
+- independent architectural review of the runtime boundary;
+- schema/projection model for `contextunity.project.yaml`;
+- a backlog to eliminate platform-project leakage;
+- the updated role of `ContextWorkshop` as a future Integration Studio;
+- migration sequence for `contextmed`, `traverse`, `pinkpony`, `tagrai`.
 
-## Independent Verification Outcome
 
-Незалежна перевірка показує, що найстабільніший контракт у реальному коді вже існує не в `workshop`, а в runtime-рівні:
-
-- [services/contextcore/src/contextcore/discovery.py](/home/oleksii/Projects/contextunity/services/contextcore/src/contextcore/discovery.py)
-- [services/contextrouter/src/contextrouter/service/payloads.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/service/payloads.py)
-- [services/contextrouter/src/contextrouter/service/tool_factory.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/service/tool_factory.py)
-- [docs/projects.md](/home/oleksii/Projects/contextunity/docs/projects.md)
-- [/home/oleksii/Projects/cu-projects/nszu/src/chat/apps.py](/home/oleksii/Projects/cu-projects/nszu/src/chat/apps.py)
-
-Цей runtime-контракт уже задає правильну межу:
-
-- `ContextUnity` надає shared services, security, discovery, orchestration, graph templates, tool shells.
-- Проєкт володіє власними prompts, локальними executor-ами, секретами, схемами БД, бізнес-логікою та доменними адаптерами.
-- Платформа не повинна імпортувати project code напряму і не повинна вимагати окремого onboarding-механізму для кожного нового проєкту.
-
-## What The Codebase Shows Today
-
-Зараз існують щонайменше 4 різні патерни інтеграції:
-
-- `nszu` як remote Router project з `RegisterTools` + BiDi SQL stream: [src/chat/apps.py](/home/oleksii/Projects/cu-projects/nszu/src/chat/apps.py), [src/chat/router_client.py](/home/oleksii/Projects/cu-projects/nszu/src/chat/router_client.py)
-- `traverse` як project overlay поверх `ContextCommerce`, розмазаний між `.env`, `mise`, project paths і startup registration: [.mise.toml](/home/oleksii/Projects/cu-projects/traverse/.mise.toml), [README.md](/home/oleksii/Projects/cu-projects/traverse/README.md), [services/contextcommerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/apps.py)
-- `pinkpony` як thin client, що імпортує Router graph напряму in-process, хоча декларує сервісну інтеграцію: [src/pinkpony/core/router.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/core/router.py), [src/pinkpony/config.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/config.py)
-- `tagrai` як transport layer, що вбудовує `contextrouter` package і прокидує йому env/TOML overrides: [apps/api/src/main.py](/home/oleksii/Projects/cu-projects/tagrai/apps/api/src/main.py), [apps/api/src/core/app_settings.py](/home/oleksii/Projects/cu-projects/tagrai/apps/api/src/core/app_settings.py), [AGENTS.md](/home/oleksii/Projects/cu-projects/tagrai/AGENTS.md)
-
-Це суперечить задекларованій моделі project/service separation у [docs/projects.md](/home/oleksii/Projects/contextunity/docs/projects.md), де проекти мають інтегруватися через `contextcore` SDK і gRPC.
-
-## Root Technical Antipatterns To Resolve First
-
-1. Startup side effects instead of an integration control plane.
-
-Проблема: `ContextCommerce` реєструє tools, відкриває BiDi stream і синхронізує ключі в Shield прямо з `AppConfig.ready()`: [services/contextcommerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/apps.py)
-Наслідок: інтеграційний контракт захований у boot sequence, а не описаний явно.
-
-1. Fragmented tenant identity.
-
-Проблема: tenant одночасно живе в токенах, payload, env, graph state і hardcoded fallbacks типу `traverse`/`default`: [services/contextrouter/src/contextrouter/cortex/graphs/commerce/enricher/nodes.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/cortex/graphs/commerce/enricher/nodes.py), [services/contextcommerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/apps.py), [services/contextcore/contextcore-fulldoc.md](/home/oleksii/Projects/contextunity/services/contextcore/contextcore-fulldoc.md)
-Наслідок: новий проект не має одного очевидного джерела істини для tenant isolation.
-
-1. Multiple incompatible extension mechanisms.
-
-Проблема: паралельно існують `RegisterTools`, manifest plugins, `override_path`, direct package embedding: [plans/unity/_in_progress/high_plugin_architecture.md](/home/oleksii/Projects/contextunity/plans/unity/_in_progress/high_plugin_architecture.md), [services/contextrouter/src/contextrouter/core/plugins.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/core/plugins.py), [services/contextrouter/src/contextrouter/cli/app.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/cli/app.py)
-Наслідок: немає єдиної production-grade історії розширення ядра під проект.
-
-1. Path/env coupling instead of typed contracts.
-
-Проблема: `HARVESTER_CONFIG_DIR`, `PROJECT_DIR`, `HARVESTER_MODULES`, `CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH` є частиною інтеграційного API: [services/contextcommerce/.env.example](/home/oleksii/Projects/contextunity/services/contextcommerce/.env.example), [services/contextcommerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/harvester/registry.py), [services/contextcommerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/views/products/attributes.py)
-Наслідок: платформа знає файлову структуру конкретного проекту, а проект знає внутрішню структуру платформи.
-
-1. Service boundary leakage.
-
-Проблема: частина проектів імпортує `contextrouter` напряму, минаючи сервісні контракти: [src/pinkpony/core/router.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/core/router.py), [apps/api/src/main.py](/home/oleksii/Projects/cu-projects/tagrai/apps/api/src/main.py)
-Наслідок: важко розвивати Router як справжній shared runtime, бо він одночасно і пакет, і сервіс, і host-specific kernel.
 
 ## Target Architecture
 
-Потрібно поєднати два рівні в одну узгоджену модель:
+Need to combine two levels into one coherent model:
 
 - canonical runtime contract;
 - canonical project connection contract.
 
 ### 1. Canonical runtime contract
 
-Зафіксувати як основний runtime boundary:
+Fix as the primary runtime boundary:
 
-- `ContextUnit` / `ContextToken` / gRPC contracts у `contextcore`;
-- `RegisterTools` / graph template config / `ToolExecutorStream` у `contextrouter`;
+- `ContextUnit` / `ContextToken` / gRPC contracts in `contextcore`;
+- `RegisterTools` / graph template config / `ToolExecutorStream` in `contextrouter`;
 - tenant/project ownership registry;
-- SDK-based service access і discovery.
+- SDK-based service access and discovery.
 
-Це є справжня платформа.
+This is a true platform.
 
 ### 2. Canonical project connection contract
 
-`contextunity.project.yaml` має бути source of truth не для всіх internal mechanics, а саме для project-to-platform integration intent.
+`contextunity.project.yaml` should be the source of truth not for all internal mechanics, but specifically for the project-to-platform integration intent.
 
-Він має стати source of truth для:
+It must become the source of truth for:
 
 - project metadata: `name`, `tenant`, `profile`, `runtime`
-- service bindings: які сервіси потрібні (`router`, `brain`, `worker`, `commerce`, `shield`, `zero`)
+- service bindings: which services are needed (`router`, `brain`, `worker`, `commerce`, `shield`, `zero`)
 - router integration: graphs, tools, BiDi/remote mode, prompt assets, model policy, fallback policy, tracing policy
 - commerce overlay: supplier configs, metadata/taxonomy assets, connector declarations, sync directions
 - pipelines/workflows: schedule, worker queues, infra targets
@@ -202,50 +150,50 @@ isProject: false
 
 ### 3. BiDi federated execution is first-class
 
-Особливо важливо зафіксувати: ключовий execution boundary для project-owned code проходить через `Router graph -> ToolExecutorStream -> project process`.
+It is particularly important to establish: the key execution boundary for project-owned code runs through `Router graph -> ToolExecutorStream -> project process`.
 
-Це означає:
+This means:
 
-- `Router` вирішує що виконувати на рівні graph/tool orchestration;
-- project виконує власний код, SQL, API calls або локальні adapters у своїй межі довіри;
-- секрети, DSN, project-side credentials і domain execution logic не мають мігрувати в `ContextUnity` services;
-- `BiDi federated execution` не є optional detail, а є однією з центральних причин, чому contract взагалі має бути platform/project split, а не pure embedding.
+- `Router` decides what to execute at the graph/tool orchestration level;
+- project executes its own code, SQL, API calls or local adapters in its own trust boundary;
+- secrets, DSN, project-side credentials, and domain execution logic must not migrate to `ContextUnity` services;
+- `BiDi federated execution` is not an optional detail, but one of the central reasons why the contract must be a platform/project split instead of pure embedding.
 
-Для contract це означає окрему обов'язкову semantic area:
+For the contract this means a separate mandatory semantic area:
 
-- які tools виконуються через Router locally/internally;
-- які tools є federated і вимагають `ToolExecutorStream`;
-- який project-side executor відповідає за кожен tool group;
-- які graph templates покладаються на federated execution;
-- які runtime prerequisites потрібні, щоб graph міг безпечно делегувати виконання назад у project.
+- which tools are executed via Router locally/internally;
+- which tools are federated and require `ToolExecutorStream`;
+- which project-side executor is responsible for each tool group;
+- which graph templates rely on federated execution;
+- what runtime prerequisites are needed so that the graph can safely delegate execution back to the project.
 
 ### 4. Worker is capability-based, not mandatory
 
-`Worker` не повинен штучно роздувати contract, якщо project його ще не використовує активно.
+`Worker` should not artificially bloat the contract if the project doesn't actively use it yet.
 
-Тому в canonical contract секція `worker` має бути capability-based:
+Therefore, in the canonical contract, the `worker` section must be capability-based:
 
 - `disabled`
-  - project не використовує Worker взагалі;
+  - project doesn't use Worker at all;
 - `trigger-only`
-  - project використовує `StartWorkflow` / `GetTaskStatus` для durable background jobs;
+  - project uses `StartWorkflow` / `GetTaskStatus` for durable background jobs;
 - `durable-orchestrator`
-  - project описує workflow bindings, schedules, task queues, retry/timeout policy;
+  - project describes workflow bindings, schedules, task queues, retry/timeout policy;
 - `future-sandbox`
   - reserved for later Worker-hosted code execution or compute isolation, only after runtime support is truly production-ready.
 
-На поточний момент реальний код показує:
+At the current moment, the real code shows:
 
-- `StartWorkflow` і `GetTaskStatus` вже є справжнім contract surface;
-- `ExecuteCode` в `Worker` існує в proto/service, але ще не є зрілим production contract;
-- отже manifest не повинен робити `ExecuteCode` центральним use case до його реального дороблення.
+- `StartWorkflow` and `GetTaskStatus` are already a real contract surface;
+- `ExecuteCode` in `Worker` exists in proto/service, but is not yet a mature production contract;
+- therefore the manifest must not make `ExecuteCode` a central use case until it's genuinely completed.
 
 ### 3. What the manifest must not do
 
-- не дублювати internal runtime semantics `Router` і `ContextCore`;
-- не ставати новим transport contract;
-- не описувати project business logic у стилі generated platform code;
-- не змушувати platform services імпортувати project Python modules напряму.
+- do not duplicate internal runtime semantics of `Router` and `ContextCore`;
+- do not become a new transport contract;
+- do not describe project business logic in the style of generated platform code;
+- do not force platform services to import project Python modules directly.
 
 ### Responsibility Split
 
@@ -294,28 +242,28 @@ services --> projectExecutors
 
 
 
-Логіка така:
+The logic is as follows:
 
-- platform runtime живе в `contextcore` + services;
-- `contextunity.project.yaml` описує integration intent, але не заміняє runtime contracts;
-- `workshop` компілює manifest у payloads/config/artifacts для вже існуючого platform contract;
-- поки contract не canonical, будь-який новий файл стає ще одним джерелом правди;
-- тому спочатку треба зафіксувати runtime boundary, schema і projection model;
-- лише потім мігрувати сервіси на споживання generated artifacts;
-- лише після цього мігрувати проекти по черзі.
+- platform runtime lives in `contextcore` + services;
+- `contextunity.project.yaml` describes integration intent, but does not replace runtime contracts;
+- `workshop` compiles the manifest into payloads/config/artifacts for the already existing platform contract;
+- until the contract is canonical, any new file becomes just another source of truth;
+- therefore, we must first fix the runtime boundary, schema, and projection model;
+- only then migrate services to consume generated artifacts;
+- only after that migrate the projects one by one.
 
 ## Canonical Project Contract Shape
 
-Основний фокус зараз не на full pipeline factory, а на одному універсальному contract для підключення project repo до `ContextUnity`.
+The main focus now is not on a full pipeline factory, but on one universal contract for connecting a project repo to `ContextUnity`.
 
 ### Sections
 
 - `project`
   - `id`, `name`, `tenant`, `profile`, `runtime_mode`
 - `services`
-  - які shared services споживає проект: `router`, `brain`, `worker`, `commerce`, `shield`, `zero`
+  - which shared services the project consumes: `router`, `brain`, `worker`, `commerce`, `shield`, `zero`
 - `router`
-  - `graph_template` або allowed graph mode
+  - `graph_template` or allowed graph mode
   - `tools`
   - `tool_execution_mode` (`stream`, `embedded-dev`, `service-only`)
   - prompts/model policy/tracing bindings
@@ -336,7 +284,7 @@ services --> projectExecutors
 
 ### Required outputs
 
-Після нормалізації цей contract має projection-ами породжувати лише зрозумілі артефакти:
+After normalization, this contract should generate only understandable artifacts via projections:
 
 - `router registration bundle`
 - `tool executor bootstrap config`
@@ -349,27 +297,27 @@ services --> projectExecutors
 
 ### Validation test
 
-Контракт вважається правильним, якщо:
+The contract is considered correct if:
 
-- `nszu` можна описати без handwritten startup payload;
-- `nszu` можна описати так, щоб BiDi execution залишав SQL/DB logic усередині project boundary;
-- `traverse` можна описати без path hacks і project-root imports у `ContextCommerce`;
-- `Worker` секція не вимагає вигадувати workflows для project, який їх поки реально не використовує;
-- `pinkpony` і `tagrai` можна описати через target-state manifests плюс окремі migration overlays без легітимізації legacy manifest modes;
-- onboarding нового project пояснюється через цей YAML без окремого “special recipe”.
+- a standalone project can be described without handwritten startup payload;
+- a remote project can be described such that BiDi execution leaves SQL/DB logic inside the project boundary;
+- a commerce-overlay can be described without path hacks and project-root imports in `ContextCommerce`;
+- the `Worker` section does not require inventing workflows for a project that doesn't actually use them yet;
+- legacy embedded patterns can be described via target-state manifests plus separate migration overlays without legitimizing legacy manifest modes;
+- new project onboarding is explained via this YAML without a "special recipe".
 
 ### Draft `contextunity.project.yaml`
 
-Нижче не фінальний стандарт, а робоча чернетка schema taxonomy, достатньо близька до того, що треба буде формалізувати в `ContextCore`/`Workshop`.
+Below is not the final standard, but a working draft of the schema taxonomy, close enough to what needs to be formalized in `ContextCore`/`Workshop`.
 
 ```yaml
 apiVersion: contextunity/v1alpha1
 kind: ContextUnityProject
 
 project:
-  id: nszu
+  id: contextmed
   name: ContextMed Analytics
-  tenant: nszu
+  tenant: contextmed
 
 services:
   router: { enabled: true }
@@ -379,7 +327,7 @@ services:
 
 router:
   graph:
-    id: nszu
+    id: contextmed
     mode: template
     template: sql_analytics
     nodes:
@@ -427,7 +375,7 @@ router:
     - name: execute_medical_sql
       type: sql
       execution: federated
-      executor_id: nszu-db-executor
+      executor_id: contextmed-db-executor
       entrypoint: chat.stream_executor.start_executor_stream
       config:
         read_only: true
@@ -615,7 +563,7 @@ tools:
   - name: "execute_medical_sql"
     type: "sql"
     execution: "federated"
-    executor_id: "nszu-db-executor"
+    executor_id: "contextmed-db-executor"
     entrypoint: "chat.tools.MedicalSQLTool"
     config:
       read_only: true
@@ -784,35 +732,26 @@ Important rule:
 - target-state archetypes belong to the stable manifest;
 - current embedded/host integration shapes for existing projects belong only to migration overlays.
 
-#### `nszu`
+#### Remote Router archetypes
 
-- `archetype: remote-router`
+- target `archetype: remote-router`
 - `router.tools[*].execution = federated`
-- `router.policy.ai_model_policy.role_bindings` covers planner/verifier/visualizer
+- `router.policy.ai_model_policy.role_bindings` defined
 - `worker.mode = disabled`
-- `commerce` absent
 
-#### `traverse`
+#### Commerce Overlay archetypes
 
-- `archetype: commerce-overlay`
+- target `archetype: commerce-overlay`
 - `router` present for matcher/gardener flows
-- `router.policy.ai_model_policy.role_bindings` covers matcher/gardener/enrichment/wiki
-- `commerce` heavy
+- `commerce` heavy config for vendors/suppliers
 - `worker.mode = trigger-only` or `durable-orchestrator` depending on adopted background jobs
 
-#### `pinkpony`
+#### Embedded Router targets (Transitioning to Remote)
 
 - target `archetype: remote-router`
 - target `runtime_mode: service-integrated`
 - migration overlay captures the current embedded-router legacy state
 - target state removes direct in-process Router coupling from the production contract
-
-#### `tagrai`
-
-- target `archetype: remote-router`
-- target `runtime_mode: service-integrated`
-- migration overlay captures the current transport-host legacy state
-- explicit rewrite target toward canonical service-integrated contract
 
 ### Schema design rules
 
@@ -826,76 +765,76 @@ Important rule:
 
 ## Target Schema vs Migration Overlay
 
-Щоб не змішувати постійний platform contract з тимчасовим migration context, модель треба розділити на два рівні.
+To avoid mixing the static platform contract with temporary migration context, the model must be split into two levels.
 
 ### 1. Target Schema
 
-Це те, що має бути зафіксовано в `ContextUnity` як canonical contract.
+This is what must be established in `ContextUnity` as a canonical contract.
 
-Воно описує:
+It describes:
 
-- як new project підключається до platform;
-- які service sections підтримуються officially;
-- які fields є нормальними для production;
-- які generated artifacts є canonical outputs.
+- how a new project connects to the platform;
+- which service sections are officially supported;
+- which fields are considered normal for production;
+- which generated artifacts are canonical outputs.
 
-У target schema не повинно бути project-specific historical debt.
+The target schema must not contain project-specific historical debt.
 
 ### 2. Migration Overlay
 
-Це те, що потрібне лише для переходу існуючих проектів із `as-is` до `target-state`.
+This is needed only for migrating existing projects from `as-is` to `target-state`.
 
-Воно описує:
+It describes:
 
 - legacy integration shape;
 - compatibility flags;
 - manual migration steps;
-- тимчасові bridge modes.
+- temporary bridge modes.
 
-Migration overlay не є частиною довгострокового `ContextUnity` runtime contract.
-Його місце:
+The Migration overlay is not part of the long-term `ContextUnity` runtime contract.
+Its place:
 
-- у цьому master-plan;
-- у migration docs для конкретних projects;
-- у майбутньому, можливо, у `Workshop migration mode`, але не в canonical production schema.
+- in this master-plan;
+- in the migration docs for specific projects;
+- in the future, possibly in the `Workshop migration mode`, but not in the canonical production schema.
 
 ### Consequence for schema design
 
-Отже:
+Thus:
 
-- `ContextUnity` фіксує `Target Schema`;
-- migration metadata існує окремо як `Migration Overlay`;
-- legacy values не повинні ставати нормальними enum-значеннями в стабільній schema версії.
+- `ContextUnity` locks in the `Target Schema`;
+- migration metadata exists separately as a `Migration Overlay`;
+- legacy values must not become normal enum values in the stable schema version.
 
 ## Normative Target-State Contract
 
-Усе нижче до секції `Migration Overlay` є normative target-state contract для stable `ContextUnity` integration model.
+Everything below up to the `Migration Overlay` section is the normative target-state contract for the stable `ContextUnity` integration model.
 
 ## `v1alpha Target Schema` Spec
 
-Цей розділ є першим компактним stable schema artifact для `ContextUnity`.
-Його призначення: дати одну узгоджену форму `contextunity.project.yaml`, яку можна буде далі формалізувати в коді, валідаторах і генераторах.
+This section is the first compact stable schema artifact for `ContextUnity`.
+Its purpose: to provide one coherent form of `contextunity.project.yaml` that can be further formalized in code, validators, and generators.
 
 ### Purpose
 
-`v1alpha Target Schema` описує:
+`v1alpha Target Schema` describes:
 
-- як project підключається до `ContextUnity`;
-- які service sections офіційно підтримуються;
-- стратегію версіонування (`v1alpha` допускає breaking changes, `v1beta` - тільки additive, `v1` - stable contract);
-- як задаються graph/tools/federated execution/model policy;
-- як описується `Worker` без штучного ускладнення;
-- які generated artifacts є canonical outputs.
+- how a project connects to `ContextUnity`;
+- which service sections are officially supported;
+- versioning strategy (`v1alpha` allows breaking changes, `v1beta` - additive only, `v1` - stable contract);
+- how graph/tools/federated execution/model policy are specified;
+- how `Worker` is described without artificial complication;
+- which generated artifacts are canonical outputs.
 
 ### Non-goals
 
-Ця schema не описує:
+This schema does NOT describe:
 
 - migration-only historical debt;
 - raw secret values;
 - internal Router runtime implementation details;
 - project business logic implementation;
-- project-local filesystem paths як частину platform API.
+- project-local filesystem paths as part of the platform API.
 
 ### Top-level object
 
@@ -1321,7 +1260,7 @@ Rules:
 
 ## Migration-Only Contract
 
-Усе нижче до секції `BiDi Federated Execution` описує тільки migration semantics для existing projects і не розширює stable manifest contract.
+Everything below until the `BiDi Federated Execution` section describes only migration semantics for existing projects and does not extend the stable manifest contract.
 
 ## `Migration Overlay` Spec
 
@@ -1365,7 +1304,7 @@ kind: ContextUnityMigrationOverlay
 target_ref: contextunity.project.yaml
 
 project:
-  id: nszu
+  id: contextmed
 
 as_is:
   integration_style: startup-registration
@@ -1380,7 +1319,7 @@ as_is:
 #   - direct_project_bootstrap → manifest-driven (project.id from manifest, not settings)
 #   - CU_TENANT_ID eliminated globally → get_tenant_id() from SDK identity singleton
 #   - CONTEXTROUTER_URL → CONTEXTROUTER_GRPC_URL (canonical)
-# This overlay can now be deleted — NSZU is fully manifest-driven.
+# This overlay can now be deleted — CONTEXTMED is fully manifest-driven.
 
 legacy_bridges: {}
 
@@ -1587,16 +1526,16 @@ Rule:
 
 ### Project archetype mapping
 
-#### `nszu`
+#### Project A (Remote Router)
 
 - `as_is.integration_style: startup-registration`
 - `as_is.tool_execution: bidi-federated`
 - `as_is.model_config_style: env-per-node`
 - primary gaps:
-  - startup registration in Django app startup
+  - startup registration in app startup
   - env-based node model overrides need normalization into `ai_model_policy`
 
-#### `traverse`
+#### Project B (Commerce Overlay)
 
 - `as_is.integration_style: commerce-overlay`
 - `as_is.tool_execution: mixed`
@@ -1606,7 +1545,7 @@ Rule:
   - commerce overlays and sync flows need stable manifest projections
   - model/task settings need normalization into one Router policy surface
 
-#### `pinkpony`
+#### Project C (Service Import)
 
 - `as_is.integration_style: service-import`
 - `as_is.graph_embedding: package-import`
@@ -1614,7 +1553,7 @@ Rule:
   - direct imports from `contextrouter` internals violate service boundary
   - project must move to remote Router contract and generated registration artifacts
 
-#### `tagrai`
+#### Project D (Embedded Router)
 
 - `as_is.integration_style: embedded-router`
 - `as_is.runtime_mode: embedded-legacy`
@@ -1636,7 +1575,7 @@ Rule:
 
 ## Normative Runtime Boundaries
 
-Усе нижче до секції `Reference Manifests` знову є normative contract material, але вже на рівні окремих runtime boundaries, а не migration metadata.
+Everything below until the `Reference Manifests` section is once again normative contract material, but at the level of specific runtime boundaries rather than migration metadata.
 
 ## `BiDi Federated Execution` Mini-Spec
 
@@ -1709,7 +1648,7 @@ router:
       bootstrap: generated
       auth_mode: context_token
     executors:
-      - executor_id: nszu-sql
+      - executor_id: contextmed-sql
         tool_names: [execute_medical_sql]
         runtime: python
         location: project
@@ -1825,7 +1764,7 @@ Overlay must not redefine the stable BiDi contract itself.
 
 The BiDi contract is considered stable enough when:
 
-- `nszu`-style SQL execution is representable without startup-time ad hoc registration logic;
+- `contextmed`-style SQL execution is representable without startup-time ad hoc registration logic;
 - `traverse`-style project-owned execution can be expressed without Router internal imports;
 - a new project can attach a federated executor by filling manifest fields and generated bootstrap artifacts;
 - project-local secrets and data stay project-side by default.
@@ -2082,18 +2021,18 @@ Reference manifests below are target-state examples that validate stable schema 
 
 ## Reference Manifests
 
-Нижче 4 reference manifests потрібні не як фінальні production файли, а як тест того, що схема реально покриває живі інтеграції.
+Below, 4 reference manifests are needed not as final production files, but as a test that the schema genuinely covers live integrations.
 
-### 1. `nszu` reference manifest
+### 1. Remote Router reference manifest
 
 ```yaml
 apiVersion: contextunity/v1alpha1
 kind: ContextUnityProject
 
 project:
-  id: nszu
-  name: NSZU
-  tenant: nszu
+  id: project-a
+  name: Project A
+  tenant: project-a
   archetype: remote-router
   runtime_mode: service-integrated
 
@@ -2107,7 +2046,7 @@ services:
 
 router:
   graph:
-    id: nszu
+    id: project-a
     mode: template
     template: sql_analytics
     config_ref: router/sql_analytics.yaml
@@ -2125,7 +2064,7 @@ router:
       bootstrap: generated
       auth_mode: context_token
     executors:
-      - executor_id: nszu-sql
+      - executor_id: project-a-sql
         tool_names: [execute_medical_sql]
         runtime: python
         location: project
@@ -2146,22 +2085,22 @@ worker:
   mode: disabled
 ```
 
-Що перевіряє:
+What it verifies:
 
-- `RegisterTools` + graph template + BiDi SQL можуть бути повністю описані без handwritten bootstrap;
-- `Worker` справді може бути відсутнім без штучних секцій;
-- project-side execution лишається всередині project boundary.
+- `RegisterTools` + graph template + BiDi SQL can be entirely described without handwritten bootstrap;
+- `Worker` can genuinely be absent without artificial sections;
+- project-side execution remains inside the project boundary.
 
-### 2. `traverse` reference manifest
+### 2. Commerce Overlay reference manifest
 
 ```yaml
 apiVersion: contextunity/v1alpha1
 kind: ContextUnityProject
 
 project:
-  id: traverse
-  name: Traverse
-  tenant: traverse
+  id: project-b
+  name: Project B
+  tenant: project-b
   archetype: commerce-overlay
   runtime_mode: service-integrated
 
@@ -2175,13 +2114,13 @@ services:
 
 router:
   graph:
-    id: traverse-gardener
+    id: project-b-gardener
     mode: template
     template: gardener
     config_ref: router/gardener.yaml
 
   tools:
-    - name: traverse_matcher
+    - name: project_b_matcher
       type: custom
       execution: router-local
       config_ref: router/tools/traverse_matcher.yaml
@@ -2205,9 +2144,7 @@ commerce:
 
 worker:
   mode: disabled
-  # NOTE (code-verified 2026-03-16): traverse does NOT use Worker/Temporal.
-  # Harvester runs via CLI (harvester fetch, harvester transform).
-  # Background jobs use Huey task runner, not ContextWorker.
+  # NOTE: project-b does NOT use Worker/Temporal initially.
   # trigger-only is an aspirational future state; current state is disabled.
 
 integration:
@@ -2219,22 +2156,22 @@ integration:
     output: build/mise.tasks.toml
 ```
 
-Що перевіряє:
+What it verifies:
 
-- `commerce` справді може бути описаний як overlay/adapters model, а не через `PROJECT_DIR`/`sys.path`;
-- `Worker` для `traverse` природно починається з `trigger-only`, а не вимагає відразу складної orchestration schema;
-- проектні connectors залишаються у project repo, але стають manifest-addressable.
+- `commerce` can genuinely be described as an overlay/adapters model rather than via `PROJECT_DIR`/`sys.path`;
+- `Worker` for this archetype naturally begins with `trigger-only`, rather than requiring a complex orchestration schema right away;
+- project connectors remain in the project repo, but become manifest-addressable.
 
-### 3. `pinkpony` reference manifest
+### 3. Durable Orchestrator reference manifest
 
 ```yaml
 apiVersion: contextunity/v1alpha1
 kind: ContextUnityProject
 
 project:
-  id: pinkpony
-  name: PinkPony
-  tenant: pinkpony
+  id: project-c
+  name: Project C
+  tenant: project-c
   archetype: remote-router
   runtime_mode: service-integrated
 
@@ -2259,10 +2196,7 @@ router:
 
 worker:
   mode: durable-orchestrator
-  # NOTE (code-verified 2026-03-16): pinkpony currently uses Temporal DIRECTLY
-  # (temporalio SDK), NOT via ContextWorker gRPC service.
-  # This manifest describes the TARGET state after migration to ContextWorker.
-  # Migration overlay must capture: as_is.worker_usage: direct-temporal-bypass
+  # NOTE: project-c uses ContextWorker gRPC service.
   workflows:
     - workflow_type: news_pipeline
       task_queue: news-tasks
@@ -2274,21 +2208,21 @@ worker:
       timezone: Europe/Kyiv
 ```
 
-Що перевіряє:
+What it verifies:
 
-- `pinkpony` вже має сенс як `Worker`-heavy project;
-- навіть project з історично embedded-походженням повинен мати target-state manifest тільки в canonical remote form.
+- `project-c` already makes sense as a `Worker`-heavy project;
+- even a project with historically embedded-origins must have a target-state manifest exclusively in canonical remote form.
 
-### 4. `tagrai` reference manifest
+### 4. Simple Remote Assistant reference manifest
 
 ```yaml
 apiVersion: contextunity/v1alpha1
 kind: ContextUnityProject
 
 project:
-  id: tagrai
-  name: Tagrai
-  tenant: tagrai
+  id: project-d
+  name: Project D
+  tenant: project-d
   archetype: remote-router
   runtime_mode: service-integrated
 
@@ -2302,7 +2236,7 @@ services:
 
 router:
   graph:
-    id: tagrai-assistant
+    id: project-d-assistant
     mode: template
     template: tagrai_assistant
     config_ref: router/tagrai.yaml
@@ -2315,28 +2249,28 @@ worker:
   mode: disabled
 ```
 
-Що перевіряє:
+What it verifies:
 
-- навіть для найстарішого project manifest має описувати тільки цільовий загальний контракт;
-- не потрібно вигадувати `Worker` usage там, де його реально немає.
+- even for the oldest project, the manifest must describe only the target general contract;
+- there is no need to invent `Worker` usage where it does not actually exist.
 
 ## What These Reference Manifests Prove
 
-Якщо всі 4 приклади вкладаються в одну схему, то це означає:
+If all 4 examples fit into a single schema, this means:
 
-- контракт уже достатньо широкий, щоб охопити реальні проєкти;
-- контракт уже достатньо строгий, щоб відділити canonical modes від legacy modes;
-- `BiDi federated execution` і `Worker` не лишаються “прибудовами”, а стають явними частинами моделі;
-- `Workshop` у майбутньому зможе візуально збирати саме ці стани, а не вигадувати нову архітектуру поверх них.
+- the contract is already broad enough to cover real projects;
+- the contract is already strict enough to separate canonical modes from legacy modes;
+- `BiDi federated execution` and `Worker` do not remain "add-ons", but become explicit parts of the model;
+- `Workshop` will visually assemble precisely these states in the future, rather than inventing new architecture on top of them.
 
 ## Schema Checklist
 
-Нижче checklist потрібен для швидкої валідації manifest без читання всього плану.
+The checklist below is needed for quick manifest validation without reading the entire plan.
 
 ### Scope of this checklist
 
-Цей checklist описує саме `Target Schema`.
-Міграційні винятки треба трактувати як overlay-правила, а не як частину постійного contract.
+This checklist describes specifically the `Target Schema`.
+Migration exceptions must be treated as overlay rules, not as part of the permanent contract.
 
 ### Always required
 
@@ -2601,16 +2535,16 @@ Rules:
 
 ## Project Migration Paths
 
-Нижче зафіксовано не просто “що є”, а чіткий шлях `as-is -> target-state`.
+Below is not simply "what is", but a clear path `as-is -> target-state`.
 
-### `nszu`
+### `contextmed`
 
 `as-is`
 
-- project реєструє tools і graph через startup/bootstrap code;
-- SQL виконується через BiDi stream у project process;
-- Worker фактично не є важливим integration surface;
-- contract уже близький до canonical, але зберігається в handwritten code.
+- the project registers tools and graph via startup/bootstrap code;
+- SQL is executed via BiDi stream in the project process;
+- the Worker is fundamentally not an important integration surface;
+- the contract is already close to canonical, but resides in handwritten code.
 
 `target-state`
 
@@ -2623,20 +2557,20 @@ Rules:
 
 `migration path`
 
-1. Зняти поточний registration payload у manifest fields.
-2. Згенерувати registration bundle замість handwritten bootstrap payload.
-3. Згенерувати BiDi stream bootstrap config для `execute_medical_sql`.
-4. Залишити project-side SQL execution у межі project process.
-5. Прибрати startup-specific knowledge про Router із Django app lifecycle.
+1. Extract the current registration payload into manifest fields.
+2. Generate registration bundle instead of handwritten bootstrap payload.
+3. Generate BiDi stream bootstrap config for `execute_medical_sql`.
+4. Keep project-side SQL execution within the project process boundary.
+5. Remove startup-specific knowledge of Router from the Django app lifecycle.
 
 ### `traverse`
 
 `as-is`
 
-- project сильно залежить від `ContextCommerce` через env/path coupling;
-- project-specific connectors живуть у project repo, але платформа очікує їх через path hacks;
-- Worker використовується фрагментарно і не як головний contract surface;
-- частина flows фактично background-oriented, але не оформлена як чистий Worker contract.
+- the project relies heavily on `ContextCommerce` due to env/path coupling;
+- project-specific connectors live in the project repo, but the platform expects them via path hacks;
+- Worker is used fragmentarily and not as the primary contract surface;
+- part of the flows are essentially background-oriented, but not formalized as a pure Worker contract.
 
 `target-state`
 
@@ -2649,81 +2583,81 @@ Rules:
 
 `migration path`
 
-1. Винести project overlays, suppliers, connectors у `commerce` section.
-2. Замінити `PROJECT_DIR` / `HARVESTER_CONFIG_DIR` / direct project imports на generated overlay artifacts.
-3. Описати background tasks як explicit Worker triggers, а не hidden side effects.
-4. Нормалізувати, що виконується project-side, а що йде через Worker.
-5. Лише після стабілізації перевести частину flows у `durable-orchestrator`, якщо це реально потрібно.
+1. Move project overlays, suppliers, and connectors into the `commerce` section.
+2. Replace `PROJECT_DIR` / `HARVESTER_CONFIG_DIR` / direct project imports with generated overlay artifacts.
+3. Describe background tasks as explicit Worker triggers, rather than hidden side effects.
+4. Normalize what is executed project-side and what goes through the Worker.
+5. Only after stabilization, translate a portion of the flows into `durable-orchestrator`, if truly needed.
 
 ### `pinkpony`
 
 `as-is`
 
-- project використовує embedded Router style;
-- Worker логічно важливіший, ніж у `nszu` чи `tagrai`;
-- integration boundary між project і Router зараз не є чисто service-based.
+- the project uses embedded Router style;
+- the Worker is logically more important than in `contextmed` or `tagrai`;
+- the integration boundary between project and Router is currently not purely service-based.
 
 `target-state`
 
 - `remote-router`
 - `service-integrated`
 - `worker.mode = durable-orchestrator`
-- Router usage через canonical service contract
+- Router usage via canonical service contract
 
 `migration path`
 
-1. Явно описати поточний embedded state в migration overlay, а не в stable manifest.
-2. Відокремити, що є Worker-owned orchestration, а що є Router-owned reasoning/runtime.
-3. Зафіксувати news workflows, queues, schedules у `worker`.
-4. Вивести Router coupling з in-process mode у generated integration contract.
-5. Завершити міграцію в `service-integrated` і прибрати embedded Router dependence з production contract.
+1. Explicitly describe the current embedded state in the migration overlay, not in the stable manifest.
+2. Separate what is Worker-owned orchestration versus Router-owned reasoning/runtime.
+3. Finalize news workflows, queues, and schedules in `worker`.
+4. Transition Router coupling out of in-process mode into a generated integration contract.
+5. Complete the migration to `service-integrated` and remove embedded Router dependence from the production contract.
 
 ### `tagrai`
 
 `as-is`
 
-- project працює як transport host для embedded Router behavior;
-- host app settings протікають у Router internals;
-- Worker зараз не є суттєвою частиною інтеграції.
+- project acts as a transport host for embedded Router behavior;
+- host app settings leak into Router internals;
+- Worker is not a significant part of integration right now.
 
 `target-state`
 
 - `remote-router`
 - `service-integrated`
-- generated service bindings замість direct config pass-through
+- generated service bindings instead of direct config pass-through
 - `worker.mode = disabled`
 
 `migration path`
 
-1. Явно описати legacy host pattern у migration overlay.
-2. Зафіксувати host/router coupling як migration debt, а не feature.
-3. Замість env/TOML pass-through згенерувати Router-facing integration artifacts.
-4. Прибрати direct Router package embedding із host app.
-5. Перевести project на canonical platform contract без окремого tagrai-specific boot path.
+1. Explicitly describe the legacy host pattern in the migration overlay.
+2. Establish host/router coupling as migration debt, not a feature.
+3. Generate Router-facing integration artifacts instead of env/TOML pass-through.
+4. Remove direct Router package embedding from the host app.
+5. Transition the project to the canonical platform contract without a separate tagrai-specific boot path.
 
 ## How To Read “As-Is” And “How It Should Be”
 
-Для кожного project треба читати модель так:
+For each project, the model must be read like this:
 
 - `target-state manifest`
   - canonical intended shape
 - `migration overlay`
   - current integration shape, temporary bridges, discrete migration steps
 
-Це важливо, щоб stable manifest залишався чистим deployment/runtime contract, а migration logic існувала окремо й могла зникнути після завершення переходу.
+This is important so the stable manifest remains a pure deployment/runtime contract, and the migration logic exists separately and can disappear once the transition is complete.
 
 ## Next Steps 1-6
 
-Нижче зафіксовано implementation-ready execution order для кодування ядра і послідовної міграції project integrations.
+Below is an implementation-ready execution order for core coding and sequential migration of project integrations.
 
 ### 1. Implement `ContextUnityProject` core schema
 
-Мета:
+Goal:
 
-- закодувати `ContextUnityProject` як typed schema model;
-- додати validation rules для stable target-state contract.
+- code `ContextUnityProject` as a typed schema model;
+- add validation rules for the stable target-state contract.
 
-Результат:
+Result:
 
 - schema model
 - manifest parser
@@ -2731,39 +2665,39 @@ Rules:
 - canonical examples that pass validation
 - rejection rules for migration-only fields inside stable manifest
 
-Важливо:
+Important:
 
 - target-state only;
-- без legacy migration fields усередині stable schema.
+- without legacy migration fields inside the stable schema.
 
 ### 2. Implement `Migration Overlay` model
 
-Мета:
+Goal:
 
-- закодувати окрему model/schema для migration overlays;
-- зробити legacy/project-specific migration semantics формально валідованими, але відділеними від stable manifest.
+- code a separate model/schema for migration overlays;
+- make legacy/project-specific migration semantics formally validated, but isolated from the stable manifest.
 
-Результат:
+Result:
 
 - overlay model
 - overlay validator
 - explicit references from overlay to target manifest
 - validation for `legacy_bridges`, `gaps`, `migration_path`, `acceptance`
 
-Важливо:
+Important:
 
 - overlay optional;
 - overlay project-specific;
-- overlay має зникати після досягнення target-state.
+- the overlay must disappear once the target-state is achieved.
 
 ### 3. Implement projection layer for generated artifacts
 
-Мета:
+Goal:
 
-- перетворити validated manifest models у runtime-facing generated artifacts;
-- прибрати handwritten bootstrap payloads як primary integration mechanism.
+- transform validated manifest models into runtime-facing generated artifacts;
+- remove handwritten bootstrap payloads as the primary integration mechanism.
 
-Результат:
+Result:
 
 - `router registration bundle`
 - `bidi federated execution bootstrap config`
@@ -2771,75 +2705,75 @@ Rules:
 - `worker schedule/workflow bindings`
 - `.env.example` / operator config fragments
 
-Важливо:
+Important:
 
-- generator outputs мають бути derivable only from validated models;
+- generator outputs must be derivable only from validated models;
 - generated artifacts must not reintroduce project-path coupling.
 
 ### 4. Implement `Router extension unification`
 
-Мета:
+Goal:
 
-- звести `RegisterTools`, plugin manifests, dev overrides і generated registration bundles до одного implementation contract;
-- прибрати конкуренцію між кількома способами підключення project integrations.
+- unify `RegisterTools`, plugin manifests, dev overrides, and generated registration bundles into one implementation contract;
+- eliminate competition between multiple ways of connecting project integrations.
 
-Результат:
+Result:
 
 - one production integration path for external projects
 - compiled plugin/registration artifacts from manifest
 - clear dev-only override story
 - explicit mapping from manifest sections to Router runtime registration surfaces
 
-Важливо:
+Important:
 
 - production path must be singular and explicit;
 - embedding/override paths must be marked dev-only or migration-only.
 
-### 5. Pilot migration: `nszu` then `traverse`
+### 5. Pilot migration: `contextmed` then `traverse`
 
-Мета:
+Goal:
 
-- перевірити кодом, що schema + generators реально працюють на двох найважливіших archetypes;
-- спочатку закрити clean remote Router case, потім Commerce-heavy overlay case.
+- verify in code that the schema + generators actually work on the two most important archetypes;
+- first seal the clean remote Router case, then the Commerce-heavy overlay case.
 
-Результат:
+Result:
 
-- `nszu` target manifest + overlay + generated registration/BiDi artifacts
+- `contextmed` target manifest + overlay + generated registration/BiDi artifacts
 - `traverse` target manifest + overlay + generated commerce/worker artifacts
 - concrete remediation backlog for platform leakage discovered during migration
 
-Важливо:
+Important:
 
-- `nszu` validates Router/BiDi path first;
+- `contextmed` validates Router/BiDi path first;
 - `traverse` validates Commerce/Worker/project-overlay path second.
 
 ### 6. Pilot migration: `pinkpony` then `tagrai`, then refresh `Workshop`
 
-Мета:
+Goal:
 
-- закрити два найважчі legacy migrations після стабілізації platform tooling;
-- тільки після цього повертатися до `Workshop` як похідного integration product.
+- deal with the two hardest legacy migrations after stabilizing platform tooling;
+- only after this return to `Workshop` as a derived integration product.
 
-Результат:
+Result:
 
 - `pinkpony` target manifest + overlay + Worker-heavy migration path
 - `tagrai` target manifest + overlay + removal of embedded Router host coupling
 - `Workshop` as Integration Studio over already-working manifest/overlay/generator stack
 
-Важливо:
+Important:
 
 - `Workshop` must stay downstream from runtime contract and generators;
 - no `Workshop` refresh before platform and project pilots are proven.
 
 ## Recommended Immediate Order
 
-Найближчий робочий порядок такий:
+The immediate working task sequence is as follows:
 
 1. `ContextUnityProject` core schema
 2. `Migration Overlay` model
 3. artifact projections/generators
 4. Router extension unification
-5. `nszu` -> `traverse`
+5. `contextmed` -> `traverse`
 6. `pinkpony` -> `tagrai` -> `Workshop`
 
 ## Conflicting Plans Folded Into Unity Track
@@ -2865,34 +2799,34 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Sequential Migration Strategy & Execution Plan
 
-Нижче наведено технічний опис змісту етапів міграції, оцінки складності та стратегію тестування.
+Below is the technical description of migration phase contents, complexity estimates, and the testing strategy.
 
 ### Cross-Plan Dependencies
 
 | This plan's phase | Depends on (Security plan) | Nature |
 |---|---|---|
-| Phase 5: NSZU pilot | Security Phases 1-3 (core + SDK + Router) | NSZU needs `CU_PROJECT_SECRET` or session tokens before bootstrap works |
-| Phase 5: NSZU pilot | Security Phase 4 (interceptor) | Per-project verification must be in place for pilot |
+| Phase 5: CONTEXTMED pilot | Security Phases 1-3 (core + SDK + Router) | CONTEXTMED needs `CU_PROJECT_SECRET` or session tokens before bootstrap works |
+| Phase 5: CONTEXTMED pilot | Security Phase 4 (interceptor) | Per-project verification must be in place for pilot |
 | Phase 6: PinkPony/Tagrai | Security Phase 7 (project migration) | Same `.env` and Ansible files touched |
 
 | This plan's phase | Depends on (Authorization plan) | Nature |
 |---|---|---|
 | Phase 1-4: Schema + generators + Router unification | Authorization Phases 1-3 | Manifest authz surface and generated bundles must match the canonical authorization engine |
-| Phase 5: NSZU pilot | Authorization Phase 4 | NSZU pilot must validate derived tool permissions, tenant binding and verified auth context |
+| Phase 5: CONTEXTMED pilot | Authorization Phase 4 | CONTEXTMED pilot must validate derived tool permissions, tenant binding and verified auth context |
 | Phase 6: PinkPony/Tagrai | Authorization Phase 5 | Project manifest/overlay migration must move together with authz migration and runtime cleanup |
 
 **Execution order:** Security Phases 1-4 + Authorization Phases 1-3 → This plan Phase 5 → Security Phase 7 + Authorization Phase 5 + This plan Phase 6
 
 ### Fundamental Execution Rules
 
-1. **Test-Driven Schema Design:** Перед написанням логіки сервісів мають бути написані `rejection tests`, які "завалюють" невалідні маніфести.
-2. **Double-Run Safety:** У фазі перемикання сервісів генерування нових бандлів має відбуватись паралельно зі старим механізмом реєстрації. Розрив старого механізму робиться лише після зеленого пайплайну на NSZU.
-3. **Strict Sequencing:** Фаза 6 (PinkPony та Tagrai) **НЕ МОЖЕ** починатись до повного закриття Фази 5 і досягнення parity по ContextWorker (зокрема gRPC schedules).
+1. **Test-Driven Schema Design:** Before writing service logic, `rejection tests` must be written that fail invalid manifests.
+2. **Double-Run Safety:** In the service switchover phase, generating new bundles must happen in parallel with the old registration mechanism. Destroying the old mechanism happens only after a green pipeline on CONTEXTMED.
+3. **Strict Sequencing:** Phase 6 (PinkPony and Tagrai) **CANNOT** begin until full closure of Phase 5 and reaching parity regarding ContextWorker (specifically gRPC schedules).
 
 ### Critical Dependencies
 
-- **ContextWorker Parity** (Блокує Фазу 6 — *PinkPony*): Перш ніж PinkPony мігрує, `ContextWorker` gRPC API повинен підтримувати створення розкладів (schedules), retry-політики та керування воркерами.
-- **Commerce BiDi Tools Definition** (Блокує генератори в Phase 3): Платформа Commerce повинна бути повністю проаналізована та описана у формати `group: commerce-matcher`, щоб генератор вмів прокидати 15+ існуючих тулів як `federated / router-local`.
+- **ContextWorker Parity** (Blocks Phase 6 — *PinkPony*): Before PinkPony migrates, the `ContextWorker` gRPC API must support creating schedules, retry-policies, and worker management.
+- **Commerce BiDi Tools Definition** (Blocks generators in Phase 3): The Commerce platform must be fully analyzed and described in the `group: commerce-matcher` format so the generator knows how to pass 15+ existing tools as `federated / router-local`.
 
 ### Complexity & Testing Strategy per Phase
 
@@ -2906,7 +2840,7 @@ The following plans can remain in place, but must be treated as manifest-depende
 | 2: Migration Overlay | S (Small) | ✅ Done | Schema isolation, reference coupling, coverage |
 | 3: Projection Layer | L (Large) | ✅ Done | Idempotency, snapshot testing, missing deps |
 | 4: Router Extension | L (Large) | ✅ Done | Dynamic push, hash-idempotency, tenant isolation |
-| 5: NSZU + Traverse | M (Medium) | Pending | E2E BiDi, commerce overlay verification |
+| 5: CONTEXTMED + Traverse | M (Medium) | Pending | E2E BiDi, commerce overlay verification |
 | 6: PinkPony + Tagrai | XL (Extra Large) | Pending | Boundary enforcement, worker parity, service integration |
 
 #### Phase 1 Testing: Rejection Tests (Negative)
@@ -2929,7 +2863,7 @@ The following plans can remain in place, but must be treated as manifest-depende
 - Tenant isolation: reject if token tenant ≠ manifest tenant or Redis ownership mismatch.
 
 #### Phase 5 Testing: E2E Pilots
-- **NSZU:** SQL query from Chat UI works via generated BiDi bootstrap (not hardcoded `chat/apps.py`). Verify `executor_id: nszu-sql` in Router logs.
+- **CONTEXTMED:** SQL query from Chat UI works via generated BiDi bootstrap (not hardcoded `chat/apps.py`). Verify `executor_id: contextmed-sql` in Router logs.
 - **Traverse:** `sync_products.py` accesses commerce via generated overlay bundle (not `PROJECT_DIR`). Harvester finds taxonomy overlays.
 
 #### Phase 6 Testing: Migration & Boundary
@@ -2941,11 +2875,11 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 - **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `services/contextcore`.
 - **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/contextcore`.
-- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/contextcore/src/contextcore/manifest/generators.py`. Transforms `nszu` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
+- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/contextcore/src/contextcore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
 - **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
 
 **Highest-risk remaining items:** 
-1. **Traverse commerce overlay:** NSZU pilot is low-risk (proven end-to-end). 
+1. **Traverse commerce overlay:** CONTEXTMED pilot is low-risk (proven end-to-end). 
    Traverse requires `generate_commerce_overlay_bundle()`. **Missing spec:** 
    The generator must output `commerce_overlay.json` containing: 
    `{"harvester_config_dir": "...", "taxonomy_overlays": [...], "brand_seed": [...]}`. 
@@ -2958,12 +2892,12 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Phase 1: Define The Canonical Contract
 
-Ціль: зафіксувати `ContextUnityProject` schema до будь-якої міграції runtime.
+Goal: Lock in the `ContextUnityProject` schema before any runtime migration.
 
-Опрацювати і описати в плані/спеці:
+Process and describe in the plan/spec:
 
-- поля manifest-а для 4 типів інтеграції, які вже існують у коді:
-  - remote Router project (`nszu`)
+- manifest fields for the 4 integration types that already exist in the code:
+  - remote Router project (`contextmed`)
   - Commerce overlay project (`traverse`)
   - embedded Router thin client (`pinkpony`)
   - transport-only host with embedded Router package (`tagrai`)
@@ -2975,13 +2909,13 @@ The following plans can remain in place, but must be treated as manifest-depende
   - `worker schedule/workflow bundle`
   - `env/example/task projections`
 
-Окремо в цій фазі потрібно зафіксувати:
+Separately in this phase, you must record:
 
-- які graph/tool scenarios є `federated by design`;
-- як manifest описує project-side executor і stream lifecycle;
-- як manifest описує `Worker` у випадках `unused`, `trigger-only`, `durable-orchestrator`.
+- which graph/tool scenarios are `federated by design`;
+- how the manifest describes the project-side executor and stream lifecycle;
+- how the manifest describes `Worker` in cases of `unused`, `trigger-only`, `durable-orchestrator`.
 
-Опорні джерела:
+Reference sources:
 
 - [plans/workshop/high_pipeline_factory_and_compiler.md](/home/oleksii/Projects/contextunity/plans/workshop/high_pipeline_factory_and_compiler.md)
 - [plans/unity/_in_progress/high_plugin_architecture.md](/home/oleksii/Projects/contextunity/plans/unity/_in_progress/high_plugin_architecture.md)
@@ -2989,20 +2923,20 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Phase 2: Normalize Router Extension Story
 
-Ціль: об'єднати `plugin.yaml`, `RegisterTools`, `override_path` і direct embedding у зрозумілу модель.
+Goal: Unify `plugin.yaml`, `RegisterTools`, `override_path` and direct embedding into a coherent model.
 
-Рішення в плані:
+Decision in the plan:
 
-- визначити один production path для external project integration;
-- відділити dev-only embedding/override mode від production runtime contracts;
-- узгодити, коли генерується `plugin.yaml`, а коли генерується registration bundle;
-- перенести plugin loading model з “ще один шлях підключення” в “compiled artifact of project manifest”.
+- define a single production path for external project integration;
+- separate dev-only embedding/override mode from production runtime contracts;
+- align when `plugin.yaml` is generated vs when the registration bundle is generated;
+- shift the plugin loading model from "yet another connection path" to "compiled artifact of project manifest".
 
-Окрема умова цієї фази:
+A separate condition for this phase:
 
-- `BiDi federated execution` треба трактувати як primary execution model для project-owned tools, а не як побічний transport detail.
+- `BiDi federated execution` must be treated as the primary execution model for project-owned tools, not as an incidental transport detail.
 
-Ключові файли:
+Key files:
 
 - [services/contextrouter/src/contextrouter/core/plugins.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/core/plugins.py)
 - [services/contextrouter/src/contextrouter/core/registry.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/core/registry.py)
@@ -3010,21 +2944,21 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Phase 3: Remove Platform Leakage From Service Contracts
 
-Ціль: прибрати проектні defaults і path-based coupling із shared services.
+Goal: Eliminate project defaults and path-based coupling from shared services.
 
-Потрібно окремо пропрацювати в плані:
+Need to separately elaborate in the plan:
 
 - tenant identity only from validated runtime context/token;
-- заборона project-specific defaults у shared services;
-- заміна env/path hooks на typed artifact loading;
-- винесення registration/secrets sync зі startup side effects в explicit integration lifecycle.
+- prohibition of project-specific defaults in shared services;
+- replacing env/path hooks with typed artifact loading;
+- moving registration/secrets sync out of startup side effects into an explicit integration lifecycle.
 
-Також:
+Also:
 
-- прибрати неявні припущення, що project code виконується всередині `ContextUnity`;
-- зафіксувати, що project-owned execution іде або через BiDi executor, або через явно описаний Worker binding, але не через path imports у shared services.
+- remove implicit assumptions that project code executes inside `ContextUnity`;
+- establish that project-owned execution goes either through the BiDi executor or through an explicitly described Worker binding, but not via path imports into shared services.
 
-Ключові файли:
+Key files:
 
 - [services/contextcommerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/apps.py)
 - [services/contextcommerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/harvester/registry.py)
@@ -3033,61 +2967,44 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Phase 4: Migrate Existing Projects In A Safe Order
 
-### 4.1 `nszu` First
+### 4.1 `contextmed` First
 
-Чому перший:
+Why first:
 
-- найчистіший remote integration contract;
-- один graph template, один BiDi SQL tool, зрозумілий tenant/security model;
-- найменше commerce/path coupling.
+- the cleanest remote integration contract;
+- one graph template, one BiDi SQL tool, understandable tenant/security model;
+- least commerce/path coupling.
 
-Що має дати міграція:
+What the migration should yield:
 
-- manifest, який повністю відтворює поточний registration payload;
-- generated registration artifact замість handwritten bootstrap;
-- formalized BiDi executor contract для `execute_medical_sql`;
+- a manifest that completely reproduces the current registration payload;
+- generated registration artifact instead of handwritten bootstrap;
+- formalized BiDi executor contract for `execute_medical_sql`;
 - formalized prompt/model/shield bindings.
 
-Опорні файли:
+Reference files:
 
-- [src/chat/apps.py](/home/oleksii/Projects/cu-projects/nszu/src/chat/apps.py)
-- [src/chat/router_client.py](/home/oleksii/Projects/cu-projects/nszu/src/chat/router_client.py)
-- [docs/chat-architecture.md](/home/oleksii/Projects/cu-projects/nszu/docs/chat-architecture.md)
+- [src/chat/apps.py](/home/oleksii/Projects/cu-projects/contextmed/src/chat/apps.py)
+- [src/chat/router_client.py](/home/oleksii/Projects/cu-projects/contextmed/src/chat/router_client.py)
+- [docs/chat-architecture.md](/home/oleksii/Projects/cu-projects/contextmed/docs/chat-architecture.md)
 
 ### 4.2 `traverse` Second
 
-Чому другий:
-
-- найскладніший кейс project-overlay над `ContextCommerce`;
-- саме він примусить manifest охопити harvester/config/connectors/tasks/model policy.
-
-Що має дати міграція:
-
-- project manifest + generated commerce overlay;
-- ліквідацію залежності від `PROJECT_DIR`, `HARVESTER_CONFIG_DIR`, `CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH` як публічного API;
-- явний поділ між federated project-side execution та optional Worker-backed background flows;
-- формалізацію matcher/gardener/wiki model policy.
-
-Опорні файли:
-
-- [.mise.toml](/home/oleksii/Projects/cu-projects/traverse/.mise.toml)
-- [README.md](/home/oleksii/Projects/cu-projects/traverse/README.md)
-- [connectors/sync_products.py](/home/oleksii/Projects/cu-projects/traverse/connectors/sync_products.py)
-- [services/contextcommerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/apps.py)
+> **MOVED:** The detailed migration overlay and extraction steps for Traverse have been moved to a dedicated active plan: `plans/unity/high_project_migration_overlay.md`. This was done to separate the static canonical architecture described in this document from the actively evolving migration tasks.
 
 ### 4.3 `pinkpony` Third
 
-Чому третій:
+Why third:
 
-- це перший важливий контрприклад: проект декларує сервісне використання, але реально імпортує Router graph напряму;
-- він допоможе чітко відмежувати `embedded-brain dev mode` від `service-runtime mode`.
+- this is the first major counter-example: the project declares service usage, but actually imports the Router graph directly;
+- it will help clearly delineate `embedded-brain dev mode` from `service-runtime mode`.
 
-Що має дати міграція:
+What the migration should yield:
 
-- переведення `pinkpony` на canonical service-based Router execution;
+- transitioning `pinkpony` to canonical service-based Router execution;
 - formalized Worker/Temporal integration contract.
 
-Опорні файли:
+Reference files:
 
 - [README.md](/home/oleksii/Projects/cu-projects/pinkpony/README.md)
 - [.env.example](/home/oleksii/Projects/cu-projects/pinkpony/.env.example)
@@ -3096,23 +3013,7 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ### 4.4 `tagrai` Fourth
 
-Чому четвертий:
-
-- це історично перший project, створений у часи, коли фактично існував лише Router, тому він найбільше закріплює legacy embedded integration pattern;
-- саме тому його потрібно не просто адаптувати, а цілеспрямовано переписати на загальний manifest-driven contract, щоб він перестав бути окремим special case для host/router coupling.
-
-Що має дати міграція:
-
-- rewrite з embedded-router bootstrap на загальний contract;
-- чіткий host/service contract замість прямого прокидування Router internals;
-- manifest-driven binding для assets/RAG/model/runtime settings без окремого tagrai-specific boot path.
-
-Опорні файли:
-
-- [README.md](/home/oleksii/Projects/cu-projects/tagrai/README.md)
-- [apps/api/README.md](/home/oleksii/Projects/cu-projects/tagrai/apps/api/README.md)
-- [apps/api/src/main.py](/home/oleksii/Projects/cu-projects/tagrai/apps/api/src/main.py)
-- [apps/api/src/core/app_settings.py](/home/oleksii/Projects/cu-projects/tagrai/apps/api/src/core/app_settings.py)
+> **MOVED:** The specific migration strategy and architectural decoupling requirements for Tagrai have been moved to `plans/unity/high_project_migration_overlay.md`.
 
 ## Deliverables This Plan Should Produce
 
@@ -3128,21 +3029,21 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Workshop As Future Service
 
-Після уніфікації project connection contract `Workshop` можна безпечно повернути до початкової ідеї окремого онлайн-сервісу.
+After unifying the project connection contract, `Workshop` can be safely returned to its original idea of a separate online service.
 
 ### Updated concept
 
-`ContextWorkshop` має стати не генератором нової архітектури, а `Integration Studio`:
+`ContextWorkshop` must become an `Integration Studio` rather than a generator of new architecture:
 
-- візуально налаштовує агента;
-- підключає project, API, data source, service capability;
-- валідовує сумісність із platform contract;
-- на виході генерує чіткий `contextunity.project.yaml` і похідні integration artifacts.
+- visually configures the agent;
+- connects the project, API, data source, service capability;
+- validates compatibility against the platform contract;
+- outputs a clear `contextunity.project.yaml` and derived integration artifacts.
 
 ### Service modes
 
 - `visual mode`
-  - UI builder для graph/tool/service configuration
+  - UI builder for graph/tool/service configuration
 - `operator mode`
   - review, validation, diff, migration assistance
 - `compiler mode`
@@ -3152,8 +3053,8 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ### Why this ordering matters
 
-Якщо будувати `Workshop` раніше, він почне вигадувати власну модель integration.
-Якщо спочатку стабілізувати project contract, тоді `Workshop` стане прозорим UX-шаром над already-canonical architecture.
+If `Workshop` is built earlier, it will start inventing its own integration model.
+If the project contract is stabilized first, then `Workshop` will become a transparent UX layer on top of the already-canonical architecture.
 
 ### Workshop should eventually consume
 
@@ -3162,7 +3063,7 @@ The following plans can remain in place, but must be treated as manifest-depende
 - federated execution descriptors for Router-to-project delegation;
 - Worker capability descriptors and maturity levels;
 - compatibility rules for legacy project archetypes;
-- migration helpers for `nszu`, `traverse`, `pinkpony`, `tagrai`.
+- migration helpers for `contextmed`, `traverse`, `pinkpony`, `tagrai`.
 
 ### Workshop should eventually produce
 
@@ -3173,351 +3074,15 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 ## Acceptance Criteria
 
-- можна пояснити onboarding нового проекту без посилання на 5 різних механізмів інтеграції;
-- runtime boundary між `ContextUnity` і project repo описаний так само чітко, як і сам manifest;
-- tenant, tool registration, model policy, secrets, tasks і service bindings описуються в одному manifest без дублювання runtime semantics;
-- `BiDi federated execution` описаний як first-class contract, а не як incidental implementation detail;
-- `Router`, `Commerce`, `Worker` більше не вимагають project-specific hardcoded defaults;
-- `ContextUnity` лишається reusable platform, а не набором project-specific boot paths;
-- `nszu` і `traverse` round-trip-яться через manifest без втрати поточної поведінки;
-- `Worker` можна підключати поступово і явно, без вимоги заповнювати штучні workflow sections для кожного project;
-- `pinkpony` і `tagrai` мають чіткий шлях міграції на service-based runtime, а embedded-host/embedded-router лишаються лише migration debt, не target contract;
-- `Workshop` допомагає стандартизувати інтеграцію, але не підміняє runtime contracts.
-
-## Addendum: Code-Verified Current State (2026-03-16)
-
-Нижче зафіксовані результати code verification проти реального коду проектів. Ці знахідки доповнюють plan і повинні бути враховані при імплементації schema та migration overlays.
-
-### A. Factual Corrections to As-Is State
-
-#### A.1 PinkPony: Direct Temporal, NOT ContextWorker
-
-PinkPony використовує `temporalio` SDK напряму:
-
-```python
-# pinkpony/workflows/worker.py
-async def run_worker():
-    client = await Client.connect(temporal_host)
-    worker = Worker(client, task_queue="news-tasks", ...)
-
-# pinkpony/__main__.py
-client = await Client.connect(temporal_host)
-await client.create_schedule(...)
-```
-
-PinkPony **не імпортує** `worker_pb2`, не викликає `StartWorkflow` через gRPC, не використовує ContextWorker service API.
-
-Міграційний overlay повинен зафіксувати:
-
-```yaml
-as_is:
-  worker_usage: direct-temporal-bypass
-gaps:
-  - id: pinkpony-temporal-to-contextworker
-    title: Перевести pinkpony з bare Temporal на ContextWorker gRPC
-    severity: medium
-    owner: shared
-```
-
-#### A.2 PinkPony: Deep Internal Router Imports
-
-PinkPony — не "thin client". Код має 8 глибоких internal imports:
-
-- `contextrouter.modules.models.registry` (model_registry)
-- `contextrouter.modules.models.types` (ModelRequest, TextPart)
-- `contextrouter.core.get_core_config`
-- `contextrouter.cortex.graphs.news_engine.harvest.json_parser`
-- `contextrouter.cortex.graphs.news_engine.agents.language_tool` (3 functions)
-- `contextrouter.cortex.graphs.news_engine.build_news_engine_graph`
-
-Ці imports живуть у `parallel_reporters.py` (594+ рядків) і `router.py`.
-
-Міграційний overlay повинен зафіксувати:
-
-```yaml
-as_is:
-  integration_style: deep-embedded-router
-  graph_embedding: package-import-with-internal-modules
-  router_internal_touchpoints: 8
-gaps:
-  - id: pinkpony-extract-parallel-reporters
-    title: Витягнути parallel_reporters з Router internal imports на service boundary
-    severity: high
-    owner: project
-    evidence:
-      - src/pinkpony/core/parallel_reporters.py (8 from contextrouter imports)
-      - src/pinkpony/core/router.py (1 from contextrouter import)
-```
-
-#### A.3 Traverse: Zero Worker Usage
-
-Traverse **не використовує** Worker/Temporal на жодному рівні:
-- Harvester запускається через CLI (`harvester fetch`, `harvester transform`)
-- Gardener — через Django management command (`gardener_all`)
-- Background jobs використовують Huey task runner
-- `grep -r "StartWorkflow\|TemporalClient\|temporal" traverse/` → нуль результатів
-
-Reference manifest виправлено на `worker.mode: disabled`.
-
-#### A.4 Tagrai: 25+ Deep Router Imports
-
-Tagrai має 25+ файлів з `from contextrouter` imports:
-
-| File | Imports |
-|------|----------|
-| `main.py` | `get_core_config`, `Config.load()`, `set_core_config()`, RAG modules |
-| `services/chat/rag_connect.py` | `UserCtx`, `stream_agent`, RAG settings |
-| `services/chat/streams/stateful_run.py` | `trace_context`, `AguiMapper` |
-| `services/chat/streams/stateful_turn.py` | `trace_context`, `AguiMapper` |
-| `services/chat/streams/stateless.py` | `trace_context`, `AguiMapper` |
-| `services/chat/event_processing/tool_events.py` | `AguiMapper` |
-| `services/title.py` | `get_core_config`, `model_registry` |
-| `adapters/agui/formatters.py` | `format_citations_to_ui` |
-| `telegram/utils.py` | `trace_context`, `stream_agent` |
-| `core/app_settings.py` | contextrouter config references |
-
-Масштаб embedding значно більший ніж описано в плані.
-
-### B. Доповнення до Schema
-
-#### B.1 Graph Template Registry
-
-Available templates hardcoded у `registration.py:266-291`:
-
-```python
-if template == "sql_analytics": ...
-elif template == "gardener": ...
-elif template == "dispatcher": ...
-elif template == "rag_retrieval": ...
-else: raise ValueError("Unknown graph template")
-```
-
-Schema повинна або:
-1. Включити `allowed_templates` enum: `sql_analytics`, `gardener`, `dispatcher`, `rag_retrieval`
-2. Або мати extensible template registry model для dynamic template addition
-
-Додатково важливо розрізняти:
-- **Template graphs** (RegisterTools → per-project, namespaced `project:{id}:{name}`)
-- **Static graphs** (`@register_graph` → global: `commerce`, `rlm_bulk_matcher`, `news_engine`, `analytics`, `tool_executor`, `self_healing`)
-
-Project manifest описує тільки template graphs.
-
-#### B.2 Commerce як BiDi Tool Provider
-
-Commerce реєструє **15 BiDi tools** через `RegisterTools` (з `pim/apps.py`):
-
-**Matcher:** `bulk_link_products`, `export_unmatched_products`, `export_catalogs_as_parquet`, `export_site_products`, `export_taxonomies`, `export_manual_matches`, `export_matcher_brands`, `report_matcher_progress`, `heuristic_semantic_match`
-
-**Harvester:** `fetch_vendor_data`, `transform_raw_data`, `save_to_catalog`
-
-**Gardener:** `export_normalized_examples`, `export_products_for_normalization`, `update_normalized_products`
-
-Всі виконуються через BiDi stream executor (`src/mcp/stream_executor.py`).
-
-Це означає:
-- `commerce` секція manifest'а описує overlay/adapters model
-- Але **Commerce tools** мають бути описані у `router.tools[]` з `execution: federated`
-- Manifest потрібно або:
-  - Дозволити `commerce` секції генерувати `router.tools[]` entries automatic
-  - Або явно перераховувати commerce tools у `router.tools[]`
-
-Пропонований shape:
-
-```yaml
-router:
-  tools:
-    - group: commerce-matcher
-      source: commerce
-      execution: federated
-      tools:
-        - name: bulk_link_products
-        - name: export_unmatched_products
-        # ...
-    - group: commerce-harvester
-      source: commerce
-      execution: federated
-      tools:
-        - name: fetch_vendor_data
-        - name: transform_raw_data
-        - name: save_to_catalog
-    - group: commerce-gardener
-      source: commerce
-      execution: federated
-      tools:
-        - name: export_products_for_normalization
-        - name: update_normalized_products
-        - name: export_normalized_examples
-```
-
-#### B.3 Brain Embedding Contract
-
-Brain використовує `all-MiniLM-L6-v2` за замовчуванням (у `contextbrain/service/nlp.py:297`).
-
-Пропонована розширена секція:
-
-```yaml
-brain:
-  tenant_scope: single
-  capabilities: [search, memory_write, trace_write, graph_query]
-  knowledge_domains: [medical_reports]
-  embedding:
-    model: all-MiniLM-L6-v2  # Brain default, project може override
-  storage_policy:
-    retention_days: 90
-```
-
-#### B.4 Shield/Zero Contract Blocks
-
-Shield використовується для:
-- Secret resolution per provider (`{tenant}/api_keys/{provider}`)
-- API key auto-sync при registration (nszu, commerce обидва)
-
-Zero використовується для:
-- PII anonymization (nszu critical — two-database pattern)
-
-Пропоновані секції:
-
-```yaml
-shield:
-  secret_resolution: true
-  compliance_mode: standard  # або strict
-
-zero:
-  pii_pipeline: true
-  anonymization_ref: zero/pipeline.yaml
-```
-
-#### B.5 Schema Versioning Strategy
-
-Пропоновані правила:
-- `v1alpha` — breaking changes дозволені
-- `v1beta` — тільки additive changes, deprecations дозволені
-- `v1` — stable contract, зміни через version bump
-
-#### B.6 Health / Readiness / Testing Contracts
-
-```yaml
-observability:
-  health_probe: true
-  readiness_check_mode: stream  # або poll
-  expected_tools: [execute_medical_sql]
-
-integration:
-  testing:
-    mock_mode: true  # local dev без живих services
-    validation_command: contextunity validate manifest.yaml
-```
-
-### C. Worker Adoption Ladder — уточнення
-
-Поточна реальність по проектах:
-
-| Project | Worker usage (as-is) | Plan says | Correction |
-|---|---|---|---|
-| nszu | none | disabled | ✅ correct |
-| traverse | none (CLI + Huey) | trigger-only | ❌ should be disabled |
-| pinkpony | direct Temporal SDK | durable-orchestrator | ⚠️ aspirational, needs overlay |
-| tagrai | none | disabled | ✅ correct |
-
-Жоден проект зараз не використовує ContextWorker gRPC service (`StartWorkflow`, `GetTaskStatus`). Worker adoption ladder описує aspirational target state, not current integration reality.
-
-Migration overlay enum потребує додаткового значення:
-
-```yaml
-# Allowed as_is.worker_usage values:
-- unused           # nszu, tagrai, traverse
-- direct-temporal  # pinkpony (bypass ContextWorker)
-- trigger-only     # (future)
-- partial-orchestrator  # (future)
-```
-
-### D. Corrected Migration Overlay для PinkPony
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityMigrationOverlay
-
-target_ref: contextunity.project.yaml
-
-project:
-  id: pinkpony
-
-as_is:
-  integration_style: deep-embedded-router
-  runtime_mode: embedded-legacy
-  graph_embedding: package-import-with-internal-modules
-  tool_execution: router-local
-  worker_usage: direct-temporal  # NOT via ContextWorker gRPC
-  secret_bootstrap: env-only
-  model_config_style: inline-code
-
-legacy_bridges:
-  embedded_router_runtime: true
-  direct_temporal_bypass: true
-  router_internal_imports: true
-
-gaps:
-  - id: extract-parallel-reporters
-    title: Витягнути parallel_reporters з Router internal imports
-    severity: high
-    owner: project
-    current_state: 8 internal contextrouter imports in parallel_reporters.py
-    target_state: Zero internal imports; use service boundary only
-
-  - id: migrate-temporal-to-contextworker
-    title: Перевести з bare Temporal SDK на ContextWorker gRPC
-    severity: medium
-    owner: shared
-    current_state: Direct temporalio Client.connect() in workflows/worker.py
-    target_state: ContextWorker gRPC API (StartWorkflow, GetTaskStatus)
-
-  - id: remove-embedded-graph-import
-    title: Прибрати direct import build_news_engine_graph
-    severity: high
-    owner: project
-    current_state: from contextrouter.cortex.graphs.news_engine import build_news_engine_graph
-    target_state: Graph invoked through Router gRPC service
-
-migration_path:
-  phases:
-    - id: phase-1-service-boundary
-      goal: Replace all 8 internal contextrouter imports with service calls
-      changes:
-        - Extract model_registry usage → Router service API or config
-        - Extract json_parser usage → project-local utility
-        - Extract language_tool usage → project-local or Router service
-      done_when:
-        - Zero `from contextrouter.modules.*` imports in project code
-        - Zero `from contextrouter.cortex.*` imports in project code
-
-    - id: phase-2-temporal-migration
-      goal: Migrate from bare Temporal to ContextWorker gRPC
-      depends_on: ContextWorker feature parity for schedules and workflows
-      changes:
-        - Replace temporalio Client.connect with ContextWorker StartWorkflow
-        - Register workflow types through manifest
-      done_when:
-        - No direct temporalio SDK imports in project code
-        - Workflows triggered and monitored through ContextWorker
-
-acceptance:
-  done_when:
-    - No contextrouter internal imports remain
-    - No bare temporalio SDK usage
-    - All execution goes through Router gRPC or ContextWorker gRPC
-    - Target manifest fully describes integration without legacy bridges
-```
-
-## Post-Migration Cleanup
-
-> **Completed:** Legacy `_ENV_FALLBACKS` from `contextcore/sdk/config.py` have already been removed.
->
-> The security cleanup (March 2026) removed all legacy env var fallbacks:
-> - `CONTEXT_BRAIN_URL` → `CONTEXTBRAIN_GRPC_URL` (canonical)
-> - `CONTEXT_ROUTER_URL` → `CONTEXTROUTER_GRPC_URL` (canonical)
-> - `CONTEXT_WORKER_URL` → `CONTEXTWORKER_GRPC_URL` (canonical)
-> - `CONTEXT_BRAIN_MODE` → `CONTEXTBRAIN_MODE` (canonical)
-> - All `SECURITY_ENABLED` / `SIGNING_BACKEND` toggles removed (security always on)
->
-> NSZU cleanup (March 2026): migrated to `ProjectBootstrapConfig.from_env()`,
-> project_id sourced from manifest, 11 legacy model/fallback settings removed.
+- one can explain the onboarding of a new project without referring to 5 different integration mechanisms;
+- the runtime boundary between `ContextUnity` and the project repo is described as clearly as the manifest itself;
+- tenant, tool registration, model policy, secrets, tasks, and service bindings are described in a single manifest without duplicating runtime semantics;
+- `BiDi federated execution` is described as a first-class contract, rather than an incidental implementation detail;
+- `Router`, `Commerce`, `Worker` no longer require project-specific hardcoded defaults;
+- `ContextUnity` remains a reusable platform, rather than a collection of project-specific boot paths;
+- `contextmed` and `traverse` are round-tripped through the manifest without losing their current behavior;
+- `Worker` can be connected gradually and explicitly, without the requirement of populating artificial workflow sections for every project;
+- `pinkpony` and `tagrai` have a clear migration path to a service-based runtime, while embedded-host/embedded-router remain merely migration debt, not a target contract;
+- `Workshop` helps standardize integration, but does not substitute runtime contracts.
+
+- `contextmed` and `traverse` workflows are abstracted away cleanly without handwritten references;

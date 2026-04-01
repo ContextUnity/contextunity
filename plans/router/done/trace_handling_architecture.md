@@ -382,8 +382,8 @@ async def reflect_interaction(state: AgentState) -> dict:
 
 ```
 ### Recent History
-- [2026-02-14 01:30] User: які побічні ефекти від метформіну?...
-  Response: Метформін може спричинити ШКТ побічні ефекти...
+- [2026-02-14 01:30] User: what are the side effects of metformin?...
+  Response: Metformin can cause gastrointestinal side effects...
 
 ### User Facts
 - language: uk
@@ -397,7 +397,7 @@ async def reflect_interaction(state: AgentState) -> dict:
 ```json
 {
   "trace_id": "abc-123",
-  "tenant_id": "nszu",
+  "tenant_id": "contextmed",
   "graph_name": "rag_retrieval",
   "input_summary": "які побічні ефекти від метформіну?",
   "output_summary": "Метформін може спричинити ШКТ...",

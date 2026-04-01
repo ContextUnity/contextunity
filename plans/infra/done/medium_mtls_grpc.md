@@ -8,7 +8,7 @@
 > - `roles/cu_service/tasks/tls.yml` — deploys CA, service cert, client cert per service
 > - All services use `create_channel()` / `create_channel_sync()` (TLS-aware)
 > - All servers use `create_server_credentials()` toggle
-> - NSZU: `grpc_tls_enabled: true` у `nszu/deploy/ansible/inventory/hosts.yml`
+> - CONTEXTMED: `grpc_tls_enabled: true` у `contextmed/deploy/ansible/inventory/hosts.yml`
 >
 > Tracked in: `plans/security/SECURITY_MITIGATION_MASTER_PLAN.md` (L4 — Transport layer ✅)
 > Verification audit: `plans/router/high_secure_tool_enforcement.md` § "Audit Findings (2026-02-19)"
@@ -28,7 +28,7 @@ architecture:
 ## Architecture
 
 ```
-  NSZU (Project)
+  CONTEXTMED (Project)
     │
     │  mTLS (client cert)
     ▼
@@ -52,9 +52,9 @@ architecture:
 │   ├── server.pem           # Brain server certificate
 │   └── server.key           # Brain server private key
 └── projects/
-    └── nszu/
-        ├── client.pem       # NSZU client certificate
-        └── client.key       # NSZU client private key
+    └── contextmed/
+        ├── client.pem       # CONTEXTMED client certificate
+        └── client.key       # CONTEXTMED client private key
 ```
 
 ## Implementation Steps

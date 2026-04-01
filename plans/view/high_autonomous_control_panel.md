@@ -202,8 +202,8 @@ The HITL Inbox should be a prominent tab in the dashboard navigation with a **li
 │  │    └──────────────┘  └──────────────┘                             │ │
 │  └────────────────────────────────────────────────────────────────────┘ │
 │  ┌────────────────────────────────────────────────────────────────────┐ │
-│  │ 🟡 deploy_infrastructure — pulumi up (nszu-prod)                  │ │
-│  │    Agent: devops  │  Tenant: nszu  │  5 min ago                   │ │
+│  │ 🟡 deploy_infrastructure — pulumi up (contextmed-prod)                  │ │
+│  │    Agent: devops  │  Tenant: contextmed  │  5 min ago                   │ │
 │  │    ┌──────────────┐  ┌──────────────┐                             │ │
 │  │    │ ✅ Approve    │  │ ❌ Deny       │                             │ │
 │  │    └──────────────┘  └──────────────┘                             │ │
@@ -416,7 +416,7 @@ def trigger_job(request, job_key):
 
     # Temporal workflow trigger
     from contextcore import WorkerClient
-    worker = WorkerClient(host=settings.CONTEXT_WORKER_URL)
+    worker = WorkerClient()
     workflow_id = await worker.start_workflow(
         workflow_name=job["workflow"],
         queue=job["queue"],
@@ -447,10 +447,10 @@ Security is enforced at the **data plane** (Brain's SQL layer), NOT in frontend 
 │  │                  │     │                    │     │                │  │
 │  │ ContextToken:    │     │ ContextToken:      │     │ ContextToken:  │  │
 │  │ allowed_tenants  │     │ allowed_tenants    │     │ allowed_tenants│  │
-│  │ = []  (= ALL)    │     │ = ["med_clinic_1"] │     │ = ["nszu"]     │  │
+│  │ = []  (= ALL)    │     │ = ["med_clinic_1"] │     │ = ["contextmed"]     │  │
 │  │                  │     │                    │     │                │  │
 │  │ UI: Tenant       │     │ UI: Sees ONLY      │     │ API: Returns   │  │
-│  │ dropdown with    │     │ med_clinic_1 data   │     │ only nszu data │  │
+│  │ dropdown with    │     │ med_clinic_1 data   │     │ only contextmed data │  │
 │  │ ALL tenants      │     │ (no dropdown)       │     │                │  │
 │  └────────┬─────────┘     └────────┬───────────┘     └───────┬────────┘  │
 │           │                        │                          │           │
@@ -558,7 +558,7 @@ def _resolve_tenant(
 | **SuperAdmin** (You) | `allowed_tenants=[]`, `permissions=["admin:*"]` | Tenant picker dropdown, all features, HITL approve, job triggers |
 | **TenantAdmin** (Client) | `allowed_tenants=["med_clinic_1"]`, `permissions=["view:read", "hitl:approve"]` | Single-tenant view, approve HITL for own tenant only |
 | **TenantViewer** (Client staff) | `allowed_tenants=["med_clinic_1"]`, `permissions=["view:read"]` | Read-only dashboard for own tenant |
-| **Service Account** | `allowed_tenants=["nszu"]`, `permissions=["admin:traces:read"]` | API-only access for monitoring integrations |
+| **Service Account** | `allowed_tenants=["contextmed"]`, `permissions=["admin:traces:read"]` | API-only access for monitoring integrations |
 
 ### 5.7 View: Django Authentication → ContextToken Bridge
 
@@ -708,15 +708,15 @@ New total: **12 MCP tools** (7 existing + 5 new)
 
 ## 9. Use Cases
 
-### 9.1 NSZU Healthcare — Головлікар Dashboard
+### 9.1 CONTEXTMED Healthcare — Chief Medical Officer Dashboard
 
 **Scenario**: Hospital chief logs into `med.contextrouter.org/dashboard/`.
 
-- Token: `allowed_tenants=["nszu_clinic_A"]`, `permissions=["view:read", "hitl:approve"]`
-- UI: Sees **only** traces from NSZU Clinic A
+- Token: `allowed_tenants=["contextmed_clinic_A"]`, `permissions=["view:read", "hitl:approve"]`
+- UI: Sees **only** traces from CONTEXTMED Clinic A
 - HITL: Can approve SQL queries that the AI agent wants to run on their database
 - Jobs: Cannot trigger global jobs (only tenant-scoped ones)
-- **Brain protection**: Even if the chief tries to manipulate API requests, Brain returns only `nszu_clinic_A` data
+- **Brain protection**: Even if the chief tries to manipulate API requests, Brain returns only `contextmed_clinic_A` data
 
 ### 9.2 SuperAdmin — Complete Control
 

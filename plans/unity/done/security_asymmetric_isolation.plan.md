@@ -1,7 +1,7 @@
 ---
 name: Per-Project Signing & Token Isolation
 overview: |
-  Перехід від God Key до per-project секретів.
+  Transition from God Key to per-project secrets.
   Open Source: CU_PROJECT_SECRET → HMAC (stdlib, zero deps).
   Enterprise: CONTEXTSHIELD_GRPC_URL → Shield Session Token (Ed25519,
   zero crypto deps in project). Shield issues signed session tokens
@@ -36,11 +36,11 @@ todos:
   - id: phase-6-infra
     content: "Phase 6: Ansible templates + infrastructure (all 7 .env.j2 + project deploys)"
     status: done
-    notes: "All 7 service .env.j2 templates updated: removed SECURITY_ENABLED, SECURITY_ENFORCEMENT, SIGNING_BACKEND, SIGNING_SHARED_SECRET, CONTEXTZERO_SECURITY_ENABLED. Added REDIS_SECRET_KEY to Brain/Router/Worker/View. Shield: SHIELD_MASTER_KEY + SHIELD_DB_PATH. Router: CONTEXTSHIELD_GRPC_URL, CONTEXTZERO_GRPC_URL, CONTEXTBRAIN_GRPC_URL. Worker: CONTEXTBRAIN_GRPC_URL. NSZU env.j2 updated with CU_PROJECT_SECRET + CONTEXTROUTER_GRPC_URL."
+    notes: "All 7 service .env.j2 templates updated: removed SECURITY_ENABLED, SECURITY_ENFORCEMENT, SIGNING_BACKEND, SIGNING_SHARED_SECRET, CONTEXTZERO_SECURITY_ENABLED. Added REDIS_SECRET_KEY to Brain/Router/Worker/View. Shield: SHIELD_MASTER_KEY + SHIELD_DB_PATH. Router: CONTEXTSHIELD_GRPC_URL, CONTEXTZERO_GRPC_URL, CONTEXTBRAIN_GRPC_URL. Worker: CONTEXTBRAIN_GRPC_URL. CONTEXTMED env.j2 updated with CU_PROJECT_SECRET + CONTEXTROUTER_GRPC_URL."
   - id: phase-7-projects
-    content: "Phase 7: Migrate all projects (NSZU, ContextPM, Traverse, PinkPony, Tagrai)"
+    content: "Phase 7: Migrate all projects (CONTEXTMED, ContextPM, Traverse, PinkPony, Tagrai)"
     status: done
-    notes: "All service callers fixed (Commerce, Router, View). NSZU: env.j2 + example.env migrated. ContextView settings.py updated with fallbacks. Infrastructure scripts (start_contextunity_services.sh, project_start_template.sh) migrated. Workshop codegen + compiled template migrated. Commerce test_signals.py migrated. Traverse/PinkPony/Tagrai: verified clean (no legacy env refs). All skills updated (brain_connection, new_project, view_ops, commerce_ops)."
+    notes: "All service callers fixed (Commerce, Router, View). CONTEXTMED: env.j2 + example.env migrated. ContextView settings.py updated with fallbacks. Infrastructure scripts (start_contextunity_services.sh, project_start_template.sh) migrated. Workshop codegen + compiled template migrated. Commerce test_signals.py migrated. Traverse/PinkPony/Tagrai: verified clean (no legacy env refs). All skills updated (brain_connection, new_project, view_ops, commerce_ops)."
   - id: phase-8-tests
     content: "Phase 8: Tests (core, router, shield, conformance)"
     status: done
@@ -64,12 +64,12 @@ isProject: false
 
 | This plan's phase | Depends on (Manifest plan) | Nature |
 |---|---|---|
-| Phase 7: Project migration | Manifest Phase 5 (NSZU pilot) | Same `.env`, bootstrap files |
+| Phase 7: Project migration | Manifest Phase 5 (CONTEXTMED pilot) | Same `.env`, bootstrap files |
 | Phase 7: Project migration | Manifest Phase 6 (PinkPony/Tagrai) | Same files, must coordinate |
 
 | Manifest plan's phase | Depends on (this plan) | Nature |
 |---|---|---|
-| Manifest Phase 5: NSZU pilot | This plan Phases 1-4 | NSZU needs per-project signing before bootstrap |
+| Manifest Phase 5: CONTEXTMED pilot | This plan Phases 1-4 | CONTEXTMED needs per-project signing before bootstrap |
 
 **Execution order:** This plan Phases 1-4 → Manifest Phase 5 → This plan Phase 7 + Manifest Phase 6
 
@@ -109,11 +109,11 @@ Wire format: `kid.payload_b64.signature_b64`
 
 **New kid format:** `{project_id}:{key_version}`
 
-Example: `nszu:hmac-001.eyJ0b2tlbi...Qg==.sig_b64`
+Example: `contextmed:hmac-001.eyJ0b2tlbi...Qg==.sig_b64`
 
 Router verification:
-1. Split by `.` → extract kid `"nszu:hmac-001"`.
-2. Split kid by `:` → `project_id="nszu"`, `key_version="hmac-001"`.
+1. Split by `.` → extract kid `"contextmed:hmac-001"`.
+2. Split kid by `:` → `project_id="contextmed"`, `key_version="hmac-001"`.
 3. Lookup project key from Redis (decrypted with `REDIS_SECRET_KEY`).
 4. Verify signature with project-specific backend.
 5. Only then decode payload.
@@ -329,7 +329,7 @@ Shield maintains per-project policies in its encrypted database.
 #### Policy Structure
 ```json
 {
-  "project_id": "nszu",
+  "project_id": "contextmed",
   "project_secret": "<32 bytes base64>",
   "keypair": {
     "private_key_b64": "...",
@@ -344,7 +344,7 @@ Shield maintains per-project policies in its encrypted database.
       "dispatch:execute", "dispatch:stream",
       "brain:read", "brain:write"
     ],
-    "allowed_tenants": ["nszu"],
+    "allowed_tenants": ["contextmed"],
     "session_ttl": 3600,
     "max_ttl": 86400
   }
@@ -366,13 +366,13 @@ Shield maintains per-project policies in its encrypted database.
 
 **Step 2: Admin customization (optional).**
 ```bash
-shield keygen nszu                                # auto-generates both Ed25519 AND new HMAC secret
-shield keygen nszu --secret <existing_secret>     # bind existing OpenSource HMAC secret to Enterprise policy
-shield policy set nszu --ttl 28800                # override TTL (8h)
-shield policy set nszu --deny brain:write         # restrict: brain read-only
-shield policy set nszu --deny commerce:*          # no commerce access
-shield policy set nszu --only tools:register,dispatch:execute  # whitelist
-shield policy show nszu                           # view current policy
+shield keygen contextmed                                # auto-generates both Ed25519 AND new HMAC secret
+shield keygen contextmed --secret <existing_secret>     # bind existing OpenSource HMAC secret to Enterprise policy
+shield policy set contextmed --ttl 28800                # override TTL (8h)
+shield policy set contextmed --deny brain:write         # restrict: brain read-only
+shield policy set contextmed --deny commerce:*          # no commerce access
+shield policy set contextmed --only tools:register,dispatch:execute  # whitelist
+shield policy show contextmed                           # view current policy
 ```
 
 **Step 3: Request-time enforcement.**
@@ -406,7 +406,7 @@ Shield is the PKI. Keys flow automatically.
 
 #### Ed25519 Flow (Enterprise)
 ```
-1. Admin: shield keygen nszu
+1. Admin: shield keygen contextmed
    → keypair + policy stored in Shield DB (encrypted)
 2. Admin: add CONTEXTSHIELD_GRPC_URL to project .env → done.
 3. Project startup: SDK → Shield: IssueSessionToken → gets signed token
@@ -422,28 +422,28 @@ new public key — zero downtime, zero manual steps.
 **Flow:**
 ```
 BEFORE ROTATION:
-  Shield DB:    nszu → kid: ed25519-001, keypair_v1
-  Redis:        nszu → public_key: v1, public_key_kid: ed25519-001
-  Project:      session token signed with v1, kid: "nszu:ed25519-001"
+  Shield DB:    contextmed → kid: ed25519-001, keypair_v1
+  Redis:        contextmed → public_key: v1, public_key_kid: ed25519-001
+  Project:      session token signed with v1, kid: "contextmed:ed25519-001"
   Router:       verifies with v1 ✅
 
-ADMIN: shield rotate nszu
-  Shield DB:    nszu → kid: ed25519-002, keypair_v2 (v1 archived)
+ADMIN: shield rotate contextmed
+  Shield DB:    contextmed → kid: ed25519-002, keypair_v2 (v1 archived)
 
 BETWEEN (old session tokens still valid until TTL expiry):
-  Project:      old token, kid: "nszu:ed25519-001"
+  Project:      old token, kid: "contextmed:ed25519-001"
   Router:       Redis has v1 → verifies ✅ (old key not compromised)
 
 SESSION TOKEN REFRESHES (or project restart):
-  Project → Shield: IssueSessionToken("nszu")
-  Shield:  signs with v2 → kid: "nszu:ed25519-002"
-  Project → Router: request with kid "nszu:ed25519-002"
+  Project → Shield: IssueSessionToken("contextmed")
+  Shield:  signs with v2 → kid: "contextmed:ed25519-002"
+  Project → Router: request with kid "contextmed:ed25519-002"
 
 ROUTER INTERCEPTOR:
-  1. kid = "nszu:ed25519-002"
+  1. kid = "contextmed:ed25519-002"
   2. Redis: stored kid = "ed25519-001" ← MISMATCH
-  3. Ask Shield: GetProjectPublicKey("nszu") → public_key_v2, kid: "002"
-  4. Update Redis: nszu → public_key: v2, kid: "ed25519-002"
+  3. Ask Shield: GetProjectPublicKey("contextmed") → public_key_v2, kid: "002"
+  4. Update Redis: contextmed → public_key: v2, kid: "ed25519-002"
   5. Verify with v2 → ✅
 
 ALL SUBSEQUENT REQUESTS:
@@ -453,8 +453,8 @@ ALL SUBSEQUENT REQUESTS:
 **Redis data structure with kid tracking:**
 ```json
 {
-  "project_id": "nszu",
-  "owner_tenant": "nszu",
+  "project_id": "contextmed",
+  "owner_tenant": "contextmed",
   "project_secret": "enc:...",
   "public_key_b64": "base64-pubkey...",
   "public_key_kid": "ed25519-001"
@@ -547,408 +547,6 @@ mode is configured — Router, Brain, Worker, Commerce, Zero alike.
 > an artificial bottleneck and contradict the manifest architecture where
 > `services.brain.enabled`, `services.worker.enabled` etc. are first-class
 > service bindings. Projects must be able to call Brain/Worker directly with
-> the same verified token model.
-
----
-
-## 3. Implementation Plan — File-by-File
-
-### Phase 1: Core — Remove Legacy, Auto-Detect, Composite Kid
-
-#### 1.1 `services/contextcore/src/contextcore/signing.py`
-
-**DELETE:** `UnsignedBackend` class.
-
-**MODIFY `HmacBackend`:**
-- `shared_secret` → `project_secret`, add `project_id`, composite kid.
-- `sign()` produces composite kid: `{project_id}:{kid}.payload_b64.sig_b64`
-
-**REPLACE `SigningBackend` protocol with `AuthBackend`:**
-
-The old `SigningBackend` protocol (with `sign`/`verify`) assumed all backends
-sign payloads locally. Enterprise mode doesn't — it uses pre-signed session
-tokens from Shield. Instead of keeping a fake `sign()`, split into two
-clean abstractions:
-
-```python
-@runtime_checkable
-class AuthBackend(Protocol):
-    """Primary protocol — how SDK attaches auth to gRPC calls.
-    Both HMAC and Enterprise implement this."""
-
-    def get_auth_metadata(self) -> list[tuple[str, str]]:
-        """Return gRPC metadata for authenticating requests."""
-        ...
-
-    @property
-    def project_id(self) -> str: ...
-
-    @property
-    def active_kid(self) -> str: ...
-```
-
-`HmacBackend` implements `AuthBackend` AND has `sign()`/`verify()`:
-```python
-class HmacBackend:
-    """HMAC — signs locally, verifiable by Router."""
-    def get_auth_metadata(self) -> list[tuple[str, str]]:
-        token = self._build_context_token()
-        signed = self.sign(serialize_token_bytes(token))
-        return [("authorization", f"Bearer {signed.serialize()}")]
-
-    def sign(self, payload: bytes) -> SignedPayload: ...
-    def verify(self, token_str: str) -> bytes | None: ...
-```
-
-**ADD `SessionTokenBackend` (NEW):**
-```python
-class SessionTokenBackend:
-    """Enterprise backend. Holds pre-signed session token from Shield.
-    No local crypto. No sign(). No verify()."""
-
-    def __init__(self, project_id: str, session_token: str, kid: str, expires_at: float, shield_url: str, hmac_backend: HmacBackend):
-        self._project_id = project_id
-        self._token = session_token
-        self._kid = kid
-        self._expires_at = expires_at
-        self._shield_url = shield_url
-        self._hmac_backend = hmac_backend
-
-    def get_auth_metadata(self) -> list[tuple[str, str]]:
-        """Return Shield's pre-signed session token. Lazy refresh if TTL < 5 min."""
-        if time.time() > self._expires_at - 300:
-            token, kid, expires_at = _request_session_token(self._project_id, self._shield_url, self._hmac_backend)
-            self.update_token(token, kid, expires_at)
-            
-        return [("authorization", f"Bearer {self._token}")]
-
-    def update_token(self, new_token: str, new_kid: str, expires_at: float) -> None:
-        """Called by get_auth_metadata when token is lazily renewed."""
-        self._token = new_token
-        self._kid = new_kid
-        self._expires_at = expires_at
-```
-
-**Router-side verification** does NOT use `AuthBackend` — it builds
-its own `HmacBackend` or `Ed25519VerifyBackend` from Redis-stored keys.
-SDK only needs `get_auth_metadata()` — that's the single protocol method.
-
-**REWRITE `get_signing_backend()`:**
-```python
-def get_signing_backend(*, project_id, project_secret="", shield_url=""):
-    if not project_secret:
-        raise RuntimeError("CU_PROJECT_SECRET is required for both modes")
-        
-    if shield_url:
-        # Enterprise Mode (Hybrid): Use HMAC secret to authenticate to Shield
-        # Shield verifies secret, then issues an Ed25519-signed Session Token
-        hmac_backend = HmacBackend(project_id, project_secret)
-        token, kid, expires_at = _request_session_token(
-            project_id, shield_url, auth_backend=hmac_backend
-        )
-        return SessionTokenBackend(project_id, token, kid, expires_at, shield_url, hmac_backend)
-        
-    # Open Source Mode: Use HMAC secret directly 
-    return HmacBackend(project_id=project_id, project_secret=project_secret)
-```
-
-**ADD `_request_session_token()`:**
-gRPC call to Shield `IssueSessionToken`. Called at startup and when token is nearing expiration.
-
-#### 1.2 `services/contextcore/src/contextcore/config.py`
-
-- DELETE: `SigningBackendType` enum.
-- DELETE: `SharedSecurityConfig` signing fields (`enabled`, `signing_backend`,
-  `shared_secret`, `signing_key_id`, `private_key_path`, `public_key_path`).
-- DELETE: `SIGNING_BACKEND`, `SIGNING_SHARED_SECRET`, `SECURITY_ENABLED` loading.
-- CHECK: keep `tenant_id` and non-signing fields if used elsewhere.
-
-#### 1.3 `services/contextcore/src/contextcore/cli/mint.py`
-
-**Complete rewrite:**
-```
-python -m contextcore.cli.mint hmac
-python -m contextcore.cli.mint rotate <project_id> [--redis-url REDIS_URL]
-```
-
-#### 1.4 `services/contextcore/src/contextcore/__init__.py`
-
-- Remove: `UnsignedBackend`, `SigningBackendType`, `SigningBackend` (protocol).
-- Add: `AuthBackend`, `SessionTokenBackend`.
-
-#### 1.5 `services/contextcore/src/contextcore/security/guard.py`
-
-- Remove `SECURITY_ENABLED`, `security_enabled` field. Security always on.
-- Remove `SecurityConfig` class if only used for `security_enabled` toggle.
-
-#### 1.6 `services/contextcore/src/contextcore/security/interceptors.py`
-
-- `ServicePermissionInterceptor`:
-  - `shield_url: str | None` argument added to constructor.
-  - Delete `EnforcementMode` enum entirely.
-  - Delete `TokenValidationInterceptor` entirely.
-  - Require composite kid: `{project_id}:{kid}`.
-  - Load project key from Redis (via `discovery.py`).
-  - Compare algorithm: `ed25519-session` vs `hmac-sha256`.
-  - Mismatch kid: if `shield_url` set, call `_fetch_public_key_from_shield()`.
-  All services (Router, Brain, Worker, Commerce, Zero) pass `shield_url`
-  when enterprise mode is configured — they all verify both HMAC and
-  Ed25519 session tokens via the same shared interceptor logic (AD-13).
-
----
-
-### Phase 2: SDK Bootstrap — Session Token + Bundle Hash
-
-```python
-class ProjectBootstrapConfig:
-    project_secret: str = ""   # CU_PROJECT_SECRET
-    # shield_url already in service URLs
-    def get_auth_backend(self) -> AuthBackend: ...
-```
-
-#### 2.2 `services/contextcore/src/contextcore/sdk/bootstrap.py`
-
-**MODIFY `_do_register()`:**
-Currently creates unsigned tokens. Fix: use auth backend.
-
-```python
-def _do_register(router_url, project_id, payload, *, backend: AuthBackend):
-    # Both modes: backend.get_auth_metadata() returns ready metadata
-    # HMAC: signs ContextToken locally → Bearer header
-    # Enterprise: returns Shield's pre-signed session token → Bearer header
-    metadata = backend.get_auth_metadata()
-    
-    # Mode-dependent secret inclusion:
-    if isinstance(backend, HmacBackend):
-        # Open Source: Router needs HMAC secret for token verification
-        payload["project_secret"] = config.project_secret
-    # Enterprise: DO NOT include project_secret in bundle.
-    # Router will fetch Ed25519 public key from Shield via GetProjectPublicKey.
-    # Bootstrap secret stays within project ↔ Shield trust boundary.
-    
-    # Include bundle hash for idempotency
-    payload["bundle_hash"] = hashlib.sha256(
-        json.dumps(payload, sort_keys=True).encode()
-    ).hexdigest()
-```
-
-- ADD Lazy Refresh in `SessionTokenBackend` (No daemon threads):
-  - `get_auth_metadata()` checks `time.time() > self._expires_at - 300` (5 mins).
-  - If nearing expiration, synchronously calls `_request_session_token(self._shield_url, self._hmac_backend)`.
-  - Ensures fork-safety in multi-worker deployments (Gunicorn/Uvicorn).
-
-#### 2.3 `services/contextcore/src/contextcore/token_utils.py`
-
-**Explicit Split for Parsing vs Verification:**
-- `parse_token_string()`: strictly for unsafe parsing. Does no crypto checks.
-- Add `verify_token_string(token_str, verifier_backend)`: performs full cryptographic verification.
-- Add `extract_and_verify_token_from_grpc_metadata(context, verifier_backend)`: replaces `extract_token_from_grpc_metadata` for all security decisions.
-
-**Forbidden Usage:**
-- Do not use `extract_token_from_grpc_metadata` or `parse_token_string` in `registration.py`, `guard.py`, or `interceptors.py`. They must use the `_verify_` variants.
-
-**Other changes:**
-- `create_grpc_metadata_with_token()`: add `backend` param.
-- `create_http_headers_with_token()`: add `backend` param.
-- `serialize_token()`: remove `_get_default_backend()`.
-- `TokenMinter`: add `backend`.
-
-#### 2.4 SDK clients (3 files + stream.py)
-
-Add `backend` param. Enterprise: use `SessionTokenBackend`'s `get_auth_metadata()` directly.
-
----
-
-### Phase 3: Router — Registry + Encrypted Redis + First-Registration Flow
-
-#### 3.1 `services/contextcore/src/contextcore/discovery.py`
-
-- ADD `_encrypt()` / `_decrypt()` with `REDIS_SECRET_KEY=false` support.
-- EXTEND `register_project()`: `project_secret`, `public_key_b64`, `public_key_kid`.
-- ADD `update_project_public_key()`: for kid rotation.
-- ADD `get_project_key()`: returns decrypted key data.
-
-#### 3.2 `services/contextrouter/.../registration.py`
-
-- HMAC: pop `project_secret` from bundle → store in Redis for token verification.
-- Enterprise: bundle does NOT contain `project_secret`.
-  Router calls `GetProjectPublicKey()` from Shield → stores public key in Redis.
-  If bundle unexpectedly contains `project_secret` in Enterprise mode → log warning, discard.
-
-#### 3.3 Router helper: `_fetch_public_key_from_shield()`
-
-```python
-def _fetch_public_key_from_shield(project_id, shield_url) -> dict:
-    """Returns {"public_key_b64": ..., "kid": ..., "algorithm": ...}"""
-```
-
----
-
-### Phase 4: Interceptor Per-Project Verification
-
-#### 4.1 `services/contextcore/.../interceptors.py`
-
-**Constructor receives `shield_url` from Router config:**
-```python
-class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
-    def __init__(
-        self,
-        rpc_permission_map: dict[str, str],
-        *,
-        service_name: str = "Service",
-        shield_url: str = "",  # Router passes CONTEXTSHIELD_GRPC_URL
-        redis_url: str = "",   # For project key lookups
-    ): ...
-```
-
-Registration RPCs (`_REGISTRATION_RPCS`): bypass per-project verification.
-All other RPCs: composite kid → Redis lookup → project-specific backend.
-
-**Token verification flow:**
-```python
-# 1. Extract token string from metadata
-# 2. Split: kid.payload_b64.signature_b64
-# 3. Parse kid: project_id:key_version
-# 4. Redis: get_project_key(project_id) → {project_secret, public_key_b64, public_key_kid}
-# 5. Build backend:
-#    - kid starts with "hmac" → HmacBackend(project_secret)
-#    - kid starts with "ed25519" → Ed25519VerifyBackend(public_key_b64)
-# 6. backend.verify(token_str) → payload bytes → parse ContextToken
-# 7. Check permissions + tenant isolation
-```
-
-**Kid version mismatch detection (Ed25519 only):**
-```python
-if key_version.startswith("ed25519") and stored_kid != key_version:
-    if not self._shield_url:
-        logger.error("Kid mismatch for %s but no Shield URL configured", project_id)
-        # reject — cannot auto-update without Shield
-    else:
-        # Key was rotated — fetch new public key from Shield
-        new_key = _fetch_public_key_from_shield(project_id, self._shield_url)
-        update_project_public_key(project_id, new_key["public_key_b64"], key_version)
-        public_key = new_key["public_key_b64"]
-```
-
-**`_build_backend()`:** HMAC or Ed25519 based on kid prefix.
-
----
-
-### Phase 5: Shield — PKI, Policy Store, Session Tokens
-
-#### 5.1 Shield Database (`contextshield/db/`)
-
-SQLite + Fernet. Tables: `project_keys`, `project_policies`,
-`revoked_tokens`, `audit_log`. (See AD-6 for schema.)
-
-#### 5.2 Shield PolicyManager (`contextshield/policy/manager.py`)
-
-DEFAULT_PERMISSIONS, create_project(), get_policy(), update_policy(),
-deny_permission(), set_only_permissions().
-
-#### 5.3 Shield gRPC Endpoints
-
-**`IssueSessionToken(project_id) → session_token, kid, expires_at, permissions`**
-**`GetProjectPublicKey(project_id) → public_key_b64, algorithm, kid`**
-**`RotateProjectKey(project_id) → new_public_key_b64, kid`**
-
-#### 5.4 Shield CLI
-
-```bash
-shield keygen <project_id> [--secret SECRET]  # generate keypair + default policy. Optionally bind existing HMAC secret
-shield rotate <project_id>                    # rotate Ed25519 keypair (auto kid++)
-shield policy show <project_id>               # view policy
-shield policy set <project_id> --ttl N        # update TTL
-shield policy set <project_id> --deny X       # deny permission
-shield policy set <project_id> --only X,Y     # whitelist
-shield revoke <project_id>                      # revoke all tokens for project
-shield list-keys                              # list all projects
-shield cleanup-keys --max-age 90d             # cleanup archived rotated keys
-```
-
-#### 5.5 Shield Ed25519Backend — add composite kid + project_id.
-
-#### 5.6 Admin CLI (Option 1: gRPC Registration)
-
-Added `contextcore.cli.admin sync-policy` tool. This runs on the infrastructure operator's machine or CI/CD, dynamically generating an admin token using `SHIELD_MASTER_KEY` and communicating directly with Shield over gRPC (`SyncProjectPolicy`). This replaces legacy Ansible `project-sync` tasks that relied on locally probing the Shield server's SQLite database via SSH.
-
----
-
-### Phase 6: Infrastructure & Ansible
-
-#### 6.1 Service Ansible templates — ALL 7 files
-
-**`brain.env.j2` (L14-17):**
-```diff
--SECURITY_ENABLED=true
--SIGNING_BACKEND={{ signing_backend | default('hmac') }}
--SIGNING_SHARED_SECRET={{ vault_signing_shared_secret | default('CHANGE_ME_IN_PRODUCTION') }}
-+REDIS_SECRET_KEY={{ vault_redis_secret_key | default('false') }}
-```
-
-**`router.env.j2` (L34-37):**
-```diff
--SECURITY_ENABLED=true
--SIGNING_BACKEND={{ signing_backend | default('hmac') }}
--SIGNING_SHARED_SECRET={{ vault_signing_shared_secret | default('CHANGE_ME_IN_PRODUCTION') }}
-+REDIS_SECRET_KEY={{ vault_redis_secret_key | default('false') }}
-```
-Remove: `SECURITY_ENFORCEMENT` (security always enforced).
-Keep: `CONTEXTSHIELD_GRPC_HOST`.
-
-**`worker.env.j2` (L19-22):**
-Same pattern as brain.
-
-**`view.env.j2` (L24-27):**
-Same pattern as brain.
-
-**`shield.env.j2` (L13):**
-```diff
--SECURITY_ENABLED=true
-+SHIELD_MASTER_KEY={{ vault_shield_master_key }}
-+SHIELD_DB_PATH={{ shield_db_path | default('/opt/contextshield/data/shield.db') }}
-```
-Remove: `SECURITY_ENFORCEMENT` (security always enforced).
-
-**`zero.env.j2` (L18):**
-```diff
--CONTEXTZERO_SECURITY_ENABLED=true
-```
-
-**`workshop.env.j2`:** CHECK for `SECURITY_ENABLED` refs.
-
-#### 6.2 Project Ansible templates
-
-**`cu-projects/nszu/deploy/ansible/roles/app/templates/env.j2`:**
-ADD between L28 and L30:
-```jinja2
-# -- ContextUnity Security --------------------------------
-CU_PROJECT_SECRET={{ vault_cu_project_secret }}
-# Enterprise: use CONTEXTSHIELD_GRPC_URL instead of CU_PROJECT_SECRET
-# CONTEXTSHIELD_GRPC_URL={{ contextshield_host | default('') }}:{{ service_ports.shield | default('50054') }}
-```
-
-#### 6.3 Ansible vault variables
-
-**REMOVE:**
-- `vault_signing_shared_secret` (all hosts)
-
-**ADD:**
-- `vault_redis_secret_key` (service hosts) — or `false` for dev
-- `vault_shield_master_key` (shield host only)
-- `vault_cu_project_secret` (each project host — unique per project!)
-
-**CHECK:** group_vars and host_vars for legacy signing refs.
-
-#### 6.4 Project `example.env` files
-
-**`cu-projects/nszu/example.env`:**
-ADD in `Security & GRPC` section (L41-44):
-```
-# -- ContextUnity Security ──────────────────────────────────
-# Open Source: generate with `python -m contextcore.cli.mint hmac`
-CU_PROJECT_SECRET=
-# Enterprise: set Shield URL instead (no CU_PROJECT_SECRET needed)
 # CONTEXTSHIELD_GRPC_URL=localhost:50054
 ```
 
@@ -959,7 +557,7 @@ ADD same block. REMOVE: `CONTEXTSHIELD_URL` (legacy naming).
 
 ### Phase 7: Project Migrations
 
-#### 7.1 NSZU (`cu-projects/nszu`)
+#### 7.1 CONTEXTMED (`cu-projects/contextmed`)
 
 **`example.env`:** ADD `CU_PROJECT_SECRET`, docs for Enterprise.
 **`src/chat/router_client.py`:** Update standalone clients to pass `backend=get_signing_backend(...)`.

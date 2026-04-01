@@ -171,8 +171,8 @@ await redis.set("my_key", "value")
 # ✅ TARGET — Brain provides Working Memory via SDK
 from contextcore import BrainClient
 brain = BrainClient(host="brain:50051")
-await brain.set_working_memory(tenant_id="nszu", session_id="s1", key="prefs", value={"lang": "uk"})
-await brain.get_working_memory(tenant_id="nszu", session_id="s1", key="prefs")
+await brain.set_working_memory(tenant_id="contextmed", session_id="s1", key="prefs", value={"lang": "uk"})
+await brain.get_working_memory(tenant_id="contextmed", session_id="s1", key="prefs")
 ```
 
 Benefits:
@@ -806,19 +806,19 @@ Admin service (ContextView) gets these capabilities:
 # What admin can query via gRPC:
 
 # 1. Agent Traces — "What did agents do?"
-traces = brain.get_traces(tenant_id="nszu", limit=50, since="2026-02-01")
+traces = brain.get_traces(tenant_id="contextmed", limit=50, since="2026-02-01")
 # → [{graph: "rag_retrieval", agent: "dispatcher", duration: 1200ms, tool_calls: [...]}]
 
 # 2. Episodic Memory — "What does the system remember?"
-episodes = brain.get_recent_episodes(tenant_id="nszu", user_id="dr_ivanov", limit=20)
+episodes = brain.get_recent_episodes(tenant_id="contextmed", user_id="dr_ivanov", limit=20)
 # → [{content: "User asked about drug interactions...", created_at: "..."}]
 
 # 3. Entity Memory — "What does the system know about this user?"
-facts = brain.get_user_facts(tenant_id="nszu", user_id="dr_ivanov")
+facts = brain.get_user_facts(tenant_id="contextmed", user_id="dr_ivanov")
 # → {language: "uk", specialty: "cardiology", preferred_format: "tables"}
 
 # 4. Working Memory — "What's in hot state right now?"
-session = brain.get_working_memory(tenant_id="nszu", session_id="s123", key="*")
+session = brain.get_working_memory(tenant_id="contextmed", session_id="s123", key="*")
 # → {last_query: "...", cached_results: [...]}
 ```
 

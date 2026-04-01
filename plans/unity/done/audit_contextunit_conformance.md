@@ -1,10 +1,10 @@
 # ContextUnit Conformance Audit
 
-> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to NSZU-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/unity/_in_progress`.
+> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to CONTEXTMED-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/unity/_in_progress`.
 
 
 > Generated: 2026-02-16
-> Scope: All services, graphs, SDK, and external projects (NSZU)
+> Scope: All services, graphs, SDK, and external projects (CONTEXTMED)
 > Status: **✅ ALL ISSUES RESOLVED** (Feb 16, 2026)
 
 ## Executive Summary
@@ -22,89 +22,7 @@ It has 10 fields: `unit_id`, `trace_id`, `parent_unit_id`, `modality`, `payload`
 | **ContextView** | 50 | 50/50 ✅ | 49/50 ⚠️ | 0/50 | 0/50 | **Good** |
 | **ContextCommerce** | 12 | 12/12 ✅ | 12/12 ✅ | 4/12 | 2/12 | **Good** |
 | **ContextZero** | ~15 | ~15/15 ✅ | 15/15 ✅ | 15/15 ✅ | 0/15 | **Good** |
-| **NSZU** | 4 | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | **Excellent** |
-
----
-
-## Fixes Applied (Feb 16, 2026)
-
-### ✅ P0: ContextZero — Now Uses Pydantic ContextUnit
-
-**File:** `services/contextzero/src/contextzero/service/__init__.py`
-
-- Replaced `_parse_payload()` (raw MessageToDict) with `_parse_unit()` using `ContextUnit.from_protobuf()`
-- Replaced `_build_response()` (raw `context_unit_pb2.ContextUnit()`) with Pydantic model + provenance labels
-- Added `_build_error()` helper — error paths now include payload, provenance, and trace_id
-- Each RPC now has unique provenance labels: `zero:anonymize`, `zero:deanonymize`, `zero:scan_pii`, etc.
-- Error paths return `zero:anonymize:error`, `zero:deanonymize:error`, etc.
-
-### ✅ P0: NSZU — All 3 Raw pb2 Calls Fixed
-
-**Files:**
-- `nszu/src/chat/views.py` — `_call_router()` now uses `ContextUnit` with provenance `contextmed:dispatcher_call`
-- `nszu/src/chat/apps.py` — Registration uses `ContextUnit` with provenance `contextmed:register_tools`
-- `nszu/src/register_router.py` — Registration uses `ContextUnit` with provenance `contextmed:register_tools`
-
-### ✅ P1: ContextCommerce — Taxonomy Provenance Added
-
-**Files:**
-- `src/harvester/management/commands/taxonomy_sync.py` — 4 constructors now include `commerce:taxonomy_sync:{domain}`
-- `src/core/management/commands/taxonomy.py` — 3 constructors now include `commerce:taxonomy:{action}`
-
-### ✅ P1: Brain Ingestion — Provenance + Metrics Fix
-
-**Files:**
-- `services/contextbrain/src/contextbrain/ingest.py` — Added `provenance=["brain:ingest:text"]`, fixed `metrics` to use `UnitMetrics` model
-- `services/contextbrain/src/contextbrain/ingestion/rag/stages/enrich.py` — Added `provenance=["brain:enrich"]`
-
-### ✅ P2: Router make_response — Now Inherits Parent Provenance
-
-**File:** `services/contextrouter/src/contextrouter/service/helpers.py`
-
-Added `parent_unit` parameter that:
-- Inherits `trace_id` from parent
-- Extends parent's provenance chain with own labels
-- Matches Brain's gold-standard pattern
-
-### ✅ P3: SDK Worker Client — Fixed Mutable Provenance
-
-**File:** `services/contextcore/src/contextcore/sdk/worker_client.py`
-
-Changed `unit.provenance.append(...)` → `unit.provenance = list(unit.provenance) + [...]`
-to avoid mutating caller's data.
-
----
-
-## PII Shield Observability Fix
-
-### Issue: PII masking step invisible in ContextView traces
-
-**File:** `nszu/src/chat/agent.py`
-
-The `_mask_for_llm()` call happened outside the graph and was not tracked as a tool_call,
-so it never appeared in the Graph Journey timeline in ContextView.
-
-### Fix Applied:
-
-1. PII masking step is now **timed** and tracked as a `pii_step` dict
-2. When `SHIELD_ENABLED=True`, the step is **prepended** to `tool_calls` before graph steps
-3. The provenance chain includes `zero:pii_shield` when active
-4. The `_trace_journey.html` template already renders `🛡️ Shield` badge via `trace.shield_enabled`
-5. Added `"pii_shield": "🛡️ PII Shield"` to `STEP_LABELS` for debug footer
-
-### Enabling PII Shield:
-
-Set in Django settings or environment:
-```python
-CONTEXTMED_CHAT = {
-    "SHIELD_ENABLED": True,
-}
-```
-
-When enabled, the Graph Journey will show:
-```
-🛡️ PII Shield → 🧠 Planner → 🔍 Execute SQL → ✅ Verifier → 📊 Visualizer
-```
+| **CONTEXTMED** | 4 | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | **Excellent** |
 
 ---
 
