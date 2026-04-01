@@ -37,16 +37,34 @@ _brain_clients: dict[str, object] = {}
 
 
 def _get_brain_client(tenant_id: str):
-    """Get or create BrainClient for a specific tenant."""
+    """Get or create BrainClient for a specific tenant.
+
+    Uses the client's **pre-serialized token string** from the current
+    auth context. The token is already signed by the project's backend
+    (HMAC or Shield) — no Router-level signing backend needed.
+
+    Requires ``trace:write`` (LogTrace) and ``memory:write`` (AddEpisode),
+    both of which are granted to the primary client token representing the user.
+    """
     if tenant_id not in _brain_clients:
-        from contextcore.authz.context import get_auth_context
         from contextcore.sdk import BrainClient
 
         _brain_clients[tenant_id] = BrainClient(
             tenant_id=tenant_id,
-            token=lambda: get_auth_context().token_string,
+            token=lambda: _get_auth_token_string(),
         )
     return _brain_clients[tenant_id]
+
+
+def _get_auth_token_string() -> str | None:
+    """Extract the pre-serialized token string from the current gRPC auth context."""
+    try:
+        from contextcore.authz.context import get_auth_context
+
+        ctx = get_auth_context()
+        return ctx.token_string if ctx else None
+    except Exception:
+        return None
 
 
 # ============================================================================
@@ -112,8 +130,6 @@ async def log_execution_trace(
         Dict with trace_id and success status.
     """
     try:
-        brain = _get_brain_client(tenant_id)
-
         # ── Build rich metadata ──
         # Merge caller-provided metadata with dashboard-required fields
         full_metadata = dict(metadata or {})
@@ -126,6 +142,7 @@ async def log_execution_trace(
         if steps:
             full_metadata["steps"] = steps
 
+        brain = _get_brain_client(tenant_id)
         trace_id = await brain.log_trace(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -200,9 +217,11 @@ async def log_execution_trace(
             "graph_name": graph_name,
         }
     except Exception as e:
-        detail = e.details() if hasattr(e, "details") else str(e)
-        code = e.code() if hasattr(e, "code") else ""
-        logger.error("Brain trace failed [%s]: %s", code or type(e).__name__, detail)
+        detail_attr = getattr(e, "details", None)
+        detail = detail_attr() if callable(detail_attr) else str(detail_attr or e)
+        code_attr = getattr(e, "code", None)
+        code = code_attr() if callable(code_attr) else str(code_attr or type(e).__name__)
+        logger.error("Brain trace failed [%s]: %s", code, detail)
         return {"success": False, "error": detail}
 
 
@@ -252,7 +271,6 @@ async def record_execution_episode(
     """
     try:
         brain = _get_brain_client(tenant_id)
-
         task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
         outcome_summary = (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer
         tc = tool_calls or []
@@ -288,9 +306,11 @@ async def record_execution_episode(
             "episode_id": episode_id,
         }
     except Exception as e:
-        detail = e.details() if hasattr(e, "details") else str(e)
-        code = e.code() if hasattr(e, "code") else ""
-        logger.error("Brain episode failed [%s]: %s", code or type(e).__name__, detail)
+        detail_attr = getattr(e, "details", None)
+        detail = detail_attr() if callable(detail_attr) else str(detail_attr or e)
+        code_attr = getattr(e, "code", None)
+        code = code_attr() if callable(code_attr) else str(code_attr or type(e).__name__)
+        logger.error("Brain episode failed [%s]: %s", code, detail)
         return {"success": False, "error": detail}
 
 
