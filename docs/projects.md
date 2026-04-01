@@ -67,27 +67,54 @@ router:
 
 ```python
 # Django apps.py — single entry point
-from contextcore.sdk.bootstrap import register_and_start
+from django.apps import AppConfig
 
-register_and_start(
-    manifest_path="contextunity.project.yaml",
-    prompt_map={
-        "src/app/prompts.py::SYSTEM_PROMPT": MY_ACTUAL_PROMPT,
-    },
-    tool_handler=my_tool_handler,
-)
+class ChatConfig(AppConfig):
+    name = "chat"
+    def ready(self):
+        import sys
+        import os
+
+        # Only bootstrap in the actual server worker process
+        is_runserver = "runserver" in sys.argv
+        is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
+
+        if is_gunicorn or (is_runserver and os.environ.get("RUN_MAIN") == "true"):
+            import chat.tools  # Loads @federated_tool definitions
+            from contextcore.sdk.bootstrap import bootstrap_django
+            bootstrap_django()
 ```
 
 This single call:
-1. Reads and validates the manifest YAML
-2. Resolves `prompt_ref` / `model_secret_ref` from env + prompt_map
-3. Compiles per-node data into a flat bundle via `ArtifactGenerator`
-4. Syncs API keys to Shield (if enabled) or includes inline (dev mode)
-5. Sends `RegisterManifest` gRPC to Router
-6. Starts BiDi stream executor in a background daemon thread
-7. Handles reconnection with exponential backoff
+1. Auto-discovers and reads the manifest YAML
+2. Resolves `prompt_ref` directly from referenced Python modules
+3. Resolves `model_secret_ref` from env
+4. Compiles per-node data into a flat bundle via `ArtifactGenerator`
+5. Syncs API keys to Shield (if enabled)
+6. Sends `RegisterManifest` gRPC to Router
+7. Starts BiDi stream executor in a background daemon thread
+8. Handles reconnection with exponential backoff
 
-### 3. Set Environment Variables
+### 3. Define Federated Tools
+
+The `import chat.tools` line ensures that Python evaluates your tool modules, triggering the decorators before the SDK collects them.
+
+```python
+# chat/tools.py
+from contextcore.sdk.tools import federated_tool
+from contextcore.sdk import FederatedToolCallContext
+
+@federated_tool("patient_sql_tool")
+async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> dict:
+    """All tools execute within your project process.
+    The SDK automatically connects them to the Router via gRPC BiDi stream.
+    """
+    assert ctx.caller_tenant
+    # Your database logic here...
+    return {"status": "ok", "rows": []}
+```
+
+### 4. Set Environment Variables
 
 ```bash
 # .env (project-level)
@@ -115,18 +142,18 @@ CU_PROJECT_SECRET=my-hmac-secret
 The manifest-driven pattern is the canonical integration:
 
 1. **Manifest** declares what the project needs (graph, tools, models, services)
-2. **SDK bootstrap** handles everything (registration, secrets, stream, reconnection)
-3. **Tool handler** is a simple callback in project code — pure transport
+2. **Tool definition** is done via the `@federated_tool` decorator.
+3. **SDK bootstrap** handles everything automatically (`bootstrap_django` or `bootstrap_standalone`).
 
 ```python
+from contextcore.sdk.tools import federated_tool
 from contextcore.sdk import FederatedToolCallContext
 
-
-def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
+@federated_tool("my_sql_tool")
+async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
     """Project-side tool execution — runs in YOUR process."""
-    assert auth_context.caller_tenant
-    sql = args.get("sql", "")
-    return execute_safe_query(sql)
+    assert ctx.caller_tenant
+    return run_query(sql)
 ```
 
 ### Pattern B: SDK Router Client (Runtime Requests)

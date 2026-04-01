@@ -14,7 +14,7 @@ This model is built-in to the open-source `contextcore` package and requires **n
 ### How It Works
 
 1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextcore.cli.mint hmac`.
-2. **Bootstrap**: On startup, `contextcore.sdk.bootstrap.register_and_start()` auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
+2. **Bootstrap**: On startup, `contextcore.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
 3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router. The bundle includes the `project_secret`, which the Router stores **encrypted** in Redis (via `REDIS_SECRET_KEY`).
 4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
 5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, fetches the project's encrypted secret from Redis via `get_project_key()`, builds an `HmacBackend`, and verifies the signature.

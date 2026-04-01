@@ -37,7 +37,7 @@ src/contextcore/
 ├── sdk/                     ← Runtime Layer (clients + bootstrap)
 │   ├── __init__.py          ← Public re-exports
 │   ├── config.py            ← ProjectBootstrapConfig (validated env config)
-│   ├── bootstrap.py         ← register_and_start() entry point
+│   ├── bootstrap.py         ← bootstrap_standalone(), bootstrap_django()
 │   ├── stream.py            ← BiDi ToolExecutorStream transport
 │   ├── context_unit.py      ← ContextUnit (Pydantic model)
 │   ├── models.py            ← SecurityScopes, UnitMetrics, CotStep, SearchResult
@@ -349,7 +349,7 @@ Defines the `AuthBackend` protocol. Security is always on — auto-detected duri
 Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
 
 **Flow:**
-1. SDK `register_and_start()` resolves `prompt_ref` → text via `_resolve_prompt_refs()`
+1. SDK bootstrap helpers resolve `prompt_ref` → text via `_resolve_prompt_refs()`
 2. `_sign_prompt_integrity()` signs each resolved prompt with `HmacBackend(project_id, CU_PROJECT_SECRET)`
 3. `prompt_version` (SHA-256[:8]) and `prompt_signature` (serialized `SignedPayload`) are injected into `RouterNode` model fields
 4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
@@ -655,7 +655,7 @@ uv run pytest --cov=contextcore --cov-report=html
 | `manifest/models.py` | ~400 | ContextUnityProject schema (Pydantic) |
 | `manifest/generators.py` | ~180 | ArtifactGenerator — manifest → service bundles |
 | `sdk/config.py` | ~220 | ProjectBootstrapConfig — validated env config |
-| `sdk/bootstrap.py` | ~460 | register_and_start() — single SDK entry point |
+| `sdk/bootstrap.py` | ~460 | `bootstrap_standalone()` / `bootstrap_django()` entry points |
 | `sdk/stream.py` | ~320 | BiDi ToolExecutorStream transport |
 | `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
 | `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |

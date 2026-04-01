@@ -80,7 +80,7 @@ from contextcore import (
     set_signing_backend,
 )
 
-# Backend is set at bootstrap (register_and_start)
+# Backend is set at bootstrap (bootstrap_django / bootstrap_standalone)
 backend = get_signing_backend()
 metadata = backend.create_grpc_metadata(token)  # For gRPC calls
 ```

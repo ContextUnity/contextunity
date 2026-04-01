@@ -39,19 +39,33 @@ router:
       execution: "federated"
 ```
 
-### 2. Bootstrap in One Call
+### 2. Define Federated Tools
 
 ```python
-from contextcore.sdk.bootstrap import register_and_start
+# my_project/tools.py
+from contextcore.sdk.tools import federated_tool
+from contextcore.sdk import FederatedToolCallContext
 
-register_and_start(
-    manifest_path="contextunity.project.yaml",
-    prompt_map={"src/app/prompts.py::PROMPT": MY_PROMPT},
-    tool_handler=my_tool_handler,
-)
+@federated_tool("my_sql_tool")
+async def execute_query(query: str, ctx: FederatedToolCallContext) -> dict:
+    """All tools execute within your project process.
+    The SDK automatically connects them to the Router via gRPC BiDi stream.
+    """
+    assert ctx.caller_tenant
+    return {"status": "ok", "data": []}
 ```
 
-### 3. Environment Variables
+### 3. Bootstrap in One Call
+
+```python
+import my_project.tools  # Evaluates the file, registering @federated_tool definitions
+from contextcore.sdk.bootstrap import bootstrap_standalone
+
+# Safe, idempotent bootstrap
+bootstrap_standalone()
+```
+
+### 4. Environment Variables
 
 ```bash
 CONTEXTROUTER_GRPC_URL=localhost:50050

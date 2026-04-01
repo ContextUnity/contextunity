@@ -87,7 +87,8 @@ cu-projects/my_agent/
 ├── contextunity.project.yaml
 ├── src/my_agent/
 │   ├── __init__.py
-│   ├── __main__.py           # register_and_start() in main()
+│   ├── __main__.py           # bootstrap_standalone() in main()
+│   ├── tools.py              # @federated_tool definitions
 │   ├── prompts.py
 │   └── workflows/
 ├── pyproject.toml
@@ -241,88 +242,79 @@ LANGFUSE_SECRET_KEY=
 
 ---
 
-## Step 4: apps.py — One SDK Call
+## Step 4: Bootstrapping the Project
 
-> **Django-specific guard**: Django's `runserver` calls `ready()` twice (parent + autoreload child).
-> Gunicorn runs `ready()` per worker. The guard below prevents duplicate registration.
-> This is Django framework logic — it stays in the project, not in the SDK.
+The SDK provides ready-made bootstrap helpers that automatically discover your `contextunity.project.yaml` and handle graph registration.
+
+### For Django Projects (Type A)
 
 ```python
-import environ
-from contextcore import get_context_unit_logger
+# chat/apps.py
 from django.apps import AppConfig
-
-logger = get_context_unit_logger(__name__)
-
+import sys
+import os
 
 class ChatConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "chat"
 
     def ready(self):
-        from django.conf import settings
-
-        env = environ.Env()
-
-        # ── Django-specific guard ──
-        # Dev: only in autoreload child. Gunicorn: single-worker lock.
-        is_gunicorn = "gunicorn" in env("SERVER_SOFTWARE", default="")
-        is_dev_child = env("RUN_MAIN", default="") == "true"
-        if not is_gunicorn and not is_dev_child:
-            return
-
-        if is_gunicorn:
-            import fcntl
-            lock_path = "/tmp/.cu_register.lock"
-            try:
-                self._lock_fd = open(lock_path, "w")
-                fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return
-
-        # ── Build validated SDK config ──
-        from contextcore.sdk.config import ProjectBootstrapConfig
-
-        config = ProjectBootstrapConfig.from_env(
-            # Standard env: CONTEXTROUTER_GRPC_URL. Override if Django uses different name.
-            router_url=getattr(settings, "CONTEXTROUTER_GRPC_URL", "") or getattr(settings, "CONTEXTROUTER_URL", ""),
-            manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
-        )
-
-        if not config.router_url:
-            return
-
-        # ── Resolve prompts from project code ──
-        from .prompts import DB_SCHEMA, PLANNER_PROMPT, VERIFIER_PROMPT
-
-        # ── Project-side tool handler ──
-        # The SDK stream is pure transport — it calls this handler for every
-        # tool execution request from Router. The project owns the executor.
-        from contextcore.sdk import FederatedToolCallContext
-        from .tools import execute_safe_query
-
-        def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
-            assert auth_context.caller_tenant
-            sql = args.get("sql", "")
-            return execute_safe_query(sql)
-
-        # ── One SDK call: config → manifest → register → stream ──
-        from contextcore.sdk.bootstrap import register_and_start
-
-        register_and_start(
-            manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
-            prompt_map={
-                "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
-                "src/chat/prompts.py::VERIFIER_PROMPT": VERIFIER_PROMPT,
-                "src/chat/prompts.py::DB_SCHEMA": DB_SCHEMA,
-            },
-            tool_handler=tool_handler,
-        )
+        # 1. Avoid double execution in Django's runserver watcher process
+        is_runserver = "runserver" in sys.argv
+        is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
+        
+        if is_gunicorn or (is_runserver and os.environ.get("RUN_MAIN") == "true"):
+            # 2. Import your tools module BEFORE bootstrapping so the registry picks them up!
+            import chat.tools
+            
+            # 3. Call the SDK bootstrap helper
+            from contextcore.sdk.bootstrap import bootstrap_django
+            bootstrap_django()
 ```
 
-That's it. No gRPC boilerplate, no stream executor, no Shield sync — the SDK handles everything.
+### For Standalone / CLI Projects (Type B)
+
+```python
+# src/my_agent/__main__.py
+import asyncio
+import my_agent.tools  # 1. Triggers @federated_tool registration
+
+from contextcore.sdk.bootstrap import bootstrap_standalone
+
+async def main():
+    # 2. Safe, idempotent standalone bootstrap
+    bootstrap_standalone()
+    
+    # 3. Rest of your CLI app...
+    print("Agent started...")
+    
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+That's it. No manual gRPC boilerplate, no `prompt_map` dictionaries — the SDK handles manifest resolution and Graph API deployment automatically.
 
 ---
+
+## Step 5: Defining Federated Tools
+
+Tools execute **in your project**, not in the Router. All you need is the `@federated_tool` decorator.
+
+```python
+# chat/tools.py (or my_agent/tools.py)
+from contextcore.sdk.tools import federated_tool
+from contextcore.sdk import FederatedToolCallContext
+
+@federated_tool("my_sql_tool")
+async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
+    """All tools execute within your project process.
+    The SDK automatically connects them to the Router via gRPC BiDi stream.
+    """
+    assert ctx.caller_tenant
+    
+    # ... project specific DB logic ...
+    return {"status": "ok", "rows": []}
+```
 
 ## Step 6: Calling Router from the Project (Initiating AI Requests)
 
@@ -408,63 +400,12 @@ VERIFIER_PROMPT = """You verify SQL query results for accuracy."""
 
 ---
 
-## Step 6: Project-Side Tool Handler
-
-The SDK stream is **pure transport** — it routes execution requests to a handler
-that the project provides. The project owns tool logic, security validation, and DB access.
-
-This is the `tool_handler` callback passed to `register_and_start()`.
-
-**Why the tool runs in the project, not in the Router**:
-- Router would need the project's `DATABASE_URL` → credentials cross service boundary
-- Router would need direct network access to the project's DB → infrastructure coupling
-- One Router breach exposes all projects' databases
-- Federated execution: **Router decides WHAT**, **project executes WHERE**
-
-```python
-# chat/tools.py — project-side SQL executor (lives in project, NOT in SDK)
-import re
-import time
-from django.db import connection
-
-def validate_sql(sql: str) -> str:
-    """Validate SQL for safety — project-specific rules."""
-    sql = sql.strip().rstrip(";").strip()
-    if not sql:
-        raise ValueError("Empty SQL")
-    first_word = sql.split()[0].upper()
-    if first_word not in ("SELECT", "WITH"):
-        raise ValueError(f"Only SELECT/WITH allowed, got: {first_word}")
-    # Add project-specific forbidden patterns
-    return sql
-
-def execute_safe_query(sql: str) -> dict:
-    """Execute validated SQL using Django connection."""
-    sql = validate_sql(sql)
-    start = time.monotonic()
-    with connection.cursor() as cursor:
-        cursor.execute("SET search_path = public")
-        cursor.execute("SET statement_timeout = %s", [5000])
-        cursor.execute(sql)
-        columns = [col.name for col in cursor.description]
-        rows = cursor.fetchall()
-    elapsed = (time.monotonic() - start) * 1000
-    return {
-        "columns": columns,
-        "rows": [dict(zip(columns, row)) for row in rows[:500]],
-        "row_count": min(len(rows), 500),
-        "elapsed_ms": round(elapsed, 1),
-    }
-```
-
----
-
 ## What register_and_start() Does
 
 1. Accepts `ProjectBootstrapConfig` (validated env config) or legacy params
 2. Validates service URLs: if manifest says `shield: enabled: true` → `shield_url` required
 3. Reads `contextunity.project.yaml`
-4. Resolves `prompt_ref` values using your `prompt_map`
+4. Resolves `prompt_ref` automatically by parsing module paths (e.g. `src/chat/prompts.py::PLANNER`)
 5. Resolves `model_secret_ref` via `config.resolve_secrets(manifest)` — validated, not raw os.getenv
 6. Compiles bundle via `ArtifactGenerator` (manifest → flat dict, no env access)
 7. Routes secrets:
@@ -472,7 +413,7 @@ def execute_safe_query(sql: str) -> dict:
    - Shield OFF: inline in bundle + WARNING
 8. Sends compiled bundle to Router via `RegisterManifest` gRPC
 9. Opens BiDi `ToolExecutorStream` in background daemon thread
-10. Routes tool execution requests to your `tool_handler` callback
+10. Routes tool execution requests to the functions decorated with `@federated_tool`
 11. Handles reconnection with exponential backoff (5-30s)
 12. Heartbeats every 30s to keep stream alive
 

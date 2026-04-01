@@ -26,8 +26,8 @@ Quick reference for finding documentation. Updated: March 2026.
 
 ### SDK & Bootstrap
 - `docs/website/.../core/sdk.md` — SDK overview
-- `services/contextcore/src/contextcore/sdk/bootstrap.py` — register_and_start
-- `services/contextcore/src/contextcore/sdk/config.py` — ProjectBootstrapConfig
+- `services/contextcore/src/contextcore/sdk/bootstrap.py` — `bootstrap_django` / `bootstrap_standalone`
+- `services/contextcore/src/contextcore/sdk/config.py` — `ProjectBootstrapConfig`
 
 ### Manifest
 - `services/contextcore/src/contextcore/manifest/models.py` — Schema

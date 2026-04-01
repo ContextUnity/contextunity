@@ -1374,7 +1374,7 @@ src/contextcore/
 ├── sdk/                     ← Runtime Layer (clients + bootstrap)
 │   ├── __init__.py          ← Public re-exports
 │   ├── config.py            ← ProjectBootstrapConfig (validated env config)
-│   ├── bootstrap.py         ← register_and_start() entry point
+│   ├── bootstrap.py         ← bootstrap_standalone(), bootstrap_django()
 │   ├── stream.py            ← BiDi ToolExecutorStream transport
 │   ├── context_unit.py      ← ContextUnit (Pydantic model)
 │   ├── models.py            ← SecurityScopes, UnitMetrics, CotStep, SearchResult
@@ -1456,7 +1456,7 @@ unit = ContextUnit(
     parent_unit_id=None,            # Parent reference (for DAG)
     modality="text",                # text | audio | spatial
     payload={"query": "..."},       # Actual content
-    provenance=["source:web"],      # Data journey trail
+    provenance=["source:web"],      # Data journey / delegation chain
     security=SecurityScopes(        # Access control
         read=["knowledge:read"],
         write=["catalog:write"]
@@ -1526,7 +1526,7 @@ if token.can_read(unit.security):
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `token_id` | str | Unique identifier for audit trails |
+| `token_id` | str | Unique identifier for audit provenance |
 | `user_id` | str? | User identity — SPOT for all services |
 | `permissions` | tuple[str] | Capability strings (e.g., `"brain:read"`) |
 | `allowed_tenants` | tuple[str] | Tenant IDs — SPOT for tenant resolution (empty = admin) |
@@ -1680,6 +1680,29 @@ Defines the `AuthBackend` protocol. Security is always on — auto-detected duri
 - `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
 - No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
 - Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
+
+### Prompt Integrity (`sdk/prompt_integrity.py`)
+
+Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
+
+**Flow:**
+1. SDK bootstrap helpers resolve `prompt_ref` → text via `_resolve_prompt_refs()`
+2. `_sign_prompt_integrity()` signs each resolved prompt with `HmacBackend(project_id, CU_PROJECT_SECRET)`
+3. `prompt_version` (SHA-256[:8]) and `prompt_signature` (serialized `SignedPayload`) are injected into `RouterNode` model fields
+4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
+5. `SecureNode` verifies the signature at runtime before LLM invocation
+6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
+7. `prompt_version` is injected into provenance as `prompt:{node_name}:{hash}` for ContextView observability
+
+```python
+from contextcore.sdk.prompt_integrity import (
+    compute_prompt_version,  # SHA-256[:8] → "a1b2c3d4"
+    sign_prompt,             # HMAC sign → "kid.payload.signature"
+    verify_prompt,           # Constant-time HMAC verify → bool
+)
+```
+
+Signing is automatic when `CU_PROJECT_SECRET` is set. No configuration needed.
 
 ### Security Utilities (`cli/mint.py`)
 
@@ -1969,7 +1992,7 @@ uv run pytest --cov=contextcore --cov-report=html
 | `manifest/models.py` | ~400 | ContextUnityProject schema (Pydantic) |
 | `manifest/generators.py` | ~180 | ArtifactGenerator — manifest → service bundles |
 | `sdk/config.py` | ~220 | ProjectBootstrapConfig — validated env config |
-| `sdk/bootstrap.py` | ~460 | register_and_start() — single SDK entry point |
+| `sdk/bootstrap.py` | ~460 | `bootstrap_standalone()` / `bootstrap_django()` entry points |
 | `sdk/stream.py` | ~320 | BiDi ToolExecutorStream transport |
 | `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
 | `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
@@ -2251,6 +2274,30 @@ if manager.is_available("acme", "execute_analytics_sql"):
 - **ToolExecutorStream** requires `tools:execute` permission in ContextToken
 - SQL validation enforced on the project side (SELECT/WITH only)
 - Statement timeout and row limits applied per tool config
+
+### SecureNode Execution Wrapper (`cortex/graphs/secure_node.py`)
+
+Every LLM and tool node in a registered graph is wrapped via `make_secure_node()`.
+This wrapper enforces three security boundaries at runtime:
+
+1. **Capability Stripping** — Attenuates the `ContextToken` to the minimum scope required by the node before execution.
+2. **Prompt Integrity Verification** — If the node has a `prompt_signature` (set during SDK bootstrap), `SecureNode` verifies the prompt text against its HMAC signature before LLM invocation. A mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
+3. **Provenance Injection** — Records `node:{name}`, `shield:secrets:read:{path}`, and `prompt:{name}:{version}` entries into the execution provenance for observability.
+
+```python
+workflow.add_node(
+    "planner",
+    make_secure_node(
+        "planner",
+        planner,
+        pii_masking=pii_masking,
+        model_secret_ref=planner_shield_key,
+        prompt_signature=config.get("planner_prompt_signature"),
+        schema_tools=_get_tools("planner", "schema"),
+        execute_tools=_get_tools("planner", "execute"),
+    ),
+)
+```
 
 ---
 

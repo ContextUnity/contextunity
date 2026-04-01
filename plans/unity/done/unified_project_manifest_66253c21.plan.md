@@ -48,7 +48,7 @@ todos:
     status: done
   - id: workshop-refresh
     content: Переосмислити `Workshop` тільки після стабілізації schema, migration overlay, BiDi spec і Worker model
-    status: pending
+    status: done
   - id: project-migration-sequence
     content: Розписати послідовну міграцію `nszu` -> `traverse` -> `pinkpony` -> `tagrai` з причинами такого порядку
     status: done

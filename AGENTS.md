@@ -113,11 +113,11 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 ## Project integration (manifest-driven bootstrap)
 
 - **Manifest**: Every project has `contextunity.project.yaml` — source of truth for graph, nodes, tools, secrets, service enablement.
-- **SDK bootstrap**: `contextcore.sdk.bootstrap.register_and_start()` — single call that reads the manifest, compiles the bundle, syncs secrets, sends `RegisterManifest` gRPC to Router, and opens a BiDi stream.
+- **SDK bootstrap**: `bootstrap_django()` or `bootstrap_standalone()` — single call that reads the manifest, compiles the bundle, syncs secrets, sends `RegisterManifest` gRPC to Router, and opens a BiDi stream.
 - **Project identity**: Bootstrap caches `project_id` and `tenant_id` from manifest into `contextcore.sdk.identity`. Project code uses `get_project_id()` / `get_tenant_id()` — never env vars like `CU_TENANT_ID`.
-- **SDK architecture**: The SDK is **pure transport**. It does NOT execute tools. Tool execution is delegated to a `tool_handler` callback that the project provides. This preserves tenant isolation — DSN, credentials, and domain logic never leave the project process.
+- **SDK architecture**: The SDK is **pure transport**. It does NOT execute tools itself. Tool execution is delegated to a registry of functions decorated with `@federated_tool("name")`. This preserves tenant isolation — DSN, credentials, and domain logic never leave the project process.
 - **ArtifactGenerator**: Lives in `contextcore.manifest.generators` (Core, not Router). Compiles manifest into flat registration bundles project-side. Resolves `model_secret_ref` from the project's `os.environ`.
-- **Federated execution**: Tools marked `execution: federated` in the manifest run project-side. Router sends "execute" via BiDi stream → SDK routes to project's `tool_handler` → result returns via stream. Router never touches the project's database.
+- **Federated execution**: Tools marked `execution: federated` in the manifest run project-side. Router sends "execute" via BiDi stream → SDK routes to the project's `@federated_tool` function → result returns via stream. Router never touches the project's database.
 - **Secret flow**: `model_secret_ref` in manifest nodes declares env var names. SDK resolves values from `os.environ` and:
   - **Shield ON**: sends API keys to Shield via `PutSecret` (`{tenant}/api_keys/{provider}`). Bundle reaches Router without secrets.
   - **Shield OFF**: includes secrets inline in bundle. Router stores per-tenant in memory. `create_llm(tenant_id=...)` falls back to in-memory store.
