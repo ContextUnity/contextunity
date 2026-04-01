@@ -15,6 +15,7 @@ Environment variables (read only when ``GRPC_TLS_ENABLED=true``):
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import grpc
@@ -68,9 +69,35 @@ def _require_tls_path(field: str, env_name: str) -> str:
 # Client-side: channel creation
 # ---------------------------------------------------------------------------
 
+
+_SERVICE_CONFIG = json.dumps(
+    {
+        "methodConfig": [
+            {
+                "name": [{}],
+                "retryPolicy": {
+                    "maxAttempts": 4,
+                    "initialBackoff": "0.1s",
+                    "maxBackoff": "1s",
+                    "backoffMultiplier": 2,
+                    "retryableStatusCodes": ["UNAVAILABLE", "INTERNAL"],
+                },
+            }
+        ]
+    }
+)
+
 _GRPC_OPTIONS = [
     ("grpc.max_send_message_length", 50 * 1024 * 1024),
     ("grpc.max_receive_message_length", 50 * 1024 * 1024),
+    ("grpc.enable_retries", 1),
+    ("grpc.service_config", _SERVICE_CONFIG),
+    ("grpc.keepalive_time_ms", 60000),  # Less aggressive, 60s
+    ("grpc.keepalive_timeout_ms", 10000),
+    (
+        "grpc.keepalive_permit_without_calls",
+        0,
+    ),  # STRICT: Do not ping idle channels (prevents ENHANCE_YOUR_CALM server drop)
 ]
 
 

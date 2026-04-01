@@ -175,6 +175,7 @@ class TestBrainClientModeSelection:
             patch("contextcore.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
             patch("grpc.aio.insecure_channel") as mock_channel,
         ):
+            from contextcore.grpc_utils import _GRPC_OPTIONS
             from contextcore.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase()
@@ -182,10 +183,7 @@ class TestBrainClientModeSelection:
             assert client.host == "localhost:50051"
             mock_channel.assert_called_once_with(
                 "localhost:50051",
-                options=[
-                    ("grpc.max_send_message_length", 50 * 1024 * 1024),
-                    ("grpc.max_receive_message_length", 50 * 1024 * 1024),
-                ],
+                options=_GRPC_OPTIONS,
             )
 
     def test_mode_from_environment(self, monkeypatch):
@@ -227,16 +225,14 @@ class TestBrainClientModeSelection:
             patch("contextcore.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
             patch("grpc.aio.insecure_channel") as mock_channel,
         ):
+            from contextcore.grpc_utils import _GRPC_OPTIONS
             from contextcore.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase()
             assert client.host == "brain.example.com:50051"
             mock_channel.assert_called_once_with(
                 "brain.example.com:50051",
-                options=[
-                    ("grpc.max_send_message_length", 50 * 1024 * 1024),
-                    ("grpc.max_receive_message_length", 50 * 1024 * 1024),
-                ],
+                options=_GRPC_OPTIONS,
             )
 
     def test_local_mode_fails_without_contextbrain(self, monkeypatch):
