@@ -51,6 +51,7 @@ class PostgresStoreBase(KnowledgeStoreInterface):
                 max_size=self._pool_max_size,
                 timeout=60.0,
                 open=False,
+                check=AsyncConnectionPool.check_connection,
                 configure=self._configure_connection,
                 kwargs={
                     "keepalives": 1,
@@ -122,9 +123,11 @@ class PostgresStoreBase(KnowledgeStoreInterface):
 
                 try:
                     yield conn
-                    await conn.commit()
+                    if not conn.closed:
+                        await conn.commit()
                 except Exception:
-                    await conn.rollback()
+                    if not conn.closed:
+                        await conn.rollback()
                     raise
 
         return _ctx()

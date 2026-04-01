@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import Any, List
 
@@ -37,61 +36,35 @@ class TracesMixin:
             Generated trace UUID.
         """
         trace_id = str(uuid.uuid4())
-        import psycopg
 
-        max_retries = 5
-        base_delay = 0.1
-
-        for attempt in range(1, max_retries + 1):
-            try:
-                async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
-                    await execute(
-                        conn,
-                        """
-                        INSERT INTO agent_traces
-                            (id, tenant_id, agent_id, session_id, user_id, graph_name,
-                             tool_calls, token_usage, timing_ms, security_flags, metadata,
-                             provenance)
-                        VALUES
-                            (%(id)s, %(tenant_id)s, %(agent_id)s, %(session_id)s, %(user_id)s,
-                             %(graph_name)s, %(tool_calls)s, %(token_usage)s, %(timing_ms)s,
-                             %(security_flags)s, %(metadata)s, %(provenance)s)
-                        """,
-                        {
-                            "id": trace_id,
-                            "tenant_id": tenant_id,
-                            "agent_id": agent_id,
-                            "session_id": session_id,
-                            "user_id": user_id,
-                            "graph_name": graph_name,
-                            "tool_calls": Json(tool_calls or []),
-                            "token_usage": Json(token_usage or {}),
-                            "timing_ms": timing_ms,
-                            "security_flags": Json(security_flags or {}),
-                            "metadata": Json(metadata or {}),
-                            "provenance": provenance,
-                        },
-                    )
-                return trace_id
-            except psycopg.OperationalError as e:
-                if attempt == max_retries:
-                    logger.error(
-                        "Failed to log trace %s after %d attempts: %s", trace_id, max_retries, e
-                    )
-                    raise
-
-                delay = base_delay * (2 ** (attempt - 1))
-                logger.warning(
-                    "Operational error writing trace (attempt %d/%d). Retrying in %.2fs: %s",
-                    attempt,
-                    max_retries,
-                    delay,
-                    e,
-                )
-                await asyncio.sleep(delay)
-            except Exception as e:
-                logger.error("Unexpected error writing trace %s: %s", trace_id, e)
-                raise
+        async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
+            await execute(
+                conn,
+                """
+                INSERT INTO agent_traces
+                    (id, tenant_id, agent_id, session_id, user_id, graph_name,
+                     tool_calls, token_usage, timing_ms, security_flags, metadata,
+                     provenance)
+                VALUES
+                    (%(id)s, %(tenant_id)s, %(agent_id)s, %(session_id)s, %(user_id)s,
+                     %(graph_name)s, %(tool_calls)s, %(token_usage)s, %(timing_ms)s,
+                     %(security_flags)s, %(metadata)s, %(provenance)s)
+                """,
+                {
+                    "id": trace_id,
+                    "tenant_id": tenant_id,
+                    "agent_id": agent_id,
+                    "session_id": session_id,
+                    "user_id": user_id,
+                    "graph_name": graph_name,
+                    "tool_calls": Json(tool_calls or []),
+                    "token_usage": Json(token_usage or {}),
+                    "timing_ms": timing_ms,
+                    "security_flags": Json(security_flags or {}),
+                    "metadata": Json(metadata or {}),
+                    "provenance": provenance,
+                },
+            )
 
         return trace_id
 
