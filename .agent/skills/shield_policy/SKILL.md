@@ -40,8 +40,8 @@ uv run --package contextcore python -m contextcore.cli.admin sync-policy /path/t
 
 **Expected output:**
 ```
-🔄 Syncing policy for 'nszu' via gRPC to localhost:50054...
-✅ Policy updated for 'nszu'
+🔄 Syncing policy for 'contextmed' via gRPC to localhost:50054...
+✅ Policy updated for 'contextmed'
 ```
 
 ### Applying the New Policy

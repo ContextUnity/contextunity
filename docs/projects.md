@@ -216,7 +216,7 @@ API keys declared via `model_secret_ref` in manifest nodes are handled automatic
 
 | Project | Location | Archetype | Manifest | Status |
 |---------|----------|-----------|----------|--------|
-| **NSZU** (ContextMed) | `cu-projects/nszu/` | remote-router | ✅ Live | ✅ Production |
+| **CONTEXTMED** (ContextMed) | `cu-projects/contextmed/` | remote-router | ✅ Live | ✅ Production |
 | **Traverse** | `cu-projects/traverse/` | commerce-overlay | ✅ Live | ✅ Production |
 | **Pink Pony** | `cu-projects/pinkpony/` | remote-router | ✅ Live | ✅ Production |
 | **Tagrai** | `cu-projects/tagrai/` | remote-router | ✅ Live | ✅ Production |
@@ -259,7 +259,7 @@ cu-projects/<name>/
 
 ## Special Deployments
 
-- **PII-sensitive projects** (e.g., NSZU) use two-database architecture:
+- **PII-sensitive projects** (e.g., CONTEXTMED) use two-database architecture:
   clean DB (real data, LLM-forbidden) + anonymized DB (LLM-accessible)
 - **Multi-tenant projects** use `tenant_id` for data isolation in shared services
 - **Project-specific Temporal workflows** register via Worker agent registry

@@ -58,7 +58,7 @@ contextcore/
 
 ## Project Types
 
-### Type A: Django Web App (like NSZU)
+### Type A: Django Web App (like CONTEXTMED)
 
 ```
 cu-projects/my_project/

@@ -23,11 +23,11 @@ Collects and compiles `.md` documentation files from the ContextUnity monorepo i
 ## What's Included
 
 The script generates exactly these 5 files:
-1. `01_plans_active.md` — All `.md` files in `plans/` (excluding `done/` folders).
-2. `02_plans_done.md` — All `.md` files in `plans/**/done/`.
-3. `03_website_docs.md` — All frontend website docs from `docs/website/src/content/docs`.
-4. `04_rules_and_skills.md` — All global constraints from `rules/` and operational `.agent/skills/`.
-5. `05_fulldoc_and_agents.md` — The global `docs/contextunity-fulldoc.md`, root `README.md`, and all `AGENTS.md` (root and service-specific).
+1. `01_docs.md` — All `.md` files in `docs/` (excluding `website/` and output directories).
+2. `02_website_docs.md` — All frontend website docs from `docs/website/src/content/docs`.
+3. `03_rules_skills_agents.md` — Root `README.md`, `AGENTS.md`, active `rules/`, `.agent/skills/`, and service-specific `AGENTS.md`.
+4. `04_plans_active.md` — All `.md` files in `plans/` (excluding `done/` folders).
+5. `05_plans_done.md` — All `.md` files in `plans/**/done/`.
 
 ## When to Use
 

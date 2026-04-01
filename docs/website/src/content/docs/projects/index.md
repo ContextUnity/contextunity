@@ -68,8 +68,11 @@ bootstrap_standalone()
 ### 4. Environment Variables
 
 ```bash
-CONTEXTROUTER_GRPC_URL=localhost:50050
+REDIS_URL=redis://localhost:6379/0
+REDIS_SECRET_KEY=your-encryption-key
 CU_PROJECT_SECRET=<generate with: python -m contextcore.cli.mint hmac>
+# Optional override for gRPC endpoints
+# CONTEXTROUTER_GRPC_URL=localhost:50050
 ```
 
 ## Security

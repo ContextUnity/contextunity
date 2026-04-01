@@ -74,7 +74,7 @@ For products that Stage 1 and 2 couldn't resolve, the Matcher invokes Mercury-2 
 
 ```python
 matcher = RLMBulkMatcher(
-    rlm_model="mercury-2",    # CONTEXTROUTER_MATCHER_MODEL
+    rlm_model="mercury-2",    # Bound via manifest
     tenant_id=tenant_id,
 )
 result = await matcher.match_all(
@@ -143,14 +143,20 @@ Each match produces:
 
 ## Configuration
 
-```bash
-# RLM model for deep matching (Router env)
-CONTEXTROUTER_MATCHER_MODEL=mercury-2
+The Matcher relies on the `rlm_bulk_matcher` node defined in the project manifest. The model and its secrets are explicitly bound in `contextunity.project.yaml`:
 
-# API key resolution order:
-# 1. Shield (project-scoped): <tenant>/api_keys/inception
-# 2. Router env fallback: INCEPTION_API_KEY
+```yaml
+# contextunity.project.yaml
+graphs:
+  nodes:
+    - id: rlm_bulk_matcher
+      model: "mercury-2"
+      model_secret_ref: INCEPTION_API_KEY
 ```
+
+**API key resolution order:**
+1. ContextShield (project-scoped): `<tenant>/api_keys/inception`
+2. Router execution environment fallback: `INCEPTION_API_KEY`
 
 ## Running Matcher
 

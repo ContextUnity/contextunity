@@ -384,8 +384,8 @@ python -m contextcore.cli.mint redis
 # Mint a developer token for a specific tenant
 CU_PROJECT_SECRET="your-secret-here" \
 python -m contextcore.cli.mint token \
-  --project-id "nszu" \
-  --tenant "nszu" \
+  --project-id "contextmed" \
+  --tenant "contextmed" \
   --permissions "tools:register,tools:execute" \
   --ttl 31536000
 ```

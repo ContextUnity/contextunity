@@ -21,7 +21,7 @@ This model is built-in to the open-source `contextcore` package and requires **n
 
 ### Per-Project Isolation
 
-Unlike the legacy shared-secret model, each project has its **own unique secret**. A compromised project cannot forge tokens for other projects — the Router verifies each token against the project's individually stored secret.
+Each project has its **own unique secret**. A compromised project cannot forge tokens for other projects — the Router verifies each token against the project's individually stored secret.
 
 ---
 

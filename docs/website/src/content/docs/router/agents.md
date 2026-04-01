@@ -11,9 +11,11 @@ ContextRouter never hardcodes LLM provider clients (like `openai.ChatCompletion`
 
 This registry ensures high availability. If the primary model (e.g., `openai/gpt-5-mini`) experiences a rate limit or a 500 error from the provider, the registry automatically retries against the configured `fallback_keys` (e.g., Anthropic or Vertex) without failing the user request.
 
-**Project vs Global Fallback:**
-By default, projects (downstream clients acting as remote agents) must specify their own `fallback_keys` payload when registering graphs with the Router. If they don't, no fallback is executed.
-However, Router administrators can enable a **global safety net** by configuring `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK=true` and `CONTEXTROUTER_FALLBACK_LLMS=...` in the Router's `.env`. When enabled, the Router will automatically use these global fallback models for any project that didn't provide its own list.
+**Project Fallbacks:**
+Projects specify their own `fallback_keys` array when defining an LLM node in the `contextunity.project.yaml` manifest. The Router then automatically handles rate limits or provider outages by cycling through the node's explicit fallback constraints.
+
+**Global Architecture Fallback:**
+If a project omits `fallback_keys`, the graph will normally fail if the primary model errors out. However, Router administrators can configure `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK=true` along with `CONTEXTROUTER_FALLBACK_LLMS`. This creates a global safety net that intercepts failures using the Router's own baseline models.
 
 ```python
 from contextrouter.modules.models import model_registry
@@ -77,7 +79,7 @@ Used for standardized topologies (like RAG or Medical SQL Analyst). The project 
 ```yaml
 router:
   graph:
-    id: "nszu_analyst"
+    id: "contextmed_analyst"
     template: "sql_analytics"
     nodes:
       - name: "planner"
@@ -111,19 +113,23 @@ router:
 ContextRouter's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
 
 
-## Legacy Python Plugins
-(Deprecated) Historically, the router supported a dynamic python plugin system:
+## Declarative YAML Plugins
 
-```python
-from contextrouter.core.plugins import PluginManager
+To extend ContextRouter with custom capabilities beyond the core bundle (such as specialized graphs, custom tools, or third-party connectors), the architecture uses a declarative YAML-based plugin system (`plugins.yaml`).
 
-# Plugins register connectors, transformers, providers
-plugin_manager = PluginManager()
-plugin_manager.discover_plugins()
+```yaml
+# Example plugins.yaml
+plugin:
+  name: "seo_optimizer"
+  version: "1.0.0"
+  graphs:
+    - name: "seo_graph"
+      entrypoint: "seo_analyzer"
 ```
 
 Plugins can register:
-- **Connectors** — new data sources
+- **Graphs** — entire LangGraph definitions
+- **Tools** — custom LLM function-calling tools
+- **Connectors** — new data source adapters
 - **Transformers** — new processing stages (NER, classification, etc.)
 - **Providers** — new storage backends
-- **Tools** — new LLM function calling tools

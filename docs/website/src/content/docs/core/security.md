@@ -5,7 +5,7 @@ description: ContextUnity Security Model, Token Validation, Dual-Model Signing (
 
 ## Dual-Model Security Architecture
 
-ContextUnity enforces a strict **"Token as Single Point of Truth (SPOT)"** security model. Unlike legacy systems with a shared "God Key" (`SIGNING_SHARED_SECRET`), ContextUnity uses **Per-Project Signing & Token Isolation**.
+ContextUnity enforces a strict **"Token as Single Point of Truth (SPOT)"** security model based on **Per-Project Signing & Token Isolation**.
 
 There are two operation modes, automatically detected at startup:
 
@@ -33,13 +33,15 @@ ContextUnity implements zero-trust execution boundaries at the node level via **
 
 This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via ContextShield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
 
+### Derived Permissions
+
+Under the Manifest-First architecture, permissions are **Derived Permissions**. 
+If a project's `contextunity.project.yaml` declares that it uses a specific LLM and a specific federated tool, the SDK's `ProjectBootstrapConfig` and the Router's registration compilation automatically compute the required permission scopes and grant them to the `ContextToken`. You do not need to manually configure or document these low-level string grants unless you are developing a new core platform service.
 ## Token Handling & Interceptors
 
 ### Server-side: SecurityGuard + ServicePermissionInterceptor
 
 Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `contextrouter.service.interceptors` or `contextbrain.service.interceptors` for examples.
-
-> **Note:** `get_security_interceptors()` is **deprecated** — it returns an empty list. Services must add their own interceptors.
 
 ```python
 import grpc

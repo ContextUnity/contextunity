@@ -28,14 +28,21 @@ import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 ## Per-Task Model Configuration
 
-Enrichment tasks use dedicated LLM models configured per-project:
+Enrichment tasks use dedicated LLM models configured per-project in `contextunity.project.yaml`:
 
-| Task | Environment Variable | Default | Purpose |
-|------|---------------------|---------|---------|
-| **Description generation** | `CONTEXTROUTER_ENRICHMENT_MODEL` | `openai/gpt-5-mini` | Product descriptions, attributes |
-| **Wiki research** | `CONTEXTROUTER_WIKI_MODEL` | `openai/gpt-5-mini` | Brand/technology content |
-| **Normalization** | `CONTEXTROUTER_GARDENER_MODEL` | `openai/gpt-5-mini` | See [Gardener](/commerce/gardener/) |
-| **Matching** | `CONTEXTROUTER_MATCHER_MODEL` | `mercury-2` | See [Matcher](/commerce/matcher/) |
+```yaml
+# contextunity.project.yaml
+graphs:
+  nodes:
+    - id: enricher
+      model: "openai:gpt-5-mini"    # Description generation
+    - id: wiki_researcher
+      model: "openai:gpt-5-mini"    # Brand/technology content
+    - id: gardener
+      model: "openai:gpt-5-mini"    # Normalization (Gardener)
+    - id: matcher
+      model: "mercury-2"            # Product Linking (Matcher)
+```
 
 ## Description Generation
 
@@ -129,7 +136,7 @@ Wiki enrichment populates structured content for brands and technologies:
 - Benefits and applications
 - Related products
 
-Wiki content is managed through Wagtail CMS snippets (`wiki.Brand`, `wiki.Technology`) and enriched via the `CONTEXTROUTER_WIKI_MODEL`.
+Wiki content is managed through Wagtail CMS snippets (`wiki.Brand`, `wiki.Technology`) and enriched via the `wiki_researcher` node defined in the project manifest.
 
 ## MCP Tools
 
@@ -145,8 +152,8 @@ Wiki content is managed through Wagtail CMS snippets (`wiki.Brand`, `wiki.Techno
 ```
 Commerce → Router → LLM Provider
    │          │
-   │          ├── ENRICHMENT_MODEL (gpt-5-mini) → description generation
-   │          └── WIKI_MODEL (gpt-5-mini) → brand/tech research
+   │          ├── enricher node       (via manifest) → description generation
+   │          └── wiki_researcher node (via manifest) → brand/tech research
    │
    ├── enrich_product_description() MCP tool
    ├── taxonomy_sync management command
@@ -155,15 +162,16 @@ Commerce → Router → LLM Provider
 
 ## Configuration
 
+Commerce connects to the Router using auto-discovery via Redis, while the actual LLM models are configured in the Project Manifest.
+
 ```bash
 # Commerce .env
-CONTEXT_ROUTER_URL=http://localhost:8001    # Router endpoint for LLM calls
-CONTEXT_ROUTER_MODEL=openai/gpt-5-mini     # Default enrichment model
-
-# Router .env (per-task models)
-CONTEXTROUTER_ENRICHMENT_MODEL=openai/gpt-5-mini
-CONTEXTROUTER_WIKI_MODEL=openai/gpt-5-mini
+REDIS_URL=redis://localhost:6379          # Enables auto-discovery of ContextRouter
+REDIS_SECRET_KEY=...                      # Required if Redis encryption is enabled
+# CONTEXTROUTER_GRPC_URL=localhost:50050  # Optional: hardcode router endpoint (bypasses discovery)
 ```
+
+The specific models used for enrichment tasks (`enricher`, `wiki_researcher`) are mapped in the `contextunity.project.yaml` manifest under the `graphs.nodes` definitions.
 
 ## File Locations
 

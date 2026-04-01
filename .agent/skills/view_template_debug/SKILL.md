@@ -84,7 +84,7 @@ Tailwind CDN scans `class` attributes for utility classes. If it finds `{{ varia
 
 ### Rule 3: ALWAYS use `|eq:` filter for comparisons (MANDATORY)
 
-**NEVER use `==` in Django templates.** Django 5.x template parser requires spaces around `==`, but formatters, linters, and editors routinely strip them — causing `TemplateSyntaxError`. This applies to **ALL projects** (ContextView, NSZU/ContextMed, etc.).
+**NEVER use `==` in Django templates.** Django 5.x template parser requires spaces around `==`, but formatters, linters, and editors routinely strip them — causing `TemplateSyntaxError`. This applies to **ALL projects** (ContextView, CONTEXTMED/ContextMed, etc.).
 
 Use the custom `|eq:` filter which is immune to formatting changes.
 
@@ -216,8 +216,8 @@ for t in templates:
 print(f'\n{ok}/{len(templates)} templates OK')
 "
 
-# For NSZU/ContextMed:
-cd /path/to/nszu && uv run python -c "
+# For CONTEXTMED/ContextMed:
+cd /path/to/contextmed && uv run python -c "
 import django, os
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'contextmed.settings')
 django.setup()
@@ -245,5 +245,5 @@ for t in ['base.html', 'chat/index.html', 'dashboard/index.html']:
 | File | Purpose |
 |------|---------|
 | `services/contextview/src/templates/` | ContextView dashboard templates |
-| `cu-projects/nszu/src/templates/` | NSZU/ContextMed templates |
+| `cu-projects/contextmed/src/templates/` | CONTEXTMED/ContextMed templates |
 | `*/templatetags/` | Custom filters including `|eq:` |

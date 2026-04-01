@@ -8,11 +8,13 @@ description: Environment variables and settings for ContextRouter.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ROUTER_PORT` | `50052` | gRPC server port |
-| `BRAIN_HOST` | `localhost:50051` | ContextBrain gRPC address |
-| `SHIELD_HOST` | — | ContextShield gRPC address (optional) |
-| `DEFAULT_LLM` | `openai/gpt-5-mini` | Default LLM provider/model |
-| `CONTEXTROUTER_FALLBACK_LLMS` | — | Comma-separated fallback model chain |
-| `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK` | `false` | Allow Router's fallback chain when project has none |
+| `REDIS_URL` | `redis://localhost:6379/0` | Service discovery and persistence (auto-registers Router) |
+| `REDIS_SECRET_KEY` | — | Encryption key for discovery registry |
+| `CONTEXTBRAIN_GRPC_URL` | — | Optional override for ContextBrain host |
+| `CONTEXTSHIELD_GRPC_URL` | — | Optional override for ContextShield host |
+| `CONTEXTROUTER_DEFAULT_LLM` | `openai/gpt-5-mini` | Router baseline LLM (used internally or if graph provides none) |
+| `CONTEXTROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain for the Router |
+| `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK` | `false` | Allow Router's fallback chain to apply to projects missing `fallback_keys` |
 | `OPENAI_API_KEY` | — | OpenAI API key (global fallback) |
 | `ANTHROPIC_API_KEY` | — | Anthropic API key (global fallback) |
 | `INCEPTION_API_KEY` | — | Inception Labs (Mercury-2) key (global fallback) |

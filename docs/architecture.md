@@ -43,7 +43,7 @@ Capability-based access control via **ContextToken** (see `docs/security_archite
 - **Shared services** (Brain, Router, Worker) start once and serve multiple projects
 - **Tenant isolation** enforced by tenant-aware data access (schema or RLS)
 - **Security checks** happen at service boundaries via ContextToken
-- **Projects** integrate via gRPC SDK endpoints (`CONTEXT_BRAIN_URL`, `CONTEXT_ROUTER_URL`, etc.)
+- **Projects** integrate via gRPC SDK auto-discovery (via `REDIS_URL` / `REDIS_SECRET_KEY`), with fallback to environment overrides (`CONTEXTBRAIN_GRPC_URL`, etc.)
 - **Configuration** flows through Pydantic settings — no direct `os.environ` (enforced by contextcore-rules)
 - **400-Line Code Scale** — modules exceeding 400 lines must be refactored into subpackages
 

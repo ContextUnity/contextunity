@@ -1721,8 +1721,8 @@ python -m contextcore.cli.mint redis
 # Mint a developer token for a specific tenant
 CU_PROJECT_SECRET="your-secret-here" \
 python -m contextcore.cli.mint token \
-  --project-id "nszu" \
-  --tenant "nszu" \
+  --project-id "contextmed" \
+  --tenant "contextmed" \
   --permissions "tools:register,tools:execute" \
   --ttl 31536000
 ```
@@ -2332,10 +2332,10 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Output: Matched pairs with confidence scores
 
 **RLM Model Selection**: The matcher uses a project-scoped model configured at registration time
-(`CONTEXTROUTER_DEFAULT_MODEL`). API keys are managed via ContextShield — the project syncs its
-keys to Shield at startup (`PutSecret({tenant}/api_keys/{provider})`), and Router resolves them
-at runtime via `shield_get_secret()`. If Shield is unavailable, Router falls back to its own
-environment keys (e.g. `INCEPTION_API_KEY`).
+in the `contextunity.project.yaml` manifest via `model_secret_ref`. The ContextCore SDK automatically
+resolves the secret from the project's environment and syncs it to ContextShield during bootstrap.
+Router resolves the key at runtime via `shield_get_secret()`. If Shield is unavailable,
+the secret is passed inline within the execution bundle.
 
 ### 4. News Engine (`news_engine/`)
 
@@ -2430,16 +2430,17 @@ if is_reasoning_model:
 ### Environment Variables
 
 ```bash
-# Core
-CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-# Optional list of global fallback models for the entire router
-CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
-# Whether to allow using global fallbacks when a specific graph doesn't provide its own
-CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
+# Core Discovery (Primary)
+REDIS_URL="redis://localhost:6379/0"
+REDIS_SECRET_KEY="..."
 
-# Brain connection
-BRAIN_MODE="grpc"
-BRAIN_GRPC_HOST="localhost:50051"
+# Optional gRPC overrides (Bypass discovery)
+CONTEXTBRAIN_GRPC_URL="localhost:50051"
+
+# Router Fallback Strategy
+CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
+CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
 
 # LLM providers
 GOOGLE_CLOUD_PROJECT="my-project"
@@ -2499,9 +2500,9 @@ Project .env                 Project code                  Router
 
 #### Project Examples
 
-**NSZU** (tracing enabled, shared credentials):
+**CONTEXTMED** (tracing enabled, shared credentials):
 ```bash
-# nszu/.env
+# contextmed/.env
 LANGFUSE_ENABLED=true
 LANGFUSE_PROJECT_ID=cmlmgptn300s4ad07ev9xl13u
 ```
@@ -2737,7 +2738,7 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - The `security_guard_node` uses `has_tool_access()` from `contextcore.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
 - `extract_tool_names(token.permissions)` pre-populates `allowed_tools` from the token at state initialization.
 - `check_tool_scope()` classifies tool risk: `SAFE` → auto-execute, `CONFIRM` → HITL interrupt, `DENY` → block.
-- HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `security_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
+- HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `securityц_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
 - All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
 - Security violation events are observable and auditable.
 
@@ -3190,8 +3191,8 @@ model = model_registry.get_llm_with_fallback(
 **Fallback Rules:**
 - Only models supporting **all required modalities** are considered
 - No automatic conversion (e.g., image → text description)
-- **Global vs Project Fallback:** By default, if a project (like a remote agent or downstream app) registers a graph but does NOT provide `fallback_keys`, the graph will fail if the primary model fails.
-- To allow the Router to use its own system-wide fallback list (`CONTEXTROUTER_FALLBACK_LLMS`) when projects omit their own, you MUST set `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK=true` in the Router's configuration.
+- **Fallback Constraints:** Projects specify their `fallback_keys` array in the `contextunity.project.yaml` manifest. The list must be ordered by priority (usually cheapest first).
+- **Graceful Failure:** If a node exhausts its defined `fallback_keys`, the request fails gracefully and signals the agent to either retry or return an error.
 
 ### Fallback Strategies
 

@@ -5,7 +5,7 @@ description: How to create Ansible deployment for ContextUnity projects. Covers 
 
 # Deploy Operations Skill
 
-Use this skill when creating or modifying Ansible deployment scripts for any ContextUnity project (NSZU, future projects on `cu-projects`, or main CU services).
+Use this skill when creating or modifying Ansible deployment scripts for any ContextUnity project (CONTEXTMED, future projects on `cu-projects`, or main CU services).
 
 ## Architecture — cu-projects Host
 
@@ -18,7 +18,7 @@ Shared infrastructure (Nginx, UFW, fail2ban, SSH hardening) is configured **once
 
 ```
 cu-projects (192.168.77.130)
-├── /opt/contextmed/       ← NSZU project
+├── /opt/contextmed/       ← CONTEXTMED project
 ├── /opt/<next-project>/   ← future projects
 ├── Nginx (shared)
 ├── UFW (shared)
@@ -33,7 +33,7 @@ External services:
 
 ## Reference Implementation
 
-The NSZU deployment lives at `cu-projects/nszu/ansible/`. Use it as a template.
+The CONTEXTMED deployment lives at `cu-projects/contextmed/ansible/`. Use it as a template.
 
 ## ⚠️ CRITICAL RULES — DO NOT SKIP
 
@@ -170,7 +170,7 @@ google_client_secret
 
 ## Adding a New Project to cu-projects
 
-1. Copy `nszu/ansible/` structure as a template
+1. Copy `contextmed/ansible/` structure as a template
 2. Update `hosts.yml`: new `app_name`, `app_user`, `app_dir`, `app_domain`
 3. Create new `secrets.yml` with project-specific secrets
 4. Create new systemd service template (`<name>.service.j2`)

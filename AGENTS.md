@@ -126,3 +126,4 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 ## Communication
 
 - All services use **gRPC** and the **ContextUnit** protocol; protos in `services/contextcore/protos/`.
+- **STRICT ENFORCEMENT**: If you modify ANY `.proto` file, you MUST immediately run `uv run scripts/build_protos.py`. The Git commit hooks and Ansible pre-flight checks will strictly block commits and deployments if they detect untracked generated protobuf changes.

@@ -52,13 +52,6 @@ export default defineConfig({
 					],
 				},
 				{
-					label: 'Infrastructure',
-					items: [
-						{ label: 'Infrastructure Services', link: '/infra/services/' },
-						{ label: 'Deployment Principles', link: '/infra/deployment/' },
-					],
-				},
-				{
 					label: 'Core Concepts',
 					items: [
 						{ label: 'Glossary', link: '/concepts/glossary/' },
@@ -68,7 +61,7 @@ export default defineConfig({
 					],
 				},
 				{
-					label: 'ContextCore',
+					label: 'The Kernel (ContextCore)',
 					collapsed: true,
 					items: [
 						{ label: 'Overview', link: '/core/' },
@@ -76,55 +69,69 @@ export default defineConfig({
 						{ label: 'BrainClient SDK', link: '/core/brain-client/' },
 						{ label: 'Permissions', link: '/core/permissions/' },
 						{ label: 'Project Registry & Discovery', link: '/core/discovery/' },
-						{ label: 'ContextUnity Security Scope', link: '/core/security-scope/' },
 						{ label: 'Security Integration', link: '/core/security/' },
 						{ label: 'Configuration', link: '/core/configuration/' },
 					],
 				},
 				{
-					label: 'ContextRouter',
+					label: 'The Cognitive Engine (Router)',
 					collapsed: true,
 					items: [
 						{ label: 'Overview', link: '/router/' },
 						{ label: 'Agent Orchestration', link: '/router/agents/' },
 						{ label: 'Dispatcher & Security', link: '/router/dispatcher/' },
+						{ label: 'Federated BiDi Execution', link: '/router/bidi-execution/' },
+						{ label: 'YAML Declarative Plugins', link: '/router/yaml-plugins/' },
 						{ label: 'Cortex Pipeline', link: '/router/cortex/' },
-						{ label: 'Tool System', link: '/router/tools/' },
 						{ label: 'Configuration', link: '/router/configuration/' },
 					],
 				},
 				{
-					label: 'ContextBrain',
+					label: 'The Memory Engine (Brain)',
 					collapsed: true,
 					items: [
 						{ label: 'Overview', link: '/brain/' },
-						{ label: 'Knowledge Store', link: '/brain/knowledge/' },
-						{ label: 'Memory System', link: '/brain/memory/' },
+						{ label: 'Vector & Knowledge Store', link: '/brain/knowledge/' },
+						{ label: 'Episodic Memory', link: '/brain/memory/' },
 						{ label: 'Taxonomy & Ontology', link: '/brain/taxonomy/' },
-						{ label: 'RAG Pipeline', link: '/brain/rag/' },
+						{ label: 'Hybrid RAG Pipeline', link: '/brain/rag/' },
 						{ label: 'Configuration', link: '/brain/configuration/' },
 					],
 				},
 				{
-					label: 'ContextWorker',
+					label: 'The Execution Engine (Worker)',
 					collapsed: true,
 					items: [
 						{ label: 'Overview', link: '/worker/' },
-						{ label: 'Workflows & Activities', link: '/worker/workflows/' },
-						{ label: 'Schedules', link: '/worker/schedules/' },
-						{ label: 'Agent System', link: '/worker/agents/' },
+						{ label: 'Temporal Workflows', link: '/worker/workflows/' },
+						{ label: 'Scheduled Jobs', link: '/worker/schedules/' },
 						{ label: 'Configuration', link: '/worker/configuration/' },
 					],
 				},
 				{
-					label: 'Enterprise Services',
+					label: 'Security & Privacy',
 					collapsed: true,
-					badge: { text: 'Paid', variant: 'caution' },
+					badge: { text: 'Enterprise', variant: 'caution' },
 					items: [
-						{ label: 'ContextShield', link: '/shield/' },
-						{ label: 'ContextZero', link: '/zero/' },
+						{ label: 'ContextShield (Firewall)', link: '/shield/' },
+						{ label: 'ContextZero (Anonymization)', link: '/zero/' },
+					],
+				},
+				{
+					label: 'Observability',
+					collapsed: true,
+					badge: { text: 'Enterprise', variant: 'caution' },
+					items: [
+						{ label: 'ContextView (Admin Dashboard)', link: '/view/' },
+					],
+				},
+				{
+					label: 'Application Platforms',
+					collapsed: true,
+					badge: { text: 'Enterprise', variant: 'caution' },
+					items: [
 						{
-							label: 'ContextCommerce',
+							label: 'ContextCommerce (PIM)',
 							items: [
 								{ label: 'Overview', link: '/commerce/' },
 								{ label: 'Gardener (Normalization)', link: '/commerce/gardener/' },
@@ -132,15 +139,16 @@ export default defineConfig({
 								{ label: 'Enrichment (AI Content)', link: '/commerce/enrichment/' },
 							],
 						},
-						{ label: 'ContextView', link: '/view/' },
+						{ label: 'ContextSpatial (Geospatial)', link: '/roadmap/spatial/' },
 					],
 				},
 				{
-					label: 'Roadmap',
+					label: 'Infrastructure & Operations',
 					collapsed: true,
 					items: [
-						{ label: 'ContextSpatial', link: '/roadmap/spatial/' },
-						{ label: 'ContextWorkshop', link: '/roadmap/workshop/' },
+						{ label: 'Systemd Ansible Deployment', link: '/infra/systemd/' },
+						{ label: 'Infrastructure Services', link: '/infra/services/' },
+						{ label: 'ContextWorkshop (CI/CD)', link: '/roadmap/workshop/' },
 					],
 				},
 			],

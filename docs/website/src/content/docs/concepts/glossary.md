@@ -32,7 +32,7 @@ A stateless, cryptographically signed JSON Web Token-like structure that carries
 An inference strategy where an LLM recursively calls itself within a sandboxed REPL environment to decompose complex tasks, overcome context limitations, and execute tools dynamically.
 
 ### Interceptor
-A gRPC middleware component that executes before or after an RPC call. ContextUnity relies heavily on interceptors for automatic token validation (`TokenValidationInterceptor`) and permissions enforcement (`ServicePermissionInterceptor`).
+A gRPC middleware component that executes before or after an RPC call. ContextUnity relies heavily on interceptors for automatic token decryption, validation, and permissions enforcement (`ServicePermissionInterceptor`).
 *See: [Security Integration](../core/security/)*
 
 ## Services (The Mesh)
