@@ -168,6 +168,16 @@ def _redact_sensitive_keys(data: Any) -> Any:
     return [_redact_sensitive_keys(i) for i in data] if isinstance(data, list) else data
 
 
+_LANGFUSE_KEYS = (
+    "langfuse_project_id",
+    "langfuse_public_key",
+    "langfuse_secret_key",
+    "langfuse_host",
+    "langfuse_trace_id",
+    "langfuse_trace_url",
+)
+
+
 def _clean_for_trace(metadata: dict) -> dict:
     """Prepare execution metadata for Brain trace persistence.
 
@@ -182,22 +192,35 @@ def _clean_for_trace(metadata: dict) -> dict:
 
     if isinstance(config, dict):
         # Apply domain-appropriate redactions to the manifest configuration
-        p_conf = _redact_sensitive_keys(config)
+        clean_meta["project_config"] = _redact_sensitive_keys(config)
 
-        # Swap the langfuse keys to the end so they are positioned consecutively in the UI
-        for key in [
-            "langfuse_enabled",
-            "langfuse_project_id",
-            "langfuse_public_key",
-            "langfuse_host",
-            "_inner_provenance",
-            "langfuse_trace_id",
-            "langfuse_trace_url",
-        ]:
-            if key in p_conf:
-                p_conf[key] = p_conf.pop(key)
+    # 1. Target both the root metadata and the nested config for cleanup/sorting
+    targets = [clean_meta]
+    if isinstance(clean_meta.get("project_config"), dict):
+        targets.append(clean_meta["project_config"])
 
-        clean_meta["project_config"] = p_conf
+    is_langfuse_enabled = clean_meta.get("langfuse_enabled", False)
+
+    # Base UI keys: always show whether it's enabled or not
+    ui_bottom_keys = ["langfuse_enabled"]
+
+    if is_langfuse_enabled:
+        # Include all actual Langfuse telemetry details
+        ui_bottom_keys.extend(_LANGFUSE_KEYS)
+
+    # Ensure provenance is strictly at the bottom
+    ui_bottom_keys.append("_inner_provenance")
+
+    for target in targets:
+        if not is_langfuse_enabled:
+            # Strip out all Langfuse details when perfectly disabled
+            for k in _LANGFUSE_KEYS:
+                target.pop(k, None)
+
+        # 2. Swap keys to the end so they stack neatly in the ContextView UI
+        for k in ui_bottom_keys:
+            if k in target:
+                target[k] = target.pop(k)
 
     return clean_meta
 
