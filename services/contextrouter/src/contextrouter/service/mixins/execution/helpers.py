@@ -182,17 +182,22 @@ def _clean_for_trace(metadata: dict) -> dict:
 
     if isinstance(config, dict):
         # Apply domain-appropriate redactions to the manifest configuration
-        clean_meta["project_config"] = _redact_sensitive_keys(config)
+        p_conf = _redact_sensitive_keys(config)
 
-    # Swap the langfuse keys to the end so they are positioned consecutively in the UI
-    for key in [
-        "langfuse_enabled",
-        "langfuse_project_id",
-        "langfuse_trace_id",
-        "langfuse_trace_url",
-    ]:
-        if key in clean_meta:
-            clean_meta[key] = clean_meta.pop(key)
+        # Swap the langfuse keys to the end so they are positioned consecutively in the UI
+        for key in [
+            "langfuse_enabled",
+            "langfuse_project_id",
+            "langfuse_public_key",
+            "langfuse_host",
+            "_inner_provenance",
+            "langfuse_trace_id",
+            "langfuse_trace_url",
+        ]:
+            if key in p_conf:
+                p_conf[key] = p_conf.pop(key)
+
+        clean_meta["project_config"] = p_conf
 
     return clean_meta
 
