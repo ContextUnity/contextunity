@@ -35,35 +35,39 @@ compile_files() {
     done
 }
 
-# 1. Active Plans (not in done)
-mapfile -t active_plans < <(find plans -name '*.md' -type f -not -path "*/done/*" 2>/dev/null | sort || true)
-compile_files "01_plans_active.md" "${active_plans[@]}"
+# 1. Documentation
+mapfile -t docs_files < <(find docs -path docs/website -prune -o -path docs/contextunity-llm-context -prune -o -name '*.md' -type f -print | sort || true)
+compile_files "01_docs.md" "${docs_files[@]}"
 
-# 2. Done Plans
-mapfile -t done_plans < <(find plans -name '*.md' -type f -path "*/done/*" 2>/dev/null | sort || true)
-compile_files "02_plans_done.md" "${done_plans[@]}"
-
-# 3. Website Docs
+# 2. Website Docs
 mapfile -t website_docs < <(find docs/website/src/content/docs -name '*.md' -type f 2>/dev/null | sort || true)
-compile_files "03_website_docs.md" "${website_docs[@]}"
+compile_files "02_website_docs.md" "${website_docs[@]}"
 
-# 4. Rules & Skills
+# 3. Rules, Skills, README, AGENTS
+rules_skills_agents=()
+[[ -f "README.md" ]] && rules_skills_agents+=("README.md")
+[[ -f "AGENTS.md" ]] && rules_skills_agents+=("AGENTS.md")
+
 mapfile -t rules_skills < <(find rules .agent/skills -name '*.md' -type f 2>/dev/null | sort || true)
-compile_files "04_rules_and_skills.md" "${rules_skills[@]}"
-
-# 5. Fulldoc + README + AGENTS.md
-fulldoc_files=()
-[[ -f "docs/contextunity-fulldoc.md" ]] && fulldoc_files+=("docs/contextunity-fulldoc.md")
-[[ -f "README.md" ]] && fulldoc_files+=("README.md")
-[[ -f "AGENTS.md" ]] && fulldoc_files+=("AGENTS.md")
+for rs in "${rules_skills[@]}"; do
+    rules_skills_agents+=("$rs")
+done
 
 mapfile -t service_agents < <(find services -maxdepth 2 -name 'AGENTS.md' -type f 2>/dev/null | sort || true)
 for sa in "${service_agents[@]}"; do
     if [[ -n "$sa" ]]; then
-        fulldoc_files+=("$sa")
+        rules_skills_agents+=("$sa")
     fi
 done
 
-compile_files "05_fulldoc_and_agents.md" "${fulldoc_files[@]}"
+compile_files "03_rules_skills_agents.md" "${rules_skills_agents[@]}"
+
+# 4. Active Plans (not in done)
+mapfile -t active_plans < <(find plans -name '*.md' -type f -not -path "*/done/*" 2>/dev/null | sort || true)
+compile_files "04_plans_active.md" "${active_plans[@]}"
+
+# 5. Done Plans
+mapfile -t done_plans < <(find plans -name '*.md' -type f -path "*/done/*" 2>/dev/null | sort || true)
+compile_files "05_plans_done.md" "${done_plans[@]}"
 
 echo "✓ Context successfully assembled in ${OUTPUT_DIR}/"

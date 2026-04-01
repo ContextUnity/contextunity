@@ -33,7 +33,9 @@ def _load_prompt(name: str) -> str:
 def make_init_credentials():
     async def init_credentials(state: ProductEnricherState) -> dict:
         start = time.time()
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
         trace_id = state.get("trace_id", uuid.uuid4().hex[:12])
 
         # Credentials are resolved at graph execution time via Shield
@@ -56,7 +58,9 @@ def make_normalize_raw():
     async def normalize_raw(state: ProductEnricherState) -> dict:
         start = time.time()
         products = state.get("dealer_products", [])
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
 
         if not products:
             return {
@@ -169,7 +173,9 @@ def make_generate_description():
         start = time.time()
         products = state.get("dealer_products", [])
         normalized = state.get("normalized_data", [])
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
 
         from contextrouter.modules.models.registry import model_registry
 
@@ -281,7 +287,9 @@ def make_generate_description():
 def make_ner_technologies():
     async def ner_technologies(state: ProductEnricherState) -> dict:
         start = time.time()
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
         descriptions = state.get("descriptions", {})
 
         from contextrouter.modules.models.registry import model_registry
@@ -339,7 +347,9 @@ def make_verify_technologies_bidi():
     async def verify_technologies_bidi(state: ProductEnricherState) -> dict:
         start = time.time()
         extracted = state.get("extracted_technologies_names", [])
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
 
         if not extracted:
             return {
@@ -381,7 +391,9 @@ def make_create_missing_technology_articles():
     async def create_missing_technology_articles(state: ProductEnricherState) -> dict:
         start = time.time()
         missing = state.get("missing_technologies", [])
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
         bidi = EnricherBiDi(state.get("trace_id", "t"), tenant_id=tenant_id)
 
         from contextrouter.modules.models.registry import model_registry
@@ -436,7 +448,9 @@ def make_create_missing_technology_articles():
 def make_map_attributes():
     async def map_attributes(state: ProductEnricherState) -> dict:
         start = time.time()
-        tenant_id = state.get("tenant_id", "traverse")
+        tenant_id = state.get("tenant_id")
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
         products = state.get("dealer_products", [])
         normalized = state.get("normalized_data", [])
 

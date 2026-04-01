@@ -15,8 +15,6 @@ from contextcore import (
 from contextcore.security import validate_safe_url
 
 from .config import get_config
-from .subagents.executor import SubAgentExecutor
-from .subagents.isolation import IsolationContext
 
 logger = get_context_unit_logger(__name__)
 
@@ -98,13 +96,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         self.brain_endpoint = brain_endpoint or cfg.brain_endpoint
         self._client = None
 
-        from .core.brain_token import get_brain_service_token
-
-        self._executor = SubAgentExecutor(
-            brain_endpoint=self.brain_endpoint,
-            token=get_brain_service_token(),
-        )
-
     async def get_client(self):
         """Get or create Temporal client."""
         if self._client is None:
@@ -171,46 +162,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                     id=f"harvest-{unit.unit_id}",
                     task_queue="harvester-tasks",
                 )
-            elif workflow_type == "subagent":
-                subagent_id = unit.payload.get("subagent_id")
-                task = unit.payload.get("task") or {}
-                agent_type = unit.payload.get("agent_type", "task_executor")
-                config = unit.payload.get("config") or {}
-                isolation_context_data = unit.payload.get("isolation_context") or {}
-                isolation_context = IsolationContext.from_dict(isolation_context_data)
 
-                if not subagent_id:
-                    context.abort(
-                        grpc.StatusCode.INVALID_ARGUMENT,
-                        "subagent_id is required for workflow_type=subagent",
-                    )
-
-                # Execute sub-agent immediately via executor path.
-                # Temporal orchestration for sub-agents can be added later.
-                execution_result = await self._executor.execute_subagent(
-                    subagent_id=subagent_id,
-                    task=task,
-                    agent_type=agent_type,
-                    isolation_context=isolation_context,
-                    config=config,
-                    unit=unit,
-                    token=token,
-                )
-
-                response_unit = ContextUnit(
-                    payload={
-                        "workflow_id": subagent_id,
-                        "run_id": None,
-                        "status": execution_result.get("status", "completed"),
-                        "result": execution_result.get("result"),
-                        "error": execution_result.get("error"),
-                    },
-                    trace_id=unit.trace_id,
-                )
-
-                if context_unit_pb2:
-                    return response_unit.to_protobuf(context_unit_pb2)
-                return response_unit.to_protobuf()
             else:
                 task_queue = unit.payload.get("task_queue", f"{tenant_id}-tasks")
                 workflow_args = unit.payload.get("args", [])

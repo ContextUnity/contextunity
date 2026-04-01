@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: check-protos-compiled
+        name: Check if ContextUnit protobufs are compiled
+        entry: bash -c 'uv run scripts/build_protos.py && git diff --quiet services/contextcore/src/contextcore/protos/'
+        language: system
+        pass_filenames: false
+        always_run: true

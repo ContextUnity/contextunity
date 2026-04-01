@@ -79,7 +79,10 @@ class PimConfig(AppConfig):
         # Project identity comes from manifest (set during bootstrap)
         from contextcore.sdk.identity import get_tenant_id
 
-        project_id = get_tenant_id() or "traverse"
+        project_id = get_tenant_id()
+        if not project_id:
+            logger.warning("tenant_id not found — Commerce cannot register with Router.")
+            return
 
         def _get_reasoning(model: str, setting_name: str) -> str:
             res = getattr(settings, setting_name, "")

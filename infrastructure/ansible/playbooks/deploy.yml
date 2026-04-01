@@ -12,6 +12,17 @@
   hosts: all
   become: true
 
+  pre_tasks:
+    - name: Pre-Flight Check - Verify Protobufs are Compiled
+      delegate_to: localhost
+      run_once: true
+      become: false
+      command: bash -c "uv run scripts/build_protos.py && git diff --quiet services/contextcore/src/contextcore/protos/"
+      register: proto_check
+      failed_when: proto_check.rc != 0
+      changed_when: false
+      error_msg: "❌ Validation failed: You have uncommitted generated protobufs! Run `uv run scripts/build_protos.py` and commit changes before deploying."
+
   tasks:
     - name: Skip hosts without app services
       meta: end_host
