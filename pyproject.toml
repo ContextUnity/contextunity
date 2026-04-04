@@ -18,6 +18,7 @@ members = [
     "services/contextview",
     "services/contextspatial",
     "services/contextworkshop",
+    "packages/contextgrid",
 ]
 
 [dependency-groups]

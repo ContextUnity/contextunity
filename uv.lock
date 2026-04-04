@@ -12,6 +12,7 @@ members = [
     "contextbrain",
     "contextcommerce",
     "contextcore",
+    "contextgrid",
     "contextrouter",
     "contextshield",
     "contextspatial",
@@ -909,6 +910,11 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.21.0" },
     { name = "ruff", specifier = ">=0.14.14" },
 ]
+
+[[package]]
+name = "contextgrid"
+version = "0.1.0"
+source = { editable = "packages/contextgrid" }
 
 [[package]]
 name = "contextrouter"

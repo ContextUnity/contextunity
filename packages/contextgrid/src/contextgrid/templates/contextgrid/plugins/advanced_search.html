@@ -1,0 +1,32 @@
+<script>
+window.createContextGridAdvancedSearch = function(inputSelector = '#ag-quick-filter') {
+    return function(quickFilterParts, rowQuickFilterAggregateText) {
+        const inputElement = document.querySelector(inputSelector);
+        const searchExpr = inputElement ? inputElement.value : '';
+        if (!searchExpr) return true;
+        
+        const dataStr = String(rowQuickFilterAggregateText ?? '').toLowerCase();
+        
+        // 1. Split by ';' for OR logic across groups
+        const orGroups = searchExpr.toLowerCase().split(';').map(s => s.trim()).filter(Boolean);
+        if (orGroups.length === 0) return true;
+        
+        return orGroups.some(group => {
+            // 2. Split by ',' for AND logic within a group
+            const andTokens = group.split(',').map(s => s.trim()).filter(Boolean);
+            
+            return andTokens.every(token => {
+                const isNegative = token.startsWith('-');
+                const raw = isNegative ? token.slice(1).trim() : token;
+                
+                if (!raw) return true;
+                
+                if (isNegative) {
+                    return !dataStr.includes(raw);
+                }
+                return dataStr.includes(raw);
+            });
+        });
+    };
+};
+</script>
