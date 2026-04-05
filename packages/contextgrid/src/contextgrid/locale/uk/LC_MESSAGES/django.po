@@ -1,21 +1,57 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: contextgrid\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-04-04 07:48+0300\n"
 "Language: uk\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
+#: templates/contextgrid/plugins/smart_filter.html:19
+msgid "Smart Filter"
+msgstr "Розумний фільтр"
+
+#: templates/contextgrid/plugins/smart_filter.html:22
+msgid ""
+"Instantly search and multi-select specific dictionary values for this column."
+msgstr "Миттєвий пошук та мульти-вибір конкретних значень словника для цієї колонки."
+
+#: templates/contextgrid/plugins/smart_filter.html:24
+msgid "Search values..."
+msgstr "Пошук значень..."
+
+#: templates/contextgrid/plugins/smart_filter.html:29
+msgid "(Select All)"
+msgstr "Всі"
+
+#: templates/contextgrid/plugins/smart_filter.html:33
+msgid "Non empty"
+msgstr "Непорожні"
+
+#: templates/contextgrid/plugins/smart_filter.html:122
+msgid "No matches found"
+msgstr "Збігів не знайдено"
+
+#: templates/contextgrid/plugins/smart_filter.html:142
+msgid "Not specified"
+msgstr "Не вказано"
+
+#: templates/contextgrid/search_bar.html:7
 msgid "Smart search: ',' to combine, '-' to exclude, ';' for OR"
 msgstr "Розумний пошук: ',' обов'язково, '-' виключити, ';' або"
 
+#: templates/contextgrid/search_bar.html:8
 msgid "Clear search"
 msgstr "Очистити пошук"
 
+#: templates/contextgrid/search_bar.html:12
 msgid "Save current search"
 msgstr "Зберегти поточний пошук"
 
+#: templates/contextgrid/search_bar.html:18
 msgid "Saved queries"
 msgstr "Збережені запити"
 
+#: templates/contextgrid/search_bar.html:23
 msgid "Saved searches"
 msgstr "Збережені пошуки"

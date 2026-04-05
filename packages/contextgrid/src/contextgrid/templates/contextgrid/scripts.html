@@ -77,6 +77,10 @@ if (typeof window.ContextGridManager === 'undefined') {
                 if (params.finished) this.saveGridState();
             });
 
+            this.gridApi.addEventListener('filterChanged', (params) => {
+                this.saveGridState();
+            });
+
             this.gridApi.addEventListener('modelUpdated', (params) => {
                 const countEl = document.getElementById(`grid-row-count-${this.gridId}`);
                 if (countEl && this.gridApi) {
@@ -573,6 +577,12 @@ if (typeof window.ContextGridManager === 'undefined') {
             // AG Grid strictly prohibits reusing gridOptions objects.
             // On HTMX swap, we must update the manager with the newly evaluated gridOptions object.
             manager.gridOptions = optionsObj;
+        }
+
+        const gridDiv = document.getElementById(containerId);
+        if (manager.gridApi && gridDiv && !gridDiv.hasChildNodes()) {
+            manager.gridApi.destroy();
+            manager.gridApi = null;
         }
         
         // Grid API might be destroyed by HTMX navigation, so we need to mount to the new DOM element

@@ -161,10 +161,78 @@ The **Smart Filter** (`ContextGridSmartFilter`) replaces AG-Grid's default text 
 
 ---
 
-## ContextGridManager Architecture
+## ContextGridManager Architecture & LocalStorage Persistence
 
-At the heart of the library lies the `ContextGridManager` Javascript class. Initiated via `scripts.html`, it:
-- Mounts and persists `agGridState_[gridId]` automatically within `localStorage`.
-- Automatically re-applies `<column pinned state>`, widths, and visibility filters.
-- Debounces save operations efficiently on resize (`onColumnResized(e.finished)`).
-- Automatically catches HTMX AJAX navigation reboots to safely destroy and re-mount Grid objects, preventing memory leaks in SPAs.
+At the heart of the library lies the `ContextGridManager` Javascript class. Initiated via `scripts.html`, it provides a seamless bridge between AG-Grid, your DOM, and the browser's persistent storage.
+
+### State Persistence (`localStorage`)
+The manager automatically saves `agGridState_[gridId]` natively to your browser's `localStorage`. This guarantees that if a user navigates away and returns later, their layout remains exactly as they left it. 
+
+**What gets persisted:**
+- **Column State**: Ordering, pinned status, widths, and visibilities (saved instantly on `columnMoved`, `columnResized` (when finished)).
+- **Filter Models**: Every column filter (including Smart Filter values) and sorting rules are captured on `sortChanged` and `filterChanged`.
+- **Global Search (`q`)**: Any typed parameters in the Smart Search box (`ag-quick-filter`) are saved and aggressively re-applied on mount.
+
+## Data Fetching & Proper HTMX Integration
+
+### The HTMX Remounting Challenge
+ContextGrid often runs within an HTMX-driven single-page application (SPA). When HTMX swaps out the `<main>` container:
+1. The physical `div#gridContainer` is wiped from the browser's DOM.
+2. However, singletons or global window variables like `window.myGridManager` (and its internal `gridApi`) **stay in memory**.
+
+**How ContextGrid solves this automatically:**
+During initialization (`startUp` hook), if ContextGridManager detects that it already holds a `gridApi` reference, but the mounting `div` has no children (meaning it was freshly swapped in by HTMX), it automatically **destroys** the old "zombie" API object and re-initializes a fresh AG-Grid instance bound to the new DOM layout, while preserving and immediately re-applying the `localStorage` setup.
+
+### Proper Fetch Handlers & Resetting State
+
+Because ContextGrid handles its own mounts and re-mounts silently, you should abstract your data-fetching logic into a generic global function. This is especially important for buttons like "Refresh", which should also clear filters.
+
+**Example `fetchData` function with state clearing:**
+```javascript
+// This function can be safely called from onGridReady AND from UI buttons
+function fetchData(resetFilters = false) {
+    const manager = window['reportsGridManager'];
+    if (!manager || !manager.gridApi) return;
+    
+    // Clear state before fetching if requested (e.g., user hits a Refresh button)
+    if (resetFilters) {
+        manager.gridApi.setFilterModel(null); // Clears Smart Filters
+        
+        const searchInput = document.getElementById('ag-quick-filter-reportsGrid');
+        if (searchInput) searchInput.value = '';
+        manager.gridApi.setGridOption('quickFilterText', ''); // Clears Global Q
+        
+        // Example: Drop ?q= from URL if using query sync
+        const url = new URL(window.location);
+        if (url.searchParams.has('q')) {
+            url.searchParams.delete('q');
+            window.history.replaceState({}, '', url);
+        }
+        
+        // Force-save the wiped state back to localStorage
+        manager.saveGridState();
+    }
+
+    manager.gridApi.showLoadingOverlay();
+    
+    fetch('/api/reports/')
+        .then(res => res.json())
+        .then(data => {
+            manager.gridApi.setGridOption('rowData', data.items);
+            manager.gridApi.hideOverlay();
+            
+            // Post-fetch check: restore quick filter from URL if needed
+            const q = new URLSearchParams(window.location.search).get('q');
+            if (q) {
+                document.getElementById('ag-quick-filter-reportsGrid').value = q;
+                manager.gridApi.setGridOption('quickFilterText', q);
+            }
+        });
+}
+```
+
+Now, your Refresh button in the UI simply calls this global method:
+```html
+<!-- Inside HTMX content -->
+<button onclick="fetchData(true)">Refresh & Reset Grid</button>
+```
