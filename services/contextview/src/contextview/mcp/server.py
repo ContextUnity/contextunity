@@ -91,6 +91,9 @@ async def get_recent_traces(
             agent_id=agent_id,
             limit=limit,
         )
+        for t in traces:
+            if "tenant_id" not in t:
+                t["tenant_id"] = tenant_id
         return traces
     except Exception as e:
         logger.error("get_recent_traces failed: %s", e)
@@ -346,5 +349,7 @@ if __name__ == "__main__":
             if arg == "--port" and i + 1 < len(sys.argv):
                 port = int(sys.argv[i + 1])
         mcp.run(transport="sse", port=port)
+    elif "--stdio" in sys.argv:
+        mcp.run(transport="stdio")
     else:
         mcp.run(transport="streamable-http", port=MCP_PORT)
