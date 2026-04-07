@@ -22,13 +22,14 @@ _project_secrets: dict[str, dict[str, str]] = {}
 def _extract_registration_token_string(context) -> str:
     """Extract bearer token from gRPC metadata for registration RPCs."""
     metadata = dict(context.invocation_metadata() or [])
-    token_str = str(metadata.get("x-context-token", "")).strip()
-    if token_str:
-        return token_str
 
     auth_header = str(metadata.get("authorization", "")).strip()
     if auth_header.startswith("Bearer "):
         return auth_header[7:].strip()
+
+    token_str = str(metadata.get("x-context-token", "")).strip()
+    if token_str:
+        return token_str
 
     return ""
 

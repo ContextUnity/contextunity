@@ -62,6 +62,10 @@ class SharedSecurityConfig(BaseModel):
         default="",
         description="Project HMAC secret for open-source token signing",
     )
+    shield_master_key: str = Field(
+        default="",
+        description="Shield master key for admin CLI operations (encrypt/decrypt shield.db, mint admin tokens)",
+    )
 
 
 class SharedConfig(BaseModel):
@@ -257,6 +261,7 @@ def load_shared_config_from_env() -> SharedConfig:
     security = SharedSecurityConfig(
         redis_secret_key=os.getenv("REDIS_SECRET_KEY", ""),
         project_secret=os.getenv("CU_PROJECT_SECRET", ""),
+        shield_master_key=os.getenv("SHIELD_MASTER_KEY", ""),
     )
 
     return SharedConfig(

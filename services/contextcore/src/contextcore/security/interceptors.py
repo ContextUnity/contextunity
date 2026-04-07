@@ -202,13 +202,13 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                     return Ed25519Backend(public_key_b64=pub_key_b64, kid=kid)
                 except ImportError:
                     logger.error("contextshield not installed, cannot verify Ed25519 tokens")
-                    return None
-            return None
         else:
             # HMAC Token
             secret = key_data.get("project_secret")
             if not secret:
-                logger.warning("No HMAC secret found for project %s", project_id)
+                logger.warning(
+                    "No HMAC secret found for project %s (kid=%s, key_version=%s)", project_id, kid, key_version
+                )
                 return None
 
             from ..signing import HmacBackend
@@ -366,24 +366,44 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         if token is not None and user_token_str and auth_token_str and user_token_str != auth_token_str:
             user_id_from_auth = getattr(token, "user_id", None)
             if not user_id_from_auth or user_id_from_auth == "system":
-                from ..token_utils import verify_token_string
+                # Detect Enterprise mode: primary token was Ed25519 session token.
+                # In this mode, Router doesn't have the project's HMAC secret,
+                # so we can't verify x-context-token cryptographically.
+                # Instead, trust it transitively — project identity was already
+                # proven by the Ed25519 session token, so the HMAC user token
+                # it attached is trusted.
+                primary_kid = auth_token_str.split(".")[0] if "." in auth_token_str else ""
+                is_enterprise = "session" in primary_kid
 
-                user_backend = await self._build_verifier_backend(user_token_str)
-                if user_backend:
-                    try:
-                        user_identity_token = verify_token_string(user_token_str, user_backend)
-                        if user_identity_token and user_identity_token.user_id:
-                            logger.debug(
-                                "%s: enriched user identity from x-context-token: user_id=%s",
-                                self._service_name,
-                                user_identity_token.user_id,
-                            )
-                    except Exception as e:
-                        logger.warning(
-                            "%s: failed to verify x-context-token for user identity: %s",
+                if is_enterprise:
+                    from ..token_utils import parse_token_string
+
+                    user_identity_token = parse_token_string(user_token_str)
+                    if user_identity_token and user_identity_token.user_id:
+                        logger.debug(
+                            "%s: extracted user identity from x-context-token (Enterprise, transitive trust): user_id=%s",
                             self._service_name,
-                            e,
+                            user_identity_token.user_id,
                         )
+                else:
+                    from ..token_utils import verify_token_string
+
+                    user_backend = await self._build_verifier_backend(user_token_str)
+                    if user_backend:
+                        try:
+                            user_identity_token = verify_token_string(user_token_str, user_backend)
+                            if user_identity_token and user_identity_token.user_id:
+                                logger.debug(
+                                    "%s: enriched user identity from x-context-token: user_id=%s",
+                                    self._service_name,
+                                    user_identity_token.user_id,
+                                )
+                        except Exception as e:
+                            logger.warning(
+                                "%s: failed to verify x-context-token for user identity: %s",
+                                self._service_name,
+                                e,
+                            )
 
         # ── Set verified auth context for downstream handlers ─────
         if token is not None and token_str:

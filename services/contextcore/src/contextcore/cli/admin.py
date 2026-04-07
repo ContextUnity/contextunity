@@ -28,11 +28,9 @@ class AdminClient:
         self.channel = None
 
     async def connect(self):
-        import grpc
+        from contextcore.grpc_utils import create_channel
 
-        # Remove empty authority to avoid dns warning if using ip
-        options = []
-        self.channel = grpc.aio.insecure_channel(self.address, options=options)
+        self.channel = create_channel(self.address)
 
     async def close(self):
         if self.channel:
@@ -78,7 +76,7 @@ def _mint_admin_token() -> str:
     from contextcore.tokens import ContextToken
 
     config = get_core_config()
-    master_key = config.shield_master_key
+    master_key = config.security.shield_master_key
     if not master_key:
         print("❌ Error: SHIELD_MASTER_KEY environment variable is required for admin CLI.")
         sys.exit(1)
@@ -140,7 +138,11 @@ async def _async_sync_policy(manifest_path: Path):
             sys.exit(1)
 
         print(f"✅ Policy updated for '{project_id}'")
-        print(f"   Allowed: {', '.join(response.get('allowedPermissions', []))}")
+        allowed = response.get("allowedPermissions") or response.get("allowed_permissions") or []
+        if allowed:
+            print(f"   Allowed: {', '.join(str(p) for p in allowed)}")
+        else:
+            print("   (permissions list not returned in response — verify with Shield CLI)")
     except Exception as e:
         print(f"❌ gRPC connection failed: {e}")
         sys.exit(1)
