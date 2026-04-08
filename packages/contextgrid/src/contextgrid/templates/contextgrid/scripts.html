@@ -64,6 +64,11 @@ if (typeof window.ContextGridManager === 'undefined') {
             this.gridApi = agGrid.createGrid(gridDiv, this.gridOptions);
             this.loadState();
             
+            // Fade in to prevent unstyled flash
+            setTimeout(() => {
+                if (gridDiv) gridDiv.style.opacity = '1';
+            }, 50);
+            
             // Use proper gridApi event listeners instead of mutating gridOptions after initialization
             this.gridApi.addEventListener('sortChanged', (params) => {
                 this.saveGridState();
@@ -105,9 +110,15 @@ if (typeof window.ContextGridManager === 'undefined') {
                 if (state.filterState) {
                     this.gridApi.setFilterModel(state.filterState);
                 }
-                if (state.quickFilter) {
-                    document.getElementById(`ag-quick-filter-${this.gridId}`).value = state.quickFilter;
-                    this.gridApi.setGridOption('quickFilterText', state.quickFilter);
+                // Only apply quickFilter from localStorage if the URL doesn't explicitly lack it.
+                // If they clicked a link without ?q=, we should NOT restore an old search query.
+                const urlQ = new URLSearchParams(window.location.search).get('q');
+                if (urlQ) {
+                    const qsInput = document.getElementById(`ag-quick-filter-${this.gridId}`);
+                    if (qsInput) qsInput.value = urlQ;
+                    this.gridApi.setGridOption('quickFilterText', urlQ);
+                } else {
+                    // No q in URL = fresh view. Ignore localstorage quickfilter.
                 }
             } catch (e) {
                 console.error("Error loading grid state:", e);
@@ -464,6 +475,52 @@ if (typeof window.ContextGridManager === 'undefined') {
         }
     }
 
+    // ----------- Grid API Facade
+    // Templates MUST use these methods instead of accessing .gridApi directly.
+    // This prevents method-name mismatches (e.g. saveState vs saveGridState).
+
+    setRowData(data) {
+        if (this.gridApi) this.gridApi.setGridOption('rowData', data);
+    }
+
+    showLoading() {
+        if (this.gridApi) this.gridApi.showLoadingOverlay();
+    }
+
+    hideOverlay() {
+        if (this.gridApi) this.gridApi.hideOverlay();
+    }
+
+    setQuickFilter(text) {
+        if (!this.gridApi) return;
+        const input = document.getElementById(`ag-quick-filter-${this.gridId}`);
+        if (input) input.value = text;
+        this.gridApi.setGridOption('quickFilterText', text);
+        this.saveGridState();
+    }
+
+    clearAllFilters() {
+        if (!this.gridApi) return;
+        this.gridApi.setFilterModel(null);
+        const input = document.getElementById(`ag-quick-filter-${this.gridId}`);
+        if (input) input.value = '';
+        this.gridApi.setGridOption('quickFilterText', '');
+
+        const url = new URL(window.location);
+        if (url.searchParams.has('q')) {
+            url.searchParams.delete('q');
+            window.history.replaceState({}, '', url);
+        }
+        this.saveGridState();
+    }
+
+    applyUrlSearchFilter() {
+        const queryQ = new URLSearchParams(window.location.search).get('q');
+        if (queryQ && this.gridApi && this.gridApi.getGridOption('quickFilterText') !== queryQ) {
+            this.setQuickFilter(queryQ);
+        }
+    }
+
     toggleSavedSearches() {
         const dd = document.getElementById(`saved-searches-dropdown-${this.gridId}`);
         if (dd) dd.classList.toggle('hidden');
@@ -571,21 +628,30 @@ if (typeof window.ContextGridManager === 'undefined') {
         let optionsObj = optsStr ? eval(optsStr) : {};
         
         let manager = window[gridId + 'Manager'];
+        const gridDiv = document.getElementById(containerId);
+
         if (!manager) {
             manager = new ContextGridManager(gridId, containerId, optionsObj, presets, searches, groupsOrder);
+            window[gridId + 'Manager'] = manager;
         } else {
             // AG Grid strictly prohibits reusing gridOptions objects.
-            // On HTMX swap, we must update the manager with the newly evaluated gridOptions object.
+            // On HTMX swap, we MUST update the manager with the newly evaluated gridOptions object from the new DOM payload.
             manager.gridOptions = optionsObj;
-        }
-
-        const gridDiv = document.getElementById(containerId);
-        if (manager.gridApi && gridDiv && !gridDiv.hasChildNodes()) {
-            manager.gridApi.destroy();
-            manager.gridApi = null;
+            
+            // Cleanly destroy the old grid instance BEFORE re-initializing
+            if (manager.gridApi) {
+                try {
+                    if (typeof manager.gridApi.destroy === 'function') {
+                        manager.gridApi.destroy();
+                    }
+                } catch (e) {
+                    console.warn(`[ContextGrid] Clean destruction of old grid failed. Proceeding with DOM swap. Error:`, e);
+                }
+                manager.gridApi = null;
+            }
         }
         
-        // Grid API might be destroyed by HTMX navigation, so we need to mount to the new DOM element
+        // Grid API is definitely null now on HTMX re-entry, we mount to the new DOM element
         if (!manager.gridApi) {
             if (typeof agGrid !== 'undefined') {
                 manager.initGrid();

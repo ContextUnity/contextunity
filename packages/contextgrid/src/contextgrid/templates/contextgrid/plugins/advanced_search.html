@@ -18,13 +18,21 @@ window.createContextGridAdvancedSearch = function(inputSelector = '#ag-quick-fil
             return andTokens.every(token => {
                 const isNegative = token.startsWith('-');
                 const raw = isNegative ? token.slice(1).trim() : token;
-                
+
                 if (!raw) return true;
+
+                let matches = dataStr.includes(raw);
                 
-                if (isNegative) {
-                    return !dataStr.includes(raw);
+                // Fallback for UUIDs or strings with hyphens:
+                // AG-Grid natively often replaces hyphens and punctuation with spaces 
+                // in rowQuickFilterAggregateText, breaking exact UUID matches.
+                if (!matches && raw.includes('-')) {
+                    const dataClean = dataStr.replace(/ /g, '');
+                    const rawClean = raw.replace(/-/g, '');
+                    matches = dataClean.includes(rawClean);
                 }
-                return dataStr.includes(raw);
+
+                return isNegative ? !matches : matches;
             });
         });
     };

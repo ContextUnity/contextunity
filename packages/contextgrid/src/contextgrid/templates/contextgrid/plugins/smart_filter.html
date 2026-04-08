@@ -1,6 +1,6 @@
 {% load i18n %}
 <script>
-class ContextGridSmartFilter {
+window.ContextGridSmartFilter = class {
     init(params) {
         this.params = params;
         this.field = params.colDef.field;
@@ -80,28 +80,49 @@ class ContextGridSmartFilter {
     
     setupValues() {
         const valuesSet = new Set();
-        this.params.api.forEachNode(node => {
-            let val;
-            if (this.params.valueGetter) {
-                val = this.params.valueGetter({ node: node, data: node.data });
-            }
-            if (val === undefined && node.data) {
-                val = node.data[this.field];
-            }
-            if (val === null || val === undefined) {
-                valuesSet.add("");
-            } else {
-                valuesSet.add(String(val).trim());
-            }
-        });
+        
+        const qf = this.params.api.getGridOption('quickFilterText');
+        const qfLower = qf ? String(qf).toLowerCase().trim() : "";
+        const isActive = this.isFilterActive();
+
+        // If filter is NOT active, we can safely just look at currently visible nodes
+        // (which respect all other filters and quick filters).
+        if (!isActive) {
+            this.params.api.forEachNodeAfterFilter(node => {
+                let val;
+                if (this.params.valueGetter) val = this.params.valueGetter({ node: node, data: node.data });
+                if (val === undefined && node.data) val = node.data[this.field];
+                valuesSet.add(val === null || val === undefined ? "" : String(val).trim());
+            });
+        } else {
+            // If active, we must look at all nodes to retain unchecked options, 
+            // but we at least manually respect the quick filter so the list isn't globally huge.
+            this.params.api.forEachNode(node => {
+                if (qfLower && node.data) {
+                    let matches = false;
+                    for (let key in node.data) {
+                        const cellVal = node.data[key];
+                        if (cellVal !== null && cellVal !== undefined && String(cellVal).toLowerCase().includes(qfLower)) {
+                            matches = true;
+                            break;
+                        }
+                    }
+                    if (!matches) return;
+                }
+                
+                let val;
+                if (this.params.valueGetter) val = this.params.valueGetter({ node: node, data: node.data });
+                if (val === undefined && node.data) val = node.data[this.field];
+                valuesSet.add(val === null || val === undefined ? "" : String(val).trim());
+            });
+        }
+
         const newValues = Array.from(valuesSet).sort();
         
         if (this.allValues.length === 0 && this.selectedValues.size === 0) {
             newValues.forEach(v => this.selectedValues.add(v));
-        } else {
-            if (!this.isFilterActive()) {
-                newValues.forEach(v => this.selectedValues.add(v));
-            }
+        } else if (!isActive) {
+            newValues.forEach(v => this.selectedValues.add(v));
         }
         
         this.allValues = newValues;
