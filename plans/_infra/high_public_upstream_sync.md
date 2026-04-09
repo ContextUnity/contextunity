@@ -8,10 +8,10 @@ Push curated snapshots of monorepo services to individual public GitHub reposito
 
 | Repository | Monorepo Path | GitHub Destination |
 |---|---|---|
-| ContextCore | `services/contextcore/` | `github.com/ContextUnity/contextcore` |
-| ContextBrain | `services/contextbrain/` | `github.com/ContextUnity/contextbrain` |
-| ContextRouter | `services/contextrouter/` | `github.com/ContextUnity/contextrouter` |
-| ContextWorker | `services/contextworker/` | `github.com/ContextUnity/contextworker` |
+| ContextCore | `services/cu/core/` | `github.com/ContextUnity/contextcore` |
+| ContextBrain | `services/cu/brain/` | `github.com/ContextUnity/contextbrain` |
+| ContextRouter | `services/cu/router/` | `github.com/ContextUnity/contextrouter` |
+| ContextWorker | `services/cu/worker/` | `github.com/ContextUnity/contextworker` |
 
 ---
 
@@ -20,10 +20,10 @@ Push curated snapshots of monorepo services to individual public GitHub reposito
 ```
 contextunity (monorepo)                    GitHub (public upstream)
 ┌────────────────────────┐                 ┌─────────────────────────┐
-│ services/contextcore/  │ ──── sync ────► │ ContextUnity/contextcore│
-│ services/contextbrain/ │ ──── sync ────► │ ContextUnity/contextbrain│
-│ services/contextrouter/│ ──── sync ────► │ ContextUnity/contextrouter│
-│ services/contextworker/│ ──── sync ────► │ ContextUnity/contextworker│
+│ services/cu/core/  │ ──── sync ────► │ ContextUnity/contextcore│
+│ services/cu/brain/ │ ──── sync ────► │ ContextUnity/contextbrain│
+│ services/cu/router/│ ──── sync ────► │ ContextUnity/contextrouter│
+│ services/cu/worker/│ ──── sync ────► │ ContextUnity/contextworker│
 └────────────────────────┘                 └─────────────────────────┘
 ```
 
@@ -43,9 +43,9 @@ For each repository:
 1. **Create temp worktree** — isolate service directory
 2. **Copy service files** — `services/<name>/` → temp root
 3. **Copy shared files** — `LICENSE.md`, root `.github/` templates
-4. **Copy contextcore protos** — `services/contextcore/protos/` → `protos/` (for Brain, Router, Worker)
+4. **Copy contextcore protos** — `services/cu/core/protos/` → `protos/` (for Brain, Router, Worker)
 5. **Strip monorepo-specific files** — remove `uv.lock`, `.venv/`, workspace refs
-6. **Rewrite pyproject.toml** — remove `[tool.uv.sources]` workspace references, pin `contextcore` to PyPI version
+6. **Rewrite pyproject.toml** — remove `[tool.uv.sources]` workspace references, pin `cu.core` to PyPI version
 7. **Commit & push** — force-push to `upstream-sync` branch on GitHub
 8. **Create PR** — automated PR from `upstream-sync` → `main`
 
@@ -94,7 +94,7 @@ for svc in "${SERVICES[@]}"; do
     # For non-core services, copy protos
     if [ "$svc" != "contextcore" ]; then
         mkdir -p "$TEMP_DIR/repo/protos"
-        cp -r "$MONOREPO_ROOT/services/contextcore/protos/"* "$TEMP_DIR/repo/protos/"
+        cp -r "$MONOREPO_ROOT/services/cu/core/protos/"* "$TEMP_DIR/repo/protos/"
     fi
 
     # Rewrite pyproject.toml: remove workspace sources
@@ -144,10 +144,10 @@ on:
   push:
     branches: [main]
     paths:
-      - 'services/contextcore/**'
-      - 'services/contextbrain/**'
-      - 'services/contextrouter/**'
-      - 'services/contextworker/**'
+      - 'services/cu/core/**'
+      - 'services/cu/brain/**'
+      - 'services/cu/router/**'
+      - 'services/cu/worker/**'
   workflow_dispatch:
     inputs:
       service:

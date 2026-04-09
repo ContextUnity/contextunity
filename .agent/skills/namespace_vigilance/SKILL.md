@@ -9,9 +9,9 @@ When working with packages, modules, or services in ContextUnity, you must adher
 ## 1. Naming Conventions
 
 *   **Internal Python Name**: All services and packages must use the `cu.*` namespace (e.g., `cu.core`, `cu.commerce.api`, `cu.view.dashboard`).
-    *   **Prohibited**: `contextcommerce`, `contextcore`, `src.tasks`, `src.mcp`.
+    *   **Prohibited**: `cu.commerce`, `cu.core`, `src.tasks`, `src.mcp`.
 *   **PyPI Package Name**: All build artifacts published to PyPI must use the `contextunity-*` prefix (e.g., `contextunity-core`, `contextunity-commerce`).
-    *   **Prohibited**: `cu.core`, `contextcore`.
+    *   **Prohibited**: `cu.core`, `cu.core`.
 *   **Django App Names**: Any AppConfig must define `name` strictly matching its python path: `name = 'cu.commerce.pim'`.
 
 ## 2. Django Migration / Schema Protection

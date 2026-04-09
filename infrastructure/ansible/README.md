@@ -7,12 +7,12 @@ Production deployment of ContextUnity onto Proxmox LXC containers.
 Each service deploys to its own isolated directory:
 
 ```
-/opt/contextbrain/              /opt/contextrouter/
+/opt/cu/brain/              /opt/cu/router/
 ├── pyproject.toml              ├── pyproject.toml
 ├── uv.lock                     ├── uv.lock
 ├── services/                   ├── services/
-│   ├── contextcore/            │   ├── contextcore/
-│   └── contextbrain/           │   └── contextrouter/
+│   ├── cu/core/            │   ├── cu/core/
+│   └── cu/brain/           │   └── cu/router/
 ├── certs/                      ├── certs/
 └── .venv/                      └── .venv/
 ```
@@ -118,17 +118,17 @@ ssh cu-infra systemctl status temporal
 
 | Service | Remote Path | Contents |
 |---------|------------|----------|
-| Brain | `/opt/contextbrain/` | contextcore + contextbrain |
-| Router | `/opt/contextrouter/` | contextcore + contextrouter |
-| Worker | `/opt/contextworker/` | contextcore + contextworker |
-| View | `/opt/contextview/` | contextcore + contextview |
-| Shield | `/opt/contextshield/` | contextcore + contextshield |
-| Zero | `/opt/contextzero/` | contextcore + contextzero |
-| Workshop | `/opt/contextworkshop/` | contextcore + contextworkshop |
+| Brain | `/opt/cu/brain/` | contextcore + contextbrain |
+| Router | `/opt/cu/router/` | contextcore + contextrouter |
+| Worker | `/opt/cu/worker/` | contextcore + contextworker |
+| View | `/opt/cu/view/` | contextcore + contextview |
+| Shield | `/opt/cu/shield/` | contextcore + contextshield |
+| Zero | `/opt/cu/zero/` | contextcore + contextzero |
+| Workshop | `/opt/cu/workshop/` | contextcore + contextworkshop |
 
 Each directory contains:
 - `pyproject.toml` + `uv.lock` — root workspace config for `uv sync`
-- `services/contextcore/` — shared kernel
+- `services/cu/core/` — shared kernel
 - `services/context<svc>/` — service-specific code
 - `certs/` — TLS certificates (when enabled)
 - `.venv/` — Python virtual environment (created by `uv sync`)
@@ -286,7 +286,7 @@ ansible-playbook playbooks/site.yml --vault-password-file ~/.vault_pass
 ssh cu-brain journalctl -u contextbrain --no-pager -n 5
 # Should show: "Starting ContextBrain Service on [::]:50051 with TLS"
 
-ssh cu-brain ls -la /opt/contextbrain/certs/
+ssh cu-brain ls -la /opt/cu/brain/certs/
 # Should have: ca.crt, brain.crt, brain.key, client.crt, client.key
 ```
 
@@ -336,8 +336,8 @@ ssh cu-brain journalctl -u contextbrain -n 50 --no-pager
 
 ### Check where services are installed
 ```bash
-ssh cu-brain ls -la /opt/contextbrain/
-ssh cu-router ls -la /opt/contextrouter/
+ssh cu-brain ls -la /opt/cu/brain/
+ssh cu-router ls -la /opt/cu/router/
 ```
 
 ### Pulumi state issues

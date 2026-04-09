@@ -72,7 +72,7 @@ Do NOT put `limit_req_zone` or `default_server` inside per-project configs.
 
 ### 4. contextcore must be synced separately
 Projects depend on contextcore. The `install.yml` task must:
-1. rsync contextcore to `/opt/contextcore/`
+1. rsync contextcore to `/opt/cu/core/`
 2. Patch `pyproject.toml` to replace workspace path with `/opt/contextcore`
 3. Remove `[tool.uv.sources]` section
 4. Install both contextcore and the project

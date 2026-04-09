@@ -8,7 +8,7 @@ ContextWorker manages recurring jobs via Temporal schedules in `schedules.py`.
 ## Schedule Management
 
 ```python
-from contextworker.schedules import ScheduleManager
+from cu.worker.schedules import ScheduleManager
 
 manager = ScheduleManager(client)
 

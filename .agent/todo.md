@@ -37,8 +37,8 @@ only for durability (scheduled jobs, retries of entire pipelines).
 - [x] Created `RouterClient` in `contextcore.sdk` — execute_tool() + execute_agent()
 - [x] Added `get_core_config()` singleton and `router_url`/`brain_url` to SharedConfig
 - [x] Rewrote `matcher/activities.py` — ZERO contextrouter imports
-- [x] Rewrote `gardener/activities.py` — ZERO contextrouter/django imports
-- [x] Rewrote `harvester/activities.py` — ZERO contextrouter/django imports
+- [x] Rewrote `gardener/activities.py` — ZERO cu/router/django imports
+- [x] Rewrote `harvester/activities.py` — ZERO cu/router/django imports
 
 #### Phase 3: Commerce tool registration
 - [x] Created `mcp/tools/harvester.py` — Django ORM bridge for Worker (fetch, transform, save)
@@ -68,8 +68,8 @@ just generic gRPC stubs, the remaining work is:
   - Worker is NOT in the loop for immediate tasks
 
 ### Completion Criteria
-- [x] Worker has ZERO imports from `contextcommerce`
-- [x] Worker has ZERO imports from `contextrouter` (only `contextcore`)
+- [x] Worker has ZERO imports from `cu.commerce`
+- [x] Worker has ZERO imports from `cu.router` (only `cu.core`)
 - [x] Activities are pure gRPC calls (RouterClient, BrainClient)
 - [x] Commerce registers all tools in Router (not just matcher tools)
 - [x] All tests pass

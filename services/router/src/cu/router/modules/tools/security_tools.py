@@ -7,7 +7,7 @@ Dual-mode operation:
   1. **Local** — when cu.shield package is installed, call directly
   2. **RPC** — when CU_SHIELD_GRPC_HOST is set, use gRPC stub
 
-When CONTEXTSHIELD is installed, tools are auto-registered on import.
+When cu.shield is installed, tools are auto-registered on import.
 If not installed, the module is silently skipped.
 
 Tools:

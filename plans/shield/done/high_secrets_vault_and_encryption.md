@@ -3,7 +3,7 @@
 > Service: ContextShield
 
 ## Overview
-ContextShield has unified the `EncryptionBackend` protocol handling in `contextzero` and brought it into Shield. We have implemented EphemeralAES256 and Fernet backends, and added a basic `env_store.py` for secrets resolution.
+ContextShield has unified the `EncryptionBackend` protocol handling in `cu.zero` and brought it into Shield. We have implemented EphemeralAES256 and Fernet backends, and added a basic `env_store.py` for secrets resolution.
 
 ## Implemented Components
 - `encryption/backend.py` (EncryptionBackend Protocol)

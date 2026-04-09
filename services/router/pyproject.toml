@@ -46,7 +46,7 @@ dependencies = [
 Homepage = "https://contextrouter.dev"
 Documentation = "https://contextrouter.dev"
 Repository = "https://github.com/ContextUnity/contextrouter"
-Issues = "https://github.com/ContextUnity/contextrouter/issues"
+Issues = "https://github.com/ContextUnity/cu/router/issues"
 
 [project.optional-dependencies]
 dev = [

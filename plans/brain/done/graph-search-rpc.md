@@ -41,18 +41,18 @@ Returns a `ContextUnit` with payload containing:
 
 ### Storage layer ✅
 ```
-contextbrain/storage/postgres/kg_queries.py    → graph_search() — recursive CTE query
-contextbrain/storage/postgres/store/graph.py   → GraphMixin.graph_search() — pool wrapper
+cu/brain/storage/postgres/kg_queries.py    → graph_search() — recursive CTE query
+cu/brain/storage/postgres/store/graph.py   → GraphMixin.graph_search() — pool wrapper
 ```
 
 ### Handler ✅
 ```
-contextbrain/service/handlers/knowledge.py     → KnowledgeHandlersMixin.GraphSearch()
+cu/brain/service/handlers/knowledge.py     → KnowledgeHandlersMixin.GraphSearch()
 ```
 
 ### SDK mixin ✅
 ```
-contextcore/sdk/brain/knowledge.py             → KnowledgeMixin.graph_search()
+cu/core/sdk/brain/knowledge.py             → KnowledgeMixin.graph_search()
 ```
 Supports both gRPC and local modes.
 

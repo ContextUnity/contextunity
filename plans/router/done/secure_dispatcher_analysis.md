@@ -277,7 +277,7 @@ class ExecuteDispatcherPayload(BaseModel):
 
 ```python
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from contextrouter.modules.providers.redis import RedisProvider
+from cu.router.modules.providers.redis import RedisProvider
 
 class RedisCheckpointSaver(BaseCheckpointSaver):
     """Redis-based checkpoint saver for LangGraph."""

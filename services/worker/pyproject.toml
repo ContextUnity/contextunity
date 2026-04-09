@@ -29,7 +29,7 @@ dependencies = [
 Homepage = "https://contextworker.dev"
 Documentation = "https://contextworker.dev"
 Repository = "https://github.com/ContextUnity/contextworker"
-Issues = "https://github.com/ContextUnity/contextworker/issues"
+Issues = "https://github.com/ContextUnity/cu/worker/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

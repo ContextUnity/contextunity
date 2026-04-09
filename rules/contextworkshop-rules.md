@@ -17,7 +17,7 @@ ContextWorkshop is the visual development environment, control plane, and real-t
 - **FrontendStack**: React + React Flow.
 - **BackendStack**: Python + Pulumi.
 - **Aesthetic**: Premium, responsive interface following "clean design" principles.
-- **Connectivity**: Uses `contextrouter` as the communication gateway for agent management.
+- **Connectivity**: Uses `cu.router` as the communication gateway for agent management.
 
 ## Constraints
 - **Separation of Logic**: The workshop manages the lifecycle and visualization but does not contain the business logic of the agents themselves.

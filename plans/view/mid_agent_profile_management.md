@@ -24,7 +24,7 @@ However, system administrators need the ability to revoke or expand a specific a
 - Build a standard Django Admin UI (or standalone dashboard view) to edit these profiles.
 
 ### 2.2 MCP Tool Integration
-Instead of building a direct network API from Router to View, we will expose the Agent Permissions via the `contextview` MCP server.
+Instead of building a direct network API from Router to View, we will expose the Agent Permissions via the `cu.view` MCP server.
 - Expose an MCP tool: `get_agent_permissions(agent_id: str) -> list[str]`
 - Alternatively, expose an AdminService gRPC endpoint if high-throughput reads are expected during bootstrap. 
 

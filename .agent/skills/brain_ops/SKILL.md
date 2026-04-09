@@ -12,7 +12,7 @@ Use this skill to inspect, debug, and manage ContextBrain.
 Brain uses a **modular mixin-based** storage pattern and handler-based gRPC service:
 
 ```
-services/contextbrain/src/contextbrain/
+services/cu/brain/src/cu/brain/
 ├── service/
 │   ├── server.py              # gRPC server with interceptor stack
 │   ├── brain_service.py       # Main BrainService (mixin composition)
@@ -45,7 +45,7 @@ services/contextbrain/src/contextbrain/
 
 ```bash
 # Start service
-cd services/contextbrain
+cd services/brain
 uv run python -m contextbrain
 
 # Run tests
@@ -86,7 +86,7 @@ SELECT status, count(*) FROM news_posts GROUP BY status;
 
 ## Proto Reference
 
-All Brain RPCs defined in `services/contextcore/protos/brain.proto`.
+All Brain RPCs defined in `services/cu/core/protos/brain.proto`.
 Key methods: Search, Upsert, GraphSearch, GetTaxonomy, SyncTaxonomy, AddEpisode, GetRecentEpisodes, UpsertFact, LogTrace, GetTraces.
 
 ## Key Config

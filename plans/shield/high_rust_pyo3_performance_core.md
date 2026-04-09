@@ -78,7 +78,7 @@ contextshield-rs/
 ### Build Integration
 
 ```toml
-# contextshield/pyproject.toml addition
+# cu/shield/pyproject.toml addition
 [build-system]
 requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"
@@ -93,9 +93,9 @@ Every Rust-accelerated function has a Python fallback for environments
 where the native extension can't be built:
 
 ```python
-# contextshield/firewall/validators.py
+# cu/shield/firewall/validators.py
 try:
-    from contextshield._shield_rs import check_injection as _check_injection_rs
+    from cu.shield._shield_rs import check_injection as _check_injection_rs
     _USE_RUST = True
 except ImportError:
     _USE_RUST = False

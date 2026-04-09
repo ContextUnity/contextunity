@@ -90,7 +90,7 @@ Currently in Router, memory tools (`recall_user_facts`, `recall_episodes`) exist
 
 ### Implementation
 
-#### 1.1 — Core Memory Formatter (`contextrouter/modules/memory/core_memory.py`)
+#### 1.1 — Core Memory Formatter (`cu/router/modules/memory/core_memory.py`)
 
 ```python
 """Core Memory Injection — always-in-context-window user facts.
@@ -132,7 +132,7 @@ async def fetch_and_format_core_memory(
         return ""
 
     try:
-        from contextrouter.modules.tools.brain_memory_tools import _get_brain_client
+        from cu.router.modules.tools.brain_memory_tools import _get_brain_client
         brain = _get_brain_client()
         facts = await brain.get_user_facts(
             tenant_id=tenant_id,
@@ -167,7 +167,7 @@ async def fetch_and_format_core_memory(
 
 #### 1.2 — Integrate into Cortex LLM Pipeline
 
-**File**: `contextrouter/cortex/llm.py` — `build_rag_prompt()`
+**File**: `cu/router/cortex/llm.py` — `build_rag_prompt()`
 
 The core memory block should be injected into the system prompt, right after the persona/style instructions but before the RAG context. This ensures the LLM always "knows" about the user.
 
@@ -195,9 +195,9 @@ Add an `enable_core_memory: bool = False` flag to `AgentConfig` (in ContextView 
 ```
 
 ### Files Affected
-- `services/contextrouter/src/contextrouter/modules/memory/` — **NEW** module
-- `services/contextrouter/src/contextrouter/cortex/llm.py` — inject core memory
-- `services/contextrouter/src/contextrouter/cortex/state.py` — add `user_id` to state
+- `services/cu/router/src/cu/router/modules/memory/` — **NEW** module
+- `services/cu/router/src/cu/router/cortex/llm.py` — inject core memory
+- `services/cu/router/src/cu/router/cortex/state.py` — add `user_id` to state
 - Agent config schema (ContextView Django model or YAML)
 
 ### Risk Assessment
@@ -223,7 +223,7 @@ Hindsight has `reflect` — periodically reviewing past interactions to build a 
 
 ### Implementation
 
-#### 2.1 — LLM Fact Extractor (`contextworker/jobs/distillation.py`)
+#### 2.1 — LLM Fact Extractor (`cu/worker/jobs/distillation.py`)
 
 ```python
 """LLM-based fact distillation from episodic memory.
@@ -293,7 +293,7 @@ async def extract_facts_with_llm(
 
     try:
         # Use Router's LLM infrastructure (via gRPC or direct)
-        from contextworker.subagents.rlm_tool import call_llm
+        from cu.worker.subagents.rlm_tool import call_llm
         response = await call_llm(
             prompt=prompt,
             model=model,
@@ -334,7 +334,7 @@ async def extract_facts_with_llm(
 # In _distill_episodes():
 
 if use_llm:
-    from contextworker.jobs.distillation import extract_facts_with_llm
+    from cu.worker.jobs.distillation import extract_facts_with_llm
     facts_list = await extract_facts_with_llm(episodes=user_episodes)
     facts = {f["key"]: f["value"] for f in facts_list}
     confidences = {f["key"]: f["confidence"] for f in facts_list}
@@ -366,9 +366,9 @@ ScheduleConfig(
 ```
 
 ### Files Affected
-- `services/contextworker/src/contextworker/jobs/distillation.py` — **NEW** module
-- `services/contextworker/src/contextworker/jobs/retention.py` — integrate LLM extractor
-- `services/contextworker/src/contextworker/schedules.py` — update schedule args
+- `services/cu/worker/src/cu/worker/jobs/distillation.py` — **NEW** module
+- `services/cu/worker/src/cu/worker/jobs/retention.py` — integrate LLM extractor
+- `services/cu/worker/src/cu/worker/schedules.py` — update schedule args
 
 ### Risk Assessment
 | Risk | Probability | Impact | Mitigation |
@@ -395,7 +395,7 @@ Mem0's key insight: **memory extraction should be transparent**. After every con
 
 ### Implementation
 
-#### 3.1 — Memory Extractor Hook (`contextrouter/modules/memory/auto_extract.py`)
+#### 3.1 — Memory Extractor Hook (`cu/router/modules/memory/auto_extract.py`)
 
 ```python
 """Auto-extract facts and episodes from completed conversations.
@@ -471,7 +471,7 @@ async def auto_extract_memory(
     )
 
     try:
-        from contextrouter.modules.tools.brain_memory_tools import _get_brain_client
+        from cu.router.modules.tools.brain_memory_tools import _get_brain_client
 
         # Call lightweight LLM
         response = await _call_extraction_llm(
@@ -568,8 +568,8 @@ MEMORY_AUTO_EXTRACT_CONFIDENCE_THRESHOLD = 0.6        # Min confidence to store
 ```
 
 ### Files Affected
-- `services/contextrouter/src/contextrouter/modules/memory/auto_extract.py` — **NEW**
-- `services/contextrouter/src/contextrouter/cortex/runners/chat.py` — add post-processing hook
+- `services/cu/router/src/cu/router/modules/memory/auto_extract.py` — **NEW**
+- `services/cu/router/src/cu/router/cortex/runners/chat.py` — add post-processing hook
 - Router config — add auto-extract settings
 
 ### Risk Assessment
@@ -624,9 +624,9 @@ Add memory management to the existing ContextView MCP server:
 ```
 
 ### Files Affected
-- `services/contextview/templates/admin/memory/` — **NEW** templates
-- `services/contextview/src/contextview/admin/views/memory.py` — **NEW** views
-- `services/contextview/src/contextview/mcp/tools.py` — extend with memory tools
+- `services/cu/view/templates/admin/memory/` — **NEW** templates
+- `services/cu/view/src/cu/view/admin/views/memory.py` — **NEW** views
+- `services/cu/view/src/cu/view/mcp/tools.py` — extend with memory tools
 
 ---
 
@@ -708,6 +708,6 @@ Phase 4 (Observability) ──────────────────�
 - [Mem0 Auto-Extract](https://mem0.ai) — transparent memory layer concept
 - [Hindsight Reflect](https://ai-sdk.dev/providers/community-providers/hindsight) — reflect/distill pattern
 - Existing code:
-  - `services/contextbrain/src/contextbrain/storage/postgres/store/episodes.py`
-  - `services/contextrouter/src/contextrouter/modules/tools/brain_memory_tools.py`
-  - `services/contextworker/src/contextworker/jobs/retention.py`
+  - `services/cu/brain/src/cu/brain/storage/postgres/store/episodes.py`
+  - `services/cu/router/src/cu/router/modules/tools/brain_memory_tools.py`
+  - `services/cu/worker/src/cu/worker/jobs/retention.py`

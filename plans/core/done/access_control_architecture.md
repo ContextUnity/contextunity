@@ -17,18 +17,18 @@
 
 | Component | Where | Details |
 |-----------|-------|---------|
-| `ContextToken` dataclass | `contextcore/tokens.py` | `token_id`, `permissions`, `allowed_tenants`, `exp_unix`, `revocation_id`, **`user_id`**, **`agent_id`**, **`user_namespace`** |
-| `TokenBuilder` | `contextcore/tokens.py` | `mint_root()`, `attenuate()`, `verify()`, `verify_unit_access()` — all support identity fields |
-| `Permissions` registry | `contextcore/permissions.py` | 25+ constants, 3 builders (`.tool()`, `.graph()`, `.service()`), wildcards (`tool:*`, `graph:*`) |
-| **Tool Scope System** | `contextcore/permissions.py` | `ToolScope`, `ToolRisk`, `ToolPolicy`, `check_tool_scope()` — scoped intra-tool access control |
-| Permission inheritance | `contextcore/permissions.py` | `expand_permissions()`, `PERMISSION_INHERITANCE` tree |
-| Namespace profiles | `contextcore/permissions.py` | `NAMESPACE_PROFILES` (free/default/pro/admin/system) |
-| Scope-aware access checks | `contextcore/permissions.py` | `has_tool_access()`, `has_graph_access()`, `has_tool_scope_access()`, `extract_tool_names()` |
-| Token serialization | `contextcore/token_utils.py` | `user_id`, `agent_id`, `user_namespace` survive roundtrip, backward compatible |
-| `SecurityScopes` | `contextcore/sdk/models.py` | `read: list[str]`, `write: list[str]` on ContextUnit |
+| `ContextToken` dataclass | `cu/core/tokens.py` | `token_id`, `permissions`, `allowed_tenants`, `exp_unix`, `revocation_id`, **`user_id`**, **`agent_id`**, **`user_namespace`** |
+| `TokenBuilder` | `cu/core/tokens.py` | `mint_root()`, `attenuate()`, `verify()`, `verify_unit_access()` — all support identity fields |
+| `Permissions` registry | `cu/core/permissions.py` | 25+ constants, 3 builders (`.tool()`, `.graph()`, `.service()`), wildcards (`tool:*`, `graph:*`) |
+| **Tool Scope System** | `cu/core/permissions.py` | `ToolScope`, `ToolRisk`, `ToolPolicy`, `check_tool_scope()` — scoped intra-tool access control |
+| Permission inheritance | `cu/core/permissions.py` | `expand_permissions()`, `PERMISSION_INHERITANCE` tree |
+| Namespace profiles | `cu/core/permissions.py` | `NAMESPACE_PROFILES` (free/default/pro/admin/system) |
+| Scope-aware access checks | `cu/core/permissions.py` | `has_tool_access()`, `has_graph_access()`, `has_tool_scope_access()`, `extract_tool_names()` |
+| Token serialization | `cu/core/token_utils.py` | `user_id`, `agent_id`, `user_namespace` survive roundtrip, backward compatible |
+| `SecurityScopes` | `cu/core/sdk/models.py` | `read: list[str]`, `write: list[str]` on ContextUnit |
 | Tool allow/deny in Dispatcher | Router | `allowed_tools/denied_tools` in DispatcherState → `security_guard_node()` enforces |
 | `Agent.permissions` model | ContextView (Django) | JSONField `["router:execute", "brain:read"]` per agent |
-| Shield auto-activation | `contextcore/security.py` | `get_security_guard()` auto-detects contextshield |
+| Shield auto-activation | `cu/core/security.py` | `get_security_guard()` auto-detects contextshield |
 
 ### What is BROKEN ❌
 
@@ -157,7 +157,7 @@ The **tool itself**. Each tool must classify its operation:
 - SQL tool → parse statement → `SELECT`=read, `INSERT`=write, `DELETE`=admin
 - CMD tool → parse command → `ls`=read, `sed`=write, `rm`=admin
 
-**Default tool policies** are defined in `contextcore/permissions.py::DEFAULT_TOOL_POLICIES`.
+**Default tool policies** are defined in `cu/core/permissions.py::DEFAULT_TOOL_POLICIES`.
 
 ---
 
@@ -207,7 +207,7 @@ system_token = builder.mint_root(
 
 ### Phase A: Permission Registry + Token Identity ✅ DONE
 
-- [x] Create `contextcore/permissions.py` with `Permissions` class (25 constants)
+- [x] Create `cu/core/permissions.py` with `Permissions` class (25 constants)
 - [x] Add `UserNamespace` constants
 - [x] Add `NAMESPACE_PROFILES` and `PROJECT_PROFILES` dictionaries
 - [x] Add `expand_permissions()` for inheritance resolution
@@ -215,7 +215,7 @@ system_token = builder.mint_root(
 - [x] Update `TokenBuilder.mint_root()` to accept new fields
 - [x] Update `TokenBuilder.attenuate()` — propagate user_id, allow changing agent_id
 - [x] Update `serialize_token()`/`parse_token_string()` with backward compat
-- [x] Export from `contextcore/__init__.py`
+- [x] Export from `cu/core/__init__.py`
 - [x] Tests for inheritance, profiles, and identity scoping
 - [x] **Dynamic builders**: `Permissions.tool()`, `.graph()`, `.service()`
 - [x] **Wildcards**: `tool:*`, `graph:*`
@@ -265,7 +265,7 @@ system_token = builder.mint_root(
 - [ ] Agent permissions → cached in Router (Redis or in-memory, 5min TTL)
 - [ ] `mint_root()` in chat.py reads agent's max permissions, intersects with request
 - [ ] Admin MCP tool: `update_agent_permissions(agent_id, profile="rag_full")`
-- [x] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `contextview` docs (Dismissed)
+- [x] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `cu.view` docs (Dismissed)
 - [x] **📝 Update docs site**: Admin permissions management page (Dismissed)
 
 ---
@@ -276,17 +276,17 @@ system_token = builder.mint_root(
 
 | File | Change |
 |------|--------|
-| `contextcore/permissions.py` | **NEW** — Full permission registry, builders, scope system, policies |
-| `contextcore/tokens.py` | Added `user_id`, `agent_id`, `user_namespace` to ContextToken |
-| `contextcore/token_utils.py` | Serialization of identity fields, backward compat |
-| `contextcore/__init__.py` | All new exports |
+| `cu/core/permissions.py` | **NEW** — Full permission registry, builders, scope system, policies |
+| `cu/core/tokens.py` | Added `user_id`, `agent_id`, `user_namespace` to ContextToken |
+| `cu/core/token_utils.py` | Serialization of identity fields, backward compat |
+| `cu/core/__init__.py` | All new exports |
 | `tests/test_permissions.py` | **NEW** — 65+ tests |
 
 ---
 
 ## 6. Definition of Done
 
-- [x] `contextcore/permissions.py` defines all permission strings
+- [x] `cu/core/permissions.py` defines all permission strings
 - [x] `Permissions.tool()` and `.graph()` builders work for any name
 - [x] `ToolScope`/`ToolRisk`/`ToolPolicy` system for intra-tool access control
 - [x] `check_tool_scope()` combines authorization + safety policy

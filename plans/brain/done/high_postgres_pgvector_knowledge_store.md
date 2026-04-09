@@ -29,22 +29,22 @@ Out of scope (by design):
 
 ### Runtime retrieval (Vertex AI Search)
 
-- **Retrieval orchestrator**: `src/contextrouter/modules/retrieval/rag/pipeline.py` (`RetrievalPipeline`)
+- **Retrieval orchestrator**: `src/cu/router/modules/retrieval/rag/pipeline.py` (`RetrievalPipeline`)
   - Calls `BaseRetrievalPipeline` to execute provider + connector retrieval.
-  - Provider selection is controlled by `RagRetrievalSettings.providers/provider` (`src/contextrouter/modules/retrieval/rag/settings.py`).
-- **Retrieval step entrypoint (cortex)**: `src/contextrouter/cortex/steps/rag_retrieval/retrieve.py`
+  - Provider selection is controlled by `RagRetrievalSettings.providers/provider` (`src/cu/router/modules/retrieval/rag/settings.py`).
+- **Retrieval step entrypoint (cortex)**: `src/cu/router/cortex/steps/rag_retrieval/retrieve.py`
   - Runs `RagPipeline().execute(state)` and returns `retrieved_docs`, `citations`, `graph_facts`.
 - **Vertex provider boundary**:
-  - `src/contextrouter/modules/providers/storage/vertex_search.py` (Vertex Search)
-  - `src/contextrouter/modules/providers/storage/vertex_grounding.py` (grounding path; optional)
+  - `src/cu/router/modules/providers/storage/vertex_search.py` (Vertex Search)
+  - `src/cu/router/modules/providers/storage/vertex_grounding.py` (grounding path; optional)
 
 ### Ingestion deployment (Vertex AI Search import)
 
-- **Stage 6 deploy**: `src/contextrouter/modules/ingestion/rag/stages/deploy.py` (+ CLI wrapper `src/contextrouter/cli/ingest/deploy.py`)
+- **Stage 6 deploy**: `src/cu/router/modules/ingestion/rag/stages/deploy.py` (+ CLI wrapper `src/cu/router/cli/ingest/deploy.py`)
   - Uses modular upload providers to upload and index.
-- **Default upload provider**: `src/contextrouter/modules/ingestion/rag/upload_providers/gcloud.py`
+- **Default upload provider**: `src/cu/router/modules/ingestion/rag/upload_providers/gcloud.py`
   - Uploads JSONL to GCS and triggers Vertex AI Search import (`discoveryengine_v1.DocumentServiceClient.import_documents`).
-- **Vertex import JSONL format export**: `src/contextrouter/modules/ingestion/rag/stages/export.py`
+- **Vertex import JSONL format export**: `src/cu/router/modules/ingestion/rag/stages/export.py`
   - Produces Vertex-shaped JSONL (`struct_data` is canonical ingestion payload; stored as JSONB in Postgres later).
 
 ### Vertex integration surface
@@ -55,7 +55,7 @@ Out of scope (by design):
 
 ### Runtime graph access (local file, not DB)
 
-- `src/contextrouter/cortex/services/graph.py`
+- `src/cu/router/cortex/services/graph.py`
   - Loads `knowledge_graph.pickle`, `taxonomy.json`, `ontology.json` from disk.
   - Emits “graph facts” filtered by `ontology.relations.runtime_fact_labels` (when present).
 
@@ -561,24 +561,24 @@ Principle: introduce Postgres backend behind an interface, keep existing shapes,
 ### Base implementation (what’s missing today)
 
 1) **Implement Postgres retrieval provider** (currently a stub):
-   - `src/contextrouter/modules/providers/storage/postgres.py` (`PostgresProvider.read/write`)
+   - `src/cu/router/modules/providers/storage/postgres.py` (`PostgresProvider.read/write`)
    - Ensure it returns envelopes/docs compatible with existing citation mapping (`RetrievedDoc` + `struct_data`).
 
 2) **Add Postgres upload provider for ingestion deploy** (currently only `gcloud` exists):
-   - Add `src/contextrouter/modules/ingestion/rag/upload_providers/postgres.py` implementing `UploadProvider`
-   - Register in `src/contextrouter/modules/ingestion/rag/upload_providers/__init__.py`
+   - Add `src/cu/router/modules/ingestion/rag/upload_providers/postgres.py` implementing `UploadProvider`
+   - Register in `src/cu/router/modules/ingestion/rag/upload_providers/__init__.py`
    - Extend ingestion config (`RagIngestionConfig.upload`) to support `provider="postgres"` + connection details.
 
 3) **Provider selection knobs** (so switching backend is config-only):
-   - Extend `src/contextrouter/modules/retrieval/rag/settings.py` to allow env override for `provider`
+   - Extend `src/cu/router/modules/retrieval/rag/settings.py` to allow env override for `provider`
      (e.g. `RAG_PROVIDER=postgres|vertex`), and default to `postgres` once cutover completes.
 
 ### Modify runtime retrieval to use Postgres
 
-- `src/contextrouter/modules/retrieval/rag/pipeline.py`:
+- `src/cu/router/modules/retrieval/rag/pipeline.py`:
   - Switch `RagRetrievalSettings.providers/provider` to include `postgres`.
   - Keep citation building behavior unchanged.
-- `src/contextrouter/cortex/services/graph.py`:
+- `src/cu/router/cortex/services/graph.py`:
   - Add an optional DB-backed path (Postgres KG) to replace local pickle reads.
   - Keep current local-file path as fallback during migration.
 

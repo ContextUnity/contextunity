@@ -26,7 +26,7 @@ ContextBrain serves as the central **Knowledge Store** and **Ingestion Engine** 
 4.  **Gardener Pending (`gardener_pending`)**:
     *   DEPRECATED/MIGRATING. Logic is moving to `DealerProduct.enrichment` in Commerce/Worker, but Brain may retain a generic "human verification queue" table if needed. *(Current checks show `gardener_pending` migration exists, but Commerce plans use internal field via Gardener agent).*
 
-## 2. Ingestion Pipeline (`src/contextbrain/ingestion`)
+## 2. Ingestion Pipeline (`src/cu/brain/ingestion`)
 
 Ingestion has moved from Router to Brain. It follows a staged ETL approach:
 
@@ -48,7 +48,7 @@ Ingestion has moved from Router to Brain. It follows a staged ETL approach:
 ## 4. Migration Status
 
 *   [x] **Schema**: Postgres tables created (`0001_postgres_knowledge_store.py`).
-*   [x] **Ingestion Code**: Moved to `contextbrain`.
+*   [x] **Ingestion Code**: Moved to `cu.brain`.
 *   [x] **Vector Search**: `pgvector` enabled and indexed.
 *   [ ] **API Layer**: gRPC services for Router/Worker to access data (partially prototyped).
 

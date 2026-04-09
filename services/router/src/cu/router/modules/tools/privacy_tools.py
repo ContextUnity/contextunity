@@ -7,7 +7,7 @@ Dual-mode operation:
   1. **Local** — when cu.zero package is installed, call directly
   2. **RPC** — when CU_ZERO_GRPC_HOST is set, use gRPC stub
 
-When CONTEXTZERO is installed, tools are auto-registered on import.
+When cu.zero is installed, tools are auto-registered on import.
 If not installed, the module is silently skipped (see discover_all_tools).
 
 Tools:

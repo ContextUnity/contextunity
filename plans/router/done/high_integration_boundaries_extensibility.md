@@ -11,7 +11,7 @@ Enterprise adoption depends on predictable integration:
 
 ### A. Boundary rules
 
-- `contextrouter` must not import from `apps/*`.
+- `cu.router` must not import from `apps/*`.
 - Transport (API/Telegram/etc.) is responsible for:
   - authentication/session management
   - persistence of transport-specific concerns
@@ -43,7 +43,7 @@ Enterprise adoption depends on predictable integration:
 ### Phase 1 — Document and enforce boundary invariants
 
 - Add architecture checks:
-  - forbid `contextrouter` → `apps/*` imports
+  - forbid `cu.router` → `apps/*` imports
   - ensure wrapper returns `dict[str, Any]` state updates (guardrail tests)
 
 ### Phase 2 — Standardize adapter points

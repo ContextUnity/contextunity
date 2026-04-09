@@ -56,12 +56,12 @@ Domain data goes in `payload` (a `google.protobuf.Struct`).
 
 | Proto file       | Service           | Package           | RPCs |
 |-----------------|-------------------|-------------------|------|
-| `brain.proto`   | BrainService      | `contextbrain`    | 12   |
-| `router.proto`  | RouterService     | `contextrouter`   | 4    |
-| `commerce.proto`| CommerceService   | `contextcommerce` | 7    |
-| `worker.proto`  | WorkerService     | `contextworker`   | 3    |
-| `shield.proto`  | ShieldService     | `contextshield`   | 8    |
-| `zero.proto`    | ZeroService       | `contextzero`     | 6    |
+| `brain.proto`   | BrainService      | `cu.brain`    | 12   |
+| `router.proto`  | RouterService     | `cu.router`   | 4    |
+| `commerce.proto`| CommerceService   | `cu.commerce` | 7    |
+| `worker.proto`  | WorkerService     | `cu.worker`   | 3    |
+| `shield.proto`  | ShieldService     | `cu.shield`   | 8    |
+| `zero.proto`    | ZeroService       | `cu.zero`     | 6    |
 | `admin.proto`   | AdminService      | `contextunity`    | 14   |
 
 ## Key API Contracts to Verify
@@ -70,7 +70,7 @@ Domain data goes in `payload` (a `google.protobuf.Struct`).
 
 The **actual** Shield API is:
 ```python
-from contextshield import Shield
+from cu.shield import Shield
 shield = Shield()
 result = shield.check(user_input="...", context="...")  # ← .check() NOT .scan()
 result.allowed    # bool
@@ -97,7 +97,7 @@ result.blocked   # property (not result.allowed)
 ### 3. ContextToken API
 
 ```python
-from contextcore.tokens import ContextToken, TokenBuilder
+from cu.core.tokens import ContextToken, TokenBuilder
 
 token.has_permission("catalog:read")    # exact match
 token.can_access_tenant("acme")         # True if empty allowed_tenants (admin)
@@ -118,13 +118,13 @@ builder.verify_unit_access(token, unit, operation="read"|"write")
 ContextToken → serialize_token(token) → "kid.payload_b64.signature" → parse_token_string(str) → ContextToken
 ```
 
-Backends: `UnsignedBackend` (dev), `Ed25519Backend` / `KmsBackend` (prod, from contextshield).
+Backends: `UnsignedBackend` (dev), `Ed25519Backend` / `KmsBackend` (prod, from cu.shield).
 
 ### 5. Proto Exports
 
 Generated stubs live in two locations:
-- `contextcore/` — older stubs (brain, commerce, router, worker, context_unit)
-- `contextcore/generated/` — newer stubs including shield and zero
+- `cu/core/` — older stubs (brain, commerce, router, worker, context_unit)
+- `cu/core/generated/` — newer stubs including shield and zero
 
 **Both must be importable.** The `compile_protos.sh` script generates to `generated/`
 and also copies to root for backward compatibility.
@@ -134,7 +134,7 @@ and also copies to root for backward compatibility.
 Every tool in Router is wrapped in `SecureTool` (enforced at registration):
 
 ```python
-from contextrouter.modules.tools import SecureTool
+from cu.router.modules.tools import SecureTool
 
 # SecureTool enforces:
 # - required_permission: token must have `tool:{name}` (auto-generated)
@@ -175,13 +175,13 @@ This is enforced by the contextcore-rules.md user rule.
 All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`:
 
 ```python
-from contextcore.exceptions import ContextUnityError
+from cu.core.exceptions import ContextUnityError
 
 # ✅ Service-specific base:
 class ContextbrainError(ContextUnityError): pass
 
-# ✅ gRPC handlers from contextcore:
-from contextcore.exceptions import grpc_error_handler
+# ✅ gRPC handlers from cu.core:
+from cu.core.exceptions import grpc_error_handler
 
 # ❌ NEVER: bare Exception, copy-paste of ErrorRegistry or gRPC handlers
 ```
@@ -201,22 +201,22 @@ Exception codes map to gRPC status codes via `get_grpc_status_code()` in `contex
 
 ```bash
 # From workspace root:
-uv run --project services/contextrouter pytest services/contextrouter/tests/unit/test_service_contracts.py -v
+uv run --project services/router pytest services/cu/router/tests/unit/test_service_contracts.py -v
 
 # Exception contract tests:
-uv run --project services/contextbrain pytest services/contextbrain/tests/unit/test_exceptions_contract.py -v
-uv run --project services/contextrouter pytest services/contextrouter/tests/unit/test_exceptions_contract.py -v
+uv run --project services/brain pytest services/cu/brain/tests/unit/test_exceptions_contract.py -v
+uv run --project services/router pytest services/cu/router/tests/unit/test_exceptions_contract.py -v
 
 # Individual service tests:
-uv run --project services/contextzero pytest services/contextzero/tests/ -v
-uv run --project services/contextshield pytest services/contextshield/tests/ -v
-uv run --project services/contextcore pytest services/contextcore/tests/ -v
+uv run --project services/zero pytest services/cu/zero/tests/ -v
+uv run --project services/shield pytest services/cu/shield/tests/ -v
+uv run --project services/core pytest services/cu/core/tests/ -v
 ```
 
 ## Common Contract Errors
 
 1. **API mismatch**: Using `Shield.scan()` instead of `Shield.check()`
-2. **Missing proto exports**: New protos not added to `contextcore/__init__.py`
+2. **Missing proto exports**: New protos not added to `cu/core/__init__.py`
 3. **Payload field naming**: Proto Struct preserves snake_case, not camelCase
 4. **Token tenant check**: Empty `allowed_tenants` means admin (all tenants), NOT blocked
 5. **SecurityScopes empty**: Empty read/write scope means unrestricted, NOT denied

@@ -34,7 +34,7 @@ Without gRPC, direct DB access bypasses all security controls.
 
 ## Phase 2: gRPC Service 🔄 CRITICAL IN PROGRESS
 
-Proto defined in `contextcore/protos/brain.proto`:
+Proto defined in `cu/core/protos/brain.proto`:
 
 | RPC | Status | Description |
 |-----|--------|-------------|
@@ -71,8 +71,8 @@ Proto defined in `contextcore/protos/brain.proto`:
 ## Files Structure
 
 ```
-contextbrain/
-├── src/contextbrain/
+cu/brain/
+├── src/cu/brain/
 │   ├── grpc/              # gRPC service implementation
 │   │   ├── server.py      📋 TODO
 │   │   └── brain_pb2*.py  (generated from proto)

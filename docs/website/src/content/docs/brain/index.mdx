@@ -25,7 +25,7 @@ ContextBrain is the **"Memory"** of the ContextUnity ecosystem. It stores and re
 ## Architecture
 
 ```
-src/contextbrain/
+src/cu/brain/
 ├── service/                       # gRPC service (modular)
 │   ├── server.py                  # Server setup
 │   ├── brain_service.py           # Main service class
@@ -82,8 +82,8 @@ src/contextbrain/
 
 ```python
 # As gRPC client
-from contextcore import ContextUnit, create_channel_sync
-from contextcore import brain_pb2_grpc, context_unit_pb2
+from cu.core import ContextUnit, create_channel_sync
+from cu.core import brain_pb2_grpc, context_unit_pb2
 
 channel = create_channel_sync("localhost:50051")
 stub = brain_pb2_grpc.BrainServiceStub(channel)

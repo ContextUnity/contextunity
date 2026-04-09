@@ -18,7 +18,7 @@ To solve this, ContextUnity uses the **Project Registry**.
 When a new project is provisioned (usually via the ContextView admin dashboard), it must be explicitly registered. This establishes a physical bond between the logical `project_id` and the cryptographic `tenant_id` that owns it.
 
 ```python
-from contextcore import register_project
+from cu.core import register_project
 
 # Binds the "contextmed_portal" project to the "tenant_contextmed_auth" identity.
 # It also declares exactly which external tools this project is allowed to host.
@@ -34,7 +34,7 @@ register_project(
 When the project later connects to the Router using its `ContextToken`, the gRPC endpoints responsible for tool registration and bidirectional streaming immediately challenge the connection:
 
 ```python
-from contextcore import verify_project_owner
+from cu.core import verify_project_owner
 
 # Inside the gRPC Handler:
 # 1. We read the project_id from the incoming gRPC message.
@@ -60,7 +60,7 @@ Beyond project ownership, the registry tracks the physical networking endpoints 
 When a service like `ContextBrain` boots, it starts a background heartbeat thread that registers its presence:
 
 ```python
-from contextcore import register_service
+from cu.core import register_service
 
 # Announce presence to the mesh
 register_service(
@@ -75,7 +75,7 @@ register_service(
 Other services can then dynamically discover it without hardcoded IP configurations:
 
 ```python
-from contextcore import discover_endpoints
+from cu.core import discover_endpoints
 
 # Finds the gRPC address for the brain service handling 'project_a'
 endpoints = discover_endpoints(service="brain", tenant_id="project_a")
@@ -107,7 +107,7 @@ When `rediss://` is provided, the underlying `redis-py` asynchronously establish
 
 ### What if Redis is not installed? (Fail-Open for Dev)
 
-ContextUnity is explicitly designed for a painless local development experience. The `redis` Python package is an *optional* dependency in `contextcore`, and a running Redis server is not mandatory for the system to boot.
+ContextUnity is explicitly designed for a painless local development experience. The `redis` Python package is an *optional* dependency in `cu.core`, and a running Redis server is not mandatory for the system to boot.
 
 If ContextCore attempts to register a project or verify an owner, and `redis` is missing (or fails to connect), the system **degrades gracefully**:
 

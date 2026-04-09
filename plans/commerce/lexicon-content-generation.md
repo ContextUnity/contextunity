@@ -16,7 +16,7 @@ Lexicon is a LangGraph subgraph within the Commerce graph family that generates 
 ## Architecture
 
 ```
-contextrouter/cortex/graphs/commerce/lexicon/
+cu/router/cortex/graphs/commerce/lexicon/
 ├── __init__.py       # Exports: create_lexicon_subgraph, compile_lexicon_graph
 ├── graph.py          # LangGraph subgraph: analyze → generate → validate → write_results
 ├── state.py          # LexiconState (TypedDict), ContentRequest, GeneratedContent, ValidationResult

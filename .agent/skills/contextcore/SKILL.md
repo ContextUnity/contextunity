@@ -17,7 +17,7 @@ You are a **Type System Architect**. Your job is to design robust, strictly type
 ## Architecture
 
 ```
-src/contextcore/
+src/cu/core/
 ├── sdk/                    # Modular SDK (400-Line Code Scale)
 │   ├── __init__.py         # Public re-exports
 │   ├── context_unit.py     # ContextUnit (Pydantic model)
@@ -65,7 +65,7 @@ unit = context_unit_pb2.ContextUnit()
 unit.payload.update({"key": "value"})
 
 # ✅ CORRECT
-from contextcore import ContextUnit, context_unit_pb2
+from cu.core import ContextUnit, context_unit_pb2
 
 unit = ContextUnit(
     payload={"key": "value"},
@@ -105,7 +105,7 @@ Every `ContextUnit` MUST have a `provenance` list. This is the "trace bullet" th
 
 ### Key exports
 ```python
-from contextcore.exceptions import (
+from cu.core.exceptions import (
     ContextUnityError,      # Base for ALL service errors
     SecurityError,          # Auth/token failures → PERMISSION_DENIED
     StorageError,           # DB errors → UNAVAILABLE
@@ -120,17 +120,17 @@ from contextcore.exceptions import (
 ### Service pattern
 Services define ONLY their base class (no re-exports):
 ```python
-# In contextbrain/core/exceptions.py (entire file):
-from contextcore.exceptions import ContextUnityError
+# In cu/brain/core/exceptions.py (entire file):
+from cu.core.exceptions import ContextUnityError
 class ContextbrainError(ContextUnityError): pass
 
-# All shared exceptions import from contextcore directly:
-from contextcore.exceptions import StorageError, grpc_error_handler
+# All shared exceptions import from cu.core directly:
+from cu.core.exceptions import StorageError, grpc_error_handler
 ```
 
 ### gRPC handler usage
 ```python
-from contextcore.exceptions import grpc_error_handler
+from cu.core.exceptions import grpc_error_handler
 
 class BrainService:
     @grpc_error_handler  # Auto-maps errors to gRPC status codes
@@ -142,7 +142,7 @@ class BrainService:
 
 ### SecurityGuard (`security/guard.py`)
 - **Token validation** — always available via contextcore
-- **Shield firewall** — auto-activates when `contextshield` is installed
+- **Shield firewall** — auto-activates when `cu.shield` is installed
 - **ServicePermissionInterceptor** (`security/interceptors.py`) — per-RPC permission map; each service constructs its own with `RPC_PERMISSION_MAP`. `get_security_interceptors()` is deprecated (returns empty list).
 
 ### Token Utilities (`token_utils.py`)

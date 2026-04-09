@@ -8,7 +8,7 @@ All ContextUnity services communicate via **gRPC** — a high-performance RPC fr
 ## Proto File Structure
 
 ```
-contextcore/protos/
+cu/core/protos/
 ├── context_unit.proto   # ContextUnit message (shared by all)
 ├── brain.proto          # BrainService RPCs
 ├── router.proto         # RouterService RPCs
@@ -181,8 +181,8 @@ service AdminService {
 ## Connecting to Services
 
 ```python
-from contextcore import create_channel_sync
-from contextcore import brain_pb2_grpc, router_pb2_grpc, worker_pb2_grpc
+from cu.core import create_channel_sync
+from cu.core import brain_pb2_grpc, router_pb2_grpc, worker_pb2_grpc
 
 # Create channels
 brain_channel = create_channel_sync("localhost:50051")
@@ -200,7 +200,7 @@ worker_stub = worker_pb2_grpc.WorkerServiceStub(worker_channel)
 After editing any `.proto` file, regenerate Python stubs:
 
 ```bash
-cd services/contextcore
+cd services/core
 ./compile_protos.sh
 ```
 

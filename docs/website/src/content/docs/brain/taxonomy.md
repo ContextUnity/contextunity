@@ -29,7 +29,7 @@ Stored as ltree paths: `Electronics.Smartphones.Apple`
 ### Upserting Taxonomy
 
 ```python
-from contextcore import ContextUnit, context_unit_pb2
+from cu.core import ContextUnit, context_unit_pb2
 
 unit = ContextUnit(payload={
     "tenant_id": "my_project",

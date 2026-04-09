@@ -10,7 +10,7 @@ ContextCore provides a comprehensive permission system for controlling access to
 Permissions follow `domain:action` or `domain:action:resource` patterns:
 
 ```python
-from contextcore import Permissions
+from cu.core import Permissions
 
 # Constants for common permissions
 Permissions.BRAIN_READ     # "brain:read"
@@ -26,20 +26,20 @@ These helper methods are primarily used inside Python orchestrator tools and `gR
 ### Tool Access
 
 ```python
-from contextcore import has_tool_access, has_tool_scope_access, check_tool_scope
+from cu.core import has_tool_access, has_tool_scope_access, check_tool_scope
 
 # Basic tool access check
 has_tool_access(token.permissions, "brain_search")   # True/False
 
 # Scoped access (read, write, admin)
-from contextcore import ToolScope
+from cu.core import ToolScope
 has_tool_scope_access(token.permissions, "sql", ToolScope.ADMIN)  # True/False
 ```
 
 ### Graph Access
 
 ```python
-from contextcore import has_graph_access
+from cu.core import has_graph_access
 
 # Check if token can execute a specific graph
 has_graph_access(token.permissions, "rag_retrieval")     # True/False
@@ -49,7 +49,7 @@ has_graph_access(token.permissions, "commerce_search")   # True/False
 ### Registration Access
 
 ```python
-from contextcore import has_registration_access
+from cu.core import has_registration_access
 
 # Check if token can register tools for a project
 has_registration_access(token.permissions, "my_project")  # True/False
@@ -60,7 +60,7 @@ has_registration_access(token.permissions, "my_project")  # True/False
 Tool policies classify operations by **risk level** and control enforcement:
 
 ```python
-from contextcore import ToolPolicy, ToolRisk, ToolScope
+from cu.core import ToolPolicy, ToolRisk, ToolScope
 
 # Risk levels
 ToolRisk.LOW       # Read-only operations
@@ -79,7 +79,7 @@ ToolScope.ADMIN    # Administrative access
 The main authorization + policy enforcement function:
 
 ```python
-from contextcore import check_tool_scope
+from cu.core import check_tool_scope
 
 # Returns: "allow", "hitl" (human-in-the-loop), or "deny"
 result = check_tool_scope(
@@ -101,7 +101,7 @@ elif result == "hitl":
 Namespace profiles define permission tiers:
 
 ```python
-from contextcore import UserNamespace, NAMESPACE_PROFILES
+from cu.core import UserNamespace, NAMESPACE_PROFILES
 
 # Access tiers
 UserNamespace.FREE     # Basic access
@@ -115,7 +115,7 @@ UserNamespace.SYSTEM   # System-level (internal)
 ## Permission Inheritance
 
 ```python
-from contextcore import PERMISSION_INHERITANCE, expand_permissions
+from cu.core import PERMISSION_INHERITANCE, expand_permissions
 
 # Permissions implicitly include child permissions
 # e.g., "graph:dispatcher" implies access to all sub-graphs
@@ -127,7 +127,7 @@ expanded = expand_permissions(token.permissions)
 ## Project Profiles
 
 ```python
-from contextcore import PROJECT_PROFILES
+from cu.core import PROJECT_PROFILES
 
 # Pre-defined permission sets for common project types
 # Used during project registration to assign default permissions

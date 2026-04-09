@@ -4,7 +4,7 @@
 > **Created**: 2026-02-16
 > **Updated**: 2026-04-02
 > **Scope**: Shield → all services (Brain, Router, Worker, View, Shield, Zero)
-> **Note**: Fully implemented in `contextcore/grpc_utils.py` and `infrastructure/ansible/roles/cu_service/tasks/tls.yml`.
+> **Note**: Fully implemented in `cu/core/grpc_utils.py` and `infrastructure/ansible/roles/cu_service/tasks/tls.yml`.
 > **Depends on**: `unity/high_idempotent_deploy_lxc_vps.md` (Ansible roles)
 
 ---
@@ -254,7 +254,7 @@ GRPC_TLS_CLIENT_KEY=/opt/contextunity/certs/client.key
 
 ### 4.1 ContextCore: TLS Channel Factory
 
-Add to `contextcore/grpc_utils.py` (or `sdk/channels.py`):
+Add to `cu/core/grpc_utils.py` (or `sdk/channels.py`):
 
 ```python
 """TLS-aware gRPC channel and server credential factories."""
@@ -345,7 +345,7 @@ Each service's `serve()` function must be updated:
 server.add_insecure_port(f"[::]:{port}")
 
 # After:
-from contextcore.grpc_utils import create_server_credentials
+from cu.core.grpc_utils import create_server_credentials
 
 credentials = create_server_credentials()
 if credentials:
@@ -372,7 +372,7 @@ All `grpc.insecure_channel()` calls must be replaced:
 channel = grpc.insecure_channel(router_url)
 
 # After:
-from contextcore.grpc_utils import create_channel
+from cu.core.grpc_utils import create_channel
 channel = create_channel(router_url)  # Async channel
 # or for sync:
 channel = create_channel_sync(router_url)
@@ -382,8 +382,8 @@ Files to update:
 - `contextmed/src/chat/views.py` — `_call_router()`
 - `contextmed/src/chat/agent.py` — `_sql_executor()`
 - `contextmed/src/register_router.py` — Shield + Router channels
-- `contextcore/sdk/__init__.py` — `BrainClient`, `WorkerClient`
-- `contextrouter/cortex/runners/` — dispatcher/chat runners
+- `cu/core/sdk/__init__.py` — `BrainClient`, `WorkerClient`
+- `cu/router/cortex/runners/` — dispatcher/chat runners
 
 ### 4.4 Sync Channel Variant
 
@@ -462,8 +462,8 @@ TLS is **OFF by default** (requires `GRPC_TLS_ENABLED=true`). Development workfl
 ## 7. Implementation Checklist
 
 ### Phase 1: Foundation (1 day)
-- [x] Create `contextcore/grpc_utils.py` with `create_channel()` and `create_server_credentials()`
-- [x] Add to `contextcore/__init__.py` exports
+- [x] Create `cu/core/grpc_utils.py` with `create_channel()` and `create_server_credentials()`
+- [x] Add to `cu/core/__init__.py` exports
 - [x] Unit tests for TLS channel factory
 - [x] Create `infrastructure/scripts/generate-certs.sh`
 

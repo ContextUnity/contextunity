@@ -27,7 +27,7 @@ Analysis of potential security and universality improvements for the Dispatcher 
 #### 1.1 MCP Tool Discovery
 
 ```python
-# contextrouter/modules/tools/mcp_discovery.py
+# cu/router/modules/tools/mcp_discovery.py
 
 from typing import Any
 import asyncio
@@ -104,7 +104,7 @@ async def discover_mcp_tools(
 #### 1.2 MCP Configuration
 
 ```python
-# contextrouter/core/config/providers.py
+# cu/router/core/config/providers.py
 
 class MCPConfig(BaseModel):
     """MCP server configuration."""
@@ -121,7 +121,7 @@ class MCPConfig(BaseModel):
 **Add to existing `discover_all_tools()` function**:
 
 ```python
-# contextrouter/modules/tools/__init__.py
+# cu/router/modules/tools/__init__.py
 
 def discover_all_tools() -> list[BaseTool]:
     tools = []
@@ -130,8 +130,8 @@ def discover_all_tools() -> list[BaseTool]:
 
     # Discover MCP tools (NEW - follows same pattern)
     try:
-        from contextrouter.modules.tools.mcp_discovery import discover_mcp_tools
-        from contextrouter.core import get_core_config
+        from cu.router.modules.tools.mcp_discovery import discover_mcp_tools
+        from cu.router.core import get_core_config
 
         config = get_core_config()
         if hasattr(config, "mcp") and config.mcp.enabled:
@@ -170,7 +170,7 @@ def discover_all_tools() -> list[BaseTool]:
 #### 2.1 Input Validation
 
 ```python
-# contextrouter/modules/tools/validation.py
+# cu/router/modules/tools/validation.py
 
 from pydantic import BaseModel, ValidationError
 from langchain_core.tools import BaseTool
@@ -232,7 +232,7 @@ def sanitize_tool_output(tool: BaseTool, output: Any) -> Any:
 #### 2.2 Integration in Security Guard
 
 ```python
-# contextrouter/cortex/graphs/dispatcher_agent/builder.py
+# cu/router/cortex/graphs/dispatcher_agent/builder.py
 
 async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
     # ... existing security checks ...
@@ -271,7 +271,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
 #### 3.1 Tool Metadata
 
 ```python
-# contextrouter/modules/tools/metadata.py
+# cu/router/modules/tools/metadata.py
 
 from dataclasses import dataclass
 from enum import Enum
@@ -315,7 +315,7 @@ class ToolMetadata:
 #### 3.2 Tool Registry with Metadata
 
 ```python
-# contextrouter/modules/tools/__init__.py
+# cu/router/modules/tools/__init__.py
 
 _tool_metadata: dict[str, ToolMetadata] = {}
 
@@ -380,10 +380,10 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
 ### Proposed Solution
 
 ```python
-# contextrouter/modules/tools/rate_limiter.py
+# cu/router/modules/tools/rate_limiter.py
 
-from contextrouter.modules.providers.redis import RedisProvider
-from contextrouter.modules.providers.rate_limiter import RateLimiter
+from cu.router.modules.providers.redis import RedisProvider
+from cu.router.modules.providers.rate_limiter import RateLimiter
 import time
 
 class ToolRateLimiter:
@@ -435,10 +435,10 @@ class ToolRateLimiter:
 ### Proposed Solution
 
 ```python
-# contextrouter/cortex/graphs/dispatcher_agent/builder.py
+# cu/router/cortex/graphs/dispatcher_agent/builder.py
 
 import asyncio
-from contextrouter.modules.tools.metadata import get_tool_metadata
+from cu.router.modules.tools.metadata import get_tool_metadata
 
 async def execute_tool_with_timeout(
     tool: BaseTool,
@@ -487,11 +487,11 @@ async def execute_tool_with_timeout(
 **Use OpenTelemetry spans for audit logging** (consistent with existing observability pattern):
 
 ```python
-# contextrouter/modules/tools/audit.py
+# cu/router/modules/tools/audit.py
 
 from contextlib import contextmanager
 from typing import Any, Generator
-from contextcore import ContextUnit
+from cu.core import ContextUnit
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 

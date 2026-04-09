@@ -43,7 +43,7 @@ dependencies = [
 Homepage = "https://contextbrain.dev"
 Documentation = "https://contextbrain.dev"
 Repository = "https://github.com/ContextUnity/contextbrain"
-Issues = "https://github.com/ContextUnity/contextbrain/issues"
+Issues = "https://github.com/ContextUnity/cu/brain/issues"
 
 [project.optional-dependencies]
 dev = [

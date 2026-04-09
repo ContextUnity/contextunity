@@ -42,17 +42,17 @@
 
 | # | Task | File | Status |
 |---|------|------|--------|
-| 1 | Create `Permissions` class with 25 constants | `contextcore/permissions.py` | ✅ |
-| 2 | Add `expand_permissions()` for inheritance | `contextcore/permissions.py` | ✅ |
-| 3 | Add `PROJECT_PROFILES` + `NAMESPACE_PROFILES` | `contextcore/permissions.py` | ✅ |
-| 4 | Dynamic builders: `.tool()`, `.graph()`, `.service()` | `contextcore/permissions.py` | ✅ |
-| 5 | Tool scope system: `ToolScope`, `ToolRisk`, `ToolPolicy` | `contextcore/permissions.py` | ✅ |
-| 6 | Helpers: `has_tool_access`, `has_graph_access`, `has_tool_scope_access`, `check_tool_scope` | `contextcore/permissions.py` | ✅ |
-| 7 | `DEFAULT_TOOL_POLICIES` (sql, execute_cmd, file) | `contextcore/permissions.py` | ✅ |
-| 8 | Add `user_id`, `agent_id`, `user_namespace` to `ContextToken` | `contextcore/tokens.py` | ✅ |
-| 9 | Update serialization with backward compat | `contextcore/token_utils.py` | ✅ |
-| 10 | Export from `contextcore/__init__.py` | `contextcore/__init__.py` | ✅ |
-| 11 | Tests (229 passed) | `contextcore/tests/test_permissions.py` | ✅ |
+| 1 | Create `Permissions` class with 25 constants | `cu/core/permissions.py` | ✅ |
+| 2 | Add `expand_permissions()` for inheritance | `cu/core/permissions.py` | ✅ |
+| 3 | Add `PROJECT_PROFILES` + `NAMESPACE_PROFILES` | `cu/core/permissions.py` | ✅ |
+| 4 | Dynamic builders: `.tool()`, `.graph()`, `.service()` | `cu/core/permissions.py` | ✅ |
+| 5 | Tool scope system: `ToolScope`, `ToolRisk`, `ToolPolicy` | `cu/core/permissions.py` | ✅ |
+| 6 | Helpers: `has_tool_access`, `has_graph_access`, `has_tool_scope_access`, `check_tool_scope` | `cu/core/permissions.py` | ✅ |
+| 7 | `DEFAULT_TOOL_POLICIES` (sql, execute_cmd, file) | `cu/core/permissions.py` | ✅ |
+| 8 | Add `user_id`, `agent_id`, `user_namespace` to `ContextToken` | `cu/core/tokens.py` | ✅ |
+| 9 | Update serialization with backward compat | `cu/core/token_utils.py` | ✅ |
+| 10 | Export from `cu/core/__init__.py` | `cu/core/__init__.py` | ✅ |
+| 11 | Tests (229 passed) | `cu/core/tests/test_permissions.py` | ✅ |
 
 **Deliverable**: `Permissions.tool("sql", "read")`, `check_tool_scope()`, `has_tool_scope_access()` — full AC primitives available.
 
@@ -65,17 +65,17 @@
 | 1 | `GetRecentEpisodes`, `GetUserFacts` RPCs in `brain.proto` | `protos/brain.proto` | ✅ (pre-existing) |
 | 2 | `LogTrace`, `GetTraces` RPCs in `brain.proto` | `protos/brain.proto` | ✅ |
 | 3 | Compile protos | `./compile_protos.sh` | ✅ |
-| 4 | Migration `0008`: `agent_traces` table | `contextbrain/migrations/` | ✅ |
-| 5 | Migration `0007`: `tenant_id` on `user_facts` | `contextbrain/migrations/` | ✅ (pre-existing) |
-| 6 | `MemoryMixin` in BrainClient SDK | `contextcore/sdk/brain/memory.py` | ✅ (pre-existing) |
-| 7 | `add_episode`, `get_recent_episodes`, `upsert_fact`, `get_user_facts` | `contextcore/sdk/brain/memory.py` | ✅ (pre-existing) |
-| 8 | `TraceMixin` in BrainClient SDK | `contextcore/sdk/brain/traces.py` | ✅ |
-| 9 | `log_trace`, `get_traces` methods | `contextcore/sdk/brain/traces.py` | ✅ |
-| 10 | `BrainClient` composition updated | `contextcore/sdk/brain/__init__.py` | ✅ |
-| 11 | Brain handlers: `MemoryHandlersMixin` | `contextbrain/service/handlers/memory.py` | ✅ (pre-existing) |
-| 12 | Brain handlers: `TraceHandlersMixin` | `contextbrain/service/handlers/traces.py` | ✅ |
-| 13 | Brain storage: `TracesMixin` (postgres ops) | `contextbrain/storage/postgres/store/traces.py` | ✅ |
-| 14 | `upsert_fact()` requires `tenant_id` | `contextbrain/storage/episodes.py` | ✅ (pre-existing) |
+| 4 | Migration `0008`: `agent_traces` table | `cu/brain/migrations/` | ✅ |
+| 5 | Migration `0007`: `tenant_id` on `user_facts` | `cu/brain/migrations/` | ✅ (pre-existing) |
+| 6 | `MemoryMixin` in BrainClient SDK | `cu/core/sdk/brain/memory.py` | ✅ (pre-existing) |
+| 7 | `add_episode`, `get_recent_episodes`, `upsert_fact`, `get_user_facts` | `cu/core/sdk/brain/memory.py` | ✅ (pre-existing) |
+| 8 | `TraceMixin` in BrainClient SDK | `cu/core/sdk/brain/traces.py` | ✅ |
+| 9 | `log_trace`, `get_traces` methods | `cu/core/sdk/brain/traces.py` | ✅ |
+| 10 | `BrainClient` composition updated | `cu/core/sdk/brain/__init__.py` | ✅ |
+| 11 | Brain handlers: `MemoryHandlersMixin` | `cu/brain/service/handlers/memory.py` | ✅ (pre-existing) |
+| 12 | Brain handlers: `TraceHandlersMixin` | `cu/brain/service/handlers/traces.py` | ✅ |
+| 13 | Brain storage: `TracesMixin` (postgres ops) | `cu/brain/storage/postgres/store/traces.py` | ✅ |
+| 14 | `upsert_fact()` requires `tenant_id` | `cu/brain/storage/episodes.py` | ✅ (pre-existing) |
 | 15 | Tests: 229 core + 86 brain passed | various | ✅ |
 
 **Deliverable**: `brain.add_episode()`, `brain.get_user_facts()`, `brain.log_trace()` work end-to-end.
@@ -90,10 +90,10 @@
 
 | # | Task | File | Status |
 |---|------|------|--------|
-| 1 | `brain_memory_tools.py` (4 tools) | `contextrouter/modules/tools/brain_memory_tools.py` | ✅ |
-| 2 | Auto-register in `discover_all_tools()` | `contextrouter/modules/tools/__init__.py` | ✅ |
-| 3 | `MemoryManager.compile_context()` fully wired | `contextrouter/core/memory.py` | ✅ (pre-existing) |
-| 4 | Tests: 206 passed, 0 warnings | `contextrouter/tests/` | ✅ |
+| 1 | `brain_memory_tools.py` (4 tools) | `cu/router/modules/tools/brain_memory_tools.py` | ✅ |
+| 2 | Auto-register in `discover_all_tools()` | `cu/router/modules/tools/__init__.py` | ✅ |
+| 3 | `MemoryManager.compile_context()` fully wired | `cu/router/core/memory.py` | ✅ (pre-existing) |
+| 4 | Tests: 206 passed, 0 warnings | `cu/router/tests/` | ✅ |
 
 ### 2.2 Traces: reflect_interaction + Shield events [TRC-1] ✅ DONE
 
@@ -108,7 +108,7 @@
 | 5 | Shield security_flags — placeholder for Shield integration | reflect nodes | ⏳ (deferred to Shield sprint) |
 | 6 | `brain.log_trace()` called in both reflect nodes | reflect.py, builder.py | ✅ |
 | 7 | `brain.add_episode()` called in reflect | reflect.py | ✅ |
-| 8 | Tests: 206 passed, 0 warnings | `contextrouter/tests/` | ✅ |
+| 8 | Tests: 206 passed, 0 warnings | `cu/router/tests/` | ✅ |
 | 🐛 | Fixed `_index_tool_in_brain` unawaited coroutine | `tools/__init__.py` | ✅ |
 
 ### 2.3 Access Control: Router Permissions [AC-B] ✅ DONE
@@ -146,8 +146,8 @@
 
 | # | Task | File | Status |
 |---|------|------|--------|
-| 1 | Add gRPC interceptor for token validation | `contextbrain/service/interceptors.py` | ✅ |
-| 2 | Define RPC → required permission mapping | `contextbrain/service/interceptors.py` | ✅ |
+| 1 | Add gRPC interceptor for token validation | `cu/brain/service/interceptors.py` | ✅ |
+| 2 | Define RPC → required permission mapping | `cu/brain/service/interceptors.py` | ✅ |
 | 3 | Validate `can_access_tenant()` per request | `handlers/memory.py`, `handlers/traces.py` | ✅ |
 | 4 | Unsigned mode: skip checks, log warning | `interceptors.py`, `helpers.py` | ✅ |
 | 5 | Domain-specific permissions (memory:write, trace:read, etc.) | All handlers | ✅ |
@@ -183,10 +183,10 @@
 
 | # | Task | File | Status |
 |---|------|------|--------|
-| 1 | ContextView: Agent permission profiles (model + RPC) | `contextview/models.py`, `admin_service.py` | ✅ (existed) |
-| 2 | Agent permissions → cached in Router | `contextrouter/core/agent_config_cache.py` | ✅ |
+| 1 | ContextView: Agent permission profiles (model + RPC) | `cu/view/models.py`, `admin_service.py` | ✅ (existed) |
+| 2 | Agent permissions → cached in Router | `cu/router/core/agent_config_cache.py` | ✅ |
 | 3 | `_mint_access_token()` reads agent max perms, intersects | `cortex/runners/chat.py` | ✅ |
-| 4 | MCP tool: `update_agent_permissions` | `contextview/mcp/server.py` | ✅ (existed) |
+| 4 | MCP tool: `update_agent_permissions` | `cu/view/mcp/server.py` | ✅ (existed) |
 | 5 | Tests (14 tests: intersection, cache, invalidation) | `tests/test_agent_config_cache.py` | ✅ |
 
 ### 4.2 Memory & Traces: Admin Visibility [MEM-4 / TRC-2] ✅ DONE
@@ -230,10 +230,10 @@
 
 | # | Task | File | Status |
 |---|------|------|--------|
-| 1 | `DelegationChain`: mint_root, attenuate, verify (crypto chain) | `contextshield/delegation.py` (379 lines) | ✅ |
-| 2 | `PolicyEngine`: declarative rules, 5 condition types | `contextshield/policy.py` (273 lines) | ✅ |
-| 3 | `RevocationStore`: Redis-backed O(1) revocation + batch | `contextshield/revocation.py` (148 lines) | ✅ |
-| 4 | `KmsBackend`: Google Cloud KMS/HSM signing | `contextshield/signing/kms.py` | ✅ |
+| 1 | `DelegationChain`: mint_root, attenuate, verify (crypto chain) | `cu/shield/delegation.py` (379 lines) | ✅ |
+| 2 | `PolicyEngine`: declarative rules, 5 condition types | `cu/shield/policy.py` (273 lines) | ✅ |
+| 3 | `RevocationStore`: Redis-backed O(1) revocation + batch | `cu/shield/revocation.py` (148 lines) | ✅ |
+| 4 | `KmsBackend`: Google Cloud KMS/HSM signing | `cu/shield/signing/kms.py` | ✅ |
 | 5 | Tests: 14 delegation + 24 policy + 9 revocation = 47 | `tests/test_delegation.py` etc. | ✅ |
 | 6 | Full Shield suite: 180 tests pass | — | ✅ |
 

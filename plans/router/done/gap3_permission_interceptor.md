@@ -12,7 +12,7 @@ The GAP recorded that the Router lacked a gRPC-level interceptor and only checke
 
 The audit revealed that the interceptor is **already implemented and connected**:
 
-### `contextrouter/service/interceptors.py`
+### `cu/router/service/interceptors.py`
 
 ```python
 RPC_PERMISSION_MAP = {
@@ -29,7 +29,7 @@ class RouterPermissionInterceptor(ServicePermissionInterceptor):
     ...
 ```
 
-### `contextrouter/service/server.py`
+### `cu/router/service/server.py`
 
 ```python
 interceptors = list(get_security_interceptors())

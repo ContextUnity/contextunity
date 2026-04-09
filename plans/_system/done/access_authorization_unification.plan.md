@@ -101,7 +101,7 @@ Historical Problems Resolved:
 
 Canonical rule:
 
-- All authorization decisions must pass through one engine in `contextcore`.
+- All authorization decisions must pass through one engine in `cu.core`.
 - Service-local `AccessManager` duplicates must disappear.
 - Handlers, interceptors, Router tool wrappers, and worker/service helpers must not invent their own permission logic.
 
@@ -177,7 +177,7 @@ The model must distinguish:
 
 All runtime permission names must be centralized in:
 
-- [services/contextcore/src/contextcore/permissions/constants.py](/home/oleksii/Projects/contextunity/services/contextcore/src/contextcore/permissions/constants.py)
+- [services/cu/core/src/cu/core/permissions/constants.py](/home/oleksii/Projects/contextunity/services/cu/core/src/cu/core/permissions/constants.py)
 
 Rules:
 
@@ -226,7 +226,7 @@ Rules:
 
 ## Acceptance Criteria
 n
-- no duplicated `AccessManager` remains outside `contextcore`;
+- no duplicated `AccessManager` remains outside `cu.core`;
 - one canonical verified auth context exists and is used by all security-sensitive boundaries;
 - `TokenBuilder.attenuate()` enforces true capability narrowing;
 - gRPC and HTTP outbound propagation preserve actual narrowed token semantics;

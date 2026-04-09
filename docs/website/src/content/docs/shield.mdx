@@ -45,7 +45,7 @@ PII detection rules are loaded from `firewall/rules/pii.yaml` — no redeploymen
 Declarative attribute-based access control:
 
 ```python
-from contextshield import PolicyEngine, Policy
+from cu.shield import PolicyEngine, Policy
 
 engine = PolicyEngine()
 engine.add_policy(Policy(
@@ -61,7 +61,7 @@ result = engine.evaluate(token, resource="brain", action="read")
 Cryptographic permission attenuation for multi-hop calls:
 
 ```python
-from contextshield.delegation import DelegationChain
+from cu.shield.delegation import DelegationChain
 
 # Parent delegates subset of permissions to child
 chain = DelegationChain(parent_token)

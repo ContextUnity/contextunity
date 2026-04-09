@@ -7,19 +7,19 @@ todos:
   - id: secret-backend-protocol
     content: "Define SecretBackend Protocol with get, put, list, rotate, delete, history methods."
     status: done
-    notes: "Implemented in contextshield/secrets/backend.py"
+    notes: "Implemented in cu/shield/secrets/backend.py"
   - id: secret-models
     content: "Create SecretMeta, SecretValue, and SecretStoreConfig models."
     status: done
-    notes: "Implemented in contextshield/secrets/models.py"
+    notes: "Implemented in cu/shield/secrets/models.py"
   - id: env-store
     content: "Implement EnvSecretStore as an environment variable fallback."
     status: done
-    notes: "Implemented in contextshield/secrets/env_store.py"
+    notes: "Implemented in cu/shield/secrets/env_store.py"
   - id: secret-factory
     content: "Implement basic create_secret_backend factory."
     status: done
-    notes: "Implemented in contextshield/secrets/factory.py"
+    notes: "Implemented in cu/shield/secrets/factory.py"
 isProject: false
 ---
 

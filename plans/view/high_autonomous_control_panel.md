@@ -415,7 +415,7 @@ def trigger_job(request, job_key):
         return JsonResponse({"status": "completed", "result": result})
 
     # Temporal workflow trigger
-    from contextcore import WorkerClient
+    from cu.core import WorkerClient
     worker = WorkerClient()
     workflow_id = await worker.start_workflow(
         workflow_name=job["workflow"],
@@ -471,7 +471,7 @@ Security is enforced at the **data plane** (Brain's SQL layer), NOT in frontend 
 
 ### 5.3 ContextToken Already Supports This
 
-From `contextcore/tokens.py` (current implementation):
+From `cu/core/tokens.py` (current implementation):
 
 ```python
 @dataclass
@@ -495,7 +495,7 @@ class ContextToken:
 
 ### 5.4 Brain Already Enforces This
 
-From `contextbrain/service/interceptors.py` and `helpers.py`:
+From `cu/brain/service/interceptors.py` and `helpers.py`:
 
 ```python
 # interceptors.py
@@ -586,7 +586,7 @@ class ContextTokenMiddleware:
         User.profile stores: allowed_tenants, permissions
         SuperAdmin (is_superuser=True) gets empty allowed_tenants.
         """
-        from contextcore import TokenBuilder
+        from cu.core import TokenBuilder
 
         builder = TokenBuilder()
         if user.is_superuser:

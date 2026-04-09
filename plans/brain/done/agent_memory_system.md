@@ -85,7 +85,7 @@ Each graph accesses the domain it needs, but the **memory tools** are universal.
                                         (not Router, not agent tool)
 ```
 
-- Lives in `contextbrain/ingestion/rag/stages/cognee_kg.py` and `contextbrain/storage/graph/cognee.py`
+- Lives in `cu/brain/ingestion/rag/stages/cognee_kg.py` and `cu/brain/storage/graph/cognee.py`
 - Extracts entities and relations from unstructured text → persists as `knowledge_edges`
 - Enables **GraphRAG** at retrieval time (Router traverses the graph Brain built)
 - **Not an agent memory operation** — this is corpus ingestion, part of Semantic Memory layer
@@ -109,7 +109,7 @@ Cognee is stable and working. This plan doesn't change anything about it.
                   └── 7. Synthesis (LLM generation)
 ```
 
-- Lives in `contextrouter/modules/retrieval/rag/ranking.py` and `rerankers/`
+- Lives in `cu/router/modules/retrieval/rag/ranking.py` and `rerankers/`
 - **Not a tool** — internal pipeline step, invisible to agents
 - **Not a Brain operation** — Brain returns raw candidates, Router reranks
 - Config: `RERANKING_ENABLED=false` (off by default, optional cross-encoder)
@@ -164,12 +164,12 @@ Cognee is stable and working. This plan doesn't change anything about it.
 
 ```python
 # ❌ CURRENT — Router owns Redis directly
-from contextrouter.modules.providers.redis import RedisProvider
+from cu.router.modules.providers.redis import RedisProvider
 redis = RedisProvider(host="localhost")
 await redis.set("my_key", "value")
 
 # ✅ TARGET — Brain provides Working Memory via SDK
-from contextcore import BrainClient
+from cu.core import BrainClient
 brain = BrainClient(host="brain:50051")
 await brain.set_working_memory(tenant_id="contextmed", session_id="s1", key="prefs", value={"lang": "uk"})
 await brain.get_working_memory(tenant_id="contextmed", session_id="s1", key="prefs")
@@ -378,7 +378,7 @@ Token is minted at the gRPC boundary in `dispatcher_service.py` and flows throug
 Brain exposes LangChain `@tool`-decorated functions that agents pick up via `discover_all_tools()`:
 
 ```python
-# contextrouter/modules/tools/brain_memory_tools.py
+# cu/router/modules/tools/brain_memory_tools.py
 
 @tool
 async def remember_fact(
@@ -541,7 +541,7 @@ CREATE INDEX IF NOT EXISTS agent_traces_status_idx ON agent_traces (status);
 
 ### 5.2 Migration Strategy
 
-Brain uses Alembic migrations (`services/contextbrain/migrations/`).
+Brain uses Alembic migrations (`services/cu/brain/migrations/`).
 New migration: `0007_agent_traces.py`
 
 ```python
@@ -686,7 +686,7 @@ rpc GetTraces(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
 ## 7. BrainClient SDK — New MemoryMixin
 
 ```python
-# contextcore/sdk/brain/memory.py
+# cu/core/sdk/brain/memory.py
 
 class MemoryMixin:
     """Mixin for episodic, entity, and working memory operations."""
@@ -835,7 +835,7 @@ agent_traces.id (UUID) == langfuse trace_id
 ### Phase 1: SDK Gap Fix + Schema Fix (Day 1)
 - [ ] Migration `0007a`: Add `agent_traces` table
 - [ ] Migration `0007b`: Add `tenant_id` to `user_facts`, fix PK
-- [ ] Create `contextcore/sdk/brain/memory.py` with `MemoryMixin`
+- [ ] Create `cu/core/sdk/brain/memory.py` with `MemoryMixin`
 - [ ] Add `add_episode()`, `get_recent_episodes()`, `upsert_fact()`, `get_user_facts()` (gRPC + local)
 - [ ] Update `BrainClient` class to include `MemoryMixin`
 - [ ] Add `GetRecentEpisodes` and `GetUserFacts` RPCs to `brain.proto`
@@ -846,10 +846,10 @@ agent_traces.id (UUID) == langfuse trace_id
 - [ ] Tests for all new SDK methods
 
 ### Phase 2: Memory Tools + Traces (Day 2)
-- [ ] Create `contextrouter/modules/tools/brain_memory_tools.py`
+- [ ] Create `cu/router/modules/tools/brain_memory_tools.py`
 - [ ] Four tools: `remember_fact`, `recall_facts`, `save_conversation_note`, `recall_history`
 - [ ] Auto-register in `discover_all_tools()`
-- [ ] Create `contextcore/sdk/brain/traces.py` with `TraceMixin`
+- [ ] Create `cu/core/sdk/brain/traces.py` with `TraceMixin`
 - [ ] Add `LogTrace` and `GetTraces` RPCs
 - [ ] Wire trace logging into chat runners
 

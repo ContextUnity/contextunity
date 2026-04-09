@@ -161,9 +161,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextcore import get_context_unit_logger
-from contextcore.sdk.context_unit import ContextUnit
-from contextrouter.cortex.runners.dispatcher import invoke_dispatcher
+from cu.core import get_context_unit_logger
+from cu.core.sdk.context_unit import ContextUnit
+from cu.router.cortex.runners.dispatcher import invoke_dispatcher
 
 from .models import OpenFangRequest, OpenFangResponse
 
@@ -267,7 +267,7 @@ from __future__ import annotations
 
 import os
 
-from contextcore import get_context_unit_logger
+from cu.core import get_context_unit_logger
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -339,8 +339,8 @@ from __future__ import annotations
 
 import asyncio
 
-from contextcore import get_context_unit_logger
-from contextrouter.core.plugins import PluginContext
+from cu.core import get_context_unit_logger
+from cu.router.core.plugins import PluginContext
 
 logger = get_context_unit_logger(__name__)
 
@@ -460,7 +460,7 @@ def test_request_validation():
 # tests/test_bridge.py
 async def test_contextunit_provenance():
     """Verify ContextUnit is created with correct provenance."""
-    from contextcore.sdk.context_unit import ContextUnit
+    from cu.core.sdk.context_unit import ContextUnit
 
     unit = ContextUnit(
         payload={"message": "test"},
@@ -552,7 +552,7 @@ def test_invoke_endpoint(mock_dispatcher):
 
 ## dependencies
 
-The plugin requires `fastapi` and `uvicorn` at runtime. These should be added as optional dependencies in `contextrouter`'s `pyproject.toml`:
+The plugin requires `fastapi` and `uvicorn` at runtime. These should be added as optional dependencies in `cu.router`'s `pyproject.toml`:
 
 ```toml
 [project.optional-dependencies]

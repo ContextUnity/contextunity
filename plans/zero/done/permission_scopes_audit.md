@@ -18,7 +18,7 @@ ContextZero's core pipeline is complete (anonymize/deanonymize, persona engine, 
 
 ### tasks
 
-1. Add `ZERO_DEANONYMIZE = "zero:deanonymize"` to `Permissions` class in `contextcore/permissions.py`
+1. Add `ZERO_DEANONYMIZE = "zero:deanonymize"` to `Permissions` class in `cu/core/permissions.py`
 2. Add `ZERO_CHECK_PII = "zero:check_pii"` for the PII scanning RPC
 3. Add `ZERO_AUDIT = "zero:audit"` for audit trail access
 4. Add all to `DEFAULT_PERMISSIONS` and `NAMESPACE_PROFILES` (admin+system)
@@ -33,10 +33,10 @@ ContextZero's core pipeline is complete (anonymize/deanonymize, persona engine, 
 
 ### files to modify
 
-- `services/contextcore/src/contextcore/permissions.py` — add permissions
-- `services/contextzero/src/contextzero/service/__init__.py` — add interceptor/checks
-- `services/contextcore/tests/test_permissions.py` — new permission tests
-- `services/contextzero/tests/` — enforcement tests
+- `services/cu/core/src/cu/core/permissions.py` — add permissions
+- `services/cu/zero/src/cu/zero/service/__init__.py` — add interceptor/checks
+- `services/cu/core/tests/test_permissions.py` — new permission tests
+- `services/cu/zero/tests/` — enforcement tests
 
 ## 2. audit provenance in traces
 
@@ -53,7 +53,7 @@ ContextZero's core pipeline is complete (anonymize/deanonymize, persona engine, 
 
 ### files to modify
 
-- `services/contextzero/src/contextzero/graph.py` — audit_node enrichment
+- `services/cu/zero/src/cu/zero/graph.py` — audit_node enrichment
 
 ## 3. voice morphing (future — not started)
 

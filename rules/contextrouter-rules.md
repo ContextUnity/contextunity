@@ -20,10 +20,10 @@ You are the **AI Gateway Router**. Orchestrate communication between users and L
    - `cortex/graphs`: LangGraph agents.
 
 ## ContextUnit Protocol (MANDATORY)
-All data crossing module boundaries MUST use ContextUnit from `contextcore`:
+All data crossing module boundaries MUST use ContextUnit from `cu.core`:
 
 ```python
-from contextcore import ContextUnit, ContextToken
+from cu.core import ContextUnit, ContextToken
 
 unit = ContextUnit(
     payload={"query": "..."},
@@ -52,7 +52,7 @@ model = model_registry.get_llm_with_fallback(
 
 ```python
 # ❌ FORBIDDEN - Direct provider imports in cortex/graphs/
-from contextrouter.modules.models.llm.openai import OpenAILLM  # NO!
+from cu.router.modules.models.llm.openai import OpenAILLM  # NO!
 
 # ❌ FORBIDDEN - Hardcoded fallback lists
 fallback_keys=["gpt-4o", "claude-sonnet"]  # NO! Use config.models.fallback_llms
@@ -93,7 +93,7 @@ else:
 
 ## Directory Structure
 ```text
-src/contextrouter/
+src/cu/router/
 ├── core/                # Kernel: registry, ContextToken, config
 ├── cortex/              # AI Agents & Graph Orchestration
 │   ├── graphs/          # LangGraph agents

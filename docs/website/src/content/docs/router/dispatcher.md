@@ -54,7 +54,7 @@ As detailed in the [Security Integration](../../core/security/) guide, the Route
 When ContextShield is configured as the Enterprise AI Firewall, Router delegates security checks via a gRPC `Scan` call in `service/shield_check.py`. In the Open Source version, this module fails-open and permits request execution directly.
 
 ```python
-from contextrouter.service.shield_check import check_user_input
+from cu.router.service.shield_check import check_user_input
 
 # Scan input for prompt injection and jailbreaks via ContextShield
 scan_result = await check_user_input(

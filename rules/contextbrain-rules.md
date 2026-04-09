@@ -19,7 +19,7 @@ ContextBrain is the intelligence hub. It manages long-term memory, knowledge ret
 Brain uses a modular schema system. Only install what you need:
 
 ```python
-from contextbrain.storage.postgres.schema import build_schema_sql
+from cu.brain.storage.postgres.schema import build_schema_sql
 
 # Core only (knowledge nodes, edges, episodes, user_facts)
 statements = build_schema_sql(vector_dim=1536)
@@ -69,7 +69,7 @@ Brain supports multiple embedding backends:
 
 ### SDK Usage (Recommended)
 ```python
-from contextcore import BrainClient
+from cu.core import BrainClient
 
 client = BrainClient(host="localhost:50051")
 await client.search(tenant_id="abc", query_text="...")
@@ -80,7 +80,7 @@ await client.upsert_news_item(tenant_id="abc", url="...", headline="...")
 1. Add to `brain.proto`: `rpc NewMethod(ContextUnit) returns (ContextUnit);`
 2. Create Pydantic model in `payloads.py`
 3. Implement in `service.py` with payload validation
-4. **Add SDK method** to `contextcore/sdk.py`
+4. **Add SDK method** to `cu/core/sdk.py`
 
 ## Constraints
 - **Multi-Tenant Isolation**: Data must be strictly partitioned by `tenant_id`.

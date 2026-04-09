@@ -145,7 +145,7 @@ python -m contextworker.schedules pause gardener-every-5min-myproject
 ### Worker (infrastructure only)
 
 ```
-contextworker/src/contextworker/
+cu/worker/src/cu/worker/
 ├── __init__.py
 ├── __main__.py         # CLI entry point
 ├── schedules.py        # Schedule management CLI
@@ -166,7 +166,7 @@ contextworker/src/contextworker/
 ### Commerce (modules)
 
 ```
-contextcommerce/src/modules/
+cu/commerce/src/modules/
 ├── __init__.py         # register_all()
 │
 ├── harvester/

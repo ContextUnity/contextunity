@@ -33,7 +33,7 @@ Execution sequencing is covered in:
 
 Keep the shared-brain constraint: **contextrouter stays project-agnostic and transport-free**.
 
-- `contextrouter` **owns**:
+- `cu.router` **owns**:
   - the `MemoryManager` *interface* and typed inputs/outputs used by graph nodes/prompt assembly
   - logic for assembling a **context block** from returned memory records (formatting + truncation)
 - `apps/api` **owns**:

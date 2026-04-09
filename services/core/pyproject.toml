@@ -27,7 +27,7 @@ dependencies = [
 Homepage = "https://contextcore.dev"
 Documentation = "https://contextcore.dev"
 Repository = "https://github.com/ContextUnity/contextcore"
-Issues = "https://github.com/ContextUnity/contextcore/issues"
+Issues = "https://github.com/ContextUnity/cu/core/issues"
 
 [project.optional-dependencies]
 dev = [

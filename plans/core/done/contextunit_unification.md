@@ -41,29 +41,29 @@ Eliminate domain-specific protobuf messages (`SearchRequest`, `NewsPost`, etc.) 
 
 ### Phase 1: ContextCore (Foundation) ✅ DONE
 
-- [x] `contextcore/protos/context_unit.proto` — restored
-- [x] `contextcore/protos/brain.proto` — simplified to ContextUnit only
-- [x] `contextcore/protos/commerce.proto` — simplified to ContextUnit only
-- [x] `contextcore/protos/worker.proto` — restored with ContextUnit
-- [x] `contextcore/protos/router.proto` — simplified to ContextUnit only
+- [x] `cu/core/protos/context_unit.proto` — restored
+- [x] `cu/core/protos/brain.proto` — simplified to ContextUnit only
+- [x] `cu/core/protos/commerce.proto` — simplified to ContextUnit only
+- [x] `cu/core/protos/worker.proto` — restored with ContextUnit
+- [x] `cu/core/protos/router.proto` — simplified to ContextUnit only
 - [x] Regenerated pb2 files
 - [x] Fixed imports in pb2_grpc.py files
 - [x] Updated `__init__.py` to export proto modules
 
 ### Phase 2: ContextBrain (Server) ✅ DONE
 
-- [x] `contextbrain/src/contextbrain/payloads.py` — NEW, Pydantic validation models
-- [x] `contextbrain/src/contextbrain/service.py` — rewritten with ContextUnit protocol
+- [x] `cu/brain/src/cu/brain/payloads.py` — NEW, Pydantic validation models
+- [x] `cu/brain/src/cu/brain/service.py` — rewritten with ContextUnit protocol
   - All RPC methods now use ContextUnit input/output
   - Pydantic payload validation
   - Proper provenance tracking
 
 ### Phase 3: ContextRouter (Client) ✅ DONE
 
-- [x] `contextrouter/modules/providers/storage/brain.py` — updated to ContextUnit
-- [x] `contextrouter/cortex/graphs/news_engine/harvest/steps.py` — updated
-- [x] `contextrouter/cortex/graphs/news_engine/archivist/steps.py` — updated
-- [x] `contextrouter/cortex/graphs/news_engine/agents/generation.py` — updated
+- [x] `cu/router/modules/providers/storage/brain.py` — updated to ContextUnit
+- [x] `cu/router/cortex/graphs/news_engine/harvest/steps.py` — updated
+- [x] `cu/router/cortex/graphs/news_engine/archivist/steps.py` — updated
+- [x] `cu/router/cortex/graphs/news_engine/agents/generation.py` — updated
 
 ### Phase 4: ContextWorker ✅ Already using ContextUnit
 
@@ -71,7 +71,7 @@ Worker was already using ContextUnit for StartWorkflow. No changes needed.
 
 ### Phase 5: SDK Update ✅ DONE
 
-- [x] `contextcore/src/contextcore/sdk.py`
+- [x] `cu/core/src/cu/core/sdk.py`
   - Updated BrainClient to use ContextUnit protocol
   - Updated WorkerClient to use ContextUnit protocol
   - Removed all domain-specific proto message usage
@@ -91,18 +91,18 @@ Worker was already using ContextUnit for StartWorkflow. No changes needed.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `contextcore/protos/context_unit.proto` | ✅ Created | Universal data contract |
-| `contextcore/protos/brain.proto` | ✅ Updated | ContextUnit-only RPC |
-| `contextcore/protos/commerce.proto` | ✅ Updated | ContextUnit-only RPC |
-| `contextcore/protos/worker.proto` | ✅ Created | ContextUnit-only RPC |
-| `contextcore/protos/router.proto` | ✅ Updated | ContextUnit-only RPC |
-| `contextcore/src/contextcore/__init__.py` | ✅ Updated | Export proto modules |
-| `contextbrain/src/contextbrain/payloads.py` | ✅ Created | Pydantic validators |
-| `contextbrain/src/contextbrain/service.py` | ✅ Rewritten | Full ContextUnit protocol |
-| `contextrouter/.../brain.py` | ✅ Updated | ContextUnit client |
-| `contextrouter/.../generation.py` | ✅ Updated | ContextUnit calls |
-| `contextrouter/.../archivist/steps.py` | ✅ Updated | ContextUnit calls |
-| `contextrouter/.../harvest/steps.py` | ✅ Updated | ContextUnit calls |
+| `cu/core/protos/context_unit.proto` | ✅ Created | Universal data contract |
+| `cu/core/protos/brain.proto` | ✅ Updated | ContextUnit-only RPC |
+| `cu/core/protos/commerce.proto` | ✅ Updated | ContextUnit-only RPC |
+| `cu/core/protos/worker.proto` | ✅ Created | ContextUnit-only RPC |
+| `cu/core/protos/router.proto` | ✅ Updated | ContextUnit-only RPC |
+| `cu/core/src/cu/core/__init__.py` | ✅ Updated | Export proto modules |
+| `cu/brain/src/cu/brain/payloads.py` | ✅ Created | Pydantic validators |
+| `cu/brain/src/cu/brain/service.py` | ✅ Rewritten | Full ContextUnit protocol |
+| `cu/router/.../brain.py` | ✅ Updated | ContextUnit client |
+| `cu/router/.../generation.py` | ✅ Updated | ContextUnit calls |
+| `cu/router/.../archivist/steps.py` | ✅ Updated | ContextUnit calls |
+| `cu/router/.../harvest/steps.py` | ✅ Updated | ContextUnit calls |
 
 ---
 
@@ -116,7 +116,7 @@ Worker was already using ContextUnit for StartWorkflow. No changes needed.
 
 ## Next Steps
 
-1. Update `contextcore/sdk.py` to align with new proto
+1. Update `cu/core/sdk.py` to align with new proto
 2. Run Pink Pony pipeline to verify integration
 3. Update documentation
 4. Create new Knowledge Item for ContextUnit protocol

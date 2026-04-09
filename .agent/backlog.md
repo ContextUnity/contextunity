@@ -20,7 +20,7 @@ Suggested fix: ...
 
 ## Tech Debt: Duplicate AccessManager class (Brain ↔ Router)
 Date discovered: 2026-03-18
-Location: services/contextbrain/src/contextbrain/core/tokens.py:67, services/contextrouter/src/contextrouter/core/tokens.py:68
+Location: services/cu/brain/src/cu/brain/core/tokens.py:67, services/cu/router/src/cu/router/core/tokens.py:68
 Priority: low
 Status: won't fix
 Description: Near-identical AccessManager dataclass in both services; both delegate to TokenBuilder. Logic is ~95% shared. However, AccessManager depends on service-specific `config.security.policies` — pulling it into contextcore would violate Core's "zero business logic" rule. ~80 lines of stable, rarely-changing code. Acceptable duplication.

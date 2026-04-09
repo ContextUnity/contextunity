@@ -41,7 +41,7 @@ service WorkerService {
 Routes to appropriate Temporal workflow by `workflow_type`:
 
 ```python
-from contextcore import ContextUnit
+from cu.core import ContextUnit
 
 unit = ContextUnit(
     payload={
@@ -64,7 +64,7 @@ Query workflow execution status by `workflow_id`.
 To keep the Worker codebase decoupled and clean, it uses a modular registry. You don't dump all your code into a massive `tasks.py` file. Instead, domain-specific plugins (like `commerce` or `medical`) register their temporal workflows and activities dynamically at boot.
 
 ```python
-from contextworker.core.registry import WorkerRegistry, ModuleConfig
+from cu.worker.core.registry import WorkerRegistry, ModuleConfig
 
 # Commerce module registers its workflows
 registry = WorkerRegistry()

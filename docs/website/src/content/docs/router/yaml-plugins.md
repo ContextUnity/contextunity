@@ -28,7 +28,7 @@ Instead, a plugin acts upon a `PluginContext` injected at startup. If a plugin a
 
 ## Loading Sequence
 
-1. During bootstrap (via the SDK or CLI), `contextrouter` scans its designated `./plugins/` directory recursively.
+1. During bootstrap (via the SDK or CLI), `cu.router` scans its designated `./plugins/` directory recursively.
 2. It parses the `plugin.yaml` manifest, validating the schema via Pydantic.
 3. If requirements match and valid capabilities are requested, it negotiates a `PluginContext`.
 4. It calls the conventional `on_load(ctx)` hook inside the plugin's `entry_point`.

@@ -107,7 +107,7 @@ schedule:
 ### 1.3 DSL Parser
 
 ```python
-# contextworkshop/compiler/parser.py
+# cu/workshop/compiler/parser.py
 """Parse Workshop Blueprint YAML into structured Pipeline model."""
 
 from pydantic import BaseModel, Field
@@ -198,7 +198,7 @@ Output Directory:
 Each stage type has a code generation template:
 
 ```python
-# contextworkshop/compiler/templates/source_imap.py
+# cu/workshop/compiler/templates/source_imap.py
 TEMPLATE = """
 from temporalio import activity
 
@@ -234,7 +234,7 @@ async def ingest_{name}(config: dict) -> list[dict]:
 ### 2.3 Compiler Agent Graph
 
 ```python
-# contextworkshop/compiler/agent.py
+# cu/workshop/compiler/agent.py
 """The AI-Compiler: translates Pipeline DSL → working code."""
 
 from langgraph.graph import StateGraph
@@ -276,7 +276,7 @@ def build_compiler_graph() -> StateGraph:
 ### 3.1 Temporal Workflow: `DeployPipelineWorkflow`
 
 ```python
-# contextworker/workflows/deploy_pipeline.py
+# cu/worker/workflows/deploy_pipeline.py
 from temporalio import workflow
 
 @workflow.defn
@@ -383,8 +383,8 @@ python -m contextworkshop destroy email-processor --tenant agency-x
 ## 5. Directory Structure
 
 ```
-services/contextworkshop/
-├── src/contextworkshop/
+services/cu/workshop/
+├── src/cu/workshop/
 │   ├── __init__.py
 │   ├── __main__.py              # CLI entry point
 │   ├── config.py                # WorkshopConfig
@@ -491,7 +491,7 @@ services/contextworkshop/
 - [ ] 5.3 Implement `pulumi_preview` and `pulumi_up` activities
 - [ ] 5.4 Implement `health_check_deployed_pipeline` activity
 - [ ] 5.5 Wire deployment engine into Workshop CLI and MCP
-- Files: `deploy/*.py`, `contextworker/workflows/deploy_pipeline.py`
+- Files: `deploy/*.py`, `cu/worker/workflows/deploy_pipeline.py`
 - Depends on: Phase 4
 
 ### Phase 6: Visual Editor (Future — 2-4 weeks after backend)

@@ -30,8 +30,8 @@ External projects connect to the Router which acts purely as a "Cognition Provid
 ### Client-Side Implementation
 
 ```python
-from contextcore import ContextUnit, create_channel_sync, context_unit_pb2
-from contextcore import router_pb2_grpc
+from cu.core import ContextUnit, create_channel_sync, context_unit_pb2
+from cu.core import router_pb2_grpc
 
 async def tool_executor():
     channel = create_channel_sync("router:50052")
@@ -54,7 +54,7 @@ async def tool_executor():
 Tools are registered via the `ToolFactory`:
 
 ```python
-from contextrouter.service.tool_factory import ToolFactory
+from cu.router.service.tool_factory import ToolFactory
 
 factory = ToolFactory(config)
 tools = factory.build_tools(agent_config)

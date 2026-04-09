@@ -43,7 +43,7 @@ The current `ContextBrain/journal.py` code contains a `reflections` table runnin
 ## 🛠️ Implementation Plan
 
 ### Phase 1: Integrate `DuckDB` into ContextRouter Tools
-- [ ] Write a `DuckDBAnalyticalTool` inside the `contextrouter/modules/tools/` directory.
+- [ ] Write a `DuckDBAnalyticalTool` inside the `cu/router/modules/tools/` directory.
 - [ ] Bind this tool to specific agents in their `AgentConfig` (especially for the CONTEXTMED project).
 - [ ] Train the LLM (update system prompts) to generate valid DuckDB SQL queries against connected `.parquet`/`.csv` datasets.
 - [ ] Write tests ensuring destructive queries (DROP, DELETE, INSERT) are blocked, or enforce a strict READ ONLY mode on the connection.

@@ -17,7 +17,7 @@ ContextUnity defines a **100% native systemd** deployment pipeline managed neutr
 ContextUnity horizontal scalability pivots directly from native Linux templates `@`:
 
 ```ini
-ExecStart=/opt/contextunity/services/contextbrain/uv run python -m contextbrain
+ExecStart=/opt/contextunity/services/cu/brain/uv run python -m contextbrain
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30

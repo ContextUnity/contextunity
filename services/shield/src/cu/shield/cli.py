@@ -236,7 +236,7 @@ def cmd_create_view(args: argparse.Namespace) -> None:
         print(f"   Key ID (kid):    {record.kid}")
         print(f"   Permissions:     {', '.join(permissions)}")
         if record.hmac_secret:
-            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO CONTEXTVIEW .env AS CU_PROJECT_SECRET")
+            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO cu.view .env AS CU_PROJECT_SECRET")
 
     except ValueError as e:
         print(f"❌ Error: {e}")

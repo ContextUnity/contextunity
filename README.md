@@ -7,16 +7,16 @@
 ```
 contextunity/
 ├── services/               # Core services (uv workspace members)
-│   ├── contextcore/        # The Kernel — shared types, gRPC contracts, tokens
-│   ├── contextbrain/       # Knowledge — vector store, graph, memory
-│   ├── contextrouter/      # Reasoning — AI gateway, agent orchestrator, RAG
-│   ├── contextcommerce/    # Domain — PIM, commerce agents
-│   ├── contextworker/      # Action — Temporal job runner
-│   ├── contextshield/      # Security — firewall, PII masking
-│   ├── contextzero/        # Privacy — anonymization, personas
-│   ├── contextview/        # Frontend — real-time AI interface
+│   ├── cu/core/        # The Kernel — shared types, gRPC contracts, tokens
+│   ├── cu/brain/       # Knowledge — vector store, graph, memory
+│   ├── cu/router/      # Reasoning — AI gateway, agent orchestrator, RAG
+│   ├── cu/commerce/    # Domain — PIM, commerce agents
+│   ├── cu/worker/      # Action — Temporal job runner
+│   ├── cu/shield/      # Security — firewall, PII masking
+│   ├── cu/zero/        # Privacy — anonymization, personas
+│   ├── cu/view/        # Frontend — real-time AI interface
 │   ├── contextspatial/     # Immersive — VR/AR, spatial data
-│   └── contextworkshop/    # IDE — visual agent builder
+│   └── cu/workshop/    # IDE — visual agent builder
 ├── docs/                   # Doc sites (Astro) + ecosystem .md; landing: docs/unity/; service ref: services/*/*-fulldoc.md
 ├── plans/                  # All implementation plans (by theme); see plans/readme.md
 ├── tests/                  # Integration tests
@@ -71,7 +71,7 @@ Services provide infrastructure, protocols, and AI capabilities.
 ## Communication Protocol
 
 All services communicate via **gRPC** using the **ContextUnit** protocol.
-Proto definitions: `services/contextcore/protos/`
+Proto definitions: `services/cu/core/protos/`
 
 ## License
 

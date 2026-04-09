@@ -109,7 +109,7 @@ Router creates traces in Langfuse ─── works, but:
 | `reflect_interaction` | `rag_retrieval/reflect.py` | Creates MemoryManager without token, hardcodes tenant_id | Read `state["access_token"]`, pass to MemoryManager |
 | `fetch_memory` | `rag_retrieval/memory.py` | Creates MemoryManager without token | Read `state["access_token"]`, extract tenant_id from token |
 | `MemoryManager` | `core/memory.py` | BrainClient has no token parameter | Add `token` parameter, pass via gRPC metadata |
-| `BrainClient` SDK | `contextcore/sdk/brain/*` | No token propagation to gRPC calls | Add `metadata` param with authorization header |
+| `BrainClient` SDK | `cu/core/sdk/brain/*` | No token propagation to gRPC calls | Add `metadata` param with authorization header |
 | `brain_memory_tools.py` | `modules/tools/brain_memory_tools.py` | Tools don't use access_token from runtime context | Use `get_current_access_token()` |
 | `ToolEventCallbackHandler` | `cortex/callbacks/tool_handler.py` | Tool calls collected but never included in trace | Wire into reflect's trace data |
 
@@ -423,12 +423,12 @@ async def reflect_interaction(state: AgentState) -> dict:
 
 ### 6.1 Current State
 
-`contextshield/audit.py` has `AuditTrail` → writes JSON-lines to file:
+`cu/shield/audit.py` has `AuditTrail` → writes JSON-lines to file:
 - `AuditEventType`: SHIELD_CHECK, TOKEN_MINT, POLICY_DENY, PII_MASK, etc.
 - Phase 2 (planned): ClickHouse export
 - Phase 3 (planned): S3/R2 archival
 
-`contextshield/telemetry.py` has OpenTelemetry spans for Shield operations.
+`cu/shield/telemetry.py` has OpenTelemetry spans for Shield operations.
 
 ### 6.2 How Shield Feeds Into Traces
 

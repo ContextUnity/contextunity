@@ -27,7 +27,7 @@ class PostgresKnowledgeStore(
 ## Upserting Knowledge
 
 ```python
-from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from cu.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
 
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 

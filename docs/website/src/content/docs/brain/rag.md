@@ -36,7 +36,7 @@ Results from both paths are merged and reranked.
 
 ## Ingestion
 
-The ingestion pipeline in `contextbrain/ingestion/rag/` handles:
+The ingestion pipeline in `cu/brain/ingestion/rag/` handles:
 
 1. **Document processing** — split, chunk, clean
 2. **Embedding generation** — via configured embedder (OpenAI or local)
@@ -48,7 +48,7 @@ The ingestion pipeline in `contextbrain/ingestion/rag/` handles:
 Brain also supports a specialised news engine:
 
 ```python
-from contextcore import ContextUnit, context_unit_pb2
+from cu.core import ContextUnit, context_unit_pb2
 
 # Store news fact
 unit = ContextUnit(payload={

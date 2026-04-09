@@ -34,7 +34,7 @@ Curly brace tags **MUST** be on a single line. Many code formatters (like Pretti
 
 **Detection:**
 ```bash
-cd services/contextview
+cd services/view
 python3 -c "
 import re, glob
 for fpath in glob.glob('src/templates/dashboard/*.html'):
@@ -193,7 +193,7 @@ Run this after ANY template change to verify all templates compile:
 
 ```bash
 # For ContextView:
-cd services/contextview && uv run python -c "
+cd services/view && uv run python -c "
 import django, os
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 django.setup()
@@ -244,6 +244,6 @@ for t in ['base.html', 'chat/index.html', 'dashboard/index.html']:
 
 | File | Purpose |
 |------|---------|
-| `services/contextview/src/templates/` | ContextView dashboard templates |
+| `services/cu/view/src/templates/` | ContextView dashboard templates |
 | `cu-projects/contextmed/src/templates/` | CONTEXTMED/ContextMed templates |
 | `*/templatetags/` | Custom filters including `|eq:` |

@@ -58,7 +58,7 @@ dependencies = [
 Homepage = "https://contextcommerce.dev"
 Documentation = "https://contextcommerce.dev"
 Repository = "https://github.com/ContextUnity/contextcommerce"
-Issues = "https://github.com/ContextUnity/contextcommerce/issues"
+Issues = "https://github.com/ContextUnity/cu/commerce/issues"
 
 [project.optional-dependencies]
 dev = [

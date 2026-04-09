@@ -160,7 +160,7 @@ unit = ContextUnit(
 ### Router Tools
 
 ```python
-# contextrouter/modules/tools/spatial_tools.py
+# cu/router/modules/tools/spatial_tools.py
 @tool
 async def find_nearby(
     latitude: float,

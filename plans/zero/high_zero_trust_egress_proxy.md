@@ -179,7 +179,7 @@ async def fetch_secret_node(state: ZeroState) -> dict[str, Any]:
     secret_path = f"{tenant_id}/api_keys/{provider}"
 
     try:
-        from contextcore.sdk.clients.shield import ShieldClient
+        from cu.core.sdk.clients.shield import ShieldClient
 
         shield = ShieldClient()
         secret = await shield.get_secret(
@@ -527,7 +527,7 @@ def _create_egress_tool(
     tenant_id = config.get("tenant_id", config.get("project_id", ""))
 
     def egress_executor(**kwargs: Any) -> dict[str, Any]:
-        from contextcore.sdk.clients.zero import ZeroClient
+        from cu.core.sdk.clients.zero import ZeroClient
 
         client = ZeroClient()
         result = client.egress(
@@ -604,7 +604,7 @@ The API key is stored in Shield's vault at `{tenant}/api_keys/telegram`, `{tenan
 ContextZero needs `httpx` for async HTTP calls:
 
 ```toml
-# contextzero/pyproject.toml — add to [project.dependencies]
+# cu/zero/pyproject.toml — add to [project.dependencies]
 "httpx>=0.27.0",
 ```
 

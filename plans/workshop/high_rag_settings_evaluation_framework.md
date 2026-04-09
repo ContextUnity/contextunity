@@ -13,16 +13,16 @@ We need a **repeatable evaluation framework** that:
 ## Current State (Repo Reality)
 
 - RAG runtime settings are centralized and enforce bounded ranges:
-  - `services/contextrouter/src/contextrouter/modules/retrieval/rag/settings.py` (`RagRetrievalSettings`, `use_runtime_settings(...)`)
-  - `services/contextrouter/src/contextrouter/modules/retrieval/rag/types.py` (`RuntimeRagSettings`)
-  - `services/contextrouter/src/contextrouter/modules/retrieval/rag/runtime.py` (ContextVar-based runtime override)
+  - `services/cu/router/src/cu/router/modules/retrieval/rag/settings.py` (`RagRetrievalSettings`, `use_runtime_settings(...)`)
+  - `services/cu/router/src/cu/router/modules/retrieval/rag/types.py` (`RuntimeRagSettings`)
+  - `services/cu/router/src/cu/router/modules/retrieval/rag/runtime.py` (ContextVar-based runtime override)
 - Retrieval behavior depends on settings:
   - `general_retrieval_enabled`, `general_retrieval_initial_count`, `general_retrieval_final_count`
   - per-source caps: `max_books`, `max_videos`, `max_qa`, `max_knowledge` (note: `max_knowledge` is config/env today, not in `RuntimeRagSettings`)
   - generation settings: `model_name`, `temperature`, `max_output_tokens`
 - Retrieval orchestration and reranking live in:
-  - `services/contextrouter/src/contextrouter/modules/retrieval/`
-  - Chat runner: `services/contextrouter/src/contextrouter/cortex/runners/chat.py`
+  - `services/cu/router/src/cu/router/modules/retrieval/`
+  - Chat runner: `services/cu/router/src/cu/router/cortex/runners/chat.py`
 
 ## Security-by-Design Invariants (MANDATORY)
 
@@ -112,7 +112,7 @@ Additional knobs (later):
 
 ### Proposed Locations (Minimal Coupling)
 
-- New module: `services/contextworkshop/src/contextworkshop/evals/`
+- New module: `services/cu/workshop/src/cu/workshop/evals/`
   - `cases/` (eval sets)
   - `variants.py` (generation + validation)
   - `runner.py` (exec + caching)
@@ -150,13 +150,13 @@ To support the queries above and integrate results into sweep reports, implement
 - Writing/updating prompts in Langfuse (MCP already covers that scope).
 
 **Proposed locations**:
-- `services/contextworkshop/src/contextworkshop/modules/tools/langfuse_query/`
+- `services/cu/workshop/src/cu/workshop/modules/tools/langfuse_query/`
   - `cli.py` (argparse/typer)
   - `client.py` (Langfuse API wrapper; pagination + retries)
   - `query.py` (query schema + validation)
   - `aggregate.py` (grouping + bucketing)
   - `render.py` (markdown/json outputs)
-- `services/contextworkshop/tests/unit/test_langfuse_query_*.py`
+- `services/cu/workshop/tests/unit/test_langfuse_query_*.py`
 
 **Conventions**:
 - Tags (stable, low-cardinality):
@@ -265,7 +265,7 @@ To support the queries above and integrate results into sweep reports, implement
   - stable variant ordering + seeded random generation
   - cached runs and explicit run metadata (git SHA, model versions, timestamps)
 - **Contract-driven settings**: variants must be validated against `RuntimeRagSettings` and config bounds (no ad-hoc keys).
-- **Separation of concerns**: framework lives in `services/contextrouter` and does not import `apps/api`.
+- **Separation of concerns**: framework lives in `services/router` and does not import `apps/api`.
  - **Langfuse access**: use API/SDK for trace analytics; MCP is prompt-management-only for now.
 
 ## Testing Strategy

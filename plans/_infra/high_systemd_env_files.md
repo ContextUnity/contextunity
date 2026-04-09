@@ -36,7 +36,7 @@ Description=ContextRouter Service
 [Service]
 User=contextunity
 Group=contextunity
-WorkingDirectory=/opt/contextunity/services/contextrouter
+WorkingDirectory=/opt/contextunity/services/router
 # Systemd reads this file as ROOT before dropping privileges!
 EnvironmentFile=/etc/contextunity/services/router.env
 ExecStart=/opt/contextunity/.venv/bin/python -m contextrouter.serve

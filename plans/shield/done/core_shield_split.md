@@ -56,15 +56,15 @@ Split security into two tiers:
 contextcore discovers shield backends at runtime via entry points:
 
 ```python
-# contextcore/signing.py — stays in core
+# cu.core/signing.py — stays in core
 def get_signing_backend(config: SharedSecurityConfig) -> SigningBackend | None:
     """Get signing backend. Returns None if security disabled."""
     if not config.enabled:
         return None
 
-    # Try importing from contextshield (Pro)
+    # Try importing from cu.shield (Pro)
     try:
-        from contextshield.signing import create_backend
+        from cu.shield.signing import create_backend
         return create_backend(config)
     except ImportError:
         import logging
@@ -78,14 +78,14 @@ def get_signing_backend(config: SharedSecurityConfig) -> SigningBackend | None:
 ## File Layout After Split
 
 ```
-contextcore/ (PUBLIC)
+cu/core/ (PUBLIC)
 ├── tokens.py         # ContextToken, TokenBuilder (unchanged)
 ├── signing.py        # SigningBackend Protocol + SignedPayload + get_signing_backend()
 ├── token_utils.py    # serialize/parse (backend=None → unsigned)
 ├── config.py         # SharedSecurityConfig (simplified)
 └── __init__.py       # exports
 
-contextshield/ (PRIVATE/PRO)
+cu/shield/ (PRIVATE/PRO)
 ├── signing/
 │   ├── __init__.py
 │   ├── ed25519.py    # Ed25519Backend
@@ -105,7 +105,7 @@ contextshield/ (PRIVATE/PRO)
 ## Migration Steps
 
 ### Phase 1: Core cleanup (day 1)
-1. Remove HmacBackend from contextcore/signing.py
+1. Remove HmacBackend from cu.core/signing.py
 2. Keep only: SigningBackend Protocol + SignedPayload + get_signing_backend()
 3. Update token_utils: backend=None → unsigned mode (no signature)
 4. Set security.enabled=False by default
@@ -113,13 +113,13 @@ contextshield/ (PRIVATE/PRO)
 6. Fix tests
 
 ### Phase 2: Shield Ed25519 (day 2)
-1. Implement Ed25519Backend in contextshield/signing/ed25519.py
-2. Implement factory in contextshield/signing/factory.py
+1. Implement Ed25519Backend in cu/shield/signing/ed25519.py
+2. Implement factory in cu/shield/signing/factory.py
 3. Add `contextctl keygen` command
 4. Integration tests
 
 ### Phase 3: Shield KMS (day 3)
-1. Implement KmsBackend in contextshield/signing/kms.py
+1. Implement KmsBackend in cu/shield/signing/kms.py
 2. Add `contextctl kms-setup` command
 3. Integration tests with mock KMS
 

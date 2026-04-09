@@ -15,7 +15,7 @@ ContextWorker's sub-agent system provides logically isolated execution environme
 The orchestrator that coordinates execution, isolation, and recording:
 
 ```python
-from contextworker.subagents.executor import SubAgentExecutor
+from cu.worker.subagents.executor import SubAgentExecutor
 
 executor = SubAgentExecutor(config)
 result = await executor.execute(
@@ -29,7 +29,7 @@ result = await executor.execute(
 Provides logical isolation contexts for sub-agent tasks (strict Docker sandboxing is planned):
 
 ```python
-from contextworker.subagents.isolation import IsolationManager
+from cu.worker.subagents.isolation import IsolationManager
 
 manager = IsolationManager()
 async with manager.create_context() as ctx:
@@ -41,7 +41,7 @@ async with manager.create_context() as ctx:
 Records each execution step to ContextBrain for observability:
 
 ```python
-from contextworker.subagents.brain_integration import BrainIntegration
+from cu.worker.subagents.brain_integration import BrainIntegration
 
 brain = BrainIntegration(brain_client)
 await brain.record_step(
@@ -55,7 +55,7 @@ await brain.record_step(
 Executes Python code in a sandboxed environment:
 
 ```python
-from contextworker.subagents.local_compute import LocalComputeAgent
+from cu.worker.subagents.local_compute import LocalComputeAgent
 
 agent = LocalComputeAgent()
 result = await agent.execute(

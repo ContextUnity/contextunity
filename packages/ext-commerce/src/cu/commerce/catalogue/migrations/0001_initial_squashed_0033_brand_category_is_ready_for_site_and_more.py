@@ -2,7 +2,7 @@
 #
 # Delete old migrations after applying (see replaces list).
 
-from contextcore import get_context_unit_logger
+from cu.core import get_context_unit_logger
 import django.core.validators
 import django.db.migrations.operations.special
 import django.db.models.deletion

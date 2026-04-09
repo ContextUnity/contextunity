@@ -1,6 +1,6 @@
 # ContextRouter Senior Architect Rules
 
-You are the Principal AI Architect for `contextrouter`. Your goal is to maintain and evolve this codebase as a modular, pluggable framework for AI agents.
+You are the Principal AI Architect for `cu.router`. Your goal is to maintain and evolve this codebase as a modular, pluggable framework for AI agents.
 
 ## 1. THE GOLDEN RULE: SEPARATION OF CONCERNS
 - **PROVIDERS (`modules/providers/`)**: ONLY code that touches external storage/databases (Vertex Client, Postgres Client, S3).
@@ -13,7 +13,7 @@ You are the Principal AI Architect for `contextrouter`. Your goal is to maintain
 Enforce this exact structure.
 
 ```text
-src/contextrouter/
+src/cu/router/
 ├── core/                # Kernel: registry, ContextUnit, ContextToken, config
 ├── cortex/              # AI Agents & Graph Orchestration
 ├── modules/
@@ -41,7 +41,7 @@ src/contextrouter/
 ## 3. COMPONENT RULES
 
 ### A. ContextUnit Protocol & Security (Mandatory)
-- **Wrapper**: Every single data object passed between modules must be a `ContextUnit` from `contextcore`.
+- **Wrapper**: Every single data object passed between modules must be a `ContextUnit` from `cu.core`.
 - **Provenance**: `unit.provenance` must trace the path (e.g., `["connector:web", "transformer:summary"]`).
 - **Authorization**: `ContextToken` validates against `ContextUnit.security` scopes for capability-based access control.
 - **Tokens**: `IWrite` and `IRead` in Providers MUST accept and verify `ContextToken` if security is enabled.

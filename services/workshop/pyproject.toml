@@ -48,7 +48,7 @@ select = ["E", "F", "W", "I"]
 [tool.ruff.lint.per-file-ignores]
 # codegen.py embeds Jinja2 templates as Python string literals;
 # long lines inside those templates cannot be broken.
-"src/contextworkshop/compiler/codegen.py" = ["E501"]
+"src/cu/workshop/compiler/codegen.py" = ["E501"]
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }

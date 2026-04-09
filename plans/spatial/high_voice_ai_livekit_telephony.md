@@ -192,8 +192,8 @@ from livekit.agents import AgentSession, Agent, RoomInputOptions
 from livekit.agents.llm import function_tool
 from livekit.plugins import openai
 
-from contextcore import ContextUnit, ContextToken
-from contextcore.sdk import BrainClient, RouterClient, ShieldClient
+from cu.core import ContextUnit, ContextToken
+from cu.core.sdk import BrainClient, RouterClient, ShieldClient
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +321,7 @@ if __name__ == "__main__":
 # services/contextspatial/src/contextspatial/voice/flush.py
 """Session flush — pack transcript into ContextUnit on session end."""
 
-from contextcore import ContextUnit
+from cu.core import ContextUnit
 from datetime import datetime
 
 async def flush_voice_session(
@@ -420,7 +420,7 @@ async function startVoiceSession() {
 ### 5.3 Token Endpoint (Router REST API)
 
 ```python
-# contextrouter/api/v1/voice.py
+# cu/router/api/v1/voice.py
 """Voice session token endpoint."""
 
 from livekit.api import LiveKitAPI, AccessToken, VideoGrants
@@ -565,7 +565,7 @@ Voice demonstrates the **three-tier commercial model** perfectly:
 - [ ] 3.2 Create minimal browser client (HTML + LiveKit JS SDK)
 - [ ] 3.3 Add voice session link to ContextView dashboard
 - [ ] 3.4 Test: browser → LiveKit → voice agent → RAG → voice response
-- Files: `contextrouter/api/v1/voice.py`, `static/voice.html`
+- Files: `cu/router/api/v1/voice.py`, `static/voice.html`
 - Depends on: Phase 2
 
 ### Phase 4: Phone Support (1 day)

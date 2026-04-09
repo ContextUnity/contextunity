@@ -29,7 +29,7 @@ This plan adds:
 ### Remaining work
 
 - [x] **1.1** Add `REDIS_URL` to Brain's core config (`core/config/main.py`) ✅
-  - Files: `src/contextbrain/core/config/main.py`
+  - Files: `src/cu/brain/core/config/main.py`
   - Risk: low
   - Added `redis_url: str = ""` field + env override in `_apply_env_overrides()`
   - `get_embedder(config)` passes `config.redis_url` to `EmbeddingCache`
@@ -72,7 +72,7 @@ and add them to the Knowledge Graph.
   - Risk: low (optional, won't affect existing installs)
 
 - [x] **2.2** Create NLP enrichment module ✅
-  - Files: `src/contextbrain/service/nlp.py` (created)
+  - Files: `src/cu/brain/service/nlp.py` (created)
   - `EntityExtractor` — spaCy NER with lazy model loading
   - `TopicExtractor` — KeyBERT with lazy loading
   - `NLPEnricher` — combined pipeline, singleton

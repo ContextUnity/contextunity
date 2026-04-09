@@ -23,8 +23,8 @@ The runtime environment dictates how code is fenced out of the underlying host:
 2. **Firecracker / gVisor (Strongest Isolation)**: MicroVMs requiring specific host kernel configurations. Best defense against zero-days, but highest provisioning latency.
 
 ### Implementation Steps
-1. **Model the Temporal Workflow**: Create `RunSandboxWorkflow` in `contextworker/workflows/sandbox.py`. It should declare parameters appropriately (`code`, `language`, `timeout_seconds`, `network_enabled`) and enforce strict end-to-end expiration timeout policies.
-2. **Implement Activity `run_isolated_sandbox`**: In `contextworker/activities/sandbox.py`, create the physical execution handler. It will:
+1. **Model the Temporal Workflow**: Create `RunSandboxWorkflow` in `cu/worker/workflows/sandbox.py`. It should declare parameters appropriately (`code`, `language`, `timeout_seconds`, `network_enabled`) and enforce strict end-to-end expiration timeout policies.
+2. **Implement Activity `run_isolated_sandbox`**: In `cu/worker/activities/sandbox.py`, create the physical execution handler. It will:
    - Accept the execution parameters.
    - Write the `code` to a temporary payload file.
    - Execute the target runtime engine (e.g., spawn the `sandlock run` child process with respective bounds like memory and CPU quota).

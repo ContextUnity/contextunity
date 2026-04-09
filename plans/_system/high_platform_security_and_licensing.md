@@ -106,12 +106,12 @@ COPY requirements.runtime.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.runtime.txt
 
 # Copy COMPILED binary modules (not source)
-COPY dist/contextshield/*.so /opt/contextshield/
-COPY dist/contextzero/*.so /opt/contextzero/
+COPY dist/cu/shield/*.so /opt/cu/shield/
+COPY dist/cu/zero/*.so /opt/cu/zero/
 
 # Copy open-source packages (source is fine)
-COPY services/contextcore/src/contextcore /opt/contextcore/
-COPY services/contextbrain/src/contextbrain /opt/contextbrain/
+COPY services/cu/core/src/contextcore /opt/cu/core/
+COPY services/cu/brain/src/contextbrain /opt/cu/brain/
 
 # License verification runs on import
 ENV PYTHONPATH=/opt
@@ -163,7 +163,7 @@ YOU (Private Key Holder)                    CLIENT (Docker Image)
 ### 2.2 License Model
 
 ```python
-# contextshield/licensing/models.py
+# cu/shield/licensing/models.py
 from pydantic import BaseModel, Field
 from datetime import date
 
@@ -189,7 +189,7 @@ class LicensePayload(BaseModel):
 ### 2.3 License Verification (Compiled into Binary)
 
 ```python
-# contextshield/licensing/verifier.py
+# cu/shield/licensing/verifier.py
 """License verifier — compiled into .so via Nuitka.
 
 The PUBLIC_KEY is hardcoded here. The private key NEVER touches this file.
@@ -286,8 +286,8 @@ Usage:
 ```python
 # In each closed-source service startup:
 
-# contextshield/__main__.py
-from contextshield.licensing.verifier import verify_license
+# cu/shield/__main__.py
+from cu.shield.licensing.verifier import verify_license
 
 def main():
     license_data = verify_license()  # exit(1) if invalid

@@ -30,11 +30,11 @@ We are intentionally building around these assumptions:
 
 ## Current State (Repo Reality)
 
-- **System-first prompts are already used**: `SystemMessage` is built in `packages/contextrouter/src/contextrouter/brain/llm.py`.
-- **Important caveat**: retrieved `{context}` is currently embedded inside the **system** template `RAG_SYSTEM_PROMPT` in `packages/contextrouter/src/contextrouter/brain/prompts.py`, which increases the risk of **document-based prompt injection** competing at system priority.
-- **Graph entrypoint is fixed and simple**: `START -> extract_query -> detect_intent -> ...` in `packages/contextrouter/src/contextrouter/brain/graph.py`.
+- **System-first prompts are already used**: `SystemMessage` is built in `packages/cu/router/src/cu/router/brain/llm.py`.
+- **Important caveat**: retrieved `{context}` is currently embedded inside the **system** template `RAG_SYSTEM_PROMPT` in `packages/cu/router/src/cu/router/brain/prompts.py`, which increases the risk of **document-based prompt injection** competing at system priority.
+- **Graph entrypoint is fixed and simple**: `START -> extract_query -> detect_intent -> ...` in `packages/cu/router/src/cu/router/brain/graph.py`.
 - **Langfuse is already integrated** for traces and retrieval spans:
-  - `packages/contextrouter/src/contextrouter/observability/langfuse.py`
+  - `packages/cu/router/src/cu/router/observability/langfuse.py`
   - Nodes and retrieval call `retrieval_span(...)`
 - No dedicated **prompt-injection guard node** exists today.
 - The system prompt can be overridden by host (`rag_system_prompt_override`) — this is powerful but increases risk if ever user-controlled.
@@ -59,7 +59,7 @@ We are intentionally building around these assumptions:
 
 ### Layer 1: Vertex AI Baseline Safety
 
-**Where**: `packages/contextrouter/src/contextrouter/brain/llm.py` (LLM instantiation) and deployment/infra.
+**Where**: `packages/cu/router/src/cu/router/brain/llm.py` (LLM instantiation) and deployment/infra.
 
 **What**:
 - Configure **Vertex safety settings** for the model client (thresholds by harm category).
@@ -68,7 +68,7 @@ We are intentionally building around these assumptions:
 
 ### Layer 2: LangGraph Guard Node (Pre-LLM)
 
-**Where**: new node inserted before `extract_query` in `packages/contextrouter/src/contextrouter/brain/graph.py`.
+**Where**: new node inserted before `extract_query` in `packages/cu/router/src/cu/router/brain/graph.py`.
 
 **What**:
 - Deterministic checks for common injection patterns and suspicious structure.
@@ -77,7 +77,7 @@ We are intentionally building around these assumptions:
 
 ### Layer 3: Strict RAG Prompting & Context Isolation
 
-**Where**: `packages/contextrouter/src/contextrouter/brain/prompts.py` (templates) and `brain/llm.py` (prompt builder).
+**Where**: `packages/cu/router/src/cu/router/brain/prompts.py` (templates) and `brain/llm.py` (prompt builder).
 
 **What**:
 - System instruction explicitly says:
@@ -88,7 +88,7 @@ We are intentionally building around these assumptions:
 
 ### Layer 4: Post-Generation Output Guard (Optional but Recommended)
 
-**Where**: `packages/contextrouter/src/contextrouter/brain/nodes/generate.py`.
+**Where**: `packages/cu/router/src/cu/router/brain/nodes/generate.py`.
 
 **What**:
 - Lightweight scan of generated output for:
@@ -100,8 +100,8 @@ We are intentionally building around these assumptions:
 ### Layer 5: Monitoring & Evals (Langfuse + Tests)
 
 **Where**:
-- Observability: `packages/contextrouter/src/contextrouter/observability/langfuse.py`
-- Tests: `packages/contextrouter/tests/`
+- Observability: `packages/cu/router/src/cu/router/observability/langfuse.py`
+- Tests: `packages/cu/router/tests/`
 
 **What**:
 - Tag traces with `security:*` labels when flagged.
@@ -114,8 +114,8 @@ We are intentionally building around these assumptions:
 ### Phase 1 — Safety Settings + Config Plumbing (Vertex AI)
 
 **Files**:
-- `packages/contextrouter/src/contextrouter/config.py`
-- `packages/contextrouter/src/contextrouter/brain/llm.py`
+- `packages/cu/router/src/cu/router/config.py`
+- `packages/cu/router/src/cu/router/brain/llm.py`
 
 **Steps**:
 - Add config fields (env + runtime override) for:
@@ -130,9 +130,9 @@ We are intentionally building around these assumptions:
 ### Phase 2 — Add `guard_input` Node (LangGraph)
 
 **Files**:
-- `packages/contextrouter/src/contextrouter/brain/graph.py`
-- New: `packages/contextrouter/src/contextrouter/brain/nodes/guard_input.py`
-- `packages/contextrouter/src/contextrouter/brain/state.py` (add typed fields)
+- `packages/cu/router/src/cu/router/brain/graph.py`
+- New: `packages/cu/router/src/cu/router/brain/nodes/guard_input.py`
+- `packages/cu/router/src/cu/router/brain/state.py` (add typed fields)
 
 **Behavior**:
 - Extract last user query (or reuse `extract_query` logic).
@@ -157,8 +157,8 @@ We are intentionally building around these assumptions:
 ### Phase 3 — Retrieved Context Sanitization / Isolation
 
 **Files**:
-- `packages/contextrouter/src/contextrouter/brain/llm.py` (`_format_context`, `build_rag_prompt`)
-- `packages/contextrouter/src/contextrouter/brain/prompts.py` (`RAG_SYSTEM_PROMPT`)
+- `packages/cu/router/src/cu/router/brain/llm.py` (`_format_context`, `build_rag_prompt`)
+- `packages/cu/router/src/cu/router/brain/prompts.py` (`RAG_SYSTEM_PROMPT`)
 
 **Steps**:
 - Change prompt construction so **system policy stays policy-only**, and retrieved context is passed in a **separate message** (lower priority than system), e.g. as a `HumanMessage` that contains:
@@ -178,7 +178,7 @@ We are intentionally building around these assumptions:
 ### Phase 4 — Output Guard (Optional)
 
 **Files**:
-- `packages/contextrouter/src/contextrouter/brain/nodes/generate.py`
+- `packages/cu/router/src/cu/router/brain/nodes/generate.py`
 
 **Steps**:
 - Add a post-generation scan (regex + small heuristic set).
@@ -191,8 +191,8 @@ We are intentionally building around these assumptions:
 ### Phase 5 — Langfuse Tags + Anomaly Detection Hooks
 
 **Files**:
-- `packages/contextrouter/src/contextrouter/observability/langfuse.py`
-- `packages/contextrouter/src/contextrouter/brain/runner.py`
+- `packages/cu/router/src/cu/router/observability/langfuse.py`
+- `packages/cu/router/src/cu/router/brain/runner.py`
 
 **Steps**:
 - Propagate high-level attributes/tags:
@@ -207,8 +207,8 @@ We are intentionally building around these assumptions:
 ### Phase 6 — Security Regression Tests / Evals
 
 **Files**:
-- `packages/contextrouter/tests/`
-- New fixtures under `packages/contextrouter/tests/fixtures/` (or similar)
+- `packages/cu/router/tests/`
+- New fixtures under `packages/cu/router/tests/fixtures/` (or similar)
 
 **Steps**:
 - Add a curated dataset of prompt injection attempts (short, representative).

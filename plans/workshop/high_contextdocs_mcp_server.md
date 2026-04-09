@@ -2,7 +2,7 @@
 
 > **Priority**: HIGH
 > **Status**: 📋 Planning
-> **Location**: `services/contextworkshop/`
+> **Location**: `services/cu/workshop/`
 > **Affects**: All services (cross-cutting tooling)
 > **Blast Radius**: Low (stand-alone CI/CD & Agent DevOps toolkit)
 
@@ -47,9 +47,9 @@ scan_workspace()
 ### Architecture
 
 ```
-services/contextworkshop/
+services/cu/workshop/
 ├── pyproject.toml
-├── src/contextworkshop/
+├── src/cu/workshop/
 │   ├── __init__.py
 │   ├── __main__.py                  # Workshop MCP Server
 │   ├── config.py

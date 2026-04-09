@@ -8,7 +8,7 @@ description: High-level Python client for ContextBrain — search, memory, taxon
 ## Quick Start
 
 ```python
-from contextcore import BrainClient
+from cu.core import BrainClient
 
 # gRPC mode (connects to running Brain service)
 client = BrainClient(host="localhost:50051")

@@ -20,7 +20,7 @@
 
 ❌ **FORBIDDEN** in core components:
 ```python
-# In contextrouter/cortex/graphs/news_engine/...
+# In cu/router/cortex/graphs/news_engine/...
 prompt = "You are the Showrunner for Pink Pony News Agency..."  # NO!
 tenant_id = "pinkpony"  # NO!
 ```

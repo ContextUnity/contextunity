@@ -29,7 +29,7 @@ Worker only **orchestrates** these services, never implements their logic.
 ## Agent Registry Pattern
 
 ```python
-from contextworker.registry import register, BaseAgent
+from cu.worker.registry import register, BaseAgent
 
 @register("myagent")
 class MyAgent(BaseAgent):
@@ -48,7 +48,7 @@ class MyAgent(BaseAgent):
 All gRPC communication uses ContextUnit:
 
 ```python
-from contextcore import ContextUnit
+from cu.core import ContextUnit
 
 unit = ContextUnit(
     payload={"workflow_type": "harvest", "supplier_code": "..."},
@@ -59,7 +59,7 @@ unit = ContextUnit(
 ## Directory Structure
 
 ```text
-src/contextworker/
+src/cu/worker/
 ├── __main__.py       # CLI entry point
 ├── config.py         # Pydantic settings (WorkerConfig)
 ├── registry.py       # Agent registry (@register)
@@ -85,7 +85,7 @@ All settings MUST go through `WorkerConfig`:
 host = os.environ.get("TEMPORAL_HOST")
 
 # ✅ CORRECT
-from contextworker.config import WorkerConfig
+from cu.worker.config import WorkerConfig
 config = WorkerConfig()
 host = config.temporal_host
 ```

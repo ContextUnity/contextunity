@@ -81,7 +81,7 @@ openssl x509 -req -sha256 -days 365 \
 
 ### 3. ContextCore gRPC Changes
 ```python
-# In contextcore/grpc_utils.py — add mTLS support
+# In cu/core/grpc_utils.py — add mTLS support
 
 def create_secure_channel(
     target: str,

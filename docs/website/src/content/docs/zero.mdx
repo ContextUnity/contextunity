@@ -30,8 +30,8 @@ ContextZero sits between your application and external LLM providers, ensuring p
 ## Quick Start
 
 ```python
-from contextzero import PrivacyMiddleware, ZeroConfig
-from contextzero.masking import MaskingConfig, EntityRule
+from cu.zero import PrivacyMiddleware, ZeroConfig
+from cu.zero.masking import MaskingConfig, EntityRule
 
 # Define PII detection rules
 masking_config = MaskingConfig(
