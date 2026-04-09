@@ -26,6 +26,7 @@ class PatchAuditLogInline(admin.TabularInline):
         return False
 
 
+@admin.register(PatchAuditLog)
 class PatchAuditLogAdmin(admin.ModelAdmin):
     """Read-only audit log for AI and manual patches."""
 

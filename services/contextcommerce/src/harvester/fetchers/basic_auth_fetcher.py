@@ -9,8 +9,6 @@ Config keys:
 """
 
 import base64
-import logging
-import os
 import time
 import urllib.error
 import urllib.request
@@ -18,10 +16,12 @@ from email.message import Message
 from pathlib import Path
 from typing import Optional
 
+from contextcore import get_context_unit_logger
+
 from src.harvester.base import BaseFetcher
 from src.harvester.registry import Registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @Registry.register_fetcher("http_basic_auth")
@@ -44,8 +44,10 @@ class BasicAuthFetcher(BaseFetcher):
         username_env = self.config.get("username_env", "COMMON_USERNAME")
         password_env = self.config.get("password_env", "")
 
-        username = os.getenv(username_env, "")
-        password = os.getenv(password_env, "")
+        from django.conf import settings
+
+        username = getattr(settings, username_env, "")
+        password = getattr(settings, password_env, "")
 
         if not username or not password:
             raise ValueError(

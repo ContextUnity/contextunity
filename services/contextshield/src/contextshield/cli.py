@@ -3,194 +3,343 @@
 Key generation, token minting, revocation and key rotation operations.
 
 Usage:
-    python -m contextshield.cli keygen --out keys/
-    python -m contextshield.cli mint --permissions "read:*" --ttl 3600
-    python -m contextshield.cli verify --token "kid.payload.sig"
-    python -m contextshield.cli rotate --new-kid "key-002"
+    python -m contextshield.cli project-create my-project
+    python -m contextshield.cli project-list
+    python -m contextshield.cli project-rotate my-project
+    python -m contextshield.cli project-policy my-project --ttl 3600 --allow brain:read,tools:write
+    python -m contextshield.cli project-delete my-project
 """
 
 from __future__ import annotations
 
 import argparse
-import json
-import logging
-import os
+import sqlite3
 import sys
-import time
-from pathlib import Path
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
 
-
-# ── Key Generation ───────────────────────────────────────────────
+logger = get_context_unit_logger(__name__)
 
 
-def cmd_keygen(args: argparse.Namespace) -> None:
-    """Generate Ed25519 keypair for token signing."""
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    private_key = Ed25519PrivateKey.generate()
-
-    private_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
-
-    kid = args.kid or f"key-{int(time.time())}"
-
-    private_path = out_dir / f"{kid}.private.pem"
-    public_path = out_dir / f"{kid}.public.pem"
-
-    private_path.write_bytes(private_pem)
-    public_path.write_bytes(public_pem)
-
-    # Restrict private key permissions
-    private_path.chmod(0o600)
-
-    print("✅ Ed25519 keypair generated:")
-    print(f"   Private key: {private_path}")
-    print(f"   Public key:  {public_path}")
-    print(f"   Key ID (kid): {kid}")
-    print()
-    print("   Set in environment:")
-    print(f"   SHIELD_PRIVATE_KEY_PATH={private_path}")
-    print(f"   SHIELD_PUBLIC_KEY_PATH={public_path}")
-    print(f"   SHIELD_SIGNING_KEY_ID={kid}")
+# ── Project PKI Management (ShieldDB) ────────────────────────────
 
 
-# ── Token Minting ────────────────────────────────────────────────
+def _get_shield_db():
+    """Load ShieldDB using ShieldConfig."""
+    from contextshield.config import load_shield_config
+    from contextshield.db import ShieldDB
+
+    config = load_shield_config()
+    db_path = config.shield_db_path or "/opt/contextshield/data/shield.db"
+    master_key = config.shield_master_key
+
+    if not master_key:
+        print("⚠️  Warning: SHIELD_MASTER_KEY is not set. Private keys will be stored unencrypted.")
+
+    return ShieldDB(db_path, master_key=master_key)
 
 
-def cmd_mint(args: argparse.Namespace) -> None:
-    """Mint a new signed token."""
-    from contextcore.tokens import TokenBuilder
+def cmd_project_create(args: argparse.Namespace) -> None:
+    """Create a new project and generate its Ed25519 keypair."""
+    db = _get_shield_db()
 
-    permissions = tuple(args.permissions.split(",")) if args.permissions else ("*",)
-    tenants = tuple(args.tenants.split(",")) if args.tenants else ("*",)
+    # Generate an HMAC secret for Shield authentication
+    from contextcore.cli.mint import generate_hmac_secret
 
-    builder = TokenBuilder()
-    token = builder.mint(
-        issuer=args.issuer or "contextctl",
-        permissions=permissions,
-        allowed_tenants=tenants,
-        ttl_seconds=args.ttl,
-    )
+    from contextshield.manifest import SERVICE_PERMISSIONS_MAP
 
-    output = {
-        "token_id": token.token_id,
-        "issuer": token.issuer,
-        "permissions": list(token.permissions),
-        "allowed_tenants": list(token.allowed_tenants),
-        "revocation_id": token.revocation_id,
-        "created_at": token.created_at.isoformat() if token.created_at else None,
-        "expires_at": token.expires_at.isoformat() if token.expires_at else None,
-    }
+    if args.hmac_secret:
+        hmac_secret = args.hmac_secret
+        print("🛡️  Using provided HMAC secret.")
+    else:
+        hmac_secret = generate_hmac_secret(urlsafe=True)
 
-    if args.sign:
-        from contextcore.config import SharedSecurityConfig
+    permissions = set()
+    if args.services:
+        for s in args.services.split(","):
+            if s.strip() in SERVICE_PERMISSIONS_MAP:
+                permissions.update(SERVICE_PERMISSIONS_MAP[s.strip()])
+            else:
+                print(f"⚠️  Unknown service '{s}'. Skipping.")
+    else:
+        print(f"🛡️  Project Creation: Select services to grant access to for '{args.project_id}'")
+        for service, perms in SERVICE_PERMISSIONS_MAP.items():
+            if input(f"  \u27a4 Grant access to {service.upper()}? (y/N): ").strip().lower() == "y":
+                permissions.update(perms)
 
-        from contextshield.signing import create_backend
-
-        config = SharedSecurityConfig(enabled=True)
-        backend = create_backend(config)
-
-        from contextcore.token_utils import serialize_token
-
-        token_str = serialize_token(token, backend=backend)
-        output["signed_token"] = token_str
-
-    print(json.dumps(output, indent=2, default=str))
-
-
-# ── Token Verification ───────────────────────────────────────────
-
-
-def cmd_verify(args: argparse.Namespace) -> None:
-    """Verify a signed token string."""
-    from contextcore.config import SharedSecurityConfig
-
-    from contextshield.signing import create_backend
-
-    config = SharedSecurityConfig(enabled=True)
-    backend = create_backend(config)
-
-    result = backend.verify(args.token)
-    if result is None:
-        print("❌ Signature verification FAILED")
-        sys.exit(1)
-
-    payload = json.loads(result.decode())
-    print("✅ Signature valid")
-    print(json.dumps(payload, indent=2))
-
-
-# ── Key Rotation ─────────────────────────────────────────────────
-
-
-def cmd_rotate(args: argparse.Namespace) -> None:
-    """Generate new keypair for rotation, preserving old public key."""
-    old_kid = args.old_kid or os.environ.get("SHIELD_SIGNING_KEY_ID", "unknown")
-    new_kid = args.new_kid or f"key-{int(time.time())}"
-
-    # Generate new keypair
-    fake_args = argparse.Namespace(out=args.out, kid=new_kid)
-    cmd_keygen(fake_args)
-
-    print()
-    print("🔄 Key rotation plan:")
-    print(f"   1. Deploy new public key ({new_kid}) to all verifiers")
-    print(f"   2. Update SHIELD_SIGNING_KEY_ID={new_kid}")
-    print("   3. Update SHIELD_PRIVATE_KEY_PATH to new key")
-    print(f"   4. Keep old public key ({old_kid}) for grace period")
-    print(f"   5. After all tokens signed with {old_kid} expire, remove old public key")
-
-
-# ── Shield Status ────────────────────────────────────────────────
-
-
-def cmd_status(args: argparse.Namespace) -> None:
-    """Show ContextShield configuration status."""
-    from contextcore.config import SharedSecurityConfig
+    final_permissions = list(permissions)
 
     try:
-        config = SharedSecurityConfig()
-    except Exception as e:
-        print(f"⚠️  Config error: {e}")
+        record = db.create_project(args.project_id, hmac_secret=hmac_secret, permissions=final_permissions)
+        policy = db.get_policy(args.project_id)
+
+        print(f"\n✅ Project '{args.project_id}' created successfully.")
+        print(f"   Key ID (kid):    {record.kid}")
+        print(f"   Algorithm:       {record.algorithm}")
+        print(f"   Public Key:      {record.public_key_b64}")
+        print(f"   Permissions:     {', '.join(final_permissions) or '(none)'}")
+        print(f"   Default TTL:     {policy.max_ttl_seconds if policy else 'unknown'}s")
+        if record.hmac_secret:
+            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO PROJECT .env AS CU_PROJECT_SECRET")
+
+    except ValueError as e:
+        print(f"❌ Error: {e}")
         sys.exit(1)
 
-    print("ContextShield Status")
-    print("=" * 40)
-    print(f"  Security enabled:  {config.enabled}")
-    print(f"  Signing backend:   {config.signing_backend}")
-    print(f"  Key ID (kid):      {config.signing_key_id}")
-    print(f"  Private key:       {config.private_key_path or '(not set)'}")
-    print(f"  Public key:        {config.public_key_path or '(not set)'}")
-    print(f"  KMS resource:      {config.kms_key_resource or '(not set)'}")
 
-    # Check key files
-    if config.private_key_path:
-        p = Path(config.private_key_path)
-        if p.exists():
-            print(f"  Private key file:  ✅ exists ({oct(p.stat().st_mode)[-3:]})")
-        else:
-            print("  Private key file:  ❌ NOT FOUND")
+def cmd_project_rotate(args: argparse.Namespace) -> None:
+    """Rotate Ed25519 keypair for a project."""
+    db = _get_shield_db()
 
-    if config.public_key_path:
-        p = Path(config.public_key_path)
-        if p.exists():
-            print("  Public key file:   ✅ exists")
+    try:
+        record = db.rotate_key(args.project_id)
+
+        print(f"✅ Key rotated for '{args.project_id}'.")
+        print(f"   New Key ID:      {record.kid}")
+        print(f"   Rotation Count:  {record.rotation_count}")
+        print(f"   New Public Key:  {record.public_key_b64}")
+
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        sys.exit(1)
+
+
+def cmd_project_delete(args: argparse.Namespace) -> None:
+    """Delete a project from Shield."""
+    db = _get_shield_db()
+
+    deleted = db.delete_project(args.project_id)
+    if deleted:
+        print(f"🗑️ Project '{args.project_id}' deleted successfully.")
+    else:
+        print(f"❌ Project '{args.project_id}' not found.")
+        sys.exit(1)
+
+
+def cmd_project_policy(args: argparse.Namespace) -> None:
+    """Update project's policy (permissions and TTL)."""
+    db = _get_shield_db()
+
+    kwargs = {}
+    if args.ttl:
+        kwargs["max_ttl_seconds"] = args.ttl
+
+    if args.set is not None:
+        kwargs["only_permissions"] = args.set.split(",") if args.set else []
+
+    if args.allow is not None:
+        kwargs["add_allow"] = args.allow.split(",") if args.allow else []
+
+    if args.deny is not None:
+        kwargs["remove_allow"] = args.deny.split(",") if args.deny else []
+
+    try:
+        if not kwargs:
+            policy = db.get_policy(args.project_id)
+            if not policy:
+                print(f"❌ Project '{args.project_id}' not found.")
+                sys.exit(1)
+            print(f"📋 Current policy for '{args.project_id}':")
         else:
-            print("  Public key file:   ❌ NOT FOUND")
+            policy = db.update_policy(args.project_id, **kwargs)
+            print(f"✅ Policy updated for '{args.project_id}':")
+
+        print(f"   Max TTL:         {policy.max_ttl_seconds} seconds")
+        print(f"   Allowed:         {', '.join(policy.allowed_permissions) or '(none)'}")
+
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        sys.exit(1)
+
+
+def cmd_project_sync(args: argparse.Namespace) -> None:
+    """Sync project policy from a manifest directory or file."""
+    from pathlib import Path
+
+    import yaml
+
+    path = Path(args.manifest_path)
+    if path.is_dir():
+        path = path / "contextunity.project.yaml"
+
+    if not path.exists():
+        print(f"❌ Manifest not found at {path}")
+        sys.exit(1)
+
+    with open(path, "r", encoding="utf-8") as f:
+        manifest_dict = yaml.safe_load(f)
+
+    project_id = manifest_dict.get("project", {}).get("id")
+    if not project_id:
+        print("❌ Invalid manifest: missing project.id")
+        sys.exit(1)
+
+    from contextshield.manifest import extract_permissions_from_manifest
+
+    permissions = extract_permissions_from_manifest(manifest_dict)
+
+    db = _get_shield_db()
+
+    try:
+        policy = db.get_policy(project_id)
+        if policy:
+            print(f"🔄 Synchronizing existing policy for '{project_id}'...")
+            policy = db.update_policy(project_id, only_permissions=list(permissions))
+            print(f"✅ Policy updated for '{project_id}':")
+            print(f"   Max TTL:         {policy.max_ttl_seconds} seconds")
+            print(f"   Allowed:         {', '.join(policy.allowed_permissions)}")
+        else:
+            if getattr(args, "hmac_secret", None):
+                print(f"🔄 Auto-creating project '{project_id}' from manifest...")
+                record = db.create_project(project_id, hmac_secret=args.hmac_secret, permissions=list(permissions))
+                print(f"✅ Project '{project_id}' created successfully.")
+                print(f"   Key ID (kid):    {record.kid}")
+                print(f"   Permissions:     {', '.join(list(permissions)) or '(none)'}")
+            else:
+                print(
+                    f"⚠️  Project '{project_id}' not found in ShieldDB. Expected auto-creation? Pass --hmac-secret to project-sync."
+                )
+                sys.exit(1)
+
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        sys.exit(1)
+
+
+def cmd_create_view(args: argparse.Namespace) -> None:
+    """Create the 'contextview' project in Shield with necessary admin permissions."""
+    db = _get_shield_db()
+
+    # ContextView requires broad read/metrics permissions and agent config/admin capabilities
+    permissions = [
+        "brain:read",
+        "trace:read",
+        "memory:read",
+        "admin:read",
+        "admin:write",
+        "zero:*",
+        "worker:*",
+    ]
+
+    from contextcore.cli.mint import generate_hmac_secret
+
+    if args.hmac_secret:
+        hmac_secret = args.hmac_secret
+        print("🛡️  Using provided HMAC secret for contextview.")
+    else:
+        hmac_secret = generate_hmac_secret(urlsafe=True)
+
+    try:
+        record = db.create_project("contextview", hmac_secret=hmac_secret, permissions=permissions)
+
+        print("\n✅ ContextView project created successfully in Shield.")
+        print(f"   Key ID (kid):    {record.kid}")
+        print(f"   Permissions:     {', '.join(permissions)}")
+        if record.hmac_secret:
+            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO CONTEXTVIEW .env AS CU_PROJECT_SECRET")
+
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        sys.exit(1)
+
+
+def cmd_project_list(args: argparse.Namespace) -> None:
+    """List all registered projects and their keys."""
+    db = _get_shield_db()
+
+    projects = db.list_projects()
+    if not projects:
+        print("No projects registered.")
+        return
+
+    print(f"Registered projects ({len(projects)}):")
+    print("-" * 60)
+    for p in projects:
+        policy = db.get_policy(p.project_id)
+        ttl = policy.max_ttl_seconds if policy else "-"
+        print(f"  {p.project_id:20} | {p.kid:20} | TTL: {ttl}s | Rotated: {p.rotation_count} times")
+    print("-" * 60)
+
+
+def cmd_rotate_master_key(args: argparse.Namespace) -> None:
+    """Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY."""
+    from contextshield.config import load_shield_config
+    from contextshield.db import ShieldDB
+
+    config = load_shield_config()
+    db_path = config.shield_db_path or "/opt/contextshield/data/shield.db"
+
+    import getpass
+    import os
+
+    current_env_key = os.getenv("SHIELD_MASTER_KEY", config.shield_master_key)  # nosec
+    prompt_text = (
+        "Enter current OLD SHIELD_MASTER_KEY (press Enter to use from .env): "
+        if current_env_key
+        else "Enter current OLD SHIELD_MASTER_KEY: "
+    )
+
+    old_key = os.getenv("OLD_KEY") or getpass.getpass(prompt_text) or current_env_key  # nosec
+    if not old_key:
+        print("❌ Error: No OLD key provided and SHIELD_MASTER_KEY not found in environment.")
+        return
+
+    new_key = os.getenv("NEW_KEY") or getpass.getpass("Enter NEW SHIELD_MASTER_KEY: ")  # nosec
+    if not new_key:
+        print("❌ Error: New key cannot be empty.")
+        return
+
+    print(f"🔄 Rotating SHIELD_MASTER_KEY for DB: {db_path}")
+
+    # 1. Open with old key
+    old_db = ShieldDB(db_path, master_key=old_key)
+    projects = old_db.list_projects()
+
+    if not projects:
+        print("✅ No projects to re-encrypt. You can just start using the new key.")
+        return
+
+    # 2. Extract plaintext keys using the old Fernet
+    plaintext_data = {}
+    for p in projects:
+        # We need to decrypt them manually because `ShieldDB` doesn't expose plaintext private keys easily.
+        conn = old_db._conn()
+        row = conn.execute(
+            "SELECT private_key_encrypted, hmac_secret_encrypted FROM project_keys WHERE project_id = ?",
+            (p.project_id,),
+        ).fetchone()
+        conn.close()
+
+        if row:
+            enc_priv, enc_hmac = row
+            # Use _fernet from old_db to decrypt
+            dec_priv = old_db._fernet.decrypt(enc_priv) if old_db._fernet else enc_priv
+            dec_hmac = old_db._fernet.decrypt(enc_hmac.encode()).decode() if enc_hmac and old_db._fernet else enc_hmac
+            plaintext_data[p.project_id] = (dec_priv, dec_hmac)
+
+    # 3. Create a temporary 'new_db' instance with the new key just for encryption
+    from cryptography.fernet import Fernet
+
+    new_fernet = Fernet(new_key.encode() if isinstance(new_key, str) else new_key)
+
+    # 4. Update the database inline
+    conn = sqlite3.connect(db_path)
+    count = 0
+    for pid, (dec_priv, dec_hmac) in plaintext_data.items():
+        new_enc_priv = new_fernet.encrypt(dec_priv)
+        new_enc_hmac = new_fernet.encrypt(dec_hmac.encode()).decode() if dec_hmac else None
+
+        conn.execute(
+            "UPDATE project_keys SET private_key_encrypted = ?, hmac_secret_encrypted = ? WHERE project_id = ?",
+            (new_enc_priv, new_enc_hmac, pid),
+        )
+        count += 1
+    conn.commit()
+    conn.close()
+
+    print(f"✅ Successfully re-encrypted {count} project records.")
+    print("=====================================================")
+    print("🔑 Update your infrastructure/ansible (vault_shield_master_key) with the NEW key!")
 
 
 # ── Entry Point ──────────────────────────────────────────────────
@@ -204,40 +353,55 @@ def main(argv: list[str] | None = None) -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # keygen
-    p_keygen = sub.add_parser("keygen", help="Generate Ed25519 keypair")
-    p_keygen.add_argument("--out", default="keys", help="Output directory")
-    p_keygen.add_argument("--kid", default="", help="Key ID (default: key-<timestamp>)")
+    # project-delete
+    p_delete = sub.add_parser("project-delete", help="Delete a project from ShieldDB")
+    p_delete.add_argument("project_id", help="Project identifier")
 
-    # mint
-    p_mint = sub.add_parser("mint", help="Mint a new token")
-    p_mint.add_argument("--permissions", default="*", help="Comma-separated permissions")
-    p_mint.add_argument("--tenants", default="*", help="Comma-separated tenants")
-    p_mint.add_argument("--ttl", type=int, default=3600, help="TTL in seconds")
-    p_mint.add_argument("--issuer", default="contextctl", help="Token issuer")
-    p_mint.add_argument("--sign", action="store_true", help="Sign with configured backend")
+    # project-create
+    p_create = sub.add_parser("project-create", help="Create project and generate PKI keys")
+    p_create.add_argument("project_id", help="Project identifier")
+    p_create.add_argument("--services", help="Comma-separated list of services to grant (brain,router,zero...)")
+    p_create.add_argument("--hmac-secret", help="Exact HMAC secret to use (auto-generates if not provided)")
 
-    # verify
-    p_verify = sub.add_parser("verify", help="Verify a signed token")
-    p_verify.add_argument("token", help="Token string (kid.payload.sig)")
+    # project-list
+    sub.add_parser("project-list", help="List all registered projects in ShieldDB")
 
-    # rotate
-    p_rotate = sub.add_parser("rotate", help="Generate new keypair for rotation")
-    p_rotate.add_argument("--out", default="keys", help="Output directory")
-    p_rotate.add_argument("--old-kid", default="", help="Current key ID")
-    p_rotate.add_argument("--new-kid", default="", help="New key ID")
+    # project-rotate
+    p_rotate_proj = sub.add_parser("project-rotate", help="Rotate project's PKI keys")
+    p_rotate_proj.add_argument("project_id", help="Project identifier")
 
-    # status
-    sub.add_parser("status", help="Show Shield configuration status")
+    sub.add_parser("rotate-master-key", help="Re-encrypt the backend DB with a new master key")
+
+    # project-policy
+    p_policy = sub.add_parser("project-policy", help="Manage project's token policy")
+    p_policy.add_argument("project_id", help="Project identifier")
+    p_policy.add_argument("--ttl", type=int, help="Set max TTL in seconds")
+    p_policy.add_argument("--set", help="Comma-separated list of allowed permissions (OVERWRITES ALL)")
+    p_policy.add_argument("--allow", help="Comma-separated list of permissions to add")
+    p_policy.add_argument("--deny", help="Comma-separated list of permissions to remove (revoke)")
+
+    # project-sync
+    p_sync = sub.add_parser("project-sync", help="Parse project manifest and sync permissions automatically")
+    p_sync.add_argument("manifest_path", help="Path to project directory or contextunity.project.yaml")
+    p_sync.add_argument("--hmac-secret", help="Optional existing HMAC secret (if the project needs auto-creation)")
+
+    # create-view
+    p_create_view = sub.add_parser(
+        "create-view", help="Create the contextview project with predefined admin permissions"
+    )
+    p_create_view.add_argument("--hmac-secret", help="Exact HMAC secret to use (auto-generates if not provided)")
 
     args = parser.parse_args(argv)
 
     commands = {
-        "keygen": cmd_keygen,
-        "mint": cmd_mint,
-        "verify": cmd_verify,
-        "rotate": cmd_rotate,
-        "status": cmd_status,
+        "project-create": cmd_project_create,
+        "project-list": cmd_project_list,
+        "project-rotate": cmd_project_rotate,
+        "rotate-master-key": cmd_rotate_master_key,
+        "project-policy": cmd_project_policy,
+        "project-delete": cmd_project_delete,
+        "project-sync": cmd_project_sync,
+        "create-view": cmd_create_view,
     }
 
     commands[args.command](args)

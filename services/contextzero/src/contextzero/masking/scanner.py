@@ -12,12 +12,12 @@ Two detection strategies:
 from __future__ import annotations
 
 import hashlib
-import logging
 from dataclasses import dataclass, field
 
+from contextcore import get_context_unit_logger
 from contextcore.exceptions import SecurityError
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass

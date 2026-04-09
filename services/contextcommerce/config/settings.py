@@ -103,6 +103,8 @@ INSTALLED_APPS = [
     "django_htmx",
     "django_ai_core",  # AI Core for wagtail-ai
     "wagtail_ai",  # AI content generation for Wagtail
+    "huey.contrib.djhuey",  # Background task queue (Redis)
+    "src.tasks.TasksConfig",  # Background tasks (image sync, brain sync, matcher)
     "src.harvester",  # Staging app
     "src.pim.apps.PimConfig",  # PIM — Product Information Management
     "src.wiki",  # Wiki: Brands, Technologies, Content
@@ -287,15 +289,9 @@ if USE_S3:
     }
 
 # =====================================================
-# Image Sync Worker Configuration
-# =====================================================
-IMAGE_SYNC_BATCH_SIZE = env.int("IMAGE_SYNC_BATCH_SIZE", default=100)
-IMAGE_SYNC_RATE_LIMIT = env.float("IMAGE_SYNC_RATE_LIMIT", default=10.0)
-
-# =====================================================
 # ContextRouter Configuration (LLM)
 # =====================================================
-CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL", default="http://contextfactory-router:8000")
+CONTEXTROUTER_GRPC_URL = env("CONTEXTROUTER_GRPC_URL", default="localhost:50051")
 CONTEXT_ROUTER_API_KEY = env("CONTEXT_ROUTER_API_KEY", default="")
 CONTEXT_ROUTER_MODEL = env("CONTEXT_ROUTER_MODEL", default="google/gemini-2.0-flash-lite-preview-02-05")
 
@@ -320,20 +316,31 @@ LANGFUSE_PUBLIC_KEY = env("LANGFUSE_PUBLIC_KEY", default="")
 # =====================================================
 # ContextBrain Configuration (Taxonomy & Knowledge)
 # =====================================================
-CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL", default="localhost:50051")
+CONTEXTBRAIN_GRPC_URL = env("CONTEXTBRAIN_GRPC_URL", default="localhost:50051")
 BRAIN_DATABASE_URL = env("BRAIN_DATABASE_URL", default="")
 BRAIN_CLIENT_MODE = env("BRAIN_CLIENT_MODE", default="grpc")  # 'grpc' or 'db'
-
 # =====================================================
-# AI Matcher Configuration (RLM)
+# AI Models — Per-Task Configuration (via Shield)
 # =====================================================
-# Project-scoped API key and model for the AI product matcher.
-# Model name determines the provider: "gemini-2.5-flash" → Google, "gpt-5-mini" → OpenAI.
+# Each task uses a dedicated model. API keys are auto-synced to
+# ContextShield at startup. Router resolves keys at runtime.
 #
-# ⚠️  TEMPORARY: API key is passed via .env → settings → gRPC payload.
-#     The correct approach is ContextShield credential management (planned).
-MATCHER_RLM_API_KEY = env("MATCHER_RLM_API_KEY", default="")
-MATCHER_RLM_MODEL = env("MATCHER_RLM_MODEL", default="gemini-2.5-flash")
+# Per-task models:
+CONTEXTROUTER_MATCHER_MODEL = env("CONTEXTROUTER_MATCHER_MODEL", default="mercury-2")
+CONTEXTROUTER_MATCHER_MODEL_KEY = env("CONTEXTROUTER_MATCHER_MODEL_KEY", default="")
+
+CONTEXTROUTER_GARDENER_MODEL = env("CONTEXTROUTER_GARDENER_MODEL", default="openai/gpt-5-mini")
+CONTEXTROUTER_GARDENER_MODEL_KEY = env("CONTEXTROUTER_GARDENER_MODEL_KEY", default="")
+
+CONTEXTROUTER_ENRICHMENT_MODEL = env("CONTEXTROUTER_ENRICHMENT_MODEL", default="openai/gpt-5-mini")
+CONTEXTROUTER_ENRICHMENT_MODEL_KEY = env("CONTEXTROUTER_ENRICHMENT_MODEL_KEY", default="")
+
+CONTEXTROUTER_WIKI_MODEL = env("CONTEXTROUTER_WIKI_MODEL", default="openai/gpt-5-mini")
+CONTEXTROUTER_WIKI_MODEL_KEY = env("CONTEXTROUTER_WIKI_MODEL_KEY", default="")
+
+# Fallback models (comma-separated, matched with keys positionally):
+CONTEXTROUTER_FALLBACK_MODELS = env("CONTEXTROUTER_FALLBACK_MODELS", default="")
+CONTEXTROUTER_FALLBACK_MODELS_KEYS = env("CONTEXTROUTER_FALLBACK_MODELS_KEYS", default="")
 
 # =====================================================
 # Wagtail Localize - Machine Translation
@@ -588,3 +595,26 @@ WAGTAIL_AI = {
         },
     },
 }
+
+# =============================================================================
+# Huey — Background Task Queue
+# =============================================================================
+HUEY = {
+    "huey_class": "huey.RedisHuey",
+    "name": "contextcommerce",
+    "url": env("REDIS_URL", default="redis://localhost:6379/2"),
+    "immediate": env.bool("HUEY_IMMEDIATE", default=False),  # True = sync mode (no Redis)
+    "results": True,
+    "store_none": False,
+}
+
+# =============================================================================
+# Brain Sync
+# =============================================================================
+COMMERCE_BRAIN_SYNC_ENABLED = env.bool("COMMERCE_BRAIN_SYNC_ENABLED", default=False)
+
+# =============================================================================
+# Harvester
+# =============================================================================
+CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH = env("CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH", default="")
+HARVESTER_MODULES = env("HARVESTER_MODULES", default="")

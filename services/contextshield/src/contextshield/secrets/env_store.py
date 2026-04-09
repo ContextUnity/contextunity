@@ -8,13 +8,14 @@ For dev/local use only. Supports PutSecret (in-memory) + GetSecret
 
 from __future__ import annotations
 
-import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+from contextcore import get_context_unit_logger
+
 from contextshield.secrets.models import SecretMeta, SecretValue
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class EnvSecretStore:

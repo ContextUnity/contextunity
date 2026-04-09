@@ -1,77 +1,48 @@
 """
-Harvest Workflow - Vendor data import orchestration.
+Harvest Workflow — vendor data import orchestration.
+
+Plain async function, called by Huey task or management command.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+from typing import Any, Dict
 
-from temporalio import workflow
-from temporalio.common import RetryPolicy
+from contextcore import get_context_unit_logger
 
-with workflow.unsafe.imports_passed_through():
-    from .activities import fetch_vendor_data, save_to_catalog, transform_raw_data
+from .activities import fetch_vendor_data, save_to_catalog, transform_raw_data
 
-
-DEFAULT_RETRY = RetryPolicy(
-    initial_interval=timedelta(seconds=1),
-    backoff_coefficient=2.0,
-    maximum_interval=timedelta(minutes=5),
-    maximum_attempts=3,
-)
+logger = get_context_unit_logger(__name__)
 
 
-@workflow.defn
-class HarvestWorkflow:
-    """Workflow for importing vendor data.
+async def run_harvest(supplier_code: str, tenant_id: str) -> Dict[str, Any]:
+    """Execute the harvest pipeline.
 
     Steps:
     1. Fetch raw data from vendor URL/file
     2. Transform using supplier-specific transformer
-    3. Save to Brain via gRPC
+    3. Save to catalog
 
-    Triggers: Cron schedule or manual CLI
+    Args:
+        supplier_code: Supplier identifier
+        tenant_id: Tenant for multi-tenancy
     """
+    # 1. Fetch raw data
+    fetch_result = await fetch_vendor_data(supplier_code, tenant_id)
 
-    @workflow.run
-    async def run(self, supplier_code: str, tenant_id: str) -> dict:
-        """Execute the harvest workflow.
+    if fetch_result.get("error"):
+        return {"status": "error", "error": fetch_result["error"]}
 
-        Args:
-            supplier_code: Supplier identifier
-            tenant_id: Tenant for multi-tenancy
-        """
-        # 1. Fetch raw data
-        fetch_result = await workflow.execute_activity(
-            fetch_vendor_data,
-            args=[supplier_code, tenant_id],
-            start_to_close_timeout=timedelta(minutes=10),
-            retry_policy=DEFAULT_RETRY,
-        )
+    # 2. Transform
+    transform_result = await transform_raw_data(supplier_code, fetch_result["raw_items"])
 
-        if fetch_result.get("error"):
-            return {"status": "error", "error": fetch_result["error"]}
+    # 3. Save to Catalog
+    save_result = await save_to_catalog(transform_result["items"], supplier_code, tenant_id)
 
-        # 2. Transform
-        transform_result = await workflow.execute_activity(
-            transform_raw_data,
-            args=[supplier_code, fetch_result["raw_items"]],
-            start_to_close_timeout=timedelta(minutes=15),
-            retry_policy=DEFAULT_RETRY,
-        )
-
-        # 3. Save to Catalog
-        save_result = await workflow.execute_activity(
-            save_to_catalog,
-            args=[transform_result["items"], supplier_code, tenant_id],
-            start_to_close_timeout=timedelta(minutes=10),
-            retry_policy=DEFAULT_RETRY,
-        )
-
-        return {
-            "status": "success",
-            "supplier": supplier_code,
-            "fetched": fetch_result.get("count", 0),
-            "transformed": transform_result.get("count", 0),
-            "saved": save_result.get("count", 0),
-        }
+    return {
+        "status": "success",
+        "supplier": supplier_code,
+        "fetched": fetch_result.get("count", 0),
+        "transformed": transform_result.get("count", 0),
+        "saved": save_result.get("count", 0),
+    }

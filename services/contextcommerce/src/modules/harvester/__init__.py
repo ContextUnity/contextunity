@@ -1,10 +1,10 @@
 """
-Harvester Module - Vendor Data Import.
+Harvester Module — vendor data import.
 
-Temporal workflow for importing vendor data:
+Pipeline (via gRPC):
 1. Fetch from external source (HTTP, FTP, email)
 2. Transform using supplier-specific logic
-3. Save to Brain via gRPC
+3. Save to catalog
 """
 
 from .activities import (
@@ -12,26 +12,11 @@ from .activities import (
     save_to_catalog,
     transform_raw_data,
 )
-from .workflow import HarvestWorkflow
-
-TASK_QUEUE = "harvest-tasks"
-
-
-def register(registry) -> None:
-    """Register harvester module with worker registry."""
-    registry.register(
-        name="harvester",
-        queue=TASK_QUEUE,
-        workflows=[HarvestWorkflow],
-        activities=[fetch_vendor_data, transform_raw_data, save_to_catalog],
-    )
-
+from .workflow import run_harvest
 
 __all__ = [
-    "HarvestWorkflow",
+    "run_harvest",
     "fetch_vendor_data",
     "transform_raw_data",
     "save_to_catalog",
-    "register",
-    "TASK_QUEUE",
 ]

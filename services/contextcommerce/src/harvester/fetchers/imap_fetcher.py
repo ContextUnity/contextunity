@@ -14,18 +14,18 @@ Config keys:
 
 import email as email_lib
 import imaplib
-import logging
-import os
 import ssl
 from email.header import decode_header
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
+from contextcore import get_context_unit_logger
+
 from src.harvester.base import BaseFetcher
 from src.harvester.registry import Registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @Registry.register_fetcher("imap")
@@ -43,8 +43,10 @@ class ImapFetcher(BaseFetcher):
         username_env = self.config.get("username_env", "IMAP_USERNAME")
         password_env = self.config.get("password_env", "IMAP_PASSWORD")
 
-        username = os.getenv(username_env, "")
-        password = os.getenv(password_env, "")
+        from django.conf import settings
+
+        username = getattr(settings, username_env, "")
+        password = getattr(settings, password_env, "")
 
         if not username or not password:
             raise RuntimeError(f"{username_env} and {password_env} environment variables are required")

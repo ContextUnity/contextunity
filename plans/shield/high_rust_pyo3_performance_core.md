@@ -6,6 +6,10 @@
 
 ## Goal
 
+> [!WARNING]
+> **ContextShield IS NOT YET in Rust.** Currently, the entire project and all services (including Shield) operate exclusively in Python.
+> This plan describes a future theoretical migration (performance core), which has not started and is NOT utilized in production.
+
 Rewrite performance-critical Shield components in Rust with PyO3 bindings.
 Python remains the orchestration layer; Rust handles hot-path operations.
 

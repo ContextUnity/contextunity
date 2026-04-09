@@ -2,110 +2,72 @@
 # ──────────────────────────────────────────────────────────────
 # collect-llm-context.sh
 #
-# Collect all .md files from the ContextUnity monorepo into a
-# single flat directory using symlinks.  Each symlink name
-# encodes the original relative path with "-" as separator:
-#
-#   services/contextrouter/README.md
-#     → docs/contextunity-llm-context/services-contextrouter-README.md
-#
-# This makes the entire documentation surface available as a
-# single directory for LLM tools (Gemini context caching,
-# Claude project files, etc.) without duplication.
-#
-# Usage:
-#   ./scripts/collect-llm-context.sh          # default: symlinks
-#   ./scripts/collect-llm-context.sh --copy   # hard copies instead
-#   ./scripts/collect-llm-context.sh --clean  # remove output dir
+# Assembles key ContextUnity documentation into 5 consolidated
+# markdown files for optimized LLM context injection.
 # ──────────────────────────────────────────────────────────────
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUTPUT_DIR="${REPO_ROOT}/docs/contextunity-llm-context"
 
-# Directories / patterns to exclude
-EXCLUDES=(
-    '.git'
-    '.venv'
-    'node_modules'
-    '.gemini'
-    'docs/contextunity-llm-context'   # self-reference
-    '.pytest_cache'
-    '__pycache__'
-    'dist'
-)
-
-MODE="symlink"   # default
-
-for arg in "$@"; do
-    case "$arg" in
-        --copy)  MODE="copy" ;;
-        --clean) rm -rf "$OUTPUT_DIR" && echo "✓ Cleaned $OUTPUT_DIR" && exit 0 ;;
-        --help|-h)
-            echo "Usage: $0 [--copy|--clean|--help]"
-            echo "  (default)  Create symlinks in docs/contextunity-llm-context/"
-            echo "  --copy     Use hard copies instead of symlinks"
-            echo "  --clean    Remove the output directory"
-            exit 0
-            ;;
-        *) echo "Unknown option: $arg" && exit 1 ;;
-    esac
-done
-
-# ── Build find excludes ──────────────────────────────────────
-FIND_EXCLUDES=()
-for ex in "${EXCLUDES[@]}"; do
-    FIND_EXCLUDES+=(-not -path "*/${ex}/*")
-done
-
-# ── Clean target directory BEFORE find (prevents including old files) ──
 echo "🧹 Cleaning output directory..."
 rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR"
 
-
-# ── Collect files ─────────────────────────────────────────────
 cd "$REPO_ROOT"
-mapfile -t files < <(find . -name '*.md' "${FIND_EXCLUDES[@]}" -type f | sort)
 
-echo "📚 Collecting ${#files[@]} .md files → $OUTPUT_DIR"
+# Helper function to compile multiple files into one big file
+compile_files() {
+    local target_file="$OUTPUT_DIR/$1"
+    shift
+    local file_list=("$@")
+    
+    echo ">> Compiling ${#file_list[@]} files into $(basename "$target_file")..."
+    
+    > "$target_file"
+    for file in "${file_list[@]}"; do
+        if [[ -f "$file" ]]; then
+            echo -e "\n\n# ==========================================================================" >> "$target_file"
+            echo -e "# FILE: $file" >> "$target_file"
+            echo -e "# ==========================================================================\n" >> "$target_file"
+            cat "$file" >> "$target_file"
+        fi
+    done
+}
 
-created=0
-for file in "${files[@]}"; do
-    # Strip leading ./
-    rel="${file#./}"
+# 1. Documentation
+mapfile -t docs_files < <(find docs -path docs/website -prune -o -path docs/contextunity-llm-context -prune -o -name '*.md' -type f -print | sort || true)
+compile_files "01_docs.md" "${docs_files[@]}"
 
-    # Encode path: services/contextrouter/README.md → services-contextrouter-README.md
-    flat_name="${rel//\//-}"
+# 2. Website Docs
+mapfile -t website_docs < <(find docs/website/src/content/docs -name '*.md' -type f 2>/dev/null | sort || true)
+compile_files "02_website_docs.md" "${website_docs[@]}"
 
-    if [[ "$MODE" == "copy" ]]; then
-        cp "$rel" "${OUTPUT_DIR}/${flat_name}"
-    else
-        # Create relative symlink from output dir to source file
-        source_rel="$(realpath --relative-to="$OUTPUT_DIR" "$rel")"
-        ln -sf "$source_rel" "${OUTPUT_DIR}/${flat_name}"
-    fi
-    created=$((created + 1))
+# 3. Rules, Skills, README, AGENTS
+rules_skills_agents=()
+[[ -f "README.md" ]] && rules_skills_agents+=("README.md")
+[[ -f "AGENTS.md" ]] && rules_skills_agents+=("AGENTS.md")
+
+mapfile -t rules_skills < <(find rules .agent/skills -name '*.md' -type f 2>/dev/null | sort || true)
+for rs in "${rules_skills[@]}"; do
+    rules_skills_agents+=("$rs")
 done
 
-echo "✓ ${created} files collected (mode: ${MODE})"
-echo "  Output: docs/contextunity-llm-context/"
+mapfile -t service_agents < <(find services -maxdepth 2 -name 'AGENTS.md' -type f 2>/dev/null | sort || true)
+for sa in "${service_agents[@]}"; do
+    if [[ -n "$sa" ]]; then
+        rules_skills_agents+=("$sa")
+    fi
+done
 
-# ── Manifest (for quick reference) ───────────────────────────
-manifest="${OUTPUT_DIR}/00-MANIFEST.txt"
-{
-    echo "# ContextUnity LLM Context Manifest"
-    echo "# Generated: $(date -Iseconds)"
-    echo "# Mode: ${MODE}"
-    echo "# Files: ${created}"
-    echo "#"
-    echo "# Format: flat-name → original-path"
-    echo ""
-    for file in "${files[@]}"; do
-        rel="${file#./}"
-        flat="${rel//\//-}"
-        echo "${flat} → ${rel}"
-    done
-} > "$manifest"
+compile_files "03_rules_skills_agents.md" "${rules_skills_agents[@]}"
 
-echo "  Manifest: docs/contextunity-llm-context/00-MANIFEST.txt"
+# 4. Active Plans (not in done)
+mapfile -t active_plans < <(find plans -name '*.md' -type f -not -path "*/done/*" 2>/dev/null | sort || true)
+compile_files "04_plans_active.md" "${active_plans[@]}"
+
+# 5. Done Plans
+mapfile -t done_plans < <(find plans -name '*.md' -type f -path "*/done/*" 2>/dev/null | sort || true)
+compile_files "05_plans_done.md" "${done_plans[@]}"
+
+echo "✓ Context successfully assembled in ${OUTPUT_DIR}/"

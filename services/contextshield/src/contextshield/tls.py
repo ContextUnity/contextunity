@@ -16,12 +16,12 @@ Usage:
 
 from __future__ import annotations
 
-import logging
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass
@@ -41,10 +41,13 @@ class TLSConfig:
     client_key_path: str = ""
 
     def __post_init__(self) -> None:
-        self.enabled = os.environ.get("GRPC_TLS_ENABLED", str(self.enabled)).lower() in ("true", "1", "yes")
-        self.ca_cert_path = os.environ.get("GRPC_TLS_CA_CERT", self.ca_cert_path)
-        self.client_cert_path = os.environ.get("GRPC_TLS_CLIENT_CERT", self.client_cert_path)
-        self.client_key_path = os.environ.get("GRPC_TLS_CLIENT_KEY", self.client_key_path)
+        from contextcore.config import get_core_config
+
+        cfg = get_core_config()
+        self.enabled = cfg.tls_enabled
+        self.ca_cert_path = cfg.tls_ca_cert or self.ca_cert_path
+        self.client_cert_path = cfg.tls_client_cert or self.client_cert_path
+        self.client_key_path = cfg.tls_client_key or self.client_key_path
 
     @property
     def is_mtls(self) -> bool:
@@ -124,9 +127,11 @@ def create_server_credentials(
         grpc.ServerCredentials.
     """
     import grpc
+    from contextcore.config import get_core_config
 
-    cert_path = cert_path or os.environ.get("GRPC_TLS_SERVER_CERT", "")
-    key_path = key_path or os.environ.get("GRPC_TLS_SERVER_KEY", "")
+    cfg = get_core_config()
+    cert_path = cert_path or cfg.tls_server_cert or ""
+    key_path = key_path or cfg.tls_server_key or ""
 
     if not cert_path or not key_path:
         raise ValueError("Server TLS requires GRPC_TLS_SERVER_CERT and GRPC_TLS_SERVER_KEY")

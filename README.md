@@ -41,6 +41,24 @@ uv run --package contextbrain pytest
 uv run --package contextrouter contextrouter serve
 ```
 
+## Security & Key Management
+
+ContextUnity enforces Zero-Trust per-project token isolation and **Manifest-Driven Capability Stripping** (ABAC). At runtime, `ContextRouter` dynamically attenuates token permissions for every LangGraph node execution based strictly on project manifest requirements.
+
+Keys are minted via the `contextcore.cli.mint` module, which is available in any environment where ContextUnity or its SDK is installed!
+
+```bash
+# Generate Open-Source Project HMAC Secret 
+python -m contextcore.cli.mint hmac
+
+# Generate Enterprise Shield Master Key (SQLite encryption)
+python -m contextcore.cli.mint shield
+
+# Generate Redis Encryption Key (for Router/Brain/Worker)
+python -m contextcore.cli.mint redis
+```
+*(If you are working inside the monorepo, you can use `mise run mint-hmac`, `mise run mint-shield`, `mise run mint-redis` shortcuts).*
+
 ## Services are Agnostic
 
 All business logic lives in **project repositories**, not here.

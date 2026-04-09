@@ -16,14 +16,17 @@ Usage:
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+from contextshield.schemas import AuditEventDict
+
+logger = get_context_unit_logger(__name__)
 
 
 class AuditEventType(str, Enum):
@@ -67,7 +70,7 @@ class AuditEvent:
         if not self.timestamp:
             self.timestamp = datetime.now(timezone.utc).isoformat()
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> AuditEventDict:
         """Serialize to dict for JSON export."""
         d = asdict(self)
         d["event_type"] = self.event_type.value
@@ -99,7 +102,7 @@ class AuditTrail:
         enabled: bool = True,
     ) -> None:
         self._enabled = enabled
-        self._logger = logging.getLogger(logger_name)
+        self._logger = get_context_unit_logger(logger_name)
         self._log_path = Path(log_path) if log_path else None
 
         if self._log_path:

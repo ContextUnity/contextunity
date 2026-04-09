@@ -219,4 +219,4 @@ metadata = [("authorization", f"Bearer {token_data}")]
 response = stub.QueryMemory(request, metadata=metadata)
 ```
 
-Every service has a `TokenValidationInterceptor` that extracts and verifies the token before the RPC handler runs.
+Every service has a `ServicePermissionInterceptor` that extracts, decrypts, and verifies the token's permissions before the RPC handler runs.

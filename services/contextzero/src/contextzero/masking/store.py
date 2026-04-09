@@ -8,10 +8,11 @@ maps to the same token. Different sessions are isolated.
 from __future__ import annotations
 
 import hashlib
-import logging
 import sqlite3
 from pathlib import Path
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from contextzero.masking.encryption import (
     EncryptionBackend,
@@ -20,7 +21,7 @@ from contextzero.masking.encryption import (
 )
 from contextzero.masking.tokens import TokenGenerator
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Token regex for safe unmask scanning
 TOKEN_PATTERN = r"[A-Z]{2,5}_[a-f0-9]{4,12}"  # nosec B105 — regex pattern, not a password

@@ -75,3 +75,16 @@ def format_ms(value):
 def eq(value, arg):
     """Safe comparison for templates where formatters remove spaces around ==."""
     return str(value) == str(arg)
+
+
+@register.filter
+def pprint_json(value):
+    """Format dictionary or list as JSON string with indentation."""
+    import json
+
+    if isinstance(value, (dict, list)):
+        try:
+            return json.dumps(value, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+    return str(value)

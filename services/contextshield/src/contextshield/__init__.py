@@ -5,7 +5,8 @@ Firewall (Prompt Injection / Jailbreak / PII Detection):
     from contextshield.firewall import RAGContextValidator
 
 Signing (Ed25519 / KMS):
-    from contextshield.signing import Ed25519Backend, KmsBackend, create_backend
+    from contextcore.ed25519 import Ed25519Backend
+    from contextshield.signing import KmsBackend
 
 Policy Engine (Declarative Authorization):
     from contextshield.policy import PolicyEngine, Policy, PolicyResult
@@ -32,7 +33,7 @@ gRPC TLS (Secure Channels):
     from contextshield.tls import create_secure_channel, TLSConfig
 
 CLI (contextctl):
-    python -m contextshield keygen|mint|verify|rotate|status
+    python -m contextshield.cli project-create|project-list|project-policy|project-rotate
 
 PII Masking (provided by ContextZero):
     from contextzero.masking import PIIMasker, PIIUnmasker, MappingStore

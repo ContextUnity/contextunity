@@ -7,15 +7,14 @@ Usage:
     python manage.py harvest --all --project /path/to/traverse
 """
 
-import logging
-import os
 import sys
 import tempfile
 from pathlib import Path
 
+from contextcore import get_context_unit_logger
 from django.core.management.base import BaseCommand
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class Command(BaseCommand):
@@ -36,14 +35,19 @@ class Command(BaseCommand):
         parser.add_argument(
             "--project",
             type=str,
-            default=os.getenv("PROJECT_DIR", ""),
-            help="Project directory (default: PROJECT_DIR env)",
+            default=None,
+            help="Project directory (default: settings.PROJECT_DIR)",
         )
 
     def handle(self, *args, **options):
         supplier = options.get("supplier")
         harvest_all = options.get("all")
         project_dir = options.get("project")
+
+        from django.conf import settings
+
+        if not project_dir:
+            project_dir = getattr(settings, "PROJECT_DIR", "")
 
         if not supplier and not harvest_all:
             self.stderr.write(self.style.ERROR("Specify --supplier <name> or --all"))
@@ -66,7 +70,7 @@ class Command(BaseCommand):
 
         # Determine config directory
         config_dir = None
-        harvester_config = os.getenv("HARVESTER_CONFIG_DIR")
+        harvester_config = getattr(settings, "HARVESTER_CONFIG_DIR", "")
         if harvester_config:
             config_dir = Path(harvester_config)
         elif project_dir:

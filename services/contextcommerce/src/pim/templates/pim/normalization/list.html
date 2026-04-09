@@ -1,0 +1,324 @@
+{% extends "pim/shared/_base.html" %}
+{% block title %}Нормалізація (Gardener){% endblock %}
+
+{% block pim_center %}
+<div class="flex flex-col gap-1 mx-auto w-full max-w-3xl">
+    {% include "pim/shared/_filters_bar.html" with show_dealer_filter=False show_brand_filter=False show_status_filter=False %}
+</div>
+{% endblock %}
+
+{% block pim_right %}
+<span class="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">
+    <span id="row-count" class="font-semibold text-gray-700 dark:text-gray-200">0</span>
+</span>
+    <select id="filter-source" class="h-8 text-xs bg-white dark:bg-[#1e1e2e] border border-gray-200 dark:border-gray-700 rounded-lg px-2 focus:border-accent-500 outline-none dark:text-gray-200 shadow-sm transition-colors cursor-pointer">
+        <option value="dealer">Постачальники</option>
+        <option value="oscar">Каталог (Сайт)</option>
+    </select>
+
+    <div class="relative flex" x-data="{ rerunOpen: false }" @click.away="rerunOpen = false">
+        <button id="btn-rerun" title="Re-Normalize" class="w-8 h-8 flex items-center justify-center rounded-lg border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/40 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed" @click="rerunOpen = !rerunOpen" disabled>
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            <span id="rerun-badge" class="hidden absolute top-0 -right-1 bg-indigo-600 px-1 py-0 rounded-full text-[9px] text-white">0</span>
+        </button>
+        <div x-show="rerunOpen" x-cloak class="absolute right-0 top-full mt-1 w-64 bg-white dark:bg-[#1e1e2e] border border-gray-200 dark:border-gray-700 p-2 rounded-lg shadow-lg z-50">
+            <label class="block text-xs text-gray-600 dark:text-gray-400 mb-1">Підказка для LLM (Custom prompt)</label>
+            <textarea id="rerun-prompt" class="w-full h-16 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-1.5 text-xs rounded mb-2 focus:outline-none focus:ring-1 focus:ring-indigo-500" placeholder="Наприклад: Бренд Sea to Summit, це намети..."></textarea>
+            <button id="btn-dispatch-rerun" class="w-full h-7 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs transition-colors">Запустити</button>
+        </div>
+    </div>
+
+    <button id="btn-save" title="Зберегти зміни"
+        class="relative w-8 h-8 flex items-center justify-center rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        disabled>
+        <i data-lucide="save" class="w-4 h-4"></i>
+        <span id="save-badge" class="hidden absolute top-0 -right-1 bg-emerald-600 px-1 py-0 rounded-full text-[9px] text-white">0</span>
+    </button>
+{% endblock %}
+
+{% block body %}
+<main class="flex-1 flex flex-col p-2 overflow-hidden min-h-0" x-data="normalizationPage()">
+    <!-- Grid -->
+    <div class="flex-1 min-h-0 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden bg-white dark:bg-[#1e1e2e]">
+        <div id="normalization-grid" class="ag-theme-balham w-full h-full"></div>
+    </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function normalizationPage() {
+        return {
+            gridApi: null,
+            source: 'dealer',
+            brand: '',
+            modifiedRows: new Map(),
+            selectedIds: [],
+
+            init() {
+                const self = this;
+
+                window.addEventListener('pim-filters-changed', () => {
+                    let filters = window.pimGetSharedFilters ? window.pimGetSharedFilters() : {search: ''};
+                    self.brand = filters.search || '';
+                    self.modifiedRows.clear();
+                    self.updateSaveButton();
+                    self.loadData();
+                });
+
+                const sourceSelect = document.getElementById('filter-source');
+                if (sourceSelect) {
+                    sourceSelect.addEventListener('change', (e) => {
+                        self.source = e.target.value;
+                        self.modifiedRows.clear();
+                        self.updateSaveButton();
+                        self.loadData();
+                    });
+                }
+
+                document.getElementById('btn-save').addEventListener('click', () => self.saveChanges());
+
+                document.getElementById('btn-dispatch-rerun').addEventListener('click', (e) => {
+                    self.dispatchRerun(e.target.closest('[x-data]'));
+                });
+
+                // ── Grid Setup ──
+                const columnDefs = [
+                    { 
+                        headerName: 'ID', field: 'id', width: 90,
+                        checkboxSelection: true, headerCheckboxSelection: true
+                    },
+                    { headerName: 'Source', field: 'dealer', width: 90 },
+                    { headerName: 'Full Name (Orig)', field: 'name', width: 250, tooltipField: 'name' },
+                    { headerName: 'Variant (Orig)', field: 'variant', width: 120 },
+                    { headerName: 'Orig Size', field: 'original_size', width: 90 },
+                    { headerName: 'Orig Color', field: 'original_color', width: 100 },
+                    { headerName: 'Orig SKU', field: 'original_sku', width: 110 },
+                    { headerName: 'Norm SKU', field: 'manufacturer_sku', width: 110, editable: true, cellClass: 'editable-cell' },
+                    
+                    { headerName: 'Product Type', field: 'product_type', width: 120, editable: true, cellClass: 'editable-cell' },
+                    { headerName: 'Model Name', field: 'model_name', width: 150, editable: true, cellClass: 'editable-cell' },
+                    { headerName: 'Category', field: 'normalized_category', width: 250, editable: true, cellClass: 'editable-cell',
+                        valueGetter: params => {
+                            if (!params.data.normalized_category) return '';
+                            if (params.data.category_display && params.data.category_display !== params.data.normalized_category) {
+                                return `${params.data.normalized_category} (${params.data.category_display})`;
+                            }
+                            return params.data.normalized_category;
+                        },
+                        valueSetter: params => { params.data.normalized_category = params.newValue; return true; }
+                    },
+                    { headerName: 'Norm Colors', field: 'normalized_color', width: 120, editable: true, cellClass: 'editable-cell' },
+                    { headerName: 'Norm Size', field: 'normalized_size', width: 100, editable: true, cellClass: 'editable-cell' },
+                    { headerName: 'Gender', field: 'gender', width: 90, editable: true, cellClass: 'editable-cell' },
+                    
+                    { headerName: 'Method', field: 'method', width: 100 },
+                    { headerName: 'Conf.', field: 'confidence', width: 70 },
+                    { 
+                        headerName: 'Candidates (New Words)', 
+                        field: 'taxonomy_candidates', 
+                        width: 200,
+                        valueGetter: params => params.data.taxonomy_candidates ? params.data.taxonomy_candidates.join(', ') : '',
+                        cellStyle: { color: '#0ea5e9', fontStyle: 'italic' } 
+                    },
+                ];
+
+                const gridOptions = {
+                    columnDefs,
+                    defaultColDef: { 
+                        sortable: true, resizable: true,
+                        filter: 'agTextColumnFilter',
+                        floatingFilter: true,
+                    },
+                    rowSelection: 'multiple',
+                    rowHeight: 28,
+                    headerHeight: 32,
+                    floatingFiltersHeight: 32,
+                    animateRows: false,
+                    enableCellTextSelection: true,
+                    
+                    getRowStyle: (params) => {
+                        if (self.modifiedRows.has(params.data.id)) {
+                            return { background: 'rgba(16, 185, 129, 0.1)' }; // Light green
+                        }
+                        if (params.data.confidence < 0.8) {
+                            return { background: 'rgba(245, 158, 11, 0.05)' }; // Light amber for low confidence
+                        }
+                        return null;
+                    },
+
+                    onCellValueChanged: (params) => {
+                        if (params.oldValue !== params.newValue) {
+                            self.modifiedRows.set(params.data.id, params.data);
+                            self.updateSaveButton();
+                            params.api.redrawRows({ rowNodes: [params.node] });
+                        }
+                    },
+                    onSelectionChanged: (params) => {
+                        const sel = params.api.getSelectedNodes().map(n => n.data.id);
+                        self.selectedIds = sel;
+                        self.updateRerunButton();
+                    },
+
+                    onGridReady: (params) => {
+                        self.gridApi = params.api;
+                        self.loadData(); // Auto-load on open
+                    }
+                };
+
+                this.$nextTick(() => {
+                    agGrid.createGrid(document.getElementById('normalization-grid'), gridOptions);
+                });
+            },
+
+            loadData() {
+                if (!this.gridApi) return;
+                
+                this.gridApi.showLoadingOverlay();
+                fetch(`/pim/normalization/api/?source=${this.source}&brand=${encodeURIComponent(this.brand)}`)
+                    .then(r => r.json())
+                    .then(data => {
+                        this.gridApi.setGridOption('rowData', data.products);
+                        document.getElementById('row-count').textContent = data.total.toLocaleString();
+                        this.gridApi.hideOverlay();
+                        if (!data.products.length) this.gridApi.showNoRowsOverlay();
+                    })
+                    .catch(err => {
+                        console.error("Load failed", err);
+                        this.gridApi.hideOverlay();
+                    });
+            },
+
+            updateSaveButton() {
+                const btn = document.getElementById('btn-save');
+                const badge = document.getElementById('save-badge');
+                if (this.modifiedRows.size > 0) {
+                    btn.disabled = false;
+                    badge.classList.remove('hidden');
+                    badge.textContent = this.modifiedRows.size;
+                } else {
+                    btn.disabled = true;
+                    badge.classList.add('hidden');
+                }
+            },
+
+            updateRerunButton() {
+                const btn = document.getElementById('btn-rerun');
+                const badge = document.getElementById('rerun-badge');
+                if (this.selectedIds.length > 0) {
+                    btn.disabled = false;
+                    badge.classList.remove('hidden');
+                    badge.textContent = this.selectedIds.length;
+                } else {
+                    btn.disabled = true;
+                    badge.classList.add('hidden');
+                }
+            },
+
+            dispatchRerun(popupData) {
+                if (this.selectedIds.length === 0) return;
+                
+                const prompt = document.getElementById('rerun-prompt').value.trim();
+                const payload = {
+                    source: this.source,
+                    brand: this.brand,
+                    ids: this.selectedIds,
+                    custom_prompt: prompt
+                };
+
+                const btn = document.getElementById('btn-dispatch-rerun');
+                const originalHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin inline"></i>`;
+                lucide.createIcons();
+
+                fetch('/pim/normalization/api/rerun/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': document.cookie.split('; ').find(row => row.startsWith('csrftoken=')).split('=')[1]
+                    },
+                    body: JSON.stringify(payload)
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        // Success, no alert needed.
+                        if (popupData && popupData.__x) {
+                           popupData.__x.$data.rerunOpen = false;
+                        }
+                    } else {
+                        console.error("Помилка: " + data.error);
+                    }
+                })
+                .catch(err => alert("Мережева помилка"))
+                .finally(() => {
+                    btn.innerHTML = originalHtml;
+                    btn.disabled = false;
+                });
+            },
+
+            saveChanges() {
+                if (this.modifiedRows.size === 0) return;
+                
+                const updates = Array.from(this.modifiedRows.values());
+                const payload = {
+                    source: this.source,
+                    updates: updates.map(u => ({
+                        id: u.id,
+                        product_type: u.product_type,
+                        model_name: u.model_name,
+                        normalized_category: u.normalized_category,
+                        normalized_color: u.normalized_color,
+                        normalized_size: u.normalized_size,
+                        gender: u.gender,
+                        manufacturer_sku: u.manufacturer_sku
+                    }))
+                };
+
+                const btn = document.getElementById('btn-save');
+                const originalHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Збереження...`;
+                lucide.createIcons();
+
+                fetch('/pim/normalization/api/save/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': document.cookie.split('; ').find(row => row.startsWith('csrftoken=')).split('=')[1]
+                    },
+                    body: JSON.stringify(payload)
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        this.modifiedRows.clear();
+                        this.updateSaveButton();
+                        this.loadData();
+                    } else {
+                        console.error("Помилка збереження: " + data.error);
+                    }
+                })
+                .catch(err => console.error("Мережева помилка", err))
+                .finally(() => {
+                    btn.innerHTML = originalHtml;
+                    lucide.createIcons();
+                    this.updateSaveButton();
+                });
+            }
+        };
+    }
+</script>
+
+<style>
+    .editable-cell {
+        background-color: rgba(59, 130, 246, 0.05);
+        border-right: 1px dashed rgba(59, 130, 246, 0.2) !important;
+    }
+    .ag-theme-balham .ag-cell-inline-editing {
+        background: white;
+        box-shadow: 0 0 0 2px #3b82f6 inset;
+    }
+</style>
+{% endblock %}

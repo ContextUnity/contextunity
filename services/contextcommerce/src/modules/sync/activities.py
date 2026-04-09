@@ -1,18 +1,16 @@
 """
-Sync Activities - Individual units of work.
+Sync Activities — channel synchronization steps.
 """
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict
 
-from temporalio import activity
+from contextcore import get_context_unit_logger
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
-@activity.defn
 async def sync_to_channel(
     channel: str,
     tenant_id: str,
@@ -28,7 +26,7 @@ async def sync_to_channel(
     Returns:
         {"synced": N, "errors": [...], "channel": "..."}
     """
-    logger.info(f"[Sync] Starting {sync_type} sync to {channel} for {tenant_id}")
+    logger.info("[Sync] Starting %s sync to %s for %s", sync_type, channel, tenant_id)
 
     if channel == "horoshop":
         from .adapters.horoshop import HoroshopAdapter
@@ -37,7 +35,6 @@ async def sync_to_channel(
         return await adapter.sync(sync_type)
 
     elif channel == "prom":
-        # Future implementation
         return {
             "synced": 0,
             "errors": ["Prom sync not implemented"],
@@ -45,7 +42,6 @@ async def sync_to_channel(
         }
 
     elif channel == "rozetka":
-        # Future implementation
         return {
             "synced": 0,
             "errors": ["Rozetka sync not implemented"],

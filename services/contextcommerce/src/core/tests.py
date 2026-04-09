@@ -2,6 +2,8 @@
 Tests for core module: auth, clients, middleware
 """
 
+from unittest.mock import patch
+
 from contextcore import ContextUnit, SecurityScopes, TokenBuilder
 from django.test import RequestFactory, TestCase
 
@@ -12,6 +14,14 @@ class ContextTokenAuthTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.token_builder = TokenBuilder()
+
+    @staticmethod
+    def _sign_token(token):
+        from contextcore.signing import HmacBackend
+        from contextcore.token_utils import serialize_token
+
+        backend = HmacBackend("commerce", "test-secret")
+        return serialize_token(token, backend=backend), backend
 
     def test_token_creation(self):
         """Test creating a ContextToken"""
@@ -43,15 +53,19 @@ class ContextTokenAuthTests(TestCase):
             permissions=["catalog:read"],
             ttl_s=3600.0,
         )
-        token_str = token.token_id
+        token_str, backend = self._sign_token(token)
 
         request = self.factory.get("/test/")
         request.META["HTTP_AUTHORIZATION"] = f"Bearer {token_str}"
 
-        extracted_token = get_token_from_request(request)
-        # Note: get_token_from_request creates a basic token from string
-        # This test verifies the extraction mechanism works
+        with patch(
+            "contextcore.token_utils.build_verifier_backend_from_token_string",
+            return_value=backend,
+        ):
+            extracted_token = get_token_from_request(request)
+
         self.assertIsNotNone(extracted_token)
+        self.assertEqual(extracted_token.token_id, token.token_id)
 
     def test_get_token_from_request_no_header(self):
         """Test when no Authorization header is present"""
@@ -98,9 +112,9 @@ class ContextTokenAuthTests(TestCase):
             security=SecurityScopes(read=[], write=[]),
         )
 
-        # Without token, verify_unit_access returns True in dev mode
-        # (see auth.py - allows if no token in development)
-        self.assertTrue(verify_unit_access(unit, None, "read"))
+        # With no token, verify_unit_access raises PermissionError (fail-closed security model)
+        with self.assertRaises(PermissionError):
+            verify_unit_access(unit, None, "read")
 
 
 class BrainClientTests(TestCase):
@@ -163,7 +177,6 @@ class ContextUnitMiddlewareTests(TestCase):
     def test_middleware_attaches_token(self):
         """Test that middleware attaches token to request"""
         from contextcore import TokenBuilder
-        from contextcore.token_utils import serialize_token
         from django.http import HttpResponse
 
         from src.core.middleware import ContextUnitMiddleware
@@ -174,7 +187,7 @@ class ContextUnitMiddlewareTests(TestCase):
             permissions=["catalog:read"],
             ttl_s=3600.0,
         )
-        token_str = serialize_token(token)
+        token_str, backend = ContextTokenAuthTests._sign_token(token)
 
         request = self.factory.get("/test/")
         request.META["HTTP_AUTHORIZATION"] = f"Bearer {token_str}"
@@ -182,8 +195,12 @@ class ContextUnitMiddlewareTests(TestCase):
         def get_response(req):
             return HttpResponse("OK")
 
-        middleware = ContextUnitMiddleware(get_response)
-        response = middleware(request)
+        with patch(
+            "contextcore.token_utils.build_verifier_backend_from_token_string",
+            return_value=backend,
+        ):
+            middleware = ContextUnitMiddleware(get_response)
+            response = middleware(request)
 
         self.assertTrue(hasattr(request, "context_token"))
         self.assertIsNotNone(request.context_token)

@@ -142,7 +142,7 @@ start_router() {
 
     # Set environment
     export ROUTER_PORT="$router_port"
-    export CONTEXT_BRAIN_URL="$BRAIN_URL"
+    export CONTEXTBRAIN_GRPC_URL="$BRAIN_URL"
     export REDIS_URL
 
     # Start in background
@@ -173,7 +173,7 @@ start_worker() {
     # Set environment
     export WORKER_PORT="$worker_port"
     export TEMPORAL_HOST
-    export CONTEXT_BRAIN_URL="$BRAIN_URL"
+    export CONTEXTBRAIN_GRPC_URL="$BRAIN_URL"
     export REDIS_URL
 
     # Start in background
@@ -280,9 +280,9 @@ main() {
             echo ""
             echo "Configuration (via .env):"
             echo "  START_LOCAL_SERVICES=true    # Start own instances instead of using shared"
-            echo "  CONTEXT_BRAIN_URL=...        # Brain address (default: localhost:50051)"
-            echo "  CONTEXT_ROUTER_URL=...       # Router address (default: localhost:50050)"
-            echo "  CONTEXT_WORKER_URL=...       # Worker address (default: localhost:50052)"
+            echo "  CONTEXTBRAIN_GRPC_URL=...    # Brain address (default: localhost:50051)"
+            echo "  CONTEXTROUTER_GRPC_URL=...   # Router address (default: localhost:50050)"
+            echo "  CONTEXTWORKER_GRPC_URL=...   # Worker address (default: localhost:50052)"
             echo "  BRAIN_PORT=...               # Port for local Brain (default: 50051)"
             echo "  ROUTER_PORT=...              # Port for local Router (default: 50050)"
             echo "  WORKER_PORT=...              # Port for local Worker (default: 50052)"

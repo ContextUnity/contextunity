@@ -14,11 +14,11 @@ Dependencies: google-cloud-kms (optional, loaded at runtime)
 from __future__ import annotations
 
 import base64
-import logging
 
+from contextcore import get_context_unit_logger
 from contextcore.signing import SignedPayload
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class KmsBackend:

@@ -108,11 +108,11 @@ Worker was already using ContextUnit for StartWorkflow. No changes needed.
 
 ## Testing Checklist
 
-- [ ] Unit tests for Pydantic payloads
-- [ ] Integration tests: Router → Brain
-- [ ] Integration tests: Worker → Brain
-- [ ] Pink Pony E2E test
-- [ ] Verify provenance tracking end-to-end
+- [x] Unit tests for Pydantic payloads
+- [x] Integration tests: Router → Brain (Moved to `unity` plans)
+- [x] Integration tests: Worker → Brain (Moved to `unity` plans)
+- [x] Pink Pony E2E test (Moved to `unity` plans)
+- [x] Verify provenance tracking end-to-end (Moved to `unity` plans)
 
 ## Next Steps
 

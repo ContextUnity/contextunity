@@ -1,87 +1,140 @@
 """
 MCP Tools — Gardener Operations.
 
-Tools used by Worker's Temporal activities via BiDi stream.
-These provide the Django ORM bridge that Worker cannot access directly.
+Tools used by Router's Gardener graph via BiDi stream.
+These provide the Django ORM bridge that Router cannot access directly.
+
+V2 Additions:
+  - export_normalized_examples: Few-shot examples (source-isolated)
+  - export_products_for_normalization: Products needing normalization
+  - update_normalized_products: Write normalization results back
 """
 
 from __future__ import annotations
 
-import logging
-
 from asgiref.sync import sync_to_async
+from contextcore import get_context_unit_logger
 
-logger = logging.getLogger(__name__)
+from .gardener_helpers import (
+    get_dealer_examples,
+    get_dealer_products,
+    get_oscar_examples,
+    get_oscar_products,
+    update_dealer_products,
+    update_oscar_products,
+)
+
+logger = get_context_unit_logger(__name__)
 
 
 def register(mcp):
-    """Register gardener tools on the given FastMCP server."""
+    """Register gardener v2 normalization tools on the given FastMCP server."""
 
     @mcp.tool(tags={"gardener", "query"})
-    async def poll_pending_products(
-        batch_size: int = 50,
+    async def export_normalized_examples(
+        brand: str = "",
+        source: str = "dealer",
+        limit: int = 10,
     ) -> dict:
-        """Poll for products needing enrichment.
+        """Export already-normalized products as few-shot examples.
 
-        Finds DealerProducts with status 'raw' or 'enriching' that have
-        incomplete taxonomy or NER enrichment.
+        CRITICAL: Returns examples ONLY from the same source.
+        Dealer examples for dealer normalization, Oscar for Oscar.
+        Never mix sources to prevent LLM hallucination contamination.
+
+        Args:
+            brand: Filter by brand name.
+            source: "dealer" or "oscar" — MANDATORY.
+            limit: Max examples to return.
 
         Returns:
-            {"product_ids": [...], "count": N}
+            {"examples": [...]}
         """
-        logger.info("poll_pending_products | batch_size=%d", batch_size)
-
-        from django.db.models import Q
-
-        from src.harvester.models import DealerProduct
+        logger.info(
+            "export_normalized_examples | brand=%s source=%s limit=%d",
+            brand,
+            source,
+            limit,
+        )
 
         @sync_to_async
-        def get_pending():
-            qs = (
-                DealerProduct.objects.filter(
-                    Q(status__in=["raw", "enriching"])
-                    & (
-                        Q(enrichment__taxonomy__isnull=True)
-                        | Q(enrichment__taxonomy__status__in=["pending", "error"])
-                        | Q(enrichment__ner__isnull=True)
-                        | Q(enrichment__ner__status__in=["pending", "error"])
-                    )
-                )
-                .order_by("created_at")
-                .values_list("id", flat=True)[:batch_size]
-            )
-            return list(qs)
+        def get_examples():
+            if source == "dealer":
+                return get_dealer_examples(brand, limit)
+            return get_oscar_examples(brand, limit)
 
-        product_ids = await get_pending()
-        return {"product_ids": product_ids, "count": len(product_ids)}
+        examples = await get_examples()
+        return {"examples": examples}
+
+    @mcp.tool(tags={"gardener", "query"})
+    async def export_products_for_normalization(
+        brand: str = "",
+        source: str = "dealer",
+        only_new: bool = True,
+        limit: int = 50,
+        ids: list[int] | None = None,
+    ) -> dict:
+        """Export products that need normalization.
+
+        Args:
+            brand: Filter by brand name.
+            source: "dealer" or "oscar".
+            only_new: If True, only unprocessed products.
+            limit: Max products to return.
+
+        Returns:
+            {"products": [...]}
+        """
+        logger.info(
+            "export_products_for_normalization | brand=%s source=%s only_new=%s limit=%d ids=%s",
+            brand,
+            source,
+            only_new,
+            limit,
+            len(ids or []),
+        )
+
+        @sync_to_async
+        def get_products():
+            if source == "dealer":
+                return get_dealer_products(brand, only_new, limit, ids)
+            return get_oscar_products(brand, only_new, limit, ids)
+
+        products = await get_products()
+        return {"products": products}
 
     @mcp.tool(tags={"gardener", "persist"})
-    async def update_product_enrichment(
-        product_id: int,
-        enrichment: dict,
-        status: str = "enriched",
+    async def update_normalized_products(
+        updates: list[dict] | None = None,
+        source: str = "dealer",
     ) -> dict:
-        """Update product with enrichment results.
+        """Write normalization results back to products.
 
-        Sets enrichment JSON and status on the DealerProduct.
+        Args:
+            updates: List of normalization results, each with:
+                - id: product ID
+                - product_type, model_name, normalized_category,
+                  normalized_color, normalized_size
+                - enrichment_gardener: metadata dict
+            source: "dealer" or "oscar".
 
         Returns:
-            {"success": True/False}
+            {"updated": N}
         """
-        logger.info("update_product_enrichment | product=%d status=%s", product_id, status)
+        if not updates:
+            return {"updated": 0}
 
-        from src.harvester.models import DealerProduct
+        logger.info(
+            "update_normalized_products | source=%s count=%d",
+            source,
+            len(updates),
+        )
 
         @sync_to_async
-        def update():
-            try:
-                product = DealerProduct.objects.get(id=product_id)
-                product.enrichment = enrichment or {}
-                product.status = status
-                product.save(update_fields=["enrichment", "status", "updated_at"])
-                return True
-            except DealerProduct.DoesNotExist:
-                return False
+        def do_update():
+            if source == "dealer":
+                return update_dealer_products(updates)
+            return update_oscar_products(updates)
 
-        success = await update()
-        return {"success": success}
+        updated = await do_update()
+        return {"updated": updated}

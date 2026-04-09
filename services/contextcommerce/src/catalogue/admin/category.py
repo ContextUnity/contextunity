@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib import admin
 from django_ckeditor_5.widgets import CKEditor5Widget
 from oscar.core.loading import get_model
 
@@ -18,6 +19,7 @@ class CategoryForm(forms.ModelForm):
         fields = "__all__"
 
 
+@admin.register(Category)
 class CategoryAdmin(JazzminTranslatableAdmin):
     """Category admin with Unfold UI and translation toggle for name/description/slug."""
 

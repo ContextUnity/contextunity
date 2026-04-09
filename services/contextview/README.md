@@ -54,7 +54,7 @@ uv run python -m contextunity.mcp.server --sse --port 8101
 
 ```bash
 # Brain connection
-export CONTEXT_BRAIN_URL="localhost:50051"
+export CONTEXTBRAIN_GRPC_URL="localhost:50051"
 
 # Langfuse (for trace cross-referencing)
 export LANGFUSE_HOST="https://cloud.langfuse.com"

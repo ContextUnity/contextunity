@@ -1,0 +1,253 @@
+{% load i18n %}
+<script>
+window.ContextGridSmartFilter = class {
+    init(params) {
+        this.params = params;
+        this.field = params.colDef.field;
+        this.selectedValues = new Set();
+        this.allValues = [];
+        
+        this.gui = document.createElement('div');
+        this.gui.className = 'bg-[--cm-surface] text-[--cm-text] flex flex-col shadow-xl rounded border border-[--cm-border] p-2';
+        this.gui.style.width = '280px';
+        this.gui.style.maxHeight = '380px';
+        
+        this.gui.innerHTML = `
+            <div class="mb-2 border-b border-[--cm-border]/50 pb-2">
+                <div class="text-xs font-bold text-indigo-500 mb-1 flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
+                    {% translate "Smart Filter" %}
+                </div>
+                <div class="text-[10px] text-[--cm-muted] leading-tight mb-2">
+                    {% translate "Instantly search and multi-select specific dictionary values for this column." %}
+                </div>
+                <input type="text" placeholder="{% translate 'Search values...' %}" class="w-full bg-[--cm-bg] text-[--cm-text] border border-[--cm-border] rounded px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500 shadow-inner">
+            </div>
+            <div class="flex items-center gap-4 mb-2 px-1 border-b border-[--cm-border] pb-2">
+                <div class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="selectAll-${this.field}" class="w-3.5 h-3.5 rounded border-[--cm-border] accent-indigo-500 text-indigo-500 focus:ring-indigo-500 cursor-pointer" checked>
+                    <label for="selectAll-${this.field}" class="text-xs font-semibold cursor-pointer select-none text-[--cm-text]">{% translate "(Select All)" %}</label>
+                </div>
+                <div class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="selectNonEmpty-${this.field}" class="w-3.5 h-3.5 rounded border-[--cm-border] accent-indigo-500 text-indigo-500 focus:ring-indigo-500 cursor-pointer">
+                    <label for="selectNonEmpty-${this.field}" class="text-xs font-semibold cursor-pointer select-none text-[--cm-text]">{% translate "Non empty" %}</label>
+                </div>
+            </div>
+            <div class="filter-list flex-1 overflow-y-auto flex flex-col gap-1.5 px-1 py-1 custom-scrollbar min-h-[100px]"></div>
+        `;
+        
+        this.searchInput = this.gui.querySelector('input[type="text"]');
+        this.selectAllCheckbox = this.gui.querySelector(`#selectAll-${this.field}`);
+        this.selectNonEmptyCheckbox = this.gui.querySelector(`#selectNonEmpty-${this.field}`);
+        this.listContainer = this.gui.querySelector('.filter-list');
+        
+        this.setupValues();
+        
+        this.searchInput.addEventListener('input', () => this.renderList());
+        this.selectAllCheckbox.addEventListener('change', (e) => {
+            const isChecked = e.target.checked;
+            if (isChecked) {
+                this.allValues.forEach(v => this.selectedValues.add(v));
+                this.selectNonEmptyCheckbox.checked = false;
+            } else {
+                this.selectedValues.clear();
+            }
+            this.renderList();
+            this.params.filterChangedCallback();
+        });
+        
+        this.selectNonEmptyCheckbox.addEventListener('change', (e) => {
+            const isChecked = e.target.checked;
+            this.selectedValues.clear();
+            
+            if (isChecked) {
+                this.allValues.forEach(v => {
+                    const tv = v.trim();
+                    if (tv !== '-' && tv !== '(Empty)' && tv !== 'Не вказано' && tv !== '') {
+                        this.selectedValues.add(v);
+                    }
+                });
+                this.selectAllCheckbox.checked = false;
+            } else {
+                this.allValues.forEach(v => this.selectedValues.add(v));
+                this.selectAllCheckbox.checked = true;
+            }
+            
+            this.renderList();
+            this.params.filterChangedCallback();
+        });
+    }
+    
+    setupValues() {
+        const valuesSet = new Set();
+        
+        const qf = this.params.api.getGridOption('quickFilterText');
+        const qfLower = qf ? String(qf).toLowerCase().trim() : "";
+        const isActive = this.isFilterActive();
+
+        // If filter is NOT active, we can safely just look at currently visible nodes
+        // (which respect all other filters and quick filters).
+        if (!isActive) {
+            this.params.api.forEachNodeAfterFilter(node => {
+                let val;
+                if (this.params.valueGetter) val = this.params.valueGetter({ node: node, data: node.data });
+                if (val === undefined && node.data) val = node.data[this.field];
+                valuesSet.add(val === null || val === undefined ? "" : String(val).trim());
+            });
+        } else {
+            // If active, we must look at all nodes to retain unchecked options, 
+            // but we at least manually respect the quick filter so the list isn't globally huge.
+            this.params.api.forEachNode(node => {
+                if (qfLower && node.data) {
+                    let matches = false;
+                    for (let key in node.data) {
+                        const cellVal = node.data[key];
+                        if (cellVal !== null && cellVal !== undefined && String(cellVal).toLowerCase().includes(qfLower)) {
+                            matches = true;
+                            break;
+                        }
+                    }
+                    if (!matches) return;
+                }
+                
+                let val;
+                if (this.params.valueGetter) val = this.params.valueGetter({ node: node, data: node.data });
+                if (val === undefined && node.data) val = node.data[this.field];
+                valuesSet.add(val === null || val === undefined ? "" : String(val).trim());
+            });
+        }
+
+        const newValues = Array.from(valuesSet).sort();
+        
+        if (this.allValues.length === 0 && this.selectedValues.size === 0) {
+            newValues.forEach(v => this.selectedValues.add(v));
+        } else if (!isActive) {
+            newValues.forEach(v => this.selectedValues.add(v));
+        }
+        
+        this.allValues = newValues;
+        this.renderList();
+    }
+
+    afterGuiAttached() {
+        this.setupValues();
+        setTimeout(() => this.searchInput.focus(), 50);
+    }
+    
+    renderList() {
+        const searchTerm = this.searchInput.value.toLowerCase().trim();
+        this.listContainer.innerHTML = '';
+        
+        const filteredValues = this.allValues.filter(v => v.toLowerCase().includes(searchTerm));
+        
+        filteredValues.sort((a, b) => {
+            const aChecked = this.selectedValues.has(a);
+            const bChecked = this.selectedValues.has(b);
+            if (aChecked && !bChecked) return -1;
+            if (!aChecked && bChecked) return 1;
+            return a.localeCompare(b);
+        });
+        
+        if (filteredValues.length === 0) {
+            this.listContainer.innerHTML = '<div class="text-[10px] text-[--cm-muted] text-center italic py-2">{% translate "No matches found" %}</div>';
+            return;
+        }
+        
+        let hasChecked = false;
+        let hasUnchecked = false;
+
+        filteredValues.forEach((val, index) => {
+            const isChecked = this.selectedValues.has(val);
+            
+            if (isChecked) hasChecked = true;
+            if (!isChecked && hasChecked && !hasUnchecked) {
+                const separator = document.createElement('div');
+                separator.className = 'border-t border-[--cm-border]/50 my-1.5 mx-1 transition-all';
+                this.listContainer.appendChild(separator);
+                hasUnchecked = true;
+            }
+
+            const safeIdSuffix = btoa(encodeURIComponent(val)).replace(/[^a-zA-Z0-9]/g, '');
+            const id = `filter-${this.field}-${safeIdSuffix || 'empty'}`;
+            const displayVal = val === "" ? '<span class="italic text-[--cm-muted]">{% translate "(Empty)" %}</span>' : val;
+            
+            const item = document.createElement('div');
+            item.className = 'flex items-start gap-2 hover:bg-[--cm-hover] p-1 rounded transition-colors';
+            item.innerHTML = `
+                <input type="checkbox" id="${id}" class="mt-0.5 w-3.5 h-3.5 rounded border-[--cm-border] accent-indigo-500 text-indigo-500 focus:ring-indigo-500 cursor-pointer" ${isChecked ? 'checked' : ''}>
+                <label for="${id}" class="text-[11px] cursor-pointer select-none flex-1 leading-relaxed break-words text-[--cm-text]">${displayVal}</label>
+            `;
+            
+            const checkbox = item.querySelector('input');
+            checkbox.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    this.selectedValues.add(val);
+                } else {
+                    this.selectedValues.delete(val);
+                    this.selectAllCheckbox.checked = false;
+                    this.selectNonEmptyCheckbox.checked = false;
+                }
+                
+                if (this.selectedValues.size === this.allValues.length) {
+                    this.selectAllCheckbox.checked = true;
+                }
+                
+                this.params.filterChangedCallback();
+                this.renderList();
+            });
+            
+            this.listContainer.appendChild(item);
+        });
+        
+        const allDisplayedSelected = filteredValues.length > 0 && filteredValues.every(v => this.selectedValues.has(v));
+        this.selectAllCheckbox.checked = allDisplayedSelected && filteredValues.length === this.allValues.length;
+    }
+    
+    getGui() { return this.gui; }
+    
+    doesFilterPass(params) {
+        if (!params.data) return false;
+        let val;
+        if (this.params.valueGetter) {
+            val = this.params.valueGetter(params);
+        }
+        if (val === undefined && params.data) {
+            val = params.data[this.field];
+        }
+        if (val === null || val === undefined) val = "";
+        
+        return this.selectedValues.has(String(val).trim());
+    }
+    
+    isFilterActive() {
+        return this.selectedValues.size !== this.allValues.length;
+    }
+    
+    getModel() {
+        if (!this.isFilterActive()) return null;
+        return { values: Array.from(this.selectedValues) };
+    }
+    
+    setModel(model) {
+        if (model == null) {
+            this.allValues.forEach(v => this.selectedValues.add(v));
+            this.selectAllCheckbox.checked = true;
+        } else {
+            this.selectedValues.clear();
+            model.values.forEach(v => this.selectedValues.add(v));
+            this.selectAllCheckbox.checked = false;
+        }
+        this.renderList();
+    }
+}
+</script>
+<style>
+/* Always highlight the grid column filter icon when ContextGridSmartFilter is active */
+.ag-theme-quartz .ag-header-cell-filtered .ag-header-icon,
+.ag-theme-quartz .ag-header-cell-filtered .ag-icon-filter,
+.ag-theme-alpine .ag-header-cell-filtered .ag-header-icon,
+.ag-header-cell-filtered .ag-icon-filter {
+    color: #6366f1 !important;
+    opacity: 1 !important;
+}
+</style>

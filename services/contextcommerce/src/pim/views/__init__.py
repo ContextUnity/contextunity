@@ -28,13 +28,23 @@ from .dealers import (
     dealers_api,
     dealers_list_view,
 )
-from .products import (
-    products_api as products_catalog_api,
+from .image_sync import (
+    image_sync_dispatch_api,
+    image_sync_status_api,
+)
+from .normalization import (
+    normalization_api,
+    normalization_rerun_api,
+    normalization_save_api,
+    normalization_view,
 )
 from .products import (
+    generate_descriptions_api,
     products_attribute_assign_class_api,
     products_attribute_create_api,
+    products_create_api,
     products_detail_api,
+    products_enrich_api,
     products_image_delete_api,
     products_image_move_api,
     products_image_reorder_api,
@@ -49,6 +59,9 @@ from .products import (
     products_variant_add_api,
     products_variant_delete_api,
     products_view,
+)
+from .products import (
+    products_api as products_catalog_api,
 )
 from .stock import (
     stock_api,
@@ -85,6 +98,8 @@ __all__ = [
     "products_catalog_api",
     "products_detail_api",
     "products_save_api",
+    "products_create_api",
+    "products_enrich_api",
     "products_image_upload_api",
     "products_image_url_upload_api",
     "products_image_delete_api",
@@ -99,4 +114,13 @@ __all__ = [
     "products_stock_search_api",
     "products_stock_link_api",
     "products_stock_save_api",
+    "generate_descriptions_api",
+    # Image Sync
+    "image_sync_status_api",
+    "image_sync_dispatch_api",
+    # Normalization
+    "normalization_view",
+    "normalization_api",
+    "normalization_save_api",
+    "normalization_rerun_api",
 ]

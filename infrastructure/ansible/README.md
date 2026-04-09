@@ -83,7 +83,7 @@ vim inventory/group_vars/all_secrets.yml
 # Required secrets:
 #   postgres_password      — PostgreSQL superuser password
 #   brain_database_url     — Brain database connection string
-#   vault_django_secret_key — Django secret key (ContextView)
+#   contextview_django_secret_key — Django secret key (ContextView)
 #   vault_langfuse_public_key — Langfuse public key (ContextRouter observability)
 #   vault_langfuse_secret_key — Langfuse secret key (ContextRouter observability)
 

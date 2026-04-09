@@ -1,5 +1,8 @@
 # SecureTool: Mandatory Graph Security Enforcement
 
+> **Historical Note (2026-03-16)**: The security mechanics here stay relevant, but examples that assume `RegisterTools` plus project-specific bootstrap as the primary integration surface are now historical rather than canonical.
+
+
 > **Status**: ✅ COMPLETE (all VULN closed, Phase 1-6 done)
 > **Updated**: 2026-02-19
 > **Priority**: High
@@ -21,10 +24,10 @@ including a security node.
 
 | # | Location | What it does | Problem |
 |---|----------|-------------|---------|
-| 1 | NSZU `router_client.py` ×2 (L57, L151) | Token: `permissions=("tool:*", ...)` | Wildcard = all tools pass |
-| 2 | NSZU `stream_executor.py` (L173) | Token: `permissions=("tool:execute_medical_sql", "stream:executor")` | ✅ Fixed — specific permissions |
-| 3 | NSZU `apps.py` (L90) | Token: `permissions=("tools:register:nszu",)` | ✅ Fixed — project-specific registration |
-| 4 | Router `security.py` (L50) | `verify_read(token, "dispatcher:execute")` | ✅ gRPC boundary gate |
+| 1 | CONTEXTMED `router_client.py` ×2 (L57, L151) | Token: `permissions=("tool:*", ...)` | Wildcard = all tools pass |
+| 2 | CONTEXTMED `stream_executor.py` (L173) | Token: `permissions=("tool:execute_medical_sql", "stream:executor")` | ✅ Fixed — specific permissions |
+| 3 | CONTEXTMED `apps.py` (L90) | Token: `permissions=("tools:register:contextmed",)` | ✅ Fixed — project-specific registration |
+| 4 | Router `security.py` (L50) | `verify_read(token, "router:execute")` | ✅ gRPC boundary gate |
 | 5 | Router `config/security.py` (L19–28) | `default_permissions` for internal RAG | ✅ Uses specific `tool:brain_search` etc. |
 | 6 | Router `dispatcher.py` `_resolve_allowed_tools()` | Extracts tool names from token → state | `[]` → all allowed 🚨 |
 | 7 | `security_guard_node` | Permission check per tool call | **Only used in dispatcher graph** 🚨 |
@@ -37,7 +40,7 @@ including a security node.
 2. **No enforcement at tool execution level.** `security_guard_node` exists but is graph-specific.
    SQL Analytics calls `tool.ainvoke()` with no check. RAG does the same.
 
-3. **Tokens use wildcards.** NSZU sends `tool:*` — every `has_tool_access()` check passes.
+3. **Tokens use wildcards.** CONTEXTMED sends `tool:*` — every `has_tool_access()` check passes.
 
 ---
 
@@ -67,8 +70,8 @@ manager.register(project_id, tool_names, send_queue)
 No verification that `project_id` matches the caller's token or registration.
 
 **Attack:** Malicious client opens stream, sends
-`{"action": "ready", "project_id": "nszu", "tools": ["execute_medical_sql"]}`
-→ hijacks ALL SQL queries intended for the real NSZU project.
+`{"action": "ready", "project_id": "contextmed", "tools": ["execute_medical_sql"]}`
+→ hijacks ALL SQL queries intended for the real CONTEXTMED project.
 
 **Status:** ✅ FIXED — Shield-verified stream_secret
 
@@ -226,19 +229,19 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] Backward compatible: prefix-match accepts both `tools:register` and `tools:register:{id}`
 - Files: `contextrouter/service/mixins/registration.py`, `contextcore/permissions.py`, `contextcore/discovery.py`
 
-#### Step 2.2: Update NSZU registration payload ✅
-- [x] `apps.py` payload: uses `tools:register:nszu` (project-specific)
-- [x] `register_router.py`: uses `tools:register:nszu` + ContextToken with gRPC metadata
-- Files: `nszu/src/chat/apps.py`, `nszu/src/register_router.py`
+#### Step 2.2: Update CONTEXTMED registration payload ✅
+- [x] `apps.py` payload: uses `tools:register:contextmed` (project-specific)
+- [x] `register_router.py`: uses `tools:register:contextmed` + ContextToken with gRPC metadata
+- Files: `contextmed/src/chat/apps.py`, `contextmed/src/register_router.py`
 
 ### Phase 3: Fix Token Permissions ✅
 
-#### Step 3.1: NSZU `router_client.py` — replace `tool:*` ✅
+#### Step 3.1: CONTEXTMED `router_client.py` — replace `tool:*` ✅
 - [x] `stream_router()` (L57): `tool:*` → `tool:execute_medical_sql`
 - [x] `call_router()` (L151): same fix
 - [x] Removed `sql:select` (not a real permission)
 
-#### Step 3.2: NSZU `stream_executor.py` — fix scheme ✅
+#### Step 3.2: CONTEXTMED `stream_executor.py` — fix scheme ✅
 - [x] L173: `tools:execute` → `tool:execute_medical_sql` + `stream:executor`
 
 #### Step 3.3: Restrict `tool:*` wildcard ✅
@@ -376,7 +379,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [ ] Monitor logs for auto-wrap warnings and PermissionErrors
 - Risk: **Medium**
 
-#### Step 7.2: Deploy NSZU
+#### Step 7.2: Deploy CONTEXTMED
 - [ ] Run `ansible-playbook deploy.yml` on cu-projects host (deferred to next deploy cycle)
 - [ ] Run queries, verify execution succeeds with specific permissions
 - [ ] Check traces have full `security_flags`
@@ -389,7 +392,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 | Risk | Probability | Impact | Mitigation |
 |------|------------|--------|------------|
 | SecureTool breaks existing tool calls | Medium | High | Auto-wrap with default `tool:{name}` permission; mark_infra for essential tools |
-| NSZU queries fail with specific permissions | Medium | High | Test in staging first; keep `tool:*` as escape hatch during migration |
+| CONTEXTMED queries fail with specific permissions | Medium | High | Test in staging first; keep `tool:*` as escape hatch during migration |
 | Tenant isolation breaks existing queries | Medium | High | Test with real data; ensure tenant_id is correctly propagated |
 | Stream authentication breaks reconnect | Medium | Medium | Graceful fallback; keep heartbeat alive |
 | Performance overhead | Low | Low | Permission check is O(1) set lookup |
@@ -414,14 +417,14 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] RegisterTools verifies tenant ownership (VULN-4)
 - [x] Security-disabled mode logs CRITICAL warning (VULN-6)
 - [x] Caller context forwarded to stream executor (VULN-7)
-- [x] NSZU uses specific `tool:execute_medical_sql` instead of `tool:*`
+- [x] CONTEXTMED uses specific `tool:execute_medical_sql` instead of `tool:*`
 - [x] Brain RLS enforces tenant isolation at database level (10 tables)
 - [x] ContextView dashboard has admin access across all tenants (`brain_admin` role)
 - [x] mTLS on all internal gRPC channels
   - Code: ✅ Ready (`contextcore/grpc_utils.py` + `contextshield/tls.py`)
   - Certs: ✅ Deployed (CA + 9 service certs via `roles/cu_service/tasks/tls.yml`)
-  - Activation: ✅ `grpc_tls_enabled: true` in `group_vars/all/vars.yml` AND `nszu/deploy/inventory/hosts.yml`
-  - NSZU: ✅ Uses `create_channel_sync()` (TLS-aware) + has own cert/key
+  - Activation: ✅ `grpc_tls_enabled: true` in `group_vars/all/vars.yml` AND `contextmed/deploy/inventory/hosts.yml`
+  - CONTEXTMED: ✅ Uses `create_channel_sync()` (TLS-aware) + has own cert/key
 - [x] All tests pass (359 Router, 239 Core, 125 Brain)
 - [x] Registration security has three layers (tenant binding + permissions + Redis registry)
 - [x] Documentation updated: security_architecture.md, all READMEs, -fulldoc files
@@ -439,7 +442,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 
 **Production (Ansible-deployed):** TLS is **active**.
 - `grpc_tls_enabled: true` in `infrastructure/ansible/inventory/group_vars/all/vars.yml`
-- `grpc_tls_enabled: true` in `nszu/deploy/ansible/inventory/hosts.yml`
+- `grpc_tls_enabled: true` in `contextmed/deploy/ansible/inventory/hosts.yml`
 - `roles/cu_service/tasks/tls.yml` deploys CA, service cert, client cert to each service
 - All services use `create_channel()` / `create_channel_sync()` — TLS-aware
 - All servers use `create_server_credentials()` toggle
@@ -453,6 +456,6 @@ The `if not tls_enabled(): return grpc.aio.insecure_channel(target)` path in
 | # | GAP | Status | Tracker |
 |---|-----|--------|---------|
 | GAP-1 | Router→Brain 13 calls without token | ✅ Fixed | `token-enforcement-plan.md` Step 2.2 |
-| GAP-2 | ContextView `admin_client.py` no token | ⚠️ Open | `token-enforcement-plan.md` |
-| GAP-3 | Router has no gRPC interceptor | ⚠️ Open | `token-enforcement-plan.md` Step 1.4 |
-| GAP-4 | Worker→Brain/Router no token | ⚠️ Open | `token-enforcement-plan.md` Step 2.6 |
+| GAP-2 | ContextView `admin_client.py` no token | ✅ Closed | `admin_token.py` implemented |
+| GAP-3 | Router has no gRPC interceptor | ✅ Closed | `ServicePermissionInterceptor` added |
+| GAP-4 | Worker→Brain/Router no token | ✅ Closed | Fixed via `get_brain_service_token()`

@@ -14,18 +14,20 @@ This module implements the HTTP proxy mode using a lightweight ASGI server.
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from contextcore import get_context_unit_logger
 
 from contextzero.anonymizer import Anonymizer
 from contextzero.config import ZeroConfig, get_config
 from contextzero.masking import EntityRule, MappingStore, MaskingConfig
 from contextzero.masking.encryption import EphemeralAES256Backend
 from contextzero.persona import PersonaEngine
+from contextzero.schemas import ZeroStats
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 __all__ = ["ProxyService", "ProxyRequest", "ProxyResponse"]
 
@@ -105,7 +107,7 @@ class ProxyService:
         self._masking_config = masking_config
         self._config = config or get_config()
         self._persona_engine = persona_engine or PersonaEngine()
-        self._key_ttl = self._config.token_ttl_seconds
+        self._key_ttl = self._config.session_key_ttl_seconds
 
         # Per-session anonymizers (session_id → Anonymizer)
         self._sessions: dict[str, Anonymizer] = {}
@@ -267,7 +269,7 @@ class ProxyService:
         """Destroy sessions older than max_age.
 
         Args:
-            max_age_seconds: Max session age. Default: token_ttl_seconds.
+            max_age_seconds: Max session age. Default: session_key_ttl_seconds.
 
         Returns:
             Number of sessions destroyed.
@@ -281,7 +283,7 @@ class ProxyService:
             logger.info("Cleaned up %d expired sessions", len(expired))
         return len(expired)
 
-    def get_stats(self) -> dict[str, Any]:
+    def get_stats(self) -> ZeroStats:
         """Service statistics."""
         return {
             "active_sessions": len(self._sessions),

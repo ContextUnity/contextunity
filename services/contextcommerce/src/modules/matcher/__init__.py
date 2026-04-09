@@ -1,45 +1,29 @@
 """
 Matcher Module - Product Matching Orchestration.
 
-Temporal workflow for Hybrid Matching:
-1. Export catalogs as Parquet (Worker -> FS)
-2. Execute DuckDB Fast Matching (Worker -> Brain)
-3. Link exact matches directly (Worker -> DB)
-4. Execute Router RLM for deep semantic matching (Worker -> Router)
+Pipeline (all via gRPC):
+1. Heuristic matching (fast, in-memory)
+2. Export catalogs as Parquet (Commerce → S3)
+3. DuckDB exact matching (Brain gRPC)
+4. Save exact matches (Commerce BiDi)
+5. RLM deep matching for leftovers (Router LangGraph)
 """
 
 from .activities import (
     execute_duckdb_match,
+    execute_heuristic_match,
     execute_router_rlm_match,
     export_catalogs,
     save_exact_matches,
 )
-from .workflow import ProductMatchingWorkflow
-
-TASK_QUEUE = "matcher-tasks"
-
-
-def register(registry) -> None:
-    """Register matcher module with worker registry."""
-    registry.register(
-        name="matcher",
-        queue=TASK_QUEUE,
-        workflows=[ProductMatchingWorkflow],
-        activities=[
-            export_catalogs,
-            execute_duckdb_match,
-            save_exact_matches,
-            execute_router_rlm_match,
-        ],
-    )
-
+from .workflow import ProductMatchingWorkflow, run_product_matching
 
 __all__ = [
     "ProductMatchingWorkflow",
+    "run_product_matching",
     "export_catalogs",
+    "execute_heuristic_match",
     "execute_duckdb_match",
     "save_exact_matches",
     "execute_router_rlm_match",
-    "register",
-    "TASK_QUEUE",
 ]

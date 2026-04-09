@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import base64
 import json
-import logging
 import time
 from dataclasses import dataclass
 
-from contextcore.signing import SigningBackend
+from contextcore import get_context_unit_logger
+from contextcore.signing import AuthBackend
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -155,7 +155,7 @@ class DelegationChain:
         signer: SigningBackend for creating blocks (optional for verification only).
     """
 
-    def __init__(self, signer: SigningBackend | None = None) -> None:
+    def __init__(self, signer: AuthBackend | None = None) -> None:
         self._signer = signer
 
     def mint_root(
@@ -204,17 +204,20 @@ class DelegationChain:
         """Add an attenuation block to the chain.
 
         The new block can only RESTRICT permissions/tenants/ttl.
-        Any attempt to expand is silently clamped to the parent's scope.
+        Any attempt to expand raises ``PermissionError`` (fail-closed).
         """
         if self._signer is None:
             raise RuntimeError("Cannot attenuate: no signer configured")
 
         last = chain_token.chain[-1]
 
-        # Clamp permissions (intersection with parent)
         new_perms = last.permissions
         if permissions is not None:
-            new_perms = tuple(p for p in permissions if p in last.permissions)
+            from contextcore.permissions.validation import validate_attenuation_permissions
+
+            new_perms = validate_attenuation_permissions(
+                parent_permissions=last.permissions, requested_permissions=tuple(permissions)
+            )
 
         # Clamp tenants (intersection)
         new_tenants = last.allowed_tenants
@@ -250,7 +253,7 @@ class DelegationChain:
         self,
         chain_token: ChainToken,
         *,
-        verifier: SigningBackend,
+        verifier: AuthBackend,
     ) -> bool:
         """Verify all blocks in the delegation chain.
 

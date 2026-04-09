@@ -39,7 +39,6 @@ from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
 
 unit = ContextUnit(
     payload={"tenant_id": "abc", "custom_field": "value"},
-    provenance=["my_service:operation"],
 )
 response_pb = await stub.CustomMethod(unit.to_protobuf(context_unit_pb2))
 ```
@@ -57,28 +56,25 @@ response_pb = await stub.CustomMethod(unit.to_protobuf(context_unit_pb2))
 - `parent_unit_id`: Parent reference
 - `modality`: `text`, `audio`, or `spatial`
 - `payload`: **Domain-specific data goes here** (dict → Pydantic on server)
-- `provenance`: Trace of the data's journey (format: `service:component:action`)
 - `metrics`: Latency (ms), cost (usd), and token usage
 - `security`: Capability-based restrictions (read/write scopes)
 
-## Provenance Format
+## Provenance Format (ContextToken)
 ```
-sdk:brain_client:search       # SDK call
-router:news_engine:harvest    # Router graph step
-brain:search                  # Brain service operation
-worker:gardener               # Worker workflow
+*admin(brain:read)          # Identity and primary scopes
+>router_agent(brain:read)   # Attenuated delegation
 ```
 
-**Rule**: If a step isn't in `provenance`, it didn't happen.
+**Rule**: The data journey is securely tracked via the `provenance` field inside the `ContextToken`, updated on attenuation.
 
 ## Tracing & Observability
-- **Observability First**: Traces derived from `ContextUnit.provenance` and `chain_of_thought`
+- **Observability First**: Traces derived from `ContextToken.provenance` and `chain_of_thought`
 - **Trace Propagation**: Propagate `trace_id` across all service boundaries
 - **Telemetry**: OpenTelemetry (OTEL) compatible formats
 
 ## Authorization: ContextUnit Protocol (NOT Biscuit)
-- `token_id`: Unique identifier for audit trails
-- `permissions`: Capability strings (e.g., "catalog:read", "dispatcher:execute")
+- `token_id`: Unique identifier for audit provenance
+- `permissions`: Capability strings (e.g., "catalog:read", "router:execute")
 - `allowed_tenants`: Tenant isolation — empty = admin (all tenants)
 - `exp_unix`: Expiration timestamp
 - **Attenuation**: `TokenBuilder.attenuate()` reduces permissions (no escalation)

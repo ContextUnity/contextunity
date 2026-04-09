@@ -7,6 +7,8 @@ import logging
 import sys
 from pathlib import Path
 
+from contextcore import get_context_unit_logger
+
 from contextworkshop.compiler.codegen import generate_code
 from contextworkshop.compiler.parser import parse_blueprint
 
@@ -32,7 +34,7 @@ def main():
     compile_parser.add_argument("--output", "-o", default="compiled", help="Output directory")
 
     args = parser.parse_args()
-    logger = logging.getLogger(__name__)
+    logger = get_context_unit_logger(__name__)
     setup_logging()
 
     if args.command == "compile":

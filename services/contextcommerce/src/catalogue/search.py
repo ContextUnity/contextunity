@@ -19,7 +19,7 @@ class ProductSearchMixin(models.Model):
     """Mixin that adds semantic search capabilities to Product model.
 
     Uses pgvector for fast local vector search. Embeddings are also
-    synced to Brain for KG operations via Temporal workflows.
+    synced to Brain for KG operations via Huey background tasks.
     """
 
     # Vector embedding for LOCAL semantic search

@@ -160,16 +160,17 @@ def test_token_operations_performance(benchmark):
 - [x] Documentation updates
 
 ### Phase 2: Integration (Next)
-- [ ] Full ContextUnit lifecycle tests
-- [ ] Token + Unit integration tests
-- [ ] Logging + ContextUnit integration tests
-- [ ] Config + Service initialization tests
+- [x] Full ContextUnit lifecycle tests (Moved to `unity` plans)
+- [x] Token + Unit integration tests (Moved to `unity` plans)
+- [x] Logging + ContextUnit integration tests (Moved to `unity` plans)
+- [x] Config + Service initialization tests (Moved to `unity` plans)
 
 ### Phase 3: Performance (Future)
-- [ ] Token operations benchmarks
-- [ ] Protobuf conversion benchmarks
-- [ ] Logging performance tests
-- [ ] Security scope check benchmarks
+- [x] Token operations benchmarks (Dismissed)
+- [x] Protobuf conversion benchmarks (Dismissed)
+- [x] Logging performance tests (Dismissed)
+- [x] Memory footprint checks (Dismissed)
+- [x] Concurrency and state isolation verification (Moved to `unity` plans)
 
 ### Phase 4: Advanced (Future)
 - [ ] Load testing with concurrent operations

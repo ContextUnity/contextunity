@@ -15,7 +15,7 @@ ContextSpatial adds **geospatial intelligence** to the ContextUnity mesh — ena
 to reason about physical locations, routes, maps, facility data, and spatial relationships.
 
 Use cases:
-- **NSZU/Healthcare**: Hospital locations, catchment areas, regional coverage analysis
+- **CONTEXTMED/Healthcare**: Hospital locations, catchment areas, regional coverage analysis
 - **Commerce**: Store locators, delivery radius, warehouse optimization
 - **News**: Geolocation of events, crisis mapping
 - **Enterprise**: Fleet tracking, site management, location-based search
@@ -145,10 +145,10 @@ Knowledge nodes in Brain can reference spatial entities:
 ```python
 # When storing a knowledge node about a hospital
 unit = ContextUnit(
-    source="nszu",
+    source="contextmed",
     data_type="facility",
     payload={
-        "name": "Лікарня №1",
+        "name": "Hospital No.1",
         "spatial_entity_id": "hospital-001",  # Reference to Spatial
     },
     metadata={
@@ -215,9 +215,9 @@ async def calculate_distance(
 - [ ] Register tools in discovery
 - [ ] End-to-end test via Dispatcher
 
-### Phase 5: NSZU Integration (2 days)
+### Phase 5: CONTEXTMED Integration (2 days)
 
-- [ ] Import hospital locations from NSZU data
+- [ ] Import hospital locations from CONTEXTMED data
 - [ ] Catchment area analysis
 - [ ] Coverage reports
 

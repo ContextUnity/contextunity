@@ -1,10 +1,9 @@
-"""Tests for catalogue signals - Brain sync via Temporal."""
+"""Tests for catalogue signals - Brain sync via Huey."""
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
-
-# Mock Django models before importing signals
+from contextcore import get_context_unit_logger
 
 
 class MockProduct:
@@ -22,19 +21,10 @@ def mock_product():
     return MockProduct(pk=42, title="Winter Jacket", upc="WJ-001")
 
 
-@pytest.fixture
-def mock_temporal_client():
-    """Create a mock Temporal client."""
-    client = AsyncMock()
-    client.start_workflow = AsyncMock(return_value="workflow-123")
-    return client
-
-
 class TestCatalogueSignals:
     """Tests for catalogue signal handlers."""
 
-    @pytest.mark.asyncio
-    async def test_sync_product_creates_workflow_id(self, mock_product):
+    def test_sync_product_creates_workflow_id(self, mock_product):
         """Signal should create a unique workflow ID."""
         from datetime import datetime, timezone
 
@@ -43,9 +33,8 @@ class TestCatalogueSignals:
         assert "sync-product-42" in workflow_id
         assert len(workflow_id) > 20
 
-    @pytest.mark.asyncio
-    async def test_workflow_params_structure(self, mock_product):
-        """Workflow params should have required fields."""
+    def test_workflow_params_structure(self, mock_product):
+        """Task params should have required fields."""
         params = {
             "product_id": mock_product.pk,
             "tenant_id": "tenant-a",
@@ -55,47 +44,32 @@ class TestCatalogueSignals:
         assert "tenant_id" in params
         assert params["product_id"] == 42
 
-    @pytest.mark.asyncio
-    async def test_sync_disabled_by_flag(self, mock_product):
-        """When COMMERCE_BRAIN_SYNC_ENABLED=false, no workflow should be scheduled."""
+    def test_sync_disabled_by_flag(self, mock_product):
+        """When COMMERCE_BRAIN_SYNC_ENABLED=false, no task should be dispatched."""
         with patch.dict("os.environ", {"COMMERCE_BRAIN_SYNC_ENABLED": "false"}):
             import os
 
             enabled = os.getenv("COMMERCE_BRAIN_SYNC_ENABLED", "true").lower() == "true"
             assert enabled is False
 
-    @pytest.mark.asyncio
-    async def test_exception_does_not_propagate(self, mock_product, mock_temporal_client):
+    def test_exception_does_not_propagate(self, mock_product):
         """Signal exceptions should be caught, not propagate to save."""
-        mock_temporal_client.start_workflow.side_effect = Exception("Connection refused")
-
         # Simulate the try/except from the signal
-        try:
-            await mock_temporal_client.start_workflow("test", mock_product.pk)
-            raised = False
-        except Exception:
-            raised = True
 
-        # In real signal, exception is caught and logged
-        assert raised is True  # We expect it to raise here
-
-        # But signal should catch it
-        import logging
-
-        logger = logging.getLogger(__name__)
+        logger = get_context_unit_logger(__name__)
 
         try:
-            await mock_temporal_client.start_workflow("test", mock_product.pk)
+            raise Exception("Redis connection refused")
         except Exception as e:
-            logger.warning(f"Failed to queue product sync: {e}")
+            logger.warning("Failed to queue product sync: %s", e)
             # Signal continues, doesn't re-raise
 
 
-class TestSyncProductWorkflow:
-    """Tests for SyncProductToBrainWorkflow."""
+class TestBrainSyncTask:
+    """Tests for brain sync task structure."""
 
-    def test_workflow_params_dataclass(self):
-        """SyncProductParams should be a valid dataclass."""
+    def test_task_params_dataclass(self):
+        """Sync task params should be serializable."""
         from dataclasses import dataclass
 
         @dataclass
@@ -107,10 +81,8 @@ class TestSyncProductWorkflow:
         assert params.product_id == 42
         assert params.tenant_id == "tenant-a"
 
-    @pytest.mark.asyncio
-    async def test_fetch_product_returns_dict(self):
-        """fetch_product activity should return a dict with required keys."""
-        # Mock product data
+    def test_product_data_structure(self):
+        """Product data for brain sync should have required keys."""
         result = {
             "id": 42,
             "content": "Product: Winter Jacket. Brand: Nike",
@@ -125,14 +97,6 @@ class TestSyncProductWorkflow:
         assert "metadata" in result
         assert "sku" in result["metadata"]
 
-    @pytest.mark.asyncio
-    async def test_upsert_to_brain_returns_id(self):
-        """upsert_to_brain activity should return a dict with id."""
-        result = {"id": "brain-uuid-123"}
-
-        assert "id" in result
-        assert len(result["id"]) > 0
-
 
 class TestBrainClientModes:
     """Tests for BrainClient mode selection."""
@@ -142,15 +106,15 @@ class TestBrainClientModes:
         with patch.dict("os.environ", {}, clear=True):
             import os
 
-            mode = os.getenv("CONTEXT_BRAIN_MODE", "grpc")
+            mode = os.getenv("CONTEXTBRAIN_MODE", "grpc")
             assert mode == "grpc"
 
     def test_local_mode_from_env(self):
         """Local mode should be selectable via env var."""
-        with patch.dict("os.environ", {"CONTEXT_BRAIN_MODE": "local"}):
+        with patch.dict("os.environ", {"CONTEXTBRAIN_MODE": "local"}):
             import os
 
-            mode = os.getenv("CONTEXT_BRAIN_MODE", "grpc")
+            mode = os.getenv("CONTEXTBRAIN_MODE", "grpc")
             assert mode == "local"
 
     def test_brain_url_default(self):
@@ -158,5 +122,5 @@ class TestBrainClientModes:
         with patch.dict("os.environ", {}, clear=True):
             import os
 
-            url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+            url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
             assert url == "localhost:50051"

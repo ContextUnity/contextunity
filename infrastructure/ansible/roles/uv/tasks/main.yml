@@ -31,3 +31,26 @@
 - name: Show uv version
   debug:
     msg: "uv version: {{ uv_version.stdout }}"
+
+# --- mise ---
+- name: Install mise via installer
+  shell: curl https://mise.run | sh
+  args:
+    creates: /root/.local/bin/mise
+
+- name: Copy mise binary to system path
+  copy:
+    src: /root/.local/bin/mise
+    dest: /usr/local/bin/mise
+    mode: "0755"
+    remote_src: true
+    force: true
+
+- name: Verify mise installation
+  command: /usr/local/bin/mise --version
+  register: mise_version
+  changed_when: false
+
+- name: Show mise version
+  debug:
+    msg: "mise version: {{ mise_version.stdout }}"

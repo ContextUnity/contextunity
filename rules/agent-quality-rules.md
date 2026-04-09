@@ -32,6 +32,7 @@ Every change MUST pass these criteria before being presented to the user:
 
 ### ContextUnity Specific
 - [ ] Follows the 400-Line Code Scale (split files > 400 lines)
+- [ ] Uses explicit TypedDict models centralized in `schemas.py` (NO `dict[str, Any]` for structured data)
 - [ ] Uses `ContextUnit` protocol for cross-service communication
 - [ ] Config via `SharedConfig`, not `os.getenv()`
 - [ ] Public API properly exported in `__all__`

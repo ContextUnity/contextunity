@@ -1,0 +1,190 @@
+---
+title: Enrichment — AI Content Generation
+description: LLM-powered product description generation, taxonomy classification, and wiki content enrichment.
+---
+
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Enterprise Service">
+  Enrichment is part of [ContextCommerce](/commerce/), a commercial service requiring a license.
+</Aside>
+
+**Enrichment** uses LLM to generate and enhance product content — descriptions, attributes, and wiki information. It complements [Gardener](/commerce/gardener/) (normalization) and [Matcher](/commerce/matcher/) (product linking) in the Commerce AI pipeline.
+
+<CardGrid>
+  <Card title="Description Generation" icon="document">
+    Generate professional, casual, or SEO-optimized product descriptions in any language.
+  </Card>
+  <Card title="Taxonomy Sync" icon="setting">
+    Classify products into the site's category hierarchy via Brain knowledge graph.
+  </Card>
+  <Card title="Wiki Enrichment" icon="magnifier">
+    Research and populate brand pages, technology descriptions, and catalog entries.
+  </Card>
+  <Card title="Multi-language" icon="translate">
+    Ukrainian-first (canonical) with LLM-powered translation to any target language.
+  </Card>
+</CardGrid>
+
+## Per-Task Model Configuration
+
+Enrichment tasks use dedicated LLM models configured per-project in `contextunity.project.yaml`:
+
+```yaml
+# contextunity.project.yaml
+graphs:
+  nodes:
+    - id: enricher
+      model: "openai:gpt-5-mini"    # Description generation
+    - id: wiki_researcher
+      model: "openai:gpt-5-mini"    # Brand/technology content
+    - id: gardener
+      model: "openai:gpt-5-mini"    # Normalization (Gardener)
+    - id: matcher
+      model: "mercury-2"            # Product Linking (Matcher)
+```
+
+## Description Generation
+
+Generate product descriptions via ContextRouter's LLM pipeline:
+
+```python
+# Via MCP tool
+result = await enrich_product_description(
+    product_id=42,
+    language="uk",      # Ukrainian (canonical)
+    style="professional"  # professional | casual | seo
+)
+```
+
+**Input context** (automatically gathered):
+- Product title, categories, attributes
+- Existing description (if any)
+- Brand information
+
+**Output**: 2-3 paragraphs highlighting key features, technical specs, and benefits.
+
+### Styles
+
+| Style | Use Case |
+|-------|----------|
+| `professional` | Product pages, catalogs — factual, structured |
+| `casual` | Blog posts, social media — conversational tone |
+| `seo` | Search optimization — keyword-rich, scannable |
+
+### Language Support
+
+The canonical language is **Ukrainian** (set in project config). Descriptions can be generated in any language — the system uses the project's `get_primary_language()` to determine the default.
+
+To generate translations after the canonical description exists:
+1. Generate canonical description in Ukrainian
+2. Use `update_product()` to save
+3. Generate translated versions for other languages (en, de, etc.)
+4. Save to `Product.translations` JSON field
+
+## Taxonomy Classification
+
+Taxonomy sync pushes the site's category tree to ContextBrain for knowledge graph operations:
+
+```bash
+# Sync category taxonomy to Brain
+python manage.py taxonomy_sync --domain category
+
+# Sync color taxonomy
+python manage.py taxonomy_sync --domain color
+```
+
+The taxonomy tree is also available via MCP:
+
+```python
+tree = await get_taxonomy_tree(max_depth=3)
+# Returns flat list of category nodes with depth and product counts
+```
+
+## Enrichment Queue
+
+Products needing enrichment are tracked by status:
+
+| Status | Meaning |
+|--------|---------|
+| `raw` | Newly harvested, no enrichment yet |
+| `enriching` | Currently being processed |
+| `enriched` | All enrichment tasks complete |
+
+### Monitoring
+
+```python
+# List products pending enrichment
+queue = await list_enrichment_queue(dealer="gorgany", limit=25)
+
+# Check enrichment status for a specific product
+status = await get_enrichment_status(dealer_product_id=12345)
+# Returns: normalized fields, enrichment metadata, trace_id
+```
+
+## Wiki Enrichment
+
+Wiki enrichment populates structured content for brands and technologies:
+
+### Brands
+- Company description and history
+- Product lines and specializations
+- Technology partnerships
+
+### Technologies
+- Technical description (Gore-Tex, Vibram, PrimaLoft, etc.)
+- Benefits and applications
+- Related products
+
+Wiki content is managed through Wagtail CMS snippets (`wiki.Brand`, `wiki.Technology`) and enriched via the `wiki_researcher` node defined in the project manifest.
+
+## MCP Tools
+
+| Tool | Tags | Description |
+|------|------|-------------|
+| `enrich_product_description` | enrichment, mutate | Generate product description via LLM |
+| `get_enrichment_status` | enrichment, query | Check enrichment status for a product |
+| `list_enrichment_queue` | enrichment, query | List products pending enrichment |
+| `get_taxonomy_tree` | enrichment, query | Get category tree with product counts |
+
+## Architecture
+
+```
+Commerce → Router → LLM Provider
+   │          │
+   │          ├── enricher node       (via manifest) → description generation
+   │          └── wiki_researcher node (via manifest) → brand/tech research
+   │
+   ├── enrich_product_description() MCP tool
+   ├── taxonomy_sync management command
+   └── enrichment queue monitoring
+```
+
+## Configuration
+
+Commerce connects to the Router using auto-discovery via Redis, while the actual LLM models are configured in the Project Manifest.
+
+```bash
+# Commerce .env
+REDIS_URL=redis://localhost:6379          # Enables auto-discovery of ContextRouter
+REDIS_SECRET_KEY=...                      # Required if Redis encryption is enabled
+# CONTEXTROUTER_GRPC_URL=localhost:50050  # Optional: hardcode router endpoint (bypasses discovery)
+```
+
+The specific models used for enrichment tasks (`enricher`, `wiki_researcher`) are mapped in the `contextunity.project.yaml` manifest under the `graphs.nodes` definitions.
+
+## File Locations
+
+```
+# Commerce — enrichment tools
+contextcommerce/src/
+├── mcp/tools/enrichment.py           # MCP enrichment tools
+├── harvester/management/commands/
+│   └── taxonomy_sync.py              # Taxonomy sync to Brain
+└── wiki/models.py                    # Brand, Technology snippets
+
+# Router — enrichment graphs (planned)
+contextrouter/cortex/graphs/commerce/
+├── lexicon/                           # Lexicon enrichment graph
+└── ontology/                          # Ontology enrichment graph
+```

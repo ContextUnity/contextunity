@@ -1,0 +1,44 @@
+---
+- name: Register new Tenant (Project) in ContextShield
+  hosts: cu-shield
+  become: yes
+  vars_prompt:
+    - name: tenant_id
+      prompt: "Enter Tenant/Project ID (e.g. nszu, myproject)"
+      private: no
+    - name: granted_services
+      prompt: "Enter comma-separated services (e.g. brain,router,zero,commerce,medical)"
+      private: no
+      default: "brain,router"
+    - name: hmac_secret
+      prompt: "Enter existing HMAC secret (leave empty to autogenerate a new one)"
+      private: yes
+      default: ""
+
+  tasks:
+    - name: Determine if HMAC secret is provided
+      set_fact:
+        secret_arg: "{% if hmac_secret | length > 0 %}--hmac-secret '{{ hmac_secret }}'{% else %}{% endif %}"
+
+    - name: Run contextshield project-create
+      shell: >
+        set -a && source /opt/contextshield/.env && set +a &&
+        /opt/contextshield/.venv/bin/python -m contextshield.cli project-create 
+        {{ tenant_id }} 
+        --services "{{ granted_services }}"
+        {{ secret_arg }}
+      register: project_create_result
+      failed_when: 
+        - project_create_result.rc != 0 
+        - "'already exists' not in project_create_result.stderr and 'already exists' not in project_create_result.stdout"
+      changed_when: project_create_result.rc == 0
+
+    - name: Show Registration Output
+      debug:
+        msg: "{{ project_create_result.stdout_lines }}"
+      when: project_create_result.rc == 0
+
+    - name: Handle Already Exists
+      debug:
+        msg: "Project '{{ tenant_id }}' is already registered in ShieldDB. Use 'contextctl project-policy' to modify it via SSH."
+      when: project_create_result.rc != 0 and ('already exists' in project_create_result.stderr or 'already exists' in project_create_result.stdout)

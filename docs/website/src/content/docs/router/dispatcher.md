@@ -49,20 +49,22 @@ As detailed in the [Security Integration](../../core/security/) guide, the Route
 4. Validate `can_access_tenant(tenant_id)`
 5. Inject validated token into the request context
 
-## Shield Client Integration (AI Firewall)
+## AI Firewall (Enterprise / Pro Module)
 
-When ContextShield is configured, Router delegates security checks via `service/shield_client.py`:
+When ContextShield is configured as the Enterprise AI Firewall, Router delegates security checks via a gRPC `Scan` call in `service/shield_check.py`. In the Open Source version, this module fails-open and permits request execution directly.
 
 ```python
-from contextrouter.service.shield_client import ShieldClient
+from contextrouter.service.shield_check import check_user_input
 
-shield = ShieldClient(host="localhost:50054")
+# Scan input for prompt injection and jailbreaks via ContextShield
+scan_result = await check_user_input(
+    user_input=text,
+    request_id=request_id,
+    tenant=tenant_id
+)
 
-# Verify token
-result = await shield.verify_token(token)
-
-# Scan input for prompt injection
-scan_result = await shield.scan(user_input)
 if scan_result.blocked:
-    raise SecurityError(f"Blocked: {scan_result.reason}")
+    raise SecurityError(f"Blocked by Shield (Pro): {scan_result.reason}")
 ```
+
+**Note:** The Router uses a **Token as Single Point of Truth (SPOT)** pattern, meaning the caller's JWT is forwarded to Shield to attribute the security scan correctly. For this to succeed, tokens possessing `router:execute` implicitly inherit the `shield:check` authority necessary to be scanned.

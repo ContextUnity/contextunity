@@ -10,8 +10,8 @@ This plan outlines the strategy to fully adopt **DuckDB** as a supplementary **i
 
 ## 🚀 Potential Use Cases
 
-### 1. 💉 Medical & Secure Data Analysis (ContextRouter / NSZU Agents)
-For the analytical agent in the NSZU project, it is unacceptable to leak gigabytes of confidential patient reports into the shared PostgreSQL for LLM semantic search.
+### 1. 💉 Medical & Secure Data Analysis (ContextRouter / CONTEXTMED Agents)
+For the analytical agent in the CONTEXTMED project, it is unacceptable to leak gigabytes of confidential patient reports into the shared PostgreSQL for LLM semantic search.
 **DuckDB Solution**:
 - Data lies at rest as secure Parquet files (e.g., `/data/secure_reports.parquet`).
 - The analytical agent (in ContextRouter) is given a specific tool (`SQLDataAnalyzerTool`) backed by an `in-memory DuckDB` connection.
@@ -44,7 +44,7 @@ The current `ContextBrain/journal.py` code contains a `reflections` table runnin
 
 ### Phase 1: Integrate `DuckDB` into ContextRouter Tools
 - [ ] Write a `DuckDBAnalyticalTool` inside the `contextrouter/modules/tools/` directory.
-- [ ] Bind this tool to specific agents in their `AgentConfig` (especially for the NSZU project).
+- [ ] Bind this tool to specific agents in their `AgentConfig` (especially for the CONTEXTMED project).
 - [ ] Train the LLM (update system prompts) to generate valid DuckDB SQL queries against connected `.parquet`/`.csv` datasets.
 - [ ] Write tests ensuring destructive queries (DROP, DELETE, INSERT) are blocked, or enforce a strict READ ONLY mode on the connection.
 

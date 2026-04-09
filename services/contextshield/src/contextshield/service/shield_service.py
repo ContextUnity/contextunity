@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import logging
 import time
 
-from contextcore import context_unit_pb2, shield_pb2_grpc
-from contextcore.token_utils import extract_token_from_grpc_metadata
+from contextcore import context_unit_pb2, get_context_unit_logger, shield_pb2_grpc
+from contextcore.authz.context import get_auth_context
 from contextshield.config import ShieldConfig
 from contextshield.firewall import Shield
 from contextshield.secrets.factory import create_secret_backend
 from contextshield.service.handlers.secrets import SecretsHandler
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 ContextUnit = context_unit_pb2.ContextUnit
 
@@ -20,7 +19,9 @@ def _validate_tenant_access(context, tenant_id: str) -> None:
     if not tenant_id:
         return
 
-    token = extract_token_from_grpc_metadata(context)
+    auth_ctx = get_auth_context()
+    token = auth_ctx.token if auth_ctx else None
+
     if not token:
         # If no token, we assume ServicePermissionInterceptor already denied it unless security is OFF.
         # But if security is OFF, token is None, so we pass. If it's ON and we have a token, we check.
@@ -33,6 +34,46 @@ def _validate_tenant_access(context, tenant_id: str) -> None:
         context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Tenant access denied: {tenant_id}")
 
 
+def _validate_secret_path_access(context, requested_path: str) -> None:
+    """Validate if token has path-restricted access to this exact secret."""
+    from contextcore.authz.context import get_auth_context
+
+    auth_ctx = get_auth_context()
+    token = auth_ctx.token if auth_ctx else None
+
+    if not token or not requested_path:
+        return
+
+    permissions = getattr(token, "permissions", ())
+
+    # If the token has unrestricted read access, allow immediately
+    if "shield:secrets:read" in permissions:
+        return
+
+    # Check for specifically scoped paths
+    # Because interceptor demands "shield:secrets:read" we now do NOT drop it in Router,
+    # Wait, Router DOES inject "shield:secrets:read" + "shield:secrets:read:<path>".
+    # Therefore, if "shield:secrets:read" exists, it passes.
+    # We must RE-EVALUATE: if "shield:secrets:read:" with any path exists, we must restrict to it!
+    # If the token contains ANY narrowed paths, it MUST match one of them.
+
+    narrowed_paths = [
+        p.replace("shield:secrets:read:", "") for p in permissions if p.startswith("shield:secrets:read:")
+    ]
+
+    # If there are narrowed path constraints, they override the generic read access
+    if narrowed_paths and requested_path not in narrowed_paths:
+        import grpc
+
+        logger.warning(
+            "Token provenance %s attempted to read '%s' but is restricted to %s",
+            getattr(token, "provenance", []),
+            requested_path,
+            narrowed_paths,
+        )
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Token scope restricts reading secret: {requested_path}")
+
+
 def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUnit:
     """Helper to create a response ContextUnit."""
     from google.protobuf.struct_pb2 import Struct
@@ -40,11 +81,7 @@ def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUn
     s = Struct()
     s.update(payload)
 
-    provenance = ["shield:response"]
-    if original_unit and original_unit.provenance:
-        provenance = list(original_unit.provenance) + provenance
-
-    return ContextUnit(payload=s, provenance=provenance)
+    return ContextUnit(payload=s)
 
 
 class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
@@ -62,9 +99,20 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             backend_type=str(config.shield_secret_backend),
         )
         self.secrets = SecretsHandler(backend=secret_backend)
+
+        # PKI database (for per-project key management)
+        from contextshield.db import ShieldDB
+        from contextshield.service.handlers.pki import PKIHandler
+
+        db_path = getattr(config, "shield_db_path", "") or "/opt/contextshield/data/shield.db"
+        master_key = getattr(config, "shield_master_key", "")
+        self._shield_db = ShieldDB(db_path, master_key=master_key)
+        self._pki = PKIHandler(self._shield_db, make_response)
+
         logger.info(
-            "Shield Service initialized (secret_backend=%s)",
+            "Shield Service initialized (secret_backend=%s, db=%s)",
             str(config.shield_secret_backend),
+            db_path,
         )
 
     # --- Firewall RPCs ---
@@ -122,6 +170,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
             return make_response({"error": "validation", "message": "Missing 'path'"})
 
         _validate_tenant_access(context, tenant_id)
+        _validate_secret_path_access(context, path)
 
         secret = await self.secrets._backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:
@@ -253,7 +302,22 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         return make_response(
             {
                 "status": "ok",
-                "version": "0.1.0",
+                "version": "0.4.0",
                 "service": "contextshield",
+                "projects": len(self._shield_db.list_projects()),
             }
         )
+
+    # --- PKI RPCs ---
+
+    async def SyncProjectPolicy(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.sync_project_policy(request, context)
+
+    async def IssueSessionToken(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.issue_session_token(request, context)
+
+    async def GetProjectPublicKey(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.get_project_public_key(request, context)
+
+    async def RotateProjectKey(self, request: ContextUnit, context) -> ContextUnit:
+        return await self._pki.rotate_project_key(request, context)

@@ -11,13 +11,14 @@ Backends:
 
 from __future__ import annotations
 
-import logging
 import os
 import time
 import warnings
 from typing import Protocol
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 
 class EncryptionBackend(Protocol):

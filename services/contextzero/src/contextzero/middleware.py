@@ -9,16 +9,18 @@ applies anonymization + persona injection.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
+
+from contextcore import get_context_unit_logger
 
 from contextzero.anonymizer import AnonymizationResult, Anonymizer
 from contextzero.config import ZeroConfig, get_config
 from contextzero.masking import MappingStore, MaskingConfig
 from contextzero.persona import Persona, PersonaEngine
+from contextzero.schemas import ZeroStats
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 __all__ = ["PrivacyMiddleware", "PrivacyContext"]
 
@@ -179,7 +181,7 @@ class PrivacyMiddleware:
         """Deanonymize text (sync convenience method)."""
         return self._anonymizer.deanonymize(text)
 
-    def get_stats(self) -> dict[str, Any]:
+    def get_stats(self) -> ZeroStats:
         """Get combined stats."""
         return {
             "anonymizer": self._anonymizer.get_stats(),

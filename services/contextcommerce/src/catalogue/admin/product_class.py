@@ -16,6 +16,7 @@ class ProductAttributeInline(admin.TabularInline):
     autocomplete_fields = ["option_group"]
 
 
+@admin.register(ProductClass)
 class ProductClassAdmin(JazzminTranslatableAdmin):
     """ProductClass admin with Unfold UI and translation toggle."""
 

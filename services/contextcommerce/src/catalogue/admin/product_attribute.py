@@ -1,3 +1,4 @@
+from django.contrib import admin
 from oscar.core.loading import get_model
 
 from .mixins import JazzminTranslatableAdmin
@@ -5,6 +6,7 @@ from .mixins import JazzminTranslatableAdmin
 ProductAttribute = get_model("catalogue", "ProductAttribute")
 
 
+@admin.register(ProductAttribute)
 class ProductAttributeAdmin(JazzminTranslatableAdmin):
     """ProductAttribute admin with Unfold UI and translation toggle."""
 

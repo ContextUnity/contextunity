@@ -28,18 +28,19 @@ config = load_shared_config_from_env()
 
 ### Security Environment Variables
 
+Security is **always on** — no toggle needed. The signing backend is auto-detected from environment:
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SECURITY_ENABLED` | `false` | Enable security enforcement |
-| `SIGNING_BACKEND` | `ed25519` | Signing backend type (`ed25519`, `kms`, or `hmac`) |
-| `SIGNING_KEY_ID` | `ed25519-001` | Active key identifier (`kid`) for token signing |
-| `SIGNING_ALLOWED_KIDS` | — | Comma-separated kid allowlist for rotation |
-| `SIGNING_PRIVATE_KEY_PATH` | — | Ed25519 private key file path (signer only) |
-| `SIGNING_PUBLIC_KEY_PATH` | — | Ed25519 public key file path (verifier) |
-| `KMS_KEY_RESOURCE` | — | Cloud KMS key resource name |
-| `SIGNING_SHARED_SECRET` | — | Symmetric shared secret for `hmac` backend |
-| `TOKEN_TTL_SECONDS` | `3600` | Default token TTL in seconds |
-| `TOKEN_ISSUER` | — | Token issuer identifier |
+| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m contextcore.cli.mint hmac` |
+| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode (alternative to `CU_PROJECT_SECRET`) |
+| `REDIS_SECRET_KEY` | `false` | Encryption key for Redis-stored secrets. Set `false` to disable |
+
+:::tip[Backend Auto-Detection]
+- `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
+- `CONTEXTSHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
+- `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
+:::
 
 ### SharedConfig Fields
 

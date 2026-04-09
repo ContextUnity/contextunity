@@ -1,6 +1,6 @@
 import threading
+import time
 
-from contextcore.token_utils import extract_token_from_http_request
 from django.http import JsonResponse
 from rest_framework.decorators import api_view
 
@@ -20,37 +20,28 @@ def dispatch_workflow_api(request):
         target_brand = body.get("target_brand", "")
         force_not_matched = body.get("force_not_matched", False)
 
-        # Try HTTP token first (API clients), fallback to service token (PIM UI)
-        token = extract_token_from_http_request(request)
-        if not token:
-            from contextcore.tokens import get_brain_service_token
+        from django.conf import settings
 
-            token = get_brain_service_token("commerce")
+        from src.pim.router_dispatch import get_or_mint_token
 
-        tenant_id = token.allowed_tenants[0] if token.allowed_tenants else "traverse"
+        token, tenant_id = get_or_mint_token(request, token_id="commerce-matcher")
 
         def _run_in_background():
             import asyncio
 
             async def _execute_graph():
                 from contextcore.sdk import RouterClient
-                from django.conf import settings
 
                 async with RouterClient(token=token) as client:
-                    # Read project-scoped RLM config for the matcher
-                    rlm_api_key = getattr(settings, "MATCHER_RLM_API_KEY", "")
-                    rlm_model = getattr(settings, "MATCHER_RLM_MODEL", "")
-
                     resp = await client.execute_agent(
                         graph_name="rlm_bulk_matcher",
                         payload={
-                            "tenant_id": tenant_id,
                             "dealer_code": dealer_code,
                             "target_brand": target_brand,
                             "custom_prompt": custom_prompt,
-                            "rlm_api_key": rlm_api_key,
-                            "rlm_model": rlm_model,
                             "force_not_matched": force_not_matched,
+                            "rlm_model": getattr(settings, "CONTEXTROUTER_MATCHER_MODEL", "mercury-2"),
+                            "rlm_reasoning": getattr(settings, "CONTEXTROUTER_MATCHER_MODEL_REASONING", "none"),
                         },
                         tenant_id=tenant_id,
                     )
@@ -65,8 +56,6 @@ def dispatch_workflow_api(request):
                 traceback.print_exc()
                 # Report error to progress store so UI stops spinning
                 try:
-                    import time
-
                     from src.mcp.tools._matcher_progress import append_event, get_latest_run_id
 
                     rid = get_latest_run_id()

@@ -52,7 +52,7 @@ result = await middleware.pre_llm_guard(
 ### Token Signing
 
 ```python
-from contextshield.signing import Ed25519Backend, create_backend
+from contextcore.ed25519 import Ed25519Backend
 from contextcore.token_utils import serialize_token
 
 backend = Ed25519Backend(private_key_path="keys/signing.key")
@@ -172,14 +172,14 @@ contextshield/
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SECURITY_ENABLED` | `false` | Master switch for security enforcement |
-| `SECURITY_SIGNING_BACKEND` | `ed25519` | Backend: `ed25519` or `kms` |
+| `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
 | `SHIELD_SIGNING_KEY_ID` | `ed25519-001` | Active key identifier |
 | `SHIELD_PRIVATE_KEY_PATH` | — | Path to Ed25519 private key |
 | `SHIELD_PUBLIC_KEY_PATH` | — | Path to Ed25519 public key |
-| `KMS_KEY_RESOURCE` | — | Google Cloud KMS key resource |
 | `SHIELD_AUDIT_LOG_PATH` | — | Path for JSON-lines audit log |
 | `SHIELD_ENCRYPTION_KEY` | — | Encryption key for PII store |
+| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |
 | `GRPC_TLS_ENABLED` | `false` | Enable TLS for gRPC channels |
 | `GRPC_TLS_CA_CERT` | — | CA certificate path |
 | `GRPC_TLS_CLIENT_CERT` | — | Client cert for mTLS |

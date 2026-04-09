@@ -1,25 +1,21 @@
 """
-Harvest Activities - Vendor data import orchestration.
+Harvester Activities — vendor data import steps.
 
 ALL communication via gRPC only:
 - Commerce tools: RouterClient.execute_tool() → Router → BiDi → Commerce
 
-Commerce exposes harvester tools (fetch_vendor_data, transform_raw_data,
-save_to_catalog) via BiDi stream. Worker calls them through Router.
-
-ZERO imports from contextcommerce or contextrouter.
+ZERO imports from contextcommerce or contextrouter internals.
 """
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Dict, List
 
+from contextcore import get_context_unit_logger
 from contextcore.sdk import RouterClient
 from contextcore.tokens import get_brain_service_token
-from temporalio import activity
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def _get_router_client() -> RouterClient:
@@ -28,7 +24,6 @@ def _get_router_client() -> RouterClient:
     return RouterClient(token=token)
 
 
-@activity.defn
 async def fetch_vendor_data(supplier_code: str, tenant_id: str) -> Dict[str, Any]:
     """Fetch raw data from vendor source via Commerce BiDi tool.
 
@@ -47,7 +42,6 @@ async def fetch_vendor_data(supplier_code: str, tenant_id: str) -> Dict[str, Any
     return result
 
 
-@activity.defn
 async def transform_raw_data(
     supplier_code: str,
     raw_items: List[Dict[str, Any]],
@@ -69,7 +63,6 @@ async def transform_raw_data(
     return result
 
 
-@activity.defn
 async def save_to_catalog(
     items: List[Dict[str, Any]],
     supplier_code: str,

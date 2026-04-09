@@ -59,7 +59,7 @@ ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It s
 │  (token/tenant validation)       ├── config/                              │
 │                                  │   ├── main.py      (redis_url, etc.)   │
 │                                  │   └── security.py                      │
-│                                  ├── tokens.py  (AccessManager)           │
+│                                  ├── tokens.py  (legacy compat)          │
 │                                  └── exceptions.py                        │
 │                                                                            │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
@@ -282,10 +282,27 @@ This calls `token.can_access_tenant(tenant_id)` and aborts with `PERMISSION_DENI
 
 ```python
 interceptors = [
-    TokenValidationInterceptor(security_config),  # Extract & validate token
-    BrainPermissionInterceptor(security_config),   # Check RPC permissions
+    BrainPermissionInterceptor(),   # RPC-level permission check
 ]
+# Creates VerifiedAuthContext → available via get_auth_context()
 ```
+
+### Handler-Level Authorization
+
+Handlers use `validate_token_for_read/write()` which delegates to
+the canonical `authorize()` engine from `contextcore.authz`:
+
+```python
+from contextbrain.service.helpers import validate_token_for_read
+
+async def Search(self, request, context):
+    token = validate_token_for_read(context, params.tenant_id)
+    # ... perform search ...
+```
+
+This provides two-layer defense:
+1. **Interceptor** — RPC-level permission gate
+2. **Handler** — tenant binding + resource-level authorization
 
 ---
 
@@ -609,7 +626,7 @@ uv run pytest --cov=contextbrain
 | `payloads.py` | Pydantic validation models |
 | `core/config/main.py` | Configuration management (`redis_url`, embeddings, etc.) |
 | `core/config/security.py` | Security policies (permissions) |
-| `core/tokens.py` | AccessManager for permission verification |
+| `core/tokens.py` | Legacy AccessManager (delegating to contextcore.authz) |
 
 ---
 
@@ -852,17 +869,6 @@ cfg = load_config()
 preprocess_to_clean_text(config=cfg, only_types=["book", "video"], overwrite=True)
 ```
 
-### Flow-based usage (via FlowManager)
-
-The ingestion stages can also be used as transformers in a Flow:
-
-```toml
-[flows.ingestion_rag]
-source = "file"
-logic = ["ingestion.preprocess", "ingestion.taxonomy", "ingestion.graph", "ingestion.shadow"]
-sink = "vertex"
-```
-
 ## Architecture
 
 This module follows the **modular ingestion pattern**:
@@ -883,7 +889,6 @@ All data flows through `ContextUnit` (from `contextcore`) for provenance trackin
 
 ---
 
-
 <!-- END: contextbrain -->
 
 ---
@@ -902,7 +907,7 @@ ContextCommerce provides the commerce domain surface for ContextUnity:
 1. **Catalog and PIM** — Product/category CRUD, admin UI, editorial workflows
 2. **Harvester Pipelines** — Supplier data ingestion via pluggable fetchers and transformers
 3. **MCP Server** — 17 AI tools for product search, matching, enrichment, and supplier operations
-4. **Temporal Integration** — Durable workflows for Brain synchronization
+4. **Background Tasks** — Huey (Redis) tasks for image sync, brain sync, and product matching
 5. **Taxonomy System** — Hierarchical classification with Brain-backed semantic matching
 6. **Wiki/Knowledge** — Brand and technology metadata for enrichment context
 7. **Service Integration** — Stable gRPC contracts for Router/Worker/Brain
@@ -920,7 +925,7 @@ src/
 │   └── fixtures/             ← Seed data
 │
 ├── harvester/                ← Supplier data ingestion
-│   ├── models.py             ← Dealer, DealerProduct, Brand, Country, Stock, Price, Taxonomy
+│   ├── models/               ← Dealer, DealerProduct, Brand, Country, Stock, Price, Taxonomy
 │   ├── registry.py           ← Registry (pluggable fetchers + transformers)
 │   ├── config.py             ← Harvester configuration
 │   ├── base.py               ← Base fetcher/transformer classes
@@ -929,7 +934,7 @@ src/
 │   ├── transformers/         ← Format parsers (XLSX, CSV, XML, JSON)
 │   ├── services/             ← Harvester business logic
 │   ├── skills/               ← AI-powered harvester skills
-│   └── management/commands/  ← CLI: harvest, import_taxonomy_yaml, taxonomy_sync
+│   └── management/commands/  ← CLI: harvest, import_taxonomy_yaml, taxonomy_sync, sync_images
 │
 ├── pim/                      ← PIM admin views
 │   ├── views/                ← Dashboard, product editing views
@@ -944,10 +949,19 @@ src/
 │       ├── enrichment.py     ← get_enrichment_status, list_enrichment_queue, enrich_product_description, get_taxonomy_tree
 │       └── utils.py          ← log_info, log_progress
 │
-├── temporal/                 ← Temporal workflows for Brain sync
-│   ├── worker.py             ← Temporal worker setup
-│   ├── workflows/brain_sync.py ← SyncProductToBrainWorkflow, SyncDealerProductToBrainWorkflow
-│   └── activities/brain_sync.py ← fetch_product, fetch_dealer_product, generate_embedding, upsert_to_brain
+├── tasks/                    ← Background tasks via Huey (Redis)
+│   ├── images.py             ← sync_images_task, get_image_sync_status
+│   ├── brain_sync.py         ← sync_product_to_brain, sync_dealer_product_task
+│   ├── matcher.py            ← run_matcher_task, run_matcher_dispatch_task
+│   ├── harvester.py          ← run_harvest_task
+│   ├── gardener.py           ← run_gardener_task
+│   └── sync.py               ← run_sync_task
+│
+├── modules/                  ← Business logic pipelines (async, gRPC-based)
+│   ├── harvester/            ← Vendor data import (Fetch → Transform → Save)
+│   ├── gardener/             ← AI product enrichment (Router graph)
+│   ├── matcher/              ← Product matching pipeline (DuckDB + RLM)
+│   └── sync/                 ← Channel sync (Horoshop, Prom, Rozetka)
 │
 ├── search/                   ← Catalog search
 │   ├── search_handlers.py    ← Search handler logic
@@ -962,12 +976,8 @@ src/
 │       ├── ai_enrich.py      ← AI enrichment endpoints
 │       └── ai_panel.py       ← AI panel UI endpoints
 │
-├── modules/
-│   ├── gardener/             ← Product classification module integration
-│   ├── harvester/            ← Harvester module integration
-│   └── sync/                 ← Channel synchronization workflows
-│
 └── core/                     ← App config, utilities, i18n support
+    ├── images.py             ← ImageProcessor — unified image download, WebP conversion, SEO paths
     ├── translations.py       ← TranslationMixin for multilingual models
     └── management/commands/  ← taxonomy command
 ```
@@ -980,7 +990,7 @@ src/
 
 Oscar-based product catalog with PatchAuditLog for change tracking.
 
-### Harvester Domain (`harvester/models.py`)
+### Harvester Domain (`harvester/models/`)
 
 | Model | Purpose |
 |-------|---------|
@@ -1095,16 +1105,19 @@ uv run python manage.py taxonomy_sync
 
 ---
 
-## Temporal Integration
+## Background Tasks (Huey)
 
-Brain synchronization via durable workflows:
+Background processing via Huey + Redis (`python manage.py run_huey`):
 
-| Workflow | Purpose |
-|----------|---------|
-| `SyncProductToBrainWorkflow` | Sync catalog products to Brain vectors |
-| `SyncDealerProductToBrainWorkflow` | Sync supplier products to Brain |
+| Task | Module | Trigger |
+|------|--------|---------|
+| `sync_images_task` | `src/tasks/images.py` | Post-import, PIM admin, mise |
+| `sync_product_to_brain` | `src/tasks/brain_sync.py` | Django post_save signal |
+| `sync_dealer_product_task` | `src/tasks/brain_sync.py` | Django post_save signal |
+| `run_matcher_task` | `src/tasks/matcher.py` | Management command |
+| `run_matcher_dispatch_task` | `src/tasks/matcher.py` | PIM admin UI |
 
-Activities: `fetch_product`, `fetch_dealer_product`, `generate_embedding`, `upsert_to_brain`
+**Note:** `src/modules/` contains business logic pipelines (harvester, gardener, sync) that are triggered via Huey background tasks (`src/tasks/`). These run in the Commerce process — no separate worker service required.
 
 ---
 
@@ -1317,7 +1330,6 @@ When FastMCP 3.0 reaches stable:
 
 ---
 
-
 <!-- END: contextcommerce -->
 
 ---
@@ -1354,10 +1366,20 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 
 ```
 src/contextcore/
-├── sdk/                     ← Modular SDK (400-Line Code Scale)
+├── manifest/                ← Declarative Layer (project manifest)
+│   ├── models.py            ← ContextUnityProject Pydantic schema
+│   ├── generators.py        ← ArtifactGenerator (manifest → service bundles)
+│   └── examples/            ← Canonical manifest example + docs
+│
+├── sdk/                     ← Runtime Layer (clients + bootstrap)
 │   ├── __init__.py          ← Public re-exports
+│   ├── config.py            ← ProjectBootstrapConfig (validated env config)
+│   ├── bootstrap.py         ← bootstrap_standalone(), bootstrap_django()
+│   ├── stream.py            ← BiDi ToolExecutorStream transport
 │   ├── context_unit.py      ← ContextUnit (Pydantic model)
 │   ├── models.py            ← SecurityScopes, UnitMetrics, CotStep, SearchResult
+│   ├── router_client.py     ← RouterClient (gRPC)
+│   ├── smart_client.py      ← Auto-discovery clients (Brain, Worker)
 │   ├── worker_client.py     ← WorkerClient (gRPC)
 │   └── brain/               ← BrainClient subpackage
 │       ├── base.py          ← BrainClientBase (connection, channel)
@@ -1373,11 +1395,18 @@ src/contextcore/
 ├── logging.py               ← setup_logging, get_context_unit_logger, safe_preview
 ├── interfaces.py            ← BaseTransformer, Transformer (ABC)
 │
-├── security.py              ← SecurityGuard, TokenValidationInterceptor
-├── signing.py               ← SigningBackend protocol, SignedPayload, UnsignedBackend
-├── token_utils.py           ← Token extraction (gRPC/HTTP), serialization, forwarding
-├── discovery.py             ← ServiceInfo, register/deregister/discover via Redis
-├── exceptions.py            ← ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
+├── authz/                   ← Unified Authorization Engine
+│   ├── engine.py            ← authorize(), AuthzDecision, VerifiedAuthContext
+│   └── __init__.py          ← get_auth_context(), set_auth_context()
+│
+├── security/                ← Security Infrastructure
+│   ├── interceptors.py      ← ServicePermissionInterceptor (base for all services)
+│   └── __init__.py          ← check_permission
+│
+├── permissions/             ← Permission Registry
+│   ├── constants.py         ← Permissions class, NAMESPACE_PROFILES
+│   ├── inheritance.py       ← PERMISSION_INHERITANCE, expand_permissions
+│   └── access.py            ← has_tool_access, has_graph_access, etc.
 │
 ├── brain_pb2.py             ← Generated: BrainService (17 RPCs)
 ├── commerce_pb2.py          ← Generated: CommerceService (8 RPCs)
@@ -1399,6 +1428,16 @@ protos/
 └── context_unit.proto       ← Base ContextUnit definition
 ```
 
+### Package Boundaries
+
+| Package | Role | Runtime deps | Env access |
+|---------|------|-------------|------------|
+| `manifest/` | Declarative — schema + projection | Only Pydantic | ❌ None |
+| `sdk/config` | Config validation | Pydantic | ✅ `os.environ` (single entry point) |
+| `sdk/bootstrap` | Entry point | manifest, config, gRPC | ❌ Via config only |
+| `sdk/stream` | BiDi transport | gRPC | ❌ None |
+| `sdk/clients` | Service clients | gRPC | ❌ Via SharedConfig |
+
 ---
 
 ## ContextUnit Protocol
@@ -1417,7 +1456,7 @@ unit = ContextUnit(
     parent_unit_id=None,            # Parent reference (for DAG)
     modality="text",                # text | audio | spatial
     payload={"query": "..."},       # Actual content
-    provenance=["source:web"],      # Data journey trail
+    provenance=["source:web"],      # Data journey / delegation chain
     security=SecurityScopes(        # Access control
         read=["knowledge:read"],
         write=["catalog:write"]
@@ -1487,7 +1526,7 @@ if token.can_read(unit.security):
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `token_id` | str | Unique identifier for audit trails |
+| `token_id` | str | Unique identifier for audit provenance |
 | `user_id` | str? | User identity — SPOT for all services |
 | `permissions` | tuple[str] | Capability strings (e.g., `"brain:read"`) |
 | `allowed_tenants` | tuple[str] | Tenant IDs — SPOT for tenant resolution (empty = admin) |
@@ -1548,28 +1587,62 @@ check_tool_scope(perms, "sql", "write")             # "safe" | "confirm" | "deny
 
 ## Security Infrastructure
 
-### SecurityGuard (`security.py`)
+### Unified Authorization Engine (`authz/engine.py`)
 
-Unified security integration point that all gRPC services use:
+All authorization decisions go through a single `authorize()` function:
 
 ```python
-from contextcore import SecurityGuard, SecurityConfig
+from contextcore.authz import authorize, get_auth_context, VerifiedAuthContext
 
-guard = get_security_guard()
-
-# Validate token from gRPC metadata
-token = guard.validate_token(context)
-
-# Check input through AI firewall (auto-activates when contextshield is installed)
-result = await guard.check_input(text, token)
-if result.blocked:
-    # Request rejected by firewall
-    ...
+# In gRPC handler — get verified context from interceptor
+auth_ctx = get_auth_context()
+decision = authorize(
+    auth_ctx,
+    permission="brain:write",
+    tenant_id="traverse",
+    tool_name="sql",
+    service="brain",
+    rpc_name="Upsert",
+)
+if decision.denied:
+    context.abort(grpc.StatusCode.PERMISSION_DENIED, decision.reason)
 ```
 
-- **Token validation** — always available via contextcore
-- **Shield firewall** — auto-activates when `contextshield` is installed
-- **TokenValidationInterceptor** — gRPC server interceptor for automatic token validation
+Checks performed in order:
+1. **Token expiry** — fail-closed if expired
+2. **Tenant binding** — verify token's `allowed_tenants` covers target tenant
+3. **Explicit permission** — check via inheritance-expanded permissions
+4. **Tool access** — wildcards (`tool:*`, `admin:all`) resolved
+5. **Graph access** — `graph:*` or `graph:{id}` check
+6. **Registration access** — `tools:register` or `tools:register:{project_id}`
+
+### ServicePermissionInterceptor (`security/interceptors.py`)
+
+Base interceptor class used by every gRPC service. Maps RPC methods
+to required permissions and creates `VerifiedAuthContext`:
+
+```python
+from contextcore.security import ServicePermissionInterceptor
+
+class BrainPermissionInterceptor(ServicePermissionInterceptor):
+    def __init__(self, *, shield_url: str = ""):
+        super().__init__(
+            RPC_PERMISSION_MAP,  # {"Search": "brain:read", ...}
+            service_name="Brain",
+            shield_url=shield_url,
+        )
+```
+
+Every service has its own interceptor:
+- `BrainPermissionInterceptor` — 17 RPCs
+- `RouterPermissionInterceptor` — 8 RPCs
+- `WorkerPermissionInterceptor` — 3 RPCs
+- `ShieldPermissionInterceptor` — 17 RPCs
+- `ZeroPermissionInterceptor` — 6 RPCs
+- `ViewPermissionInterceptor` — 18 RPCs
+
+All enforced by proto-driven parity tests that auto-fail when a new
+RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
 
 ### Token Utilities (`token_utils.py`)
 
@@ -1600,12 +1673,76 @@ interceptor = TokenMetadataInterceptor(token)
 
 ### Signing (`signing.py`)
 
-Defines the `SigningBackend` protocol. Actual implementations are in `contextshield`:
+Defines the `AuthBackend` protocol. Security is always on — auto-detected during bootstrap:
 
-- `UnsignedBackend` — plaintext fallback (development)
-- `SignedPayload` — wire format dataclass
-- Production backends: Ed25519, Cloud KMS (via contextshield)
-- Open Source backend: HMAC-SHA256 (via contextcore `SIGNING_BACKEND=hmac` + `SIGNING_SHARED_SECRET`)
+- `SessionTokenBackend` (Enterprise, Shield-signed): Used if `services.shield.enabled` is `true` in manifest and `CONTEXTSHIELD_GRPC_URL` is set.
+- `HmacBackend` (Open Source, stdlib only): Used if Shield is disabled but `CU_PROJECT_SECRET` is set.
+- `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
+- No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
+- Redis encryption: project secrets stored encrypted via `REDIS_SECRET_KEY`
+
+### Prompt Integrity (`sdk/prompt_integrity.py`)
+
+Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
+
+**Flow:**
+1. SDK bootstrap helpers resolve `prompt_ref` → text via `_resolve_prompt_refs()`
+2. `_sign_prompt_integrity()` signs each resolved prompt with `HmacBackend(project_id, CU_PROJECT_SECRET)`
+3. `prompt_version` (SHA-256[:8]) and `prompt_signature` (serialized `SignedPayload`) are injected into `RouterNode` model fields
+4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
+5. `SecureNode` verifies the signature at runtime before LLM invocation
+6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
+7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for ContextView observability
+
+```python
+from contextcore.sdk.prompt_integrity import (
+    compute_prompt_version,  # SHA-256[:8] → "a1b2c3d4"
+    sign_prompt,             # HMAC sign → "kid.payload.signature"
+    verify_prompt,           # Constant-time HMAC verify → bool
+)
+```
+
+Signing is automatic when `CU_PROJECT_SECRET` is set. No configuration needed.
+
+### Security Utilities (`cli/mint.py`)
+
+ContextCore provides a built-in CLI for generating Master Keys and project secrets. Because `contextcore` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
+
+```bash
+# Generate a new CU_PROJECT_SECRET
+python -m contextcore.cli.mint hmac
+
+# Generate a new SHIELD_MASTER_KEY
+python -m contextcore.cli.mint shield
+
+# Generate a new REDIS_SECRET_KEY
+python -m contextcore.cli.mint redis
+
+# Mint a developer token for a specific tenant
+CU_PROJECT_SECRET="your-secret-here" \
+python -m contextcore.cli.mint token \
+  --project-id "contextmed" \
+  --tenant "contextmed" \
+  --permissions "tools:register,tools:execute" \
+  --ttl 31536000
+```
+
+Produces a `CONTEXTUNITY_ROUTER_TOKEN` that can be loaded into client environments.
+
+### Administrative Commands (`cli/admin.py`)
+
+`contextcore` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
+
+#### Project Policy Sync
+Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `ContextShield` (which persists the definitions into its authoritative database):
+
+```bash
+SHIELD_MASTER_KEY="your_vaulted_master_key" \
+CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
+```
+
+*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. ContextShield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
 
 ---
 
@@ -1761,15 +1898,15 @@ config = SharedConfig(
 | `OTEL_ENDPOINT` | str | None | OTLP collector URL |
 | `TENANT_ID` | str | None | Default tenant identifier |
 
-### Security Configuration (nested)
+### Security Configuration
 
-`SharedConfig.security` contains signing and token settings:
+Security is always on — no toggle needed. Backend is auto-detected from environment:
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `SECURITY_ENABLED` | bool | false | Enable token validation |
-| `SIGNING_BACKEND` | str | unsigned | `unsigned`, `hmac`, `ed25519`, or `kms` |
-| `TOKEN_TTL_SECONDS` | int | 3600 | Token time-to-live |
+| `CU_PROJECT_SECRET` | str | None | HMAC secret (Open Source mode) |
+| `CONTEXTSHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
+| `REDIS_SECRET_KEY` | str | false | Redis encryption key (false = disabled) |
 | `READ_PERMISSION` | str | brain:read | Default read permission |
 | `WRITE_PERMISSION` | str | brain:write | Default write permission |
 
@@ -1852,16 +1989,24 @@ uv run pytest --cov=contextcore --cov-report=html
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `sdk/context_unit.py` | ~100 | ContextUnit Pydantic model |
-| `sdk/models.py` | ~80 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
+| `manifest/models.py` | ~400 | ContextUnityProject schema (Pydantic) |
+| `manifest/generators.py` | ~180 | ArtifactGenerator — manifest → service bundles |
+| `sdk/config.py` | ~220 | ProjectBootstrapConfig — validated env config |
+| `sdk/bootstrap.py` | ~460 | `bootstrap_standalone()` / `bootstrap_django()` entry points |
+| `sdk/stream.py` | ~320 | BiDi ToolExecutorStream transport |
+| `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
+| `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
+| `sdk/router_client.py` | ~180 | RouterClient (execute_tool, execute_agent) |
+| `sdk/smart_client.py` | ~120 | BrainClient, WorkerClient (auto-discovery) |
 | `sdk/brain/` | ~600 | BrainClient (modular: knowledge, commerce, news, memory, traces) |
 | `sdk/worker_client.py` | ~100 | WorkerClient gRPC wrapper |
 | `tokens.py` | ~150 | ContextToken, TokenBuilder |
 | `permissions.py` | ~300 | Permission constants, access checkers, ToolPolicy |
-| `config.py` | ~180 | SharedConfig, SharedSecurityConfig, LogLevel |
+| `config.py` | ~330 | SharedConfig, SharedSecurityConfig, LogLevel |
 | `logging.py` | ~200 | Structured logging, secret redaction |
-| `security.py` | ~360 | SecurityGuard, TokenValidationInterceptor |
-| `signing.py` | ~200 | SigningBackend protocol, UnsignedBackend |
+| `authz/engine.py` | ~260 | authorize(), AuthzDecision, VerifiedAuthContext |
+| `security/interceptors.py` | ~200 | ServicePermissionInterceptor base class |
+| `signing.py` | ~200 | SigningBackend protocol, HmacBackend, SessionTokenBackend |
 | `token_utils.py` | ~450 | Token extraction/serialization for gRPC and HTTP |
 | `discovery.py` | ~260 | Service registration and discovery via Redis |
 | `exceptions.py` | ~320 | Error hierarchy, ErrorRegistry, gRPC error handlers |
@@ -1876,11 +2021,10 @@ uv run pytest --cov=contextcore --cov-report=html
 
 ---
 
-*Last updated: February 2026*
+*Last updated: March 2026*
 
 
 ---
-
 
 <!-- END: contextcore -->
 
@@ -1935,7 +2079,7 @@ src/contextrouter/
 │   │   ├── registry.py                  ← LLM provider registry, BUILTIN_LLMS
 │   │   ├── base.py                      ← BaseLLMProvider
 │   │   ├── types.py                     ← ModelRequest, error types
-│   │   ├── llm/                         ← 13 LLM providers
+│   │   ├── llm/                         ← 12 LLM providers
 │   │   │   ├── openai.py                ← OpenAI (GPT-5, o1, o3)
 │   │   │   ├── anthropic.py             ← Anthropic (Claude Sonnet/Haiku)
 │   │   │   ├── vertex.py                ← Google Vertex AI (Gemini)
@@ -1945,7 +2089,6 @@ src/contextrouter/
 │   │   │   ├── huggingface.py           ← HuggingFace Inference
 │   │   │   ├── hf_hub.py                ← HuggingFace Hub
 │   │   │   ├── openrouter.py            ← OpenRouter (multi-provider)
-│   │   │   ├── litellm.py               ← LiteLLM (universal adapter)
 │   │   │   ├── local_openai.py          ← Local OpenAI-compat (Ollama, vLLM)
 │   │   │   ├── openai_batch.py          ← OpenAI Batch API
 │   │   │   ├── runpod.py                ← RunPod inference
@@ -2132,6 +2275,30 @@ if manager.is_available("acme", "execute_analytics_sql"):
 - SQL validation enforced on the project side (SELECT/WITH only)
 - Statement timeout and row limits applied per tool config
 
+### SecureNode Execution Wrapper (`cortex/graphs/secure_node.py`)
+
+Every LLM and tool node in a registered graph is wrapped via `make_secure_node()`.
+This wrapper enforces three security boundaries at runtime:
+
+1. **Capability Stripping** — Attenuates the `ContextToken` to the minimum scope required by the node before execution.
+2. **Prompt Integrity Verification** — If the node has a `prompt_signature` (set during SDK bootstrap), `SecureNode` verifies the prompt text against its HMAC signature before LLM invocation. A mismatch raises `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
+3. **Provenance Injection** — Records `node:{name}`, `shield:secrets:read:{path}`, and `prompt:{llm_name}:{version}` entries into the execution provenance for observability.
+
+```python
+workflow.add_node(
+    "planner",
+    make_secure_node(
+        "planner",
+        planner,
+        pii_masking=pii_masking,
+        model_secret_ref=planner_shield_key,
+        prompt_signature=config.get("planner_prompt_signature"),
+        schema_tools=_get_tools("planner", "schema"),
+        execute_tools=_get_tools("planner", "execute"),
+    ),
+)
+```
+
 ---
 
 ## Agents (cortex/graphs/)
@@ -2164,16 +2331,11 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Process: Multi-factor matching (name, brand, attributes)
 - Output: Matched pairs with confidence scores
 
-**RLM Model Selection**: The matcher accepts a project-scoped API key and model name
-via the LangGraph state (`rlm_api_key`, `rlm_model`). The model name determines the
-provider: `gemini-*` → `GEMINI_API_KEY`, `gpt-*` → `OPENAI_API_KEY`. If no project key
-is provided, the matcher falls back to Router's global `OPENAI_API_KEY`.
-
-> ⚠️ **TEMPORARY**: API key is passed as plaintext in the gRPC payload
-> (`.env → Django settings → execute_agent payload → LangGraph state`).
-> The correct approach is ContextShield credential management, where
-> the project registers its credentials once and Router fetches them
-> server-side at execution time.
+**RLM Model Selection**: The matcher uses a project-scoped model configured at registration time
+in the `contextunity.project.yaml` manifest via `model_secret_ref`. The ContextCore SDK automatically
+resolves the secret from the project's environment and syncs it to ContextShield during bootstrap.
+Router resolves the key at runtime via `shield_get_secret()`. If Shield is unavailable,
+the secret is passed inline within the execution bundle.
 
 ### 4. News Engine (`news_engine/`)
 
@@ -2215,7 +2377,7 @@ model = model_registry.get_llm_with_fallback(
 model = model_registry.create_llm("perplexity/sonar", config=config)
 ```
 
-### Supported Providers (13 LLM + 2 Embedding)
+### Supported Providers (12 LLM + 2 Embedding)
 
 | Provider | Module | Models | Use Case |
 |----------|--------|--------|----------|
@@ -2226,7 +2388,6 @@ model = model_registry.create_llm("perplexity/sonar", config=config)
 | **Groq** | `groq.py` | Llama 3.3 70B | Ultra-fast inference |
 | **RLM** | `rlm.py` | Recursive LM | Massive context (50k+ items) |
 | **OpenRouter** | `openrouter.py` | Multi-provider | Aggregated access |
-| **LiteLLM** | `litellm.py` | Universal | Adapter for any provider |
 | **Local OpenAI** | `local_openai.py` | Ollama, vLLM | Development, privacy |
 | **RunPod** | `runpod.py` | Custom models | GPU inference |
 | **HuggingFace** | `huggingface.py` | HF Inference | HuggingFace models |
@@ -2269,16 +2430,17 @@ if is_reasoning_model:
 ### Environment Variables
 
 ```bash
-# Core
-CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-# Optional list of global fallback models for the entire router
-CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
-# Whether to allow using global fallbacks when a specific graph doesn't provide its own
-CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
+# Core Discovery (Primary)
+REDIS_URL="redis://localhost:6379/0"
+REDIS_SECRET_KEY="..."
 
-# Brain connection
-BRAIN_MODE="grpc"
-BRAIN_GRPC_HOST="localhost:50051"
+# Optional gRPC overrides (Bypass discovery)
+CONTEXTBRAIN_GRPC_URL="localhost:50051"
+
+# Router Fallback Strategy
+CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
+CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
 
 # LLM providers
 GOOGLE_CLOUD_PROJECT="my-project"
@@ -2338,9 +2500,9 @@ Project .env                 Project code                  Router
 
 #### Project Examples
 
-**NSZU** (tracing enabled, shared credentials):
+**CONTEXTMED** (tracing enabled, shared credentials):
 ```bash
-# nszu/.env
+# contextmed/.env
 LANGFUSE_ENABLED=true
 LANGFUSE_PROJECT_ID=cmlmgptn300s4ad07ev9xl13u
 ```
@@ -2358,11 +2520,14 @@ LANGFUSE_ENABLED=false
 3. Pass `{"langfuse_enabled": True, "langfuse_project_id": "..."}` in request metadata
 4. Router handles the rest — no Router config changes needed
 
-#### Future: Shield-Managed Credentials
+#### API Key Resolution (Shield)
 
-Currently project-specific credentials are passed in metadata. Future versions
-will use ContextShield to fetch credentials server-side, eliminating credential
-transit in request payloads.
+API keys for LLM providers are resolved via a two-tier fallback chain:
+
+1. **Shield**: `shield_get_secret({tenant}/api_keys/{provider})` — project-scoped keys synced at startup
+2. **Router env**: Provider-specific env vars (`OPENAI_API_KEY`, `INCEPTION_API_KEY`, etc.) — global fallback
+
+Projects sync their keys to Shield during `RegisterTools`. Router never stores keys in memory.
 
 
 ---
@@ -2573,9 +2738,19 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 - The `security_guard_node` uses `has_tool_access()` from `contextcore.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
 - `extract_tool_names(token.permissions)` pre-populates `allowed_tools` from the token at state initialization.
 - `check_tool_scope()` classifies tool risk: `SAFE` → auto-execute, `CONFIRM` → HITL interrupt, `DENY` → block.
-- HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `security_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
+- HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `securityц_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
 - All security events (blocked calls, HITL confirmations) are accumulated in `state['security_flags']` for trace enrichment.
 - Security violation events are observable and auditable.
+
+### AI Firewall (Shield) Inline Checks (Enterprise / Pro)
+
+Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **ContextShield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
+This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space. 
+*Note: In the Open Source version (when `CONTEXTSHIELD_GRPC_URL` is unset), the Router fails-open and skips these enterprise firewall checks completely.*
+
+**SPOT Authentication**: The Router implements the **Token as Single Point of Truth (SPOT)** pattern when calling Shield. Instead of making the gRPC `Scan` call under a generic "Router" service token, the Router **propagates the end-user's token** as `authorization: Bearer <token_string>` directly to Shield structure context (`_shield_metadata()`). 
+
+**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `contextcore.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
 
 ### Token as Single Point of Truth (SPOT)
 
@@ -3016,8 +3191,8 @@ model = model_registry.get_llm_with_fallback(
 **Fallback Rules:**
 - Only models supporting **all required modalities** are considered
 - No automatic conversion (e.g., image → text description)
-- **Global vs Project Fallback:** By default, if a project (like a remote agent or downstream app) registers a graph but does NOT provide `fallback_keys`, the graph will fail if the primary model fails.
-- To allow the Router to use its own system-wide fallback list (`CONTEXTROUTER_FALLBACK_LLMS`) when projects omit their own, you MUST set `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK=true` in the Router's configuration.
+- **Fallback Constraints:** Projects specify their `fallback_keys` array in the `contextunity.project.yaml` manifest. The list must be ordered by priority (usually cheapest first).
+- **Graceful Failure:** If a node exhausts its defined `fallback_keys`, the request fails gracefully and signals the agent to either retry or return an error.
 
 ### Fallback Strategies
 
@@ -3043,7 +3218,6 @@ model = model_registry.get_llm_with_fallback(
 | **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `contextrouter[models-openai]`. Vision models support images. |
 | **HuggingFace Transformers** | `hf/*` | Task-dependent (Text/Image/Audio) | Local inference. Task controls modality: text-gen, ASR, image-classification. |
 | **RLM (Recursive)** | `rlm/*` | Text | Wraps any LLM with recursive REPL. For massive contexts (50k+ items). Requires `pip install rlm`. |
-| **LiteLLM** | `litellm/*` | - | **Stub only** (not implemented). |
 
 ### HuggingFace Transformers ⚠️
 
@@ -3121,15 +3295,6 @@ Write code to match products efficiently.
 | `docker` | Production | High (isolated container) |
 | `modal` | Cloud scaling | High |
 | `prime` | High-performance cloud | High |
-
-### LiteLLM (stub)
-
-`litellm/*` exists as a **stub provider** (raises `NotImplementedError`).
-
-Reasons:
-- We prefer explicit providers (Vertex/OpenAI/Anthropic/OpenRouter/local) for clearer debugging and control.
-- LiteLLM would add another abstraction layer that can complicate streaming/multimodal/error mapping.
-- Observability/cost tracking is handled via Langfuse + our own normalized `UsageStats`.
 
 ### Running Local Models (vLLM / Ollama)
 
@@ -3274,7 +3439,6 @@ BRAIN_GRPC_ENDPOINT=10.0.0.5:50051
 
 
 ---
-
 
 <!-- END: contextrouter -->
 
@@ -3464,17 +3628,20 @@ Tools are auto-registered when `contextshield` is installed:
 - `check_compliance` — Posture audit
 - `audit_event` — Log security events
 
-Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_HOST`).
+Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_URL`).
 
-### As Middleware
+### As Inline Firewall via gRPC (Router Integration)
 
-Pre-LLM guard in Router request pipeline:
+ContextRouter invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
+This allows the Router to enforce security without loading validators into its local memory.
 
 ```python
-from contextshield import ShieldMiddleware, MiddlewareConfig
+# contextrouter/service/shield_check.py
+# The caller's end-user token is propagated directly to Shield (SPOT pattern)
+resp = await stub.Scan(req, metadata=_shield_metadata())
 
-middleware = ShieldMiddleware(config=MiddlewareConfig())
-result: MiddlewareResult = middleware.process(request)
+# Shield allows 'router:execute' tokens to be scanned
+# because of the 'shield:check' inheritance mapped in contextcore
 ```
 
 ---
@@ -3504,10 +3671,11 @@ Environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CONTEXTSHIELD_SIGNING_BACKEND` | `ed25519` | Signing backend |
+| `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
 | `CONTEXTSHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
 | `CONTEXTSHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
-| `CONTEXTSHIELD_GRPC_HOST` | — | gRPC service address |
+| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |
 
 ---
 
@@ -3531,7 +3699,6 @@ Optional:
 
 
 ---
-
 
 <!-- END: contextshield -->
 
@@ -3564,7 +3731,8 @@ Primary responsibilities:
 src/
 ├── contextunity/             ← Main Django app
 │   ├── service/
-│   │   ├── admin_service.py  ← gRPC AdminService (11 RPCs)
+│   │   ├── admin_service.py  ← gRPC AdminService (18 RPCs)
+│   │   ├── interceptors.py   ← ViewPermissionInterceptor (admin:read/write)
 │   │   └── server.py         ← gRPC server setup
 │   │
 │   ├── api/
@@ -3655,21 +3823,53 @@ class Agent(models.Model):
 
 ---
 
-## AdminService gRPC (11 RPCs)
+## Security & Access Control
 
-| RPC | Category | Description |
-|-----|----------|-------------|
-| `ListAgents` | Agents | List agents with permissions |
-| `GetAgentConfig` | Agents | Get agent config by ID |
-| `UpdateAgentPermissions` | Agents | Update agent permission list |
-| `UpdateAgentTools` | Agents | Update allowed/denied tools |
-| `GetAgentActivity` | Agents | Activity log (last N hours) |
-| `GetTraceDetails` | Traces | Full trace from Brain |
-| `SearchTraces` | Traces | Search by service/agent/status |
-| `GetTraceLangfuse` | Traces | Langfuse URL cross-reference |
-| `GetMemoryStats` | Memory | Real counts from Brain |
-| `BrowseMemory` | Memory | Browse episodic/entity memory |
-| `GetServiceHealth` | Health | Health of all services |
+All Admin RPCs are protected by `ViewPermissionInterceptor`:
+
+```python
+# interceptors.py
+RPC_PERMISSION_MAP = {
+    "ListAgents": "admin:read",
+    "GetAgentConfig": "admin:read",
+    "UpdateAgentPermissions": "admin:write",
+    "UpdateAgentTools": "admin:write",
+    # ... 18 total RPCs
+}
+```
+
+Two-layer enforcement:
+1. **Interceptor** — `ViewPermissionInterceptor` verifies RPC-level permission, creates `VerifiedAuthContext`
+2. **Handler** — `_require_admin()` calls `authorize()` for defense-in-depth
+
+Read operations require `admin:read`. Write operations (UpdateAgentPermissions, UpdateAgentTools, TriggerSelfHealing, DetectSystemErrors) require `admin:write`.
+
+---
+
+## AdminService gRPC (18 RPCs)
+
+| RPC | Category | Permission | Description |
+|-----|----------|-----------|-------------|
+| `ListAgents` | Agents | admin:read | List agents with permissions |
+| `GetAgentConfig` | Agents | admin:read | Get agent config by ID |
+| `UpdateAgentPermissions` | Agents | admin:write | Update agent permission list |
+| `UpdateAgentTools` | Agents | admin:write | Update allowed/denied tools |
+| `GetAgentActivity` | Agents | admin:read | Activity log (last N hours) |
+| `GetTraceDetails` | Traces | admin:read | Full trace from Brain |
+| `SearchTraces` | Traces | admin:read | Search by service/agent/status |
+| `GetTraceChainOfThought` | Traces | admin:read | CoT reasoning chain |
+| `GetTraceLangfuse` | Traces | admin:read | Langfuse URL cross-reference |
+| `GetMemoryStats` | Memory | admin:read | Real counts from Brain |
+| `GetMemoryLayerStats` | Memory | admin:read | Per-layer stats |
+| `BrowseMemory` | Memory | admin:read | Browse episodic/entity memory |
+| `GetServiceHealth` | Health | admin:read | Health of all services |
+| `GetServiceMetrics` | Health | admin:read | Service metrics |
+| `CheckServiceConnectivity` | Health | admin:read | Connectivity check |
+| `GetSystemAnalytics` | Analytics | admin:read | System analytics |
+| `GetErrorAnalytics` | Analytics | admin:read | Error analytics |
+| `DetectSystemErrors` | Healing | admin:write | Detect error patterns |
+| `TriggerSelfHealing` | Healing | admin:write | Trigger recovery |
+| `GetHealingStatus` | Healing | admin:read | Recovery status |
 
 ---
 
@@ -3737,7 +3937,8 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `service/admin_service.py` | ~700 | AdminService gRPC (11 RPCs) |
+| `service/admin_service.py` | ~700 | AdminService gRPC (18 RPCs) |
+| `service/interceptors.py` | ~75 | ViewPermissionInterceptor (admin:read/write) |
 | `service/server.py` | ~80 | gRPC server setup |
 | `api/admin_client.py` | ~400 | AdminClient SDK |
 | `mcp/server.py` | ~335 | FastMCP tools server (7 tools) |
@@ -3749,11 +3950,10 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 ---
 
-*Last updated: February 2026*
+*Last updated: March 2026*
 
 
 ---
-
 
 <!-- END: contextview -->
 
@@ -4112,7 +4312,6 @@ services:
 
 ---
 
-
 <!-- END: contextworker -->
 
 ---
@@ -4383,7 +4582,6 @@ Optional:
 
 
 ---
-
 
 <!-- END: contextzero -->
 

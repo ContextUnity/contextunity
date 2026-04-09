@@ -6,14 +6,14 @@ tenant in Brain for indexed documentation chunks.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from fastmcp import FastMCP
 
 from contextworkshop.config import config
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Lazy Brain client — initialized on first use
 _brain_client = None
@@ -23,9 +23,9 @@ def _get_brain() -> Any:
     """Get or create BrainClient singleton."""
     global _brain_client
     if _brain_client is None:
-        from contextcore import SmartBrainClient
+        from contextcore import BrainClient
 
-        _brain_client = SmartBrainClient(
+        _brain_client = BrainClient(
             tenant_id=None, host=config.context_brain_url, token=config.get_system_token()
         )
         logger.info("BrainClient connected: %s", config.context_brain_url)

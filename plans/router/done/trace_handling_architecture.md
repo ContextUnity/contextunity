@@ -64,7 +64,7 @@ Router creates traces in Langfuse ─── works, but:
 │     ├── Extract ContextToken from grpc metadata                  │
 │     ├── Verify: not expired, has execute permission               │
 │     ├── mint_root() if security enabled → token with:             │
-│     │   permissions: [dispatcher:execute, memory:read,            │
+│     │   permissions: [router:execute, memory:read,            │
 │     │                 memory:write, trace:write, brain:read]      │
 │     │   allowed_tenants: [tenant_id from request]                 │
 │     │   ttl_s: 300                                                │
@@ -94,7 +94,7 @@ Router creates traces in Langfuse ─── works, but:
 
 | Permission | Used By | Grants |
 |-----------|---------|--------|
-| `dispatcher:execute` | Router service entry | Execute graph |
+| `router:execute` | Router service entry | Execute graph |
 | `memory:read` | fetch_memory, recall_facts, recall_history | Read episodes, facts |
 | `memory:write` | reflect, remember_fact, save_conversation_note | Write episodes, facts |
 | `trace:write` | reflect (trace persistence) | Write to agent_traces |
@@ -382,8 +382,8 @@ async def reflect_interaction(state: AgentState) -> dict:
 
 ```
 ### Recent History
-- [2026-02-14 01:30] User: які побічні ефекти від метформіну?...
-  Response: Метформін може спричинити ШКТ побічні ефекти...
+- [2026-02-14 01:30] User: what are the side effects of metformin?...
+  Response: Metformin can cause gastrointestinal side effects...
 
 ### User Facts
 - language: uk
@@ -397,7 +397,7 @@ async def reflect_interaction(state: AgentState) -> dict:
 ```json
 {
   "trace_id": "abc-123",
-  "tenant_id": "nszu",
+  "tenant_id": "contextmed",
   "graph_name": "rag_retrieval",
   "input_summary": "які побічні ефекти від метформіну?",
   "output_summary": "Метформін може спричинити ШКТ...",

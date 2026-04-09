@@ -248,19 +248,25 @@
 </style>
 
 <div class="cu-card animate-in animate-in-delay-3" style="margin-bottom:1rem">
-    <div class="cu-card-header">
-        <h2>🗺️ Graph Journey</h2>
-        <div style="margin-left:auto; display:flex; gap:0.35rem; align-items:center">
+    <div class="cu-card-header" style="padding:1.15rem 1.25rem;">
+        <h2 style="font-size:1.15rem;">🗺️ Graph Journey</h2>
+        <div style="margin-left:auto; display:flex; gap:0.5rem; align-items:center">
             {% if trace.shield_enabled %}
             <span class="cu-badge"
-                style="background:rgba(16,185,129,0.12); color:#10b981; border:1px solid rgba(16,185,129,0.3); font-size:0.6rem"
-                title="ContextZero PII Shield active — data was masked before LLM">🛡️ Shield</span>
+                style="background:rgba(16,185,129,0.12); color:#10b981; border:1px solid rgba(16,185,129,0.3); font-size:0.75rem; padding:0.35rem 0.6rem"
+                title="ContextZero PII Masking active — data was masked before LLM">🎭 Masking</span>
             {% endif %}
-            {% if trace.iterations %}<span class="cu-badge cu-badge-indigo">{{ trace.iterations }} iterations</span>{% endif %}
-            <span class="cu-badge cu-badge-slate">{{ trace.total_steps }} steps</span>
-            {% if trace.message_count %}<span class="cu-badge cu-badge-cyan">{{ trace.message_count }} msgs</span>{% endif %}
-            {% if trace.total_tokens %}<span class="cu-badge" style="background:rgba(168,85,247,0.12); color:#a855f7; border:1px solid rgba(168,85,247,0.3)">⬡ {{ trace.total_tokens }} tokens</span>{% endif %}
-            {% if trace.total_usd %}<span class="cu-badge cu-badge-emerald">Σ ${{ trace.total_usd|stringformat:".6f" }}</span>{% endif %}
+            {% if trace.iterations %}<span class="cu-badge cu-badge-indigo" style="font-size:0.75rem; padding:0.35rem 0.6rem">{{ trace.iterations }} iterations</span>{% endif %}
+            <span class="cu-badge cu-badge-slate" style="font-size:0.75rem; padding:0.35rem 0.6rem">{{ trace.total_steps }} steps</span>
+            {% if trace.message_count %}<span class="cu-badge cu-badge-cyan" style="font-size:0.75rem; padding:0.35rem 0.6rem">{{ trace.message_count }} msgs</span>{% endif %}
+            {% if trace.token_usage %}
+            <span class="cu-badge" style="background:rgba(129,140,248,0.12); color:#818cf8; border:1px solid rgba(129,140,248,0.3); font-size:0.75rem; padding:0.35rem 0.6rem" title="Input Tokens">⬡ ↑{{ trace.token_usage.input_tokens|default:0 }}</span>
+            <span class="cu-badge" style="background:rgba(167,139,250,0.12); color:#a78bfa; border:1px solid rgba(167,139,250,0.3); font-size:0.75rem; padding:0.35rem 0.6rem" title="Output Tokens">⬡ ↓{{ trace.token_usage.output_tokens|default:0 }}</span>
+            <span class="cu-badge" style="background:rgba(168,85,247,0.12); color:#a855f7; border:1px solid rgba(168,85,247,0.3); font-size:0.75rem; padding:0.35rem 0.6rem" title="Total Tokens">⬡ Σ{{ trace.total_tokens }}</span>
+            {% elif trace.total_tokens %}
+            <span class="cu-badge" style="background:rgba(168,85,247,0.12); color:#a855f7; border:1px solid rgba(168,85,247,0.3); font-size:0.75rem; padding:0.35rem 0.6rem">⬡ {{ trace.total_tokens }} tokens</span>
+            {% endif %}
+            {% if trace.total_usd %}<span class="cu-badge cu-badge-emerald" style="font-size:0.75rem; padding:0.35rem 0.6rem; font-weight:700">Σ ${{ trace.total_usd|stringformat:".6f" }}</span>{% endif %}
         </div>
     </div>
     <div class="cu-card-body" style="padding:0.5rem 0.5rem 0.5rem 1rem">
@@ -281,6 +287,8 @@
                             {% if element.status == "ok" %}<span class="cu-badge cu-badge-emerald" style="font-size:0.6rem">✓ ok</span>
                             {% elif element.status == "error" %}<span class="cu-badge cu-badge-rose" style="font-size:0.6rem">✗ error</span>
                             {% endif %}
+
+                            <div class="prov-chips" data-node="{{ element.node|default:element.display_name }}" style="display:flex; align-items:center; gap:0.3rem; margin-left:0.5rem; flex-wrap:wrap;"></div>
 
                             <div class="cu-tl-meta">
                                 {% if element.timing_ms %}<span title="Execution time" class="{% if element.timing_ms > 15000 %}cu-timing-slow{% elif element.timing_ms > 5000 %}cu-timing-mid{% else %}cu-timing-fast{% endif %}">⏱ {{ element.timing_ms|format_ms }}</span>{% endif %}

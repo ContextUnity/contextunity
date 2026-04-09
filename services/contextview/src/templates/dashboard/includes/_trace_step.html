@@ -1,7 +1,7 @@
 {% load brain_filters %}
 <div class="cu-tl-step cu-tl-step--sub" data-step-tool="{{ step.display_name }}" data-step-type="{{ step.type }}">
     <div class="cu-tl-dot {% if step.status == 'error' %}cu-tl-dot-error{% elif 'pii_' in step.display_name or 'anon' in step.display_name %}cu-tl-dot-pii{% elif '_llm' in step.display_name or 'planner_llm' == step.display_name or 'ChatOpenAI' in step.display_name or 'LLM' in step.display_name or step.type == 'assistant' %}cu-tl-dot-llm{% elif 'sql' in step.display_name or 'execute' in step.display_name %}cu-tl-dot-sql{% else %}cu-tl-dot-tool{% endif %}" title="{{ step.display_name }}">
-        {% if 'pii_' in step.display_name or 'anon' in step.display_name %}🛡{% elif '_llm' in step.display_name or 'ChatOpenAI' in step.display_name or 'LLM' in step.display_name or step.type == 'assistant' %}🧠{% elif 'sql' in step.display_name or 'execute' in step.display_name %}📊{% elif step.status == 'error' %}✗{% else %}🔧{% endif %}
+        {% if 'pii_' in step.display_name or 'anon' in step.display_name %}🎭{% elif '_llm' in step.display_name or 'ChatOpenAI' in step.display_name or 'LLM' in step.display_name or step.type == 'assistant' %}🧠{% elif 'sql' in step.display_name or 'execute' in step.display_name %}📊{% elif step.status == 'error' %}✗{% else %}🔧{% endif %}
     </div>
 
     <div class="cu-tl-header {% if step.children %}cu-tl-active{% endif %}" onclick="toggleStep('{{ step.id|default:step_idx }}')" id="step-hdr-{{ step.id|default:step_idx }}">
@@ -10,7 +10,7 @@
         {% else %}
         <span class="cu-tl-chevron" style="opacity:0; pointer-events:none;">▶</span>
         {% endif %}
-        <span class="cu-tl-name">{{ step.display_name }}</span>
+        <span class="cu-tl-name">{{ step.display_name }} <span style="font-size:0.5rem; color:var(--cm-muted); font-weight:normal; margin-left:0.3rem">[{{ step.type|default:'unknown' }}]</span></span>
 
         {% if step.status == "ok" %}<span class="cu-badge cu-badge-emerald" style="font-size:0.55rem; padding:0.1rem 0.3rem">✓ ok</span>
         {% elif step.status == "error" %}<span class="cu-badge cu-badge-rose" style="font-size:0.55rem; padding:0.1rem 0.3rem">✗ error</span>
@@ -18,18 +18,34 @@
         {% elif step.status == "call" %}<span class="cu-badge cu-badge-amber" style="font-size:0.55rem; padding:0.1rem 0.3rem">→ call</span>
         {% endif %}
 
+        {% if step.type != "chain" %}
+        <div class="prov-chips" data-node="{{ step.display_name }}" style="display:flex; align-items:center; gap:0.3rem; margin-left:0.5rem; flex-wrap:wrap;"></div>
+        {% endif %}
+
         {% if trace.shield_enabled and 'pii_' in step.display_name or 'anon' in step.display_name %}
-            <span style="font-size:0.6rem" title="PII masking/unmasking">🛡️</span>
+            <span style="font-size:0.6rem" title="PII masking/unmasking">🎭</span>
+        {% endif %}
+
+        {% if step.is_federated %}
+            <span class="cu-badge" style="background:rgba(147,51,234,0.15); color:rgb(168,85,247); border:1px solid rgba(168,85,247,0.3); font-size:0.55rem; padding:0.1rem 0.3rem" title="Federated remote tool execution">⚡ federated</span>
+        {% endif %}
+
+        {% if step.prompt_version %}
+            <span class="cu-badge" style="background:rgba(20,184,166,0.12); color:#2dd4bf; font-size:0.55rem; padding:0.1rem 0.3rem" title="Prompt version (content-addressable hash)">📝 prompt_version: {{ step.prompt_version }}</span>
         {% endif %}
 
         <div class="cu-tl-meta">
             {% if step.timing_ms %}<span title="Execution time" class="{% if step.timing_ms > 15000 %}cu-timing-slow{% elif step.timing_ms > 5000 %}cu-timing-mid{% else %}cu-timing-fast{% endif %}">⏱ {{ step.timing_ms|format_ms }}</span>{% endif %}
             {% if step.type == "assistant" or "llm" in step.type or step.tokens_in or step.tokens_out %}
                 <span title="Tokens">⬡ {{ step.tokens_in|default:0 }} → {{ step.tokens_out|default:0 }} (Σ {{ step.tokens|default:0 }})</span>
+            {% elif step.cumulative_tokens %}
+                <span title="Tokens">⬡ {{ step.cumulative_tokens }}</span>
             {% elif step.tokens %}
                 <span title="Tokens">⬡ {{ step.tokens }}</span>
             {% endif %}
-            {% if step.cost_usd %}<span style="color:var(--cm-success)" title="Cost">${{ step.cost_usd|stringformat:".6f" }}</span>{% endif %}
+            {% if step.cumulative_usd %}<span style="color:var(--cm-success)" title="Cost">${{ step.cumulative_usd|stringformat:".6f" }}</span>
+            {% elif step.cost_usd %}<span style="color:var(--cm-success)" title="Cost">${{ step.cost_usd|stringformat:".6f" }}</span>
+            {% endif %}
         </div>
     </div>
 

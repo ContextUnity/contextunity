@@ -18,10 +18,9 @@ Suggested fix: ...
 
 <!-- Add backlog items below this line -->
 
-## Tech Debt: Migrate remaining `logging.getLogger` to `get_context_unit_logger`
-Date discovered: 2026-02-14
-Location: Multiple files across contextzero, contextview, contextshield, contextworker, contextbrain
-Priority: medium
-Status: open
-Description: ~50+ files still use `logging.getLogger(__name__)` instead of `get_context_unit_logger(__name__)` from ContextCore. This bypasses trace_id propagation and structured logging.
-Suggested fix: Batch replace `import logging` + `logging.getLogger(__name__)` with `from contextcore import get_context_unit_logger` + `get_context_unit_logger(__name__)` per service.
+## Tech Debt: Duplicate AccessManager class (Brain ↔ Router)
+Date discovered: 2026-03-18
+Location: services/contextbrain/src/contextbrain/core/tokens.py:67, services/contextrouter/src/contextrouter/core/tokens.py:68
+Priority: low
+Status: won't fix
+Description: Near-identical AccessManager dataclass in both services; both delegate to TokenBuilder. Logic is ~95% shared. However, AccessManager depends on service-specific `config.security.policies` — pulling it into contextcore would violate Core's "zero business logic" rule. ~80 lines of stable, rarely-changing code. Acceptable duplication.

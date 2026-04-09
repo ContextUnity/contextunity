@@ -139,3 +139,106 @@ def products_save_api(request, pk):
     product.save()
 
     return JsonResponse({"ok": True, "id": product.id})
+
+
+@csrf_exempt
+def products_create_api(request):
+    """
+    Create a new Oscar Product (Standalone).
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+
+    Product = apps.get_model("catalogue", "Product")
+    ProductClass = apps.get_model("catalogue", "ProductClass")
+    WikiBrand = apps.get_model("src_wiki", "Brand")
+    Category = apps.get_model("catalogue", "Category")
+    DealerProduct = apps.get_model("harvester", "DealerProduct")
+
+    try:
+        data = json_mod.loads(request.body)
+    except json_mod.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    title = data.get("title")
+    if not title:
+        return JsonResponse({"error": "Title is required"}, status=400)
+
+    try:
+        product_class = ProductClass.objects.first()
+        if data.get("product_class_id"):
+            product_class = ProductClass.objects.get(pk=data["product_class_id"])
+    except ProductClass.DoesNotExist:
+        return JsonResponse({"error": "ProductClass not found"}, status=400)
+
+    brand = None
+    if data.get("brand_id"):
+        try:
+            brand = WikiBrand.objects.get(pk=data["brand_id"])
+        except WikiBrand.DoesNotExist:
+            pass
+
+    category = None
+    if data.get("category_id"):
+        try:
+            category = Category.objects.get(pk=data["category_id"])
+        except Category.DoesNotExist:
+            pass
+
+    product = Product.objects.create(
+        structure="standalone",
+        title=title,
+        upc=data.get("upc") or None,
+        product_class=product_class,
+        brand=brand,
+        is_public=False,
+    )
+
+    if category:
+        product.categories.add(category)
+
+    # If linked to a dealer product, perform manual assign equivalent
+    dealer_product_id = data.get("dealer_product_id")
+    if dealer_product_id:
+        try:
+            dp = DealerProduct.objects.get(id=dealer_product_id)
+            dp.canonical_product_id = product.id
+            dp.matching_status = "manual"
+            dp.status = "matched"
+            dp.matching_notes = "Manually created and assigned by operator."
+            dp.matching_confidence = 1.0
+            dp.save(
+                update_fields=[
+                    "canonical_product_id",
+                    "matching_status",
+                    "status",
+                    "matching_notes",
+                    "matching_confidence",
+                ]
+            )
+
+            # Create StockRecord
+            StockRecord = apps.get_model("partner", "StockRecord")
+            Partner = apps.get_model("partner", "Partner")
+            partner = Partner.objects.first()
+            if not partner:
+                partner = Partner.objects.create(name="Default")
+
+            sr = StockRecord(
+                product=product,
+                partner=partner,
+                partner_sku=product.upc or f"PIM-{product.id}",
+                num_in_stock=dp.quantity or 0,
+            )
+            if dp.price_retail_uah:
+                sr.price = float(dp.price_retail_uah)
+            sr.save()
+
+            if dp.price_sale_uah:
+                product.sale_price = dp.price_sale_uah
+                product.save(update_fields=["sale_price"])
+
+        except DealerProduct.DoesNotExist:
+            pass
+
+    return JsonResponse({"ok": True, "id": product.id, "title": product.title})

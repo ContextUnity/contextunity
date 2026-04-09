@@ -9,7 +9,7 @@ from contextshield.delegation import AttenuationBlock, ChainToken, DelegationCha
 @pytest.fixture
 def keypair(tmp_path):
     """Generate Ed25519 keypair for testing."""
-    from contextshield.signing.ed25519 import Ed25519Backend
+    from contextcore.ed25519 import Ed25519Backend
 
     priv = str(tmp_path / "chain.key")
     pub = str(tmp_path / "chain.pub")
@@ -19,14 +19,14 @@ def keypair(tmp_path):
 
 @pytest.fixture
 def signer(keypair):
-    from contextshield.signing.ed25519 import Ed25519Backend
+    from contextcore.ed25519 import Ed25519Backend
 
     return Ed25519Backend(private_key_path=keypair[0])
 
 
 @pytest.fixture
 def verifier(keypair):
-    from contextshield.signing.ed25519 import Ed25519Backend
+    from contextcore.ed25519 import Ed25519Backend
 
     return Ed25519Backend(public_key_path=keypair[1])
 
@@ -99,7 +99,7 @@ class TestDelegationChain:
 
         # Router creates root
         root = chain.mint_root(
-            permissions=["dispatcher:execute", "brain:read", "brain:write"],
+            permissions=["router:execute", "brain:read", "brain:write"],
             allowed_tenants=["traverse"],
             ttl=3600,
         )
@@ -123,7 +123,7 @@ class TestDelegationChain:
         assert chain.verify(worker_token, verifier=verifier) is True
 
     def test_expansion_clamped(self, signer, verifier) -> None:
-        """Attempting to expand permissions is silently clamped."""
+        """Attempting to expand permissions raises an explicit PermissionError."""
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read"],
@@ -131,13 +131,11 @@ class TestDelegationChain:
             ttl=3600,
         )
         # Try to add a permission that root doesn't have
-        attenuated = chain.attenuate(
-            root,
-            permissions=["brain:read", "admin:write"],  # admin:write not in root!
-        )
-        # Should be clamped to just brain:read
-        assert attenuated.effective_permissions == ("brain:read",)
-        assert chain.verify(attenuated, verifier=verifier) is True
+        with pytest.raises(PermissionError, match="Delegation violation: requested permissions exceed parent scope"):
+            chain.attenuate(
+                root,
+                permissions=["brain:read", "admin:write"],  # admin:write not in root!
+            )
 
     def test_serialization_roundtrip(self, signer, verifier) -> None:
         """Chain serializes and deserializes correctly."""
@@ -193,7 +191,7 @@ class TestDelegationChain:
 
     def test_wrong_key_rejected(self, signer, tmp_path) -> None:
         """Chain signed with different key is rejected."""
-        from contextshield.signing.ed25519 import Ed25519Backend
+        from contextcore.ed25519 import Ed25519Backend
 
         # Different verifier keypair
         other_pub = str(tmp_path / "other.pub")

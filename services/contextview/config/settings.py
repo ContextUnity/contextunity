@@ -23,9 +23,9 @@ env = environ.Env(
     SECRET_KEY=(str, "dev-insecure-key-change-in-production"),
     ALLOWED_HOSTS=(list, ["*"]),
     DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-    CONTEXT_BRAIN_URL=(str, "localhost:50051"),
-    CONTEXT_ROUTER_URL=(str, "localhost:50050"),
-    CONTEXT_WORKER_URL=(str, "localhost:50052"),
+    CONTEXTBRAIN_GRPC_URL=(str, "localhost:50051"),
+    CONTEXTROUTER_GRPC_URL=(str, "localhost:50050"),
+    CONTEXTWORKER_GRPC_URL=(str, "localhost:50052"),
     REDIS_URL=(str, "redis://localhost:6379/0"),
     ADMIN_PORT=(int, 50056),
 )
@@ -64,7 +64,7 @@ INSTALLED_APPS = [
     "django_tables2",
     "django_filters",
     # Project apps
-    "contextunity",
+    "contextview",
     "dashboard",
 ]
 
@@ -147,7 +147,7 @@ JAZZMIN_SETTINGS = {
     "site_icon": None,
     "welcome_sign": "Welcome to ContextUnity Admin",
     "copyright": "ContextUnity",
-    "search_model": ["contextunity.Agent"],
+    "search_model": ["contextview.Agent"],
     "user_avatar": None,
     "topmenu_links": [
         {"name": "Dashboard", "url": "dashboard:index", "permissions": ["auth.view_user"]},
@@ -159,9 +159,9 @@ JAZZMIN_SETTINGS = {
     "navigation_expanded": True,
     "hide_apps": [],
     "hide_models": [],
-    "order_with_respect_to": ["contextunity"],
+    "order_with_respect_to": ["contextview"],
     "custom_links": {
-        "contextunity": [
+        "contextview": [
             {
                 "name": "Dashboard",
                 "url": "dashboard:index",
@@ -171,7 +171,7 @@ JAZZMIN_SETTINGS = {
         ]
     },
     "icons": {
-        "contextunity.Agent": "fas fa-robot",
+        "contextview.Agent": "fas fa-robot",
     },
     "default_icon_parents": "fas fa-circle",
     "default_icon_children": "fas fa-circle",
@@ -182,7 +182,7 @@ JAZZMIN_SETTINGS = {
     "show_ui_builder": False,
     "changeform_format": "horizontal_tabs",
     "changeform_format_overrides": {
-        "contextunity.agent": "collapsible",
+        "contextview.agent": "collapsible",
     },
 }
 
@@ -220,9 +220,9 @@ JAZZMIN_UI_TWEAKS = {
 
 # ── ContextUnity Service URLs (single source; do not use os.getenv elsewhere) ──
 
-CONTEXT_BRAIN_URL = env("CONTEXT_BRAIN_URL")
-CONTEXT_ROUTER_URL = env("CONTEXT_ROUTER_URL")
-CONTEXT_WORKER_URL = env("CONTEXT_WORKER_URL")
+CONTEXTBRAIN_GRPC_URL = env("CONTEXTBRAIN_GRPC_URL", default="localhost:50051")
+CONTEXTROUTER_GRPC_URL = env("CONTEXTROUTER_GRPC_URL", default="localhost:50050")
+CONTEXTWORKER_GRPC_URL = env("CONTEXTWORKER_GRPC_URL", default="localhost:50052")
 
 _core_config = get_core_config()
 REDIS_URL = _core_config.redis_url or env("REDIS_URL")
@@ -275,6 +275,6 @@ def _discover_or_fallback(
 # Auto-discovery: services register in Redis, View discovers them.
 # Fallback: single CONTEXT_*_URL from env.
 
-BRAIN_CONFIGS = _discover_or_fallback("brain", "BRAIN_CONFIGS", CONTEXT_BRAIN_URL)
-ROUTER_CONFIGS = _discover_or_fallback("router", "ROUTER_CONFIGS", CONTEXT_ROUTER_URL)
-WORKER_CONFIGS = _discover_or_fallback("worker", "WORKER_CONFIGS", CONTEXT_WORKER_URL)
+BRAIN_CONFIGS = _discover_or_fallback("brain", "BRAIN_CONFIGS", CONTEXTBRAIN_GRPC_URL)
+ROUTER_CONFIGS = _discover_or_fallback("router", "ROUTER_CONFIGS", CONTEXTROUTER_GRPC_URL)
+WORKER_CONFIGS = _discover_or_fallback("worker", "WORKER_CONFIGS", CONTEXTWORKER_GRPC_URL)

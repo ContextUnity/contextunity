@@ -1,9 +1,9 @@
-import logging
 from typing import Any
 
+from contextcore import get_context_unit_logger
 from temporalio import activity
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @activity.defn
@@ -29,7 +29,7 @@ async def rlm_matcher_activity(tenant_id: str, input_data: Any) -> Any:
 
     import httpx
 
-    router_url = os.getenv("CONTEXT_ROUTER_URL", "http://localhost:8000")  # noqa: F841
+    router_url = os.getenv("CONTEXTROUTER_GRPC_URL", "http://localhost:8000")  # noqa: F841
 
     payload = {  # noqa: F841
         "agent_id": "matcher",

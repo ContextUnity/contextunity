@@ -172,9 +172,9 @@ def _get_brain() -> Any:
     """Get or create BrainClient singleton."""
     global _brain_client
     if _brain_client is None:
-        from contextcore import SmartBrainClient
+        from contextcore import BrainClient
 
-        _brain_client = SmartBrainClient(
+        _brain_client = BrainClient(
             tenant_id=None,
             host=config.context_brain_url,
             token=config.get_system_token(),

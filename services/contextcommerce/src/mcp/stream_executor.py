@@ -134,6 +134,7 @@ def _run_stream(
     import grpc
     from contextcore import router_pb2_grpc
     from contextcore.grpc_utils import create_channel_sync
+    from contextcore.signing import get_signing_backend
     from contextcore.token_utils import create_grpc_metadata_with_token
     from contextcore.tokens import ContextToken
 
@@ -143,7 +144,8 @@ def _run_stream(
         allowed_tenants=(project_id,),
         exp_unix=time.time() + 3600,
     )
-    metadata = create_grpc_metadata_with_token(token)
+    backend = get_signing_backend()
+    metadata = create_grpc_metadata_with_token(token, backend=backend)
 
     channel = create_channel_sync(router_url)
     try:

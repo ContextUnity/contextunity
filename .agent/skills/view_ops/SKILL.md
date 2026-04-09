@@ -112,7 +112,7 @@ Router caches these via `AgentConfigCache` (gRPC call to View on startup).
 ```bash
 DJANGO_SETTINGS_MODULE=config.settings
 DATABASE_URL=postgres://user:pass@localhost:5432/view
-CONTEXT_BRAIN_URL=localhost:50051
+CONTEXTBRAIN_GRPC_URL=localhost:50051
 REDIS_URL=redis://localhost:6379
 LANGFUSE_HOST=https://cloud.langfuse.com
 LANGFUSE_PROJECT_ID=my-project

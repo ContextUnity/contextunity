@@ -69,17 +69,20 @@ Next `harvester_run` will find new approved terms in Brain and match products.
 ### ContextCommerce (.env)
 
 ```bash
-CONTEXT_BRAIN_URL=localhost:50051
+REDIS_URL=redis://localhost:6379/0
+REDIS_SECRET_KEY=your-encryption-key
 BRAIN_DATABASE_URL=postgres://user:pass@localhost:5432/contextbrain
-BRAIN_CLIENT_MODE=grpc  # or 'db' for direct connection
+# Optional bypass: CONTEXTBRAIN_GRPC_URL=localhost:50051
 ```
 
 ### ContextWorker (.env)
 
 ```bash
+REDIS_URL=redis://localhost:6379/0
+REDIS_SECRET_KEY=your-encryption-key
 BRAIN_DATABASE_URL=postgres://user:pass@localhost:5432/contextbrain
 COMMERCE_DATABASE_URL=postgres://user:pass@localhost:5432/contextcommerce
-CONTEXT_ROUTER_URL=http://localhost:8080
+# Optional bypass: CONTEXTROUTER_GRPC_URL=localhost:50050
 GARDENER_POLL_INTERVAL_SEC=60
 GARDENER_BATCH_SIZE=50
 ```

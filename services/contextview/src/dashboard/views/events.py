@@ -3,13 +3,12 @@
 Reads event data directly from Brain's PostgreSQL schema.
 """
 
-import logging
-
+from contextcore import get_context_unit_logger
 from django.shortcuts import render
 
-from contextunity.data import brain_db
+from contextview.data import brain_db
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 def events_search(request):

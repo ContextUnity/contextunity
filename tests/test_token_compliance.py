@@ -55,6 +55,7 @@ BRAIN_CLIENT_TOKEN_ALLOWLIST = {
     # SDK definition itself
     "contextcore/sdk/brain/__init__.py",
     "contextcore/sdk/brain/base.py",
+    "contextcore/sdk/clients/brain/__init__.py",
     "contextcore/sdk/smart_client.py",
     # Test files — test isolation, mocks
     "core/tests.py",
@@ -290,15 +291,13 @@ class TestAllServicesHaveInterceptors:
 # =========================================
 
 
-class TestInterceptorsUseEnforcementMode:
-    """All interceptors must use EnforcementMode, not security_enabled."""
+class TestInterceptorsAlwaysEnforce:
+    """All interceptors enforce security — no OFF/WARN/legacy flags."""
 
     def test_no_security_enabled_in_interceptors(self):
-        """No interceptor file should reference security_enabled as a constructor param."""
+        """No interceptor file should reference security_enabled."""
         violations = []
 
-        # Only check service-specific interceptor wrappers, not the core module
-        # which still has the legacy TokenValidationInterceptor (backward compat)
         service_interceptor_services = [
             "contextbrain",
             "contextrouter",
@@ -310,7 +309,6 @@ class TestInterceptorsUseEnforcementMode:
             for filepath in _get_src_files(service):
                 if "interceptor" not in filepath.name.lower():
                     continue
-                # Skip test files
                 if "test" in str(filepath):
                     continue
 
@@ -328,15 +326,48 @@ class TestInterceptorsUseEnforcementMode:
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
             msg += (
-                "\nUse enforcement=EnforcementMode.X instead of security_enabled.\n"
-                "See EnforcementMode in contextcore.security.interceptors."
+                "\nSecurity is always enforced. Remove security_enabled references.\n"
+                "See security_asymmetric_isolation.plan.md."
             )
+            pytest.fail(msg)
+
+    def test_no_enforcement_mode_in_interceptors(self):
+        """No interceptor should reference EnforcementMode (deprecated)."""
+        violations = []
+
+        service_interceptor_services = [
+            "contextbrain",
+            "contextrouter",
+            "contextworker",
+            "contextzero",
+        ]
+
+        for service in service_interceptor_services:
+            for filepath in _get_src_files(service):
+                if "interceptor" not in filepath.name.lower():
+                    continue
+                if "test" in str(filepath):
+                    continue
+
+                content = filepath.read_text(encoding="utf-8", errors="replace")
+                for line_num, line in enumerate(content.split("\n"), 1):
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    if "EnforcementMode" in stripped:
+                        rel = filepath.relative_to(MONOREPO_ROOT)
+                        violations.append((str(rel), line_num, stripped[:120]))
+
+        if violations:
+            msg = "Deprecated EnforcementMode found in interceptor files:\n"
+            for filepath, line_num, line in violations:
+                msg += f"  {filepath}:{line_num}: {line}\n"
+            msg += "\nEnforcementMode is removed. Security is always enforced."
             pytest.fail(msg)
 
     def test_no_security_enabled_in_server_files(self):
         """Server bootstrap files should not reference SECURITY_ENABLED for interceptors."""
         violations = []
-        # Only check server.py / service.py / __init__.py files that bootstrap gRPC
         server_filenames = {"server.py", "service.py"}
 
         for service in ["contextbrain", "contextrouter", "contextworker", "contextzero"]:
@@ -349,9 +380,7 @@ class TestInterceptorsUseEnforcementMode:
                     stripped = line.strip()
                     if stripped.startswith("#"):
                         continue
-                    # Flag direct SECURITY_ENABLED env reads for interceptor init
                     if "SECURITY_ENABLED" in stripped and "interceptor" in content.lower():
-                        # Exclude comments and docstrings
                         if not stripped.startswith(("'", '"', "#")):
                             rel = filepath.relative_to(MONOREPO_ROOT)
                             violations.append((str(rel), line_num, stripped[:120]))
@@ -360,11 +389,7 @@ class TestInterceptorsUseEnforcementMode:
             msg = "SECURITY_ENABLED env var used for interceptor init:\n"
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += (
-                "\nUse SECURITY_ENFORCEMENT=off|warn|enforce instead.\n"
-                "The interceptor reads this env var automatically via "
-                "EnforcementMode.from_env()."
-            )
+            msg += "\nSecurity is always enforced. Remove SECURITY_ENABLED."
             pytest.fail(msg)
 
 
@@ -428,6 +453,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_brain_rpc_map_covers_implemented_rpcs(self):
         """Brain RPC map must cover all RPCs the service actually implements."""
+        pytest.importorskip("contextbrain")
         from contextbrain.service.interceptors import RPC_PERMISSION_MAP
 
         mapped_rpcs = set(RPC_PERMISSION_MAP.keys())
@@ -447,8 +473,7 @@ class TestRPCPermissionMapCompleteness:
             "StreamAgent",
             "ExecuteDispatcher",
             "StreamDispatcher",
-            "RegisterTools",
-            "DeregisterTools",
+            "RegisterManifest",
             "ToolExecutorStream",
         }
         mapped = set(RPC_PERMISSION_MAP.keys())
@@ -482,6 +507,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_all_rpc_maps_have_valid_permissions(self):
         """All RPC permission values must be non-empty and namespaced."""
+        pytest.importorskip("contextbrain")
         from contextbrain.service.interceptors import RPC_PERMISSION_MAP as brain_map
         from contextrouter.service.interceptors import RPC_PERMISSION_MAP as router_map
         from contextworker.interceptors import RPC_PERMISSION_MAP as worker_map

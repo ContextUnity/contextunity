@@ -6,8 +6,6 @@
 python = "3.13"
 uv = "latest"
 
-env_shell_expand = true
-
 [env]
 _.file = { path = ".env", tools = true }
 PYTHON = "$(mise which python)"
@@ -94,12 +92,48 @@ description = "Import taxonomy from YAML file"
 run = "uv run python manage.py import_taxonomy_yaml"
 
 # =============================================================================
-# Worker NOTE: ContextWorker is a SEPARATE service at services/contextworker.
-# Launch it from there:
-#   cd services/contextworker
-#   mise run worker     # gRPC service
-#   mise run temporal   # Temporal worker (discovers Commerce modules via importlib)
+# Background Tasks (Huey + Redis)
 # =============================================================================
+
+[tasks."gardener:oscar"]
+description = "Run Gardener v2 for Oscar (mise run gardener:oscar -- --brand Marmot --batch 50)"
+raw = true
+run = "uv run python manage.py gardener --source oscar"
+
+[tasks."gardener:dealer"]
+description = "Run Gardener v2 for Dealer (mise run gardener:dealer -- --brand Tramp --batch 50)"
+raw = true
+run = "uv run python manage.py gardener --source dealer"
+
+[tasks."gardener:batch:submit"]
+description = "Export items to OpenAI Batch API (mise run gardener:batch:submit -- --source oscar --brand Tramp --clear)"
+raw = true
+run = "uv run python manage.py gardener_batch --export"
+
+[tasks."gardener:batch:status"]
+description = "Check status of a running Batch Job (mise run gardener:batch:status -- --status batch_req_...)"
+raw = true
+run = "uv run python manage.py gardener_batch"
+
+[tasks."gardener:batch:import"]
+description = "Import finished Batch results to DB (mise run gardener:batch:import -- --source oscar --import batch_req_...)"
+raw = true
+run = "uv run python manage.py gardener_batch"
+
+# =============================================================================
+# Background Tasks (Huey + Redis)
+# =============================================================================
+
+[tasks.huey_worker]
+description = "Start Huey background worker (image sync, brain sync, matcher)"
+run = "uv run python manage.py run_huey -w 2 -k thread"
+
+[tasks."images:bg"]
+description = "Dispatch image sync as background task"
+run = "uv run python manage.py sync_images --source all"
+
+# NOTE: ContextWorker is a separate service (services/contextworker).
+# Commerce modules in src/modules/ are discovered and executed by Worker.
 
 # =============================================================================
 # MCP Server (Product Catalog for AI assistants)

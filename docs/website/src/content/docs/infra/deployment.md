@@ -12,14 +12,14 @@ In local mode, the goal is minimal friction.
 * **Orchestration**: `docker-compose.yml`
 * **Network**: All containers run on a single `contextunity-net` bridge. Services talk to each other via internal DNS (`brain:50051`, `router:50052`).
 * **Storage**: A single PostgreSQL container handles both `ContextBrain` and `ContextCommerce` schemas. Redis is optional. Local volume mounts are used for persistent data.
-* **Security**: Generally disabled (`SECURITY_ENABLED=false`). Tokens are mocked, TLS is disabled (`GRPC_TLS_ENABLED=false`), and secrets are read from plain `.env` files via `EnvSecretStore`.
+* **Security**: Security is always on. Each project uses its own `CU_PROJECT_SECRET` (per-project HMAC). Redis encryption is disabled (`REDIS_SECRET_KEY=false`). TLS is disabled (`GRPC_TLS_ENABLED=false`). Secrets are read from plain `.env` files.
 
 ### Production Deployment
 Production environments focus on Zero-Trust, high availability, and horizontal scaling.
 * **Orchestration**: Ansible playbooks (`infrastructure/ansible/`) targeting physical/virtual Linux hosts, OR Kubernetes (Helm).
 * **Network**: Services communicate primarily over standard gRPC, bound to discrete ports.
 * **Storage**: High-availability external managed databases (e.g., AWS RDS, ElastiCache).
-* **Security**: `SECURITY_ENABLED=true` is enforced. All services validate cryptographic tokens (via `Ed25519Backend` or `KmsBackend`). gRPC connections enforce TLS (`GRPC_TLS_ENABLED=true`) or mTLS if required.
+* **Security**: Security is always on. Per-project HMAC (`CU_PROJECT_SECRET`) or Enterprise Shield (`CONTEXTSHIELD_GRPC_URL`). Redis secrets encrypted (`REDIS_SECRET_KEY`). gRPC connections enforce TLS (`GRPC_TLS_ENABLED=true`) or mTLS if required.
 
 ## 2. Horizontal Scaling
 

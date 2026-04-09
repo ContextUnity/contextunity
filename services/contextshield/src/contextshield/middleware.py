@@ -18,14 +18,15 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from contextcore import get_context_unit_logger
+
 from contextshield.firewall.shield import Shield, ShieldResult
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @dataclass

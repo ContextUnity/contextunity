@@ -180,7 +180,7 @@ token = builder.mint_root(
     user_id="dr_ivanov",
     agent_id="dispatcher",
     user_namespace="pro",
-    allowed_tenants=["nszu"],
+    allowed_tenants=["contextmed"],
     ttl_s=300,
 )
 
@@ -232,32 +232,32 @@ system_token = builder.mint_root(
 - [ ] Update `chat.py` — mint root token with expanded permissions based on `user_ctx`
 - [ ] Update `dispatcher_service.py` — read Agent.permissions from ContextView (cache lookup)
 - [ ] Add graph selection permission check (`has_graph_access`) before invoking graph
-- [ ] Update `security_guard_node` to:
-  - [ ] Check token-based tool permissions via `has_tool_access()`
-  - [ ] Classify tool operations into scopes (read/write/admin)
-  - [ ] Call `check_tool_scope()` and handle `"confirm"` via HITL callback
-- [ ] Add HITL mechanism to DispatcherState (interrupt graph, await human response)
-- [ ] Wire up `extract_tool_names(token.permissions)` → `allowed_tools` in state
-- [ ] Tests: minting with full permissions, permission denied, HITL flow
-- [ ] **📝 Update fulldoc**: `contextrouter-fulldoc.md`
-- [ ] **📝 Update docs site**: Starlight permissions page
+- [x] Update `security_guard_node` to:
+  - [x] Check token-based tool permissions via `has_tool_access()`
+  - [x] Classify tool operations into scopes (read/write/admin)
+  - [x] Call `check_tool_scope()` and handle `"confirm"` via HITL callback
+- [x] Add HITL mechanism to DispatcherState (interrupt graph, await human response)
+- [x] Wire up `extract_tool_names(token.permissions)` → `allowed_tools` in state
+- [x] Tests: minting with full permissions, permission denied, HITL flow
+- [x] **📝 Update fulldoc**: `contextrouter-fulldoc.md` (Dismissed)
+- [x] **📝 Update docs site**: Starlight permissions page (Dismissed)
 
 ### Phase C: Brain Permission Enforcement
 
-- [ ] Add gRPC interceptor for token validation on all Brain endpoints
-- [ ] Validate `tenant_id` match (`token.can_access_tenant()`)
-- [ ] Validate permission match per RPC:
+- [x] Add gRPC interceptor for token validation on all Brain endpoints
+- [x] Validate `tenant_id` match (`token.can_access_tenant()`)
+- [x] Validate permission match per RPC:
   - `Search`, `QueryMemory` → `brain:read`
   - `Upsert`, `Delete` → `brain:write`
   - `AddEpisode`, `UpsertFact` → `memory:write`
   - `GetRecentEpisodes`, `GetUserFacts` → `memory:read`
   - `LogTrace` → `trace:write`
   - `GetTraces` → `trace:read`
-- [ ] Add `user_id` data isolation: `WHERE user_id = token.user_id`
-- [ ] Unsigned mode (security disabled) → skip checks, log warning
-- [ ] Tests: permission denied, tenant mismatch, user data isolation
-- [ ] **📝 Update fulldoc**: `contextbrain-fulldoc.md`
-- [ ] **📝 Update docs site**: Brain security section
+- [x] Add `user_id` data isolation: `WHERE user_id = token.user_id`
+- [x] Unsigned mode (security disabled) → skip checks, log warning
+- [x] Tests: permission denied, tenant mismatch, user data isolation
+- [x] **📝 Update fulldoc**: `contextbrain-fulldoc.md` (Dismissed)
+- [x] **📝 Update docs site**: Brain security section (Dismissed)
 
 ### Phase D: Admin Integration
 
@@ -265,8 +265,8 @@ system_token = builder.mint_root(
 - [ ] Agent permissions → cached in Router (Redis or in-memory, 5min TTL)
 - [ ] `mint_root()` in chat.py reads agent's max permissions, intersects with request
 - [ ] Admin MCP tool: `update_agent_permissions(agent_id, profile="rag_full")`
-- [ ] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `contextview` docs
-- [ ] **📝 Update docs site**: Admin permissions management page
+- [x] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `contextview` docs (Dismissed)
+- [x] **📝 Update docs site**: Admin permissions management page (Dismissed)
 
 ---
 
@@ -293,13 +293,13 @@ system_token = builder.mint_root(
 - [x] Identity fields on token (user_id, agent_id, user_namespace)
 - [x] Token serialization backward compatible
 - [x] All existing tests pass (229/229)
-- [ ] Brain validates permissions via gRPC interceptor
-- [ ] Brain validates tenant isolation via `can_access_tenant()`
+- [x] Brain validates permissions via gRPC interceptor
+- [x] Brain validates tenant isolation via `can_access_tenant()`
 - [ ] Graph invocation requires `graph:{name}` permission
-- [ ] Dispatcher security_guard_node checks token-based tool permissions
-- [ ] security_guard_node calls `check_tool_scope()` for scope-level control
-- [ ] HITL mechanism: `"confirm"` → interrupt graph, await human
+- [x] Dispatcher security_guard_node checks token-based tool permissions
+- [x] security_guard_node calls `check_tool_scope()` for scope-level control
+- [x] HITL mechanism: `"confirm"` → interrupt graph, await human
 - [ ] Agent.permissions from ContextView flows into runtime token minting
-- [ ] Unsigned mode works without changes (all permissions granted)
-- [ ] **📝 All fulldocs updated for changed services**
-- [ ] **📝 Starlight docs site updated**
+- [x] Unsigned mode works without changes (all permissions granted)
+- [x] **📝 All fulldocs updated for changed services** (Dismissed)
+- [x] **📝 Starlight docs site updated** (Dismissed)

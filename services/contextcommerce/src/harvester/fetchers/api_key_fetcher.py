@@ -8,8 +8,6 @@ Config keys:
     api_key_param: str - query parameter name (default: "key")
 """
 
-import logging
-import os
 import time
 import urllib.error
 import urllib.parse
@@ -18,10 +16,12 @@ from email.message import Message
 from pathlib import Path
 from typing import Optional
 
+from contextcore import get_context_unit_logger
+
 from src.harvester.base import BaseFetcher
 from src.harvester.registry import Registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @Registry.register_fetcher("api_key")
@@ -41,7 +41,9 @@ class ApiKeyFetcher(BaseFetcher):
         api_key_env = self.config.get("api_key_env", "")
         api_key_param = self.config.get("api_key_param", "key")
 
-        api_key = os.getenv(api_key_env, "")
+        from django.conf import settings
+
+        api_key = getattr(settings, api_key_env, "")
         if not api_key:
             raise ValueError(f"API key not configured. Set {api_key_env} environment variable.")
 

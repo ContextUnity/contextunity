@@ -17,7 +17,7 @@ async def test_router_to_worker_to_brain_flow(
     """Test complete flow: Router → Worker → Brain."""
     from contextcore import BrainClient, WorkerClient
 
-    worker_url = os.getenv("CONTEXT_WORKER_URL", "localhost:50052")
+    worker_url = os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
     worker_client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
 
     router_unit = ContextUnit(
@@ -29,13 +29,12 @@ async def test_router_to_worker_to_brain_flow(
             "tenant_id": "test-tenant",
         },
         trace_id=test_trace_id,
-        provenance=["router:spawn_subagent"],
     )
 
     worker_metadata = worker_client._get_metadata()
     assert len(worker_metadata) > 0
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     brain_client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     worker_unit = ContextUnit(
@@ -50,15 +49,12 @@ async def test_router_to_worker_to_brain_flow(
             },
         },
         trace_id=router_unit.trace_id,
-        provenance=list(router_unit.provenance) + ["worker:record_step"],
     )
 
     brain_metadata = brain_client._get_metadata()
     assert len(brain_metadata) > 0
     assert str(worker_unit.trace_id) == test_trace_id
     assert str(router_unit.trace_id) == test_trace_id
-    assert "router:spawn_subagent" in worker_unit.provenance
-    assert "worker:record_step" in worker_unit.provenance
 
 
 @pytest.mark.integration
@@ -70,7 +66,7 @@ async def test_gardener_flow_with_trace(
     """Test Gardener flow: Router → Brain (get products) → Brain (update enrichment)."""
     from contextcore import BrainClient
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     get_products_unit = ContextUnit(
@@ -79,7 +75,6 @@ async def test_gardener_flow_with_trace(
             "product_ids": ["1", "2", "3"],
         },
         trace_id=test_trace_id,
-        provenance=["router:gardener:fetch_pending"],
     )
 
     metadata = client._get_metadata()
@@ -93,11 +88,8 @@ async def test_gardener_flow_with_trace(
             "status": "enriched",
         },
         trace_id=get_products_unit.trace_id,
-        provenance=list(get_products_unit.provenance) + ["router:gardener:write_results"],
     )
     assert str(update_unit.trace_id) == test_trace_id
-    assert "router:gardener:fetch_pending" in update_unit.provenance
-    assert "router:gardener:write_results" in update_unit.provenance
 
 
 @pytest.mark.integration
@@ -109,7 +101,7 @@ async def test_subagent_step_recording(
     """Test that sub-agent steps are recorded with correct trace_id."""
     from contextcore import BrainClient
 
-    brain_url = os.getenv("CONTEXT_BRAIN_URL", "localhost:50051")
+    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     step_unit = ContextUnit(
@@ -125,7 +117,6 @@ async def test_subagent_step_recording(
             },
         },
         trace_id=test_trace_id,
-        provenance=["subagent:test-123:step:start"],
     )
     assert str(step_unit.trace_id) == test_trace_id
     assert step_unit.payload["metadata"]["subagent_id"] == "subagent:test-123"
@@ -145,7 +136,5 @@ async def test_error_propagation_with_trace(test_trace_id: str):
             "error_type": "TestError",
         },
         trace_id=test_trace_id,
-        provenance=["router:spawn_subagent", "worker:error"],
     )
     assert str(error_unit.trace_id) == test_trace_id
-    assert "worker:error" in error_unit.provenance

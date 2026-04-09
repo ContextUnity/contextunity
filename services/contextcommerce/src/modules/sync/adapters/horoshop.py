@@ -7,13 +7,12 @@ This adapter handles product synchronization via their API.
 
 from __future__ import annotations
 
-import logging
-import os
 from typing import Any, Dict
 
 import httpx
+from contextcore import get_context_unit_logger
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 class HoroshopAdapter:
@@ -21,8 +20,10 @@ class HoroshopAdapter:
 
     def __init__(self, tenant_id: str):
         self.tenant_id = tenant_id
-        self.api_url = os.getenv("HOROSHOP_API_URL", "https://api.horoshop.ua")
-        self.api_key = os.getenv("HOROSHOP_API_KEY")
+        from django.conf import settings
+
+        self.api_url = getattr(settings, "HOROSHOP_API_URL", "https://api.horoshop.ua")
+        self.api_key = getattr(settings, "HOROSHOP_API_KEY", "")
 
     async def sync(self, sync_type: str = "full") -> Dict[str, Any]:
         """Sync products to Horoshop.
@@ -70,8 +71,9 @@ class HoroshopAdapter:
     async def _get_products_to_sync(self, sync_type: str) -> list:
         """Get products ready for sync from DB."""
         import psycopg
+        from django.conf import settings
 
-        database_url = os.getenv("DATABASE_URL")
+        database_url = getattr(settings, "DATABASE_URL", "")
         if not database_url:
             return []
 
@@ -126,8 +128,9 @@ class HoroshopAdapter:
     async def _update_sync_status(self, product_id: int, status: str) -> None:
         """Update product sync status in DB."""
         import psycopg
+        from django.conf import settings
 
-        database_url = os.getenv("DATABASE_URL")
+        database_url = getattr(settings, "DATABASE_URL", "")
         if not database_url:
             return
 

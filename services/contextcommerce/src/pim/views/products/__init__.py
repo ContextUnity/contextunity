@@ -4,12 +4,19 @@ from .attributes import (
     products_options_api,
     products_sync_attributes_api,
 )
-from .core import (
+from .catalog import (
     products_api,
-    products_detail_api,
     products_view,
 )
-from .crud import products_save_api
+from .crud import (
+    products_create_api,
+    products_save_api,
+)
+from .detail import products_detail_api
+from .enrich import (
+    generate_descriptions_api,
+    products_enrich_api,
+)
 from .images import (
     products_image_delete_api,
     products_image_move_api,
@@ -32,6 +39,9 @@ __all__ = [
     "products_api",
     "products_detail_api",
     "products_save_api",
+    "products_create_api",
+    "products_enrich_api",
+    "generate_descriptions_api",
     "products_image_upload_api",
     "products_image_url_upload_api",
     "products_image_delete_api",

@@ -7,6 +7,5 @@ class CatalogueConfig(apps.CatalogueConfig):
 
     def ready(self):
         super().ready()
-        # NOTE: Brain sync signals removed (2026-02-05)
-        # Per-save Temporal workflows are inefficient for bulk operations.
-        # Use batch sync instead: mise run sync-to-brain
+        # NOTE: Per-save Brain sync signals not registered here.
+        # Brain sync is batch-based via Huey tasks or management commands.

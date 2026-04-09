@@ -112,6 +112,7 @@ class ProductImageInline(admin.TabularInline):
     fields = ["original", "caption", "display_order"]
 
 
+@admin.register(Product)
 class ProductAdmin(JazzminTranslatableAdmin):
     """Product admin with Unfold UI, tabs, AI Enrich button, and full features."""
 

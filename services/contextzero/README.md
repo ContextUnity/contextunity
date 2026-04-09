@@ -205,7 +205,7 @@ All config via `CONTEXTZERO_` environment prefix:
 | `CONTEXTZERO_RESTORE_INBOUND` | `true` | Unmask PII in LLM responses |
 | `CONTEXTZERO_PERSONA_ENABLED` | `false` | Enable persona injection |
 | `CONTEXTZERO_DEFAULT_PERSONA` | `neutral` | Default persona template |
-| `CONTEXTZERO_TOKEN_TTL_SECONDS` | `3600` | Ephemeral token TTL |
+| `CONTEXTZERO_SESSION_KEY_TTL_SECONDS` | `3600` | Ephemeral AES-256 session key TTL |
 | `CONTEXTZERO_AUDIT_ENABLED` | `true` | Log anonymization events |
 
 ## Built-in Personas

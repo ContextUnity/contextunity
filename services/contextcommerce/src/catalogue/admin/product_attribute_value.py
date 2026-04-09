@@ -4,6 +4,7 @@ from oscar.core.loading import get_model
 ProductAttributeValue = get_model("catalogue", "ProductAttributeValue")
 
 
+@admin.register(ProductAttributeValue)
 class ProductAttributeValueAdmin(admin.ModelAdmin):
     """Standalone list view for all product attribute values."""
 

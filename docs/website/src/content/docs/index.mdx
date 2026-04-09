@@ -22,51 +22,64 @@ hero:
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-## Open-Source Core
+## The Kernel & Engines
 
-Four foundational services — all Apache 2.0 licensed.
+Four foundational services that form the ContextUnity distributed operating system.
 
 <CardGrid>
-  <Card title="ContextCore" icon="puzzle">
-    The kernel. Defines `ContextUnit`, `ContextToken`, gRPC contracts, and shared configuration used by every service.
+  <Card title="The Kernel (ContextCore)" icon="puzzle">
+    Defines `ContextUnit`, `ContextToken`, gRPC contracts, and the SDK used by every service to boot and discover peers.
     **[Read Docs →](/core/)**
   </Card>
-  <Card title="ContextRouter" icon="random">
-    The mind. Orchestrates LangGraph agents, routes LLM requests, manages tools via a secure gRPC dispatcher.
+  <Card title="The Cognitive Engine (Router)" icon="random">
+    Orchestrates LangGraph agents, routes LLM requests, manages BiDi federated execution tools and YAML plugins.
     **[Read Docs →](/router/)**
   </Card>
-  <Card title="ContextBrain" icon="document">
-    The memory. PostgreSQL + pgvector knowledge store with hybrid RAG, episodic memory, and taxonomy management.
+  <Card title="The Memory Engine (Brain)" icon="document">
+    PostgreSQL + pgvector knowledge store with hybrid RAG, episodic memory, and generalized taxonomy management.
     **[Read Docs →](/brain/)**
   </Card>
-  <Card title="ContextWorker" icon="setting">
-    The hands. Temporal.io-based durable workflows, scheduled jobs, and background agent execution.
+  <Card title="The Execution Engine (Worker)" icon="setting">
+    Temporal.io-backed durable workflows, scheduled distributed jobs, and background asynchronous agent execution.
     **[Read Docs →](/worker/)**
   </Card>
 </CardGrid>
 
 ---
 
-## Enterprise Services
+## Security, Privacy & Observability
 
-Production-grade commercial extensions for security, privacy, commerce, and observability.
+Production-grade commercial middleware that wraps the Kernel to ensure compliance and visibility.
 
 <CardGrid>
-  <Card title="ContextShield 🔒" icon="warning">
-    AI Firewall — token signing (Ed25519/KMS), prompt injection detection, PII scanning.
+  <Card title="ContextShield (Security) 🔒" icon="warning">
+    The AI Firewall — ContextToken signing, prompt injection detection, and capability-based access control.
     **[Read Docs →](/shield/)**
   </Card>
-  <Card title="ContextZero 🔒" icon="moon">
-    Privacy Proxy — PII masking, persona engine, database obfuscation before LLM calls.
+  <Card title="ContextZero (Privacy) 🔒" icon="moon">
+    The Privacy Proxy — PII masking, persona engine, database obfuscation before dispatching LLM calls.
     **[Read Docs →](/zero/)**
   </Card>
+  <Card title="ContextView (Observability) 🔒" icon="laptop">
+    The Admin Dashboard — agent observability, Temporal workflow monitoring, and live trace visualization.
+    **[Read Docs →](/view/)**
+  </Card>
+</CardGrid>
+
+---
+
+## Application Platforms
+
+Domain-specific applications built natively on top of ContextUnity.
+
+<CardGrid>
   <Card title="ContextCommerce 🔒" icon="star">
-    E-commerce PIM — Django/Oscar product management, AI enrichment, taxonomy sync.
+    E-commerce Product Information Management — Django/Oscar product syncing, AI Gardener enrichment, taxonomy sync.
     **[Read Docs →](/commerce/)**
   </Card>
-  <Card title="ContextView 🔒" icon="laptop">
-    Admin Dashboard — agent observability, Temporal monitoring, trace visualization.
-    **[Read Docs →](/view/)**
+  <Card title="ContextSpatial (Geo) 🚧" icon="map">
+    Geospatial awareness engine for agentic map processing (Roadmap).
+    **[Read Docs →](/roadmap/spatial/)**
   </Card>
 </CardGrid>
 
@@ -76,7 +89,8 @@ Production-grade commercial extensions for security, privacy, commerce, and obse
 
 <CardGrid>
   <LinkCard title="Architecture" href="/architecture/" description="How the services connect and communicate." />
+  <LinkCard title="Project Integration" href="/projects/" description="Connect your app via manifest-driven bootstrap." />
   <LinkCard title="ContextUnit Protocol" href="/concepts/contextunit/" description="The universal data envelope for all gRPC calls." />
-  <LinkCard title="Security Model" href="/concepts/contexttoken/" description="Capability-based tokens and zero-trust authorization." />
+  <LinkCard title="Security Model" href="/concepts/contexttoken/" description="Capability-based tokens and per-project signing." />
   <LinkCard title="Quick Start" href="/quickstart/" description="Install and run your first agent in minutes." />
 </CardGrid>

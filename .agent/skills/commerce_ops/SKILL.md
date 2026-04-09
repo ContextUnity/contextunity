@@ -76,7 +76,7 @@ uv run python manage.py taxonomy_sync --domain color
 ```bash
 DJANGO_SETTINGS_MODULE=config.settings
 DATABASE_URL=postgres://user:pass@localhost:5432/commerce
-CONTEXT_BRAIN_URL=localhost:50051
+CONTEXTBRAIN_GRPC_URL=localhost:50051
 ```
 
 ## Proto Reference

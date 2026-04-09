@@ -14,6 +14,7 @@ class AttributeOptionInline(admin.TabularInline):
     extra = 3
 
 
+@admin.register(AttributeOptionGroup)
 class AttributeOptionGroupAdmin(JazzminTranslatableAdmin):
     """AttributeOptionGroup admin with Unfold UI and translation toggle."""
 

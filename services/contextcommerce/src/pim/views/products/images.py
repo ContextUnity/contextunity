@@ -39,18 +39,17 @@ def products_image_upload_api(request, pk):
 
 @csrf_exempt
 def products_image_url_upload_api(request, pk):
-    """Download an image from URL and attach it to a Product."""
+    """Download an image from URL, convert to WebP, and attach to a Product."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
 
-    import requests as http_requests
-    from django.core.files.base import ContentFile
+    from src.core.images import ImageProcessor, seo_filename
 
     Product = apps.get_model("catalogue", "Product")
     ProductImage = apps.get_model("catalogue", "ProductImage")
 
     try:
-        product = Product.objects.get(pk=pk)
+        product = Product.objects.select_related("brand").get(pk=pk)
     except Product.DoesNotExist:
         return JsonResponse({"error": "Not found"}, status=404)
 
@@ -63,27 +62,19 @@ def products_image_url_upload_api(request, pk):
     if not url:
         return JsonResponse({"error": "url required"}, status=400)
 
-    try:
-        resp = http_requests.get(url, timeout=15, stream=True)
-        resp.raise_for_status()
-    except Exception as e:
-        return JsonResponse({"error": f"Failed to download: {e}"}, status=400)
-
-    content_type = resp.headers.get("content-type", "")
-    if not content_type.startswith("image/"):
-        return JsonResponse({"error": f"Not an image: {content_type}"}, status=400)
-
-    import os
-    from urllib.parse import urlparse
-
-    parsed = urlparse(url)
-    filename = os.path.basename(parsed.path) or "image.jpg"
+    result = ImageProcessor.from_url(url)
+    if not result:
+        return JsonResponse({"error": "Failed to download or process image"}, status=400)
 
     max_order = ProductImage.objects.filter(product=product).count()
-    img_obj = ProductImage(product=product, display_order=max_order)
-    img_obj.original.save(filename, ContentFile(resp.content), save=True)
+    brand_name = product.brand.name if product.brand else ""
+    path = seo_filename(brand_name, product.title or "", product.upc or str(pk), index=max_order)
+    filename = path.rsplit("/", 1)[-1]
 
-    return JsonResponse({"ok": True, "id": img_obj.id})
+    img_obj = ProductImage(product=product, display_order=max_order)
+    img_obj.original.save(filename, result.as_content_file(filename), save=True)
+
+    return JsonResponse({"ok": True, "id": img_obj.id, "url": img_obj.original.url})
 
 
 @csrf_exempt

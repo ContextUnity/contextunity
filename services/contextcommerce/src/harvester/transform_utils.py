@@ -11,6 +11,8 @@ import re
 from datetime import datetime
 from typing import Any, Callable
 
+from harvester.schemas import RawProduct
+
 
 def safe_float(val: Any) -> float | None:
     """Safely parse a value to float, returning None if invalid."""
@@ -85,10 +87,10 @@ def extract_prices(
 
 
 def deduplicate_skus(
-    items: list[dict[str, Any]],
+    items: list[RawProduct],
     sku_field: str = "original_sku",
     variant_fields: str | list[str] = None,
-) -> list[dict[str, Any]]:
+) -> list[RawProduct]:
     """Append variant suffix to SKUs deterministically.
 
     If an item has variant fields (color, size), they are appended

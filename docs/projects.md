@@ -1,6 +1,6 @@
 # ContextUnity Projects
 
-updated: 2026-02-14
+updated: 2026-03-18
 status: active
 
 ## Model
@@ -9,110 +9,173 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 
 - Shared services (Brain, Router, Worker, Commerce) provide the common AI runtime
 - Projects live in `~/Projects/cu-projects/` **outside** the monorepo
-- Projects integrate via gRPC + `contextcore` SDK — never import service internals
+- Projects integrate via **manifest + gRPC** — never import service internals
 - Each project has an `ai` optional dependency on `contextcore` — works without AI too
+- A single `contextunity.project.yaml` manifest describes the entire integration contract
 
-## Quick Start
+## Quick Start — Manifest-Driven Integration
 
-### 1. Scaffold a New Project
+### 1. Create the Manifest
 
-```bash
-# From monorepo root
-.agent/skills/new_project/scripts/scaffold.sh my_project my_tenant
-cd ~/Projects/cu-projects/my_project
-uv sync --extra ai
-mise run migrate
-mise run serve
+Every project starts with `contextunity.project.yaml` at the project root:
+
+```yaml
+apiVersion: "contextunity/v1alpha1"
+kind: "ContextUnityProject"
+
+project:
+  id: "my-project"       # Unique ID (namespace in Router)
+  name: "My Project"     # Human-readable
+  tenant: "my-project"   # Tenant ID for data isolation
+
+services:
+  router: { enabled: true }   # Required: LLM orchestration
+  brain: { enabled: true }    # Traces, episodic memory, knowledge search
+  shield: { enabled: true }   # Secret management, compliance
+  zero: { enabled: true }     # PII anonymization
+
+router:
+  graph:
+    id: "my-project"
+    template: "sql_analytics"  # Built-in: sql_analytics, gardener, dispatcher, rag_retrieval
+    nodes:
+      - name: "planner"
+        type: "llm"
+        model: "openai/gpt-5-mini"
+        model_secret_ref: "MY_API_KEY"     # Env var with API key
+        prompt_ref: "src/app/prompts.py::SYSTEM_PROMPT"
+        pii_masking: true
+
+      - name: "tool_execution"
+        type: "tool"
+        tool_binding: "my_sql_tool"
+
+  tools:
+    - name: "my_sql_tool"
+      type: "sql"
+      execution: "federated"           # Runs in YOUR process, not Router
+
+  policy:
+    ai_model_policy:
+      default_ai_model: "openai/gpt-5-mini"
+    tracing_enabled: true
 ```
 
-### 2. Or Connect Manually
+> **Full manifest reference:** `services/contextcore/src/contextcore/manifest/examples/contextunity.project.yaml`
 
-```bash
-# pyproject.toml
-[project.optional-dependencies]
-ai = ["contextcore"]
+### 2. Bootstrap in One Call
 
-[tool.uv.sources]
-contextcore = { path = "../../contextunity/services/contextcore", editable = true }
+```python
+# Django apps.py — single entry point
+from django.apps import AppConfig
+
+class ChatConfig(AppConfig):
+    name = "chat"
+    def ready(self):
+        import sys
+        import os
+
+        # Only bootstrap in the actual server worker process
+        is_runserver = "runserver" in sys.argv
+        is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
+
+        if is_gunicorn or (is_runserver and os.environ.get("RUN_MAIN") == "true"):
+            import chat.tools  # Loads @federated_tool definitions
+            from contextcore.sdk.bootstrap import bootstrap_django
+            bootstrap_django()
 ```
 
-```bash
-uv sync --extra ai
+This single call:
+1. Auto-discovers and reads the manifest YAML
+2. Resolves `prompt_ref` directly from referenced Python modules
+3. Resolves `model_secret_ref` from env
+4. Compiles per-node data into a flat bundle via `ArtifactGenerator`
+5. Syncs API keys to Shield (if enabled)
+6. Sends `RegisterManifest` gRPC to Router
+7. Starts BiDi stream executor in a background daemon thread
+8. Handles reconnection with exponential backoff
+
+### 3. Define Federated Tools
+
+The `import chat.tools` line ensures that Python evaluates your tool modules, triggering the decorators before the SDK collects them.
+
+```python
+# chat/tools.py
+from contextcore.sdk.tools import federated_tool
+from contextcore.sdk import FederatedToolCallContext
+
+@federated_tool("patient_sql_tool")
+async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> dict:
+    """All tools execute within your project process.
+    The SDK automatically connects them to the Router via gRPC BiDi stream.
+    """
+    assert ctx.caller_tenant
+    # Your database logic here...
+    return {"status": "ok", "rows": []}
 ```
+
+### 4. Set Environment Variables
+
+```bash
+# .env (project-level)
+CONTEXTROUTER_GRPC_URL=localhost:50050
+MY_API_KEY=sk-...
+CU_PROJECT_SECRET=my-hmac-secret
+```
+
+`ProjectBootstrapConfig.from_env()` reads standard env vars automatically.
 
 ## Standard Service Ports
 
 | Service | Port | Protocol | Env Variable |
 |---------|------|----------|-------------|
-| Router  | 50050 | gRPC | `CONTEXTROUTER_URL` |
-| Brain   | 50051 | gRPC | `CONTEXT_BRAIN_URL` |
-| Worker  | 50052 | gRPC | `CONTEXT_WORKER_URL` |
+| Router  | 50050 | gRPC | `CONTEXTROUTER_GRPC_URL` |
+| Brain   | 50051 | gRPC | `CONTEXTBRAIN_GRPC_URL` |
+| Worker  | 50052 | gRPC | `CONTEXTWORKER_GRPC_URL` |
+| Shield  | 50054 | gRPC | `CONTEXTSHIELD_GRPC_URL` |
+| Zero    | 50055 | gRPC | `CONTEXTZERO_GRPC_URL` |
 
 ## Integration Patterns
 
-### Pattern A: Router Dispatch (AI + Tools)
+### Pattern A: Manifest + SDK Bootstrap (Recommended)
 
-Register tools at startup, dispatch messages for AI execution:
+The manifest-driven pattern is the canonical integration:
 
-```python
-# Registration (apps.py or startup hook)
-from contextcore import context_unit_pb2, router_pb2_grpc, create_channel_sync
-from contextcore.tokens import ContextToken
-from contextcore.token_utils import create_grpc_metadata_with_token
-
-token = ContextToken(
-    token_id="myproject-service",
-    permissions=("tools:register:my_tenant",),  # Tenant-specific (preferred over generic tools:register)
-    allowed_tenants=("my_tenant",),               # Layer A: tenant binding
-)
-metadata = create_grpc_metadata_with_token(token)
-
-payload = {
-    "project_id": "my_tenant",
-    "tools": [{
-        "name": "execute_my_sql",
-        "type": "sql",
-        "config": {"database_url": DATABASE_URL, "read_only": True},
-    }],
-    "graph": {
-        "name": "my_tenant",
-        "template": "sql_analytics",
-        "config": {"planner_prompt": SYSTEM_PROMPT},
-    },
-}
-
-channel = create_channel_sync(ROUTER_URL)
-stub = router_pb2_grpc.RouterServiceStub(channel)
-```
+1. **Manifest** declares what the project needs (graph, tools, models, services)
+2. **Tool definition** is done via the `@federated_tool` decorator.
+3. **SDK bootstrap** handles everything automatically (`bootstrap_django` or `bootstrap_standalone`).
 
 ```python
-# Dispatch (views.py)
-from google.protobuf.json_format import MessageToDict
+from contextcore.sdk.tools import federated_tool
+from contextcore.sdk import FederatedToolCallContext
 
-token = ContextToken(
-    token_id="myproject-service",
-    permissions=(
-        "dispatcher:execute",
-        "tool:execute_my_sql",  # Specific permission (preferred over tool:*; wildcard logs warning)
-        "brain:read",
-        "brain:write",
-    ),
-    allowed_tenants=("my_tenant",),
-)
-
-unit = context_unit_pb2.ContextUnit()
-unit.payload.update({
-    "tenant_id": "my_tenant",
-    "messages": [{"role": "user", "content": "Show orders this week"}],
-    "allowed_tools": ["execute_my_sql"],
-    "model_key": "openai/gpt-5-mini",     # Model ID, NOT API key
-})
-
-response = stub.ExecuteDispatcher(unit, metadata=metadata, timeout=180)
-result = MessageToDict(response.payload)  # MUST use MessageToDict, not dict()
+@federated_tool("my_sql_tool")
+async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
+    """Project-side tool execution — runs in YOUR process."""
+    assert ctx.caller_tenant
+    return run_query(sql)
 ```
 
-### Pattern B: Brain SDK (Knowledge Store)
+### Pattern B: SDK Router Client (Runtime Requests)
+
+For per-request calls to the Router (chat dispatch, agent execution), never manually open gRPC channels or mint tokens. Use the SDK clients (`SyncRouterClient` or `AsyncRouterClient`) which automatically handle metadata, token minting, and tracing headers:
+
+```python
+from contextcore.sdk.clients.router import SyncRouterClient
+
+def call_ai(messages: list, user_id: str):
+    # The client automatically mints a short-lived ContextToken,
+    # manages the gRPC channel, and resolves platform settings.
+    with SyncRouterClient() as client:
+        result, metrics = client.execute_agent(
+            graph_name="my-project",
+            payload={"messages": messages},
+            metadata={"user_id": user_id}
+        )
+        return result
+```
+
+### Pattern C: Brain SDK (Knowledge Store)
 
 ```python
 from contextcore import BrainClient
@@ -120,90 +183,83 @@ from contextcore import BrainClient
 brain = BrainClient(host="localhost:50051")
 
 # Search
-results = await brain.search(tenant_id="my_tenant", query_text="...", limit=10)
+results = await brain.search(tenant_id="my-project", query_text="...", limit=10)
 
 # Upsert
-item_id = await brain.upsert(tenant_id="my_tenant", content="...", source_type="document")
+item_id = await brain.upsert(tenant_id="my-project", content="...", source_type="document")
 ```
 
-### Pattern C: Direct gRPC (Advanced)
+## API Key Secret Flow
 
-```python
-from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2, create_channel
+API keys declared via `model_secret_ref` in manifest nodes are handled automatically:
 
-channel = create_channel("localhost:50051")
-stub = brain_pb2_grpc.BrainServiceStub(channel)
-
-unit = ContextUnit(
-    payload={"tenant_id": "default", "query_text": "test", "limit": 10},
-    provenance=["my_project:search"],
-)
-
-async for resp_pb in stub.Search(unit.to_protobuf(context_unit_pb2)):
-    result = ContextUnit.from_protobuf(resp_pb)
-    print(result.payload)
-
-await channel.close()
-```
+| Shield Status | Flow | Security |
+|---------------|------|----------|
+| **Shield ON** (production) | SDK → Shield `PutSecret` → Router gets keys from Shield at LLM call time | ✅ Keys never in bundle |
+| **Shield OFF** (dev) | SDK includes keys inline in bundle → Router stores in memory | ⚠️ Warning emitted |
+| **Single-tenant** | Router uses its own env keys → no `model_secret_ref` needed | ✅ Simplest setup |
 
 ## Token Permissions Reference
 
 | Operation | Required Permissions | Notes |
 |---|---|---|
-| Register tools | `tools:register:{tenant}` | Preferred; use `tools:register` only for admin |
-| Open stream | `stream:executor` | For ToolExecutorStream bidi SQL execution |
-| Dispatch (AI execution) | `dispatcher:execute`, `tool:{name}`, `brain:read` | Specific tool permission (not wildcard!) |
+| Register manifest | `tools:register:{tenant}` | SDK handles this automatically |
+| Open BiDi stream | `stream:executor` | For federated tool execution |
+| Dispatch (AI execution) | `router:execute`, `tool:{name}`, `brain:read` | Specific tool permission (not wildcard!) |
 | Brain search | `brain:read` | |
 | Brain write | `brain:read`, `brain:write` | |
 
-> **Security model (Three-Layer):** See `docs/security_architecture.md` for full details.
+> **Security model:** Always-on ContextToken-based auth. HMAC for open-source, Ed25519/Shield for enterprise.
 > `tool:*` wildcard works but logs a warning — use specific `tool:{name}` in production.
 
 ## Active Projects
 
-| Project | Location | Description | Status |
-|---------|----------|-------------|--------|
-| **NSZU** (ContextMed) | `cu-projects/nszu/` | Hospital report analyst with SQL chat | ✅ Production |
-| **Traverse** | `cu-projects/traverse/` | E-commerce with AI harvester | ✅ Production |
-| **Pink Pony** | `cu-projects/pinkpony/` | AI news agency | ✅ Production |
+| Project | Location | Archetype | Manifest | Status |
+|---------|----------|-----------|----------|--------|
+| **CONTEXTMED** (ContextMed) | `cu-projects/contextmed/` | remote-router | ✅ Live | ✅ Production |
+| **Traverse** | `cu-projects/traverse/` | commerce-overlay | ✅ Live | ✅ Production |
+| **Pink Pony** | `cu-projects/pinkpony/` | remote-router | ✅ Live | ✅ Production |
+| **Tagrai** | `cu-projects/tagrai/` | remote-router | ✅ Live | ✅ Production |
 
 ## Project Structure Convention
 
 ```
 cu-projects/<name>/
-├── src/                  # Application code
-│   ├── <project>/        # Django project (settings, urls, wsgi)
-│   ├── chat/             # AI chat app (apps.py, views.py, prompts.py)
+├── contextunity.project.yaml   # ← Manifest (source of truth)
+├── src/                        # Application code
+│   ├── <project>/              # Django/FastAPI project
+│   ├── chat/                   # AI chat app (apps.py, views.py, prompts.py)
 │   └── manage.py
-├── AGENTS.md             # Agent guidelines
-├── .agent/skills/        # Project-specific skills
-├── pyproject.toml        # Dependencies (contextcore as optional ai extra)
-├── example.env           # Template (safe to commit)
-├── .env                  # Active config (gitignored)
-├── mise.toml             # Task runner (serve, migrate, lint, test)
-├── docker-compose.yml    # Local services (PostgreSQL, Redis)
-└── deploy/               # Production deployment configs
+├── AGENTS.md                   # Agent guidelines
+├── .agent/skills/              # Project-specific skills
+├── pyproject.toml              # Dependencies (contextcore as optional ai extra)
+├── example.env                 # Template (safe to commit)
+├── .env                        # Active config (gitignored)
+├── mise.toml                   # Task runner (serve, migrate, lint, test)
+├── docker-compose.yml          # Local services (PostgreSQL, Redis)
+└── deploy/                     # Production deployment configs
 ```
 
 ## Common Mistakes
 
 | Mistake | Fix |
 |---------|-----|
-| `OPENAI_API_KEY` in project `.env` | API keys live in **Router's** `.env` |
+| Model/prompt config in settings.py | All model/prompt/tool config belongs in `contextunity.project.yaml` |
+| `project_id` as a constructor param | SDK reads `project_id` from manifest's `project.id` automatically |
+| Scattered `os.getenv()` for service URLs | Use `ProjectBootstrapConfig.from_env()` — reads all canonical env vars |
+| API keys only in Router's `.env` | Project API keys go in **project's** `.env` — synced to Shield at startup |
+| `rlm_api_key` in gRPC payload | **Never pass keys in payloads.** Router resolves from Shield → env fallback |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` |
 | `from contextcore.sdk import BrainClient` | Use `from contextcore import BrainClient` |
 | `timeout=60` for dispatch | Use **120–180s** for multi-iteration ReAct agents |
 | `tool:*` wildcard in production | Use specific `tool:execute_my_sql` — wildcard logs a warning |
-| Missing tool permission in dispatch token | Security guard blocks all tool calls — PermissionError |
-| `tools:register` (generic) | Use `tools:register:{tenant}` — specific scoped permission |
-| Forgetting ToolExecutorStream | SQL tools return error if the bidi stream is not open |
+| `from contextrouter import ...` in project | Projects MUST NOT import router internals — use gRPC + manifest |
 | `contextcore` as main dep | Use optional `ai` extra — project works without AI |
-| Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused |
 | `grpc.insecure_channel()` directly | Use `create_channel_sync()` from `contextcore.grpc_utils` — TLS-aware |
 
 ## Special Deployments
 
-- **PII-sensitive projects** (e.g., NSZU) use two-database architecture:
+- **PII-sensitive projects** (e.g., CONTEXTMED) use two-database architecture:
   clean DB (real data, LLM-forbidden) + anonymized DB (LLM-accessible)
 - **Multi-tenant projects** use `tenant_id` for data isolation in shared services
 - **Project-specific Temporal workflows** register via Worker agent registry
@@ -212,6 +268,8 @@ cu-projects/<name>/
 
 - Architecture: `docs/architecture.md`
 - Deployment: `docs/deployment.md`
+- Manifest schema: `services/contextcore/src/contextcore/manifest/models.py`
+- Golden example: `services/contextcore/src/contextcore/manifest/examples/contextunity.project.yaml`
 - New project guide: `.agent/skills/new_project/SKILL.md`
 - Scaffold script: `.agent/skills/new_project/scripts/scaffold.sh`
 - Plans: `plans/readme.md`

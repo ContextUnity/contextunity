@@ -10,12 +10,13 @@ Falls back to JSON files in the system temp directory (matcher_progress/) otherw
 from __future__ import annotations
 
 import json
-import logging
 import os
 import tempfile
 import threading
 
-logger = logging.getLogger(__name__)
+from contextcore import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
 
 MAX_RUNS = 10
 MAX_EVENTS_PER_RUN = 500
@@ -34,9 +35,14 @@ def _get_redis():
     if _redis_checked:
         return _redis_client
     _redis_checked = True
-    redis_url = os.environ.get("REDIS_URL", "")
+    try:
+        from django.conf import settings
+
+        redis_url = getattr(settings, "HUEY", {}).get("url", "")
+    except Exception:
+        redis_url = ""
     if not redis_url:
-        logger.debug("REDIS_URL not set — using file fallback for matcher progress")
+        logger.debug("Redis URL not configured — using file fallback for matcher progress")
         return None
     try:
         import redis

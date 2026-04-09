@@ -94,11 +94,11 @@ infrastructure.
 | **Time to demo** | ~2 weeks | **~1 evening** | **~1 evening** |
 | **Vendor lock** | None | LiveKit + OpenAI | Google Gemini |
 
-### 2b. Google ADK Bidi-streaming — альтернативний бекенд
+### 2b. Google ADK Bidi-streaming — alternative backend
 
 [Google ADK Bidi-streaming](https://google.github.io/adk-docs/streaming/) —
-real-time voice/video через **Gemini Live API**. Без посередників — аудіо напряму
-в Gemini, нативний tool calling, мультимодальність (audio + video + image).
+real-time voice/video via **Gemini Live API**. Without intermediaries — audio directly
+to Gemini, native tool calling, multimodality (audio + video + image).
 
 ```
 Browser (WebSocket, audio/video)
@@ -116,23 +116,23 @@ ADK Agent (tool execution)
 Router / Brain / Shield
 ```
 
-| Сценарій | LiveKit | ADK Bidi-streaming |
+| Scenario | LiveKit | ADK Bidi-streaming |
 |----------|---------|-------------------|
-| Телефонія (SIP) | ✅ | ❌ |
-| OpenAI моделі | ✅ | ❌ |
-| Gemini моделі | ⚠️ STT→LLM→TTS | ✅ Native |
+| Telephony (SIP) | ✅ | ❌ |
+| OpenAI models | ✅ | ❌ |
+| Gemini models | ⚠️ STT→LLM→TTS | ✅ Native |
 | Video input | ⚠️ | ✅ Native |
 | Multi-participant | ✅ | ❌ (1:1) |
 
-**Стратегія**: LiveKit — основний (Phases 1-5). ADK — альтернативний бекенд (Phase 6).
+**Strategy**: LiveKit — primary (Phases 1-5). ADK — alternative backend (Phase 6).
 
 ### Phase 6: Google ADK Bidi-streaming Backend (2 days)
 
-- [ ] 6.1 `voice/adk_agent.py` — ADK agent з function tools → gRPC mesh
+- [ ] 6.1 `voice/adk_agent.py` — ADK agent with function tools → gRPC mesh
 - [ ] 6.2 FastAPI WebSocket endpoint + `LiveRequestQueue`
-- [ ] 6.3 `run_live()` інтеграція з Gemini Live API
+- [ ] 6.3 `run_live()` integration with Gemini Live API
 - [ ] 6.4 Config switch: `VOICE_BACKEND=livekit|adk`
-- [ ] 6.5 Тест: browser → WebSocket → Gemini Live → tool call → gRPC
+- [ ] 6.5 Test: browser → WebSocket → Gemini Live → tool call → gRPC
 - Docs: https://google.github.io/adk-docs/streaming/
 - Demo: https://github.com/google/adk-samples/tree/main/python/agents/bidi-demo
 
@@ -213,10 +213,10 @@ class ContextUnityVoiceAgent(Agent):
     def __init__(self) -> None:
         super().__init__(
             instructions="""
-            Ви — голосовий асистент ContextUnity. Відповідайте українською.
-            Якщо потрібно знайти інформацію — використовуйте search_knowledge.
-            Якщо потрібно запам'ятати факт — використовуйте remember_fact.
-            Будьте лаконічними — це голосовий режим, не есе.
+            You are the ContextUnity voice assistant. Reply in English.
+            If you need to find information — use search_knowledge.
+            If you need to remember a fact — use remember_fact.
+            Be concise — this is a voice mode, not an essay.
             """,
         )
         self._router = RouterClient()
@@ -238,7 +238,7 @@ class ContextUnityVoiceAgent(Agent):
             payload={"query": query},
         )
         result = await self._brain.search(unit)
-        return result.payload.get("answer", "Не знайдено відповідної інформації.")
+        return result.payload.get("answer", "No relevant information found.")
 
     @function_tool()
     async def remember_fact(self, fact: str, category: str = "general") -> str:
@@ -253,7 +253,7 @@ class ContextUnityVoiceAgent(Agent):
             payload={"fact": fact, "category": category},
         )
         await self._brain.remember(unit)
-        return f"Запам'ятовано: {fact}"
+        return f"Remembered: {fact}"
 
     @function_tool()
     async def dispatch_task(self, task_description: str) -> str:
@@ -268,7 +268,7 @@ class ContextUnityVoiceAgent(Agent):
             payload={"prompt": task_description},
         )
         result = await self._router.dispatch(unit)
-        return result.payload.get("response", "Задача виконана.")
+        return result.payload.get("response", "Task completed.")
 
 
 async def entrypoint(ctx: agents.JobContext):
@@ -303,7 +303,7 @@ async def entrypoint(ctx: agents.JobContext):
     )
 
     # Greet the user
-    await session.say("Привіт! Чим можу допомогти?")
+    await session.say("Hello! How can I help you?")
 
 
 # LiveKit agent worker
@@ -531,9 +531,9 @@ Voice demonstrates the **three-tier commercial model** perfectly:
 
 | Tier | Voice Implementation | Price |
 |------|---------------------|-------|
-| **Лопата** | Simple Twilio → GPT script, no ContextUnity | $500-2K fixed |
-| **Оренда** | Client gets API key → creates LiveKit rooms on YOUR cluster | $X/min of voice |
-| **Завод** | Client deploys own LiveKit Agent + ContextUnity cluster (licensed) | $10K-100K/year |
+| **Shovel** | Simple Twilio → GPT script, no ContextUnity | $500-2K fixed |
+| **Rent** | Client gets API key → creates LiveKit rooms on YOUR cluster | $X/min of voice |
+| **Factory** | Client deploys own LiveKit Agent + ContextUnity cluster (licensed) | $10K-100K/year |
 
 ---
 

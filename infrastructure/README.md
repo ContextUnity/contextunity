@@ -29,7 +29,7 @@ All commands from repo root (or with `PROJECTS_ROOT` set if projects live elsewh
 |--------|------------|
 | `./infrastructure/scripts/start_contextunity_services.sh **services**` | Shared services only: Brain (:50051), Router (:50050), Worker (:50052). No Docker, no project. |
 | `./infrastructure/scripts/start_contextunity_services.sh **infrastructure** [project]` | Docker infra for one project (default `traverse`): PostgreSQL, Redis, Temporal. Does **not** start Brain/Router/Worker or ContextView. |
-| `./infrastructure/scripts/start_contextunity_services.sh **all** [project]` | Services + infrastructure for that project. For `nszu_report_analyst` starts a project-specific Brain. Use `START_VIEW=1` to also start ContextView. |
+| `./infrastructure/scripts/start_contextunity_services.sh **all** [project]` | Services + infrastructure for that project. For `contextmed_report_analyst` starts a project-specific Brain. Use `START_VIEW=1` to also start ContextView. |
 | `./infrastructure/scripts/start_contextunity_services.sh **view**` | ContextView dashboard only (Django on :8000). Optional; not started by `all` unless `START_VIEW=1`. |
 | `./infrastructure/scripts/start_contextunity_services.sh **status**` | Prints status (ports/processes) for Brain, Router, Worker, ContextView, Redis, Temporal. |
 
@@ -62,8 +62,8 @@ Services run from `services/contextbrain`, `services/contextrouter`, etc. Projec
 Application projects (e.g. in `cu-projects`) talk to Brain, Router, and Worker **only via gRPC** and env:
 
 - Install **contextcore** (PyPI or local wheel); it provides `BrainClient`, `WorkerClient`, and gRPC stubs.
-- Set in the project `.env` (or environment): `CONTEXT_BRAIN_URL`, `CONTEXT_ROUTER_URL`, `CONTEXT_WORKER_URL` (e.g. `localhost:50051`, `localhost:50050`, `localhost:50052`).
-- Use the SDK clients; they read these env vars by default. No direct imports from contextunity services.
+- Set in the project `.env` (or environment): `REDIS_URL` (e.g. `redis://localhost:6379`) and `REDIS_SECRET_KEY` (if encryption is enabled).
+- Use the SDK clients. They will automatically discover the correct gRPC endpoints via Redis. You do **not** need to hardcode `CONTEXTBRAIN_GRPC_URL`, `CONTEXTROUTER_GRPC_URL`, etc. unless you explicitly want to bypass auto-discovery.
 
 The start script can write a project `.env` with these URLs when creating or updating project config.
 

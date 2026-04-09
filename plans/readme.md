@@ -26,12 +26,10 @@
 |------|-------|--------|
 | `plans/SECURITY_MITIGATION_MASTER_PLAN.md` | Security Risk Mitigation — Master Plan (Defense in Depth) | 🟡 In Progress — layers 1–3 implemented, layers 4–6 planned |
 
-### Router (5 active plans)
+### Router (3 active plans)
 
 | File | Title | Status |
 |------|-------|--------|
-| `plans/router/cli_backends_integration.md` | CLI Backends Integration Plan | Unknown |
-| `plans/router/high_plugin_architecture.md` | Plugin Architecture | PLAN (partially implemented) |
 | `plans/router/high_rag_settings_evaluation_framework.md` | RAG Settings Evaluation Framework (Config Sweeps + LLM Judging) | Unknown |
 | `plans/router/high_runtime_dispatcher_and_sandboxes.md` | Runtime: Always-On Dispatcher & Ephemeral Sandboxes | 📋 Planning |
 | `plans/router/rest-gateway-project-persistence.md` | REST Gateway + Redis Persistence for External Projects | Draft |
@@ -43,6 +41,7 @@
 | `plans/shield/high_rust_pyo3_performance_core.md` | Rust/PyO3 Performance Core for ContextShield | PLANNED |
 | `plans/shield/high_secrets_vault_and_encryption.md` | Secrets Vault & Encryption Engine for ContextShield | PLANNED |
 | `plans/shield/mid_grpc_tls_implementation.md` | gRPC TLS Implementation Plan | PLAN |
+| *(inline)* | Prompt Integrity — HMAC tamper-proofing & content-addressable versioning | ✅ Implemented (contextcore, contextrouter, contextview) |
 
 ### Spatial (4 active plans)
 
@@ -53,15 +52,17 @@
 | `plans/spatial/high_voice_ai_livekit_telephony.md` | Voice-AI: LiveKit Telephony & Session Envelope | 📋 Planning |
 | `plans/spatial/mid_spatial_indexing.md` | Plan: Spatial Indexing & 3D Mapping | Unknown |
 
-### Unity (10 active plans)
+### Unity (12 active plans)
 
 | File | Title | Status |
 |------|-------|--------|
+| `plans/unity/_in_progress/cli_backends_integration.md` | CLI Backends Integration Plan | Conflicts with manifest-first integration; being reconciled |
+| `plans/unity/_in_progress/high_deployment_orchestration.md` | Deployment Orchestration & Auto-Registration | Conflicts with manifest-first integration; being reconciled |
+| `plans/unity/_in_progress/high_federated_tool_execution.md` | Federated Tool Execution (BiDi Binding) | Conflicts with manifest-first integration; being reconciled |
+| `plans/unity/_in_progress/high_idempotent_deploy_lxc_vps.md` | Idempotent Deployment: LXC / VPS (Ansible + Pulumi) | Conflicts with manifest-first integration; being reconciled |
+| `plans/unity/_in_progress/high_plugin_architecture.md` | Plugin Architecture | Conflicts with manifest-first integration; being reconciled |
 | `plans/unity/high_contextdocs_mcp_server.md` | Workshop MCP — Documentation & DevTools | 📋 Planning |
-| `plans/unity/high_deployment_orchestration.md` | Deployment Orchestration & Auto-Registration | PLAN |
 | `plans/unity/high_enterprise_analytics_platform.md` | Enterprise Analytics Platform | Unknown |
-| `plans/unity/high_federated_tool_execution.md` | Federated Tool Execution (BiDi Binding) | ⏳ Phase 1 Done |
-| `plans/unity/high_idempotent_deploy_lxc_vps.md` | Idempotent Deployment: LXC / VPS (Ansible + Pulumi) | PLAN |
 | `plans/unity/high_platform_security_and_licensing.md` | Platform Security, Licensing & Commercial Protection | 📋 Planning |
 | `plans/unity/high_postgres_production_hardening.md` | PostgreSQL Production Hardening & Disaster Recovery |  PLANNED |
 | `plans/unity/high_public_upstream_sync.md` | Auto-Deploy Plan: Public Upstream Sync | Unknown |

@@ -1,14 +1,12 @@
-import logging
 from concurrent import futures
 
 import grpc
-from contextcore import load_shared_config_from_env, setup_logging, shield_pb2_grpc
-from contextcore.security import get_security_interceptors
+from contextcore import get_context_unit_logger, load_shared_config_from_env, setup_logging, shield_pb2_grpc
 from contextshield.config import load_shield_config
 from contextshield.service.interceptors import ShieldPermissionInterceptor
 from contextshield.service.shield_service import ShieldService
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 async def serve(port: int = 50054, max_workers: int = 10):
@@ -21,7 +19,7 @@ async def serve(port: int = 50054, max_workers: int = 10):
     setup_logging(config=shared_config, service_name="contextshield")
 
     # Security interceptors (token validation + enforcement)
-    interceptors = get_security_interceptors()
+    interceptors = []
     interceptors.append(ShieldPermissionInterceptor())
 
     server = grpc.aio.server(

@@ -18,84 +18,6 @@
         return div.innerHTML;
     }
 
-    /* ── Graph Modal ── */
-    function openGraphModal() {
-        var dataEl = document.getElementById('graph-info-data');
-        if (!dataEl) return;
-        var info = JSON.parse(dataEl.textContent);
-
-        document.getElementById('graph-modal-name').textContent = info.name;
-
-        var body = document.getElementById('graph-modal-body');
-        var h = '<div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem 1.5rem; margin-bottom:1rem">';
-        var fields = [
-            ['Agent', info.agent_id], ['Service', info.agent_service],
-            ['Model', info.model_key], ['Platform', info.platform],
-            ['Iterations', info.iterations], ['Messages', info.message_count],
-            ['Duration', formatMs(info.timing_ms)], ['Tokens', info.tokens_total],
-        ];
-        fields.forEach(function (f) {
-            h += '<div><span style="color:var(--cm-muted)">' + f[0] + ':</span> <strong>' + f[1] + '</strong></div>';
-        });
-        h += '</div>';
-
-        // ContextZero shield status
-        if (info.shield_enabled) {
-            h += '<div style="margin-bottom:0.75rem; padding:0.5rem 0.75rem; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2); border-radius:8px; display:flex; align-items:center; gap:0.5rem">';
-            h += '<span style="font-size:1.1rem">🛡️</span>';
-            h += '<div><div style="font-size:0.78rem; font-weight:600; color:#10b981">ContextZero PII Shield Active</div>';
-            h += '<div style="font-size:0.68rem; color:var(--cm-muted)">User data was masked before sending to LLM, then unmasked in the response</div></div>';
-            h += '</div>';
-        }
-
-        // Tool lists
-        [['Allowed Tools', info.allowed_tools, 'cu-badge-emerald'], ['Denied Tools', info.denied_tools, 'cu-badge-rose']].forEach(function (cfg) {
-            if (cfg[1] && cfg[1].length) {
-                h += '<div style="margin-bottom:0.75rem"><span style="color:var(--cm-muted); font-size:0.72rem; font-weight:600; text-transform:uppercase">' + cfg[0] + ':</span><div style="display:flex; flex-wrap:wrap; gap:0.25rem; margin-top:0.35rem">';
-                cfg[1].forEach(function (t) { h += '<span class="cu-badge ' + cfg[2] + '">' + t + '</span>'; });
-                h += '</div></div>';
-            }
-        });
-
-        // Graph node execution flow
-        h += '<div style="margin-top:1rem; padding:0.75rem; background:var(--cm-surface-elevated); border-radius:10px; font-size:0.78rem">';
-        h += '<div style="color:var(--cm-muted); font-size:0.68rem; font-weight:600; text-transform:uppercase; margin-bottom:0.5rem">Graph Execution Flow</div>';
-        h += '<div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap">';
-
-        if (info.graph_flow && info.graph_flow.length) {
-            h += '<span class="cu-badge cu-badge-indigo">🤖 Start</span>';
-            info.graph_flow.forEach(function (node) {
-                h += '<span style="color:var(--cm-muted)">→</span>';
-                var cls = 'cu-badge-slate';
-                if (node.indexOf('LLM') >= 0 || node.indexOf('Response') >= 0) cls = 'cu-badge-cyan';
-                else if (node.indexOf('sql') >= 0 || node.indexOf('SQL') >= 0 || node.indexOf('execute') >= 0) cls = 'cu-badge-amber';
-                else if (node.indexOf('valid') >= 0 || node.indexOf('verif') >= 0) cls = 'cu-badge-indigo';
-                var shieldIcon = '';
-                if (info.shield_enabled && (node.indexOf('LLM') >= 0 || cls === 'cu-badge-cyan')) {
-                    shieldIcon = ' 🛡️';
-                }
-                h += '<span class="cu-badge ' + cls + '">' + node + shieldIcon + '</span>';
-            });
-            h += '<span style="color:var(--cm-muted)">→</span><span class="cu-badge cu-badge-emerald">✓ END</span>';
-        } else {
-            h += '<span class="cu-badge cu-badge-indigo">🤖 Agent Init</span><span style="color:var(--cm-muted)">→</span>';
-            for (var i = 1; i <= info.iterations; i++) {
-                h += '<span class="cu-badge cu-badge-slate">Iteration ' + i + '</span>';
-                if (i < info.iterations) h += '<span style="color:var(--cm-muted)">→</span>';
-            }
-            h += '<span style="color:var(--cm-muted)">→</span><span class="cu-badge cu-badge-emerald">✓ Complete</span>';
-        }
-        h += '</div></div>';
-
-        body.innerHTML = h;
-        document.getElementById('graph-modal').style.display = 'block';
-        document.body.style.overflow = 'hidden';
-    }
-
-    function closeGraphModal() {
-        document.getElementById('graph-modal').style.display = 'none';
-        document.body.style.overflow = '';
-    }
 
     /* ── Messages Flow Modal ── */
     var roleColors = {
@@ -144,7 +66,6 @@
     /* ── Global: close all modals on Esc ── */
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
-            closeGraphModal();
             closeMessagesModal();
         }
     });

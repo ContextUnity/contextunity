@@ -4,7 +4,6 @@ Iterates over YAML files in a directory and upserts them to ContextBrain as dict
 """
 
 import asyncio
-import os
 from pathlib import Path
 
 import yaml
@@ -23,7 +22,9 @@ class Command(BaseCommand):
 
     async def _async_handle(self, *args, **options):
         # 1. Determine directory (env var or argument)
-        raw_dir = options.get("dir") or os.getenv("HARVESTER_METADATA_DIR")
+        from django.conf import settings
+
+        raw_dir = options.get("dir") or getattr(settings, "HARVESTER_METADATA_DIR", "")
         if not raw_dir:
             self.stdout.write(
                 self.style.ERROR("Metadata directory not specified (use --dir or HARVESTER_METADATA_DIR)")

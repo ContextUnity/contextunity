@@ -1,141 +1,134 @@
 ---
 title: Security Integration
-description: SecurityGuard, token interceptors, signing backends, and service discovery.
+description: ContextUnity Security Model, Token Validation, Dual-Model Signing (HMAC vs Shield), and Service Discovery.
 ---
 
-## SecurityGuard & Shield AI Firewall
+## Dual-Model Security Architecture
 
-The `SecurityGuard` is the central policy enforcement point (PEP) for ContextUnity. It unifies two critical functions into a single system:
-1. **Token Validation**: Verifies the cryptographically signed `ContextToken` (see [Security Scope](./security-scope/)).
-2. **Shield AI Firewall**: An active, runtime content moderation engine that intercepts AI inputs and outputs. It protects against Prompt Injection, jailbreaks, PII leakage, and malicious code execution before it reaches the backend orchestration layers.
+ContextUnity enforces a strict **"Token as Single Point of Truth (SPOT)"** security model based on **Per-Project Signing & Token Isolation**.
 
-```python
-from contextcore import SecurityGuard, SecurityConfig
+There are two operation modes, automatically detected at startup:
 
-guard = SecurityGuard(SecurityConfig(
-    security_enabled=True,
-    shield_enabled=True,       # Auto-activates if contextshield is installed
-    fail_open_on_shield=False, # Reject if Shield is down
-))
+### 1. Open Source Mode (HMAC Keystream)
+Used when deploying independent projects without the centralized Enterprise Shield.
+- **Config:** `CU_PROJECT_SECRET` (unique per project).
+- **Backend:** `HmacBackend` (stdlib HMAC-SHA256).
+- **Flow:** The project's ContextUnity SDK hashes its manifest against `CU_PROJECT_SECRET` to mint an ephemeral registration token. The Router verifies this using its own `CU_PROJECT_SECRET` mapping from Redis. 
 
-# Validate token from gRPC context
-token = guard.validate_token(context, require=True)
+### 2. Enterprise Mode (Shield Session Tokens)
+Used in large, multi-tenant deployments managed by ContextShield.
+- **Config:** `CONTEXTSHIELD_GRPC_URL` is set.
+- **Backend:** `SessionTokenBackend` (Ed25519).
+- **Flow:** Projects establish a zero-trust binding to Shield. A project's tools and permissions are registered **out-of-band** by an Infrastructure Operator using the Admin CLI (`uv run python -m contextcore.cli.admin sync-policy manifest.yaml`). At runtime, Shield issues a **short-lived Session Token** signed with its private Ed25519 node key. All services verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
 
-# Run Shield firewall on user input
-result = guard.check_input(
-    user_input="How do I hack the system?",
-    context_text="System prompt...",
-    rag_chunks=[{"text": "..."}],
-    request_id="req_123",
-    tenant="my_project",
-)
-if result.blocked:
-    raise SecurityError(f"Blocked: {result.reason}")
-```
+There is no `UnsignedBackend` or `SECURITY_ENFORCEMENT` toggle. **Security is always enforced.**
 
-### GuardResult
+## Universal Capability Stripping (Manifest-Driven ABAC)
 
-```python
-from contextcore import GuardResult
+ContextUnity implements zero-trust execution boundaries at the node level via **Universal Capability Stripping**. When a LangGraph node or tool is executed by ContextRouter:
 
-# Returned by guard.check_input()
-result.allowed          # bool — whether access is allowed
-result.reason           # str — reason for blocking (if blocked)
-result.shield_active    # bool — whether Shield firewall evaluated
-result.processing_ms    # float — processing time
-```
+1. **Manifest Parsing:** The router reads the node's declarative `contextunity.project.yaml` definition.
+2. **Scope Derivation:** It calculates the absolute minimum permissions needed (e.g., `shield:secrets:read:<tenant>/api_keys/MY_MODEL_KEY`, `zero:anonymize`, `tool:my_tool`).
+3. **Token Attenuation:** The router invokes `TokenBuilder().attenuate()` right before calling the node's function, stripping all other privileges from the in-memory ContextToken and appending the node's name (`>node:model_executor`) to the cryptographically signed `provenance` chain.
 
-## Token Interceptors
+This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via ContextShield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
 
-gRPC interceptors for automatic token handling:
+### Derived Permissions
+
+Under the Manifest-First architecture, permissions are **Derived Permissions**. 
+If a project's `contextunity.project.yaml` declares that it uses a specific LLM and a specific federated tool, the SDK's `ProjectBootstrapConfig` and the Router's registration compilation automatically compute the required permission scopes and grant them to the `ContextToken`. You do not need to manually configure or document these low-level string grants unless you are developing a new core platform service.
+## Token Handling & Interceptors
+
+### Server-side: SecurityGuard + ServicePermissionInterceptor
+
+Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `contextrouter.service.interceptors` or `contextbrain.service.interceptors` for examples.
 
 ```python
+import grpc
 from contextcore import (
-    TokenValidationInterceptor,     # Server-side: validates incoming tokens
     ServicePermissionInterceptor,   # Server-side: checks per-RPC permissions
+    get_security_guard,             # Token validation, Shield firewall
     TokenMetadataInterceptor,       # Client-side: injects token into metadata
-    get_security_interceptors,      # Factory: creates appropriate interceptors
 )
 
-# Server-side setup
-interceptors = get_security_interceptors(config)
-server = grpc.aio.server(interceptors=interceptors)
+# In handler: validate token and Shield checks
+guard = get_security_guard()
+async def MyMethod(self, request, context):
+    token = guard.validate_token(context)
+    result = await guard.check_input(user_input)
+    if result.blocked:
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, result.reason)
+```
 
-# Client-side: auto-inject token into every call
+### Client-side: TokenMetadataInterceptor
+
+```python
 from contextcore import TokenMetadataInterceptor
+
 interceptor = TokenMetadataInterceptor(token)
-channel = grpc.aio.insecure_channel(
-    "brain:50051",
-    interceptors=[interceptor],
-)
+channel = grpc.aio.insecure_channel("brain:50051", interceptors=[interceptor])
 ```
 
-## Token Serialization
+## Auth Backends
 
-Serialize tokens for transmission and parse them back:
-
-```python
-from contextcore import serialize_token, parse_token_string
-
-# Serialize token → string (for gRPC metadata / HTTP headers)
-token_str = serialize_token(token)
-
-# Parse string → ContextToken
-token = parse_token_string(token_str)
-
-# gRPC metadata helpers
-from contextcore import (
-    create_grpc_metadata_with_token,
-    extract_token_from_grpc_metadata,
-)
-metadata = create_grpc_metadata_with_token(token)
-token = extract_token_from_grpc_metadata(context)
-
-# HTTP header helpers
-from contextcore import (
-    create_http_headers_with_token,
-    extract_token_from_http_request,
-)
-headers = create_http_headers_with_token(token)
-token = extract_token_from_http_request(request)
-```
-
-Cryptographic signing ensures that tokens cannot be tampered with. The `ContextToken` uses these backends to prove its identity and access rights.
-
-For a conceptual overview of when to use which backend, read the [ContextUnity Security Scope](./security-scope/).
+The SDK uses `AuthBackend` for token attachment. Verification happens service-side.
 
 ```python
 from contextcore import (
-    SigningBackend,    # Protocol (abstract interface)
-    SignedPayload,     # Wire format (kid + algorithm + signature + payload)
-    UnsignedBackend,   # Development: no signing
-    HmacBackend,       # Open Source: basic symmetric HMAC-SHA256
+    AuthBackend,         # Protocol
+    HmacBackend,         # Open Source: HMAC-SHA256
+    SessionTokenBackend, # Enterprise: Ed25519 signed by Shield
     get_signing_backend,
+    set_signing_backend,
 )
 
-# Get backend based on config
-backend = get_signing_backend(config.security)
-
-# Sign
-signed = backend.sign(payload_bytes)
-token_str = signed.serialize()
-
-# Verify
-payload = backend.verify(token_str)  # Returns bytes or None
+# Backend is set at bootstrap (bootstrap_django / bootstrap_standalone)
+backend = get_signing_backend()
+metadata = backend.create_grpc_metadata(token)  # For gRPC calls
 ```
 
-| Backend | Package | Use Case |
-|---------|---------|----------|
-| `UnsignedBackend` | `contextcore` | Development (no deps) |
-| `HmacBackend` | `contextcore` | Open Source (single-server Basic) |
-| `Ed25519Backend` | `contextshield` | Production (Pro) |
-| `KMSBackend` | `contextshield` | Enterprise (Cloud KMS) |
+| Backend | Mode | Config Trigger |
+|---------|------|----------------|
+| `HmacBackend` | Open Source | Shield disabled + `CU_PROJECT_SECRET` |
+| `SessionTokenBackend` | Enterprise | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` |
+
+## Redis Integrity Protection (Encrypt-then-MAC)
+
+ContextUnity uses a centralized Redis registry (`discovery.py`) so all services can verify incoming gRPC requests. For Open Source projects, this registry stores their HMAC `project_secret`. Because Redis might be hosted externally, these secrets are never stored in plaintext.
+
+Required Configuration for **all** ContextUnity platform services (Router, Brain, Worker, View, etc.):
+```bash
+REDIS_SECRET_KEY=yoursecret32bytes...
+```
+
+When `REDIS_SECRET_KEY` is configured:
+1. The **Router** (during registration) uses **Encrypt-then-MAC** (HMAC counter-mode keystream + SHA256 MAC) to encrypt HMAC strings before saving them. 
+2. **All other services** (Brain, Worker, etc.) use this exact same `REDIS_SECRET_KEY` to decrypt the HMAC secret when they intercept an incoming gRPC request, allowing them to verify the token signature.
+
+> **Note on Enterprise Shield mode**: For projects using ContextShield, the Router asks Shield for the `public_key` (Ed25519) and stores it in Redis in plaintext JSON. Because these are public keys, the `_decrypt` function safely bypasses them. However, `REDIS_SECRET_KEY` must still be configured identically across the entire service cluster so that the platform can simultaneously support both Enterprise and HMAC projects in a Hybrid mode. For local development, set `REDIS_SECRET_KEY=false`.
+
+## Migrating from Open-Source (HMAC) to Enterprise (Shield)
+
+To upgrade a project to the ContextShield zero-trust architecture:
+
+1. Deploy the ContextShield service and point `CONTEXTSHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
+2. Register the project's manifest and tools to Shield using the Admin CLI. In project environments using our standard `deploy.sh` script, you can run:
+   ```bash
+   ./deploy.sh shield_register_project
+   ```
+   *Alternatively, run it manually providing your vault's `SHIELD_MASTER_KEY`:*
+   ```bash
+   SHIELD_MASTER_KEY="your-secret" CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+   uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
+   ```
+3. Set `CONTEXTSHIELD_GRPC_URL` in the project's own `.env`.
+   
+As soon as the SDK detects `CONTEXTSHIELD_GRPC_URL`, it will automatically switch to the `SessionTokenBackend` handshake flow.
 
 ## Service Discovery & Project Registry
 
 To prevent tenant spoofing ("Tenant B claiming to be Project A's owner"), ContextUnity uses a centralized Redis registry.
 
-This infrastructure provides two essential features:
 1. **Service Verification (Anti-Spoofing)**: Enforces that the incoming `ContextToken.tenant_id` legally owns the `project_id`.
 2. **Service Discovery**: Allows gRPC nodes to find each other dynamically without hardcoded IPs.
 
@@ -144,19 +137,8 @@ For the full implementation guide, fallback mechanisms, and Redis configuration,
 ## gRPC TLS
 
 ```python
-from contextcore import create_channel, create_channel_sync, tls_enabled
+from contextcore.grpc_utils import create_channel_sync, create_channel
 
-# Check if TLS is enabled
-if tls_enabled():
-    channel = create_channel_sync("brain:50051")  # Auto-uses TLS
-else:
-    channel = create_channel_sync("brain:50051")  # Plain
-
-# Async channel
-channel = await create_channel("brain:50051")
-
-# Server credentials
-from contextcore import create_server_credentials
-creds = create_server_credentials()
-server.add_secure_port("[::]:50051", creds)
+# TLS is automatically enabled if GRPC_TLS_ENABLED=true or the URL starts with grpcs://
+channel = create_channel_sync("brain.local:50051")
 ```

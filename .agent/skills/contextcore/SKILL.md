@@ -32,13 +32,15 @@ src/contextcore/
 │       └── traces.py       # Agent execution trace logging
 │
 ├── tokens.py               # ContextToken, TokenBuilder
-├── permissions.py           # Permissions registry, ToolPolicy, access helpers
-├── config.py                # SharedConfig, SharedSecurityConfig, LogLevel
-├── logging.py               # setup_logging, get_context_unit_logger, safe_preview
-├── interfaces.py            # BaseTransformer, Transformer (ABC)
+├── permissions/            # Permissions constants, has_tool_access, access helpers
+├── config.py               # SharedConfig, SharedSecurityConfig, LogLevel
+├── logging.py              # setup_logging, get_context_unit_logger, safe_preview
+├── interfaces.py           # BaseTransformer, Transformer (ABC)
 │
-├── security.py              # SecurityGuard, TokenValidationInterceptor
-├── signing.py               # SigningBackend protocol, SignedPayload, UnsignedBackend
+├── security/               # SecurityGuard, ServicePermissionInterceptor
+│   ├── guard.py            # SecurityGuard (token validation, Shield firewall)
+│   └── interceptors.py     # ServicePermissionInterceptor (per-RPC permission map)
+├── signing.py              # AuthBackend protocol, HmacBackend, SessionTokenBackend
 ├── token_utils.py           # Token extraction (gRPC/HTTP), serialization, forwarding
 ├── discovery.py             # ServiceInfo, register/deregister/discover via Redis
 ├── exceptions.py            # ContextUnityError hierarchy, ErrorRegistry, gRPC handlers
@@ -138,10 +140,10 @@ class BrainService:
 
 ## Security Infrastructure
 
-### SecurityGuard (`security.py`)
+### SecurityGuard (`security/guard.py`)
 - **Token validation** — always available via contextcore
 - **Shield firewall** — auto-activates when `contextshield` is installed
-- **TokenValidationInterceptor** — gRPC server interceptor
+- **ServicePermissionInterceptor** (`security/interceptors.py`) — per-RPC permission map; each service constructs its own with `RPC_PERMISSION_MAP`. `get_security_interceptors()` is deprecated (returns empty list).
 
 ### Token Utilities (`token_utils.py`)
 - `extract_token_from_grpc_metadata()` — incoming gRPC requests

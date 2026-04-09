@@ -5,47 +5,78 @@ description: How to create a new project that uses ContextUnity services correct
 
 # Creating a New ContextUnity Project
 
-This skill guides you through creating a project that integrates with ContextUnity services (Router, Brain, Worker).
+This skill guides you through creating a project that integrates with ContextUnity services (Router, Brain, Shield, Zero).
 
-> **Golden reference**: `cu-projects/nszu` — a production Django app using Router dispatch with SQL tools. Study it for real-world patterns.
+> **Golden reference**: `services/contextcore/src/contextcore/manifest/examples/` — canonical manifest example.
 
 ## Architecture Overview
 
 ```
-┌──────────────────┐     gRPC :50050     ┌────────────────┐
-│  Your Project    │────────────────────→│ ContextRouter   │ (AI dispatch)
-│  (Django / CLI)  │                     │ - tool calling  │
-│                  │     gRPC :50051     │ - LLM routing   │
-│  contextcore SDK │────────────────────→│ ContextBrain    │ (knowledge store)
-└──────────────────┘                     └────────────────┘
+┌──────────────────┐     gRPC RegisterManifest   ┌──────────────────┐
+│  Your Project    │───────────────────────────→ │ ContextRouter     │ (AI dispatch)
+│  (Django / CLI)  │                              │ - graph execution │
+│                  │     BiDi ToolExecutorStream  │ - tool routing    │
+│ contextcore SDK  │←──────────────────────────→ │                   │
+│                  │                              │ ContextBrain      │ (traces + memory)
+│ One call:        │                              │ ContextShield     │ (secrets)
+│ register_and_start()                            │ ContextZero       │ (PII)
+└──────────────────┘                              └──────────────────┘
 ```
 
-Projects are **consumers** — they use Router for AI and Brain for data via gRPC.
+Projects are **consumers** — they use Router for AI orchestration via gRPC.
 They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
+
+### How It Works
+
+1. Project has `contextunity.project.yaml` — declares graph, nodes, tools, secrets
+2. The infrastructure operator runs `contextcore admin sync-policy` to read the manifest, extract required tools, and save them to Shield's database via gRPC. (In the future, this will be handled via the ContextView UI).
+3. `ProjectBootstrapConfig.from_env()` validates env (service URLs). `project_id` comes from manifest at bootstrap.
+4. On startup, `register_and_start(config=...)` reads the manifest, resolves secrets, validates service URLs, sends `RegisterManifest` gRPC to Router, opens BiDi stream. It then receives an Ed25519-signed `SessionToken` from Shield *with* those authorized capabilities.
+5. Secret flow depends on Shield mode:
+   - **Shield ON** (production): secrets → Shield via gRPC, never in bundle
+   - **Shield OFF** (dev/staging): secrets inline in bundle + WARNING
+5. Secrets, DSN, and domain logic **never leave the project process**
+
+### Core Package Structure
+
+```
+contextcore/
+├── manifest/             ← Declarative Layer (no env access)
+│   ├── models.py         ← ContextUnityProject Pydantic schema
+│   ├── generators.py     ← ArtifactGenerator (manifest → bundle)
+│   └── examples/         ← Canonical manifest + docs
+│
+├── sdk/                  ← Runtime Layer
+│   ├── config.py         ← ProjectBootstrapConfig (env → validated config)
+│   ├── bootstrap.py      ← register_and_start() entry point
+│   ├── stream.py         ← BiDi transport (pure, no tools)
+│   ├── router_client.py  ← RouterClient (execute_tool, execute_agent)
+│   └── brain/            ← BrainClient (semantic search, traces)
+│
+└── config.py             ← SharedConfig (service-level config)
+```
 
 ## Project Types
 
-### Type A: Django Web App (like NSZU)
+### Type A: Django Web App (like CONTEXTMED)
 
 ```
 cu-projects/my_project/
+├── contextunity.project.yaml   # ← Source of truth for integration
 ├── src/
-│   ├── my_project/           # Django project package
+│   ├── my_project/             # Django project package
 │   │   ├── settings.py
 │   │   ├── urls.py
 │   │   └── wsgi.py
-│   ├── chat/                 # App with AI chat
-│   │   ├── apps.py           # Router registration on startup
-│   │   ├── views.py          # Dispatch endpoint
-│   │   ├── prompts.py        # DB schema + system prompt
-│   │   ├── urls.py
+│   ├── chat/                   # AI chat app
+│   │   ├── apps.py             # register_and_start() — ~30 lines
+│   │   ├── views.py            # Dispatch endpoint
+│   │   ├── prompts.py          # System prompts + DB schema
 │   │   └── templates/chat/
-│   ├── core/                 # Business logic app
+│   ├── core/
 │   └── manage.py
 ├── pyproject.toml
 ├── example.env
-├── mise.toml
-├── docker-compose.yml
 └── uv.lock
 ```
 
@@ -53,46 +84,111 @@ cu-projects/my_project/
 
 ```
 cu-projects/my_agent/
+├── contextunity.project.yaml
 ├── src/my_agent/
 │   ├── __init__.py
-│   ├── __main__.py           # CLI entry point (Typer)
-│   ├── config.py             # Pydantic settings
-│   ├── brain.py              # BrainClient wrapper
-│   └── workflows/            # Temporal workflows (if needed)
-│       ├── __init__.py
-│       ├── main.py
-│       └── activities.py
+│   ├── __main__.py           # bootstrap_standalone() in main()
+│   ├── tools.py              # @federated_tool definitions
+│   ├── prompts.py
+│   └── workflows/
 ├── pyproject.toml
-├── example.env
-└── mise.toml
+└── example.env
 ```
 
 ---
 
-## Step 1: pyproject.toml
+## Step 1: contextunity.project.yaml
+
+Copy from `services/contextcore/src/contextcore/manifest/examples/contextunity.project.yaml` and adapt:
+
+```yaml
+apiVersion: "contextunity/v1alpha1"
+kind: "ContextUnityProject"
+
+project:
+  id: "my-project"
+  name: "My Project"
+  tenant: "my-project"
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }     # Traces
+  shield: { enabled: true }    # Secret management
+
+router:
+  graph:
+    id: "my-project"
+    template: "sql_analytics"
+    nodes:
+      - name: "planner"
+        type: "llm"
+        model: "openai/gpt-5-mini"
+        model_secret_ref: "MY_PLANNER_KEY"
+        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
+        pii_masking: true
+
+      - name: "tool_execution"
+        type: "tool"
+        tool_binding: "my_sql_tool:execute" # EXECUTION CAPABILITY
+
+      - name: "verifier"
+        type: "llm"
+        model: "openai/gpt-5-mini"
+        model_secret_ref: "MY_VERIFIER_KEY"
+        prompt_ref: "src/chat/prompts.py::VERIFIER_PROMPT"
+        pii_masking: true
+
+    edges:
+      - from: "planner"
+        to: "tool_execution"
+      - from: "tool_execution"
+        to: "verifier"
+    config:
+      max_retries: 2
+
+  tools:
+    - name: "my_sql_tool"
+      type: "sql"
+      execution: "federated"
+      config:
+        read_only: true
+        max_rows: 500
+
+  policy:
+    ai_model_policy:
+      default_ai_model: "openai/gpt-5-mini"
+    tracing_enabled: true
+
+secrets:
+  - owner: "project"
+    resolver: "env"
+    keys: ["DATABASE_URL"]
+```
+
+Key principles:
+- Each LLM node carries its own `model`, `model_secret_ref`, `prompt_ref`, `pii_masking`
+- Tools bindings MUST have a suffix (`:schema`, `:execute`, or `:read`) to enforce capability isolation.
+- Tools with `execution: federated` run in **your** process — DSN never leaves
+- `model_secret_ref` declares the env var name, `ProjectBootstrapConfig.resolve_secrets()` validates & resolves
+
+---
+
+## Step 2: pyproject.toml
 
 ```toml
 [project]
 name = "my_project"
 version = "0.1.0"
-description = "My Project — <one-line description>"
 requires-python = ">=3.13"
 dependencies = [
-    # Your framework deps
     "django>=5.1",
     "psycopg[binary]>=3.2.0",
     "pydantic>=2.6.0",
-    "pydantic-settings>=2.12.0",
-    # ... your other deps
 ]
 
 [project.optional-dependencies]
-dev = [
-    "ruff>=0.4.0",
-    "pytest>=9.0.0",
-]
 ai = [
-    "contextcore",    # ContextUnity kernel — provides gRPC stubs + SDK
+    "contextcore",    # ContextUnity kernel — gRPC stubs + SDK
 ]
 
 [build-system]
@@ -102,26 +198,15 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# CRITICAL: path to contextcore in the monorepo
 [tool.uv.sources]
 contextcore = { path = "../../contextunity/services/contextcore", editable = true }
-
-[tool.ruff]
-line-length = 100
-target-version = "py313"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
 ```
 
-**Key points:**
-- `contextcore` is an **optional dependency** (`ai` extra) — the project works without AI features
-- Path `../../contextunity/services/contextcore` assumes `cu-projects/my_project/` layout
-- Install with `uv sync --extra ai` to get gRPC stubs and SDK
+Install: `uv sync --extra ai`
 
 ---
 
-## Step 2: example.env
+## Step 3: example.env
 
 ```bash
 # ── Database ──────────────────────────────────────────────────────
@@ -132,231 +217,166 @@ SECRET_KEY=dev-insecure-key-change-in-production
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
 
-# ── AI / Chat ────────────────────────────────────────────────────
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=openai/gpt-5-mini
+# ── ContextUnity SDK Config ──────────────────────────────────────
+# ProjectBootstrapConfig reads these automatically via from_env()
+# project_id comes from manifest (project.id), NOT from env
+CU_PROJECT_SECRET=your_32_byte_base64_secret_here  # REQUIRED: HMAC signing
+CONTEXTROUTER_GRPC_URL=localhost:50050
 
-# ── ContextUnity Services ────────────────────────────────────────
-CONTEXTROUTER_URL=localhost:50050
-CONTEXT_BRAIN_URL=localhost:50051
+# Shield (required when services.shield.enabled: true in manifest)
+CONTEXTSHIELD_GRPC_URL=localhost:50054
 
-# ── Router Fallback (Optional) ───────────────────────────────────
-# If the primary OPENAI_MODEL fails, router will try these in order.
-CONTEXTROUTER_FALLBACK_MODELS=anthropic/claude-3-haiku-20240307,vertex/gemini-2.5-flash
-CONTEXTROUTER_FALLBACK_MODELS_KEYS=sk-ant-...,...
+# Brain (required when services.brain.enabled: true in manifest)
+CONTEXTBRAIN_GRPC_URL=localhost:50051
 
-# ── Langfuse (per-project tracing) ───────────────────────────────
-# Set to true to enable Router tracing for this project.
-# Traces are disabled by default — Router only traces when project says so.
-LANGFUSE_ENABLED=false
-# LANGFUSE_PROJECT_ID=<your-langfuse-project-id>
+# ── LLM API Keys (resolved from env → Shield or inline) ─────────
+# These env var names must match model_secret_ref in the manifest
+MY_PLANNER_KEY=sk-...
+MY_VERIFIER_KEY=sk-...
+
+# ── Observability ────────────────────────────────────────────────
+REDIS_URL=redis://localhost:6379/0
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
 ```
-
-> **Important:** `OPENAI_API_KEY` lives in **Router's** `.env`, not yours.
-> Your project only needs `OPENAI_MODEL` (model identifier, not API key).
 
 ---
 
-## Step 3: Router Registration (apps.py)
+## Step 4: Bootstrapping the Project
 
-Register your tools and graph on Django startup:
+The SDK provides ready-made bootstrap helpers that automatically discover your `contextunity.project.yaml` and handle graph registration.
+
+### For Django Projects (Type A)
 
 ```python
-import logging
-import os
-import threading
-
+# chat/apps.py
 from django.apps import AppConfig
-
-logger = logging.getLogger(__name__)
-
+import sys
+import os
 
 class ChatConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "chat"
 
     def ready(self):
-        """Register tools with ContextRouter on startup."""
-        # Only in Django's main process (not autoreload child)
-        if os.environ.get("RUN_MAIN") != "true":
-            return
-
-        router_url = os.environ.get("CONTEXTROUTER_URL", "")
-        if not router_url:
-            logger.info("CONTEXTROUTER_URL not set — skipping registration")
-            return
-
-        # Background thread so Django startup isn't blocked
-        thread = threading.Thread(target=self._register, daemon=True)
-        thread.start()
-
-    def _register(self):
-        import uuid
-
-        router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
-        database_url = os.environ.get("DATABASE_URL", "")
-
-        try:
-            import grpc
-            from contextcore import context_unit_pb2, router_pb2_grpc
-            from contextcore.tokens import ContextToken
-            from contextcore.token_utils import create_grpc_metadata_with_token
-        except ImportError:
-            logger.warning("contextcore not installed — run: uv sync --extra ai")
-            return
-
-        from .prompts import DB_SCHEMA, SYSTEM_PROMPT
-
-        # Auth token — project-specific registration permission
-        token = ContextToken(
-            token_id="myproject-service",
-            permissions=("tools:register:my_tenant",),  # Project-specific (preferred)
-            allowed_tenants=("my_tenant",),               # Layer A: tenant binding
-        )
-        metadata = create_grpc_metadata_with_token(token)
-
-        payload = {
-            "project_id": "my_tenant",
-            "tools": [
-                {
-                    "name": "execute_my_sql",
-                    "type": "sql",
-                    "description": "Execute read-only SQL against project database.",
-                    "config": {
-                        "database_url": database_url,   # Stays in Router closure, never to LLM
-                        "schema_description": DB_SCHEMA,
-                        "read_only": True,
-                        "max_rows": 500,
-                        "statement_timeout_ms": 5000,
-                    },
-                }
-            ],
-            "graph": {
-                "name": "my_tenant",
-                "template": "sql_analytics",
-                "config": {
-                    "planner_prompt": SYSTEM_PROMPT,
-                    "tool_bindings": ["execute_my_sql"],
-                    "max_retries": 2,
-                    # Optional: Project-specific fallback models
-                    "fallback_models": os.environ.get("CONTEXTROUTER_FALLBACK_MODELS", ""),
-                },
-            },
-        }
-
-        try:
-            channel = grpc.insecure_channel(router_url)
-            grpc.channel_ready_future(channel).result(timeout=10)
-            stub = router_pb2_grpc.RouterServiceStub(channel)
-
-            unit = context_unit_pb2.ContextUnit()
-            unit.unit_id = uuid.uuid4().hex
-            unit.payload.update(payload)
-            unit.security.write.append("tools:register")
-
-            response = stub.RegisterTools(unit, metadata=metadata)
-            logger.info("✅ Registered with Router: %s", dict(response.payload))
-            channel.close()
-        except Exception as e:
-            logger.warning("Router registration failed: %s", e)
+        # 1. Avoid double execution in Django's runserver watcher process
+        is_runserver = "runserver" in sys.argv
+        is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
+        
+        if is_gunicorn or (is_runserver and os.environ.get("RUN_MAIN") == "true"):
+            # 2. Import your tools module BEFORE bootstrapping so the registry picks them up!
+            import chat.tools
+            
+            # 3. Call the SDK bootstrap helper
+            from contextcore.sdk.bootstrap import bootstrap_django
+            bootstrap_django()
 ```
 
----
-
-## Step 4: Dispatch User Messages (views.py)
+### For Standalone / CLI Projects (Type B)
 
 ```python
-import json
-import logging
-import os
-import uuid
+# src/my_agent/__main__.py
+import asyncio
+import my_agent.tools  # 1. Triggers @federated_tool registration
 
-from django.http import JsonResponse
-from django.views.decorators.http import require_http_methods
+from contextcore.sdk.bootstrap import bootstrap_standalone
 
-logger = logging.getLogger(__name__)
-
-
-@require_http_methods(["POST"])
-def chat_send(request):
-    body = json.loads(request.body)
-    message = body.get("message", "").strip()
-    history = body.get("history", [])
-
-    # Sanitize history — last 10 messages, role + content only
-    messages = []
-    for h in history[-10:]:
-        if isinstance(h, dict) and "role" in h and "content" in h:
-            messages.append({"role": h["role"], "content": h["content"][:5000]})
-    messages.append({"role": "user", "content": message})
-
-    try:
-        response_text = _call_router(messages)
-    except Exception:
-        logger.exception("Router call failed")
-        response_text = "⚠️ Помилка з'єднання з Router"
-
-    return JsonResponse({"response": response_text})
-
-
-def _call_router(messages: list[dict]) -> str:
-    """Call ContextRouter ExecuteDispatcher via gRPC."""
-    import grpc
-    from contextcore import context_unit_pb2, router_pb2_grpc
-    from contextcore.tokens import ContextToken
-    from contextcore.token_utils import create_grpc_metadata_with_token
-    from google.protobuf.json_format import MessageToDict
-
-    router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
-    channel = grpc.insecure_channel(router_url)
-    stub = router_pb2_grpc.RouterServiceStub(channel)
-
-    # Token needs dispatcher:execute + tool:* + brain:read/write
-    token = ContextToken(
-        token_id="myproject-service",
-        permissions=(
-            "dispatcher:execute",
-            "tool:*",          # Security guard checks per-tool
-            "brain:read",
-            "brain:write",
-        ),
-        allowed_tenants=("my_tenant",),
-    )
-    metadata = create_grpc_metadata_with_token(token)
-
-    unit = context_unit_pb2.ContextUnit()
-    unit.unit_id = uuid.uuid4().hex
-    unit.payload.update({
-        "tenant_id": "my_tenant",
-        "messages": messages,
-        "allowed_tools": ["execute_my_sql", "execute_my_sql_validate"],
-        "model_key": os.environ.get("OPENAI_MODEL", "openai/gpt-5-mini"),
-        # Per-project Langfuse tracing (Router reads these from metadata)
-        "metadata": {
-            "langfuse_enabled": os.environ.get("LANGFUSE_ENABLED", "false").lower() in ("true", "1"),
-            "langfuse_project_id": os.environ.get("LANGFUSE_PROJECT_ID", ""),
-        },
-    })
-    unit.security.read.append("dispatcher:execute")
-
-    try:
-        # 180s timeout — ReAct agent may need multiple LLM+tool iterations
-        response = stub.ExecuteDispatcher(unit, metadata=metadata, timeout=180)
-
-        # CRITICAL: Use MessageToDict for nested protobuf Struct conversion
-        result = MessageToDict(response.payload)
-
-        resp_messages = result.get("messages", [])
-        if resp_messages:
-            return resp_messages[-1].get("content", "No response")
-        return "No response"
-    finally:
-        channel.close()
+async def main():
+    # 2. Safe, idempotent standalone bootstrap
+    bootstrap_standalone()
+    
+    # 3. Rest of your CLI app...
+    print("Agent started...")
+    
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
+
+That's it. No manual gRPC boilerplate, no `prompt_map` dictionaries — the SDK handles manifest resolution and Graph API deployment automatically.
 
 ---
 
-## Step 5: Prompts File (prompts.py)
+## Step 5: Defining Federated Tools
+
+Tools execute **in your project**, not in the Router. All you need is the `@federated_tool` decorator.
+
+```python
+# chat/tools.py (or my_agent/tools.py)
+from contextcore.sdk.tools import federated_tool
+from contextcore.sdk import FederatedToolCallContext
+
+@federated_tool("my_sql_tool")
+async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
+    """All tools execute within your project process.
+    The SDK automatically connects them to the Router via gRPC BiDi stream.
+    """
+    assert ctx.caller_tenant
+    
+    # ... project specific DB logic ...
+    return {"status": "ok", "rows": []}
+```
+
+## Step 6: Calling Router from the Project (Initiating AI Requests)
+
+When your Django views or background tasks need to start an AI agent, use the SDK's native `SyncRouterClient` or `RouterClient`. It encapsulates all gRPC channel lifecycle, `ContextToken` minting, and ecosystem tracing (Langfuse).
+
+```python
+# chat/views.py (or similar inside your project)
+from django.http import StreamingHttpResponse
+from contextcore.sdk.clients.router import SyncRouterClient
+from contextcore.sdk.streaming.heartbeat import stream_with_heartbeat
+from django.conf import settings
+
+def chat_send(request):
+    messages = [{"role": "user", "content": "Analyze my data"}]
+    user_id = str(request.user.id) if request.user.is_authenticated else "anonymous"
+
+    def _grpc_gen():
+        # SyncRouterClient automatically mints a Client ContextToken, 
+        # secures the gRPC channel, and resolves platform/tenant metadata.
+        with SyncRouterClient() as client:
+            yield from client.stream_agent(
+                graph_name=settings.CU_AGENT_ID,
+                payload={"messages": messages},
+                metadata={"user_id": user_id}
+            )
+
+    def event_stream():
+        """Yield SSE chunks for the browser."""
+        # stream_with_heartbeat manages blocking gRPC streams and yields None 
+        # every 2s to prevent Nginx/browser timeout.
+        final_state = None
+        
+        for item in stream_with_heartbeat(_grpc_gen, timeout=2.0):
+            if item is None:
+                yield ": heartbeat\\n\\n"
+                continue
+                
+            event_type, event_data, e_metrics = item
+
+            if event_type == "progress":
+                yield f"event: status\\ndata: {event_data.get('node')}\\n\\n"
+            elif event_type == "result":
+                final_state = event_data
+            elif event_type == "done":
+                # Router sent explicit completion
+                break
+            elif event_type == "error":
+                yield f"data: {{'error': '{event_data}'}}\\n\\n"
+                return
+                
+        # Generator finished successfully, emit final payload
+        if final_state:
+            yield f"data: {final_state}\\n\\n"
+
+    return StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+```
+
+Because `SyncRouterClient` automatically handles AuthBackend resolution (HMAC vs Shield Session Tokens), the `user_id` injection, and the PII processing scope, the SDK client stays perfectly Clean and framework-agnostic.
+
+---
+
+## Step 7: prompts.py
 
 ```python
 DB_SCHEMA = """
@@ -365,122 +385,61 @@ DB_SCHEMA = """
 - orders (id, user_id → users.id, total, status, created_at)
 """
 
-SYSTEM_PROMPT = f"""You are a data analyst assistant.
+PLANNER_PROMPT = f"""You are a data analyst assistant.
 You have access to a PostgreSQL database.
 
 {DB_SCHEMA}
 
 Rules:
-1. Use execute_my_sql tool to run queries — NEVER output SQL as text
-2. Always validate queries first with execute_my_sql_validate
-3. Return results in a clear, user-friendly format
-"""
-```
-
-> **Note:** The system prompt is injected as a `SystemMessage`, not a template.
-> Literal `{braces}` in JSON/SQL examples work without escaping.
-
----
-
-## Step 6: Brain SDK Integration (brain.py)
-
-For direct knowledge store access (search, upsert):
-
-```python
-from contextcore import BrainClient
-
-# Initialize once, reuse across requests
-brain = BrainClient(host="localhost:50051")
-
-
-async def search(tenant_id: str, query: str, limit: int = 10):
-    """Semantic search across Brain knowledge."""
-    return await brain.search(
-        tenant_id=tenant_id,
-        query_text=query,
-        limit=limit,
-    )
-
-
-async def save(tenant_id: str, content: str, source_type: str):
-    """Upsert content to Brain."""
-    return await brain.upsert(
-        tenant_id=tenant_id,
-        content=content,
-        source_type=source_type,
-        metadata={"source": "my_project"},
-    )
-```
-
----
-
-## Step 7: mise.toml (Task Runner)
-
-```toml
-[tools]
-python = "3.13"
-uv = "latest"
-
-[env]
-DJANGO_SETTINGS_MODULE = "my_project.settings"
-
-[tasks.up]
-description = "Start DB + Django dev server"
-run = """
-docker compose up -d
-echo "⏳ Waiting for PostgreSQL..."
-until docker compose exec db pg_isready 2>/dev/null; do sleep 1; done
-echo "✅ PostgreSQL ready"
-cd src && uv run python manage.py runserver 0.0.0.0:8000
+1. Use the SQL tool to run queries
+2. Return results in a clear format
 """
 
-[tasks.serve]
-description = "Django dev server only"
-run = "cd src && uv run python manage.py runserver 0.0.0.0:8000"
-
-[tasks.migrate]
-description = "Run Django migrations"
-run = "cd src && uv run python manage.py migrate"
-
-[tasks.lint]
-description = "Run linter"
-run = "uv run ruff check src/"
-
-[tasks.format]
-description = "Format code"
-run = "uv run ruff format src/"
-
-[tasks.test]
-description = "Run tests"
-run = "uv run pytest"
+VERIFIER_PROMPT = """You verify SQL query results for accuracy."""
 ```
 
 ---
 
-## Token Permissions Reference
+## What register_and_start() Does
 
-| Operation | Required Permissions | When |
-|---|---|---|
-| Register tools | `tools:register:{tenant}` | Django startup (apps.py) |
-| Dispatch (execute AI) | `dispatcher:execute`, `tool:execute_my_sql`, `brain:read` | Per-request (views.py) |
-| Brain search only | `brain:read` | Direct SDK calls |
-| Brain write | `brain:read`, `brain:write` | Direct SDK calls |
+1. Accepts `ProjectBootstrapConfig` (validated env config) or legacy params
+2. Validates service URLs: if manifest says `shield: enabled: true` → `shield_url` required
+3. Reads `contextunity.project.yaml`
+4. Resolves `prompt_ref` automatically by parsing module paths (e.g. `src/chat/prompts.py::PLANNER`)
+5. Resolves `model_secret_ref` via `config.resolve_secrets(manifest)` — validated, not raw os.getenv
+6. Compiles bundle via `ArtifactGenerator` (manifest → flat dict, no env access)
+7. Routes secrets:
+   - Shield ON: syncs to Shield via gRPC **before** registration. Fails → CRITICAL, abort.
+   - Shield OFF: inline in bundle + WARNING
+8. Sends compiled bundle to Router via `RegisterManifest` gRPC
+9. Opens BiDi `ToolExecutorStream` in background daemon thread
+10. Routes tool execution requests to the functions decorated with `@federated_tool`
+11. Handles reconnection with exponential backoff (5-30s)
+12. Heartbeats every 30s to keep stream alive
 
-### Security Model (Three-Layer Registration)
+### Secret Flow
 
-When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
-
-| Layer | What | Fails if |
-|-------|------|----------|
-| **A** | `project_id ∈ token.allowed_tenants` | Token doesn't own the project |
-| **B** | `tools:register:{project_id}` permission | Missing registration permission |
-| **C** | Redis project registry (server-side) | Different owner already registered |
-
-**SecureTool enforcement:** Every registered tool is wrapped in `SecureTool` with `bound_tenant=project_id`. At execution time:
-- Token must have `tool:{name}` permission
-- Token must have `project_id` in `allowed_tenants`
-- No token → `PermissionError` (fail-closed)
-- `admin:all` permission bypasses tenant isolation (dashboard use)
+```
+                    ┌─────────────────────────┐
+                    │ contextunity.project.yaml│
+                    │   model_secret_ref:      │
+                    │     MY_PLANNER_KEY       │
+                    └────────────┬─────────────┘
+                                 │
+              ProjectBootstrapConfig.resolve_secrets()
+              reads os.environ["MY_PLANNER_KEY"] → "sk-..."
+                                 │
+                    ┌────────────┴─────────────┐
+                    │                          │
+            Shield ON (prod)           Shield OFF (dev)
+                    │                          │
+          _put_secrets_to_shield()     bundle["secrets"] = {...}
+          gRPC PutSecret to Shield     WARNING in logs
+          bundle has NO secrets        Router stores in memory
+                    │                          │
+           If fails → CRITICAL         ──────────────────────
+           abort bootstrap
+```
 
 ---
 
@@ -488,30 +447,28 @@ When `SECURITY_ENABLED=true` on Router, `RegisterTools` enforces:
 
 | Mistake | Fix |
 |---------|-----|
-| `OPENAI_API_KEY` in your `.env` | API keys live in **Router's** `.env` only |
+| API keys in gRPC payloads | Use `model_secret_ref` → resolved by `ProjectBootstrapConfig` |
+| Raw `os.getenv()` for SDK params | Use `ProjectBootstrapConfig.from_env()` |
+| SQL executor in SDK | SDK is pure transport — tool logic lives in **your** project |
+| Manual stream_executor.py | Removed — `register_and_start()` handles BiDi lifecycle |
+| Missing `tool_handler` | Always pass `tool_handler=` if you have federated tools |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` for nested protobuf |
-| `timeout=60` for dispatch | ReAct agents need **120–180s** for multi-iteration flows |
-| Not filtering `allowed_tools` | LLM sees all 20+ tools and gets confused — filter to yours |
-| `ChatPromptTemplate` with `{braces}` | Router uses `SystemMessage` directly — safe for JSON/SQL |
-| Missing `tool:execute_my_sql` in dispatch token | Security guard blocks tool calls — use specific permissions |
-| Using `tool:*` wildcard in production | Overly permissive — use `tool:execute_my_sql` instead |
-| `contextcore` as main dependency | Make it optional (`ai` extra) — project should work without AI |
-| `from contextcore.sdk import ...` | Use `from contextcore import BrainClient` (top-level re-export) |
-| `tools:register` without tenant suffix | Use `tools:register:{tenant}` for project-specific access |
-| Missing `allowed_tenants` in registration token | Layer A rejects the registration request |
-| Forgetting `langfuse_enabled` in metadata | Router **disables** tracing by default — must opt-in |
-| `LANGFUSE_*` keys in Router `.env` per-project | Per-project settings go in **project's** `.env`, not Router's |
+| Hardcoded project names in Core | Core is project-agnostic — project identity via config/manifest |
+| Shield fails silently | Shield ON + sync fail → CRITICAL abort. No silent fallback. |
+| Missing ContextShield `project-sync` | The project starts, but receives `PERMISSION_DENIED` logs when attempting to use tools. Solution: The operator must manually run `contextcore admin sync-policy` to authorize the project's new tools. |
 
 ---
 
 ## Testing Checklist
 
-- [ ] `uv sync --extra ai` installs contextcore without errors
-- [ ] Router registration logs `✅ Registered with Router` on startup
-- [ ] Dispatch returns tool-executed results (not raw SQL text)
-- [ ] `model_key` appears in Router logs (not API key)
-- [ ] `MessageToDict` used for response parsing
-- [ ] Token permissions match required operations
-- [ ] `CONTEXTROUTER_URL` and `CONTEXT_BRAIN_URL` in example.env
-- [ ] `LANGFUSE_ENABLED` and `LANGFUSE_PROJECT_ID` in example.env
-- [ ] `langfuse_enabled` passed in request metadata (or Langfuse tracing will be off)
+- [ ] `uv sync --extra ai` installs contextcore
+- [ ] `.env` has all required vars: `CU_PROJECT_SECRET`, `CONTEXTROUTER_GRPC_URL`, LLM keys
+- [ ] `ProjectBootstrapConfig.from_env()` validates without errors
+- [ ] `contextunity.project.yaml` validates: `ContextUnityProject.model_validate(yaml.safe_load(f))`
+- [ ] Router logs `Registered | tools=[...] graph=...` on startup
+- [ ] BiDi stream logs `Ready (session #1) | tools=[...]`
+- [ ] Dispatch returns tool-executed results
+- [ ] No API keys in gRPC payloads — all via Shield or inline bundle
+- [ ] Reconnection works (stop/start Router)
+- [ ] Shield ON: keys visible in Shield, NOT in bundle
+- [ ] Shield OFF: WARNING in logs about inline secrets

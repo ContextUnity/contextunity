@@ -36,18 +36,18 @@ _ext_dirs_env = os.environ.get("CU_EXTERNAL_SCAN_DIRS", "")
 EXTERNAL_PROJECTS = [Path(p) for p in _ext_dirs_env.split(":") if p.strip() and Path(p.strip()).exists()]
 
 # Files that are ALLOWED to use raw pb2 constructors.
-# These are proto layer tests that verify protobuf field structure.
+# These are proto layer tests that verify protobuf field structure,
+# or the SDK bridge that implements to_protobuf/from_protobuf_bytes.
 ALLOWED_RAW_PB2_FILES = {
     # Tests verifying proto compilation (field existence checks)
     "services/contextcore/tests/test_protobuf.py",
     "services/contextrouter/tests/unit/test_service_contracts.py",
+    # SDK bridge: Pydantic ↔ protobuf (to_protobuf, from_protobuf_bytes)
+    "services/contextcore/src/contextcore/sdk/context_unit.py",
 }
 
 # Directories to skip
 SKIP_DIRS = {"__pycache__", ".venv", ".git", "node_modules", ".mypy_cache", ".ruff_cache"}
-
-# Directories where provenance is not enforced (examples, tests, docstrings)
-PROVENANCE_EXEMPT_DIRS = {"examples", "tests"}
 
 
 # ── Patterns ─────────────────────────────────────────────────────
@@ -84,16 +84,6 @@ def _is_allowed(filepath: Path) -> bool:
         # External project — not in allowed list
         return False
     return rel in ALLOWED_RAW_PB2_FILES
-
-
-def _is_test_or_example(filepath: Path) -> bool:
-    """Check if file is in a test or example directory, or is a test file."""
-    parts = filepath.parts
-    if any(d in parts for d in PROVENANCE_EXEMPT_DIRS):
-        return True
-    # Django convention: tests.py inside app dir, test_*.py anywhere
-    name = filepath.name
-    return name == "tests.py" or name.startswith("test_") or name == "conftest.py"
 
 
 def _collect_python_files(*roots: Path) -> list[Path]:
@@ -149,7 +139,7 @@ class TestContextUnitProtocolConformance:
         - MessageToDict(resp.payload) — raw protobuf parsing
 
     ✅ REQUIRED:
-        - ContextUnit(payload={...}, provenance=[...]) — Pydantic constructor
+        - ContextUnit(payload={...}) — Pydantic constructor
         - unit.to_protobuf(context_unit_pb2) — serialize for gRPC
         - ContextUnit.from_protobuf(resp) — parse gRPC response
 
@@ -187,7 +177,7 @@ class TestContextUnitProtocolConformance:
                 f"NEVER construct context_unit_pb2.ContextUnit() directly.\n\n"
                 f"CORRECT PATTERN:\n"
                 f"  from contextcore import ContextUnit, context_unit_pb2\n"
-                f'  unit = ContextUnit(payload={{...}}, provenance=["service:action"])\n'
+                f"  unit = ContextUnit(payload={{...}})\n"
                 f"  pb = unit.to_protobuf(context_unit_pb2)\n\n"
                 f"VIOLATIONS:\n" + "\n".join(violations) + "\n"
             )
@@ -238,91 +228,7 @@ class TestContextUnitProtocolConformance:
             )
             pytest.fail(msg)
 
-    def test_all_contextunit_constructors_have_provenance(self):
-        """Every ContextUnit() constructor MUST include provenance=[...].
-
-        Provenance is the data journey label. Without it, the unit is untraceable.
-        """
-        # Pattern: ContextUnit( that is NOT followed by provenance= within 10 lines
-        violations = []
-
-        for filepath in self.all_files:
-            try:
-                content = filepath.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                continue
-
-            lines = content.splitlines()
-            in_docstring = False
-            i = 0
-            while i < len(lines):
-                line = lines[i]
-                stripped = line.strip()
-
-                # Track docstring state
-                if '"""' in stripped or "'''" in stripped:
-                    quote = '"""' if '"""' in stripped else "'''"
-                    count = stripped.count(quote)
-                    if count == 1:
-                        in_docstring = not in_docstring
-                    # If count >= 2, it's a single-line docstring (open+close)
-
-                if in_docstring:
-                    i += 1
-                    continue
-
-                if stripped.startswith("#"):
-                    i += 1
-                    continue
-
-                # Check for ContextUnit( — but NOT context_unit_pb2.ContextUnit
-                # and NOT ContextUnit.from_protobuf
-                if "ContextUnit(" in line and "pb2.ContextUnit" not in line and ".from_protobuf" not in line:
-                    # Skip test/example files for provenance checks
-                    if _is_test_or_example(filepath):
-                        break  # Skip entire file
-                    # Look ahead up to 50 lines for provenance=
-                    block = "\n".join(lines[i : i + 50])
-                    has_provenance = "provenance=" in block or "provenance =" in block
-
-                    # If ContextUnit(**kwargs), also look BACK up to 30 lines
-                    # for provenance being set in the kwargs dict
-                    if not has_provenance and "**" in line:
-                        lookback = "\n".join(lines[max(0, i - 30) : i + 1])
-                        has_provenance = "provenance" in lookback
-
-                    if not has_provenance:
-                        # Check if this is an import or type hint
-                        if "import" in line or "isinstance" in line or "Type[" in line or "docstring" in line.lower():
-                            i += 1
-                            continue
-                        # Check if it's a comment
-                        if stripped.startswith("#") or stripped.startswith('"""') or stripped.startswith("'''"):
-                            i += 1
-                            continue
-                        violations.append(
-                            f"  {filepath}:{i + 1}: MISSING_PROVENANCE\n"
-                            f"    → {stripped}\n"
-                            f'    Every ContextUnit MUST have provenance=["service:action"]'
-                        )
-                i += 1
-
-        if violations:
-            msg = (
-                f"\n\n{'=' * 72}\n"
-                f"⚠️ ContextUnit Provenance Gap: {len(violations)} constructor(s) without provenance\n"
-                f"{'=' * 72}\n\n"
-                f'RULE: Every ContextUnit() MUST include provenance=["service:action"].\n'
-                f"Provenance tracks the data journey through the system.\n\n"
-                f"CORRECT PATTERN:\n"
-                f"  unit = ContextUnit(\n"
-                f"      payload={{...}},\n"
-                f'      provenance=["service:action"],\n'
-                f"  )\n\n"
-                f"GAPS:\n" + "\n".join(violations) + "\n"
-            )
-            # This is a warning, not a hard failure (some edge cases exist)
-            pytest.fail(msg)
+    # Note: provenance checks were removed in favor of Token-based trail tracking
 
 
 class TestContextUnitProtocolDocumented:
@@ -360,7 +266,6 @@ class TestContextUnitProtocolDocumented:
 test_no_raw_pb2_constructors_in_production,
 test_no_raw_payload_update,
 test_no_raw_security_append,
-test_all_contextunit_constructors_have_provenance,
 test_audit_document_exists,
 test_contextcore_rules_document_exists,
 test_contextunit_skill_exists,

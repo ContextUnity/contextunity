@@ -10,6 +10,7 @@
             rlmPrompt: '',
 
             // Pipeline stage toggles (checkboxes, default: on)
+            stageNormalize: false,
             stageHeuristic: true,
             stageDuckdb: true,
             stageRlm: true,
@@ -35,6 +36,41 @@
             assignResults: [],
             assignLoading: false,
             assignDealerProductId: null,
+
+            // ─── Creation Modal State ───
+            creationModalOpen: false,
+            creationSelected: [],
+            creationIndex: 0,
+            creationItems: [],
+            creationLang: 'uk',
+            creationLoading: {
+                images: false,
+                normalizer: false,
+                description: false,
+                technologies: false,
+                graph: false,
+                submit: false
+            },
+            creationData: {
+                supplierId: null,
+                supplierName: '',
+                supplierBrand: '',
+                supplierSku: '',
+                supplierCategory: '',
+                title: '',
+                productClass: '',
+                brand: '',
+                category: '',
+                upc: '',
+                // AI Fields
+                processed: { type: '', brand: '', model: '', category: '', extra: '' },
+                descriptions: { uk: '', en: '' },
+                seo: { metaTitle: '', slug: '' },
+                imageResults: [],
+                stagedImages: [],
+                attributes: [],
+                technologies: []
+            },
 
             // ─── Product Detail Modal State ───
             productModalOpen: false,
@@ -71,6 +107,233 @@
                 const keys = new Set();
                 this.p.children.forEach(c => Object.keys(c.attributes || {}).forEach(k => keys.add(k)));
                 return [...keys];
+            },
+
+            openCreationModal() {
+                if (!this.gridOptions || !this.gridOptions.api) return;
+                const rows = this.gridOptions.api.getSelectedRows();
+                if (rows.length === 0) {
+                    alert('Please select at least one supplier product.');
+                    return;
+                }
+                
+                this.creationSelected = rows;
+                const dp = rows[0];
+
+                this.creationLang = 'uk';
+                this.creationLoading = { images: false, normalizer: false, description: false, technologies: false, graph: false, submit: false };
+                
+                this.creationData = {
+                    supplierId: dp.id,
+                    supplierName: dp.name || dp.title || '',
+                    supplierBrand: dp.brand || '',
+                    supplierSku: dp.sku || '',
+                    supplierCategory: dp.category || '',
+                    title: dp.name || dp.title || '',
+                    productClass: '',
+                    brand: '',
+                    category: '',
+                    upc: dp.ean || dp.sku || '',
+                    // AI Fields reset
+                    processed: { type: '', brand: dp.brand || '', model: '', category: '', extra: '' },
+                    descriptions: { uk: '', en: '' },
+                    seo: { metaTitle: '', metaDescription: '', slug: '' },
+                    imageResults: [],
+                    stagedImages: [],
+                    attributes: [],
+                    technologies: [],
+                    variations: []
+                };
+
+                // Multi-item: store all items for navigation
+                this.creationItems = rows.map(r => ({
+                    id: r.id, name: r.name || r.title || '', brand: r.brand || '',
+                    sku: r.sku || '', category: r.category || '', ean: r.ean || '',
+                    data: null  // will be populated as user fills
+                }));
+                this.creationIndex = 0;
+
+                const preselectAll = () => {
+                    if (this.options && dp.brand) {
+                        const b = this.options.brands.find(x => x.name.toLowerCase() === dp.brand.toLowerCase());
+                        if (b) this.creationData.brand = b.id;
+                    }
+                };
+
+                if (!this.optionsLoaded) {
+                    fetch('/pim/products/api/options/')
+                        .then(r => r.json())
+                        .then(data => { 
+                            this.options = data; 
+                            this.optionsLoaded = true; 
+                            preselectAll();
+                        });
+                } else {
+                    preselectAll();
+                }
+
+                this.creationModalOpen = true;
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+
+            async triggerEnricher() {
+                if (this.creationSelected.length === 0) return;
+                
+                this.creationLoading.graph = true;
+                try {
+                    const ids = this.creationSelected.map(row => row.id);
+                    const res = await fetch('/pim/products/api/enrich/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: ids })
+                    });
+                    
+                    const data = await res.json();
+                    if (res.ok) {
+                        alert(data.message || 'Enrichment started in background.');
+                        // We might want to close or poll, but for now just show started.
+                    } else {
+                        alert('Enrichment failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Enrichment error: ' + e.message);
+                } finally {
+                    this.creationLoading.graph = false;
+                }
+            },
+
+            async generateDescriptions() {
+                this.creationLoading.description = true;
+                try {
+                    const res = await fetch('/pim/products/api/generate-descriptions/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: this.creationData.title,
+                            type: this.creationData.processed.type,
+                            brand: this.creationData.processed.brand,
+                            model: this.creationData.processed.model,
+                            extra: this.creationData.processed.extra
+                        })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                        this.creationData.descriptions.uk = data.descriptions.uk || '';
+                        this.creationData.descriptions.en = data.descriptions.en || '';
+                    } else {
+                        alert('Generation failed: ' + (data.error || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Generation error: ' + e.message);
+                } finally {
+                    this.creationLoading.description = false;
+                }
+            },
+
+            async submitCreation() {
+                if (!this.creationData.title) {
+                    alert('Title is required.');
+                    return;
+                }
+
+                this.creationLoading.submit = true;
+                try {
+                    const body = {
+                        title: this.creationData.title,
+                        upc: this.creationData.upc,
+                        product_class_id: this.creationData.productClass ? Number(this.creationData.productClass) : null,
+                        brand_id: this.creationData.brand ? Number(this.creationData.brand) : null,
+                        category_id: this.creationData.category ? Number(this.creationData.category) : null,
+                        dealer_product_id: this.creationData.supplierId
+                    };
+
+                    const res = await this.apiPost('/pim/products/api/create/', body);
+                    if (res && res.ok) {
+                        this.creationModalOpen = false;
+                        this.refreshGrid();
+                        // Open the newly created product to continue work?
+                        if (res.id) {
+                            setTimeout(() => { this.openProductDetail(res.id); }, 300);
+                        }
+                    } else {
+                        alert('Create failed: ' + (res.message || 'Unknown error'));
+                    }
+                } catch (e) {
+                    alert('Create error: ' + e.message);
+                } finally {
+                    this.creationLoading.submit = false;
+                }
+            },
+
+            // ─── Multi-Item Navigation ───
+
+            _saveCurrentItem() {
+                if (this.creationItems[this.creationIndex]) {
+                    this.creationItems[this.creationIndex].data = JSON.parse(JSON.stringify(this.creationData));
+                }
+            },
+
+            _loadItem(index) {
+                const item = this.creationItems[index];
+                if (item.data) {
+                    this.creationData = JSON.parse(JSON.stringify(item.data));
+                } else {
+                    this.creationData = {
+                        supplierId: item.id,
+                        supplierName: item.name,
+                        supplierBrand: item.brand,
+                        supplierSku: item.sku,
+                        supplierCategory: item.category,
+                        title: item.name,
+                        productClass: '', brand: '', category: '',
+                        upc: item.ean || item.sku || '',
+                        processed: { type: '', brand: item.brand, model: '', category: '', extra: '' },
+                        descriptions: { uk: '', en: '' },
+                        seo: { metaTitle: '', metaDescription: '', slug: '' },
+                        imageResults: [], stagedImages: [],
+                        attributes: [], technologies: [], variations: []
+                    };
+                }
+                this.creationIndex = index;
+                this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+            },
+
+            creationPrev() {
+                if (this.creationIndex > 0) {
+                    this._saveCurrentItem();
+                    this._loadItem(this.creationIndex - 1);
+                }
+            },
+
+            creationNext() {
+                if (this.creationIndex < this.creationItems.length - 1) {
+                    this._saveCurrentItem();
+                    this._loadItem(this.creationIndex + 1);
+                }
+            },
+
+            get creationHasMultiple() { return this.creationItems.length > 1; },
+            get creationItemLabel() { return `${this.creationIndex + 1} / ${this.creationItems.length}`; },
+
+            // ─── Autocomplete Suggestions Cache ───
+            _autocompleteSuggestions: { type: [], model: [], extra: [] },
+            _autocompleteTimer: null,
+
+            async fetchSuggestions(field, query) {
+                if (!query || query.length < 2) return;
+                clearTimeout(this._autocompleteTimer);
+                this._autocompleteTimer = setTimeout(async () => {
+                    try {
+                        const res = await fetch(`/pim/products/api/autocomplete/?field=${field}&q=${encodeURIComponent(query)}`);
+                        const data = await res.json();
+                        this._autocompleteSuggestions[field] = data.suggestions || [];
+                    } catch(e) { /* silent */ }
+                }, 200);
+            },
+
+            applySuggestion(field, value) {
+                this.creationData.processed[field] = value;
+                this._autocompleteSuggestions[field] = [];
             },
 
             openProductDetail(id) {
@@ -346,9 +609,16 @@
 
                 this.gridOptions = {
                     columnDefs: this.getColumnDefs(),
+                    defaultColDef: { 
+                        sortable: true, resizable: true,
+                        filter: 'agTextColumnFilter',
+                        floatingFilter: true,
+                    },
                     rowModelType: "infinite",
                     cacheBlockSize: 100,
                     rowHeight: 28,
+                    headerHeight: 32,
+                    floatingFiltersHeight: 32,
                     enableCellTextSelection: true,
                     ensureDomOrder: true,
                     rowSelection: "multiple",
@@ -506,15 +776,30 @@
                     }[params.value] || { color: '#6b7280', label: params.value };
                     return `<span style="color:${cfg.color};font-weight:600">${cfg.label}</span>`;
                 };
+                const extractionRenderer = (params) => {
+                    const e = params.value;
+                    if (!e || Object.keys(e).length === 0) return '';
+                    if (e.method === 'none') return '<span class="text-[10px] text-gray-400 italic">none</span>';
+                    
+                    const terms = [];
+                    if (e.product_type) terms.push(`<span class="font-medium text-purple-600 dark:text-purple-400">${e.product_type}</span>`);
+                    if (e.model_name) terms.push(`<span>${e.model_name}</span>`);
+                    if (e.manufacturer_sku) terms.push(`<span class="text-gray-400">[${e.manufacturer_sku}]</span>`);
+                    if (e.normalized_category) terms.push(`<span class="bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 px-1 rounded text-[9px] uppercase tracking-wider">${e.normalized_category}</span>`);
+                    
+                    const title = `Type: ${e.product_type || '-'}\nModel: ${e.model_name || '-'}\nSKU: ${e.manufacturer_sku || '-'}\nCat: ${e.normalized_category || '-'}\nColor: ${e.normalized_color || '-'}\nSize: ${e.normalized_size || '-'}`;
+                    return `<div class="text-[11px] truncate flex items-center gap-1.5 h-full" title="${title}">${terms.join('')}</div>`;
+                };
 
                 if (this.currentStatus === 'unmatched') {
                     return [
-                        { headerName: "ID", field: "id", width: 55, pinned: 'left' },
+                        { headerName: "ID", field: "id", width: 75, pinned: 'left', checkboxSelection: true, headerCheckboxSelection: true },
                         { headerName: "Supplier", field: "dealer_name", width: 90, filter: true },
                         { headerName: "Brand", field: "brand", width: 100, filter: true },
                         { headerName: "Category", field: "category", width: 140, filter: true },
-                        { headerName: "Product", field: "name", flex: 1, minWidth: 220, filter: true },
-                        { headerName: "SKU", field: "sku", width: 130, filter: true },
+                        { headerName: "Product", field: "name", flex: 1, minWidth: 200, filter: true },
+                        { headerName: "AI Extracted", field: "extraction", width: 180, cellRenderer: extractionRenderer, filter: false, sortable: false },
+                        { headerName: "SKU", field: "sku", width: 120, filter: true },
                         { headerName: "Variant", field: "variant", width: 110, filter: true },
                         { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
                         { headerName: "Price ₴", field: "price_retail_uah", width: 80 },
@@ -557,8 +842,8 @@
                             return `<span style="color:${color};font-weight:600;font-size:11px">${pct}%</span>`;
                         }
                     },
-                    { headerName: "SKU", field: "sku", width: 130, filter: true },
-                    { headerName: "Supplier Product", field: "name", flex: 1, minWidth: 180, filter: true,
+                    { headerName: "SKU", field: "sku", width: 120, filter: true },
+                    { headerName: "Supplier Product", field: "name", flex: 1, minWidth: 160, filter: true,
                         cellRenderer: (params) => {
                             if (!params.value || !params.data) return '';
                             const oscarId = params.data.suggested_product && params.data.suggested_product.id;
@@ -623,6 +908,7 @@
                             return container;
                         }
                     },
+                    { headerName: "AI Extracted", field: "extraction", width: 180, cellRenderer: extractionRenderer, filter: false, sortable: false },
                     { headerName: "Variant", field: "variant", width: 110, filter: true },
                     { headerName: "Stock", field: "quantity", width: 70, cellRenderer: stockRenderer },
                     { headerName: "Price ₴", field: "price_retail_uah", width: 80 }
@@ -810,25 +1096,35 @@
                 this._aborted = false;
 
                 try {
-                    // 1. Heuristic (local)
-                    if (this.stageHeuristic) {
-                        this.runningStageType = 'heuristic';
-                        const idx = this._addLog('Попередній пошук…');
-                        const res = await this._runStageApi('heuristic');
-                        this._updateLog(idx, 'done', `Попередній пошук: ${res.message}`, res.result);
+                    // 0. Normalization (Gardener, by brand)
+                    if (this.stageNormalize) {
+                        this.runningStageType = 'normalize';
+                        const idx = this._addLog('Нормалізація (Gardener)…');
+                        const res = await this._runStageApi('normalize');
+                        this._updateLog(idx, 'done', `Нормалізація: ${res.message}`, res.result);
+                        if (this._aborted) return;
                     }
 
-                    // 2. DuckDB pipeline: export → duckdb → save (single line)
+                    // 1. Trigram Matching (DuckDB semantic): export → duckdb → save
                     if (this.stageDuckdb) {
                         this.runningStageType = 'duckdb';
-                        const idx = this._addLog('Глибокий пошук…');
-                        this._updateLog(idx, 'running', 'Глибокий пошук: експорт…');
+                        const idx = this._addLog('Trigram Matching…');
+                        this._updateLog(idx, 'running', 'Trigram Matching: експорт…');
                         await this._runStageApi('export');
-                        this._updateLog(idx, 'running', 'Глибокий пошук: аналіз…');
+                        this._updateLog(idx, 'running', 'Trigram Matching: аналіз…');
                         const duckRes = await this._runStageApi('duckdb');
-                        this._updateLog(idx, 'running', 'Глибокий пошук: збереження…');
+                        this._updateLog(idx, 'running', 'Trigram Matching: збереження…');
                         await this._runStageApi('save');
-                        this._updateLog(idx, 'done', `Глибокий пошук: ${duckRes.message}`, duckRes.result);
+                        this._updateLog(idx, 'done', `Trigram Matching: ${duckRes.message}`, duckRes.result);
+                    }
+
+                    // 2. Exact Match (Heuristic: UPC, EAN, brand+model)
+                    if (this.stageHeuristic) {
+                        this.runningStageType = 'heuristic';
+                        const idx = this._addLog('Exact Match…');
+                        const res = await this._runStageApi('heuristic');
+                        this._updateLog(idx, 'done', `Exact Match: ${res.message}`, res.result);
+                        if (this._aborted) return;
                     }
 
                     // 3. RLM AI (via Router, background)

@@ -94,6 +94,50 @@ model = model_registry.create_llm("perplexity/sonar", config=config)
 - Provider-specific imports (`from ...llm.openai import OpenAILLM`)
 - Hardcoded API key checks
 
+## Graph Registration & Model Injection Pattern
+
+To ensure graphs and models cannot be incorrectly registered, **ALL** graphs must follow the **Factory + Strict Config** pattern. Models and configuration are injected at the *graph compilation step*, never hardcoded inside nodes.
+
+### 1. Strict Configuration (Pydantic)
+Do not pass raw dictionaries to graphs. Use a Pydantic `BaseModel` to strictly validate the configuration (e.g. valid provider prefix). This makes it **impossible** to start the router with an improperly configured graph.
+
+```python
+from pydantic import BaseModel, Field
+
+class GraphConfig(BaseModel):
+    model_key: str = Field(pattern=r"^(openai|anthropic|vertex|perplexity|groq)/.+")
+    reasoning_effort: str = "none"
+    fallback_keys: list[str] = Field(default_factory=list)
+```
+
+### 2. Node Factories (Closures)
+Nodes must be created via factory functions `make_*()` so that the model config is "baked into" the node function without mutating the node signature (which must remain `def node(state): ...`).
+
+```python
+def make_normalize(model_key: str, reasoning_effort: str):
+    async def normalize(state: GraphState) -> dict:
+        # Create LLM via registry using the injected config
+        model = model_registry.create_llm(model_key)
+        # ... logic ...
+        return {"updated_state": ...}
+    return normalize
+```
+
+### 3. Graph Compilation
+The graph builder accepts the validated `GraphConfig`, instantiates the node closures, and compiles the graph:
+
+```python
+def build_my_graph(config: GraphConfig):
+    # Fails fast here if the config was invalid
+    
+    node_a = make_node_a(model_key=config.model_key)
+    
+    graph = StateGraph(MyState)
+    graph.add_node("node_a", node_a)
+    # ... edges ...
+    return graph.compile()
+```
+
 ## Plugin System
 
 Manifest-based plugin system in `core/plugins.py`:

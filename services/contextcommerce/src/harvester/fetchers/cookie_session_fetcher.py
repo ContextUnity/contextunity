@@ -12,18 +12,17 @@ Config keys:
     extract_format: str - file type to extract from ZIP ("xls", "xml", etc.)
 """
 
-import logging
-import os
 import zipfile
 from pathlib import Path
 from typing import Optional
 
 import requests
+from contextcore import get_context_unit_logger
 
 from src.harvester.base import BaseFetcher
 from src.harvester.registry import Registry
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 
 @Registry.register_fetcher("cookie_session")
@@ -45,7 +44,8 @@ class CookieSessionFetcher(BaseFetcher):
         # Try Dealer DB credential first, then env var
         cookie_value = self._get_cookie_from_db(dealer_code)
         if not cookie_value:
-            cookie_value = os.getenv(cookie_env, "")
+            from django.conf import settings
+        cookie_value = getattr(settings, cookie_env, "")
         if not cookie_value:
             raise ValueError(
                 f"Session cookie not configured. Set {cookie_env} environment variable "

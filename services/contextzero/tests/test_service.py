@@ -30,7 +30,6 @@ def _make_request(payload: dict) -> context_unit_pb2.ContextUnit:
 
     unit = ContextUnit(
         payload=payload,
-        provenance=["test:zero_service"],
     )
     return unit.to_protobuf(context_unit_pb2)
 

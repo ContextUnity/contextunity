@@ -2,14 +2,14 @@
 Code generation orchestrator for parsing Pipeline models into code.
 """
 
-import logging
 from typing import Dict
 
+from contextcore import get_context_unit_logger
 from jinja2 import DictLoader, Environment
 
 from .parser import Pipeline, Stage
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 # Basic Jinja templates for code generation
 TEMPLATES = {
@@ -66,7 +66,7 @@ async def {{ stage.name }}_activity(tenant_id: str, input_data: Any) -> Any:
     import httpx
     import os
 
-    router_url = os.getenv("CONTEXT_ROUTER_URL", "http://localhost:8000")
+    router_url = os.getenv("CONTEXTROUTER_GRPC_URL", "http://localhost:8000")
 
     payload = {
         "agent_id": "{{ graph }}",
@@ -107,7 +107,7 @@ import logging
 from typing import Any
 from temporalio import activity
 
-logger = logging.getLogger(__name__)
+logger = get_context_unit_logger(__name__)
 
 {% for source in activity_sources %}
 {{ source }}

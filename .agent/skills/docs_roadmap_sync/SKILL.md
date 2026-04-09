@@ -9,7 +9,7 @@ This skill defines the strict procedure for synchronizing the public-facing docu
 
 ## ⚠️ Core Philosophy
 - **No Hallucinations**: You must NEVER guess or assume stack choices (e.g., do not add "Tailwind CSS" or "REST APIs" if it is not explicitly written in the `.md` plan file).
-- **Public Sandbox**: Do NOT leak client-specific implementations (e.g., NSZU or internal monorepo structures) into the public ecosystem documentation. Keep it strictly focused on ContextUnity modular features.
+- **Public Sandbox**: Do NOT leak client-specific implementations (e.g., CONTEXTMED or internal monorepo structures) into the public ecosystem documentation. Keep it strictly focused on ContextUnity modular features.
 - **Single Source of Truth**: The `plans/` directory is the absolute authority for what is upcoming.
 - **Code-to-Docs Sync Requirement**: Whenever you actively write or update implementation code (`src/` files) for a service, you MUST immediately update the corresponding `{service}-fulldoc.md` (e.g. `services/contextrouter/contextrouter-fulldoc.md`) and check off or update the corresponding architectural plan in the `plans/` directory. Code and docs MUST step forward together.
 
@@ -63,7 +63,7 @@ Append the new features to this list using bullet points.
 
 ### 5. Validation Checklist
 - [ ] Did I hallucinate any CSS libraries or frameworks? (If yes, revert).
-- [ ] Did I mention private client names like NSZU? (If yes, revert).
+- [ ] Did I mention private client names like CONTEXTMED? (If yes, revert).
 - [ ] Did I update both the central `roadmap.md` AND the specific service `index.mdx`? (Must be both).
 
 ## Adhering to Astro/Starlight Configs

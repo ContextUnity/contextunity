@@ -21,4 +21,4 @@ ContextCore is the foundational library used by all services (Brain, Router, Wor
 ## 4. Implementation Status
 *   [x] **ContextToken**: Implemented and used in Worker/Gardener.
 *   [x] **Protos**: Basic definitions exist.
-*   [ ] **gRPC Stubs**: Python stubs generation needs automation/CI.
+*   [x] **gRPC Stubs**: Python stubs generation needs automation/CI. (Moved to `infra` plans)

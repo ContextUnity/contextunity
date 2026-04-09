@@ -118,6 +118,43 @@ description = "Run tests"
 run = "uv run pytest"
 MISE
 
+# ── Manifest ────────────────────────────────────────────────────
+cat > "$PROJECT_DIR/contextunity.project.yaml" <<YAML
+apiVersion: "contextunity/v1alpha1"
+kind: "ContextUnityProject"
+
+project:
+  id: "$PROJECT_NAME"
+  name: "$PROJECT_NAME"
+  tenant: "$TENANT_ID"
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: false }
+
+router:
+  graph:
+    id: "$TENANT_ID"
+    template: "sql_analytics"
+    nodes:
+      - name: "planner"
+        type: "llm"
+        model: "openai/gpt-5-mini"
+        model_secret_ref: "OPENAI_API_KEY"
+        prompt_ref: "src/chat/prompts.py::SYSTEM_PROMPT"
+        pii_masking: true
+        
+      - name: "tool_execution"
+        type: "tool"
+        tool_binding: "execute_${TENANT_ID}_sql"
+
+  tools:
+    - name: "execute_${TENANT_ID}_sql"
+      type: "sql"
+      execution: "federated"
+YAML
+
 # ── Django project package ──────────────────────────────────────
 cat > "$PROJECT_DIR/src/$PROJECT_NAME/__init__.py" <<PY
 PY
@@ -215,10 +252,10 @@ PY
 cat > "$PROJECT_DIR/src/chat/__init__.py" <<PY
 PY
 
+# ── chat/apps.py ────────────────────────────────────────────────
 cat > "$PROJECT_DIR/src/chat/apps.py" <<PY
 import logging
 import os
-import threading
 
 from django.apps import AppConfig
 
@@ -230,77 +267,30 @@ class ChatConfig(AppConfig):
     name = "chat"
 
     def ready(self):
-        if os.environ.get("RUN_MAIN") != "true":
+        # Dev: only in autoreload child.
+        is_dev_child = os.environ.get("RUN_MAIN") == "true"
+        # Gunicorn: single worker lock would be needed here in prod
+        is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
+        if not is_gunicorn and not is_dev_child:
             return
-        if not os.environ.get("CONTEXTROUTER_URL"):
-            logger.info("CONTEXTROUTER_URL not set — skipping registration")
-            return
-        threading.Thread(target=self._register, daemon=True).start()
 
-    def _register(self):
-        import uuid
-
-        router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
-        database_url = os.environ.get("DATABASE_URL", "")
+        from django.conf import settings
+        from contextcore.sdk.bootstrap import register_and_start
+        from .prompts import SYSTEM_PROMPT
+        
+        # In a real app with tools, define a tool_handler here
+        # def dummy_handler(tool_name, args, ctx): return {}
 
         try:
-            import grpc
-            from contextcore import context_unit_pb2, router_pb2_grpc
-            from contextcore.tokens import ContextToken
-            from contextcore.token_utils import create_grpc_metadata_with_token
-        except ImportError:
-            logger.warning("contextcore not installed — run: uv sync --extra ai")
-            return
-
-        from .prompts import DB_SCHEMA, SYSTEM_PROMPT
-
-        token = ContextToken(
-            token_id="$PROJECT_NAME-service",
-            permissions=("tools:register:$TENANT_ID",),
-            allowed_tenants=("$TENANT_ID",),
-        )
-        metadata = create_grpc_metadata_with_token(token)
-
-        payload = {
-            "project_id": "$TENANT_ID",
-            "tools": [{
-                "name": "execute_${TENANT_ID}_sql",
-                "type": "sql",
-                "description": "Execute read-only SQL against $PROJECT_NAME database.",
-                "config": {
-                    "database_url": database_url,
-                    "schema_description": DB_SCHEMA,
-                    "read_only": True,
-                    "max_rows": 500,
-                    "statement_timeout_ms": 5000,
+            register_and_start(
+                manifest_path=str(settings.BASE_DIR.parent / "contextunity.project.yaml"),
+                prompt_map={
+                    "src/chat/prompts.py::SYSTEM_PROMPT": SYSTEM_PROMPT,
                 },
-            }],
-            "graph": {
-                "name": "$TENANT_ID",
-                "template": "sql_analytics",
-                "config": {
-                    "planner_prompt": SYSTEM_PROMPT,
-                    "tool_bindings": ["execute_${TENANT_ID}_sql"],
-                    "max_retries": 2,
-                },
-            },
-        }
-
-        try:
-            channel = grpc.insecure_channel(router_url)
-            grpc.channel_ready_future(channel).result(timeout=10)
-            stub = router_pb2_grpc.RouterServiceStub(channel)
-
-            unit = context_unit_pb2.ContextUnit()
-            unit.unit_id = uuid.uuid4().hex
-            unit.payload.update(payload)
-            unit.security.write.append("tools:register")
-
-            response = stub.RegisterTools(unit, metadata=metadata)
-            logger.info("✅ Registered with Router: %s", dict(response.payload))
-            channel.close()
+                background=True
+            )
         except Exception as e:
-            logger.warning("Router registration failed: %s", e)
+            logger.warning("Router bootstrap skipped/failed: %s", e)
 PY
 
 cat > "$PROJECT_DIR/src/chat/prompts.py" <<PY
@@ -324,16 +314,16 @@ Rules:
 """
 PY
 
+# ── chat/views.py ────────────────────────────────────────────────
 cat > "$PROJECT_DIR/src/chat/views.py" <<PY
 import json
 import logging
-import os
-import uuid
 
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
@@ -356,51 +346,23 @@ def chat_send(request):
     messages.append({"role": "user", "content": message})
 
     try:
-        response_text = _call_router(messages)
+        user_id = str(request.user.id) if request.user.is_authenticated else "anonymous"
+        from contextcore.sdk.clients.router import SyncRouterClient
+        with SyncRouterClient() as client:
+            res, _ = client.execute_agent(
+                graph_name="$TENANT_ID",
+                payload={"messages": messages},
+                metadata={"caller_user": user_id}
+            )
+        
+        # simple parsing of agent output format
+        out_messages = res.get("messages", [])
+        response_text = out_messages[-1].get("content", "No response") if out_messages else "No response"
     except Exception:
         logger.exception("Router call failed")
         response_text = "⚠️ Router connection error"
 
     return JsonResponse({"response": response_text, "message": message})
-
-
-def _call_router(messages: list[dict]) -> str:
-    import grpc
-    from contextcore import context_unit_pb2, router_pb2_grpc
-    from contextcore.tokens import ContextToken
-    from contextcore.token_utils import create_grpc_metadata_with_token
-    from google.protobuf.json_format import MessageToDict
-
-    router_url = os.environ.get("CONTEXTROUTER_URL", "localhost:50050")
-    channel = grpc.insecure_channel(router_url)
-    stub = router_pb2_grpc.RouterServiceStub(channel)
-
-    token = ContextToken(
-        token_id="$PROJECT_NAME-service",
-        permissions=("dispatcher:execute", "tool:execute_${TENANT_ID}_sql", "brain:read"),
-        allowed_tenants=("$TENANT_ID",),
-    )
-    metadata = create_grpc_metadata_with_token(token)
-
-    unit = context_unit_pb2.ContextUnit()
-    unit.unit_id = uuid.uuid4().hex
-    unit.payload.update({
-        "tenant_id": "$TENANT_ID",
-        "messages": messages,
-        "allowed_tools": ["execute_${TENANT_ID}_sql", "execute_${TENANT_ID}_sql_validate"],
-        "model_key": os.environ.get("OPENAI_MODEL", "openai/gpt-5-mini"),
-    })
-    unit.security.read.append("dispatcher:execute")
-
-    try:
-        response = stub.ExecuteDispatcher(unit, metadata=metadata, timeout=180)
-        result = MessageToDict(response.payload)
-        resp_messages = result.get("messages", [])
-        if resp_messages:
-            return resp_messages[-1].get("content", "No response")
-        return "No response"
-    finally:
-        channel.close()
 PY
 
 cat > "$PROJECT_DIR/src/chat/urls.py" <<PY

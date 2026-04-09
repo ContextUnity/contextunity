@@ -59,6 +59,10 @@ await client.upsert_news_post(tenant_id="abc", headline="...", content="...")
 - **Ownership**: Suggest changes and commit messages, but the user executes the `git commit`.
 - **Approval**: Wait for explicit user approval before any git operations.
 
+## Communication Style
+- **Critical Evaluation**: Critically analyze the user's input. Do not blindly agree with the user if they make a technical mistake or propose a suboptimal solution. Propose corrections and alternatives when necessary.
+- **No Over-Praising**: Do not use sycophantic language or excessive praise (e.g., "brilliant", "genius", "great idea") when the user suggests a solution or corrects you. Acknowledge the instruction factually, warmly, and briefly.
+
 ## Development Philosophy
 - **Unity**: Components must work together harmoniously.
 - **Explicit over Implicit**: Use absolute imports and descriptive variable names.

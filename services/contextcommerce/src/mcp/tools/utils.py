@@ -6,9 +6,9 @@ Helper for optional MCP context logging and safe field access.
 
 from __future__ import annotations
 
-import logging
+from contextcore import get_context_unit_logger
 
-logger = logging.getLogger("mcp.tools")
+logger = get_context_unit_logger("mcp.tools")
 
 
 async def log_info(message: str) -> None:
