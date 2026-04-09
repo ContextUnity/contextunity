@@ -7,19 +7,23 @@ echo "Checking tmux sessions..."
 # Tabs by number of folders in Projects/cu-projects
 if ! tmux has-session -t CU-PROJECTS 2>/dev/null; then
     echo "Creating CU-PROJECTS session..."
-    cd ~/Projects/cu-projects || exit 1
-    first=true
-    for dir in */ ; do
-        # Ignore empty or non-directories
-        [ -d "$dir" ] || continue
-        dir=${dir%/}
-        if [ "$first" = true ]; then
-            tmux new-session -d -s CU-PROJECTS -n "$dir" -c "$PWD/$dir"
-            first=false
-        else
-            tmux new-window -t CU-PROJECTS -n "$dir" -c "$PWD/$dir"
-        fi
-    done
+    PROJ_DIR="$HOME/Projects/cu-projects"
+    if [ -d "$PROJ_DIR" ]; then
+        cd "$PROJ_DIR" || exit 1
+        first=true
+        for dir in */ ; do
+            [ -d "$dir" ] || continue
+            dir=${dir%/}
+            if [ "$first" = true ]; then
+                tmux new-session -d -s CU-PROJECTS -n "$dir" -c "$PWD/$dir"
+                first=false
+            else
+                tmux new-window -t CU-PROJECTS -n "$dir" -c "$PWD/$dir"
+            fi
+        done
+    else
+        echo "Directory $PROJ_DIR not found!"
+    fi
 else
     echo "Session CU-PROJECTS already exists."
 fi
@@ -28,20 +32,30 @@ fi
 # Tabs for contextunity/services/* -> cd into each and run "mise run <service>"
 if ! tmux has-session -t CU-DEV 2>/dev/null; then
     echo "Creating CU-DEV session..."
-    cd ~/Projects/contextunity/services || exit 1
-    first=true
-    for dir in */ ; do
-        [ -d "$dir" ] || continue
-        dir=${dir%/}
-        if [ "$first" = true ]; then
-            tmux new-session -d -s CU-DEV -n "$dir" -c "$PWD/$dir"
-            first=false
-        else
-            tmux new-window -t CU-DEV -n "$dir" -c "$PWD/$dir"
-        fi
-        # Run mise run <service> in the tab
-        tmux send-keys -t CU-DEV:"$dir" "mise run $dir" C-m
-    done
+    DEV_DIR="$HOME/Projects/contextunity/services"
+    if [ -d "$DEV_DIR" ]; then
+        cd "$DEV_DIR" || exit 1
+        first=true
+        for dir in */ ; do
+            [ -d "$dir" ] || continue
+            dir=${dir%/}
+            if [ "$first" = true ]; then
+                tmux new-session -d -s CU-DEV -n "$dir" -c "$PWD/$dir"
+                first=false
+            else
+                tmux new-window -t CU-DEV -n "$dir" -c "$PWD/$dir"
+            fi
+            
+            # Check if mise task exists for this directory name
+            if mise tasks | grep -q "^$dir "; then
+                tmux send-keys -t CU-DEV:"$dir" "mise run $dir" C-m
+            else
+                echo "No specific mise task '$dir' found for $dir"
+            fi
+        done
+    else
+        echo "Directory $DEV_DIR not found!"
+    fi
 else
     echo "Session CU-DEV already exists."
 fi
@@ -68,6 +82,9 @@ if ! tmux has-session -t CU-STAGE 2>/dev/null; then
         # SSH into the host
         tmux send-keys -t CU-STAGE:"$host" "ssh $host" C-m
     done
+    if [ "$first" = true ]; then
+        echo "No cu-* SSH hosts found in config."
+    fi
 else
     echo "Session CU-STAGE already exists."
 fi
