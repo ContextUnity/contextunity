@@ -65,7 +65,7 @@ INSTALLED_APPS = [
     "django_filters",
     # Project apps
     "cu.view",
-    "dashboard",
+    "cu.view.dashboard",
 ]
 
 SITE_ID = 1
