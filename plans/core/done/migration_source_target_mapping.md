@@ -6,16 +6,16 @@ Canonical mapping from `cu` (and related repos) to `contextunity` and `cu-projec
 
 | cu (root) | contextunity |
 |-----------|--------------|
-| `contextcore/` | `services/contextcore/` |
-| `contextbrain/` | `services/contextbrain/` |
-| `contextrouter/` | `services/contextrouter/` |
-| `contextworker/` | `services/contextworker/` |
-| `contextcommerce/` | `services/contextcommerce/` |
-| `contextview/` | `services/contextview/` |
-| `contextshield/` | `services/contextshield/` |
-| `contextspatial/` | `services/contextspatial/` |
-| `contextworkshop/` | `services/contextworkshop/` |
-| `contextzero/` | `services/contextzero/` (stub in cu) |
+| `cu.core/` | `services/core/` |
+| `cu.brain/` | `services/brain/` |
+| `cu.router/` | `services/router/` |
+| `cu.worker/` | `services/worker/` |
+| `cu.commerce/` | `packages/commerce/` |
+| `cu.view/` | `services/view/` |
+| `cu.shield/` | `services/shield/` |
+| `cu.spatial/` | `services/spatial/` |
+| `cu.workshop/` | `services/workshop/` |
+| `cu.zero/` | `services/zero/` (stub in cu) |
 
 ## Docs and plans
 
@@ -47,7 +47,7 @@ Paths inside scripts: `$CU_ROOT` = repo root; services under `$CU_ROOT/services/
 | `cu/projects/values_in_action/` | `cu-projects/values_in_action/` |
 | `cu/projects/ethical_stylist/` | `cu-projects/ethical_stylist/` |
 | `cu/projects/medical_analyst/` | `cu-projects/medical_analyst/` |
-| `cu/projects/contextzero/` | `cu-projects/contextzero/` |
+| `cu/projects/cu.zero/` | `cu-projects/cu.zero/` |
 
 (Adjust project names in cu-projects to match actual layout; full mirror = same names and content.)
 

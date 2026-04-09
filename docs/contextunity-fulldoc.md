@@ -6,18 +6,18 @@
 ---
 
 
-<!-- START: contextbrain -->
-# ContextBrain — Full Documentation
+<!-- START: cu.brain -->
+# cu.brain — Full Documentation
 
 **The Smart Memory of ContextUnity**
 
-ContextBrain is the semantic knowledge store. It provides vector search, knowledge graph traversal, taxonomy management, and entity resolution. All services rely on Brain for persistent, queryable intelligence.
+cu.brain is the semantic knowledge store. It provides vector search, knowledge graph traversal, taxonomy management, and entity resolution. All services rely on Brain for persistent, queryable intelligence.
 
 ---
 
 ## Overview
 
-ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It stores knowledge as vectors and graphs, enabling semantic search, entity relationships, and taxonomy hierarchies.
+cu.brain acts as the centralized memory for the ContextUnity ecosystem. It stores knowledge as vectors and graphs, enabling semantic search, entity relationships, and taxonomy hierarchies.
 
 ### Key Responsibilities
 
@@ -35,7 +35,7 @@ ContextBrain acts as the centralized memory for the ContextUnity ecosystem. It s
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│                              ContextBrain                                   │
+│                              cu.brain                                   │
 ├────────────────────────────────────────────────────────────────────────────┤
 │                                                                            │
 │  service/                        storage/postgres/                         │
@@ -160,7 +160,7 @@ CREATE INDEX ON taxonomy_nodes USING GIST (path);
 
 ## gRPC Interface
 
-Defined in `contextcore/protos/brain.proto`:
+Defined in `cu.core/protos/brain.proto`:
 
 ### Service Definition
 
@@ -187,7 +187,7 @@ service BrainService {
 ### Python Client
 
 ```python
-from contextcore import BrainClient
+from cu.core import BrainClient
 
 client = BrainClient(host="localhost:50051")
 
@@ -215,7 +215,7 @@ Brain uses structured error codes for gRPC responses:
 #### Using Error Decorators
 
 ```python
-from contextbrain.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from cu.brain.core.exceptions import grpc_error_handler, grpc_stream_error_handler
 
 # For unary methods
 @grpc_error_handler
@@ -290,10 +290,10 @@ interceptors = [
 ### Handler-Level Authorization
 
 Handlers use `validate_token_for_read/write()` which delegates to
-the canonical `authorize()` engine from `contextcore.authz`:
+the canonical `authorize()` engine from `cu.core.authz`:
 
 ```python
-from contextbrain.service.helpers import validate_token_for_read
+from cu.brain.service.helpers import validate_token_for_read
 
 async def Search(self, request, context):
     token = validate_token_for_read(context, params.tenant_id)
@@ -354,7 +354,7 @@ Redis stays entirely in Router for compute state:
 ### Pipeline Configuration
 
 ```python
-from contextbrain.ingestion import IngestPipeline
+from cu.brain.ingestion import IngestPipeline
 
 pipeline = IngestPipeline(
     source="file:///path/to/docs",
@@ -414,7 +414,7 @@ Query text → sha256 hash → cache key
 ### Usage
 
 ```python
-from contextbrain.service.embedders import get_embedding_cache
+from cu.brain.service.embedders import get_embedding_cache
 
 cache = get_embedding_cache()
 print(cache.stats)  # {'hits': 45, 'misses': 5, 'hit_rate': '90%', ...}
@@ -445,7 +445,7 @@ Documents are automatically classified against 12 predefined labels:
 Custom labels can be provided:
 
 ```python
-from contextbrain.service.nlp import NLPEnricher
+from cu.brain.service.nlp import NLPEnricher
 
 enricher = NLPEnricher(category_labels=["finance", "healthcare", "legal"])
 result = enricher.enrich("Patient records must comply with HIPAA regulations.")
@@ -471,7 +471,7 @@ NLP libraries are optional:
 
 ```bash
 # Install NLP support
-uv pip install contextbrain[nlp]
+uv pip install cu.brain[nlp]
 
 # Download spaCy model
 uv run python -m spacy download en_core_web_sm
@@ -500,7 +500,7 @@ Taxonomy definitions are stored in Brain and synced from Commerce:
 mise run taxonomy_sync
 
 # Direct Python
-from contextbrain.storage.postgres import TaxonomyStore
+from cu.brain.storage.postgres import TaxonomyStore
 store = TaxonomyStore(connection)
 await store.sync_from_yaml("metadata/taxonomy.yaml")
 ```
@@ -534,7 +534,7 @@ REDIS_URL="redis://localhost:6379/0"  # Optional, fallback: in-memory cache
 ### Config Class
 
 ```python
-from contextbrain.core import get_core_config
+from cu.brain.core import get_core_config
 
 config = get_core_config()
 # Access: config.database_url, config.port, config.postgres.vector_dim
@@ -552,7 +552,7 @@ config = get_core_config()
 uv run python scripts/init_db.py
 
 # Run gRPC server
-uv run python -m contextbrain
+uv run python -m cu.brain
 
 # Run migrations
 uv run alembic upgrade head
@@ -565,7 +565,7 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY . .
 RUN pip install -e ".[all]"
-CMD ["python", "-m", "contextbrain"]
+CMD ["python", "-m", "cu.brain"]
 ```
 
 ---
@@ -577,10 +577,10 @@ CMD ["python", "-m", "contextbrain"]
 mise run db_shell
 
 # Run ingestion
-uv run python -m contextbrain.ingest --source file://docs/
+uv run python -m cu.brain.ingest --source file://docs/
 
 # Test search
-uv run python -c "from contextbrain import search; print(search('query'))"
+uv run python -c "from cu.brain import search; print(search('query'))"
 ```
 
 ---
@@ -595,7 +595,7 @@ uv run pytest
 uv run pytest -m integration
 
 # Coverage
-uv run pytest --cov=contextbrain
+uv run pytest --cov=cu.brain
 ```
 
 ---
@@ -626,26 +626,26 @@ uv run pytest --cov=contextbrain
 | `payloads.py` | Pydantic validation models |
 | `core/config/main.py` | Configuration management (`redis_url`, embeddings, etc.) |
 | `core/config/security.py` | Security policies (permissions) |
-| `core/tokens.py` | Legacy AccessManager (delegating to contextcore.authz) |
+| `core/tokens.py` | Legacy AccessManager (delegating to cu.core.authz) |
 
 ---
 
 ## Integration Points
 
-### With ContextRouter
+### With cu.router
 
 ```python
 # Router uses BrainProvider
-from contextrouter.modules.providers.storage import BrainProvider
+from cu.router.modules.providers.storage import BrainProvider
 brain = BrainProvider(config)
 results = await brain.search(query)
 ```
 
-### With ContextCommerce
+### With cu.commerce
 
 ```python
 # Commerce syncs taxonomy
-from contextcommerce.management.commands import taxonomy_sync
+from cu.commerce.management.commands import taxonomy_sync
 # Pushes YAML definitions to Brain
 ```
 
@@ -665,7 +665,7 @@ from contextcommerce.management.commands import taxonomy_sync
 
 ---
 
-## Migrated Service Notes (from retired `services/contextbrain/docs/`)
+## Migrated Service Notes (from retired `services/brain/docs/`)
 
 - **Multi-service operation**: Brain is intended to serve multiple clients concurrently with tenant isolation.
 - **gRPC migration status tracking**: endpoint parity, security boundary checks, and client compatibility should be part of release readiness.
@@ -676,9 +676,9 @@ from contextcommerce.management.commands import taxonomy_sync
 
 ## Links
 
-- **Documentation**: https://contextbrain.dev
-- **Repository**: https://github.com/ContextUnity/contextbrain
-- **Schema Reference**: https://contextbrain.dev/reference/schema/
+- **Documentation**: https://cu.brain.dev
+- **Repository**: https://github.com/ContextUnity/cu.brain
+- **Schema Reference**: https://cu.brain.dev/reference/schema/
 
 ---
 
@@ -687,7 +687,7 @@ from contextcommerce.management.commands import taxonomy_sync
 
 ---
 
-## Component Docs: services/contextbrain/src/contextbrain/ingestion/rag/README.md
+## Component Docs: services/brain/src/cu.brain/ingestion/rag/README.md
 
 # RAG Ingestion Pipeline
 
@@ -730,7 +730,7 @@ flowchart TD
 
 ## CLI
 
-All commands are under `contextbrain ingest ...`.
+All commands are under `cu.brain ingest ...`.
 
 - `preprocess`: Raw → CleanText
 - `persona`: CleanText → `persona.txt` (optional; controlled by `[persona].enabled`)
@@ -836,17 +836,17 @@ Each plugin implements:
 Configuration is loaded from `settings.toml` (see `settings.toml.example`).
 
 Environment variables:
-- `CONTEXTBRAIN_CONFIG_PATH`: Direct path to config file
-- `CONTEXTBRAIN_ASSETS_PATH`: Path to assets folder (config = `{assets}/settings.toml`)
+- `CU_BRAIN_CONFIG_PATH`: Direct path to config file
+- `CU_BRAIN_ASSETS_PATH`: Path to assets folder (config = `{assets}/settings.toml`)
 
-Priority: `CONTEXTBRAIN_CONFIG_PATH` > `CONTEXTBRAIN_ASSETS_PATH` > package default
+Priority: `CU_BRAIN_CONFIG_PATH` > `CU_BRAIN_ASSETS_PATH` > package default
 
 ## Usage
 
 ### Short imports
 
 ```python
-from contextbrain.modules.ingestion.rag import (
+from cu.brain.modules.ingestion.rag import (
     load_config,
     get_assets_paths,
     preprocess_to_clean_text,
@@ -863,7 +863,7 @@ from contextbrain.modules.ingestion.rag import (
 ### Programmatic usage
 
 ```python
-from contextrouter.modules.ingestion.rag import load_config, preprocess_to_clean_text
+from cu.router.modules.ingestion.rag import load_config, preprocess_to_clean_text
 
 cfg = load_config()
 preprocess_to_clean_text(config=cfg, only_types=["book", "video"], overwrite=True)
@@ -883,18 +883,18 @@ The RAG ingestion engine (`modules/ingestion/rag/`) contains:
 - Knowledge graph construction
 - Shadow record enrichment
 
-All data flows through `ContextUnit` (from `contextcore`) for provenance tracking and security.
+All data flows through `ContextUnit` (from `cu.core`) for provenance tracking and security.
 
 
 
 ---
 
-<!-- END: contextbrain -->
+<!-- END: cu.brain -->
 
 ---
 
-<!-- START: contextcommerce -->
-# ContextCommerce — Full Documentation
+<!-- START: cu.commerce -->
+# cu.commerce — Full Documentation
 
 **Domain Platform of ContextUnity** — Product catalog, supplier ingestion, enrichment, matching, and taxonomy management for e-commerce operations.
 
@@ -902,7 +902,7 @@ All data flows through `ContextUnit` (from `contextcore`) for provenance trackin
 
 ## Overview
 
-ContextCommerce provides the commerce domain surface for ContextUnity:
+cu.commerce provides the commerce domain surface for ContextUnity:
 
 1. **Catalog and PIM** — Product/category CRUD, admin UI, editorial workflows
 2. **Harvester Pipelines** — Supplier data ingestion via pluggable fetchers and transformers
@@ -941,7 +941,7 @@ src/
 │   └── templates/            ← PIM templates
 │
 ├── mcp/                      ← MCP Server (FastMCP)
-│   ├── server.py             ← FastMCP "ContextCommerce" entry
+│   ├── server.py             ← FastMCP "cu.commerce" entry
 │   └── tools/
 │       ├── products.py       ← search_products, get_product, update_product, update_product_price, get_catalog_stats
 │       ├── suppliers.py      ← search_dealer_products, get_dealer_product, list_dealers, list_unmatched_products
@@ -1125,10 +1125,10 @@ Background processing via Huey + Redis (`python manage.py run_huey`):
 
 | Service | Role | Integration |
 |---------|------|-------------|
-| **ContextRouter** | AI orchestration | Calls enrichment/matching tools |
-| **ContextWorker** | Workflow execution | Registers harvest workflows |
-| **ContextBrain** | Knowledge storage | Taxonomy, product vectors via gRPC |
-| **ContextCore** | Type system | ContextUnit/ContextToken contracts |
+| **cu.router** | AI orchestration | Calls enrichment/matching tools |
+| **cu.worker** | Workflow execution | Registers harvest workflows |
+| **cu.brain** | Knowledge storage | Taxonomy, product vectors via gRPC |
+| **cu.core** | Type system | ContextUnit/ContextToken contracts |
 
 ---
 
@@ -1153,7 +1153,7 @@ Background processing via Huey + Redis (`python manage.py run_huey`):
 
 ---
 
-## Component Docs: services/contextcommerce/src/harvester/README.md
+## Component Docs: packages/commerce/src/harvester/README.md
 
 # harvester module
 
@@ -1171,9 +1171,9 @@ Project-specific connector behavior should be implemented in project repositorie
 
 ---
 
-## Component Docs: services/contextcommerce/src/mcp/README.md
+## Component Docs: packages/commerce/src/mcp/README.md
 
-# ContextCommerce MCP Server
+# cu.commerce MCP Server
 
 Product catalog operations exposed via [Model Context Protocol](https://modelcontextprotocol.io/) (MCP)
 for AI assistants (Antigravity, Cursor, Claude Desktop).
@@ -1243,7 +1243,7 @@ src/mcp/
 |------|------|-------------|
 | `get_enrichment_status` | query | Check enrichment tasks and results |
 | `list_enrichment_queue` | query | Products pending enrichment |
-| `enrich_product_description` | mutate | Generate description via LLM (ContextRouter) |
+| `enrich_product_description` | mutate | Generate description via LLM (cu.router) |
 | `get_taxonomy_tree` | query | Browse category hierarchy |
 
 ## Client Configuration
@@ -1255,10 +1255,10 @@ Config file: `~/.gemini/antigravity/mcp_config.json`
 ```json
 {
     "mcpServers": {
-        "contextcommerce": {
+        "cu.commerce": {
             "command": "uv",
             "args": ["run", "python", "-m", "src.mcp.server"],
-            "cwd": "/home/oleksii/Projects/cu/contextcommerce"
+            "cwd": "/home/oleksii/Projects/cu/cu.commerce"
         }
     }
 }
@@ -1271,10 +1271,10 @@ Add to your MCP client settings:
 ```json
 {
     "mcpServers": {
-        "contextcommerce": {
+        "cu.commerce": {
             "command": "uv",
             "args": ["run", "python", "-m", "src.mcp.server"],
-            "cwd": "/path/to/contextcommerce"
+            "cwd": "/path/to/cu.commerce"
         }
     }
 }
@@ -1330,12 +1330,12 @@ When FastMCP 3.0 reaches stable:
 
 ---
 
-<!-- END: contextcommerce -->
+<!-- END: cu.commerce -->
 
 ---
 
-<!-- START: contextcore -->
-# ContextCore — Full Documentation
+<!-- START: cu.core -->
+# cu.core — Full Documentation
 
 **The Kernel of ContextUnity** — shared type system, gRPC contracts, ContextUnit protocol, security infrastructure, and service discovery for the entire service mesh.
 
@@ -1343,7 +1343,7 @@ When FastMCP 3.0 reaches stable:
 
 ## Overview
 
-ContextCore is the "source of truth" for the entire ecosystem. Every service depends on it for:
+cu.core is the "source of truth" for the entire ecosystem. Every service depends on it for:
 - **ContextUnit** — Atomic data exchange format with provenance
 - **ContextToken** — Capability-based security tokens
 - **gRPC Contracts** — Proto definitions for all 8 services (via ContextUnit envelope)
@@ -1365,7 +1365,7 @@ ContextCore is the "source of truth" for the entire ecosystem. Every service dep
 ## Architecture
 
 ```
-src/contextcore/
+src/cu.core/
 ├── manifest/                ← Declarative Layer (project manifest)
 │   ├── models.py            ← ContextUnityProject Pydantic schema
 │   ├── generators.py        ← ArtifactGenerator (manifest → service bundles)
@@ -1447,7 +1447,7 @@ The atomic unit of data exchange. Every piece of data flowing through ContextUni
 ### Structure
 
 ```python
-from contextcore import ContextUnit, SecurityScopes, UnitMetrics
+from cu.core import ContextUnit, SecurityScopes, UnitMetrics
 from uuid import uuid4
 
 unit = ContextUnit(
@@ -1488,8 +1488,8 @@ All gRPC services use ContextUnit as the envelope:
 
 ```protobuf
 // Every RPC uses ContextUnit as input and output
-rpc Search(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-rpc Upsert(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc Search(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+rpc Upsert(cu.core.ContextUnit) returns (cu.core.ContextUnit);
 ```
 
 The `payload` dict carries operation-specific data. This unifies the protocol across all services.
@@ -1501,7 +1501,7 @@ The `payload` dict carries operation-specific data. This unifies the protocol ac
 Capability-based access control tokens.
 
 ```python
-from contextcore import ContextToken, TokenBuilder
+from cu.core import ContextToken, TokenBuilder
 
 # Create token with permissions
 token = ContextToken(
@@ -1542,7 +1542,7 @@ if token.can_read(unit.security):
 
 Permissions follow the canonical pattern: `{domain}:{action}`
 
-Defined in `contextcore.permissions.Permissions`:
+Defined in `cu.core.permissions.Permissions`:
 
 | Constant | Value | Description |
 |----------|-------|-------------|
@@ -1561,7 +1561,7 @@ Defined in `contextcore.permissions.Permissions`:
 #### Dynamic Builders
 
 ```python
-from contextcore.permissions import Permissions
+from cu.core.permissions import Permissions
 
 Permissions.tool("sql")            # "tool:sql"
 Permissions.tool("sql", "read")    # "tool:sql:read"
@@ -1572,7 +1572,7 @@ Permissions.service("brain", "read") # "brain:read"
 #### Access Checking Helpers
 
 ```python
-from contextcore.permissions import (
+from cu.core.permissions import (
     has_tool_access, has_graph_access,
     extract_tool_names, check_tool_scope,
 )
@@ -1592,7 +1592,7 @@ check_tool_scope(perms, "sql", "write")             # "safe" | "confirm" | "deny
 All authorization decisions go through a single `authorize()` function:
 
 ```python
-from contextcore.authz import authorize, get_auth_context, VerifiedAuthContext
+from cu.core.authz import authorize, get_auth_context, VerifiedAuthContext
 
 # In gRPC handler — get verified context from interceptor
 auth_ctx = get_auth_context()
@@ -1622,7 +1622,7 @@ Base interceptor class used by every gRPC service. Maps RPC methods
 to required permissions and creates `VerifiedAuthContext`:
 
 ```python
-from contextcore.security import ServicePermissionInterceptor
+from cu.core.security import ServicePermissionInterceptor
 
 class BrainPermissionInterceptor(ServicePermissionInterceptor):
     def __init__(self, *, shield_url: str = ""):
@@ -1649,7 +1649,7 @@ RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
 Centralized token extraction and forwarding for cross-service calls:
 
 ```python
-from contextcore import (
+from cu.core import (
     extract_token_from_grpc_metadata,
     create_grpc_metadata_with_token,
     extract_token_from_http_request,
@@ -1675,7 +1675,7 @@ interceptor = TokenMetadataInterceptor(token)
 
 Defines the `AuthBackend` protocol. Security is always on — auto-detected during bootstrap:
 
-- `SessionTokenBackend` (Enterprise, Shield-signed): Used if `services.shield.enabled` is `true` in manifest and `CONTEXTSHIELD_GRPC_URL` is set.
+- `SessionTokenBackend` (Enterprise, Shield-signed): Used if `services.shield.enabled` is `true` in manifest and `CU_SHIELD_GRPC_URL` is set.
 - `HmacBackend` (Open Source, stdlib only): Used if Shield is disabled but `CU_PROJECT_SECRET` is set.
 - `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
 - No `UnsignedBackend`. No `SIGNING_BACKEND` env var. No `SECURITY_ENFORCEMENT`.
@@ -1692,10 +1692,10 @@ Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
 4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
 5. `SecureNode` verifies the signature at runtime before LLM invocation
 6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
-7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for ContextView observability
+7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for cu.view observability
 
 ```python
-from contextcore.sdk.prompt_integrity import (
+from cu.core.sdk.prompt_integrity import (
     compute_prompt_version,  # SHA-256[:8] → "a1b2c3d4"
     sign_prompt,             # HMAC sign → "kid.payload.signature"
     verify_prompt,           # Constant-time HMAC verify → bool
@@ -1706,43 +1706,43 @@ Signing is automatic when `CU_PROJECT_SECRET` is set. No configuration needed.
 
 ### Security Utilities (`cli/mint.py`)
 
-ContextCore provides a built-in CLI for generating Master Keys and project secrets. Because `contextcore` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
+cu.core provides a built-in CLI for generating Master Keys and project secrets. Because `cu.core` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
 
 ```bash
 # Generate a new CU_PROJECT_SECRET
-python -m contextcore.cli.mint hmac
+python -m cu.core.cli.mint hmac
 
 # Generate a new SHIELD_MASTER_KEY
-python -m contextcore.cli.mint shield
+python -m cu.core.cli.mint shield
 
 # Generate a new REDIS_SECRET_KEY
-python -m contextcore.cli.mint redis
+python -m cu.core.cli.mint redis
 
 # Mint a developer token for a specific tenant
 CU_PROJECT_SECRET="your-secret-here" \
-python -m contextcore.cli.mint token \
+python -m cu.core.cli.mint token \
   --project-id "contextmed" \
   --tenant "contextmed" \
   --permissions "tools:register,tools:execute" \
   --ttl 31536000
 ```
 
-Produces a `CONTEXTUNITY_ROUTER_TOKEN` that can be loaded into client environments.
+Produces a `CU_ROUTER_TOKEN` that can be loaded into client environments.
 
 ### Administrative Commands (`cli/admin.py`)
 
-`contextcore` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
+`cu.core` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
 
 #### Project Policy Sync
-Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `ContextShield` (which persists the definitions into its authoritative database):
+Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `cu.shield` (which persists the definitions into its authoritative database):
 
 ```bash
 SHIELD_MASTER_KEY="your_vaulted_master_key" \
-CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
-uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
+CU_SHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+uv run python -m cu.core.cli.admin sync-policy /path/to/contextunity.project.yaml
 ```
 
-*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. ContextShield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
+*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. cu.shield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
 
 ---
 
@@ -1751,11 +1751,11 @@ uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project
 Redis-based service registration and discovery:
 
 ```python
-from contextcore import register_service, discover_services, ServiceInfo
+from cu.core import register_service, discover_services, ServiceInfo
 
 # Register on startup (auto-heartbeat every TTL/2)
 await register_service(
-    service="contextbrain",
+    service="cu.brain",
     port=50051,
     tenant_ids=["traverse", "pony"],
     redis_url="redis://localhost:6379",
@@ -1763,7 +1763,7 @@ await register_service(
 
 # Discover running instances
 instances: list[ServiceInfo] = discover_services(
-    service="contextbrain",
+    service="cu.brain",
     redis_url="redis://localhost:6379",
 )
 ```
@@ -1775,7 +1775,7 @@ instances: list[ServiceInfo] = discover_services(
 Unified error codes with gRPC status code mapping:
 
 ```python
-from contextcore import (
+from cu.core import (
     ContextUnityError,       # Base for all errors
     ConfigurationError,      # Bad config
     RetrievalError,          # Search/RAG failures
@@ -1794,34 +1794,34 @@ All exceptions carry a `code` field for machine-readable error identification.
 
 ## gRPC Contracts
 
-All proto definitions use `contextcore.ContextUnit` as the universal envelope type.
+All proto definitions use `cu.core.ContextUnit` as the universal envelope type.
 
 ### brain.proto (17 RPCs)
 
 ```protobuf
 service BrainService {
     // Knowledge
-    rpc Search(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-    rpc GraphSearch(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc CreateKGRelation(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc Upsert(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+    rpc Search(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc GraphSearch(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc CreateKGRelation(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc Upsert(cu.core.ContextUnit) returns (cu.core.ContextUnit);
     // Memory
-    rpc QueryMemory(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-    rpc AddEpisode(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetRecentEpisodes(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-    rpc UpsertFact(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetUserFacts(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
+    rpc QueryMemory(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc AddEpisode(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetRecentEpisodes(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc UpsertFact(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetUserFacts(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
     // News
-    rpc UpsertNewsItem(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetNewsItems(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-    rpc UpsertNewsPost(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc CheckNewsPostExists(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+    rpc UpsertNewsItem(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetNewsItems(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc UpsertNewsPost(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc CheckNewsPostExists(cu.core.ContextUnit) returns (cu.core.ContextUnit);
     // Traces
-    rpc LogTrace(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetTraces(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
+    rpc LogTrace(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetTraces(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
     // Taxonomy
-    rpc UpsertTaxonomy(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetTaxonomy(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
+    rpc UpsertTaxonomy(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetTaxonomy(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
 }
 ```
 
@@ -1829,14 +1829,14 @@ service BrainService {
 
 ```protobuf
 service CommerceService {
-    rpc GetProduct(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc UpdateProduct(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetProducts(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-    rpc UpsertDealerProduct(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc UpdateEnrichment(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc TriggerHarvest(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetPendingVerifications(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
-    rpc SubmitVerification(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+    rpc GetProduct(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc UpdateProduct(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetProducts(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc UpsertDealerProduct(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc UpdateEnrichment(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc TriggerHarvest(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetPendingVerifications(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc SubmitVerification(cu.core.ContextUnit) returns (cu.core.ContextUnit);
 }
 ```
 
@@ -1844,15 +1844,15 @@ service CommerceService {
 
 ```protobuf
 service WorkerService {
-    rpc StartWorkflow(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc GetTaskStatus(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc ExecuteCode(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+    rpc StartWorkflow(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetTaskStatus(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc ExecuteCode(cu.core.ContextUnit) returns (cu.core.ContextUnit);
 }
 ```
 
 ### Additional Protos
 
-- **admin.proto** — AdminService for ContextView (agent management, traces, memory, health)
+- **admin.proto** — AdminService for cu.view (agent management, traces, memory, health)
 - **router.proto** — RouterService (dispatch, invoke graph, plugin management)
 - **shield.proto** — ShieldService (firewall check, validate token)
 - **zero.proto** — ZeroService (anonymize, deanonymize, session management)
@@ -1871,7 +1871,7 @@ service WorkerService {
 Common settings validated with Pydantic.
 
 ```python
-from contextcore import SharedConfig, LogLevel, load_shared_config_from_env
+from cu.core import SharedConfig, LogLevel, load_shared_config_from_env
 
 # Load from environment
 config = load_shared_config_from_env()
@@ -1905,7 +1905,7 @@ Security is always on — no toggle needed. Backend is auto-detected from enviro
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `CU_PROJECT_SECRET` | str | None | HMAC secret (Open Source mode) |
-| `CONTEXTSHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
+| `CU_SHIELD_GRPC_URL` | str | None | Shield endpoint (Enterprise mode) |
 | `REDIS_SECRET_KEY` | str | false | Redis encryption key (false = disabled) |
 | `READ_PERMISSION` | str | brain:read | Default read permission |
 | `WRITE_PERMISSION` | str | brain:write | Default write permission |
@@ -1917,7 +1917,7 @@ Security is always on — no toggle needed. Backend is auto-detected from enviro
 Structured logging with automatic secret redaction.
 
 ```python
-from contextcore import setup_logging, get_context_unit_logger, load_shared_config_from_env
+from cu.core import setup_logging, get_context_unit_logger, load_shared_config_from_env
 
 # Setup at application start
 config = load_shared_config_from_env()
@@ -1930,7 +1930,7 @@ logger = get_context_unit_logger(__name__)
 logger.info("Processing request", unit=context_unit)
 
 # Safe logging of sensitive data
-from contextcore import safe_log_value
+from cu.core import safe_log_value
 logger.info("User data: %s", safe_log_value(user_data))
 ```
 
@@ -1941,7 +1941,7 @@ logger.info("User data: %s", safe_log_value(user_data))
 Abstract interfaces for data transformers.
 
 ```python
-from contextcore.interfaces import BaseTransformer, Transformer
+from cu.core.interfaces import BaseTransformer, Transformer
 
 class MyTransformer(Transformer):
     name = "my_transformer"
@@ -1959,11 +1959,11 @@ class MyTransformer(Transformer):
 
 ```bash
 # Using uv (recommended)
-uv add contextcore
+uv add cu.core
 
 # Development
-git clone https://github.com/ContextUnity/contextcore.git
-cd contextcore && uv sync --dev
+git clone https://github.com/ContextUnity/cu.core.git
+cd cu.core && uv sync --dev
 ```
 
 ---
@@ -1974,7 +1974,7 @@ cd contextcore && uv sync --dev
 
 ```bash
 uv run pytest
-uv run pytest --cov=contextcore --cov-report=html
+uv run pytest --cov=cu.core --cov-report=html
 ```
 
 ### Compiling Protos
@@ -2016,8 +2016,8 @@ uv run pytest --cov=contextcore --cov-report=html
 
 ## Links
 
-- **Documentation**: https://contextcore.dev
-- **Repository**: https://github.com/ContextUnity/contextcore
+- **Documentation**: https://cu.core.dev
+- **Repository**: https://github.com/ContextUnity/cu.core
 
 ---
 
@@ -2026,22 +2026,22 @@ uv run pytest --cov=contextcore --cov-report=html
 
 ---
 
-<!-- END: contextcore -->
+<!-- END: cu.core -->
 
 ---
 
-<!-- START: contextrouter -->
-# ContextRouter — Full Documentation
+<!-- START: cu.router -->
+# cu.router — Full Documentation
 
 **The Reasoning Engine of ContextUnity**
 
-ContextRouter is the AI Gateway and Agent Orchestration layer. It hosts LangGraph-based agents, manages LLM provider routing with automatic fallback, and coordinates multi-step reasoning workflows using the ContextUnit protocol.
+cu.router is the AI Gateway and Agent Orchestration layer. It hosts LangGraph-based agents, manages LLM provider routing with automatic fallback, and coordinates multi-step reasoning workflows using the ContextUnit protocol.
 
 ---
 
 ## Overview
 
-ContextRouter sits at the center of the ContextUnity ecosystem, receiving requests from various protocols (Telegram, Web, API) and orchestrating responses through AI agents. It delegates memory operations to ContextBrain and business logic to ContextCommerce.
+cu.router sits at the center of the ContextUnity ecosystem, receiving requests from various protocols (Telegram, Web, API) and orchestrating responses through AI agents. It delegates memory operations to cu.brain and business logic to cu.commerce.
 
 ### Key Responsibilities
 
@@ -2053,10 +2053,10 @@ ContextRouter sits at the center of the ContextUnity ecosystem, receiving reques
 
 ### ContextUnit Protocol
 
-All data flowing through ContextRouter uses the ContextUnit protocol from ContextCore:
+All data flowing through cu.router uses the ContextUnit protocol from cu.core:
 
 ```python
-from contextcore import ContextUnit, ContextToken
+from cu.core import ContextUnit, ContextToken
 
 unit = ContextUnit(
     payload={"query": "What is RAG?"},
@@ -2073,7 +2073,7 @@ unit.provenance.append("step:generation")
 ## Architecture
 
 ```
-src/contextrouter/
+src/cu.router/
 ├── modules/                             ← Capability modules
 │   ├── models/
 │   │   ├── registry.py                  ← LLM provider registry, BUILTIN_LLMS
@@ -2176,21 +2176,21 @@ All modules follow the 400-Line Code Scale standard:
 
 ## Integration with ContextUnity
 
-ContextRouter is the orchestration hub that connects all ContextUnity services:
+cu.router is the orchestration hub that connects all ContextUnity services:
 
 | Service | Role | How Router Uses It |
 |---------|------|-------------------|
-| **ContextCore** | Shared types, ContextUnit, gRPC contracts | Types, tokens, protos |
-| **ContextBrain** | Knowledge storage and RAG | Search, memory, taxonomy via gRPC |
-| **ContextWorker** | Background task execution | Triggers workflows via Temporal |
-| **ContextCommerce** | E-commerce platform | Products, enrichment, matching |
+| **cu.core** | Shared types, ContextUnit, gRPC contracts | Types, tokens, protos |
+| **cu.brain** | Knowledge storage and RAG | Search, memory, taxonomy via gRPC |
+| **cu.worker** | Background task execution | Triggers workflows via Temporal |
+| **cu.commerce** | E-commerce platform | Products, enrichment, matching |
 
 ### BrainProvider
 
-All memory operations delegate to ContextBrain:
+All memory operations delegate to cu.brain:
 
 ```python
-from contextrouter.modules.providers.storage import BrainProvider
+from cu.router.modules.providers.storage import BrainProvider
 
 brain = BrainProvider(config)
 results = await brain.search("product taxonomy", limit=10)
@@ -2259,7 +2259,7 @@ start_executor_stream(router_url, database_url, "my_project")
 Singleton that tracks active project streams:
 
 ```python
-from contextrouter.service.stream_executors import get_stream_executor_manager
+from cu.router.service.stream_executors import get_stream_executor_manager
 
 manager = get_stream_executor_manager()
 
@@ -2332,8 +2332,8 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Output: Matched pairs with confidence scores
 
 **RLM Model Selection**: The matcher uses a project-scoped model configured at registration time
-in the `contextunity.project.yaml` manifest via `model_secret_ref`. The ContextCore SDK automatically
-resolves the secret from the project's environment and syncs it to ContextShield during bootstrap.
+in the `contextunity.project.yaml` manifest via `model_secret_ref`. The cu.core SDK automatically
+resolves the secret from the project's environment and syncs it to cu.shield during bootstrap.
 Router resolves the key at runtime via `shield_get_secret()`. If Shield is unavailable,
 the secret is passed inline within the execution bundle.
 
@@ -2363,7 +2363,7 @@ Multi-stage news curation pipeline:
 All LLM usage MUST go through the model registry:
 
 ```python
-from contextrouter.modules.models import model_registry
+from cu.router.modules.models import model_registry
 
 # Configuration-driven selection with fallback
 model = model_registry.get_llm_with_fallback(
@@ -2435,12 +2435,12 @@ REDIS_URL="redis://localhost:6379/0"
 REDIS_SECRET_KEY="..."
 
 # Optional gRPC overrides (Bypass discovery)
-CONTEXTBRAIN_GRPC_URL="localhost:50051"
+CU_BRAIN_GRPC_URL="localhost:50051"
 
 # Router Fallback Strategy
-CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
-CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK="true"
+CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+CU_ROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4.5,vertex/gemini-2.5-flash"
+CU_ROUTER_ALLOW_GLOBAL_FALLBACK="true"
 
 # LLM providers
 GOOGLE_CLOUD_PROJECT="my-project"
@@ -2459,7 +2459,7 @@ LANGFUSE_ENVIRONMENT="stage"
 ### Config Classes
 
 ```python
-from contextrouter.core.config import RouterConfig
+from cu.router.core.config import RouterConfig
 
 config = RouterConfig.from_env()
 # Access: config.models, config.brain, config.providers
@@ -2534,7 +2534,7 @@ Projects sync their keys to Shield during `RegisterTools`. Router never stores k
 
 ## Plugin Architecture
 
-ContextRouter supports a manifest-based plugin system for extending functionality without modifying core code.
+cu.router supports a manifest-based plugin system for extending functionality without modifying core code.
 
 ### Plugin Structure
 
@@ -2555,7 +2555,7 @@ version: 1.0.0
 description: Custom enrichment tools for product data
 author: Acme Corp
 requires:
-  contextrouter: ">=0.9.0"
+  cu.router: ">=0.9.0"
 capabilities:
   - tools
   - graphs
@@ -2619,13 +2619,13 @@ See `CONTRIBUTING.md` for complete Golden Paths:
 
 ```bash
 # Run as API server
-contextrouter serve --host 0.0.0.0 --port 8000
+cu.router serve --host 0.0.0.0 --port 8000
 
 # Run specific agent
-contextrouter run gardener --input products.json
+cu.router run gardener --input products.json
 
 # Check configuration
-contextrouter config show
+cu.router config show
 ```
 
 ---
@@ -2641,7 +2641,7 @@ uv run pytest -m unit
 uv run pytest -m integration
 
 # With coverage
-uv run pytest --cov=contextrouter
+uv run pytest --cov=cu.router
 ```
 
 ---
@@ -2675,7 +2675,7 @@ uv run pytest --cov=contextrouter
 | `core/plugins.py` | Plugin manifest, context, loading |
 | `core/config/main.py` | Configuration management |
 | `core/config/security.py` | Security policies, default permissions |
-| `core/agent_config_cache.py` | Agent permission cache (TTL, ContextView) |
+| `core/agent_config_cache.py` | Agent permission cache (TTL, cu.view) |
 | `cortex/runners/chat.py` | RAG entry points (invoke/stream) |
 | `service/stream_executors.py` | StreamExecutorManager — bidi stream routing |
 | `service/tool_factory.py` | Dynamic tool creation (stream-only) |
@@ -2690,7 +2690,7 @@ uv run pytest --cov=contextrouter
 When security is enabled, Router mints a `ContextToken` for each request. The token's permissions are determined by:
 
 1. **Default permissions** from `SecurityPoliciesConfig` (config-driven)
-2. **Agent max permissions** from ContextView (cached in `AgentConfigCache`, TTL 5 min)
+2. **Agent max permissions** from cu.view (cached in `AgentConfigCache`, TTL 5 min)
 3. **Effective = intersection** — `intersect_permissions(agent_max, default)`
 
 ```python
@@ -2703,10 +2703,10 @@ token = await _mint_access_token(user_ctx)
 
 ### AgentConfigCache
 
-Fetches agent permission profiles from ContextView's `AdminService.GetAgentConfig` and caches them in-memory:
+Fetches agent permission profiles from cu.view's `AdminService.GetAgentConfig` and caches them in-memory:
 
 ```python
-from contextrouter.core.agent_config_cache import get_agent_config_cache
+from cu.router.core.agent_config_cache import get_agent_config_cache
 
 cache = get_agent_config_cache()
 profile = await cache.get_agent_permissions("my-agent", default_permissions=(...))
@@ -2715,9 +2715,9 @@ profile = await cache.get_agent_permissions("my-agent", default_permissions=(...
 # profile.profile_name — e.g. "rag_full", "commerce"
 ```
 
-### Permission Profiles (from ContextCore)
+### Permission Profiles (from cu.core)
 
-Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
+Predefined profiles in `cu.core.permissions.PROJECT_PROFILES`:
 
 | Profile | Permissions |
 |---------|-------------|
@@ -2735,7 +2735,7 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 
 - REST and gRPC dispatcher surfaces must expose equivalent security controls.
 - Tool-level allow/deny lists are enforced by a graph-level guard prior to tool execution.
-- The `security_guard_node` uses `has_tool_access()` from `contextcore.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
+- The `security_guard_node` uses `has_tool_access()` from `cu.core.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
 - `extract_tool_names(token.permissions)` pre-populates `allowed_tools` from the token at state initialization.
 - `check_tool_scope()` classifies tool risk: `SAFE` → auto-execute, `CONFIRM` → HITL interrupt, `DENY` → block.
 - HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `securityц_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
@@ -2744,13 +2744,13 @@ Predefined profiles in `contextcore.permissions.PROJECT_PROFILES`:
 
 ### AI Firewall (Shield) Inline Checks (Enterprise / Pro)
 
-Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **ContextShield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
+Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **cu.shield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
 This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space. 
-*Note: In the Open Source version (when `CONTEXTSHIELD_GRPC_URL` is unset), the Router fails-open and skips these enterprise firewall checks completely.*
+*Note: In the Open Source version (when `CU_SHIELD_GRPC_URL` is unset), the Router fails-open and skips these enterprise firewall checks completely.*
 
 **SPOT Authentication**: The Router implements the **Token as Single Point of Truth (SPOT)** pattern when calling Shield. Instead of making the gRPC `Scan` call under a generic "Router" service token, the Router **propagates the end-user's token** as `authorization: Bearer <token_string>` directly to Shield structure context (`_shield_metadata()`). 
 
-**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `contextcore.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
+**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `cu.core.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
 
 ### Token as Single Point of Truth (SPOT)
 
@@ -2818,9 +2818,9 @@ This eliminates token-payload conflicts and prevents privilege escalation via pa
 
 ## Links
 
-- **Documentation**: https://contextrouter.dev
-- **Repository**: https://github.com/ContextUnity/contextrouter
-- **API Reference**: https://contextrouter.dev/reference/
+- **Documentation**: https://cu.router.dev
+- **Repository**: https://github.com/ContextUnity/cu.router
+- **API Reference**: https://cu.router.dev/reference/
 
 ---
 
@@ -2829,7 +2829,7 @@ This eliminates token-payload conflicts and prevents privilege escalation via pa
 
 ---
 
-## Component Docs: services/contextrouter/src/contextrouter/cortex/README.md
+## Component Docs: services/router/src/cu.router/cortex/README.md
 
 # Brain (LangGraph) pipeline
 
@@ -2837,11 +2837,11 @@ This package contains the shared agent “cortex” used by both the web UI and 
 
 The cortex is implemented as a LangGraph `StateGraph`:
 
-- **Graph wiring**: `contextrouter/cortex/graphs/brain.py` (central router) and `contextrouter/cortex/graphs/rag_retrieval.py` (RAG retrieval graph)
-- **Nodes (graph steps)**: `contextrouter/cortex/nodes/`
-- **Runners (host entrypoints)**: `contextrouter/cortex/runners/` (stream/invoke helpers)
-- **State schema**: `contextrouter/cortex/state.py`
-- **Generic prompts (cortex-owned)**: `contextrouter/cortex/prompting/`
+- **Graph wiring**: `cu.router/cortex/graphs/brain.py` (central router) and `cu.router/cortex/graphs/rag_retrieval.py` (RAG retrieval graph)
+- **Nodes (graph steps)**: `cu.router/cortex/nodes/`
+- **Runners (host entrypoints)**: `cu.router/cortex/runners/` (stream/invoke helpers)
+- **State schema**: `cu.router/cortex/state.py`
+- **Generic prompts (cortex-owned)**: `cu.router/cortex/prompting/`
 
 ## Ingestion graphs (dynamic recipes)
 
@@ -3020,15 +3020,15 @@ This is logged even when `DEBUG_WEB_SEARCH=0`.
 
 ---
 
-## Component Docs: services/contextrouter/src/contextrouter/cortex/graphs/README.md
+## Component Docs: services/router/src/cu.router/cortex/graphs/README.md
 
 # Cortex Graphs
 
 This directory contains **graph definitions** (topology and wiring).
 
 Business logic lives in:
-- `contextrouter/cortex/steps/` (pure-ish step functions)
-- `contextrouter/modules/` (capabilities: providers/connectors/transformers)
+- `cu.router/cortex/steps/` (pure-ish step functions)
+- `cu.router/modules/` (capabilities: providers/connectors/transformers)
 
 ## Structure
 
@@ -3051,7 +3051,7 @@ graphs/
 Dispatches to the correct graph based on configuration.
 
 ```python
-from contextrouter.cortex.graphs import compile_graph
+from cu.router.cortex.graphs import compile_graph
 
 # Use config (router.graph setting)
 graph = compile_graph()
@@ -3070,14 +3070,14 @@ graph = compile_graph("commerce")
 Commerce graphs use subgraph architecture:
 
 ```python
-from contextrouter.cortex.graphs.commerce import build_commerce_graph
+from cu.router.cortex.graphs.commerce import build_commerce_graph
 
 # Programmatic access
 graph = build_commerce_graph()
 result = await graph.ainvoke({"intent": "enrich", ...})
 
 # Chat mode (LLM intent detection)
-from contextrouter.cortex.graphs.commerce import invoke_chat
+from cu.router.cortex.graphs.commerce import invoke_chat
 result = await invoke_chat("Classify products from Vysota")
 ```
 
@@ -3106,13 +3106,13 @@ START → extract_query → fetch_memory → detect_intent
 
 **Typical invocation** via runners:
 ```python
-from contextrouter.cortex.runners.chat import stream_agent, invoke_agent
+from cu.router.cortex.runners.chat import stream_agent, invoke_agent
 ```
 
 ## Registering Custom Graphs
 
 ```python
-from contextrouter.core.registry import register_graph
+from cu.router.core.registry import register_graph
 
 @register_graph("my_custom")
 def build_my_graph():
@@ -3130,7 +3130,7 @@ router.graph = "my_custom"
 
 ---
 
-## Component Docs: services/contextrouter/src/contextrouter/modules/models/README.md
+## Component Docs: services/router/src/cu.router/modules/models/README.md
 
 # Models (Multimodal LLMs + Embeddings)
 
@@ -3141,7 +3141,7 @@ This package defines the **multimodal model registry contract** used by the cort
 Models use a **unified multimodal contract** that accepts text, image, and audio parts:
 
 ```python
-from contextrouter.modules.models.types import ModelRequest, TextPart, ImagePart
+from cu.router.modules.models.types import ModelRequest, TextPart, ImagePart
 
 # Text-only request
 request = ModelRequest(
@@ -3178,7 +3178,7 @@ Examples:
 Models support **strict capability-based fallback**:
 
 ```python
-from contextrouter.modules.models.registry import model_registry
+from cu.router.modules.models.registry import model_registry
 
 # Get model with fallback
 model = model_registry.get_llm_with_fallback(
@@ -3209,13 +3209,13 @@ model = model_registry.get_llm_with_fallback(
 | Provider | Key Pattern | Modalities | Notes |
 |----------|-------------|------------|-------|
 | **Vertex AI** | `vertex/*` | Text + Image + Audio + Video | Default, requires GCP credentials. Gemini 1.5/2.5 models are multimodal. |
-| **OpenAI** | `openai/*` | Text + Image + Audio (ASR) | Requires `contextrouter[models-openai]` + `OPENAI_API_KEY`. ASR via Whisper. |
-| **Anthropic** | `anthropic/*` | Text + Image | Requires `contextrouter[models-anthropic]` + `ANTHROPIC_API_KEY`. Claude supports images natively. |
-| **OpenRouter** | `openrouter/*` | Text + Image | Requires `contextrouter[models-openai]` + `OPENROUTER_API_KEY`. Model-dependent capabilities. |
-| **Groq** | `groq/*` | Text + Image + Audio (ASR) | Requires `contextrouter[models-openai]` + `GROQ_API_KEY`. Ultra-fast Whisper ASR. |
-| **RunPod** | `runpod/*` | Text + Image | Requires `contextrouter[models-openai]`. OpenAI-compatible chat; custom workers can do more. |
-| **HF Hub (Remote)** | `hf-hub/*` | Text + Image + Audio (task-dependent) | Requires `contextrouter[models-hf-hub]`. Depends on task: ASR, VQA, image-to-text. |
-| **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `contextrouter[models-openai]`. Vision models support images. |
+| **OpenAI** | `openai/*` | Text + Image + Audio (ASR) | Requires `cu.router[models-openai]` + `OPENAI_API_KEY`. ASR via Whisper. |
+| **Anthropic** | `anthropic/*` | Text + Image | Requires `cu.router[models-anthropic]` + `ANTHROPIC_API_KEY`. Claude supports images natively. |
+| **OpenRouter** | `openrouter/*` | Text + Image | Requires `cu.router[models-openai]` + `OPENROUTER_API_KEY`. Model-dependent capabilities. |
+| **Groq** | `groq/*` | Text + Image + Audio (ASR) | Requires `cu.router[models-openai]` + `GROQ_API_KEY`. Ultra-fast Whisper ASR. |
+| **RunPod** | `runpod/*` | Text + Image | Requires `cu.router[models-openai]`. OpenAI-compatible chat; custom workers can do more. |
+| **HF Hub (Remote)** | `hf-hub/*` | Text + Image + Audio (task-dependent) | Requires `cu.router[models-hf-hub]`. Depends on task: ASR, VQA, image-to-text. |
+| **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `cu.router[models-openai]`. Vision models support images. |
 | **HuggingFace Transformers** | `hf/*` | Task-dependent (Text/Image/Audio) | Local inference. Task controls modality: text-gen, ASR, image-classification. |
 | **RLM (Recursive)** | `rlm/*` | Text | Wraps any LLM with recursive REPL. For massive contexts (50k+ items). Requires `pip install rlm`. |
 
@@ -3224,7 +3224,7 @@ model = model_registry.get_llm_with_fallback(
 **WARNING:** HuggingFace local inference requires heavy dependencies:
 
 ```bash
-uv add contextrouter[hf-transformers]
+uv add cu.router[hf-transformers]
 ```
 
 **Limitations:**
@@ -3260,7 +3260,7 @@ pip install rlm  # or: uv add rlm
 
 **Usage:**
 ```python
-from contextrouter.modules.models import model_registry
+from cu.router.modules.models import model_registry
 
 # Create RLM-wrapped model
 model = model_registry.create_llm(
@@ -3394,11 +3394,11 @@ Use the test utilities in `tests/unit/` for:
 
 ---
 
-## Component Docs: services/contextrouter/src/contextrouter/modules/providers/storage/README.md
+## Component Docs: services/router/src/cu.router/modules/providers/storage/README.md
 
 # Brain Storage Provider
 
-The Brain provider delegates retrieval and storage operations to the `ContextBrain` service. It is the primary way `ContextRouter` interacts with indexed knowledge.
+The Brain provider delegates retrieval and storage operations to the `cu.brain` service. It is the primary way `cu.router` interacts with indexed knowledge.
 
 ## Configuration
 
@@ -3412,19 +3412,19 @@ The provider supports two modes of operation, controlled by environment variable
 
 ### Local Mode (`local`)
 
-In this mode, `ContextRouter` imports `contextbrain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
+In this mode, `cu.router` imports `cu.brain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
 
 **Requirements**:
--   `contextbrain` must be installed in the same environment.
+-   `cu.brain` must be installed in the same environment.
 -   Database credentials must be provided directly to the Router process.
 
 ### gRPC Mode (`grpc`)
 
-In this mode, `ContextRouter` acts as a client and sends requests to a standalone `ContextBrain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
+In this mode, `cu.router` acts as a client and sends requests to a standalone `cu.brain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
 
 **Requirements**:
--   `ContextBrain` service must be running and accessible at the specified endpoint.
--   Protos must be compiled in `contextcore`.
+-   `cu.brain` service must be running and accessible at the specified endpoint.
+-   Protos must be compiled in `cu.core`.
 
 ## Usage
 
@@ -3440,22 +3440,22 @@ BRAIN_GRPC_ENDPOINT=10.0.0.5:50051
 
 ---
 
-<!-- END: contextrouter -->
+<!-- END: cu.router -->
 
 ---
 
-<!-- START: contextshield -->
-# ContextShield — Full Documentation
+<!-- START: cu.shield -->
+# cu.shield — Full Documentation
 
 **AI Firewall and Security Layer for ContextUnity (Pro)**
 
-ContextShield provides declarative security: prompt injection detection, policy-based authorization, compliance auditing, token management, and delegation chains.
+cu.shield provides declarative security: prompt injection detection, policy-based authorization, compliance auditing, token management, and delegation chains.
 
 ---
 
 ## Overview
 
-ContextShield is the security perimeter of ContextUnity. It enforces:
+cu.shield is the security perimeter of ContextUnity. It enforces:
 
 - **AI Firewall** — Prompt injection / jailbreak / PII leak detection
 - **Policy Engine** — Declarative ABAC with ContextToken integration
@@ -3478,17 +3478,17 @@ ContextShield is the security perimeter of ContextUnity. It enforces:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                           ContextShield                                  │
+│                           cu.shield                                  │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
-│  src/contextshield/                                                      │
+│  src/cu.shield/                                                      │
 │  ├── __init__.py          ← Public API exports                           │
 │  ├── __main__.py          ← CLI: keygen|mint|verify|rotate|status        │
 │  │                                                                       │
 │  ├── firewall/            ← AI Firewall subsystem                        │
 │  │   ├── shield.py        ← Shield (orchestrator) + ShieldResult         │
 │  │   ├── validators.py    ← InjectionValidator, JailbreakValidator       │
-│  │   ├── pii.py           ← PIIValidator (delegates to ContextZero)      │
+│  │   ├── pii.py           ← PIIValidator (delegates to cu.zero)      │
 │  │   └── rag.py           ← RAGContextValidator                          │
 │  │                                                                       │
 │  ├── policy.py            ← PolicyEngine, Policy, Conditions             │
@@ -3506,10 +3506,10 @@ ContextShield is the security perimeter of ContextUnity. It enforces:
 │  │   ├── kms.py           ← Cloud KMS backend                            │
 │  │   └── factory.py       ← create_backend() factory                     │
 │  │                                                                       │
-│  └── masking/             ← PII masking (re-export from ContextZero)     │
-│      └── ...              ← Deprecated — use contextzero.masking         │
+│  └── masking/             ← PII masking (re-export from cu.zero)     │
+│      └── ...              ← Deprecated — use cu.zero.masking         │
 │                                                                          │
-│  protos/ (in contextcore)                                                │
+│  protos/ (in cu.core)                                                │
 │  └── shield.proto         ← 8 RPCs: Scan, EvaluatePolicy,               │
 │                              CheckCompliance, RecordAudit,               │
 │                              MintToken, VerifyToken, RevokeToken,        │
@@ -3528,8 +3528,8 @@ The `Shield` orchestrates multiple validators to make a unified `allow/deny` dec
 The `PIIValidator` now dynamically loads detection patterns from `firewall/rules/pii.yaml`, meaning you don't need to redeploy Python code to add new block rules:
 
 ```python
-from contextshield.firewall.pii import PIIValidator
-from contextshield import Shield
+from cu.shield.firewall.pii import PIIValidator
+from cu.shield import Shield
 
 # PIIValidator uses 2 strategies: fast pattern matching (Regex via YAML) and ML (Presidio)
 pii_validator = PIIValidator(strategy="both", block_on_detection=True)
@@ -3543,15 +3543,15 @@ if result.blocked:
     print(f"Severity: {result.severity.name}") # e.g., "HIGH"
 ```
 
-*Note: For PII Masking (replacement), use `contextzero.masking`.*
+*Note: For PII Masking (replacement), use `cu.zero.masking`.*
 
 ### Policy Engine
 
 Declarative authorization with ContextToken:
 
 ```python
-from contextcore.tokens import ContextToken, TokenBuilder
-from contextshield import PolicyEngine, Policy, PermissionCondition, TenantCondition
+from cu.core.tokens import ContextToken, TokenBuilder
+from cu.shield import PolicyEngine, Policy, PermissionCondition, TenantCondition
 
 # Create token
 builder = TokenBuilder()
@@ -3579,7 +3579,7 @@ print(result.matched_policy) # "catalog-readers"
 ### Compliance Checker
 
 ```python
-from contextshield import ComplianceChecker
+from cu.shield import ComplianceChecker
 
 checker = ComplianceChecker(standards=["gdpr", "hipaa"])
 report = checker.check()
@@ -3590,7 +3590,7 @@ print(f"Score: {report.overall_score}/100")
 ### Audit Trail
 
 ```python
-from contextshield import AuditTrail, AuditEvent, AuditEventType
+from cu.shield import AuditTrail, AuditEvent, AuditEventType
 
 trail = AuditTrail(log_path="audit.jsonl")
 trail.log_shield_check(allowed=False, flags=["injection"], tenant="acme")
@@ -3621,34 +3621,34 @@ Proto RPCs:
 
 ### As LangChain Tools (Dispatcher Agent)
 
-Tools are auto-registered when `contextshield` is installed:
+Tools are auto-registered when `cu.shield` is installed:
 
 - `shield_scan` — Scan for injection / jailbreak / PII
 - `check_policy` — Authorization against policy engine (uses ContextToken)
 - `check_compliance` — Posture audit
 - `audit_event` — Log security events
 
-Dual-mode: local package OR gRPC (set `CONTEXTSHIELD_GRPC_URL`).
+Dual-mode: local package OR gRPC (set `CU_SHIELD_GRPC_URL`).
 
 ### As Inline Firewall via gRPC (Router Integration)
 
-ContextRouter invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
+cu.router invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
 This allows the Router to enforce security without loading validators into its local memory.
 
 ```python
-# contextrouter/service/shield_check.py
+# cu.router/service/shield_check.py
 # The caller's end-user token is propagated directly to Shield (SPOT pattern)
 resp = await stub.Scan(req, metadata=_shield_metadata())
 
 # Shield allows 'router:execute' tokens to be scanned
-# because of the 'shield:check' inheritance mapped in contextcore
+# because of the 'shield:check' inheritance mapped in cu.core
 ```
 
 ---
 
 ## ContextToken Integration
 
-ContextShield's PolicyEngine works directly with ContextToken from ContextCore:
+cu.shield's PolicyEngine works directly with ContextToken from cu.core:
 
 ```
 ContextToken
@@ -3673,16 +3673,16 @@ Environment variables:
 |---|---|---|
 | `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
 | `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
-| `CONTEXTSHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
-| `CONTEXTSHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
-| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC service address |
+| `CU_SHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
+| `CU_SHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
+| `CU_SHIELD_GRPC_URL` | — | Shield gRPC service address |
 
 ---
 
 ## Testing
 
 ```bash
-uv run pytest services/contextshield/tests/ -v
+uv run pytest services/shield/tests/ -v
 ```
 
 ---
@@ -3690,22 +3690,22 @@ uv run pytest services/contextshield/tests/ -v
 ## Dependencies
 
 Core:
-- `contextcore` — ContextToken, ContextUnit
+- `cu.core` — ContextToken, ContextUnit
 
 Optional:
 - `cryptography` — Ed25519 signing
 - `grpcio` — gRPC service
-- `contextzero` — PII masking (used by PIIValidator)
+- `cu.zero` — PII masking (used by PIIValidator)
 
 
 ---
 
-<!-- END: contextshield -->
+<!-- END: cu.shield -->
 
 ---
 
-<!-- START: contextview -->
-# ContextView — Full Documentation
+<!-- START: cu.view -->
+# cu.view — Full Documentation
 
 **Observability Dashboard for ContextUnity** — admin UI, agent management, trace inspection, memory browsing, and Langfuse cross-referencing.
 
@@ -3799,7 +3799,7 @@ src/
 
 ## Agent Model
 
-Agent configurations stored in ContextView's Django DB:
+Agent configurations stored in cu.view's Django DB:
 
 ```python
 class Agent(models.Model):
@@ -3902,7 +3902,7 @@ uv run python -m contextunity.mcp.server --sse --port 8101
 Django-based web interface at `http://localhost:8000/dashboard/`:
 
 - **Homepage** — Overview with key metrics
-- **Traces** — Browse and search agent execution traces. Features a recently overhauled UI for hierarchical tracing (nested steps), precise tracking of LLM usage and execution costs (integrating ContextRouter's AutoTracer output), KPI panels, memory usage, and Langfuse links
+- **Traces** — Browse and search agent execution traces. Features a recently overhauled UI for hierarchical tracing (nested steps), precise tracking of LLM usage and execution costs (integrating cu.router's AutoTracer output), KPI panels, memory usage, and Langfuse links
 - **Agents** — View and manage agent configurations, permissions, tool policies
 - **Memory** — Browse episodic and entity memory across tenants
 - **Events** — System event log with detail views
@@ -3955,12 +3955,12 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 ---
 
-<!-- END: contextview -->
+<!-- END: cu.view -->
 
 ---
 
-<!-- START: contextworker -->
-# ContextWorker — Full Documentation
+<!-- START: cu.worker -->
+# cu.worker — Full Documentation
 
 **The Hands of ContextUnity** — Temporal-based durable workflow execution, gRPC service, sub-agent sandbox, and scheduled task infrastructure.
 
@@ -3968,7 +3968,7 @@ Templates use partial includes for modularity (e.g. `_trace_journey.html`, `_tra
 
 ## Overview
 
-ContextWorker is the **"Hands"** of the ecosystem:
+cu.worker is the **"Hands"** of the ecosystem:
 - Provides gRPC service for workflow triggers and task status
 - Manages Temporal workers via modular registry pattern
 - Runs sub-agent tasks in logically isolated environments (**strict sandboxing is planned**, currently logical only)
@@ -3978,8 +3978,8 @@ ContextWorker is the **"Hands"** of the ecosystem:
 ### Architecture Philosophy
 
 Worker contains **infrastructure only**. Business logic lives in:
-- **ContextCommerce** — Registers harvester workflows and activities
-- **ContextRouter** — Executes AI agents (Gardener, Matcher)
+- **cu.commerce** — Registers harvester workflows and activities
+- **cu.router** — Executes AI agents (Gardener, Matcher)
 
 Modules register themselves via the `WorkerRegistry` and are discovered at startup.
 
@@ -3988,7 +3988,7 @@ Modules register themselves via the `WorkerRegistry` and are discovered at start
 ## Architecture
 
 ```
-src/contextworker/
+src/cu.worker/
 ├── __main__.py          ← CLI: gRPC service (default) or --temporal worker
 ├── config.py            ← WorkerConfig (Pydantic settings)
 ├── service.py           ← gRPC WorkerService (StartWorkflow, GetTaskStatus, ExecuteCode)
@@ -4020,7 +4020,7 @@ Worker runs in two modes:
 ### 1. gRPC Service (default)
 
 ```bash
-python -m contextworker
+python -m cu.worker
 ```
 
 Starts the gRPC `WorkerService` that handles:
@@ -4032,10 +4032,10 @@ Starts the gRPC `WorkerService` that handles:
 
 ```bash
 # All discovered modules
-python -m contextworker --temporal
+python -m cu.worker --temporal
 
 # Specific modules only
-python -m contextworker --temporal --modules harvest gardener
+python -m cu.worker --temporal --modules harvest gardener
 ```
 
 Starts Temporal workers for registered modules (workflows + activities).
@@ -4076,7 +4076,7 @@ All requests use ContextUnit protocol for provenance tracking.
 Temporal workflow modules register via the `WorkerRegistry`:
 
 ```python
-from contextworker.core.registry import WorkerRegistry, ModuleConfig
+from cu.worker.core.registry import WorkerRegistry, ModuleConfig
 
 registry = WorkerRegistry()
 
@@ -4117,7 +4117,7 @@ The sub-agent framework provides execution with logical isolation and Brain reco
 > ⚠️ **Note:** Current isolation is **logical only** (via Redis prefixes and DB schemas). Strict runtime sandboxing (e.g., gVisor, containers) is a **planned feature** and not yet implemented. Do not execute untrusted code in this version.
 
 ```python
-from contextworker.subagents.executor import SubAgentExecutor
+from cu.worker.subagents.executor import SubAgentExecutor
 
 executor = SubAgentExecutor(
     brain_endpoint="localhost:50051",
@@ -4164,26 +4164,26 @@ SubAgentExecutor validates ContextToken before execution:
 
 ```bash
 # Create default schedules for tenant
-python -m contextworker.schedules create --tenant-id myproject
+python -m cu.worker.schedules create --tenant-id myproject
 
 # List all schedules
-python -m contextworker.schedules list
+python -m cu.worker.schedules list
 
 # Pause/unpause schedule
-python -m contextworker.schedules pause gardener-every-5min-myproject
-python -m contextworker.schedules unpause gardener-every-5min-myproject
+python -m cu.worker.schedules pause gardener-every-5min-myproject
+python -m cu.worker.schedules unpause gardener-every-5min-myproject
 
 # Trigger immediately
-python -m contextworker.schedules trigger harvest-camping-trade
+python -m cu.worker.schedules trigger harvest-camping-trade
 
 # Delete schedule
-python -m contextworker.schedules delete my-schedule-id
+python -m cu.worker.schedules delete my-schedule-id
 ```
 
 ### Programmatic API
 
 ```python
-from contextworker.schedules import (
+from cu.worker.schedules import (
     create_schedule,
     list_schedules,
     pause_schedule,
@@ -4218,7 +4218,7 @@ await create_schedule(client, config, tenant_id="myproject")
 ### Config Class
 
 ```python
-from contextworker.config import WorkerConfig
+from cu.worker.config import WorkerConfig
 
 config = WorkerConfig()
 # config.temporal_host, config.temporal_namespace, config.brain_endpoint, config.worker_port
@@ -4230,10 +4230,10 @@ config = WorkerConfig()
 
 | Service | Role | How Worker Uses It |
 |---------|------|-------------------|
-| **ContextCore** | Shared types, gRPC protos | worker.proto, ContextUnit, ContextToken |
-| **ContextRouter** | AI orchestration | Calls Gardener/Matcher graphs |
-| **ContextCommerce** | E-commerce platform | Registers harvest workflows as modules |
-| **ContextBrain** | Knowledge storage | Sub-agent step recording, taxonomy lookups |
+| **cu.core** | Shared types, gRPC protos | worker.proto, ContextUnit, ContextToken |
+| **cu.router** | AI orchestration | Calls Gardener/Matcher graphs |
+| **cu.commerce** | E-commerce platform | Registers harvest workflows as modules |
+| **cu.brain** | Knowledge storage | Sub-agent step recording, taxonomy lookups |
 
 ### Communication Flow
 
@@ -4251,13 +4251,13 @@ Router → gRPC → Worker → Temporal → Activities → Commerce/Brain
 
 ```bash
 # gRPC service (default)
-python -m contextworker
+python -m cu.worker
 
 # Temporal worker
-python -m contextworker --temporal
+python -m cu.worker --temporal
 
 # Custom host
-python -m contextworker --temporal --temporal-host temporal.example.com:7233
+python -m cu.worker --temporal --temporal-host temporal.example.com:7233
 ```
 
 ### Production (Docker)
@@ -4265,15 +4265,15 @@ python -m contextworker --temporal --temporal-host temporal.example.com:7233
 ```yaml
 services:
   worker-grpc:
-    image: contextworker:latest
-    command: python -m contextworker
+    image: cu.worker:latest
+    command: python -m cu.worker
     environment:
       - TEMPORAL_HOST=temporal:7233
       - BRAIN_ENDPOINT=brain:50051
 
   worker-temporal:
-    image: contextworker:latest
-    command: python -m contextworker --temporal
+    image: cu.worker:latest
+    command: python -m cu.worker --temporal
     environment:
       - TEMPORAL_HOST=temporal:7233
     deploy:
@@ -4301,8 +4301,8 @@ services:
 
 ## Links
 
-- **Documentation**: https://contextworker.dev
-- **Repository**: https://github.com/ContextUnity/contextworker
+- **Documentation**: https://cu.worker.dev
+- **Repository**: https://github.com/ContextUnity/cu.worker
 - **Temporal Docs**: https://docs.temporal.io/
 
 ---
@@ -4312,12 +4312,12 @@ services:
 
 ---
 
-<!-- END: contextworker -->
+<!-- END: cu.worker -->
 
 ---
 
-<!-- START: contextzero -->
-# ContextZero — Full Documentation
+<!-- START: cu.zero -->
+# cu.zero — Full Documentation
 
 **Privacy Proxy for ContextUnity** — PII detection, data anonymization, persona engine, and privacy-preserving AI pipelines.
 
@@ -4325,7 +4325,7 @@ services:
 
 ## Overview
 
-ContextZero sits between your application and any LLM provider, ensuring personal data never leaves the trust boundary. It provides:
+cu.zero sits between your application and any LLM provider, ensuring personal data never leaves the trust boundary. It provides:
 
 - **PII Anonymization** — Regex-based entity detection with configurable rules
 - **Ephemeral Encryption** — AES-256 session keys in RAM only (never persisted)
@@ -4347,14 +4347,14 @@ ContextZero sits between your application and any LLM provider, ensuring persona
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                             ContextZero                                  │
+│                             cu.zero                                  │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
-│  src/contextzero/                                                        │
+│  src/cu.zero/                                                        │
 │  ├── __init__.py          ← Public API exports                           │
 │  ├── __main__.py          ← CLI server entrypoint                        │
 │  ├── proxy.py             ← ProxyService (session mgmt, rule merging)    │
-│  ├── config.py            ← ZeroConfig (pydantic-settings, CONTEXTZERO_) │
+│  ├── config.py            ← ZeroConfig (pydantic-settings, CU_ZERO_) │
 │  ├── persona.py           ← PersonaEngine + templates                    │
 │  ├── middleware.py        ← PrivacyMiddleware (Router integration)       │
 │  ├── anonymizer.py        ← Anonymizer (uses masking layer)              │
@@ -4376,7 +4376,7 @@ ContextZero sits between your application and any LLM provider, ensuring persona
 │      ├── __init__.py      ← ZeroServicer + serve() entrypoint            │
 │      └── interceptors.py  ← gRPC interceptors                            │
 │                                                                          │
-│  protos/ (in contextcore)                                                │
+│  protos/ (in cu.core)                                                │
 │  └── zero.proto           ← 6 RPCs: Anonymize, Deanonymize, ScanPII,    │
 │                              ProcessPrompt, DestroySession, GetStats     │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -4404,8 +4404,8 @@ rules:
 Rules are dynamically parsed into `EntityRule` instances and mounted in `DEFAULT_MASKING_CONFIG`.
 
 ```python
-from contextzero.masking.defaults import DEFAULT_MASKING_CONFIG
-from contextzero.proxy import ProxyService
+from cu.zero.masking.defaults import DEFAULT_MASKING_CONFIG
+from cu.zero.proxy import ProxyService
 
 # Launch the proxy using the YAML-driven defaults
 proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
@@ -4416,8 +4416,8 @@ proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
 The central orchestrator for privacy operations. Supports per-call rule merging:
 
 ```python
-from contextzero.proxy import ProxyService, ProxyRequest, DeanonymizeRequest
-from contextzero.masking import DEFAULT_MASKING_CONFIG, EntityRule
+from cu.zero.proxy import ProxyService, ProxyRequest, DeanonymizeRequest
+from cu.zero.masking import DEFAULT_MASKING_CONFIG, EntityRule
 
 proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
 
@@ -4448,8 +4448,8 @@ Projects pass additional rules in the Anonymize `entity_rules` payload field.
 Rules are merged with `DEFAULT_MASKING_CONFIG` when creating a new session:
 
 ```python
-from contextcore import ContextUnit, context_unit_pb2, zero_pb2_grpc
-from contextcore.grpc_utils import create_channel_sync
+from cu.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from cu.core.grpc_utils import create_channel_sync
 
 channel = create_channel_sync("localhost:50053")
 stub = zero_pb2_grpc.ZeroServiceStub(channel)
@@ -4495,7 +4495,7 @@ forward_to_llm → deanonymize → audit → session_cleanup → END
 Standalone server with ContextUnit envelope:
 
 ```bash
-python -m contextzero --port 50053
+python -m cu.zero --port 50053
 ```
 
 Proto RPCs: `Anonymize`, `Deanonymize`, `ScanPII`, `ProcessPrompt`, `DestroySession`, `GetStats`
@@ -4506,7 +4506,7 @@ Proto RPCs: `Anonymize`, `Deanonymize`, `ScanPII`, `ProcessPrompt`, `DestroySess
 
 ### As LangChain Tools (Dispatcher Agent)
 
-Tools are auto-registered when `contextzero` is installed:
+Tools are auto-registered when `cu.zero` is installed:
 
 - `anonymize_text` — Mask PII before LLM calls
 - `deanonymize_text` — Restore PII in responses
@@ -4514,7 +4514,7 @@ Tools are auto-registered when `contextzero` is installed:
 - `apply_persona` — Inject persona instructions
 - `destroy_privacy_session` — Wipe encryption keys
 
-Dual-mode: local package OR gRPC (set `CONTEXTZERO_GRPC_HOST`).
+Dual-mode: local package OR gRPC (set `CU_ZERO_GRPC_HOST`).
 
 ### As LangGraph Subgraph
 
@@ -4522,7 +4522,7 @@ Registered as `privacy_proxy` builtin graph in Router dispatcher:
 
 ```python
 # In Router's dispatcher.py
-from contextzero.graph import build_zero_graph
+from cu.zero.graph import build_zero_graph
 graph_registry.register("privacy_proxy", build_zero_graph, builtin=True)
 ```
 
@@ -4539,13 +4539,13 @@ graph_registry.register("privacy_proxy", build_zero_graph, builtin=True)
 
 ## Configuration
 
-All settings via environment variables with `CONTEXTZERO_` prefix:
+All settings via environment variables with `CU_ZERO_` prefix:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CONTEXTZERO_ENCRYPTION_BACKEND` | `ephemeral_aes256` | Encryption mode |
-| `CONTEXTZERO_LOG_LEVEL` | `INFO` | Log level |
-| `CONTEXTZERO_GRPC_HOST` | — | gRPC service address (for remote mode) |
+| `CU_ZERO_ENCRYPTION_BACKEND` | `ephemeral_aes256` | Encryption mode |
+| `CU_ZERO_LOG_LEVEL` | `INFO` | Log level |
+| `CU_ZERO_GRPC_HOST` | — | gRPC service address (for remote mode) |
 
 ---
 
@@ -4553,13 +4553,13 @@ All settings via environment variables with `CONTEXTZERO_` prefix:
 
 ```bash
 # All tests
-uv run pytest services/contextzero/tests/ -v
+uv run pytest services/zero/tests/ -v
 
 # Service tests only
-uv run pytest services/contextzero/tests/test_service.py -v
+uv run pytest services/zero/tests/test_service.py -v
 
 # Graph tests only
-uv run pytest services/contextzero/tests/test_graph.py -v
+uv run pytest services/zero/tests/test_graph.py -v
 ```
 
 **108 tests passing** as of v0.1.0.
@@ -4574,7 +4574,7 @@ Core (lightweight):
 Optional:
 - `cryptography` — AES-256 encryption
 - `langgraph` — Privacy pipeline graph
-- `grpcio`, `contextcore` — gRPC service
+- `grpcio`, `cu.core` — gRPC service
 
 ---
 
@@ -4583,6 +4583,6 @@ Optional:
 
 ---
 
-<!-- END: contextzero -->
+<!-- END: cu.zero -->
 
 ---

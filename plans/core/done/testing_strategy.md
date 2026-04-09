@@ -1,7 +1,7 @@
-# ContextCore Testing Strategy
+# cu.core Testing Strategy
 
 ## Overview
-Comprehensive testing strategy for ContextCore to ensure reliability, performance, and correctness of the core ContextUnity protocol implementation.
+Comprehensive testing strategy for cu.core to ensure reliability, performance, and correctness of the core ContextUnity protocol implementation.
 
 ## Current Test Coverage
 
@@ -65,7 +65,7 @@ def test_full_context_unit_lifecycle():
 
 ### 2. Performance Tests ⚡
 
-**Goal**: Ensure ContextCore operations are performant under load.
+**Goal**: Ensure cu.core operations are performant under load.
 
 **Tests to Add:**
 - **Token Operations**: Benchmark `mint_root()`, `attenuate()`, `verify()` with various permission counts

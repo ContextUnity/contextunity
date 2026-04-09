@@ -1,4 +1,4 @@
-# contextzero privacy proxy and persona engine
+# ContextZero privacy proxy and persona engine
 
 ## source
 
@@ -14,14 +14,14 @@ ContextZero provides a privacy boundary before external LLM calls:
 - optionally apply voice morphing for audio flows
 
 Pipeline:
-`request -> contextzero -> contextrouter -> llm -> contextzero -> output`
+`request -> ContextZero -> ContextRouter -> llm -> ContextZero -> output`
 
 ## technical baseline
 
 - **runtime**: Python middleware (PrivacyMiddleware)
 - **pii detection**: regex-based entity rules (configurable per consumer)
 - **crypto**: ephemeral AES-256 in RAM, optional Fernet encryption
-- **config**: pydantic-settings with CONTEXTZERO_ env prefix
+- **config**: pydantic-settings with CU_ZERO_ env prefix
 - **grpc**: ZeroService proto (6 RPCs) with ContextUnit envelope
 - **graph**: LangGraph 8-node pipeline (anonymize→check→forward→deanonymize)
 - **audio**: optional dsp pipeline (future — not implemented)
@@ -54,11 +54,11 @@ Pipeline:
 7. define `ContextUnit.security` scopes for anonymize/deanonymize operations
 8. integrate with ContextShield policy outcomes (mask before external calls)
 9. add audit/provenance fields for privacy transformations
-10. wire PrivacyMiddleware into Router graph nodes (CONTEXTZERO_ENABLED=true)
+10. wire PrivacyMiddleware into Router graph nodes (CU_ZERO_ENABLED=true)
 11. add optional voice path for realtime services
 
 ## done criteria
 
-- Router can run with `CONTEXTZERO_ENABLED=true` and route outbound prompts through ContextZero
+- Router can run with `CU_ZERO_ENABLED=true` and route outbound prompts through ContextZero
 - trace/provenance captures anonymization/deanonymization boundaries
 - regression tests verify no raw PII is sent to external providers when enabled

@@ -1,6 +1,6 @@
 ---
 name: Commerce Operations
-description: Manage ContextCommerce PIM, harvester, taxonomy, and product matching.
+description: Manage cu.commerce PIM, harvester, taxonomy, and product matching.
 ---
 
 # Commerce Operations Skill
@@ -10,7 +10,7 @@ Use this skill to manage the PIM (Product Information Management) system, run ha
 ## Architecture
 
 ```
-services/contextcommerce/
+packages/commerce/
 ├── src/
 │   ├── harvester/           # Multi-supplier ingestion
 │   │   ├── management/commands/  # Django management commands
@@ -25,7 +25,7 @@ services/contextcommerce/
 ## Running Commerce
 
 ```bash
-cd services/contextcommerce
+cd packages/commerce
 
 # Django management
 uv run python manage.py migrate
@@ -38,7 +38,7 @@ uv run python manage.py harvester_run <supplier_code>
 uv run python manage.py taxonomy_sync
 
 # Run tests
-uv run --package contextcommerce pytest
+uv run --package cu.commerce pytest
 ```
 
 ## Common Tasks
@@ -76,10 +76,10 @@ uv run python manage.py taxonomy_sync --domain color
 ```bash
 DJANGO_SETTINGS_MODULE=config.settings
 DATABASE_URL=postgres://user:pass@localhost:5432/commerce
-CONTEXTBRAIN_GRPC_URL=localhost:50051
+CU_BRAIN_GRPC_URL=localhost:50051
 ```
 
 ## Proto Reference
 
-Commerce RPCs defined in `services/contextcore/protos/commerce.proto`.
+Commerce RPCs defined in `services/core/protos/commerce.proto`.
 Key methods: GetProducts, UpdateEnrichment, UpsertDealerProduct, CreateKGRelation.

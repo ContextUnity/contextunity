@@ -1,0 +1,4 @@
+name: cu.router-gcloud
+runtime:
+  name: python
+description: cu.router infrastructure as code using Pulumi

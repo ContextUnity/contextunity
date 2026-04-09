@@ -3,7 +3,7 @@ name: Per-Project Signing & Token Isolation
 overview: |
   Transition from God Key to per-project secrets.
   Open Source: CU_PROJECT_SECRET → HMAC (stdlib, zero deps).
-  Enterprise: CONTEXTSHIELD_GRPC_URL → Shield Session Token (Ed25519,
+  Enterprise: CU_SHIELD_GRPC_URL → Shield Session Token (Ed25519,
   zero crypto deps in project). Shield issues signed session tokens
   with policy-controlled permissions. Token cached as string,
   auto-refreshed before TTL expiry.
@@ -16,7 +16,7 @@ todos:
   - id: phase-1-core
     content: "Phase 1: Core — remove Unsigned/SIGNING_BACKEND, auto-detect HMAC/Shield, composite kid, rotate CLI"
     status: done
-    notes: "signing.py rewritten (AuthBackend, HmacBackend, SessionTokenBackend, get/set/reset_signing_backend singleton). config.py cleaned (SharedSecurityConfig legacy fields removed). interceptors.py updated (EnforcementMode deleted, CU_PROJECT_SECRET fallback). discovery.py Fernet→stdlib HMAC counter-mode. CLI mint.py already correct (hmac + rotate commands). Env vars unified to *_GRPC_URL pattern (CONTEXTROUTER_GRPC_URL, CONTEXTBRAIN_GRPC_URL, etc.) with fallbacks."
+    notes: "signing.py rewritten (AuthBackend, HmacBackend, SessionTokenBackend, get/set/reset_signing_backend singleton). config.py cleaned (SharedSecurityConfig legacy fields removed). interceptors.py updated (EnforcementMode deleted, CU_PROJECT_SECRET fallback). discovery.py Fernet→stdlib HMAC counter-mode. CLI mint.py already correct (hmac + rotate commands). Env vars unified to *_GRPC_URL pattern (CU_ROUTER_GRPC_URL, CU_BRAIN_GRPC_URL, etc.) with fallbacks."
   - id: phase-2-sdk
     content: "Phase 2: SDK bootstrap — session token, bundle hash, signing backend"
     status: done
@@ -36,7 +36,7 @@ todos:
   - id: phase-6-infra
     content: "Phase 6: Ansible templates + infrastructure (all 7 .env.j2 + project deploys)"
     status: done
-    notes: "All 7 service .env.j2 templates updated: removed SECURITY_ENABLED, SECURITY_ENFORCEMENT, SIGNING_BACKEND, SIGNING_SHARED_SECRET, CONTEXTZERO_SECURITY_ENABLED. Added REDIS_SECRET_KEY to Brain/Router/Worker/View. Shield: SHIELD_MASTER_KEY + SHIELD_DB_PATH. Router: CONTEXTSHIELD_GRPC_URL, CONTEXTZERO_GRPC_URL, CONTEXTBRAIN_GRPC_URL. Worker: CONTEXTBRAIN_GRPC_URL. CONTEXTMED env.j2 updated with CU_PROJECT_SECRET + CONTEXTROUTER_GRPC_URL."
+    notes: "All 7 service .env.j2 templates updated: removed SECURITY_ENABLED, SECURITY_ENFORCEMENT, SIGNING_BACKEND, SIGNING_SHARED_SECRET, CU_ZERO_SECURITY_ENABLED. Added REDIS_SECRET_KEY to Brain/Router/Worker/View. Shield: SHIELD_MASTER_KEY + SHIELD_DB_PATH. Router: CU_SHIELD_GRPC_URL, CU_ZERO_GRPC_URL, CU_BRAIN_GRPC_URL. Worker: CU_BRAIN_GRPC_URL. CONTEXTMED env.j2 updated with CU_PROJECT_SECRET + CU_ROUTER_GRPC_URL."
   - id: phase-7-projects
     content: "Phase 7: Migrate all projects (CONTEXTMED, ContextPM, Traverse, PinkPony, Tagrai)"
     status: done
@@ -44,11 +44,11 @@ todos:
   - id: phase-8-tests
     content: "Phase 8: Tests (core, router, shield, conformance)"
     status: done
-    notes: "All legacy code removed: CONTEXT_BRAIN_URL/CONTEXT_ROUTER_URL/CONTEXT_WORKER_URL/CONTEXT_BRAIN_MODE fallbacks deleted from all SDK clients, configs, endpoints, .env.example files. security_enabled toggle removed from Brain/Zero/Router. grpc_utils security logging simplified (always-on). SharedSecurityConfig/shield_status docstrings updated. Shield CLI tests rewritten for project-* commands. Ed25519 test regex fixed. All tests green: 335 passed (root+core), 114 passed (shield). Ruff clean."
+    notes: "All legacy code removed: CU_BRAIN_GRPC_URL/CU_ROUTER_GRPC_URL/CU_WORKER_GRPC_URL/CONTEXT_BRAIN_MODE fallbacks deleted from all SDK clients, configs, endpoints, .env.example files. security_enabled toggle removed from Brain/Zero/Router. grpc_utils security logging simplified (always-on). SharedSecurityConfig/shield_status docstrings updated. Shield CLI tests rewritten for project-* commands. Ed25519 test regex fixed. All tests green: 335 passed (root+core), 114 passed (shield). Ruff clean."
   - id: phase-9-docs
     content: "Phase 9: Documentation sweep (fulldocs, website, AGENTS.md, rules, skills, READMEs)"
     status: done
-    notes: "All docs updated: AGENTS.md Security section rewritten. All 4 skills updated (brain_connection, new_project, view_ops, commerce_ops). All 4 website docs updated (configuration.md, security-scope.md, deployment.md, contexttoken.md). contextcore-fulldoc.md fully rewritten (Signing, Config sections). contextshield-fulldoc.md and README.md updated (env vars, gRPC URL). contextunity-fulldoc.md recompiled. No legacy SECURITY_ENABLED, SIGNING_BACKEND, SIGNING_SHARED_SECRET, SECURITY_ENFORCEMENT references remain in active code/docs."
+    notes: "All docs updated: AGENTS.md Security section rewritten. All 4 skills updated (brain_connection, new_project, view_ops, commerce_ops). All 4 website docs updated (configuration.md, security-scope.md, deployment.md, contexttoken.md). ContextCore-fulldoc.md fully rewritten (Signing, Config sections). ContextShield-fulldoc.md and README.md updated (env vars, gRPC URL). contextunity-fulldoc.md recompiled. No legacy SECURITY_ENABLED, SIGNING_BACKEND, SIGNING_SHARED_SECRET, SECURITY_ENFORCEMENT references remain in active code/docs."
 isProject: false
 ---
 
@@ -88,12 +88,12 @@ Projects self-declare permissions (no enforcement of what they claim).
 | Mode | Env var | Signing | Permissions | Deps |
 |---|---|---|---|---|
 | **Open Source** | `CU_PROJECT_SECRET` | HMAC (local, stdlib) | Self-declared by project | None |
-| **Enterprise** | `CONTEXTSHIELD_GRPC_URL` | Ed25519 (Shield signs) | **Shield policy controls** | None |
+| **Enterprise** | `CU_SHIELD_GRPC_URL` | Ed25519 (Shield signs) | **Shield policy controls** | None |
 | Both set | ← Enterprise wins | ← Shield signs | ← Shield policy | None |
 | Neither | ❌ Startup error | — | — | — |
 
 **Removed:** `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`,
-`SIGNING_SHARED_SECRET`, `CONTEXTUNITY_ROUTER_TOKEN`, `UnsignedBackend`,
+`SIGNING_SHARED_SECRET`, `CU_ROUTER_TOKEN`, `UnsignedBackend`,
 `EnforcementMode`, `TokenValidationInterceptor`.
 
 **Security always enforced** — no `off`/`warn` modes. Invalid token = `PERMISSION_DENIED`.
@@ -123,7 +123,7 @@ Router verification:
 1. First `RegisterManifest` → Router stores project's key material in Redis.
 2. Subsequent `RegisterManifest` for same project_id → must match stored key.
 3. Different → REJECTED.
-4. Reset: `python -m contextcore.cli.rotate <project_id>` (admin).
+4. Reset: `python -m ContextCore.cli.rotate <project_id>` (admin).
 
 ### AD-3: Redis Encryption + Integrity Protection
 
@@ -282,10 +282,10 @@ rpc_permission_map. If token claims unauthorized permission → REJECTED.
 ```
 .env: 
   CU_PROJECT_SECRET=<32 bytes base64>           # Used as bootstrap secret
-  CONTEXTSHIELD_GRPC_URL=shield.internal:50054  # Triggers Shield flow
+  CU_SHIELD_GRPC_URL=shield.internal:50054  # Triggers Shield flow
 Deps: none (!)
 
-1. SDK detects CONTEXTSHIELD_GRPC_URL & CU_PROJECT_SECRET → Enterprise mode
+1. SDK detects CU_SHIELD_GRPC_URL & CU_PROJECT_SECRET → Enterprise mode
 2. SDK → Shield gRPC: IssueSessionToken(project_id)
    - Authenticated using HMAC(CU_PROJECT_SECRET)
 3. Shield:
@@ -399,7 +399,7 @@ Shield is the PKI. Keys flow automatically.
 
 #### HMAC Flow (Open Source)
 ```
-1. Admin: python -m contextcore.cli.mint hmac → CU_PROJECT_SECRET
+1. Admin: python -m ContextCore.cli.mint hmac → CU_PROJECT_SECRET
 2. Add to project .env → done.
 3. Project signs locally. Router reads secret from Redis.
 ```
@@ -408,7 +408,7 @@ Shield is the PKI. Keys flow automatically.
 ```
 1. Admin: shield keygen contextmed
    → keypair + policy stored in Shield DB (encrypted)
-2. Admin: add CONTEXTSHIELD_GRPC_URL to project .env → done.
+2. Admin: add CU_SHIELD_GRPC_URL to project .env → done.
 3. Project startup: SDK → Shield: IssueSessionToken → gets signed token
 4. Router: → Shield: GetProjectPublicKey → stores pubkey in Redis
 5. Everything automatic. No keys in env, no pubkeys in manifest.
@@ -469,7 +469,7 @@ re-registration. Near-instant reconnects after Router restart.
 
 ### AD-10: Core vs Shield — Final Boundary
 
-| Concern | `contextcore` (Open Source) | `contextshield` (Enterprise) |
+| Concern | `ContextCore` (Open Source) | `ContextShield` (Enterprise) |
 |---------|---------------------------|------------------------------|
 | HMAC sign/verify (per-project) | ✅ (stdlib) | N/A |
 | Ed25519 sign | ❌ | ✅ Shield signs session tokens |
@@ -539,7 +539,7 @@ All services that accept project-originated calls must verify both:
 - HMAC project tokens (Open Source mode)
 - Shield-issued Ed25519 session tokens (Enterprise mode)
 
-`ServicePermissionInterceptor` in `contextcore` handles both token families.
+`ServicePermissionInterceptor` in `ContextCore` handles both token families.
 All services pass `shield_url` to the interceptor constructor when enterprise
 mode is configured — Router, Brain, Worker, Commerce, Zero alike.
 
@@ -547,11 +547,11 @@ mode is configured — Router, Brain, Worker, Commerce, Zero alike.
 > an artificial bottleneck and contradict the manifest architecture where
 > `services.brain.enabled`, `services.worker.enabled` etc. are first-class
 > service bindings. Projects must be able to call Brain/Worker directly with
-# CONTEXTSHIELD_GRPC_URL=localhost:50054
+# CU_SHIELD_GRPC_URL=localhost:50054
 ```
 
 **`cu-projects/contextpm/example.env`:**
-ADD same block. REMOVE: `CONTEXTSHIELD_URL` (legacy naming).
+ADD same block. REMOVE: `CU_SHIELD_URL` (legacy naming).
 
 ---
 
@@ -566,7 +566,7 @@ ADD same block. REMOVE: `CONTEXTSHIELD_URL` (legacy naming).
 
 #### 7.2 ContextPM (`cu-projects/contextpm`)
 
-**`example.env`:** ADD `CU_PROJECT_SECRET`. REMOVE `CONTEXTSHIELD_URL`.
+**`example.env`:** ADD `CU_PROJECT_SECRET`. REMOVE `CU_SHIELD_URL`.
 **Bootstrap:** Ensure it invokes `.sdk.bootstrap` methods correctly with `get_signing_backend()`.
 **`src/contextplanesync/main.py`:** Update to pass `backend`.
 
@@ -574,8 +574,8 @@ ADD same block. REMOVE: `CONTEXTSHIELD_URL` (legacy naming).
 
 **Env changes:**
 - ADD `CU_PROJECT_SECRET` to `.env` and `.env.example`
-- ADD `CONTEXTSHIELD_GRPC_URL` (commented, for Enterprise)
-- REMOVE any `SIGNING_SHARED_SECRET` or `CONTEXTUNITY_ROUTER_TOKEN` refs
+- ADD `CU_SHIELD_GRPC_URL` (commented, for Enterprise)
+- REMOVE any `SIGNING_SHARED_SECRET` or `CU_ROUTER_TOKEN` refs
 
 **Bootstrap changes:**
 - Commerce `pim/apps.py` calls `register_and_start()` at startup —
@@ -592,7 +592,7 @@ ADD same block. REMOVE: `CONTEXTSHIELD_URL` (legacy naming).
 
 **Env changes:**
 - ADD `CU_PROJECT_SECRET` to `.env.example`
-- ADD `CONTEXTSHIELD_GRPC_URL` (commented)
+- ADD `CU_SHIELD_GRPC_URL` (commented)
 
 **Bootstrap changes:**
 - `src/pinkpony/core/router.py` — uses `get_signing_backend()` for registration
@@ -608,13 +608,13 @@ Security env changes are simple; the hard migration is structural.
 
 **Env changes:**
 - ADD `CU_PROJECT_SECRET` to `.env`
-- ADD `CONTEXTSHIELD_GRPC_URL` (commented)
+- ADD `CU_SHIELD_GRPC_URL` (commented)
 - REMOVE all legacy `SIGNING_*` / `SECURITY_*` env vars
 
 **Bootstrap changes:**
 - `apps/api/src/main.py` — uses `Config.load()` and `set_core_config()`
   which embed Router internals directly; update to use `get_signing_backend()`
-- All gRPC/service calls from 25+ files with `from contextrouter` imports
+- All gRPC/service calls from 25+ files with `from ContextRouter` imports
   technically go through the embedded Router in-process, so token signing
   is handled internally. But once Tagrai migrates to service-based Router
   (manifest plan Phase 6), every call will need signed tokens.
@@ -648,7 +648,7 @@ updated for projects that use HTTP between services:
 
 **Core:**
 - `test_auto_detect_hmac`: CU_PROJECT_SECRET → HmacBackend.
-- `test_auto_detect_shield`: CONTEXTSHIELD_GRPC_URL → SessionTokenBackend.
+- `test_auto_detect_shield`: CU_SHIELD_GRPC_URL → SessionTokenBackend.
 - `test_auto_detect_none`: Neither → RuntimeError.
 - `test_hmac_per_project_isolation`: A signs → B verify → FAIL.
 - `test_composite_kid_roundtrip`: Sign → extract kid → verify project_id.
@@ -692,7 +692,7 @@ Every file below must be updated to reflect the new security model.
 
 #### 9.1 Service fulldocs (3 files)
 
-**`services/contextcore/contextcore-fulldoc.md`:**
+**`services/core/ContextCore-fulldoc.md`:**
 - L62: `signing.py` description → remove `UnsignedBackend`, add `SessionTokenBackend`
 - L300: backends list → remove `UnsignedBackend`, add session token model
 - L303: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
@@ -700,8 +700,8 @@ Every file below must be updated to reflect the new security model.
 - L479-480: env var table → remove `SECURITY_ENABLED`, `SIGNING_BACKEND`, add new vars
 - L580: file summary → update `signing.py` description
 
-**`services/contextshield/contextshield-fulldoc.md`:**
-- L224: `CONTEXTSHIELD_SIGNING_BACKEND` → REMOVE
+**`services/shield/ContextShield-fulldoc.md`:**
+- L224: `CU_SHIELD_SIGNING_BACKEND` → REMOVE
 - ADD: PKI endpoints, policy store, session tokens, DB schema, CLI
 - ADD: Explicit documentation for `IssueSessionToken` requiring `CU_PROJECT_SECRET` HMAC validation (Zero-Trust binding).
 
@@ -737,7 +737,7 @@ dichotomy as the core architectural paradigm.
 - L33: `SECURITY_ENABLED` → remove
 - L34: `SIGNING_BACKEND` → remove
 - L40: `SIGNING_SHARED_SECRET` → remove
-- ADD: `CU_PROJECT_SECRET`, `REDIS_SECRET_KEY`, `CONTEXTSHIELD_GRPC_URL`
+- ADD: `CU_PROJECT_SECRET`, `REDIS_SECRET_KEY`, `CU_SHIELD_GRPC_URL`
 
 **`docs/website/src/content/docs/concepts/contexttoken.md`:**
 - L143-146: backends table → rewrite (HMAC + Shield Session Token)
@@ -753,13 +753,13 @@ dichotomy as the core architectural paradigm.
 
 #### 9.3 Service READMEs (2 files)
 
-**`services/contextcore/README.md`:**
+**`services/core/README.md`:**
 - L57: `signing.py` → update description (remove UnsignedBackend)
 
-**`services/contextbrain/README.md`:**
+**`services/brain/README.md`:**
 - L241: `UnsignedBackend` → remove ref
 
-**`services/contextshield/README.md`:**
+**`services/shield/README.md`:**
 - L175: `SECURITY_ENABLED` → remove
 - L176: `SECURITY_SIGNING_BACKEND` → remove
 - ADD: `SHIELD_MASTER_KEY`, `SHIELD_DB_PATH`, PKI endpoints
@@ -771,7 +771,7 @@ dichotomy as the core architectural paradigm.
 ```markdown
 - **SigningBackend** — auto-detected from env:
   - `CU_PROJECT_SECRET` → HmacBackend (Open Source, stdlib)
-  - `CONTEXTSHIELD_GRPC_URL` → Session Token (Enterprise, Shield-signed,
+  - `CU_SHIELD_GRPC_URL` → Session Token (Enterprise, Shield-signed,
     permissions controlled by Shield policy)
 - **Permissions:** Open Source = self-declared. Enterprise = Shield policy.
 - Security always on. No `UnsignedBackend`. No `SIGNING_BACKEND`. No `SECURITY_ENFORCEMENT`.
@@ -790,18 +790,18 @@ Add bootstrap guides:
 ## Security Setup
 
 ### HMAC (Open Source) — 2 steps:
-1. `python -m contextcore.cli.mint hmac`
+1. `python -m ContextCore.cli.mint hmac`
 2. Add `CU_PROJECT_SECRET=<generated>` to .env
 
 ### Enterprise (Shield) — 2 steps:
 1. `shield keygen <project_id>`
-2. Add `CONTEXTSHIELD_GRPC_URL=<shield url>` to .env
+2. Add `CU_SHIELD_GRPC_URL=<shield url>` to .env
 
 ### Development (no encryption):
 Add `REDIS_SECRET_KEY=false` to service .env files.
 ```
 
-**`.agent/skills/contextcore/SKILL.md`:**
+**`.agent/skills/ContextCore/SKILL.md`:**
 Remove UnsignedBackend refs. Add SessionTokenBackend.
 
 **`.agent/skills/service_contracts/SKILL.md`:**
@@ -816,8 +816,8 @@ ADD PKI, policy store, session tokens, CLI, DB schema, deployment.
 **`plans/shield/done/core_shield_split.md`:** Add cross-ref to this plan.
 **`plans/shield/done/high_kms_hsm_signing_rotation.md` (L40):**
 Note: `SIGNING_BACKEND=kms|local` superseded by Shield PKI.
-**`plans/router/done/high_contextrouter_rag_security.md` (L75):**
-Note: `CONTEXTROUTER_SIGNING_BACKEND=kms|local` superseded.
+**`plans/router/done/high_ContextRouter_rag_security.md` (L75):**
+Note: `CU_ROUTER_SIGNING_BACKEND=kms|local` superseded.
 
 ---
 
@@ -832,7 +832,7 @@ Note: `CONTEXTROUTER_SIGNING_BACKEND=kms|local` superseded.
 | `SECURITY_ENABLED` | config, env, 6 Ansible j2, 5 website docs, 3 fulldocs, shield/brain README | 🔴 DELETE everywhere |
 | `SIGNING_BACKEND` | config, env, 4 Ansible j2, 3 website docs, 3 fulldocs, root AGENTS.md | 🔴 DELETE everywhere |
 | `SIGNING_SHARED_SECRET` | config, env, 4 Ansible j2, 3 website docs, 2 fulldocs | 🔴 DELETE everywhere |
-| `CONTEXTUNITY_ROUTER_TOKEN` | cli/mint.py, docs | 🔴 DELETE |
+| `CU_ROUTER_TOKEN` | cli/mint.py, docs | 🔴 DELETE |
 | `_get_default_backend()` | token_utils.py | 🔴 DELETE |
 | `_default_backend` cache | token_utils.py | 🔴 DELETE |
 | `EnforcementMode.OFF` | interceptors.py | 🔴 DELETE |
@@ -840,7 +840,7 @@ Note: `CONTEXTROUTER_SIGNING_BACKEND=kms|local` superseded.
 | `TokenValidationInterceptor` class | interceptors.py | 🔴 DELETE |
 | `SECURITY_ENFORCEMENT` env var | all Ansible j2 files, interceptors.py, docs | 🔴 DELETE |
 | `vault_signing_shared_secret` | Ansible vault | 🔴 DELETE |
-| `CONTEXTSHIELD_URL` | contextpm example.env | 🔴 RENAME to CONTEXTSHIELD_GRPC_URL |
+| `CU_SHIELD_URL` | contextpm example.env | 🔴 RENAME to CU_SHIELD_GRPC_URL |
 
 ## 5. Additions Checklist
 

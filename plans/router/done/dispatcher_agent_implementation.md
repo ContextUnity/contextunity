@@ -62,8 +62,8 @@ The Dispatcher Agent is an **always-active universal agent** that automatically 
 | Python API | `cortex/runners/dispatcher.py` | ✅ Done |
 | REST API | `api/dispatcher.py` | ✅ Done |
 | gRPC Service | `service/dispatcher_service.py` | ✅ Done |
-| Proto Definitions | `contextcore/protos/router.proto` | ✅ Done |
-| Documentation | `services/contextrouter/contextrouter-fulldoc.md` | ✅ Done |
+| Proto Definitions | `cu.core/protos/router.proto` | ✅ Done |
+| Documentation | `services/router/cu.router-fulldoc.md` | ✅ Done |
 
 ### 🔄 In Progress
 
@@ -117,13 +117,13 @@ class DispatcherState(TypedDict):
 
 **Discovery Sources**:
 1. **Registered Tools**: Via `register_tool()` function
-2. **Connector Modules**: From `contextrouter.modules.connectors`
-3. **Commerce Modules**: From `contextrouter.cortex.graphs.commerce`
-4. **News Engine**: Language tool from `contextrouter.cortex.graphs.news_engine`
+2. **Connector Modules**: From `cu.router.modules.connectors`
+3. **Commerce Modules**: From `cu.router.cortex.graphs.commerce`
+4. **News Engine**: Language tool from `cu.router.cortex.graphs.news_engine`
 
 **API**:
 ```python
-from contextrouter.modules.tools import (
+from cu.router.modules.tools import (
     register_tool,
     discover_all_tools,
     get_tool,
@@ -143,7 +143,7 @@ from contextrouter.modules.tools import (
 
 **API**:
 ```python
-from contextrouter import get_dispatcher_service
+from cu.router import get_dispatcher_service
 
 service = get_dispatcher_service()
 result = await service.invoke(messages, session_id, platform)
@@ -159,7 +159,7 @@ result = await service.invoke(messages, session_id, platform)
 
 **Usage**:
 ```python
-from contextrouter import invoke_dispatcher, stream_dispatcher
+from cu.router import invoke_dispatcher, stream_dispatcher
 
 result = await invoke_dispatcher(
     messages=[{"role": "user", "content": "..."}],
@@ -193,8 +193,8 @@ result = await invoke_dispatcher(
 **Proto Definition**:
 ```protobuf
 service RouterService {
-    rpc ExecuteDispatcher(contextcore.ContextUnit) returns (contextcore.ContextUnit);
-    rpc StreamDispatcher(contextcore.ContextUnit) returns (stream contextcore.ContextUnit);
+    rpc ExecuteDispatcher(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc StreamDispatcher(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
 }
 ```
 
@@ -214,7 +214,7 @@ All requests/responses use ContextUnit:
 
 **Example**:
 ```python
-from contextcore import ContextUnit, SecurityScopes
+from cu.core import ContextUnit, SecurityScopes
 
 unit = ContextUnit(
     payload={...},
@@ -261,7 +261,7 @@ The dispatcher automatically discovers tools from:
 ### Tool Registration
 
 ```python
-from contextrouter.modules.tools import register_tool
+from cu.router.modules.tools import register_tool
 from langchain_core.tools import tool
 
 @tool
@@ -277,8 +277,8 @@ register_tool(my_custom_tool)
 ### Environment Variables
 
 - `ROUTER_PORT`: gRPC server port (default: 50050)
-- `CONTEXTROUTER_DEFAULT_LLM`: LLM for agent (default: from config)
-- `CONTEXTROUTER_FALLBACK_LLMS`: Fallback LLM providers
+- `CU_ROUTER_DEFAULT_LLM`: LLM for agent (default: from config)
+- `CU_ROUTER_FALLBACK_LLMS`: Fallback LLM providers
 
 ### Mise Commands
 
@@ -338,19 +338,19 @@ ROUTER_PORT=50050 mise run grpc
 
 ## Integration Points
 
-### With ContextBrain
+### With cu.brain
 
 - Uses Brain for search and memory operations
 - Tool calls can trigger Brain gRPC methods
 - Provenance tracking includes Brain operations
 
-### With ContextWorker
+### With cu.worker
 
 - Can trigger workflows via WorkerService
 - Background task execution
 - Long-running operations
 
-### With ContextCommerce
+### With cu.commerce
 
 - Access to product tools
 - Taxonomy operations
@@ -403,23 +403,23 @@ ROUTER_PORT=50050 mise run grpc
 
 ### Internal
 
-- `contextrouter.cortex.graphs.dispatcher_agent`: Graph definition
-- `contextrouter.modules.tools`: Tool discovery
-- `contextrouter.cortex.services.dispatcher`: Service singleton
-- `contextrouter.cortex.runners.dispatcher`: Python API
-- `contextrouter.service.dispatcher_service`: gRPC service
+- `cu.router.cortex.graphs.dispatcher_agent`: Graph definition
+- `cu.router.modules.tools`: Tool discovery
+- `cu.router.cortex.services.dispatcher`: Service singleton
+- `cu.router.cortex.runners.dispatcher`: Python API
+- `cu.router.service.dispatcher_service`: gRPC service
 
 ### External
 
-- `contextcore`: ContextUnit, SecurityScopes, protos
+- `cu.core`: ContextUnit, SecurityScopes, protos
 - `langgraph`: Graph orchestration
 - `langchain-core`: Tool definitions, messages
 - `grpc`: gRPC server/client
 
 ## Documentation
 
-- **Service Reference**: `services/contextrouter/contextrouter-fulldoc.md`
-- **API/Runtime Security Notes**: `services/contextrouter/contextrouter-fulldoc.md`
+- **Service Reference**: `services/router/cu.router-fulldoc.md`
+- **API/Runtime Security Notes**: `services/router/cu.router-fulldoc.md`
 - **Examples**: `examples/dispatcher_agent.py`, `examples/dispatcher_grpc_client.py`
 
 ## Success Criteria

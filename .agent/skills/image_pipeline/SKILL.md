@@ -7,7 +7,7 @@ description: Unified image processing and storage via Django Storage Backend →
 
 ## Architecture
 
-All images in ContextCommerce flow through **one mechanism**:
+All images in cu.commerce flow through **one mechanism**:
 
 ```
 Source URL → ImageProcessor.from_url() → ProcessedImage (WebP, ≤2048px)

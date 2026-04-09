@@ -17,7 +17,7 @@ ContextUnity token enforcement is broken:
 - Interceptors exist but **don't actually validate** permissions (just log + pass through)
 - Some services have interceptors, some don't
 - Some clients send tokens, most don't
-- ContextCore already has `TokenValidationInterceptor` and `TokenMetadataInterceptor` — nobody uses them
+- cu.core already has `TokenValidationInterceptor` and `TokenMetadataInterceptor` — nobody uses them
 - Zero was returning "0 entities masked" because the interceptor silently passed unauthenticated requests
 
 ## Risks & Mitigations

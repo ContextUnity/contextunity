@@ -1,7 +1,7 @@
-# Price List Manager (ContextCommerce PIM)
+# Price List Manager (cu.commerce PIM)
 
 ## 1. Description & Goal
-A functional module within ContextCommerce to manage raw price lists received from suppliers via email (IMAP) or manual upload. It stores the raw file, identifies its type (Preorder, Sale, Restock), and ties it to the Supplier.
+A functional module within cu.commerce to manage raw price lists received from suppliers via email (IMAP) or manual upload. It stores the raw file, identifies its type (Preorder, Sale, Restock), and ties it to the Supplier.
 
 ### Model `Supplier`
 The core (parent) entity for all price lists. This is the source from which we obtain information.

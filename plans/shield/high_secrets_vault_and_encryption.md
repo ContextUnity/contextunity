@@ -32,7 +32,7 @@ Supersedes / implements:
 │  ├── models.py                     ← SecretValue, SecretMeta, etc.    │
 │  └── acl.py                        ← Per-service secret ACL           │
 │                                                                       │
-│  encryption/                       ← PROMOTED from contextzero        │
+│  encryption/                       ← PROMOTED from ContextZero        │
 │  ├── backend.py                    ← EncryptionBackend Protocol (✓)   │
 │  ├── aes256.py                     ← EphemeralAES256Backend (✓)       │
 │  ├── fernet.py                     ← FernetBackend (✓)               │
@@ -78,9 +78,9 @@ Service (e.g. Router)                        ContextShield
 Examples:
   production/openai/api_key
   production/tenant_a/db/password
-  production/contextbrain/postgres/connection_string
+  production/ContextBrain/postgres/connection_string
   staging/pink-pony/telegram/bot_token
-  production/contextshield/signing/ed25519_private_key
+  production/ContextShield/signing/ed25519_private_key
   production/contextmed/helsi/api_token
 ```
 
@@ -117,7 +117,7 @@ class SecretValue(SecretMeta):
 ### 1.1 SecretBackend Protocol
 
 ```python
-# contextshield/secrets/backend.py
+# ContextShield/secrets/backend.py
 from typing import Protocol
 
 class SecretBackend(Protocol):
@@ -195,7 +195,7 @@ CREATE INDEX idx_secrets_expires ON shield.secrets(expires_at) WHERE expires_at 
 ### 1.3 PgSecretStore Implementation
 
 ```python
-# contextshield/secrets/pg_store.py
+# ContextShield/secrets/pg_store.py
 class PgSecretStore:
     """PostgreSQL-backed secret store with app-level encryption."""
 
@@ -217,7 +217,7 @@ class PgSecretStore:
 ### 1.4 EnvSecretStore (Dev Fallback)
 
 ```python
-# contextshield/secrets/env_store.py
+# ContextShield/secrets/env_store.py
 class EnvSecretStore:
     """Environment variable fallback for development.
 
@@ -229,7 +229,7 @@ class EnvSecretStore:
 ### 1.5 Factory
 
 ```python
-# contextshield/secrets/factory.py
+# ContextShield/secrets/factory.py
 def create_secret_backend(config: SecretStoreConfig) -> SecretBackend:
     match config.backend_type:
         case "postgres":
@@ -263,7 +263,7 @@ def create_secret_backend(config: SecretStoreConfig) -> SecretBackend:
 
 ### Problem
 
-`EncryptionBackend` Protocol + backends (AES-256, Fernet, Plaintext) live in `contextzero.masking.encryption`.
+`EncryptionBackend` Protocol + backends (AES-256, Fernet, Plaintext) live in `ContextZero.masking.encryption`.
 That's fine for PII masking, but the **Secrets Vault** needs the same backends for encrypting stored values.
 We need a way for both subsystems to share the same encryption primitives.
 
@@ -273,12 +273,12 @@ The `EncryptionBackend` Protocol stays in ContextZero (it's the canonical owner)
 imports and extends it. No code duplication:
 
 ```
-contextzero.masking.encryption    →  EncryptionBackend Protocol (canonical)
+ContextZero.masking.encryption    →  EncryptionBackend Protocol (canonical)
                                       EphemeralAES256Backend
                                       FernetBackend
                                       PlaintextBackend
 
-contextshield.encryption          →  NEW: AgeBackend
+ContextShield.encryption          →  NEW: AgeBackend
                                       NEW: KmsTransitBackend
                                       NEW: create_encryption_backend() factory
                                       Re-exports all backends from ContextZero
@@ -289,7 +289,7 @@ contextshield.encryption          →  NEW: AgeBackend
 The [age](https://age-encryption.org/) encryption tool — modern replacement for GPG:
 
 ```python
-# contextshield/encryption/age.py
+# ContextShield/encryption/age.py
 class AgeBackend:
     """age (Actually Good Encryption) backend.
 
@@ -325,7 +325,7 @@ class AgeBackend:
 ### 2.2 KmsTransitBackend (NEW)
 
 ```python
-# contextshield/encryption/kms_transit.py
+# ContextShield/encryption/kms_transit.py
 class KmsTransitBackend:
     """Google Cloud KMS Transit encryption for secrets at rest.
 
@@ -345,7 +345,7 @@ class KmsTransitBackend:
 ### 2.3 Encryption Factory
 
 ```python
-# contextshield/encryption/factory.py
+# ContextShield/encryption/factory.py
 def create_encryption_backend(config: EncryptionConfig) -> EncryptionBackend:
     match config.backend:
         case "aes256":
@@ -396,7 +396,7 @@ def create_encryption_backend(config: EncryptionConfig) -> EncryptionBackend:
 // Response payload:
 //   { path, value, version, created_at, expires_at, tags, encryption_backend }
 // Errors: NOT_FOUND, PERMISSION_DENIED, EXPIRED
-rpc GetSecret(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc GetSecret(ContextCore.ContextUnit) returns (ContextCore.ContextUnit);
 
 // PutSecret — Store or update a secret
 // Request payload:
@@ -404,21 +404,21 @@ rpc GetSecret(contextcore.ContextUnit) returns (contextcore.ContextUnit);
 // Response payload:
 //   { path, version, created_at, expires_at }
 // Errors: PERMISSION_DENIED, VALIDATION_ERROR
-rpc PutSecret(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc PutSecret(ContextCore.ContextUnit) returns (ContextCore.ContextUnit);
 
 // ListSecrets — List secret paths and metadata (NO values)
 // Request payload:
 //   { prefix?: string, tenant_id?: string }
 // Response payload:
 //   { secrets: [{ path, version, created_at, expires_at, tags }] }
-rpc ListSecrets(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc ListSecrets(ContextCore.ContextUnit) returns (ContextCore.ContextUnit);
 
 // RotateSecret — Create new version, optionally invalidate old
 // Request payload:
 //   { path: string, new_value: string, invalidate_previous?: bool, tenant_id?: string }
 // Response payload:
 //   { path, old_version, new_version, created_at }
-rpc RotateSecret(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc RotateSecret(ContextCore.ContextUnit) returns (ContextCore.ContextUnit);
 
 // =====================================================
 // General-Purpose Encryption RPCs
@@ -433,20 +433,20 @@ rpc RotateSecret(contextcore.ContextUnit) returns (contextcore.ContextUnit);
 //   { plaintext: string, backend?: "fernet"|"aes256"|"age"|"kms_transit" }
 // Response payload:
 //   { ciphertext_b64: string, encryption_kid: string, algorithm: string }
-rpc Encrypt(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc Encrypt(ContextCore.ContextUnit) returns (ContextCore.ContextUnit);
 
 // Decrypt — Decrypt data encrypted by Shield
 // Request payload:
 //   { ciphertext_b64: string }
 // Response payload:
 //   { plaintext: string }
-rpc Decrypt(contextcore.ContextUnit) returns (contextcore.ContextUnit);
+rpc Decrypt(ContextCore.ContextUnit) returns (ContextCore.ContextUnit);
 ```
 
 ### 3.2 gRPC Handler
 
 ```python
-# contextshield/service/handlers/secrets.py
+# ContextShield/service/handlers/secrets.py
 class SecretsHandler:
     """gRPC handler for secret management RPCs."""
 
@@ -481,7 +481,7 @@ class AuditEventType(str, Enum):
 ### 3.4 ContextCore SDK Extension
 
 ```python
-# contextcore/sdk.py — new client method
+# ContextCore/sdk.py — new client method
 class ShieldClient:
     """ContextShield gRPC client."""
 
@@ -500,7 +500,7 @@ class ShieldClient:
 | `service/handlers/secrets.py` | ~200 | gRPC handlers for 6 new RPCs |
 | `service/server.py` (modify) | ~30 | Register new handlers |
 | Update `shield.proto` | ~50 | 6 new RPC definitions + comments |
-| `contextcore/sdk.py` (modify) | ~60 | ShieldClient new methods |
+| `ContextCore/sdk.py` (modify) | ~60 | ShieldClient new methods |
 | `tests/test_grpc_secrets.py` | ~150 | gRPC integration tests |
 | **Total Phase 3** | **~490** | |
 
@@ -511,7 +511,7 @@ class ShieldClient:
 ### 4.1 Per-Service Secret ACL
 
 ```python
-# contextshield/secrets/acl.py
+# ContextShield/secrets/acl.py
 class SecretACL:
     """Access control for secrets based on ContextToken.
 
@@ -523,9 +523,9 @@ class SecretACL:
     Example ACL config:
         acl:
           - prefix: "production/openai/"
-            allowed_services: ["contextrouter", "dispatcher-agent"]
+            allowed_services: ["ContextRouter", "dispatcher-agent"]
           - prefix: "production/tenant_a/db/"
-            allowed_services: ["contextcommerce", "contextbrain"]
+            allowed_services: ["ContextCommerce", "ContextBrain"]
           - prefix: "production/*/telegram/"
             allowed_services: ["pink-pony-bot"]
     """
@@ -536,7 +536,7 @@ class SecretACL:
 ### 4.2 Secret Rotation Policy
 
 ```python
-# contextshield/secrets/rotation.py
+# ContextShield/secrets/rotation.py
 @dataclass
 class RotationPolicy:
     """Automatic rotation rules per secret path pattern."""
@@ -551,7 +551,7 @@ class RotationPolicy:
 ## Phase 5 — HashiCorp Vault Backend (Optional, ~2 days)
 
 ```python
-# contextshield/secrets/vault_store.py
+# ContextShield/secrets/vault_store.py
 class VaultSecretStore:
     """HashiCorp Vault KV v2 backend.
 
@@ -595,7 +595,7 @@ Vault backend is **optional** — the factory selects it only when
 ### Config Model
 
 ```python
-# contextshield/secrets/models.py
+# ContextShield/secrets/models.py
 class SecretStoreConfig(BaseModel):
     """Configuration for the Secret Store subsystem."""
 
@@ -659,12 +659,12 @@ generated key in a format specific to the chosen encryption backend:
 | Backend | Format | Generation |
 |---|---|---|
 | **Fernet** (default) | URL-safe base64, exactly 32 bytes (44 chars) | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
-| **age** | X25519 identity string (`AGE-SECRET-KEY-1...`) | `age-keygen` or `python -m contextshield master-keygen --backend age` |
+| **age** | X25519 identity string (`AGE-SECRET-KEY-1...`) | `age-keygen` or `python -m ContextShield master-keygen --backend age` |
 | **KMS Transit** | KMS key resource name (not a raw key) | Created in Cloud Console / Terraform |
 
 ```bash
 # Generate Master Key via contextctl (recommended):
-python -m contextshield master-keygen
+python -m ContextShield master-keygen
 # → SHIELD_ENCRYPTION_KEY=ZTN0cklzMzJieXRlc0tleUZvckZlcm5ldA==
 
 # Or directly via Python:
@@ -747,19 +747,19 @@ they reload the keys they need. Public keys are NOT secret — no encryption nee
 
 ```bash
 # Secret management via CLI
-python -m contextshield secret get production/openai/api_key
-python -m contextshield secret put production/openai/api_key --value "sk-..."
-python -m contextshield secret list --prefix production/
-python -m contextshield secret rotate production/openai/api_key --new-value "sk-new..."
-python -m contextshield secret history production/openai/api_key
+python -m ContextShield secret get production/openai/api_key
+python -m ContextShield secret put production/openai/api_key --value "sk-..."
+python -m ContextShield secret list --prefix production/
+python -m ContextShield secret rotate production/openai/api_key --new-value "sk-new..."
+python -m ContextShield secret history production/openai/api_key
 
 # Encryption utilities
-python -m contextshield encrypt --input "sensitive data" --backend fernet
-python -m contextshield decrypt --input "gAAAAA..."
+python -m ContextShield encrypt --input "sensitive data" --backend fernet
+python -m ContextShield decrypt --input "gAAAAA..."
 
 # Age key management
-python -m contextshield age keygen --out keys/shield.age
-python -m contextshield age recipients --identity keys/shield.age
+python -m ContextShield age keygen --out keys/shield.age
+python -m ContextShield age recipients --identity keys/shield.age
 ```
 
 ---
@@ -843,14 +843,14 @@ Platform Admin (not contextmed tenant):
 ### 6.4 ContextView Authentication
 
 ```python
-# contextview/auth/models.py
+# ContextView/auth/models.py
 class ViewUser:
     """ContextView dashboard user."""
     email: str
     tenant_ids: list[str]    # tenants this user can access
     role: Literal["tenant_admin", "platform_admin"]
 
-# contextview/auth/middleware.py
+# ContextView/auth/middleware.py
 class TenantAuthMiddleware:
     """Restrict trace detail access to authorized tenants."""
     def check_access(self, user: ViewUser, tenant_id: str, action: str) -> bool:
@@ -865,7 +865,7 @@ Tenant admin can upload their own signing/encryption key:
 
 ```bash
 # Via CLI:
-python -m contextshield tenant upload-key contextmed --private-key my-key.pem
+python -m ContextShield tenant upload-key contextmed --private-key my-key.pem
 
 # Via ContextView UI:
 #   Settings → Security → Upload Private Key (PEM)
@@ -881,7 +881,7 @@ After upload:
 ### 6.6 Full Key Rotation Lifecycle (Temporal Workflow)
 
 ```python
-# contextworker/workflows/key_rotation.py
+# ContextWorker/workflows/key_rotation.py
 class RotateTenantKeyWorkflow:
     """Full key rotation with background re-encryption.
 
@@ -923,13 +923,13 @@ t=3   All traces re-encrypted
 
 | File | LOC | Description |
 |------|-----|-------------|
-| `contextbrain/migrations/0009_encrypted_traces.py` | ~30 | Schema migration |
-| `contextbrain/storage/postgres/store/traces.py` (modify) | ~40 | Write encrypted fields |
-| `contextshield/secrets/rotation.py` | ~80 | Key lifecycle management |
-| `contextworker/workflows/key_rotation.py` | ~120 | Temporal re-encryption workflow |
-| `contextview/auth/models.py` | ~40 | ViewUser, tenant bindings |
-| `contextview/auth/middleware.py` | ~60 | Tenant access checks |
-| `contextview/views/traces.py` (modify) | ~50 | Decrypt-on-demand for details |
+| `ContextBrain/migrations/0009_encrypted_traces.py` | ~30 | Schema migration |
+| `ContextBrain/storage/postgres/store/traces.py` (modify) | ~40 | Write encrypted fields |
+| `ContextShield/secrets/rotation.py` | ~80 | Key lifecycle management |
+| `ContextWorker/workflows/key_rotation.py` | ~120 | Temporal re-encryption workflow |
+| `ContextView/auth/models.py` | ~40 | ViewUser, tenant bindings |
+| `ContextView/auth/middleware.py` | ~60 | Tenant access checks |
+| `ContextView/views/traces.py` (modify) | ~50 | Decrypt-on-demand for details |
 | `tests/test_trace_encryption.py` | ~100 | Round-trip + rotation tests |
 | `tests/test_view_auth.py` | ~80 | Tenant isolation tests for View |
 | **Total Phase 6** | **~600** | |
@@ -967,10 +967,10 @@ the ContextToken AND the calling service's certificate identity.
 
 ```
 Service certificates:
-  contextrouter.pem   → identity: "contextrouter"
-  contextbrain.pem    → identity: "contextbrain"
-  contextworker.pem   → identity: "contextworker"
-  contextview.pem     → identity: "contextview"
+  ContextRouter.pem   → identity: "ContextRouter"
+  ContextBrain.pem    → identity: "ContextBrain"
+  ContextWorker.pem   → identity: "ContextWorker"
+  ContextView.pem     → identity: "ContextView"
 
 Shield gRPC interceptor:
   1. Extract client cert CN from TLS handshake
@@ -979,7 +979,7 @@ Shield gRPC interceptor:
 ```
 
 ```python
-# contextshield/service/interceptors/identity.py
+# ContextShield/service/interceptors/identity.py
 class ServiceIdentityInterceptor:
     """gRPC interceptor that verifies calling service identity via mTLS.
 
@@ -989,20 +989,20 @@ class ServiceIdentityInterceptor:
 
     # Service → allowed operations
     SERVICE_PERMISSIONS = {
-        "contextrouter": {
+        "ContextRouter": {
             "GetSecret",      # read signing keys for token minting
             "Encrypt",        # encrypt tool_calls before Brain write
             "Sign",           # sign tokens
         },
-        "contextview": {
+        "ContextView": {
             "Decrypt",        # decrypt traces for authorized tenant admin ONLY
             # NO GetSecret, NO PutSecret, NO Sign
         },
-        "contextworker": {
+        "ContextWorker": {
             "Decrypt",        # re-encryption workflow
             "Encrypt",        # re-encryption workflow
         },
-        "contextbrain": set(),  # Brain never calls Shield
+        "ContextBrain": set(),  # Brain never calls Shield
     }
 
     def check(self, service_identity: str, rpc_method: str) -> bool:
@@ -1024,7 +1024,7 @@ services:
   router:
     env:
       # NO SHIELD_ENCRYPTION_KEY                          # ✅ doesn't have it
-      CONTEXT_SHIELD_URL: "shield:50055"                  # talks via gRPC
+      CU_SHIELD_GRPC_URL: "shield:50055"                  # talks via gRPC
 
   brain:
     env:
@@ -1033,7 +1033,7 @@ services:
   view:
     env:
       # NO SHIELD_ENCRYPTION_KEY                          # ✅ doesn't have it
-      CONTEXT_SHIELD_URL: "shield:50055"                  # talks via gRPC
+      CU_SHIELD_GRPC_URL: "shield:50055"                  # talks via gRPC
 ```
 
 Even if someone adds `import os; os.environ["SHIELD_ENCRYPTION_KEY"]` in View's code,
@@ -1049,7 +1049,7 @@ the caller can do:
 async def handle_decrypt(self, unit: ContextUnit, service_identity: str) -> ContextUnit:
     tenant_id = unit.payload["tenant_id"]
     # 1. Service identity check
-    if service_identity == "contextview":
+    if service_identity == "ContextView":
         # View can ONLY decrypt traces for a tenant whose admin is logged in
         # Requires a valid ViewUser session token in the request
         view_session = validate_view_session(unit.payload["view_session_token"])
@@ -1067,7 +1067,7 @@ async def handle_decrypt(self, unit: ContextUnit, service_identity: str) -> Cont
 ### 7.5 Anomaly Detection & Alerting
 
 ```python
-# contextshield/audit/alerting.py
+# ContextShield/audit/alerting.py
 class AuditAlerter:
     """Monitor audit stream for suspicious patterns."""
 
@@ -1119,10 +1119,10 @@ give access — the attacker must breach ALL layers simultaneously.
 
 | File | LOC | Description |
 |------|-----|-------------|
-| `contextshield/service/interceptors/identity.py` | ~80 | mTLS service identity verification |
-| `contextshield/service/interceptors/__init__.py` | ~10 | Exports |
-| `contextshield/audit/alerting.py` | ~100 | Anomaly detection rules |
-| `contextshield/service/server.py` (modify) | ~20 | Register identity interceptor |
+| `ContextShield/service/interceptors/identity.py` | ~80 | mTLS service identity verification |
+| `ContextShield/service/interceptors/__init__.py` | ~10 | Exports |
+| `ContextShield/audit/alerting.py` | ~100 | Anomaly detection rules |
+| `ContextShield/service/server.py` (modify) | ~20 | Register identity interceptor |
 | `infrastructure/certs/generate_service_certs.sh` | ~40 | Script to generate mTLS certs |
 | `tests/test_service_identity.py` | ~80 | Permission matrix tests |
 | `tests/test_anomaly_alerting.py` | ~60 | Alerting rule tests |

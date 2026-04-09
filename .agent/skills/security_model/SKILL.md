@@ -22,17 +22,17 @@ Security is **always enforced**. There is no toggle.
 | Mode | Conf | Signing | Permissions |
 |------|------|---------|-------------|
 | **Open Source** | `CU_PROJECT_SECRET` | HMAC (stdlib) | Self-declared by project |
-| **Enterprise** | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
+| **Enterprise** | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` | Ed25519 session tokens (Shield signs) | Shield policy controls |
 
 **Removed:** `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`, `UnsignedBackend`, `EnforcementMode`.
 
 ```bash
 # Generate HMAC secret for a project
-python -m contextcore.cli.mint hmac
+python -m cu.core.cli.mint hmac
 
 # Add to project .env
 CU_PROJECT_SECRET=<generated>
-CONTEXTROUTER_GRPC_URL=localhost:50050
+CU_ROUTER_GRPC_URL=localhost:50050
 ```
 
 ---
@@ -48,7 +48,7 @@ Layer 2: SERVICE ────── ServicePermissionInterceptor (gRPC boundary)
 Layer 1: REGISTRATION ─ Three-Layer project ownership (token + granular perm + Redis)
 ```
 
-**Manifest-Driven Capability Stripping:** Inside ContextRouter's LangGraph, every node execution is wrapped. Before invoking the LLM, the router automatically attenuates the in-memory token to grant *only* the scopes declared for that specific node in `contextunity.project.yaml` (e.g., `shield:secrets:read:<tenant>/api_keys/SPECIFIC_KEY`), dropping all other privileges. This limits the blast radius of any prompt injection attack.
+**Manifest-Driven Capability Stripping:** Inside cu.router's LangGraph, every node execution is wrapped. Before invoking the LLM, the router automatically attenuates the in-memory token to grant *only* the scopes declared for that specific node in `contextunity.project.yaml` (e.g., `shield:secrets:read:<tenant>/api_keys/SPECIFIC_KEY`), dropping all other privileges. This limits the blast radius of any prompt injection attack.
 
 Each layer operates **independently**. Bypassing one does NOT bypass the others.
 
@@ -58,9 +58,9 @@ Each layer operates **independently**. Bypassing one does NOT bypass the others.
 
 ```python
 import time
-from contextcore.tokens import ContextToken
-from contextcore.permissions import Permissions
-from contextcore.sdk.identity import get_tenant_id, get_project_id
+from cu.core.tokens import ContextToken
+from cu.core.permissions import Permissions
+from cu.core.sdk.identity import get_tenant_id, get_project_id
 
 # Service token (machine-to-machine)
 token = ContextToken(
@@ -97,7 +97,7 @@ token = ContextToken(
 
 ```python
 # Identity comes from manifest, NOT env
-from contextcore.sdk.identity import get_tenant_id, get_project_id
+from cu.core.sdk.identity import get_tenant_id, get_project_id
 
 config = ProjectBootstrapConfig.from_env(manifest_path="contextunity.project.yaml")
 register_and_start(config=config, tool_handler=my_handler)
@@ -108,9 +108,9 @@ register_and_start(config=config, tool_handler=my_handler)
 
 ```python
 import time
-from contextcore.tokens import ContextToken
-from contextcore.permissions import Permissions
-from contextcore.sdk.identity import get_tenant_id, get_project_id
+from cu.core.tokens import ContextToken
+from cu.core.permissions import Permissions
+from cu.core.sdk.identity import get_tenant_id, get_project_id
 
 token = ContextToken(
     token_id=f"{get_project_id()}-service",
@@ -128,7 +128,7 @@ token = ContextToken(
 ### ✅ Channel Creation
 
 ```python
-from contextcore.grpc_utils import create_channel_sync
+from cu.core.grpc_utils import create_channel_sync
 channel = create_channel_sync(router_url)  # TLS-aware via GRPC_TLS_ENABLED
 ```
 
@@ -144,7 +144,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 2. **ArtifactGenerator**: Fields pass through into the Router registration bundle.
 3. **SecureNode** (`secure_node.py`): Before LLM invocation, verifies `prompt_signature` against the actual prompt text. Mismatch → `TamperDetectedError` → `grpc.StatusCode.ABORTED`.
 4. **Provenance**: `prompt:{llm_name}:{version}` recorded in execution trace.
-5. **ContextView**: Renders `📝 v:a1b2c3d4` badge in trace step headers.
+5. **cu.view**: Renders `📝 v:a1b2c3d4` badge in trace step headers.
 
 ### When signing is skipped
 
@@ -156,14 +156,14 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 
 | File | Purpose |
 |------|---------|
-| `contextcore/signing.py` | AuthBackend, HmacBackend, SessionTokenBackend, get_signing_backend |
-| `contextcore/tokens.py` | ContextToken, TokenBuilder |
-| `contextcore/permissions/` | has_tool_access, Permissions constants |
-| `contextcore/token_utils.py` | serialize_token, parse_token_string, verify_token_string |
-| `contextcore/security/interceptors.py` | ServicePermissionInterceptor (per-project verification) |
-| `contextcore/sdk/bootstrap/` | register_and_start, set_signing_backend, _sign_prompt_integrity |
-| `contextcore/sdk/prompt_integrity.py` | compute_prompt_version, sign_prompt, verify_prompt |
-| `contextrouter/cortex/graphs/secure_node.py` | Runtime prompt verification + provenance injection |
+| `cu.core/signing.py` | AuthBackend, HmacBackend, SessionTokenBackend, get_signing_backend |
+| `cu.core/tokens.py` | ContextToken, TokenBuilder |
+| `cu.core/permissions/` | has_tool_access, Permissions constants |
+| `cu.core/token_utils.py` | serialize_token, parse_token_string, verify_token_string |
+| `cu.core/security/interceptors.py` | ServicePermissionInterceptor (per-project verification) |
+| `cu.core/sdk/bootstrap/` | register_and_start, set_signing_backend, _sign_prompt_integrity |
+| `cu.core/sdk/prompt_integrity.py` | compute_prompt_version, sign_prompt, verify_prompt |
+| `cu.router/cortex/graphs/secure_node.py` | Runtime prompt verification + provenance injection |
 
 ---
 

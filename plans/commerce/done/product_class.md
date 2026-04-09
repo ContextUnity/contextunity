@@ -1,7 +1,7 @@
-# Product Class Implementation for ContextCommerce
+# Product Class Implementation for cu.commerce
 
 ## 1. System Overview
-This plan describes the implementation of a structured product classification system in `contextcommerce` based on Django-Oscar's `ProductClass`. This system will allow for:
+This plan describes the implementation of a structured product classification system in `cu.commerce` based on Django-Oscar's `ProductClass`. This system will allow for:
 - Mapping diverse supplier categories into a unified store taxonomy.
 - Defining specific attributes (Size, Color, Material) for different types of products.
 - Automating the creation of Oscar products from harvester data.

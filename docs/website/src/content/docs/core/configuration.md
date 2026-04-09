@@ -1,14 +1,14 @@
 ---
 title: Configuration
-description: SharedConfig reference and environment variables for ContextCore.
+description: SharedConfig reference and environment variables for cu.core.
 ---
 
-ContextCore uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables via `load_shared_config_from_env()`.
+cu.core uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables via `load_shared_config_from_env()`.
 
 ## SharedConfig
 
 ```python
-from contextcore.config import SharedConfig, load_shared_config_from_env
+from cu.core.config import SharedConfig, load_shared_config_from_env
 
 config = load_shared_config_from_env()
 ```
@@ -32,13 +32,13 @@ Security is **always on** — no toggle needed. The signing backend is auto-dete
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m contextcore.cli.mint hmac` |
-| `CONTEXTSHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode (alternative to `CU_PROJECT_SECRET`) |
+| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m cu.core.cli.mint hmac` |
+| `CU_SHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode (alternative to `CU_PROJECT_SECRET`) |
 | `REDIS_SECRET_KEY` | `false` | Encryption key for Redis-stored secrets. Set `false` to disable |
 
 :::tip[Backend Auto-Detection]
 - `CU_PROJECT_SECRET` set → `HmacBackend` (Open Source, stdlib only)
-- `CONTEXTSHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
+- `CU_SHIELD_GRPC_URL` set → `SessionTokenBackend` (Enterprise, Shield-signed)
 - `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (singleton)
 :::
 
@@ -59,9 +59,9 @@ class SharedConfig(BaseModel):
 
 :::note[Service-Specific Configuration]
 `SharedConfig` contains only **common** settings. Service-specific variables like `BRAIN_DATABASE_URL`, `ROUTER_PORT`, and `TEMPORAL_HOST` are defined in each service's own configuration module:
-- Brain → `contextbrain/config.py`
-- Router → `contextrouter/core/config/`
-- Worker → `contextworker/config.py`
+- Brain → `cu.brain/config.py`
+- Router → `cu.router/core/config/`
+- Worker → `cu.worker/config.py`
 :::
 
 ### Adding New Config Options

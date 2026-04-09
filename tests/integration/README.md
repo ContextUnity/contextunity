@@ -4,7 +4,7 @@ Tests that span Router, Worker, Brain, and token/trace propagation. Unit tests r
 
 ## Running
 
-From repo root (with `contextcore` and deps installed):
+From repo root (with `cu.core` and deps installed):
 
 ```bash
 uv run pytest tests/integration/ -v -m integration

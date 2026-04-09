@@ -16,22 +16,22 @@ Used when deploying independent projects without the centralized Enterprise Shie
 - **Flow:** The project's ContextUnity SDK hashes its manifest against `CU_PROJECT_SECRET` to mint an ephemeral registration token. The Router verifies this using its own `CU_PROJECT_SECRET` mapping from Redis. 
 
 ### 2. Enterprise Mode (Shield Session Tokens)
-Used in large, multi-tenant deployments managed by ContextShield.
-- **Config:** `CONTEXTSHIELD_GRPC_URL` is set.
+Used in large, multi-tenant deployments managed by cu.shield.
+- **Config:** `CU_SHIELD_GRPC_URL` is set.
 - **Backend:** `SessionTokenBackend` (Ed25519).
-- **Flow:** Projects establish a zero-trust binding to Shield. A project's tools and permissions are registered **out-of-band** by an Infrastructure Operator using the Admin CLI (`uv run python -m contextcore.cli.admin sync-policy manifest.yaml`). At runtime, Shield issues a **short-lived Session Token** signed with its private Ed25519 node key. All services verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
+- **Flow:** Projects establish a zero-trust binding to Shield. A project's tools and permissions are registered **out-of-band** by an Infrastructure Operator using the Admin CLI (`uv run python -m cu.core.cli.admin sync-policy manifest.yaml`). At runtime, Shield issues a **short-lived Session Token** signed with its private Ed25519 node key. All services verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
 
 There is no `UnsignedBackend` or `SECURITY_ENFORCEMENT` toggle. **Security is always enforced.**
 
 ## Universal Capability Stripping (Manifest-Driven ABAC)
 
-ContextUnity implements zero-trust execution boundaries at the node level via **Universal Capability Stripping**. When a LangGraph node or tool is executed by ContextRouter:
+ContextUnity implements zero-trust execution boundaries at the node level via **Universal Capability Stripping**. When a LangGraph node or tool is executed by cu.router:
 
 1. **Manifest Parsing:** The router reads the node's declarative `contextunity.project.yaml` definition.
 2. **Scope Derivation:** It calculates the absolute minimum permissions needed (e.g., `shield:secrets:read:<tenant>/api_keys/MY_MODEL_KEY`, `zero:anonymize`, `tool:my_tool`).
 3. **Token Attenuation:** The router invokes `TokenBuilder().attenuate()` right before calling the node's function, stripping all other privileges from the in-memory ContextToken and appending the node's name (`>node:model_executor`) to the cryptographically signed `provenance` chain.
 
-This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via ContextShield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
+This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via cu.shield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
 
 ### Derived Permissions
 
@@ -41,11 +41,11 @@ If a project's `contextunity.project.yaml` declares that it uses a specific LLM 
 
 ### Server-side: SecurityGuard + ServicePermissionInterceptor
 
-Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `contextrouter.service.interceptors` or `contextbrain.service.interceptors` for examples.
+Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `cu.router.service.interceptors` or `cu.brain.service.interceptors` for examples.
 
 ```python
 import grpc
-from contextcore import (
+from cu.core import (
     ServicePermissionInterceptor,   # Server-side: checks per-RPC permissions
     get_security_guard,             # Token validation, Shield firewall
     TokenMetadataInterceptor,       # Client-side: injects token into metadata
@@ -63,7 +63,7 @@ async def MyMethod(self, request, context):
 ### Client-side: TokenMetadataInterceptor
 
 ```python
-from contextcore import TokenMetadataInterceptor
+from cu.core import TokenMetadataInterceptor
 
 interceptor = TokenMetadataInterceptor(token)
 channel = grpc.aio.insecure_channel("brain:50051", interceptors=[interceptor])
@@ -74,7 +74,7 @@ channel = grpc.aio.insecure_channel("brain:50051", interceptors=[interceptor])
 The SDK uses `AuthBackend` for token attachment. Verification happens service-side.
 
 ```python
-from contextcore import (
+from cu.core import (
     AuthBackend,         # Protocol
     HmacBackend,         # Open Source: HMAC-SHA256
     SessionTokenBackend, # Enterprise: Ed25519 signed by Shield
@@ -90,7 +90,7 @@ metadata = backend.create_grpc_metadata(token)  # For gRPC calls
 | Backend | Mode | Config Trigger |
 |---------|------|----------------|
 | `HmacBackend` | Open Source | Shield disabled + `CU_PROJECT_SECRET` |
-| `SessionTokenBackend` | Enterprise | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` |
+| `SessionTokenBackend` | Enterprise | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` |
 
 ## Redis Integrity Protection (Encrypt-then-MAC)
 
@@ -105,25 +105,25 @@ When `REDIS_SECRET_KEY` is configured:
 1. The **Router** (during registration) uses **Encrypt-then-MAC** (HMAC counter-mode keystream + SHA256 MAC) to encrypt HMAC strings before saving them. 
 2. **All other services** (Brain, Worker, etc.) use this exact same `REDIS_SECRET_KEY` to decrypt the HMAC secret when they intercept an incoming gRPC request, allowing them to verify the token signature.
 
-> **Note on Enterprise Shield mode**: For projects using ContextShield, the Router asks Shield for the `public_key` (Ed25519) and stores it in Redis in plaintext JSON. Because these are public keys, the `_decrypt` function safely bypasses them. However, `REDIS_SECRET_KEY` must still be configured identically across the entire service cluster so that the platform can simultaneously support both Enterprise and HMAC projects in a Hybrid mode. For local development, set `REDIS_SECRET_KEY=false`.
+> **Note on Enterprise Shield mode**: For projects using cu.shield, the Router asks Shield for the `public_key` (Ed25519) and stores it in Redis in plaintext JSON. Because these are public keys, the `_decrypt` function safely bypasses them. However, `REDIS_SECRET_KEY` must still be configured identically across the entire service cluster so that the platform can simultaneously support both Enterprise and HMAC projects in a Hybrid mode. For local development, set `REDIS_SECRET_KEY=false`.
 
 ## Migrating from Open-Source (HMAC) to Enterprise (Shield)
 
-To upgrade a project to the ContextShield zero-trust architecture:
+To upgrade a project to the cu.shield zero-trust architecture:
 
-1. Deploy the ContextShield service and point `CONTEXTSHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
+1. Deploy the cu.shield service and point `CU_SHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
 2. Register the project's manifest and tools to Shield using the Admin CLI. In project environments using our standard `deploy.sh` script, you can run:
    ```bash
    ./deploy.sh shield_register_project
    ```
    *Alternatively, run it manually providing your vault's `SHIELD_MASTER_KEY`:*
    ```bash
-   SHIELD_MASTER_KEY="your-secret" CONTEXTSHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
-   uv run python -m contextcore.cli.admin sync-policy /path/to/contextunity.project.yaml
+   SHIELD_MASTER_KEY="your-secret" CU_SHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
+   uv run python -m cu.core.cli.admin sync-policy /path/to/contextunity.project.yaml
    ```
-3. Set `CONTEXTSHIELD_GRPC_URL` in the project's own `.env`.
+3. Set `CU_SHIELD_GRPC_URL` in the project's own `.env`.
    
-As soon as the SDK detects `CONTEXTSHIELD_GRPC_URL`, it will automatically switch to the `SessionTokenBackend` handshake flow.
+As soon as the SDK detects `CU_SHIELD_GRPC_URL`, it will automatically switch to the `SessionTokenBackend` handshake flow.
 
 ## Service Discovery & Project Registry
 
@@ -137,7 +137,7 @@ For the full implementation guide, fallback mechanisms, and Redis configuration,
 ## gRPC TLS
 
 ```python
-from contextcore.grpc_utils import create_channel_sync, create_channel
+from cu.core.grpc_utils import create_channel_sync, create_channel
 
 # TLS is automatically enabled if GRPC_TLS_ENABLED=true or the URL starts with grpcs://
 channel = create_channel_sync("brain.local:50051")

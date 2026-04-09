@@ -11,14 +11,14 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Context**: Modifying proto fields broke downstream services
 - **Root Cause**: Proto serialization depends on field numbers
 - **Rule**: NEVER remove or renumber proto fields. Add new fields as `optional`
-- **Affected**: `services/contextcore/protos/`
+- **Affected**: `services/core/protos/`
 
 ### [SYNTAX] gRPC generated imports need relative fix
 - **Date**: 2026-01-29
 - **Context**: Generated `_pb2_grpc.py` had absolute imports that failed in package context
 - **Root Cause**: `grpc_tools.protoc` generates absolute imports by default
-- **Rule**: Run `sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/contextcore/*_pb2_grpc.py` after `compile_protos.sh`
-- **Affected**: `services/contextcore/src/contextcore/*_pb2_grpc.py`
+- **Rule**: Run `sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/cu.core/*_pb2_grpc.py` after `compile_protos.sh`
+- **Affected**: `services/core/src/cu.core/*_pb2_grpc.py`
 
 ### [LOGIC] Temporal Schedule ≠ Worker
 - **Date**: 2026-01-28
@@ -52,7 +52,7 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Date**: 2026-01-28
 - **Context**: Scattered `os.getenv()` calls led to inconsistent defaults and missing validation
 - **Root Cause**: No centralized config enforcement
-- **Rule**: Use `SharedConfig` / `SharedSecurityConfig` from contextcore. Direct `os.getenv()` is forbidden for managed settings
+- **Rule**: Use `SharedConfig` / `SharedSecurityConfig` from cu.core. Direct `os.getenv()` is forbidden for managed settings
 - **Affected**: All services
 
 ### [SYNTAX] Tailwind browser CDN breaks Django {{ }} tags
@@ -60,7 +60,7 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Context**: Template variables like `{{ trace.timing_ms }}` rendered as literal text
 - **Root Cause**: Tailwind CDN (`cdn.tailwindcss.com`) scans DOM and intercepts `{{ }}` in class attributes, corrupting nearby template tags
 - **Rule**: (1) Never split `{{ }}` across lines (2) Never put `{{ }}` inside `class=` attributes (3) Never split `{% %}` across lines (4) Always space `==` in `{% if %}`
-- **Affected**: `services/contextview/src/templates/dashboard/*.html`
+- **Affected**: `services/view/src/templates/dashboard/*.html`
 - **Skill**: `.agent/skills/view_template_debug/SKILL.md`
 
 ### [SYNTAX] Django template tags MUST be single-line

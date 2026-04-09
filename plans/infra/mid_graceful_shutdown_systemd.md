@@ -18,10 +18,10 @@ However, abruptly stopping the Linux process with `systemctl stop` (which issues
 
 ## 2. Implementation: Core SDK
 
-Add `contextcore.health` utility focusing strictly on `SIGTERM` interception gracefully closing `grpc.aio.Server`.
+Add `cu.core.health` utility focusing strictly on `SIGTERM` interception gracefully closing `grpc.aio.Server`.
 
 ```python
-# contextcore/health.py
+# cu.core/health.py
 
 import signal
 import asyncio
@@ -48,7 +48,7 @@ async def serve_with_graceful_shutdown(server: grpc.aio.Server, grace_period_sec
 
 ## 3. Worker (Temporal) Graceful Shutdown
 
-For `ContextWorker`, we are not running a gRPC server, but rather a `temporalio` worker process. 
+For `cu.worker`, we are not running a gRPC server, but rather a `temporalio` worker process. 
 
 1. Catch `SIGTERM` via standard asyncio signals.
 2. Trigger the cancellation token injected to the `Worker` runner loop.

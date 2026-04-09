@@ -11,7 +11,7 @@
 
 ## Problem
 
-Security enforcement in ContextRouter is **opt-in per graph**. The dispatcher
+Security enforcement in cu.router is **opt-in per graph**. The dispatcher
 graph has a proper `security_guard_node` + tool permission checks + trace
 logging with `security_flags`. Every other graph (sql_analytics, RAG,
 commerce) has **no security nodes** and executes tools without any permission
@@ -131,12 +131,12 @@ it wanted to.
 
 ## Architecture Decision
 
-### Contract: ContextCore (shared kernel)
+### Contract: cu.core (shared kernel)
 
-ContextCore already provides the **permission contract** — this stays:
+cu.core already provides the **permission contract** — this stays:
 
 ```
-contextcore/permissions.py:
+cu.core/permissions.py:
   Permissions          — canonical constants (tool:*, tool:sql, etc.)
   ToolScope            — read / write / admin
   ToolPolicy           — per-scope risk classification
@@ -147,12 +147,12 @@ contextcore/permissions.py:
 
 **No LangChain dependency in Core.** Core defines WHAT to check, not HOW.
 
-### Implementation: ContextRouter (`SecureTool`)
+### Implementation: cu.router (`SecureTool`)
 
 Router provides the **enforcement mechanism** — a `SecureTool(BaseTool)` subclass:
 
 ```
-contextrouter/modules/tools/secure.py:
+cu.router/modules/tools/secure.py:
   SecureTool(BaseTool) — tool with built-in permission enforcement
     required_permission: str    — e.g. "tool:execute_medical_sql"
     required_scope: str         — ToolScope.READ
@@ -227,7 +227,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] Three-layer security: tenant binding + granular permission + Redis registry
 - [x] `has_registration_access()` for hierarchical permission check
 - [x] Backward compatible: prefix-match accepts both `tools:register` and `tools:register:{id}`
-- Files: `contextrouter/service/mixins/registration.py`, `contextcore/permissions.py`, `contextcore/discovery.py`
+- Files: `cu.router/service/mixins/registration.py`, `cu.core/permissions.py`, `cu.core/discovery.py`
 
 #### Step 2.2: Update CONTEXTMED registration payload ✅
 - [x] `apps.py` payload: uses `tools:register:contextmed` (project-specific)
@@ -247,7 +247,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 #### Step 3.3: Restrict `tool:*` wildcard ✅
 - [x] In `has_tool_access()`: log warning when `tool:*` is used
 - [ ] Future (separate plan): require `admin:all` for `tool:*`
-- Files: `contextcore/permissions.py`
+- Files: `cu.core/permissions.py`
 - Risk: **Low** — logging only
 
 ### Phase 4: Tests ✅
@@ -266,7 +266,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] 14 tenant isolation tests (sync, async, cross-tenant, infra skip, admin bypass, ImportError)
 - **Hardening round:**
   - [x] `admin:all` bypasses tenant isolation (god-mode for dashboard)
-  - [x] `ImportError` on `contextcore.permissions` → `PermissionError` (fail-closed, was fail-open)
+  - [x] `ImportError` on `cu.core.permissions` → `PermissionError` (fail-closed, was fail-open)
   - [x] Race condition: mitigated by process isolation — external clients
     communicate via gRPC, cannot monkey-patch tool instances in Router memory
 - Files: `secure.py`, `tools/__init__.py`, `registration.py`, `test_secure_tool.py`
@@ -312,7 +312,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 #### VULN-6 Fix: Environment-aware security check ✅ (Hardened)
 - [x] `validate_dispatcher_access()` uses `config.security.environment` field
 - **Hardening round:**
-  - [x] `environment` field added to `SecurityConfig` (env: `CONTEXTROUTER_ENVIRONMENT` / `ENVIRONMENT`)
+  - [x] `environment` field added to `SecurityConfig` (env: `CU_ROUTER_ENVIRONMENT` / `ENVIRONMENT`)
   - [x] Production/staging → `logger.critical()` with env variable name
   - [x] Development → `logger.warning()` (acceptable for local dev)
   - [x] No direct `os.getenv` — uses config system (passes `test_no_direct_env`)
@@ -339,7 +339,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 #### Step 6.1: Create Brain app/admin roles ✅
 - [x] `brain_app` role — non-superuser, RLS enforced
 - [x] `brain_admin` role — BYPASSRLS for dashboard
-- Files: `contextbrain/storage/postgres/schema.py` (`_rls_policies()`)
+- Files: `cu.brain/storage/postgres/schema.py` (`_rls_policies()`)
 - Risk: **High** — schema change across all Brain tables
 
 #### Step 6.2: Implement RLS policies ✅
@@ -352,11 +352,11 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - Files: `store/base.py`, `store/helpers.py`, `store/traces.py`, `store/graph.py`, `store/episodes.py`, `store/search.py`, `store/taxonomy.py`
 - Risk: **High**
 
-#### Step 6.3: ContextView admin bypass ✅
+#### Step 6.3: cu.view admin bypass ✅
 - [x] Dashboard uses `brain_admin` role with BYPASSRLS flag
 - [x] Also supports `SET app.current_tenant = '*'` via RLS policy wildcard
 - [x] God-mode access through `brain_admin` role separation
-- Files: Brain RLS policies, ContextView DB config
+- Files: Brain RLS policies, cu.view DB config
 - Risk: **Medium**
 
 #### Step 6.4: Test RLS enforcement ✅
@@ -367,7 +367,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] Test: grants to brain_app and brain_admin (test_rls_grants_to_brain_app, test_rls_grants_all_to_brain_admin)
 - [x] Test: set_tenant_context fail-closed for empty tenant_id (test_empty_tenant_id_raises_value_error)
 - [x] Test: set_tenant_context accepts wildcard '*' (test_wildcard_tenant_id_for_admin)
-- Files: `contextbrain/tests/unit/test_rls_policies.py` (15 tests)
+- Files: `cu.brain/tests/unit/test_rls_policies.py` (15 tests)
 - Risk: **Medium**
 
 ### Phase 7: Deploy & Verify → Deferred
@@ -419,9 +419,9 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] Caller context forwarded to stream executor (VULN-7)
 - [x] CONTEXTMED uses specific `tool:execute_medical_sql` instead of `tool:*`
 - [x] Brain RLS enforces tenant isolation at database level (10 tables)
-- [x] ContextView dashboard has admin access across all tenants (`brain_admin` role)
+- [x] cu.view dashboard has admin access across all tenants (`brain_admin` role)
 - [x] mTLS on all internal gRPC channels
-  - Code: ✅ Ready (`contextcore/grpc_utils.py` + `contextshield/tls.py`)
+  - Code: ✅ Ready (`cu.core/grpc_utils.py` + `cu.shield/tls.py`)
   - Certs: ✅ Deployed (CA + 9 service certs via `roles/cu_service/tasks/tls.yml`)
   - Activation: ✅ `grpc_tls_enabled: true` in `group_vars/all/vars.yml` AND `contextmed/deploy/inventory/hosts.yml`
   - CONTEXTMED: ✅ Uses `create_channel_sync()` (TLS-aware) + has own cert/key
@@ -433,7 +433,7 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 - [x] RLS unit tests: 15 tests covering all 10 tables, roles, grants, fail-closed
 - [x] `tool:*` wildcard usage logged as warning in `has_tool_access()`
 - [x] **Router → Brain token auth**: All 13 BrainClient call sites send `ContextToken`
-  via centralized `contextrouter/core/brain_token.py` (GAP-1 fix, 2026-02-19)
+  via centralized `cu.router/core/brain_token.py` (GAP-1 fix, 2026-02-19)
   Permissions: `brain:read, brain:write, memory:read, memory:write, trace:write`
 
 ## Audit Findings (2026-02-19)
@@ -449,13 +449,13 @@ SecureTool._run()  →  _enforce_permission()  →  original._run()
 
 **Dev (local):** Plaintext unless `GRPC_TLS_ENABLED=true` is manually set.
 The `if not tls_enabled(): return grpc.aio.insecure_channel(target)` path in
-`contextcore/grpc_utils.py:78` only activates without the env var.
+`cu.core/grpc_utils.py:78` only activates without the env var.
 
 ### Remaining GAPs
 
 | # | GAP | Status | Tracker |
 |---|-----|--------|---------|
 | GAP-1 | Router→Brain 13 calls without token | ✅ Fixed | `token-enforcement-plan.md` Step 2.2 |
-| GAP-2 | ContextView `admin_client.py` no token | ✅ Closed | `admin_token.py` implemented |
+| GAP-2 | cu.view `admin_client.py` no token | ✅ Closed | `admin_token.py` implemented |
 | GAP-3 | Router has no gRPC interceptor | ✅ Closed | `ServicePermissionInterceptor` added |
 | GAP-4 | Worker→Brain/Router no token | ✅ Closed | Fixed via `get_brain_service_token()`

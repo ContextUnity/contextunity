@@ -1,0 +1,40 @@
+"""Default PII entity rules for cu.zero.
+
+Business-agnostic patterns that cover common PII types.
+Projects can override these by passing a custom MaskingConfig
+to ProxyService or ZeroServicer.
+
+Usage:
+    from cu.zero.masking.defaults import DEFAULT_MASKING_CONFIG
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from cu.core import get_context_unit_logger
+
+from cu.zero.masking.config import EntityRule, MaskingConfig
+
+logger = get_context_unit_logger(__name__)
+
+# ── Load Default Config from YAML ─────────────────────────────────
+
+_DEFAULTS_YAML = Path(__file__).parent / "rules" / "defaults.yaml"
+
+try:
+    DEFAULT_MASKING_CONFIG = MaskingConfig.from_yaml(_DEFAULTS_YAML)
+except Exception as e:
+    logger.warning("Failed to load default MaskingConfig from YAML: %s", e)
+    DEFAULT_MASKING_CONFIG = MaskingConfig()
+
+ALL_TEXT_RULES: list[EntityRule] = DEFAULT_MASKING_CONFIG.text_entity_rules
+
+# Export specific rules for backward compatibility if needed
+# Note: they are not directly exposed as global variables anymore,
+# relying on ALL_TEXT_RULES instead.
+
+__all__ = [
+    "ALL_TEXT_RULES",
+    "DEFAULT_MASKING_CONFIG",
+]

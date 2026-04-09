@@ -35,7 +35,7 @@ Gardener runs as a separate step, per-brand, per-source:
 
 ### Router (Gardener Graph)
 ```
-services/contextrouter/src/contextrouter/cortex/graphs/commerce/gardener/
+services/router/src/cu.router/cortex/graphs/commerce/gardener/
 ├── graph.py       # LangGraph definition (3 nodes)
 ├── state.py       # GardenerState TypedDict
 ├── nodes.py       # fetch_and_prepare, normalize, write_results
@@ -45,7 +45,7 @@ services/contextrouter/src/contextrouter/cortex/graphs/commerce/gardener/
 
 ### Commerce (Models + BiDi + UI)
 ```
-services/contextcommerce/src/
+packages/commerce/src/
 ├── harvester/
 │   ├── models/products.py     # DealerProduct (normalized fields)
 │   ├── normalizer.py          # Deterministic normalizer (YAML synonym lookup)
@@ -80,13 +80,13 @@ resolved, unresolved = deterministic_normalize(products, taxonomy)
 ### Pass 2: LLM (gpt-5-mini, single call)
 For unresolved products + field extraction (product_type, model_name, manufacturer_sku).
 
-Uses `CONTEXTROUTER_GARDENER_MODEL` (default: `openai/gpt-5-mini`).
+Uses `CU_ROUTER_GARDENER_MODEL` (default: `openai/gpt-5-mini`).
 
 ## Running Gardener
 
 ### Management Command
 ```bash
-cd services/contextcommerce
+cd packages/commerce
 
 # Normalize dealer products for a brand
 uv run python manage.py normalize --brand "Marmot" --source dealer --batch 50

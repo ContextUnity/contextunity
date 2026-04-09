@@ -9,7 +9,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (you
 
 - **Projects** live outside the monorepo (e.g. `~/Projects/cu-projects/`)
 - **Integration** is via `contextunity.project.yaml` manifest + gRPC
-- **Never** import service internals (`contextrouter`, `contextbrain`) — use the SDK
+- **Never** import service internals (`cu.router`, `cu.brain`) — use the SDK
 
 ## Quick Start
 
@@ -43,8 +43,8 @@ router:
 
 ```python
 # my_project/tools.py
-from contextcore.sdk.tools import federated_tool
-from contextcore.sdk import FederatedToolCallContext
+from cu.core.sdk.tools import federated_tool
+from cu.core.sdk import FederatedToolCallContext
 
 @federated_tool("my_sql_tool")
 async def execute_query(query: str, ctx: FederatedToolCallContext) -> dict:
@@ -59,7 +59,7 @@ async def execute_query(query: str, ctx: FederatedToolCallContext) -> dict:
 
 ```python
 import my_project.tools  # Evaluates the file, registering @federated_tool definitions
-from contextcore.sdk.bootstrap import bootstrap_standalone
+from cu.core.sdk.bootstrap import bootstrap_standalone
 
 # Safe, idempotent bootstrap
 bootstrap_standalone()
@@ -70,21 +70,21 @@ bootstrap_standalone()
 ```bash
 REDIS_URL=redis://localhost:6379/0
 REDIS_SECRET_KEY=your-encryption-key
-CU_PROJECT_SECRET=<generate with: python -m contextcore.cli.mint hmac>
+CU_PROJECT_SECRET=<generate with: python -m cu.core.cli.mint hmac>
 # Optional override for gRPC endpoints
-# CONTEXTROUTER_GRPC_URL=localhost:50050
+# CU_ROUTER_GRPC_URL=localhost:50050
 ```
 
 ## Security
 
 - **CU_PROJECT_SECRET** — Required for HMAC signing (Open Source mode)
-- **CONTEXTSHIELD_GRPC_URL** — Enterprise mode (Shield issues session tokens)
+- **CU_SHIELD_GRPC_URL** — Enterprise mode (Shield issues session tokens)
 - Security is **always on** — no toggle
 
 See [Security Integration](/core/security/) for details.
 
 ## Full Reference
 
-- **Manifest schema** — `services/contextcore/src/contextcore/manifest/models.py`
-- **Golden example** — `services/contextcore/src/contextcore/manifest/examples/`
+- **Manifest schema** — `services/core/src/cu.core/manifest/models.py`
+- **Golden example** — `services/core/src/cu.core/manifest/examples/`
 - **Root docs** — `docs/projects.md` (in repo) — full integration guide

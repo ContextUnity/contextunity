@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Encapsulated Security Context** for `contextrouter` RAG package. Decouples host authentication (JWT/OAuth) from internal agent authorization (ContextToken).
+**Encapsulated Security Context** for `cu.router` RAG package. Decouples host authentication (JWT/OAuth) from internal agent authorization (ContextToken).
 
 **Architecture**:
 - **Host Layer**: Standard authentication (BFF, Cookies, JWT, OAuth)
@@ -16,12 +16,12 @@
 ## Architecture Flow
 
 ```
-User → Host (authenticate) → contextrouter (mint token) → Orchestrator (attenuate) → Agent (verify policy)
+User → Host (authenticate) → cu.router (mint token) → Orchestrator (attenuate) → Agent (verify policy)
 ```
 
 **Sequence**:
 1. Host authenticates user, extracts context `{user_id, role, permissions}`
-2. Host calls `contextrouter.process(query, user_ctx=context)`
+2. Host calls `cu.router.process(query, user_ctx=context)`
 3. Entry point mints root ContextToken (signed with private key)
 4. Orchestrator attenuates token for sub-agents (restricts permissions, adds TTL)
 5. Agents verify token policies and ContextUnit.security scopes before executing tools
@@ -34,7 +34,7 @@ User → Host (authenticate) → contextrouter (mint token) → Orchestrator (at
 ### Host Application (`apps/api`)
 - Authenticate user (JWT/OAuth/Sessions)
 - Extract user context from authenticated session
-- Pass `user_ctx` dict to contextrouter
+- Pass `user_ctx` dict to cu.router
 - Provide a signing capability for Biscuit root tokens (see **Key Management** below)
 
 ### Contextrouter Package
@@ -52,15 +52,15 @@ User → Host (authenticate) → contextrouter (mint token) → Orchestrator (at
 
 **Dependencies**:
 ```toml
-# packages/contextrouter/pyproject.toml
+# packages/cu.router/pyproject.toml
 dependencies = [
     "biscuit-auth>=0.5.0",  # Python Biscuit (Rust bindings)
 ]
 ```
 
 **Key Components**:
-- `contextrouter/security/token_builder.py` - High-level Python API (abstracts Datalog)
-- `contextrouter/security/policies.py` - Datalog policy definitions
+- `cu.router/security/token_builder.py` - High-level Python API (abstracts Datalog)
+- `cu.router/security/policies.py` - Datalog policy definitions
 - Update `invoke_agent()` and `stream_agent()` to mint tokens
 - Update orchestrator to attenuate tokens for agents
 
@@ -71,9 +71,9 @@ dependencies = [
 - **Enterprise** key/secrets posture (KMS/HSM-backed signing, Secret Manager) is defined in `security/high-enterprise-security-controls.md`.
 
 **Configuration (high level)**:
-- `CONTEXTROUTER_DEBUG=0/1` — toggles safe debug logs (must not leak token contents).
-- `CONTEXTROUTER_SIGNING_BACKEND=kms|local` — backend selection.
-- `CONTEXTROUTER_SIGNING_KEY_ID=<kid>` — references a key id (not the key material).
+- `CU_ROUTER_DEBUG=0/1` — toggles safe debug logs (must not leak token contents).
+- `CU_ROUTER_SIGNING_BACKEND=kms|local` — backend selection.
+- `CU_ROUTER_SIGNING_KEY_ID=<kid>` — references a key id (not the key material).
 
 **API Design**:
 ```python
@@ -86,10 +86,10 @@ token = root_token.restrict(
 )
 
 # Zero-config for development
-rag = ContextRouter()  # Auto-generates ephemeral key
+rag = cu.router()  # Auto-generates ephemeral key
 
 # Production
-rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
+rag = cu.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
 ```
 
 ### Phase 2: Developer Experience
@@ -98,7 +98,7 @@ rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
 - Fluent interface: `token.restrict()`, `token.allow_operation()`, `token.set_ttl()`
 - Type hints and validation
 - Translates to Datalog internally
-- File: `contextrouter/security/token_builder.py`
+- File: `cu.router/security/token_builder.py`
 
 **Zero-Config Mode**:
 - Auto-generate Ed25519 key if `private_key=None`
@@ -106,14 +106,14 @@ rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
 - Enable instant testing without configuration
 
 **Debug Mode**:
-- `debug=True` parameter or `CONTEXTROUTER_DEBUG=1` env var
+- `debug=True` parameter or `CU_ROUTER_DEBUG=1` env var
 - Human-readable token failure messages
 - Structured logging (JSON) for observability
 - Example: "Token verification failed: Time limit exceeded (100s over limit)"
 
 **Environment Variable Support**:
-- Auto-load from `CONTEXTROUTER_PRIVATE_KEY` if not provided
-- Support `CONTEXTROUTER_PRIVATE_KEY_PATH` for file-based keys
+- Auto-load from `CU_ROUTER_PRIVATE_KEY` if not provided
+- Support `CU_ROUTER_PRIVATE_KEY_PATH` for file-based keys
 - Document Kubernetes Secret mounting pattern
 
 ### Phase 3: Token Lifecycle
@@ -138,7 +138,7 @@ rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
 **Host Application Changes** (`apps/api`):
 1. Implement JWT authentication (replace `X-Username` header)
 2. Extract user context: `{id, role, permissions, tenant_id}`
-3. Pass context to contextrouter: `invoke_agent(..., user_ctx=context)`
+3. Pass context to cu.router: `invoke_agent(..., user_ctx=context)`
 4. Provide private key during initialization
 
 **Integration Recipes**:
@@ -193,7 +193,7 @@ rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
 
 **Phase 2**: Context Passing
 - Extract user context from JWT
-- Pass `user_ctx` to contextrouter
+- Pass `user_ctx` to cu.router
 - Maintain backward compatibility
 
 **Phase 3**: Biscuit Integration
@@ -219,8 +219,8 @@ rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
 
 **Core Infrastructure**:
 - [ ] Add `biscuit-auth` dependency
-- [ ] Create `contextrouter/security/token_builder.py` (high-level API)
-- [ ] Create `contextrouter/security/policies.py` (Datalog definitions)
+- [ ] Create `cu.router/security/token_builder.py` (high-level API)
+- [ ] Create `cu.router/security/policies.py` (Datalog definitions)
 - [ ] Update `invoke_agent()` to mint root token
 - [ ] Update `stream_agent()` to mint root token
 - [ ] Update orchestrator to attenuate tokens
@@ -249,11 +249,11 @@ rag = ContextRouter(private_key=os.getenv("CONTEXTROUTER_PRIVATE_KEY"))
 
 ```bash
 # Required (production)
-CONTEXTROUTER_PRIVATE_KEY=<ed25519-private-key>
+CU_ROUTER_PRIVATE_KEY=<ed25519-private-key>
 
 # Optional
-CONTEXTROUTER_DEBUG=0  # Enable verbose token failure logging
-CONTEXTROUTER_PRIVATE_KEY_PATH=/path/to/key  # File-based key loading
+CU_ROUTER_DEBUG=0  # Enable verbose token failure logging
+CU_ROUTER_PRIVATE_KEY_PATH=/path/to/key  # File-based key loading
 ```
 
 **Key Generation**:

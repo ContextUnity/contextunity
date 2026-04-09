@@ -14,7 +14,7 @@ These rules came from real implementation errors. Follow them strictly.
 
 ```python
 # ✅ CORRECT: Use ContextUnit for all gRPC calls
-from contextcore import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from cu.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
 
 unit = ContextUnit(
     payload={"tenant_id": "abc", "query_text": "search terms", "limit": 10},
@@ -28,7 +28,7 @@ result = ContextUnit.from_protobuf(response_pb)
 ```
 
 **Before using any gRPC method:**
-1. Open `contextcore/protos/{service}.proto`
+1. Open `cu.core/protos/{service}.proto`
 2. Find the `service` block - all methods use `(ContextUnit) returns (ContextUnit)`
 3. Check payloads.py in the service for expected payload fields
 
@@ -62,7 +62,7 @@ Generated `*_pb2_grpc.py` files need import fixes:
 
 ```bash
 # After running grpc_tools.protoc, fix imports:
-sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/contextcore/*_pb2_grpc.py
+sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/cu.core/*_pb2_grpc.py
 ```
 
 ### 4. ContextUnit Field Names
@@ -180,15 +180,15 @@ Every ContextUnity project follows this pattern:
 
 ### 9. Error Handling (Centralized)
 
-All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`.
+All service exceptions MUST inherit from `cu.core.exceptions.ContextUnityError`.
 
 ```python
 # ✅ CORRECT: Service-specific error inherits from core hierarchy
-from contextcore.exceptions import ContextUnityError
+from cu.core.exceptions import ContextUnityError
 class ContextbrainError(ContextUnityError): pass
 
-# ✅ CORRECT: Use gRPC error handler from contextcore
-from contextcore.exceptions import grpc_error_handler
+# ✅ CORRECT: Use gRPC error handler from cu.core
+from cu.core.exceptions import grpc_error_handler
 
 @grpc_error_handler
 async def MyMethod(self, request, context):

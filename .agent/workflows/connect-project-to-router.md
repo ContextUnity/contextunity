@@ -1,10 +1,10 @@
 ---
-description: How to connect a new or existing project to ContextRouter (Consumer or Provider mode)
+description: How to connect a new or existing project to cu.router (Consumer or Provider mode)
 ---
 
-# Connect Project to ContextRouter
+# Connect Project to cu.router
 
-This workflow describes how to connect a Python project to **ContextRouter**, the central orchestration engine of ContextUnity. Based on the modern 2026 manifest-driven architecture.
+This workflow describes how to connect a Python project to **cu.router**, the central orchestration engine of ContextUnity. Based on the modern 2026 manifest-driven architecture.
 
 ## Modes of Integration
 
@@ -14,25 +14,25 @@ This workflow describes how to connect a Python project to **ContextRouter**, th
 ## Prerequisites
 
 ```bash
-uv add contextcore grpcio protobuf
+uv add cu.core grpcio protobuf
 ```
 
 For AI/chat extras (optional, brings in the full SDK transport):
 ```bash
-uv add contextcore --optional ai
+uv add cu.core --optional ai
 ```
 
 ## 1. Architecture & Flow
 
 ```
 ┌──────────────────┐     gRPC RegisterManifest   ┌──────────────────┐
-│  Your Project    │───────────────────────────→ │ ContextRouter     │ (AI dispatch)
+│  Your Project    │───────────────────────────→ │ cu.router     │ (AI dispatch)
 │  (Django / CLI)  │                             │ - graph execution │
 │                  │     BiDi ToolExecutorStream │ - tool routing    │
-│ contextcore SDK  │←──────────────────────────→ │                   │
-│                  │                             │ ContextBrain      │ (traces)
-│ One call:        │                             │ ContextShield     │ (secrets)
-│ register_and_start()                           │ ContextZero       │ (PII)
+│ cu.core SDK  │←──────────────────────────→ │                   │
+│                  │                             │ cu.brain      │ (traces)
+│ One call:        │                             │ cu.shield     │ (secrets)
+│ register_and_start()                           │ cu.zero       │ (PII)
 └──────────────────┘                             └──────────────────┘
 ```
 
@@ -45,10 +45,10 @@ Your project must load the standard ContextUnity environment variables into `os.
 ```bash
 # ── ContextUnity SDK Config ──────────────────────────────────────
 CU_PROJECT_SECRET=your_32_byte_base64_secret_here  # REQUIRED: HMAC signing
-CONTEXTROUTER_GRPC_URL=localhost:50050
+CU_ROUTER_GRPC_URL=localhost:50050
 
 # Optional depending on manifest activation
-CONTEXTSHIELD_GRPC_URL=localhost:50054
+CU_SHIELD_GRPC_URL=localhost:50054
 
 # ── LLM API Keys (resolved by SDK from env) ─────────
 # Must match model_secret_ref in manifest
@@ -110,9 +110,9 @@ Instead of manual generic gRPC scripting, invoke `register_and_start()` on appli
 
 ```python
 import os
-from contextcore.sdk.config import ProjectBootstrapConfig
-from contextcore.sdk.bootstrap import register_and_start
-from contextcore.sdk import FederatedToolCallContext
+from cu.core.sdk.config import ProjectBootstrapConfig
+from cu.core.sdk.bootstrap import register_and_start
+from cu.core.sdk import FederatedToolCallContext
 from .prompts import DB_SCHEMA, PLANNER_PROMPT
 
 def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
@@ -125,7 +125,7 @@ def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallCont
 def boot_agent():
     # Parse env and validate URLs
     config = ProjectBootstrapConfig.from_env(
-        router_url=os.environ.get("CONTEXTROUTER_GRPC_URL"),
+        router_url=os.environ.get("CU_ROUTER_GRPC_URL"),
         manifest_path="contextunity.project.yaml"
     )
     
@@ -148,7 +148,7 @@ def boot_agent():
 Once running, any part of your code can invoke the graph. The SDK's `SyncRouterClient` will handle secure `ContextToken` generation and tenant scoping automatically.
 
 ```python
-from contextcore.sdk.clients.router import SyncRouterClient
+from cu.core.sdk.clients.router import SyncRouterClient
 
 def analyze_data(user_query: str):
     with SyncRouterClient() as client:

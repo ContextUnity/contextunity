@@ -10,7 +10,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 - Shared services (Brain, Router, Worker, Commerce) provide the common AI runtime
 - Projects live in `~/Projects/cu-projects/` **outside** the monorepo
 - Projects integrate via **manifest + gRPC** — never import service internals
-- Each project has an `ai` optional dependency on `contextcore` — works without AI too
+- Each project has an `ai` optional dependency on `cu.core` — works without AI too
 - A single `contextunity.project.yaml` manifest describes the entire integration contract
 
 ## Quick Start — Manifest-Driven Integration
@@ -61,7 +61,7 @@ router:
     tracing_enabled: true
 ```
 
-> **Full manifest reference:** `services/contextcore/src/contextcore/manifest/examples/contextunity.project.yaml`
+> **Full manifest reference:** `services/core/src/cu.core/manifest/examples/contextunity.project.yaml`
 
 ### 2. Bootstrap in One Call
 
@@ -73,7 +73,7 @@ class ChatConfig(AppConfig):
     name = "chat"
     def ready(self):
         import chat.tools  # Loads @federated_tool definitions
-        from contextcore.sdk.bootstrap import bootstrap_django
+        from cu.core.sdk.bootstrap import bootstrap_django
         bootstrap_django()
 ```
 
@@ -93,8 +93,8 @@ The `import chat.tools` line ensures that Python evaluates your tool modules, tr
 
 ```python
 # chat/tools.py
-from contextcore.sdk.tools import federated_tool
-from contextcore.sdk import FederatedToolCallContext
+from cu.core.sdk.tools import federated_tool
+from cu.core.sdk import FederatedToolCallContext
 
 @federated_tool("patient_sql_tool")
 async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> dict:
@@ -110,7 +110,7 @@ async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> di
 
 ```bash
 # .env (project-level)
-CONTEXTROUTER_GRPC_URL=localhost:50050
+CU_ROUTER_GRPC_URL=localhost:50050
 MY_API_KEY=sk-...
 CU_PROJECT_SECRET=my-hmac-secret
 ```
@@ -121,11 +121,11 @@ CU_PROJECT_SECRET=my-hmac-secret
 
 | Service | Port | Protocol | Env Variable |
 |---------|------|----------|-------------|
-| Router  | 50050 | gRPC | `CONTEXTROUTER_GRPC_URL` |
-| Brain   | 50051 | gRPC | `CONTEXTBRAIN_GRPC_URL` |
-| Worker  | 50052 | gRPC | `CONTEXTWORKER_GRPC_URL` |
-| Shield  | 50054 | gRPC | `CONTEXTSHIELD_GRPC_URL` |
-| Zero    | 50055 | gRPC | `CONTEXTZERO_GRPC_URL` |
+| Router  | 50050 | gRPC | `CU_ROUTER_GRPC_URL` |
+| Brain   | 50051 | gRPC | `CU_BRAIN_GRPC_URL` |
+| Worker  | 50052 | gRPC | `CU_WORKER_GRPC_URL` |
+| Shield  | 50054 | gRPC | `CU_SHIELD_GRPC_URL` |
+| Zero    | 50055 | gRPC | `CU_ZERO_GRPC_URL` |
 
 ## Integration Patterns
 
@@ -138,8 +138,8 @@ The manifest-driven pattern is the canonical integration:
 3. **SDK bootstrap** handles everything automatically (`bootstrap_django` or `bootstrap_standalone`).
 
 ```python
-from contextcore.sdk.tools import federated_tool
-from contextcore.sdk import FederatedToolCallContext
+from cu.core.sdk.tools import federated_tool
+from cu.core.sdk import FederatedToolCallContext
 
 @federated_tool("my_sql_tool")
 async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
@@ -153,7 +153,7 @@ async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
 For per-request calls to the Router (chat dispatch, agent execution), never manually open gRPC channels or mint tokens. Use the SDK clients (`SyncRouterClient` or `AsyncRouterClient`) which automatically handle metadata, token minting, and tracing headers:
 
 ```python
-from contextcore.sdk.clients.router import SyncRouterClient
+from cu.core.sdk.clients.router import SyncRouterClient
 
 def call_ai(messages: list, user_id: str):
     # The client automatically mints a short-lived ContextToken,
@@ -170,7 +170,7 @@ def call_ai(messages: list, user_id: str):
 ### Pattern C: Brain SDK (Knowledge Store)
 
 ```python
-from contextcore import BrainClient
+from cu.core import BrainClient
 
 brain = BrainClient(host="localhost:50051")
 
@@ -224,7 +224,7 @@ cu-projects/<name>/
 │   └── manage.py
 ├── AGENTS.md                   # Agent guidelines
 ├── .agent/skills/              # Project-specific skills
-├── pyproject.toml              # Dependencies (contextcore as optional ai extra)
+├── pyproject.toml              # Dependencies (cu.core as optional ai extra)
 ├── example.env                 # Template (safe to commit)
 ├── .env                        # Active config (gitignored)
 ├── mise.toml                   # Task runner (serve, migrate, lint, test)
@@ -242,12 +242,12 @@ cu-projects/<name>/
 | API keys only in Router's `.env` | Project API keys go in **project's** `.env` — synced to Shield at startup |
 | `rlm_api_key` in gRPC payload | **Never pass keys in payloads.** Router resolves from Shield → env fallback |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` |
-| `from contextcore.sdk import BrainClient` | Use `from contextcore import BrainClient` |
+| `from cu.core.sdk import BrainClient` | Use `from cu.core import BrainClient` |
 | `timeout=60` for dispatch | Use **120–180s** for multi-iteration ReAct agents |
 | `tool:*` wildcard in production | Use specific `tool:execute_my_sql` — wildcard logs a warning |
-| `from contextrouter import ...` in project | Projects MUST NOT import router internals — use gRPC + manifest |
-| `contextcore` as main dep | Use optional `ai` extra — project works without AI |
-| `grpc.insecure_channel()` directly | Use `create_channel_sync()` from `contextcore.grpc_utils` — TLS-aware |
+| `from cu.router import ...` in project | Projects MUST NOT import router internals — use gRPC + manifest |
+| `cu.core` as main dep | Use optional `ai` extra — project works without AI |
+| `grpc.insecure_channel()` directly | Use `create_channel_sync()` from `cu.core.grpc_utils` — TLS-aware |
 
 ## Special Deployments
 
@@ -260,8 +260,8 @@ cu-projects/<name>/
 
 - Architecture: `docs/architecture.md`
 - Deployment: `docs/deployment.md`
-- Manifest schema: `services/contextcore/src/contextcore/manifest/models.py`
-- Golden example: `services/contextcore/src/contextcore/manifest/examples/contextunity.project.yaml`
+- Manifest schema: `services/core/src/cu.core/manifest/models.py`
+- Golden example: `services/core/src/cu.core/manifest/examples/contextunity.project.yaml`
 - New project guide: `.agent/skills/new_project/SKILL.md`
 - Scaffold script: `.agent/skills/new_project/scripts/scaffold.sh`
 - Plans: `plans/readme.md`

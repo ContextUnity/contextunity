@@ -9,12 +9,12 @@ ContextUnity uses stateless cryptographic tokens (`ContextToken`) to handle mult
 
 When all services belong to one organization and projects connect to a shared Router, the simplest approach is per-project HMAC signing.
 
-This model is built-in to the open-source `contextcore` package and requires **no third-party dependencies** (stdlib only).
+This model is built-in to the open-source `cu.core` package and requires **no third-party dependencies** (stdlib only).
 
 ### How It Works
 
-1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextcore.cli.mint hmac`.
-2. **Bootstrap**: On startup, `contextcore.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
+1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m cu.core.cli.mint hmac`.
+2. **Bootstrap**: On startup, `cu.core.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
 3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router. The bundle includes the `project_secret`, which the Router stores **encrypted** in Redis (via `REDIS_SECRET_KEY`).
 4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
 5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, fetches the project's encrypted secret from Redis via `get_project_key()`, builds an `HmacBackend`, and verifies the signature.
@@ -25,16 +25,16 @@ Each project has its **own unique secret**. A compromised project cannot forge t
 
 ---
 
-## 2. Enterprise — ContextShield (Asymmetric Ed25519 + Session Tokens)
+## 2. Enterprise — cu.shield (Asymmetric Ed25519 + Session Tokens)
 
-For enterprise scenarios where multiple distinct organizations, third parties, or isolated microservices connect to one unified Brain & Router, the per-project HMAC model can be upgraded to asymmetric signing via **ContextShield**.
+For enterprise scenarios where multiple distinct organizations, third parties, or isolated microservices connect to one unified Brain & Router, the per-project HMAC model can be upgraded to asymmetric signing via **cu.shield**.
 
-ContextShield provides a centralized security authority that guarantees a compromised project can never forge tokens for other tenants.
+cu.shield provides a centralized security authority that guarantees a compromised project can never forge tokens for other tenants.
 
 ### How It Works
 
-1. **Shield as Authority**: ContextShield maintains a per-project Ed25519 key pair database. Projects authenticate to Shield using their `CU_PROJECT_SECRET` (project identity verification).
-2. **Session Tokens**: On bootstrap, when `CONTEXTSHIELD_GRPC_URL` is set, the SDK creates a `SessionTokenBackend` instead of `HmacBackend`. This backend requests a session token from Shield, which is Ed25519-signed by Shield's private key.
+1. **Shield as Authority**: cu.shield maintains a per-project Ed25519 key pair database. Projects authenticate to Shield using their `CU_PROJECT_SECRET` (project identity verification).
+2. **Session Tokens**: On bootstrap, when `CU_SHIELD_GRPC_URL` is set, the SDK creates a `SessionTokenBackend` instead of `HmacBackend`. This backend requests a session token from Shield, which is Ed25519-signed by Shield's private key.
 3. **Registration**: The project sends `RegisterManifest` to the Router **without** a `project_secret` in the bundle. Instead, the Router fetches the project's Ed25519 public key from Shield via `GetProjectPublicKey()`.
 4. **Verification**: The Router verifies tokens using the project's public key (cached in Redis). Key rotation is handled automatically — when a kid mismatch is detected, the Router re-fetches from Shield.
 
@@ -57,9 +57,9 @@ By default, when `GRPC_TLS_ENABLED=true`, ContextUnity services enforce TLS serv
 
 This standard model protects against Man-in-the-Middle (MitM) attacks.
 
-### Mutual TLS (mTLS) — Zero-Trust (ContextShield)
+### Mutual TLS (mTLS) — Zero-Trust (cu.shield)
 
-For strict Zero-Trust deployments (like HIPAA compliance), **ContextShield** provides helpers for Mutual TLS (mTLS). In this mode, the client is additionally required to present a physical X.509 certificate to establish the TCP connection.
+For strict Zero-Trust deployments (like HIPAA compliance), **cu.shield** provides helpers for Mutual TLS (mTLS). In this mode, the client is additionally required to present a physical X.509 certificate to establish the TCP connection.
 
 mTLS is enabled automatically when the client presents:
 - `GRPC_TLS_CLIENT_CERT`
@@ -69,11 +69,11 @@ When both sides require mTLS, the Router refuses connection handshakes from any 
 
 ---
 
-## 4. Application Secrets & Vault (ContextShield)
+## 4. Application Secrets & Vault (cu.shield)
 
-Beyond tokens and network encryption, applications (like Python agents in ContextRouter) frequently need API keys, database credentials, or third-party service tokens to perform their tasks.
+Beyond tokens and network encryption, applications (like Python agents in cu.router) frequently need API keys, database credentials, or third-party service tokens to perform their tasks.
 
-Rather than injecting sensitive plaintext passwords directly into agents, **ContextShield** provides a dedicated gRPC Secrets API acting as a central Vault.
+Rather than injecting sensitive plaintext passwords directly into agents, **cu.shield** provides a dedicated gRPC Secrets API acting as a central Vault.
 
 ### Access Control
 
@@ -85,15 +85,15 @@ Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly 
 
 ### How Shield Manages Secrets
 
-ContextShield abstracts the physical storage of secrets through different backends:
+cu.shield abstracts the physical storage of secrets through different backends:
 1. **EnvSecretStore** (Open-Source Default): Secrets are loaded securely into memory from environmental variables (e.g., `SHIELD_SECRET_OPENAI_KEY`). Good for basic setups.
 2. **PgSecretStore** / **VaultSecretStore** (Enterprise): Real-time, encrypted-at-rest vault solutions leveraging PostgreSQL or HashiCorp Vault.
 
 ### Agent Workflow (Example)
 
-When a ContextRouter Agent needs to call OpenAI:
+When a cu.router Agent needs to call OpenAI:
 1. The Agent does *not* contain `sk-proj-...` in its code.
-2. Instead, the Agent makes a gRPC call to `ContextShield` asking for `openai_api_key`.
+2. Instead, the Agent makes a gRPC call to `cu.shield` asking for `openai_api_key`.
 3. Shield verifies the agent's `ContextToken`, checks its `tenant_id`, and authenticates the read permission.
 4. Shield retrieves the secret from its active backend (e.g., HashiCorp Vault) and returns it over the **mTLS encrypted channel**.
 5. The Agent uses the key securely in memory and discards it after the execution cycle.
@@ -106,7 +106,7 @@ This ensures credentials remain centrally rotated, audited, and tightly segregat
 
 Even if an attacker bypasses the Application Layer or a developer writes a vulnerable SQL tool (SQL Injection / Prompt Injection), ContextUnity enforces a final "Fail-Closed" layer of defense inside the database kernel.
 
-**ContextBrain** and **ContextCommerce** utilize PostgreSQL **Row-Level Security (RLS)** to enforce strict Role-Based Access Control (RBAC) across two dimensions.
+**cu.brain** and **cu.commerce** utilize PostgreSQL **Row-Level Security (RLS)** to enforce strict Role-Based Access Control (RBAC) across two dimensions.
 
 ### Dual-Dimensional RLS Policies
 

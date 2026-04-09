@@ -31,7 +31,7 @@ Move ContextUnity to a secure, consistent, and executable Agent-Native baseline 
 
 ### p2: configuration and architecture consistency ✅
 
-- unify endpoint naming (`CONTEXT_*_URL`) and defaults → `CONTEXT_BRAIN_URL`, `CONTEXT_WORKER_URL`, `CONTEXT_ROUTER_URL` across all services
+- unify endpoint naming (`CONTEXT_*_URL`) and defaults → `CU_BRAIN_GRPC_URL`, `CU_WORKER_GRPC_URL`, `CU_ROUTER_GRPC_URL` across all services
 - remove contradictory secure-mode behavior → unsigned mode (all perms granted), signed mode (strict enforcement)
 - normalize tenant handling across services → `tenant_id` on all Brain RPCs + `validate_tenant_access()`
 

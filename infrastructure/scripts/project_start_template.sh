@@ -102,7 +102,7 @@ start_brain() {
     local pid_file="/tmp/brain-${PROJECT_NAME}.pid"
 
     echo -e "${BLUE}🧠 Starting ContextBrain (gRPC :$brain_port)...${NC}"
-    cd "$CU_ROOT/services/contextbrain"
+    cd "$CU_ROOT/services/brain"
 
     # Check if already running
     if lsof -Pi :$brain_port -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -116,7 +116,7 @@ start_brain() {
     export REDIS_URL
 
     # Start in background
-    uv run python -m contextbrain.service > "$log_file" 2>&1 &
+    uv run python -m cu.brain.service > "$log_file" 2>&1 &
     BRAIN_PID=$!
     echo $BRAIN_PID > "$pid_file"
     echo -e "${GREEN}✅ Brain started (PID: $BRAIN_PID, Port: $brain_port)${NC}"
@@ -132,7 +132,7 @@ start_router() {
     local pid_file="/tmp/router-${PROJECT_NAME}.pid"
 
     echo -e "${BLUE}🔄 Starting ContextRouter (gRPC :$router_port)...${NC}"
-    cd "$CU_ROOT/services/contextrouter"
+    cd "$CU_ROOT/services/router"
 
     # Check if already running
     if lsof -Pi :$router_port -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -142,11 +142,11 @@ start_router() {
 
     # Set environment
     export ROUTER_PORT="$router_port"
-    export CONTEXTBRAIN_GRPC_URL="$BRAIN_URL"
+    export CU_BRAIN_GRPC_URL="$BRAIN_URL"
     export REDIS_URL
 
     # Start in background
-    uv run contextrouter serve > "$log_file" 2>&1 &
+    uv run cu.router serve > "$log_file" 2>&1 &
     ROUTER_PID=$!
     echo $ROUTER_PID > "$pid_file"
     echo -e "${GREEN}✅ Router started (PID: $ROUTER_PID, Port: $router_port)${NC}"
@@ -162,7 +162,7 @@ start_worker() {
     local pid_file="/tmp/worker-${PROJECT_NAME}.pid"
 
     echo -e "${BLUE}⚙️  Starting ContextWorker (gRPC :$worker_port)...${NC}"
-    cd "$CU_ROOT/services/contextworker"
+    cd "$CU_ROOT/services/worker"
 
     # Check if already running
     if lsof -Pi :$worker_port -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -173,11 +173,11 @@ start_worker() {
     # Set environment
     export WORKER_PORT="$worker_port"
     export TEMPORAL_HOST
-    export CONTEXTBRAIN_GRPC_URL="$BRAIN_URL"
+    export CU_BRAIN_GRPC_URL="$BRAIN_URL"
     export REDIS_URL
 
     # Start in background
-    uv run python -m contextworker.service > "$log_file" 2>&1 &
+    uv run python -m cu.worker.service > "$log_file" 2>&1 &
     WORKER_PID=$!
     echo $WORKER_PID > "$pid_file"
     echo -e "${GREEN}✅ Worker started (PID: $WORKER_PID, Port: $worker_port)${NC}"
@@ -280,9 +280,9 @@ main() {
             echo ""
             echo "Configuration (via .env):"
             echo "  START_LOCAL_SERVICES=true    # Start own instances instead of using shared"
-            echo "  CONTEXTBRAIN_GRPC_URL=...    # Brain address (default: localhost:50051)"
-            echo "  CONTEXTROUTER_GRPC_URL=...   # Router address (default: localhost:50050)"
-            echo "  CONTEXTWORKER_GRPC_URL=...   # Worker address (default: localhost:50052)"
+            echo "  CU_BRAIN_GRPC_URL=...    # Brain address (default: localhost:50051)"
+            echo "  CU_ROUTER_GRPC_URL=...   # Router address (default: localhost:50050)"
+            echo "  CU_WORKER_GRPC_URL=...   # Worker address (default: localhost:50052)"
             echo "  BRAIN_PORT=...               # Port for local Brain (default: 50051)"
             echo "  ROUTER_PORT=...              # Port for local Router (default: 50050)"
             echo "  WORKER_PORT=...              # Port for local Worker (default: 50052)"

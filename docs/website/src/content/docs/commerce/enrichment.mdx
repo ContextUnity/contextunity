@@ -6,7 +6,7 @@ description: LLM-powered product description generation, taxonomy classification
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="Enterprise Service">
-  Enrichment is part of [ContextCommerce](/commerce/), a commercial service requiring a license.
+  Enrichment is part of [cu.commerce](/commerce/), a commercial service requiring a license.
 </Aside>
 
 **Enrichment** uses LLM to generate and enhance product content — descriptions, attributes, and wiki information. It complements [Gardener](/commerce/gardener/) (normalization) and [Matcher](/commerce/matcher/) (product linking) in the Commerce AI pipeline.
@@ -46,7 +46,7 @@ graphs:
 
 ## Description Generation
 
-Generate product descriptions via ContextRouter's LLM pipeline:
+Generate product descriptions via cu.router's LLM pipeline:
 
 ```python
 # Via MCP tool
@@ -84,7 +84,7 @@ To generate translations after the canonical description exists:
 
 ## Taxonomy Classification
 
-Taxonomy sync pushes the site's category tree to ContextBrain for knowledge graph operations:
+Taxonomy sync pushes the site's category tree to cu.brain for knowledge graph operations:
 
 ```bash
 # Sync category taxonomy to Brain
@@ -166,9 +166,9 @@ Commerce connects to the Router using auto-discovery via Redis, while the actual
 
 ```bash
 # Commerce .env
-REDIS_URL=redis://localhost:6379          # Enables auto-discovery of ContextRouter
+REDIS_URL=redis://localhost:6379          # Enables auto-discovery of cu.router
 REDIS_SECRET_KEY=...                      # Required if Redis encryption is enabled
-# CONTEXTROUTER_GRPC_URL=localhost:50050  # Optional: hardcode router endpoint (bypasses discovery)
+# CU_ROUTER_GRPC_URL=localhost:50050  # Optional: hardcode router endpoint (bypasses discovery)
 ```
 
 The specific models used for enrichment tasks (`enricher`, `wiki_researcher`) are mapped in the `contextunity.project.yaml` manifest under the `graphs.nodes` definitions.
@@ -177,7 +177,7 @@ The specific models used for enrichment tasks (`enricher`, `wiki_researcher`) ar
 
 ```
 # Commerce — enrichment tools
-contextcommerce/src/
+contextunity-commerce/src/
 ├── mcp/tools/enrichment.py           # MCP enrichment tools
 ├── harvester/management/commands/
 │   └── taxonomy_sync.py              # Taxonomy sync to Brain

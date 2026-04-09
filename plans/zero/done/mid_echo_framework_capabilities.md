@@ -2,7 +2,7 @@
 
 ## outcome
 
-This completed review documented Echo framework fit for ContextZero runtime concerns:
+This completed review documented Echo framework fit for cu.zero runtime concerns:
 
 - API routing patterns
 - middleware composition

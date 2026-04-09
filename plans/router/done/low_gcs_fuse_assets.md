@@ -8,7 +8,7 @@ Store taxonomy, ontology, and knowledge graph in GCS bucket with Cloud Run GCS F
 
 - Assets baked into Docker image at build time
 - Requires image rebuild when taxonomy/ontology changes
-- `CONTEXTROUTER_ASSETS_PATH` env var controls asset location
+- `CU_ROUTER_ASSETS_PATH` env var controls asset location
 
 ## Target State
 
@@ -23,7 +23,7 @@ Store taxonomy, ontology, and knowledge graph in GCS bucket with Cloud Run GCS F
 - `apps/api/Dockerfile` - Remove asset COPY, set mount path
 - `packages/martinelli-gcloud/` - Add GCS bucket, IAM for service account
 - `docker-compose.yml` - Local dev mount simulation
-- `packages/contextrouter/src/contextrouter/ingestion/upload_providers/` - Add GCS asset upload
+- `packages/cu.router/src/cu.router/ingestion/upload_providers/` - Add GCS asset upload
 
 ## Implementation Steps
 
@@ -42,7 +42,7 @@ Store taxonomy, ontology, and knowledge graph in GCS bucket with Cloud Run GCS F
 
 1. Enable GCS FUSE on Cloud Run service
 2. Mount bucket to `/mnt/assets`
-3. Set `CONTEXTROUTER_ASSETS_PATH=/mnt/assets/ingestion`
+3. Set `CU_ROUTER_ASSETS_PATH=/mnt/assets/ingestion`
 
 Pulumi/Terraform config:
 ```python
@@ -53,7 +53,7 @@ cloud_run_service = gcp.cloudrunv2.Service(
             image=image_url,
             envs=[
                 gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(
-                    name="CONTEXTROUTER_ASSETS_PATH",
+                    name="CU_ROUTER_ASSETS_PATH",
                     value="/mnt/assets/ingestion",
                 ),
             ],
@@ -98,7 +98,7 @@ services:
     volumes:
       - ./assets/ingestion:/mnt/assets/ingestion:ro
     environment:
-      - CONTEXTROUTER_ASSETS_PATH=/mnt/assets/ingestion
+      - CU_ROUTER_ASSETS_PATH=/mnt/assets/ingestion
 ```
 
 ## Considerations

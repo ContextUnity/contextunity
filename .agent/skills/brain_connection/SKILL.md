@@ -1,26 +1,26 @@
 ---
 name: brain_connection
-description: How to connect to ContextBrain via gRPC from any component
+description: How to connect to cu.brain via gRPC from any component
 ---
 
 # Brain gRPC Connection Skill
 
 ## Overview
 
-All ContextUnity components use `BrainClient` from `contextcore` to access Brain. **Direct DB access is forbidden!**
+All ContextUnity components use `BrainClient` from `cu.core` to access Brain. **Direct DB access is forbidden!**
 
 ## Prerequisites
 
-1. `contextcore` installed as dependency (or `ai` optional extra for projects)
-2. `CONTEXTBRAIN_GRPC_URL` set (default: `localhost:50051`)
+1. `cu.core` installed as dependency (or `ai` optional extra for projects)
+2. `CU_BRAIN_GRPC_URL` set (default: `localhost:50051`)
 3. Brain service running
 
 ## Quick Start
 
 ```python
-from contextcore import BrainClient
+from cu.core import BrainClient
 
-# Initialize client — reads CONTEXTBRAIN_GRPC_URL + GRPC_TLS_ENABLED from env
+# Initialize client — reads CU_BRAIN_GRPC_URL + GRPC_TLS_ENABLED from env
 client = BrainClient()
 
 # OR explicit host:
@@ -111,7 +111,7 @@ facts = await client.get_user_facts(
 
 ### Traces (agent execution logging)
 ```python
-from contextcore.sdk.clients.brain.traces import TraceEntry
+from cu.core.sdk.clients.brain.traces import TraceEntry
 
 await client.log_trace(
     tenant_id="tenant_123",
@@ -162,14 +162,14 @@ await client.upsert_dealer_product(
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CONTEXTBRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
+| `CU_BRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
 | `GRPC_TLS_ENABLED` | `false` | Enable TLS (use `create_channel_sync()` — auto-detects) |
 
 ## Error Handling
 
 ```python
 import grpc
-from contextcore.exceptions import ContextUnityError
+from cu.core.exceptions import ContextUnityError
 
 try:
     results = await client.search(tenant_id, query_text="...")
@@ -207,6 +207,6 @@ except grpc.RpcError as e:
 After modifying any `.proto` file:
 
 ```bash
-cd services/contextcore
+cd services/core
 ./compile_protos.sh
 ```

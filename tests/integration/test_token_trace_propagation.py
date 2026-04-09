@@ -5,16 +5,16 @@ from __future__ import annotations
 import os
 
 import pytest
-from contextcore import ContextToken, ContextUnit
+from cu.core import ContextToken, ContextUnit
 
 
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_token_propagation_router_to_worker(test_token: ContextToken, test_trace_id: str):
     """Test that token is correctly propagated from Router to Worker."""
-    from contextcore import WorkerClient
+    from cu.core import WorkerClient
 
-    worker_url = os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
+    worker_url = os.getenv("CU_WORKER_GRPC_URL", "localhost:50052")
     client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
 
     ContextUnit(
@@ -34,9 +34,9 @@ async def test_token_propagation_router_to_worker(test_token: ContextToken, test
 @pytest.mark.asyncio
 async def test_token_propagation_worker_to_brain(test_token: ContextToken, test_trace_id: str):
     """Test that token is correctly propagated from Worker to Brain."""
-    from contextcore import BrainClient
+    from cu.core import BrainClient
 
-    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
+    brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     ContextUnit(

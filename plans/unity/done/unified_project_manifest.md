@@ -1,9 +1,9 @@
 ---
 name: Unified Project Manifest
-overview: Create a single canonical master-plan to unify the connection of external projects to ContextUnity through a transparent project-to-platform contract, stable runtime boundary in `contextcore`/`contextrouter`, updated role of `Workshop` as a future Integration Studio, and sequential migration of existing platform integrations.
+overview: Create a single canonical master-plan to unify the connection of external projects to ContextUnity through a transparent project-to-platform contract, stable runtime boundary in `ContextCore`/`ContextRouter`, updated role of `Workshop` as a future Integration Studio, and sequential migration of existing platform integrations.
 todos:
   - id: verify-runtime-boundary
-    content: "Establish canonical runtime boundary: `contextcore` contracts + `contextrouter` registration/stream execution + tenant/project ownership"
+    content: "Establish canonical runtime boundary: `ContextCore` contracts + `ContextRouter` registration/stream execution + tenant/project ownership"
     status: done
   - id: catalog-integration-patterns
     content: Fix existing integration styles as input archetypes for the canonical project contract
@@ -24,7 +24,7 @@ todos:
     content: Move or reclassify the next wave of drifting plans (`high_runtime_dispatcher_and_sandboxes`, `service-mesh-plan`) and add dependency notes in adjacent plans
     status: done
   - id: service-boundary-remediation
-    content: Create a backlog of architectural changes in `contextcore`, `contextrouter`, `contextcommerce` to eliminate tenant/path/startup antipatterns
+    content: Create a backlog of architectural changes in `ContextCore`, `ContextRouter`, `ContextCommerce` to eliminate tenant/path/startup antipatterns
     status: done
   - id: publish-updated-integration-model
     content: Update the master-plan and docs so that new project onboarding is explained through a single transparent contract without project-specific bootstrap
@@ -39,7 +39,7 @@ todos:
   - id: project-overlay-mapping
     content: Run existing projects through `Target Schema + Migration Overlay` and document exact gaps
     status: done
-    notes: "CONTEXTMED: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with contextcore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct contextrouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
+    notes: "CONTEXTMED: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with ContextCore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct ContextRouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
   - id: bidi-spec
     content: Extract `BiDi federated execution` into a separate mini-spec as a first-class execution boundary for project-owned tools
     status: done
@@ -127,8 +127,8 @@ Need to combine two levels into one coherent model:
 
 Fix as the primary runtime boundary:
 
-- `ContextUnit` / `ContextToken` / gRPC contracts in `contextcore`;
-- `RegisterTools` / graph template config / `ToolExecutorStream` in `contextrouter`;
+- `ContextUnit` / `ContextToken` / gRPC contracts in `ContextCore`;
+- `RegisterTools` / graph template config / `ToolExecutorStream` in `ContextRouter`;
 - tenant/project ownership registry;
 - SDK-based service access and discovery.
 
@@ -203,7 +203,7 @@ At the current moment, the real code shows:
 - `ContextWorkshop`
   - owns higher-level compiler/validator (env projections, operator tasks, interactive Studio)
   - acts as an optional authoring layer, not runtime authority.
-  - **Note:** Initial `ArtifactGenerator` lives in **`contextcore.manifest.generators`** (not Workshop)
+  - **Note:** Initial `ArtifactGenerator` lives in **`ContextCore.manifest.generators`** (not Workshop)
     because SDK-side compilation must run in the project process. Workshop adds additional projection
     generators (env templates, deploy artifacts, UI visualizations) after the core manifest contract stabilizes.
 - `ContextRouter`
@@ -244,7 +244,7 @@ services --> projectExecutors
 
 The logic is as follows:
 
-- platform runtime lives in `contextcore` + services;
+- platform runtime lives in `ContextCore` + services;
 - `contextunity.project.yaml` describes integration intent, but does not replace runtime contracts;
 - `workshop` compiles the manifest into payloads/config/artifacts for the already existing platform contract;
 - until the contract is canonical, any new file becomes just another source of truth;
@@ -334,7 +334,7 @@ router:
       - name: planner
         type: llm
         model: openai/gpt-5-mini
-        model_secret_ref: CONTEXTROUTER_PLANNER_MODEL_KEY
+        model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
         prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
         pii_masking: true
 
@@ -345,14 +345,14 @@ router:
       - name: verifier
         type: llm
         model: inception/mercury-2
-        model_secret_ref: CONTEXTROUTER_VERIFIER_MODEL_KEY
+        model_secret_ref: CU_ROUTER_VERIFIER_MODEL_KEY
         prompt_ref: "src/chat/prompts.py::VERIFIER_PROMPT"
         pii_masking: true
 
       - name: visualizer
         type: llm
         model: inception/mercury-2
-        model_secret_ref: CONTEXTROUTER_VISUALIZER_MODEL_KEY
+        model_secret_ref: CU_ROUTER_VISUALIZER_MODEL_KEY
         prompt_ref: "src/chat/prompts.py::VISUALIZER_PROMPT"
         prompt_variants_ref: "src/chat/prompts.py::VISUALIZER_SUB_PROMPTS"
         pii_masking: true
@@ -463,7 +463,7 @@ Stable subsections:
 
 Model selection is part of the project contract and must be normalized in the plan.
 
-Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time, `ArtifactGenerator` (which lives in `contextcore.manifest.generators`, not Router) resolves `model_secret_ref` values from the **project's** `os.environ`. The SDK bootstrap then handles secret delivery based on Shield availability.
+Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time, `ArtifactGenerator` (which lives in `ContextCore.manifest.generators`, not Router) resolves `model_secret_ref` values from the **project's** `os.environ`. The SDK bootstrap then handles secret delivery based on Shield availability.
 
 Required naming rule:
 
@@ -487,7 +487,7 @@ router:
       - name: planner
         type: llm
         model: openai/gpt-5-mini
-        model_secret_ref: CONTEXTROUTER_PLANNER_MODEL_KEY
+        model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
         prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
         pii_masking: true
   policy:
@@ -523,14 +523,14 @@ Target schema terminology should be:
 - `model`
   - canonical provider-qualified Router model identifier (e.g., `openai/gpt-5-mini`)
 - `model_secret_ref`
-  - env variable name that holds the API key for this model (e.g., `CONTEXTROUTER_PLANNER_MODEL_KEY`)
+  - env variable name that holds the API key for this model (e.g., `CU_ROUTER_PLANNER_MODEL_KEY`)
 
 Avoid using `_key` in the `model` field itself, because `_key` is too easily confused with API key naming.
 
 ### How API keys flow
 
 1. Project's `.env` contains the API keys (sourced from `gopass`, GitHub Secrets, or similar).
-2. At bootstrap, `ArtifactGenerator` (in `contextcore.manifest.generators`) resolves each node's `model_secret_ref` from the project's `os.environ`, mapping provider → secret value.
+2. At bootstrap, `ArtifactGenerator` (in `ContextCore.manifest.generators`) resolves each node's `model_secret_ref` from the project's `os.environ`, mapping provider → secret value.
 3. SDK bootstrap extracts resolved secrets from the bundle.
 4. **Shield available (production):** SDK calls `PutSecret` to Shield directly: `{tenant}/api_keys/{provider}` = value. Bundle sent to Router WITHOUT secrets.
 5. **Shield unavailable (dev/staging):** SDK includes secrets inline in the bundle. Router stores them per-tenant in memory (`_project_secrets`). At LLM call time, `create_llm(tenant_id=...)` falls back to `_project_secrets` when Shield lookup fails.
@@ -542,7 +542,7 @@ Avoid using `_key` in the `model` field itself, because `_key` is too easily con
 > `GetSecret` calls exclusively. The manifest field stays the same — only the
 > SDK resolution backend changes. See [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md) AD-10.
 
-Key architectural principle: `ArtifactGenerator` runs **project-side** (in the project's process via `contextcore` SDK), not Router-side. This ensures:
+Key architectural principle: `ArtifactGenerator` runs **project-side** (in the project's process via `ContextCore` SDK), not Router-side. This ensures:
 - Secrets are resolved from the correct `os.environ` (project's, not Router's)
 - Project can send secrets directly to Shield without Router as intermediary
 - Router receives ready-to-apply bundles — no manifest compilation needed
@@ -576,18 +576,18 @@ Rules:
 - secret-bearing tools should default to `federated`, not `router-local`
 - DSN and credentials stay in the project process — Router sends requests via BiDi stream
 
-### SDK Bootstrap (`contextcore.sdk.bootstrap`)
+### SDK Bootstrap (`ContextCore.sdk.bootstrap`)
 
 `register_and_start()` is the canonical project integration point.
 One call handles manifest compilation, Router registration, secret sync,
 and BiDi stream executor:
 
 ```python
-from contextcore.sdk.bootstrap import register_and_start
+from ContextCore.sdk.bootstrap import register_and_start
 
 register_and_start(
     manifest_path="contextunity.project.yaml",
-    router_url=settings.CONTEXTROUTER_URL,
+    router_url=settings.CU_ROUTER_URL,
     project_id=settings.CU_PROJECT_ID,
     prompt_map={
         "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
@@ -614,7 +614,7 @@ Projects provide a `tool_handler` callback to `register_and_start()`:
 
 ```python
 # In your project's apps.py or startup code:
-from contextcore.sdk import FederatedToolCallContext
+from ContextCore.sdk import FederatedToolCallContext
 
 
 def my_tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
@@ -1102,7 +1102,7 @@ The manifest may still declare authorization intent and generated authz bundles,
 but runtime permissions must be intersected with Shield policy rather than override it.
 The project caches only the signed token string (no private keys in memory).
 
-Security signing env vars (`CU_PROJECT_SECRET` or `CONTEXTSHIELD_GRPC_URL`)
+Security signing env vars (`CU_PROJECT_SECRET` or `CU_SHIELD_GRPC_URL`)
 are NOT part of the manifest — they live in `.env` exclusively.
 Security is **always enforced** — no toggle, no `SECURITY_ENFORCEMENT` env var.
 See security plan for full HMAC / Ed25519 session token flow.
@@ -1318,7 +1318,7 @@ as_is:
 #   - env_model_overrides → manifest nodes (model, model_secret_ref, prompt_ref)
 #   - direct_project_bootstrap → manifest-driven (project.id from manifest, not settings)
 #   - CU_TENANT_ID eliminated globally → get_tenant_id() from SDK identity singleton
-#   - CONTEXTROUTER_URL → CONTEXTROUTER_GRPC_URL (canonical)
+#   - CU_ROUTER_URL → CU_ROUTER_GRPC_URL (canonical)
 # This overlay can now be deleted — CONTEXTMED is fully manifest-driven.
 
 legacy_bridges: {}
@@ -1550,7 +1550,7 @@ Rule:
 - `as_is.integration_style: service-import`
 - `as_is.graph_embedding: package-import`
 - primary gaps:
-  - direct imports from `contextrouter` internals violate service boundary
+  - direct imports from `ContextRouter` internals violate service boundary
   - project must move to remote Router contract and generated registration artifacts
 
 #### Project D (Embedded Router)
@@ -2867,15 +2867,15 @@ Below is the technical description of migration phase contents, complexity estim
 - **Traverse:** `sync_products.py` accesses commerce via generated overlay bundle (not `PROJECT_DIR`). Harvester finds taxonomy overlays.
 
 #### Phase 6 Testing: Migration & Boundary
-- **PinkPony:** grep-test: zero `from contextrouter.modules.*` / `from temporalio` imports. Worker parity: gRPC `StartWorkflow` = direct client behavior.
+- **PinkPony:** grep-test: zero `from ContextRouter.modules.*` / `from temporalio` imports. Worker parity: gRPC `StartWorkflow` = direct client behavior.
 - **Tagrai:** app loads without env override injection into Router internals. Everything via generated registration bundle.
 - **Workshop UI:** import `contextunity.project.yaml` and visualize state.
 
 ### Completion Log
 
-- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `services/contextcore`.
-- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/contextcore`.
-- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/contextcore/src/contextcore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
+- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `services/core`.
+- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/core`.
+- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
 - **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
 
 **Highest-risk remaining items:** 
@@ -2884,7 +2884,7 @@ Below is the technical description of migration phase contents, complexity estim
    The generator must output `commerce_overlay.json` containing: 
    `{"harvester_config_dir": "...", "taxonomy_overlays": [...], "brand_seed": [...]}`. 
    Recommend: Write Traverse reference manifest and overlay spec BEFORE Phase 5.
-2. **Race condition on startup:** Concurrent `contextrouter` instances may trigger
+2. **Race condition on startup:** Concurrent `ContextRouter` instances may trigger
    concurrent `PutSecret` calls to Shield. Shield's `project_secrets` table MUST 
    have UPSERT semantics (`ON CONFLICT (project_id, provider) DO UPDATE`).
 
@@ -2938,9 +2938,9 @@ A separate condition for this phase:
 
 Key files:
 
-- [services/contextrouter/src/contextrouter/core/plugins.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/core/plugins.py)
-- [services/contextrouter/src/contextrouter/core/registry.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/core/registry.py)
-- [services/contextrouter/src/contextrouter/cli/app.py](/home/oleksii/Projects/contextunity/services/contextrouter/src/contextrouter/cli/app.py)
+- [services/router/src/ContextRouter/core/plugins.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/core/plugins.py)
+- [services/router/src/ContextRouter/core/registry.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/core/registry.py)
+- [services/router/src/ContextRouter/cli/app.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/cli/app.py)
 
 ## Phase 3: Remove Platform Leakage From Service Contracts
 
@@ -2960,10 +2960,10 @@ Also:
 
 Key files:
 
-- [services/contextcommerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/apps.py)
-- [services/contextcommerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/harvester/registry.py)
-- [services/contextcommerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/services/contextcommerce/src/pim/views/products/attributes.py)
-- [services/contextcore/src/contextcore/sdk/router_client.py](/home/oleksii/Projects/contextunity/services/contextcore/src/contextcore/sdk/router_client.py)
+- [packages/commerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/apps.py)
+- [packages/commerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/packages/commerce/src/harvester/registry.py)
+- [packages/commerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/views/products/attributes.py)
+- [services/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/services/core/src/ContextCore/sdk/router_client.py)
 
 ## Phase 4: Migrate Existing Projects In A Safe Order
 

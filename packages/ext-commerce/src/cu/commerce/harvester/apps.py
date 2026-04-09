@@ -1,0 +1,9 @@
+from django.apps import AppConfig
+
+
+class HarvesterConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = \"cu.commerce.ha\"vester"
+
+    def ready(self):
+        import cu.commerce.harvester.signals  # noqa

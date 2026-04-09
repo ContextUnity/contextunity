@@ -44,28 +44,28 @@ jobs:
         with:
           filters: |
             contextcore:
-              - 'services/contextcore/**'
+              - 'services/core/**'
             contextbrain:
-              - 'services/contextbrain/**'
-              - 'services/contextcore/**'
+              - 'services/brain/**'
+              - 'services/core/**'
             contextrouter:
-              - 'services/contextrouter/**'
-              - 'services/contextcore/**'
+              - 'services/router/**'
+              - 'services/core/**'
             contextworker:
-              - 'services/contextworker/**'
-              - 'services/contextcore/**'
+              - 'services/worker/**'
+              - 'services/core/**'
             contextcommerce:
-              - 'services/contextcommerce/**'
-              - 'services/contextcore/**'
+              - 'packages/ext-commerce/**'
+              - 'services/core/**'
             contextshield:
-              - 'services/contextshield/**'
-              - 'services/contextcore/**'
+              - 'services/shield/**'
+              - 'services/core/**'
             contextzero:
-              - 'services/contextzero/**'
-              - 'services/contextcore/**'
+              - 'services/zero/**'
+              - 'services/core/**'
             contextview:
-              - 'services/contextview/**'
-              - 'services/contextcore/**'
+              - 'services/view/**'
+              - 'services/core/**'
             docs:
               - 'docs/website/**'
 
@@ -119,8 +119,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextcore
-      - run: uv run pytest services/contextcore/tests/ -v --tb=short
+      - run: uv build --package contextunity-core
+      - run: uv run pytest services/core/tests/ -v --tb=short
 
   build-contextbrain:
     name: build (contextbrain)
@@ -143,8 +143,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextbrain
-      - run: uv run pytest services/contextbrain/tests/ -v --tb=short
+      - run: uv build --package contextunity-brain
+      - run: uv run pytest services/brain/tests/ -v --tb=short
         env:
           BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
 
@@ -156,11 +156,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextrouter
+      - run: uv build --package contextunity-router
       - name: Test
         run: |
-          if [ -d "services/contextrouter/tests" ]; then
-            uv run pytest services/contextrouter/tests/ -v --tb=short
+          if [ -d "services/router/tests" ]; then
+            uv run pytest services/router/tests/ -v --tb=short
           fi
 
   build-contextworker:
@@ -171,11 +171,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextworker
+      - run: uv build --package contextunity-worker
       - name: Test
         run: |
-          if [ -d "services/contextworker/tests" ]; then
-            uv run pytest services/contextworker/tests/ -v --tb=short
+          if [ -d "services/worker/tests" ]; then
+            uv run pytest services/worker/tests/ -v --tb=short
           fi
 
   build-contextcommerce:
@@ -199,14 +199,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextcommerce
+      - run: uv build --package contextunity-ext-commerce
       - name: Test
         run: |
-          cd services/contextcommerce
-          uv run python manage.py test --verbosity=2 --noinput 2>&1 || true
+          cd packages/ext-commerce
+          uv run pytest -v --tb=short 2>&1 || true
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test_commerce
-          DJANGO_SETTINGS_MODULE: config.settings
+          DJANGO_SETTINGS_MODULE: test_settings
           SECRET_KEY: ci-test-key
 
   build-contextshield:
@@ -217,8 +216,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextshield
-      - run: uv run pytest services/contextshield/tests/ -v --tb=short
+      - run: uv build --package contextunity-shield
+      - run: uv run pytest services/shield/tests/ -v --tb=short
 
   build-contextzero:
     name: build (contextzero)
@@ -228,8 +227,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextzero
-      - run: uv run pytest services/contextzero/tests/ -v --tb=short
+      - run: uv build --package contextunity-zero
+      - run: uv run pytest services/zero/tests/ -v --tb=short
 
   build-contextview:
     name: build (contextview)
@@ -241,13 +240,13 @@ jobs:
       - uses: ./.github/actions/setup-env
       - name: Django system check
         run: |
-          cd services/contextview
+          cd services/view
           uv run python manage.py check --deploy 2>&1 || true
         env:
           DJANGO_SETTINGS_MODULE: config.settings
           SECRET_KEY: ci-test-key
           DATABASE_URL: sqlite:///tmp/ci_test.db
-          CONTEXT_BRAIN_URL: localhost:50051
+          CU_BRAIN_GRPC_URL: localhost:50051
 
   # ═══════════════════════════════════════════════
   # Stage 4: Integration tests (only when services changed)
@@ -348,13 +347,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextcore/pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/core/pyproject.toml
       - name: Push to ContextUnity/contextcore
         uses: cpina/github-action-push-to-another-repository@main
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
-          source-directory: "services/contextcore"
+          source-directory: "services/core"
           target-directory: ""
           destination-github-username: "ContextUnity"
           destination-repository-name: "contextcore"
@@ -374,13 +373,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextbrain/pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
       - name: Push to ContextUnity/contextbrain
         uses: cpina/github-action-push-to-another-repository@main
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
-          source-directory: "services/contextbrain"
+          source-directory: "services/brain"
           target-directory: ""
           destination-github-username: "ContextUnity"
           destination-repository-name: "contextbrain"
@@ -400,13 +399,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextrouter/pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/router/pyproject.toml
       - name: Push to ContextUnity/contextrouter
         uses: cpina/github-action-push-to-another-repository@main
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
-          source-directory: "services/contextrouter"
+          source-directory: "services/router"
           target-directory: ""
           destination-github-username: "ContextUnity"
           destination-repository-name: "contextrouter"
@@ -426,13 +425,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/contextworker/pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/worker/pyproject.toml
       - name: Push to ContextUnity/contextworker
         uses: cpina/github-action-push-to-another-repository@main
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
-          source-directory: "services/contextworker"
+          source-directory: "services/worker"
           target-directory: ""
           destination-github-username: "ContextUnity"
           destination-repository-name: "contextworker"
@@ -455,7 +454,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextcore
+      - run: uv build --package contextunity-core
       - name: Publish
         run: uv publish
 
@@ -472,7 +471,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextbrain
+      - run: uv build --package contextunity-brain
       - name: Publish
         run: uv publish
 
@@ -489,7 +488,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextrouter
+      - run: uv build --package contextunity-router
       - name: Publish
         run: uv publish
 
@@ -506,6 +505,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv build --package contextworker
+      - run: uv build --package contextunity-worker
       - name: Publish
         run: uv publish

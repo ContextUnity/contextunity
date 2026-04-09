@@ -1,6 +1,6 @@
 ---
 name: Worker Operations
-description: Manage ContextWorker Temporal workflows, schedules, and agent registry.
+description: Manage cu.worker Temporal workflows, schedules, and agent registry.
 ---
 
 # Worker Operations Skill
@@ -10,7 +10,7 @@ Use this skill to manage Temporal workflows, schedules, and the agent registry.
 ## Architecture
 
 ```
-services/contextworker/src/contextworker/
+services/worker/src/cu.worker/
 ├── __main__.py          # CLI: gRPC service (default) or --temporal worker
 ├── config.py            # WorkerConfig (Pydantic settings)
 ├── service.py           # gRPC WorkerService (StartWorkflow, GetTaskStatus, ExecuteCode)
@@ -37,13 +37,13 @@ services/contextworker/src/contextworker/
 
 ```bash
 # gRPC service (default) — handles StartWorkflow, GetTaskStatus, ExecuteCode
-python -m contextworker
+python -m cu.worker
 
 # Temporal worker — runs registered workflow/activity modules
-python -m contextworker --temporal
+python -m cu.worker --temporal
 
 # Specific modules only
-python -m contextworker --temporal --modules harvest gardener
+python -m cu.worker --temporal --modules harvest gardener
 ```
 
 ## gRPC RPCs
@@ -59,7 +59,7 @@ python -m contextworker --temporal --modules harvest gardener
 Temporal workflow modules register via `WorkerRegistry`:
 
 ```python
-from contextworker.core.registry import WorkerRegistry, ModuleConfig
+from cu.worker.core.registry import WorkerRegistry, ModuleConfig
 
 registry = WorkerRegistry()
 registry.register(
@@ -74,30 +74,30 @@ registry.register(
 
 ```bash
 # Create default schedules for tenant
-python -m contextworker.schedules create --tenant-id myproject
+python -m cu.worker.schedules create --tenant-id myproject
 
 # List all schedules
-python -m contextworker.schedules list
+python -m cu.worker.schedules list
 
 # Pause/trigger/delete
-python -m contextworker.schedules pause <schedule-id>
-python -m contextworker.schedules trigger <schedule-id>
-python -m contextworker.schedules delete <schedule-id>
+python -m cu.worker.schedules pause <schedule-id>
+python -m cu.worker.schedules trigger <schedule-id>
+python -m cu.worker.schedules delete <schedule-id>
 ```
 
 ## Running Worker
 
 ```bash
-cd services/contextworker
+cd services/worker
 
 # Run gRPC service
-uv run python -m contextworker
+uv run python -m cu.worker
 
 # Run Temporal worker
-uv run python -m contextworker --temporal
+uv run python -m cu.worker --temporal
 
 # Run tests
-uv run --package contextworker pytest
+uv run --package cu.worker pytest
 ```
 
 ## Key Config
@@ -112,7 +112,7 @@ LOG_LEVEL=INFO
 
 ## Proto Reference
 
-All Worker RPCs defined in `services/contextcore/protos/worker.proto`.
+All Worker RPCs defined in `services/core/protos/worker.proto`.
 Key methods: StartWorkflow, GetTaskStatus, ExecuteCode.
 
 ## Security Notes

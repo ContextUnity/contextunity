@@ -8,21 +8,39 @@ dependencies = []
 
 [tool.uv.workspace]
 members = [
-    "services/contextcore",
-    "services/contextbrain",
-    "services/contextrouter",
-    "services/contextcommerce",
-    "services/contextworker",
-    "services/contextshield",
-    "services/contextzero",
-    "services/contextview",
-    "services/contextspatial",
-    "services/contextworkshop",
-    "packages/contextgrid",
+    "services/core",
+    "services/brain",
+    "services/router",
+    "packages/ext-commerce",
+    "services/worker",
+    "services/shield",
+    "services/zero",
+    "services/view",
+    "services/spatial",
+    "services/workshop",
+    "packages/django-grid-table",
 ]
+
+[tool.uv.sources]
+contextunity-core = { workspace = true }
+contextunity-brain = { workspace = true }
+contextunity-router = { workspace = true }
+contextunity-worker = { workspace = true }
+contextunity-shield = { workspace = true }
+contextunity-zero = { workspace = true }
+contextunity-view = { workspace = true }
+contextunity-ext-commerce = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "contextunity-core",
+    "contextunity-brain",
+    "contextunity-router",
+    "contextunity-worker",
+    "contextunity-shield",
+    "contextunity-zero",
+    "contextunity-view",
+    "contextunity-ext-commerce",
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "ruff>=0.8",

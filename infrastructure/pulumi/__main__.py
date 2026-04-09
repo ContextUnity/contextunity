@@ -8,7 +8,7 @@ Architecture:
     - "data": PostgreSQL + pgvector, Redis, Temporal (managed by Ansible)
     - "services": Brain, Router, Worker, View (managed by Ansible)
     - "all": Everything on one container (dev / small production)
-    - "view": ContextView dashboard only
+    - "view": cu.view dashboard only
 
     This program handles PROVISIONING only (create LXC containers).
     Host CONFIGURATION (install packages, configure services) is handled by Ansible.

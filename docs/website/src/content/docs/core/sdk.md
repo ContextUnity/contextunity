@@ -1,6 +1,6 @@
 ---
 title: Core SDK Reference
-description: Python API reference for ContextCore's public modules.
+description: Python API reference for cu.core's public modules.
 ---
 
 ## ContextUnit
@@ -10,7 +10,7 @@ The [ContextUnit](../concepts/glossary/#contextunit) is the atomic unit of data 
 This ensures that metadata (like `provenance` tracing) travels alongside the `payload`, enabling full observability.
 
 ```python
-from contextcore import ContextUnit
+from cu.core import ContextUnit
 
 unit = ContextUnit(
     payload={"key": "value"},
@@ -36,7 +36,7 @@ The [ContextToken](../concepts/glossary/#contexttoken) provides stateless authen
 - **Attenuation**: Allows a service to create a "lesser" token (delegation) for a background worker, restricting its permissions to only what is strictly necessary.
 
 ```python
-from contextcore.tokens import ContextToken, TokenBuilder
+from cu.core.tokens import ContextToken, TokenBuilder
 
 # Create a builder
 builder = TokenBuilder(enabled=True)
@@ -68,12 +68,12 @@ builder.verify(token, required_permission="brain:read")
 
 ## SharedConfig
 
-To prevent "hidden" environmental variables spread across the codebase, ContextCore enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup.
+To prevent "hidden" environmental variables spread across the codebase, cu.core enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup.
 
 If a required variable is missing or malformed, the application fails fast during boot rather than crashing later in production.
 
 ```python
-from contextcore.config import SharedConfig, load_shared_config_from_env
+from cu.core.config import SharedConfig, load_shared_config_from_env
 
 # Load from environment variables
 config = load_shared_config_from_env()
@@ -96,7 +96,7 @@ All ContextUnity services must use structured, unified logging. The `get_context
 More importantly, it forces the use of `safe_log_value()` to prevent accidental leakage of API Keys, LLM Provider tokens, or PII into the observability stack.
 
 ```python
-from contextcore.logging import get_context_unit_logger, safe_log_value
+from cu.core.logging import get_context_unit_logger, safe_log_value
 
 logger = get_context_unit_logger(__name__)
 
@@ -109,20 +109,20 @@ The `safe_log_value()` helper automatically masks API keys, tokens, and password
 ## gRPC Utilities
 
 ```python
-from contextcore.grpc_utils import create_channel_sync
+from cu.core.grpc_utils import create_channel_sync
 
 # Create a gRPC channel with standard configuration
 channel = create_channel_sync("localhost:50051")
 
 # Use with service stubs
-from contextcore import brain_pb2_grpc
+from cu.core import brain_pb2_grpc
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 ```
 
 ## Exception Types
 
 ```python
-from contextcore.exceptions import (
+from cu.core.exceptions import (
     ContextUnityError,          # Base exception for all ContextUnity errors
     ConfigurationError,         # Invalid configuration
     SecurityError,              # Security/auth failures

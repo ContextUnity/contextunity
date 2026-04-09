@@ -1,8 +1,8 @@
-# contextcommerce service-agnostic roadmap
+# cu.commerce service-agnostic roadmap
 
 ## scope
 
-This roadmap defines reusable `ContextCommerce` capabilities that apply across projects.
+This roadmap defines reusable `cu.commerce` capabilities that apply across projects.
 
 ## phase 1: core data model
 

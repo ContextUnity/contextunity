@@ -1,8 +1,8 @@
-# GAP-2: ContextView — Admin Client without Authentication
+# GAP-2: cu.view — Admin Client without Authentication
 
 **Status:** ✅ CLOSED (2026-02-20)
 **Priority:** High
-**Service:** ContextView
+**Service:** cu.view
 
 ## Problem
 
@@ -68,7 +68,7 @@ Three-Layer:
 
 | File | Change |
 |------|-------|
-| `services/contextview/src/contextunity/api/admin_client.py` | TLS-aware channel + token metadata |
-| `services/contextview/src/contextunity/api/admin_token.py` | New: service token for View |
-| `services/contextview/src/contextunity/tasks.py` | Passed token to client |
-| `services/contextview/src/contextunity/monitoring/notification_handler.py` | Passed token to client |
+| `services/view/src/contextunity/api/admin_client.py` | TLS-aware channel + token metadata |
+| `services/view/src/contextunity/api/admin_token.py` | New: service token for View |
+| `services/view/src/contextunity/tasks.py` | Passed token to client |
+| `services/view/src/contextunity/monitoring/notification_handler.py` | Passed token to client |

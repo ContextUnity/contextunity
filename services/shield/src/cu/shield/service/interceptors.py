@@ -1,0 +1,135 @@
+"""gRPC interceptor for cu.shield permission enforcement.
+
+Maps each Shield RPC method to the required permission and validates
+the ContextToken carries that permission + tenant access.
+
+Delegates to ``cu.core.security.ServicePermissionInterceptor``
+for unified enforcement logic. Shield only owns the RPC_PERMISSION_MAP.
+"""
+
+from __future__ import annotations
+
+from cu.core.permissions import Permissions
+from cu.core.security import (
+    ServicePermissionInterceptor,
+)
+
+# ── RPC → Permission mapping ──────────────────────────────────
+
+RPC_PERMISSION_MAP: dict[str, str] = {
+    # Firewall
+    "Scan": Permissions.SHIELD_CHECK,
+    # Secrets
+    "GetSecret": "shield:secrets:read",
+    "PutSecret": "shield:secrets:write",
+    "ListSecrets": "shield:secrets:read",
+    "RotateSecret": "shield:secrets:write",
+    "Encrypt": "shield:secrets:read",
+    "Decrypt": "shield:secrets:read",
+    # Policy & Compliance
+    "EvaluatePolicy": Permissions.SHIELD_CHECK,
+    "CheckCompliance": Permissions.SHIELD_CHECK,
+    "RecordAudit": "shield:audit:write",
+    # Token management
+    "MintToken": "shield:token:mint",
+    "VerifyToken": Permissions.SHIELD_CHECK,
+    "RevokeToken": "shield:token:revoke",
+    # Per-project PKI
+    "IssueSessionToken": Permissions.SHIELD_SESSION_TOKEN_ISSUE,
+    "GetProjectPublicKey": Permissions.SHIELD_PROJECT_KEY_READ,
+    "RotateProjectKey": Permissions.SHIELD_PROJECT_KEY_ROTATE,
+    "SyncProjectPolicy": Permissions.SHIELD_POLICY_WRITE,
+    # Admin
+    "GetStats": Permissions.SHIELD_CHECK,
+}
+
+
+class ShieldPermissionInterceptor(ServicePermissionInterceptor):
+    """Shield-specific permission interceptor.
+
+    Thin wrapper around ``ServicePermissionInterceptor`` that pre-fills
+    the Shield RPC permission map and service name.
+
+    Usage::
+
+        interceptor = ShieldPermissionInterceptor()
+        server = grpc.aio.server(interceptors=[interceptor])
+    """
+
+    def __init__(self, *, shield_url: str = "") -> None:
+        super().__init__(
+            RPC_PERMISSION_MAP,
+            service_name="Shield",
+            shield_url=shield_url,
+        )
+
+        # Keep a lazy db connection
+        self._db = None
+
+    def _get_db(self):
+        if not self._db:
+            from cu.shield.config import load_shield_config
+            from cu.shield.db import ShieldDB
+
+            config = load_shield_config()
+            db_path = getattr(config, "shield_db_path", "") or "data/shield.db"
+            master_key = getattr(config, "shield_master_key", "")
+            self._db = ShieldDB(db_path, master_key=master_key)
+        return self._db
+
+    async def _build_verifier_backend(self, token_str: str):
+        """Override to query ShieldDB directly instead of gRPC self-fetch."""
+        parts = token_str.split(".")
+        if len(parts) != 3:
+            return None
+
+        kid = parts[0]
+        if ":" not in kid:
+            return None
+
+        project_id, key_version = kid.split(":", 1)
+
+        db = self._get_db()
+
+        if project_id == "system" and "hmac" in key_version:
+            from cu.core.signing import HmacBackend
+            from cu.shield.config import load_shield_config
+
+            master_key = getattr(load_shield_config(), "shield_master_key", "")
+            if master_key:
+                return HmacBackend(project_id="system", project_secret=master_key)
+            return None
+
+        key_info = db.get_public_key(project_id)
+        if not key_info:
+            return None
+
+        pub_b64, algorithm, _kid = key_info
+
+        try:
+            from cu.shield.signing import Ed25519Backend
+
+            return Ed25519Backend(public_key_b64=pub_b64, kid=kid)
+        except ImportError:
+            return None
+
+    async def intercept_service(
+        self,
+        continuation,
+        handler_call_details,
+    ):
+        """Skip interceptor for PKI endpoints that do their own auth."""
+        method = handler_call_details.method or ""
+
+        # Shield's PKI endpoints verify authorization themselves against SQLite DB
+        # because the generic interceptor doesn't have access to their local HMAC secrets.
+        if any(rpc in method for rpc in ["IssueSessionToken", "GetProjectPublicKey", "RotateProjectKey"]):
+            return await continuation(handler_call_details)
+
+        return await super().intercept_service(continuation, handler_call_details)
+
+
+__all__ = [
+    "ShieldPermissionInterceptor",
+    "RPC_PERMISSION_MAP",
+]

@@ -1,7 +1,7 @@
 version: '3.8'
 
 services:
-  # Primary DB for ContextCommerce (including Harvester buffer)
+  # Primary DB for cu.commerce (including Harvester buffer)
   postgres:
     image: postgres:16
     environment:

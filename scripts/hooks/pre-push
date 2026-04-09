@@ -96,19 +96,19 @@ HAS_CORE=0
 
 for file in $CHANGED; do
     case "$file" in
-        services/contextcore/*)   SERVICE_LIST="$SERVICE_LIST contextcore"; HAS_CORE=1 ;;
-        services/contextbrain/*)  SERVICE_LIST="$SERVICE_LIST contextbrain" ;;
-        services/contextrouter/*) SERVICE_LIST="$SERVICE_LIST contextrouter" ;;
-        services/contextworker/*) SERVICE_LIST="$SERVICE_LIST contextworker" ;;
-        services/contextshield/*) SERVICE_LIST="$SERVICE_LIST contextshield" ;;
-        services/contextzero/*)   SERVICE_LIST="$SERVICE_LIST contextzero" ;;
-        services/contextview/*)   SERVICE_LIST="$SERVICE_LIST contextview" ;;
+        services/core/*)   SERVICE_LIST="$SERVICE_LIST core"; HAS_CORE=1 ;;
+        services/brain/*)  SERVICE_LIST="$SERVICE_LIST brain" ;;
+        services/router/*) SERVICE_LIST="$SERVICE_LIST router" ;;
+        services/worker/*) SERVICE_LIST="$SERVICE_LIST worker" ;;
+        services/shield/*) SERVICE_LIST="$SERVICE_LIST shield" ;;
+        services/zero/*)   SERVICE_LIST="$SERVICE_LIST zero" ;;
+        services/view/*)   SERVICE_LIST="$SERVICE_LIST view" ;;
     esac
 done
 
-# contextcore changes affect everything
+# core changes affect everything
 if [ "$HAS_CORE" -eq 1 ]; then
-    for svc in contextbrain contextrouter contextworker contextshield contextzero; do
+    for svc in brain router worker shield zero; do
         SERVICE_LIST="$SERVICE_LIST $svc"
     done
 fi

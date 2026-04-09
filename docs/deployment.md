@@ -53,12 +53,12 @@ Each service reads its own `.env` via its config module (pydantic-settings or `l
 Project `.env` is sourced by infrastructure scripts, not by service modules directly.
 
 See `services/<name>/.env.example` for available variables:
-- `services/contextbrain/.env.example`
-- `services/contextrouter/.env.example`
-- `services/contextworker/.env.example`
-- `services/contextcommerce/.env.example`
-- `services/contextshield/.env.example`
-- `services/contextzero/.env.example`
+- `services/brain/.env.example`
+- `services/router/.env.example`
+- `services/worker/.env.example`
+- `packages/commerce/.env.example`
+- `services/shield/.env.example`
+- `services/zero/.env.example`
 
 ## Infrastructure Directory
 
@@ -73,7 +73,7 @@ infrastructure/
 ## Production Notes
 
 - Services must read config through their own config entrypoints (no raw `os.environ`)
-- ContextView is optional and runs separately
+- cu.view is optional and runs separately
 - Shield/Zero are optional — services degrade gracefully without them
 - Temporal server is required only for Worker and Commerce workflows
 

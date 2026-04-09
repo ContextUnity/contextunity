@@ -9,9 +9,9 @@ StartLimitBurst=5
 Type=simple
 User=contextunity
 Group=contextunity
-WorkingDirectory=/opt/contextworker
-EnvironmentFile=/opt/contextworker/.env
-ExecStart=/opt/contextworker/.venv/bin/python -m contextworker --temporal
+WorkingDirectory=/opt/cu.worker
+EnvironmentFile=/opt/cu.worker/.env
+ExecStart=/opt/cu.worker/.venv/bin/python -m cu.worker --temporal
 
 TimeoutStopSec=60
 KillMode=mixed
@@ -21,12 +21,12 @@ RestartSec=10s
 
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/tmp /var/log/contextunity /opt/contextworker /opt/contextcore
+ReadWritePaths=/tmp /var/log/contextunity /opt/cu.worker /opt/cu.core
 PrivateTmp=true
 
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=contextworker-temporal
+SyslogIdentifier=cu.worker-temporal
 
 [Install]
 WantedBy=multi-user.target

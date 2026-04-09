@@ -1,6 +1,6 @@
 ---
 title: Router Configuration
-description: Environment variables and settings for ContextRouter.
+description: Environment variables and settings for cu.router.
 ---
 
 ## Environment Variables
@@ -10,11 +10,11 @@ description: Environment variables and settings for ContextRouter.
 | `ROUTER_PORT` | `50052` | gRPC server port |
 | `REDIS_URL` | `redis://localhost:6379/0` | Service discovery and persistence (auto-registers Router) |
 | `REDIS_SECRET_KEY` | — | Encryption key for discovery registry |
-| `CONTEXTBRAIN_GRPC_URL` | — | Optional override for ContextBrain host |
-| `CONTEXTSHIELD_GRPC_URL` | — | Optional override for ContextShield host |
-| `CONTEXTROUTER_DEFAULT_LLM` | `openai/gpt-5-mini` | Router baseline LLM (used internally or if graph provides none) |
-| `CONTEXTROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain for the Router |
-| `CONTEXTROUTER_ALLOW_GLOBAL_FALLBACK` | `false` | Allow Router's fallback chain to apply to projects missing `fallback_keys` |
+| `CU_BRAIN_GRPC_URL` | — | Optional override for cu.brain host |
+| `CU_SHIELD_GRPC_URL` | — | Optional override for cu.shield host |
+| `CU_ROUTER_DEFAULT_LLM` | `openai/gpt-5-mini` | Router baseline LLM (used internally or if graph provides none) |
+| `CU_ROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain for the Router |
+| `CU_ROUTER_ALLOW_GLOBAL_FALLBACK` | `false` | Allow Router's fallback chain to apply to projects missing `fallback_keys` |
 | `OPENAI_API_KEY` | — | OpenAI API key (global fallback) |
 | `ANTHROPIC_API_KEY` | — | Anthropic API key (global fallback) |
 | `INCEPTION_API_KEY` | — | Inception Labs (Mercury-2) key (global fallback) |
@@ -30,7 +30,7 @@ Router resolves API keys for LLM providers using a **two-tier fallback chain**:
 
 | Priority | Source | Path / Variable | When |
 |----------|--------|-----------------|------|
-| **1** | ContextShield | `{tenant}/api_keys/{provider}` | Project synced keys at startup |
+| **1** | cu.shield | `{tenant}/api_keys/{provider}` | Project synced keys at startup |
 | **2** | Router env | `OPENAI_API_KEY`, `INCEPTION_API_KEY`, etc. | Shield unavailable or key not found |
 
 **How it works:**
@@ -51,7 +51,7 @@ Router **never stores** secrets in memory. Every key fetch is a direct Shield gR
 
 ## Agent Configuration
 
-Agents are configured via `AgentConfig` objects stored in ContextView's database. Each agent specifies:
+Agents are configured via `AgentConfig` objects stored in cu.view's database. Each agent specifies:
 
 - **LLM provider** — which model to use
 - **Allowed tools** — which tools the agent can invoke
@@ -63,8 +63,8 @@ Agents are configured via `AgentConfig` objects stored in ContextView's database
 
 ```bash
 # Start gRPC server
-uv run python -m contextrouter
+uv run python -m cu.router
 
 # With custom port
-ROUTER_PORT=50099 uv run python -m contextrouter
+ROUTER_PORT=50099 uv run python -m cu.router
 ```

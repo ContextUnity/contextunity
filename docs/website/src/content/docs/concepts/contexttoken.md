@@ -10,7 +10,7 @@ description: Capability-based authorization tokens for zero-trust inter-service 
 `ContextToken` is a frozen dataclass:
 
 ```python
-from contextcore.tokens import ContextToken
+from cu.core.tokens import ContextToken
 
 @dataclass(frozen=True)
 class ContextToken:
@@ -29,7 +29,7 @@ class ContextToken:
 Tokens are created via `TokenBuilder.mint_root()`:
 
 ```python
-from contextcore.tokens import TokenBuilder
+from cu.core.tokens import TokenBuilder
 
 builder = TokenBuilder()
 
@@ -142,7 +142,7 @@ Security is **always on** — the backend is auto-detected from environment:
 
 | Backend | Use Case | Configuration |
 |---------|----------|---------------|
-| **SessionTokenBackend** | Enterprise (via ContextShield) | `services.shield.enabled` in manifest + `CONTEXTSHIELD_GRPC_URL` |
+| **SessionTokenBackend** | Enterprise (via cu.shield) | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` |
 | **HmacBackend** | Open Source, per-project | Shield disabled + `CU_PROJECT_SECRET` |
 
 :::note

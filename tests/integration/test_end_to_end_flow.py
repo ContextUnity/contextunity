@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from contextcore import ContextToken, ContextUnit
+from cu.core import ContextToken, ContextUnit
 
 
 @pytest.mark.integration
@@ -15,9 +15,9 @@ async def test_router_to_worker_to_brain_flow(
     test_trace_id: str,
 ):
     """Test complete flow: Router → Worker → Brain."""
-    from contextcore import BrainClient, WorkerClient
+    from cu.core import BrainClient, WorkerClient
 
-    worker_url = os.getenv("CONTEXTWORKER_GRPC_URL", "localhost:50052")
+    worker_url = os.getenv("CU_WORKER_GRPC_URL", "localhost:50052")
     worker_client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
 
     router_unit = ContextUnit(
@@ -34,7 +34,7 @@ async def test_router_to_worker_to_brain_flow(
     worker_metadata = worker_client._get_metadata()
     assert len(worker_metadata) > 0
 
-    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
+    brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
     brain_client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     worker_unit = ContextUnit(
@@ -64,9 +64,9 @@ async def test_gardener_flow_with_trace(
     test_trace_id: str,
 ):
     """Test Gardener flow: Router → Brain (get products) → Brain (update enrichment)."""
-    from contextcore import BrainClient
+    from cu.core import BrainClient
 
-    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
+    brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     get_products_unit = ContextUnit(
@@ -99,9 +99,9 @@ async def test_subagent_step_recording(
     test_trace_id: str,
 ):
     """Test that sub-agent steps are recorded with correct trace_id."""
-    from contextcore import BrainClient
+    from cu.core import BrainClient
 
-    brain_url = os.getenv("CONTEXTBRAIN_GRPC_URL", "localhost:50051")
+    brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
 
     step_unit = ContextUnit(
@@ -128,7 +128,7 @@ async def test_subagent_step_recording(
 @pytest.mark.asyncio
 async def test_error_propagation_with_trace(test_trace_id: str):
     """Test that errors preserve trace_id for debugging."""
-    from contextcore import ContextUnit
+    from cu.core import ContextUnit
 
     error_unit = ContextUnit(
         payload={

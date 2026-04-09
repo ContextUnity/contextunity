@@ -1,1 +1,0 @@
-"""ContextWorkshop MCP tools package."""

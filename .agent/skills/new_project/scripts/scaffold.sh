@@ -3,7 +3,7 @@
 # Usage: ./scaffold.sh <project_name> [tenant_id]
 #
 # Creates a Django project under ~/Projects/cu-projects/<name>/ with:
-# - pyproject.toml with contextcore dependency
+# - pyproject.toml with cu.core dependency
 # - example.env with ContextUnity service URLs
 # - mise.toml with standard tasks
 # - Chat app skeleton with Router registration and dispatch
@@ -44,7 +44,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["ruff>=0.4.0", "pytest>=9.0.0", "pytest-django>=4.9.0"]
-ai = ["contextcore"]
+ai = ["cu.core"]
 
 [build-system]
 requires = ["setuptools>=61.0"]
@@ -54,7 +54,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.uv.sources]
-contextcore = { path = "../../contextunity/services/contextcore", editable = true }
+cu.core = { path = "../../contextunity/services/core", editable = true }
 
 [tool.ruff]
 line-length = 100
@@ -82,8 +82,8 @@ ALLOWED_HOSTS=localhost,127.0.0.1
 OPENAI_MODEL=openai/gpt-5-mini
 
 # ── ContextUnity Services ────────────────────────────────────────
-CONTEXTROUTER_URL=localhost:50050
-CONTEXT_BRAIN_URL=localhost:50051
+CU_ROUTER_URL=localhost:50050
+CU_BRAIN_GRPC_URL=localhost:50051
 ENV
 
 cp "$PROJECT_DIR/example.env" "$PROJECT_DIR/.env"
@@ -275,7 +275,7 @@ class ChatConfig(AppConfig):
             return
 
         from django.conf import settings
-        from contextcore.sdk.bootstrap import register_and_start
+        from cu.core.sdk.bootstrap import register_and_start
         from .prompts import SYSTEM_PROMPT
         
         # In a real app with tools, define a tool_handler here
@@ -347,7 +347,7 @@ def chat_send(request):
 
     try:
         user_id = str(request.user.id) if request.user.is_authenticated else "anonymous"
-        from contextcore.sdk.clients.router import SyncRouterClient
+        from cu.core.sdk.clients.router import SyncRouterClient
         with SyncRouterClient() as client:
             res, _ = client.execute_agent(
                 graph_name="$TENANT_ID",

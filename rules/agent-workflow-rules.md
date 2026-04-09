@@ -53,7 +53,7 @@ Every delegation MUST define:
 
 ```
 ❌ BAD:  "Research how auth works"
-✅ GOOD: "Find all files importing from contextcore.tokens.
+✅ GOOD: "Find all files importing from cu.core.tokens.
          Return: list of (file_path, imported_names, usage_context).
          Stop after scanning services/ directory."
 ```
@@ -120,7 +120,7 @@ Before any change touching **3+ files** or **core infrastructure**:
 4. **Plan rollback** — know what "undo" looks like before starting
 
 ### Proto changes are HIGH risk by default
-Any change to `protos/` files affects ALL downstream services. See `contextcore-rules.md`.
+Any change to `protos/` files affects ALL downstream services. See `cu.core-rules.md`.
 
 ## 7. Task Progress Documentation
 

@@ -11,9 +11,9 @@ Initially, each ContextUnity service discovered others through **hardcoded env v
 
 ```
 # cu-router .env
-CONTEXT_BRAIN_URL=192.168.77.123:50051
-CONTEXTSHIELD_GRPC_HOST=192.168.77.122:50054
-CONTEXTZERO_GRPC_HOST=192.168.77.127:50053  ← forgotten env → PII is broken
+CU_BRAIN_GRPC_URL=192.168.77.123:50051
+CU_SHIELD_GRPC_HOST=192.168.77.122:50054
+CU_ZERO_GRPC_HOST=192.168.77.127:50053  ← forgotten env → PII is broken
 ```
 
 **Consequences of the old approach:**
@@ -47,7 +47,7 @@ redis.hset("cu:services:grpc", "brain", "cu-brain:50051")
 redis.hset("cu:services:http", "view", "cu-view:8300")
 ```
 
-The core SDK (`contextcore.sdk.service_locator`) dynamically queries Redis on cache misses to route RPC calls to the correct internal Tailscale hostname or fallback IP.
+The core SDK (`cu.core.sdk.service_locator`) dynamically queries Redis on cache misses to route RPC calls to the correct internal Tailscale hostname or fallback IP.
 
 **Benefit**: Leverages existing infrastructure, eliminates massive config files, and works natively with the Python SDKs. 
 
@@ -61,7 +61,7 @@ The core SDK (`contextcore.sdk.service_locator`) dynamically queries Redis on ca
 | Name Resolution | Tailscale MagicDNS (`cu-service_name`) |
 | Service Catalog & Porting | Redis Hash (`cu:services:*`) |
 | Access Control (Network) | Tailscale ACLs |
-| Access Control (App) | ContextUnit Protocol (Tokens) & ContextShield |
+| Access Control (App) | ContextUnit Protocol (Tokens) & cu.shield |
 
 ## Deprecated Alternatives
 
@@ -71,5 +71,5 @@ The core SDK (`contextcore.sdk.service_locator`) dynamically queries Redis on ca
 
 ## Next Steps
 
-1. Completely eliminate `CONTEXT_BRAIN_URL`, `CONTEXTSHIELD_GRPC_HOST`, etc. from Ansible `.env.j2` templates.
-2. Standardize all `contextcore` SDK outbound calls to resolve hosts purely via the Redis locator backed by Tailscale DNS names.
+1. Completely eliminate `CU_BRAIN_GRPC_URL`, `CU_SHIELD_GRPC_HOST`, etc. from Ansible `.env.j2` templates.
+2. Standardize all `cu.core` SDK outbound calls to resolve hosts purely via the Redis locator backed by Tailscale DNS names.

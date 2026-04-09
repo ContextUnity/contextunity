@@ -22,7 +22,7 @@ description = "Start services + infrastructure for a project (default: traverse)
 run = "./scripts/start_contextunity_services.sh all ${1:-traverse}"
 
 [tasks.view]
-description = "Start ContextView dashboard"
+description = "Start cu.view dashboard"
 run = "./scripts/start_contextunity_services.sh view"
 
 [tasks.status]
@@ -30,7 +30,7 @@ description = "Check status of all services"
 run = "./scripts/start_contextunity_services.sh status"
 
 [tasks."all:view"]
-description = "Start everything including ContextView dashboard"
+description = "Start everything including cu.view dashboard"
 run = "START_VIEW=1 ./scripts/start_contextunity_services.sh all ${1:-traverse}"
 
 # =============================================================================
@@ -62,15 +62,15 @@ description = "Build wheels for all services"
 run = "./scripts/build-wheel.sh"
 
 [tasks."build:service"]
-description = "Build wheel for one service (e.g., mise run build:service contextcore)"
+description = "Build wheel for one service (e.g., mise run build:service contextunity-core)"
 run = "./scripts/build-wheel.sh"
 
 [tasks.publish]
-description = "Publish a service to PyPI (e.g., mise run publish contextrouter)"
+description = "Publish a service to PyPI (e.g., mise run publish contextunity-router)"
 run = "./scripts/publish-pypi.sh"
 
 [tasks."publish:test"]
-description = "Publish a service to Test PyPI (e.g., mise run publish:test contextcore)"
+description = "Publish a service to Test PyPI (e.g., mise run publish:test contextunity-core)"
 run = "./scripts/publish-pypi.sh $1 --test"
 
 # =============================================================================
@@ -81,7 +81,7 @@ run = "./scripts/publish-pypi.sh $1 --test"
 description = "Lint all services"
 run = """
 cd $CU_ROOT
-for svc in services/contextcore services/contextrouter services/contextbrain services/contextworker services/contextcommerce services/contextshield services/contextzero; do
+for svc in services/core services/router services/brain services/worker packages/ext-commerce services/shield services/zero; do
   if [ -f "$svc/.mise.toml" ]; then
     echo "=== Linting $svc ==="
     (cd "$svc" && mise run lint) || true
@@ -93,7 +93,7 @@ done
 description = "Test all services"
 run = """
 cd $CU_ROOT
-for svc in services/contextcore services/contextrouter services/contextbrain services/contextworker services/contextshield services/contextzero; do
+for svc in services/core services/router services/brain services/worker services/shield services/zero; do
   if [ -f "$svc/.mise.toml" ]; then
     echo "=== Testing $svc ==="
     (cd "$svc" && mise run test) || true
@@ -103,7 +103,7 @@ done
 
 [tasks.compile-protos]
 description = "Compile all Protocol Buffer files"
-run = "cd $CU_ROOT/services/contextcore && ./compile_protos.sh"
+run = "cd $CU_ROOT/services/core && ./compile_protos.sh"
 
 # =============================================================================
 # Stop Commands
@@ -112,7 +112,7 @@ run = "cd $CU_ROOT/services/contextcore && ./compile_protos.sh"
 [tasks.stop-services]
 description = "Stop all running ContextUnity services"
 run = """
-for pidfile in /tmp/brain.pid /tmp/brain-nszu.pid /tmp/router.pid /tmp/worker.pid /tmp/contextview.pid; do
+for pidfile in /tmp/brain.pid /tmp/brain-nszu.pid /tmp/router.pid /tmp/worker.pid /tmp/contextunity-view.pid; do
   if [ -f "$pidfile" ]; then
     pid=$(cat "$pidfile")
     if kill -0 "$pid" 2>/dev/null; then

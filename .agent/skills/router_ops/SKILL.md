@@ -1,6 +1,6 @@
 ---
 name: Router Operations
-description: Manage ContextRouter agents (LangGraph) and RAG pipeline.
+description: Manage cu.router agents (LangGraph) and RAG pipeline.
 ---
 
 # Router Operations Skill
@@ -10,7 +10,7 @@ Use this skill to manage reasoning agents, LLM routing, RAG pipeline, and plugin
 ## Architecture
 
 ```
-services/contextrouter/src/contextrouter/
+services/router/src/cu.router/
 ├── cortex/
 │   ├── graphs/
 │   │   ├── dispatcher.py          # Central graph router
@@ -60,7 +60,7 @@ services/contextrouter/src/contextrouter/
 ├── core/                          # Configuration and infrastructure
 │   ├── config/                    # RouterConfig
 │   ├── plugins.py                 # Plugin manifest, context, loading
-│   ├── agent_config_cache.py      # AgentConfigCache (from ContextView, TTL 5min)
+│   ├── agent_config_cache.py      # AgentConfigCache (from cu.view, TTL 5min)
 │   └── tokens.py                  # Token utilities
 │
 └── cli/                           # CLI commands
@@ -72,8 +72,8 @@ services/contextrouter/src/contextrouter/
 All LLM usage in `cortex/graphs/` MUST go through `model_registry`:
 
 ```python
-from contextrouter.modules.models import model_registry
-from contextrouter.core import get_core_config
+from cu.router.modules.models import model_registry
+from cu.router.core import get_core_config
 
 config = get_core_config()
 
@@ -183,15 +183,15 @@ When security is enabled, `RegisterTools` enforces three layers sequentially:
 
 ### Environment-Aware Security Checks
 
-- `config.security.environment` (from `CONTEXTROUTER_ENVIRONMENT` / `ENVIRONMENT`)
+- `config.security.environment` (from `CU_ROUTER_ENVIRONMENT` / `ENVIRONMENT`)
 - Production/staging → `logger.critical()` when security disabled
 - Development → `logger.warning()` (acceptable for local dev)
 
 ### Shield & Zero Tools
 - **Shield pre-LLM guard**: `dispatcher_service.py` calls `self._guard.check_input()` before every LLM call
-- **Shield tools**: `shield_scan`, `policy_check`, `compliance_check`, `audit_log` (auto-registered if contextshield installed)
-- **Zero tools**: `anonymize_text`, `deanonymize_text`, `check_pii`, `apply_persona` (auto-registered if contextzero installed)
-- **Dual-mode**: local (package import) or gRPC (`CONTEXTSHIELD_GRPC_HOST` / `CONTEXTZERO_GRPC_HOST`)
+- **Shield tools**: `shield_scan`, `policy_check`, `compliance_check`, `audit_log` (auto-registered if cu.shield installed)
+- **Zero tools**: `anonymize_text`, `deanonymize_text`, `check_pii`, `apply_persona` (auto-registered if cu.zero installed)
+- **Dual-mode**: local (package import) or gRPC (`CU_SHIELD_GRPC_HOST` / `CU_ZERO_GRPC_HOST`)
 
 ### Error Message Hygiene
 - HTTP API (`api/dispatcher.py`) returns generic `"Internal server error"` — NEVER `str(e)`
@@ -201,13 +201,13 @@ When security is enabled, `RegisterTools` enforces three layers sequentially:
 ## Running Router
 
 ```bash
-cd services/contextrouter
+cd services/router
 
 # Run as API server
-uv run contextrouter serve --host 0.0.0.0 --port 8000
+uv run cu.router serve --host 0.0.0.0 --port 8000
 
 # Run tests
-uv run --package contextrouter pytest
+uv run --package cu.router pytest
 
 # Check architecture compliance (no direct model usage in graphs)
 uv run pytest tests/ -k "architecture"
@@ -216,13 +216,13 @@ uv run pytest tests/ -k "architecture"
 ## Key Config
 
 ```bash
-CONTEXTROUTER_DEFAULT_LLM="openai/gpt-5-mini"
-CONTEXTROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.0-flash"
+CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+CU_ROUTER_FALLBACK_LLMS="anthropic/claude-sonnet-4,vertex/gemini-2.0-flash"
 BRAIN_MODE="grpc"
 BRAIN_GRPC_HOST="localhost:50051"
 ```
 
 ## Proto Reference
 
-Router RPCs defined in `services/contextcore/protos/router.proto`.
+Router RPCs defined in `services/core/protos/router.proto`.
 Key methods: ExecuteDispatcher, StreamDispatcher, InvokeAgent, QueryMemory.

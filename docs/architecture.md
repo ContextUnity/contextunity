@@ -9,16 +9,16 @@ ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands**
 
 | Metaphor | Service | Responsibility |
 |----------|---------|----------------|
-| **Kernel** | `contextcore` | Shared types, ContextUnit protocol, gRPC contracts, token primitives |
-| **Mind** | `contextrouter` | AI Gateway — LangGraph agent orchestration, multi-model routing, plugin system |
-| **Memory** | `contextbrain` | Semantic memory — vector storage, knowledge graph, taxonomy, gRPC service |
-| **Hands** | `contextworker` | Durable execution — Temporal workflows, schedules, agent registry |
-| **Platform** | `contextcommerce` | Product intelligence — Django Oscar PIM, harvester, catalog management |
-| **Security** | `contextshield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
-| **Privacy** | `contextzero` | PII anonymization, persona engine, privacy proxy |
-| **Dashboard** | `contextview` | Admin UI, MCP server (20+ tools), agent config, observability |
-| **Geo** | `contextspatial` | Geospatial intelligence (planned) |
-| **DevOps** | `contextworkshop` | CI/CD pipelines, deployment automation (planned) |
+| **Kernel** | `cu.core` | Shared types, ContextUnit protocol, gRPC contracts, token primitives |
+| **Mind** | `cu.router` | AI Gateway — LangGraph agent orchestration, multi-model routing, plugin system |
+| **Memory** | `cu.brain` | Semantic memory — vector storage, knowledge graph, taxonomy, gRPC service |
+| **Hands** | `cu.worker` | Durable execution — Temporal workflows, schedules, agent registry |
+| **Platform** | `cu.commerce` | Product intelligence — Django Oscar PIM, harvester, catalog management |
+| **Security** | `cu.shield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
+| **Privacy** | `cu.zero` | PII anonymization, persona engine, privacy proxy |
+| **Dashboard** | `cu.view` | Admin UI, MCP server (20+ tools), agent config, observability |
+| **Geo** | `cu.spatial` | Geospatial intelligence (planned) |
+| **DevOps** | `cu.workshop` | CI/CD pipelines, deployment automation (planned) |
 
 ## Communication
 
@@ -43,8 +43,8 @@ Capability-based access control via **ContextToken** (see `docs/security_archite
 - **Shared services** (Brain, Router, Worker) start once and serve multiple projects
 - **Tenant isolation** enforced by tenant-aware data access (schema or RLS)
 - **Security checks** happen at service boundaries via ContextToken
-- **Projects** integrate via gRPC SDK auto-discovery (via `REDIS_URL` / `REDIS_SECRET_KEY`), with fallback to environment overrides (`CONTEXTBRAIN_GRPC_URL`, etc.)
-- **Configuration** flows through Pydantic settings — no direct `os.environ` (enforced by contextcore-rules)
+- **Projects** integrate via gRPC SDK auto-discovery (via `REDIS_URL` / `REDIS_SECRET_KEY`), with fallback to environment overrides (`CU_BRAIN_GRPC_URL`, etc.)
+- **Configuration** flows through Pydantic settings — no direct `os.environ` (enforced by cu.core-rules)
 - **400-Line Code Scale** — modules exceeding 400 lines must be refactored into subpackages
 
 ## Key Protocols
@@ -79,15 +79,15 @@ TOML config (settings.toml)
 Pydantic model defaults (lowest priority)
 ```
 
-Each service defines its own config model extending `SharedConfig` from contextcore.
+Each service defines its own config model extending `SharedConfig` from cu.core.
 
 ## Licensing
 
 | Component | License |
 |-----------|---------|
-| contextcore, contextrouter, contextbrain, contextworker | Apache 2.0 |
-| contextcommerce, contextzero, contextview | Apache 2.0 |
-| contextshield | Commercial |
+| cu.core, cu.router, cu.brain, cu.worker | Apache 2.0 |
+| cu.commerce, cu.zero, cu.view | Apache 2.0 |
+| cu.shield | Commercial |
 
 ## References
 

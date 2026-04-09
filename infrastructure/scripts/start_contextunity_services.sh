@@ -98,9 +98,9 @@ REDIS_URL=redis://localhost:6379/0
 TEMPORAL_HOST=localhost:7233
 ROUTER_PORT=50050
 WORKER_PORT=50052
-CONTEXTBRAIN_GRPC_URL=localhost:50053
-CONTEXTROUTER_GRPC_URL=localhost:50050
-CONTEXTWORKER_GRPC_URL=localhost:50052
+CU_BRAIN_GRPC_URL=localhost:50053
+CU_ROUTER_GRPC_URL=localhost:50050
+CU_WORKER_GRPC_URL=localhost:50052
 EOF
         elif [ "$PROJECT" = "pinkpony" ]; then
             # PinkPony uses its own PostgreSQL for Brain storage
@@ -113,9 +113,9 @@ TEMPORAL_HOST=localhost:7233
 BRAIN_PORT=50051
 ROUTER_PORT=50050
 WORKER_PORT=50052
-CONTEXTBRAIN_GRPC_URL=localhost:50051
-CONTEXTROUTER_GRPC_URL=localhost:50050
-CONTEXTWORKER_GRPC_URL=localhost:50052
+CU_BRAIN_GRPC_URL=localhost:50051
+CU_ROUTER_GRPC_URL=localhost:50050
+CU_WORKER_GRPC_URL=localhost:50052
 EOF
         else
             # Default: shared infrastructure (traverse, etc.)
@@ -128,9 +128,9 @@ TEMPORAL_HOST=localhost:7233
 BRAIN_PORT=50051
 ROUTER_PORT=50050
 WORKER_PORT=50052
-CONTEXTBRAIN_GRPC_URL=localhost:50051
-CONTEXTROUTER_GRPC_URL=localhost:50050
-CONTEXTWORKER_GRPC_URL=localhost:50052
+CU_BRAIN_GRPC_URL=localhost:50051
+CU_ROUTER_GRPC_URL=localhost:50050
+CU_WORKER_GRPC_URL=localhost:50052
 EOF
         fi
         echo -e "${GREEN}✅ Created minimal .env file${NC}"
@@ -202,7 +202,7 @@ start_brain() {
         export BRAIN_INSTANCE_NAME="${BRAIN_INSTANCE_NAME:-shared}"
     fi
 
-    cd "$CU_ROOT/services/contextbrain"
+    cd "$CU_ROOT/services/brain"
 
     # Check if already running
     if lsof -Pi :$brain_port -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -215,7 +215,7 @@ start_brain() {
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Start in background
-    uv run python -m contextbrain > "$log_file" 2>&1 &
+    uv run python -m cu.brain > "$log_file" 2>&1 &
     BRAIN_PID=$!
     echo $BRAIN_PID > "$pid_file"
     echo -e "${GREEN}✅ Brain started (PID: $BRAIN_PID, Port: $brain_port)${NC}"
@@ -227,7 +227,7 @@ start_brain() {
 # Start Router service
 start_router() {
     echo -e "${BLUE}🔄 Starting ContextRouter (gRPC :50050)...${NC}"
-    cd "$CU_ROOT/services/contextrouter"
+    cd "$CU_ROOT/services/router"
 
     # Check if already running
     if lsof -Pi :50050 -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -237,11 +237,11 @@ start_router() {
 
     # Set environment
     export ROUTER_PORT="${ROUTER_PORT:-50050}"
-    export CONTEXTBRAIN_GRPC_URL="${CONTEXTBRAIN_GRPC_URL:-localhost:50051}"
+    export CU_BRAIN_GRPC_URL="${CU_BRAIN_GRPC_URL:-localhost:50051}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Start in background
-    uv run python -m contextrouter > /tmp/router.log 2>&1 &
+    uv run python -m cu.router > /tmp/router.log 2>&1 &
     ROUTER_PID=$!
     echo $ROUTER_PID > /tmp/router.pid
     echo -e "${GREEN}✅ Router started (PID: $ROUTER_PID)${NC}"
@@ -252,7 +252,7 @@ start_router() {
 # Start Worker service
 start_worker() {
     echo -e "${BLUE}⚙️  Starting ContextWorker (gRPC :50052)...${NC}"
-    cd "$CU_ROOT/services/contextworker"
+    cd "$CU_ROOT/services/worker"
 
     # Check if already running
     if lsof -Pi :50052 -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -263,11 +263,11 @@ start_worker() {
     # Set environment
     export WORKER_PORT="${WORKER_PORT:-50052}"
     export TEMPORAL_HOST="${TEMPORAL_HOST:-localhost:7233}"
-    export CONTEXTBRAIN_GRPC_URL="${CONTEXTBRAIN_GRPC_URL:-localhost:50051}"
+    export CU_BRAIN_GRPC_URL="${CU_BRAIN_GRPC_URL:-localhost:50051}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Start gRPC server
-    uv run python -m contextworker > /tmp/worker.log 2>&1 &
+    uv run python -m cu.worker > /tmp/worker.log 2>&1 &
     WORKER_PID=$!
     echo $WORKER_PID > /tmp/worker.pid
     echo -e "${GREEN}✅ Worker gRPC started (PID: $WORKER_PID)${NC}"
@@ -329,7 +329,7 @@ check_status() {
 # Start ContextView dashboard (optional, separate service)
 start_view() {
     echo -e "${BLUE}📊 Starting ContextView Dashboard...${NC}"
-    cd "$CU_ROOT/services/contextview"
+    cd "$CU_ROOT/services/view"
 
     # Check if already running
     if lsof -Pi :8300 -sTCP:LISTEN -t >/dev/null 2>&1; then
@@ -342,25 +342,25 @@ start_view() {
 
     # Set defaults
     export DATABASE_URL="${DATABASE_URL:-postgresql://contextunity:contextunity@localhost:5432/contextunity}"
-    export CONTEXTBRAIN_GRPC_URL="${CONTEXTBRAIN_GRPC_URL:-localhost:50051}"
-    export CONTEXTROUTER_GRPC_URL="${CONTEXTROUTER_GRPC_URL:-localhost:50050}"
-    export CONTEXTWORKER_GRPC_URL="${CONTEXTWORKER_GRPC_URL:-localhost:50052}"
+    export CU_BRAIN_GRPC_URL="${CU_BRAIN_GRPC_URL:-localhost:50051}"
+    export CU_ROUTER_GRPC_URL="${CU_ROUTER_GRPC_URL:-localhost:50050}"
+    export CU_WORKER_GRPC_URL="${CU_WORKER_GRPC_URL:-localhost:50052}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 
     # Run migrations if needed
-    if [ ! -f "$CU_ROOT/services/contextview/.migrated" ]; then
+    if [ ! -f "$CU_ROOT/services/view/.migrated" ]; then
         echo "Running migrations..."
         uv run python manage.py migrate --noinput 2>/dev/null || true
-        touch "$CU_ROOT/services/contextview/.migrated"
+        touch "$CU_ROOT/services/view/.migrated"
     fi
 
     # Start in background
-    uv run python manage.py runserver 0.0.0.0:8300 > /tmp/contextview.log 2>&1 &
+    uv run python manage.py runserver 0.0.0.0:8300 > /tmp/cu.view.log 2>&1 &
     VIEW_PID=$!
-    echo $VIEW_PID > /tmp/contextview.pid
+    echo $VIEW_PID > /tmp/cu.view.pid
     echo -e "${GREEN}✅ ContextView started (PID: $VIEW_PID, Port: 8300)${NC}"
     echo "   URL: http://localhost:8300"
-    echo "   Logs: tail -f /tmp/contextview.log"
+    echo "   Logs: tail -f /tmp/cu.view.log"
     sleep 2
 }
 
@@ -447,7 +447,7 @@ echo "  kill \$(cat /tmp/brain.pid)        # Stop shared Brain"
 [ -f /tmp/brain-nszu.pid ] && echo "  kill \$(cat /tmp/brain-nszu.pid)  # Stop NSZU Brain"
 echo "  kill \$(cat /tmp/router.pid)       # Stop Router"
 echo "  kill \$(cat /tmp/worker.pid)       # Stop Worker"
-[ -f /tmp/contextview.pid ] && echo "  kill \$(cat /tmp/contextview.pid)  # Stop ContextView"
+[ -f /tmp/cu.view.pid ] && echo "  kill \$(cat /tmp/cu.view.pid)  # Stop ContextView"
 if [ -f "$PROJECT_DIR/docker-compose.yml" ]; then
     echo "  cd \$PROJECTS_ROOT/$PROJECT && docker compose down  # Stop infrastructure"
 elif [ -f "$PROJECTS_ROOT/traverse/docker-compose.yml" ]; then

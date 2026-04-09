@@ -56,11 +56,11 @@ These are known gotchas from the project history:
 
 ### [ARCH] Proto fields are append-only
 - **Rule**: NEVER remove or renumber proto fields. Add as `optional`.
-- **Affected**: `services/contextcore/protos/`
+- **Affected**: `services/core/protos/`
 
 ### [SYNTAX] gRPC generated imports need fixing
 - **Rule**: After `compile_protos.sh`, run sed to fix relative imports.
-- **Affected**: `services/contextcore/src/contextcore/*_pb2_grpc.py`
+- **Affected**: `services/core/src/cu.core/*_pb2_grpc.py`
 
 ### [LOGIC] Temporal Schedule ≠ Worker
 - **Rule**: Starting a Worker does NOT create a Schedule. Must create schedule separately.

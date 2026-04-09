@@ -7,19 +7,19 @@ description: How to create a new project that uses ContextUnity services correct
 
 This skill guides you through creating a project that integrates with ContextUnity services (Router, Brain, Shield, Zero).
 
-> **Golden reference**: `services/contextcore/src/contextcore/manifest/examples/` — canonical manifest example.
+> **Golden reference**: `services/core/src/cu.core/manifest/examples/` — canonical manifest example.
 
 ## Architecture Overview
 
 ```
 ┌──────────────────┐     gRPC RegisterManifest   ┌──────────────────┐
-│  Your Project    │───────────────────────────→ │ ContextRouter     │ (AI dispatch)
+│  Your Project    │───────────────────────────→ │ cu.router     │ (AI dispatch)
 │  (Django / CLI)  │                              │ - graph execution │
 │                  │     BiDi ToolExecutorStream  │ - tool routing    │
-│ contextcore SDK  │←──────────────────────────→ │                   │
-│                  │                              │ ContextBrain      │ (traces + memory)
-│ One call:        │                              │ ContextShield     │ (secrets)
-│ register_and_start()                            │ ContextZero       │ (PII)
+│ cu.core SDK  │←──────────────────────────→ │                   │
+│                  │                              │ cu.brain      │ (traces + memory)
+│ One call:        │                              │ cu.shield     │ (secrets)
+│ register_and_start()                            │ cu.zero       │ (PII)
 └──────────────────┘                              └──────────────────┘
 ```
 
@@ -29,7 +29,7 @@ They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
 ### How It Works
 
 1. Project has `contextunity.project.yaml` — declares graph, nodes, tools, secrets
-2. The infrastructure operator runs `contextcore admin sync-policy` to read the manifest, extract required tools, and save them to Shield's database via gRPC. (In the future, this will be handled via the ContextView UI).
+2. The infrastructure operator runs `cu.core admin sync-policy` to read the manifest, extract required tools, and save them to Shield's database via gRPC. (In the future, this will be handled via the cu.view UI).
 3. `ProjectBootstrapConfig.from_env()` validates env (service URLs). `project_id` comes from manifest at bootstrap.
 4. On startup, `register_and_start(config=...)` reads the manifest, resolves secrets, validates service URLs, sends `RegisterManifest` gRPC to Router, opens BiDi stream. It then receives an Ed25519-signed `SessionToken` from Shield *with* those authorized capabilities.
 5. Secret flow depends on Shield mode:
@@ -40,7 +40,7 @@ They live in `~/Projects/cu-projects/<name>/`, **not** inside the monorepo.
 ### Core Package Structure
 
 ```
-contextcore/
+cu.core/
 ├── manifest/             ← Declarative Layer (no env access)
 │   ├── models.py         ← ContextUnityProject Pydantic schema
 │   ├── generators.py     ← ArtifactGenerator (manifest → bundle)
@@ -99,7 +99,7 @@ cu-projects/my_agent/
 
 ## Step 1: contextunity.project.yaml
 
-Copy from `services/contextcore/src/contextcore/manifest/examples/contextunity.project.yaml` and adapt:
+Copy from `services/core/src/cu.core/manifest/examples/contextunity.project.yaml` and adapt:
 
 ```yaml
 apiVersion: "contextunity/v1alpha1"
@@ -188,7 +188,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ai = [
-    "contextcore",    # ContextUnity kernel — gRPC stubs + SDK
+    "cu.core",    # ContextUnity kernel — gRPC stubs + SDK
 ]
 
 [build-system]
@@ -199,7 +199,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.uv.sources]
-contextcore = { path = "../../contextunity/services/contextcore", editable = true }
+cu.core = { path = "../../contextunity/services/core", editable = true }
 ```
 
 Install: `uv sync --extra ai`
@@ -221,13 +221,13 @@ ALLOWED_HOSTS=localhost,127.0.0.1
 # ProjectBootstrapConfig reads these automatically via from_env()
 # project_id comes from manifest (project.id), NOT from env
 CU_PROJECT_SECRET=your_32_byte_base64_secret_here  # REQUIRED: HMAC signing
-CONTEXTROUTER_GRPC_URL=localhost:50050
+CU_ROUTER_GRPC_URL=localhost:50050
 
 # Shield (required when services.shield.enabled: true in manifest)
-CONTEXTSHIELD_GRPC_URL=localhost:50054
+CU_SHIELD_GRPC_URL=localhost:50054
 
 # Brain (required when services.brain.enabled: true in manifest)
-CONTEXTBRAIN_GRPC_URL=localhost:50051
+CU_BRAIN_GRPC_URL=localhost:50051
 
 # ── LLM API Keys (resolved from env → Shield or inline) ─────────
 # These env var names must match model_secret_ref in the manifest
@@ -268,7 +268,7 @@ class ChatConfig(AppConfig):
             import chat.tools
             
             # 3. Call the SDK bootstrap helper
-            from contextcore.sdk.bootstrap import bootstrap_django
+            from cu.core.sdk.bootstrap import bootstrap_django
             bootstrap_django()
 ```
 
@@ -279,7 +279,7 @@ class ChatConfig(AppConfig):
 import asyncio
 import my_agent.tools  # 1. Triggers @federated_tool registration
 
-from contextcore.sdk.bootstrap import bootstrap_standalone
+from cu.core.sdk.bootstrap import bootstrap_standalone
 
 async def main():
     # 2. Safe, idempotent standalone bootstrap
@@ -302,8 +302,8 @@ Tools execute **in your project**, not in the Router. All you need is the `@fede
 
 ```python
 # chat/tools.py (or my_agent/tools.py)
-from contextcore.sdk.tools import federated_tool
-from contextcore.sdk import FederatedToolCallContext
+from cu.core.sdk.tools import federated_tool
+from cu.core.sdk import FederatedToolCallContext
 
 @federated_tool("my_sql_tool")
 async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
@@ -323,8 +323,8 @@ When your Django views or background tasks need to start an AI agent, use the SD
 ```python
 # chat/views.py (or similar inside your project)
 from django.http import StreamingHttpResponse
-from contextcore.sdk.clients.router import SyncRouterClient
-from contextcore.sdk.streaming.heartbeat import stream_with_heartbeat
+from cu.core.sdk.clients.router import SyncRouterClient
+from cu.core.sdk.streaming.heartbeat import stream_with_heartbeat
 from django.conf import settings
 
 def chat_send(request):
@@ -455,14 +455,14 @@ VERIFIER_PROMPT = """You verify SQL query results for accuracy."""
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` for nested protobuf |
 | Hardcoded project names in Core | Core is project-agnostic — project identity via config/manifest |
 | Shield fails silently | Shield ON + sync fail → CRITICAL abort. No silent fallback. |
-| Missing ContextShield `project-sync` | The project starts, but receives `PERMISSION_DENIED` logs when attempting to use tools. Solution: The operator must manually run `contextcore admin sync-policy` to authorize the project's new tools. |
+| Missing cu.shield `project-sync` | The project starts, but receives `PERMISSION_DENIED` logs when attempting to use tools. Solution: The operator must manually run `cu.core admin sync-policy` to authorize the project's new tools. |
 
 ---
 
 ## Testing Checklist
 
-- [ ] `uv sync --extra ai` installs contextcore
-- [ ] `.env` has all required vars: `CU_PROJECT_SECRET`, `CONTEXTROUTER_GRPC_URL`, LLM keys
+- [ ] `uv sync --extra ai` installs cu.core
+- [ ] `.env` has all required vars: `CU_PROJECT_SECRET`, `CU_ROUTER_GRPC_URL`, LLM keys
 - [ ] `ProjectBootstrapConfig.from_env()` validates without errors
 - [ ] `contextunity.project.yaml` validates: `ContextUnityProject.model_validate(yaml.safe_load(f))`
 - [ ] Router logs `Registered | tools=[...] graph=...` on startup

@@ -1,16 +1,16 @@
 ---
 name: View Operations
-description: Manage ContextView admin dashboard, MCP server, agent configs, and observability.
+description: Manage cu.view admin dashboard, MCP server, agent configs, and observability.
 ---
 
 # View Operations Skill
 
-Use this skill to manage the ContextView admin dashboard, MCP tools, agent configurations, and service observability.
+Use this skill to manage the cu.view admin dashboard, MCP tools, agent configurations, and service observability.
 
 ## Architecture
 
 ```
-services/contextview/src/contextunity/
+services/view/src/contextunity/
 ├── service/
 │   ├── admin_service.py     # AdminService gRPC (14 RPCs)
 │   └── server.py            # gRPC server setup
@@ -28,10 +28,10 @@ services/contextview/src/contextunity/
 └── healing/                 # Self-healing error recovery
 ```
 
-## Running ContextView
+## Running cu.view
 
 ```bash
-cd services/contextview
+cd services/view
 
 # Django dev server
 uv run python src/manage.py runserver
@@ -43,7 +43,7 @@ uv run python -m contextunity.mcp.server
 uv run python -m contextunity.mcp.server --sse --port 8101
 
 # Run tests
-uv run --package contextview pytest
+uv run --package cu.view pytest
 ```
 
 ## AdminService RPCs
@@ -112,7 +112,7 @@ Router caches these via `AgentConfigCache` (gRPC call to View on startup).
 ```bash
 DJANGO_SETTINGS_MODULE=config.settings
 DATABASE_URL=postgres://user:pass@localhost:5432/view
-CONTEXTBRAIN_GRPC_URL=localhost:50051
+CU_BRAIN_GRPC_URL=localhost:50051
 REDIS_URL=redis://localhost:6379
 LANGFUSE_HOST=https://cloud.langfuse.com
 LANGFUSE_PROJECT_ID=my-project

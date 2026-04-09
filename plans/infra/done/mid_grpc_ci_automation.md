@@ -8,7 +8,7 @@
 
 ## 1. The Problem: "Forgotten Generated Code"
 
-All `.proto` schema definitions live in `services/contextcore/protos/`. When a developer changes these schemas (for example, adding a new field to `BrainService`), they must run the `build_protos.py` script. This script converts the `.proto` files into Python code (`_pb2.py` and `_pb2_grpc.py`).
+All `.proto` schema definitions live in `services/core/protos/`. When a developer changes these schemas (for example, adding a new field to `BrainService`), they must run the `build_protos.py` script. This script converts the `.proto` files into Python code (`_pb2.py` and `_pb2_grpc.py`).
 
 **The issue:** Standard human error. A developer changes a `.proto` file, commits the change, but *forgets* to run the build script. This creates a situation where the GitHub repository contains the new `.proto` file, but the old, outdated `_pb2.py` Python files. When deployed, the system crashes because the Python code doesn't match the new schema.
 

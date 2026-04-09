@@ -1,7 +1,7 @@
-# ContextCore Documentation
+# cu.core Documentation
 
-Official documentation site for **ContextCore** - The Source of Truth for ContextUnity Ecosystem.
-Live at [contextcore.dev](https://contextcore.dev).
+Official documentation site for **cu.core** - The Source of Truth for ContextUnity Ecosystem.
+Live at [cu.core.dev](https://cu.core.dev).
 
 Built with [Astro Starlight](https://starlight.astro.build/).
 
@@ -48,5 +48,5 @@ docs/core/
 
 ## Links
 
-- [ContextCore GitHub](https://github.com/ContextUnity/contextcore)
+- [cu.core GitHub](https://github.com/ContextUnity/cu.core)
 - [Starlight Documentation](https://starlight.astro.build/)

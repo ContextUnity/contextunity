@@ -11,7 +11,7 @@ Tenant A is a complex project acting as a `commerce-overlay` on top of ContextCo
 
 ### Current State (As-Is)
 - **Integration Style**: Project-overlay over Commerce.
-- **Path Coupling**: Heavily relies on `PROJECT_DIR`, `HARVESTER_CONFIG_DIR`, and `CONTEXTCOMMERCE_SYNC_PRODUCTS_PATH`.
+- **Path Coupling**: Heavily relies on `PROJECT_DIR`, `HARVESTER_CONFIG_DIR`, and `CU_COMMERCE_SYNC_PRODUCTS_PATH`.
 - **Background Jobs**: Currently uses **Huey** task runner. Does NOT use Worker/Temporal via ContextUnity.
 - **Tenant ID**: Was historically falling back to hardcoded "tenant_a" in Router graphs and apps. (Fixed partially in code, but needs manifest enforcement).
 
@@ -35,7 +35,7 @@ Tenant B is the oldest ContextUnity project and heavily entrenches the legacy "e
 
 ### Current State (As-Is)
 - **Integration Style**: Deep-embedded-router.
-- **Router Coupling**: Tenant B contains 25+ files with direct `from contextrouter` imports (e.g., `model_registry`, `UserCtx`, `AguiMapper`, `trace_context`).
+- **Router Coupling**: Tenant B contains 25+ files with direct `from ContextRouter` imports (e.g., `model_registry`, `UserCtx`, `AguiMapper`, `trace_context`).
 - **Worker Usage**: None (Disabled).
 
 ### Target State

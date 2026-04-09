@@ -5,9 +5,9 @@ These tests enforce architectural invariants across the ENTIRE monorepo:
 1. NO direct os.environ/os.getenv for settings that should come from config
 2. NO duplicated SecurityConfig — must extend SharedSecurityConfig or be clearly scoped
 3. ALL services must have proper __all__ exports
-4. ALL gRPC services must use contextcore proto stubs
+4. ALL gRPC services must use ContextCore proto stubs
 5. NO hardcoded secrets, passwords, or API keys in source code
-6. Token handling must use contextcore.token_utils, not inline crypto
+6. Token handling must use ContextCore.token_utils, not inline crypto
 
 Run:
     uv run pytest tests/test_architecture_conformance.py -v
@@ -26,13 +26,13 @@ SERVICES_DIR = MONOREPO_ROOT / "services"
 
 # Services to scan
 SERVICE_NAMES = [
-    "contextbrain",
-    "contextcommerce",
-    "contextcore",
-    "contextrouter",
-    "contextshield",
-    "contextview",
-    "contextworker",
+    "ContextBrain",
+    "ContextCommerce",
+    "ContextCore",
+    "ContextRouter",
+    "ContextShield",
+    "ContextView",
+    "ContextWorker",
 ]
 
 # Env vars that MUST come from config, never direct os.getenv
@@ -46,7 +46,7 @@ FORBIDDEN_GETENV_PATTERNS = [
 CONFIG_ALLOWLIST = {
     "config.py",
     "settings.py",  # Django settings
-    "guard.py",  # BOOTSTRAP EXCEPTION for CONTEXTSHIELD_ENABLED
+    "guard.py",  # BOOTSTRAP EXCEPTION for CU_SHIELD_ENABLED
     "base.py",  # Pydantic base config classes
     "env_store.py",  # ContextShield secret resolution
 }
@@ -128,7 +128,7 @@ class TestNoDirectOsGetenv:
             msg = "Direct os.getenv for managed settings found:\n"
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += "\nUse SharedConfig or service-specific config instead. See contextcore-rules.md #4."
+            msg += "\nUse SharedConfig or service-specific config instead. See ContextCore-rules.md #4."
             pytest.fail(msg)
 
 
@@ -141,9 +141,9 @@ class TestNoSecurityConfigDuplication:
     """Ensure services don't re-define SharedSecurityConfig from scratch.
 
     Legitimate SecurityConfig names exist in:
-    - contextcore/config.py → SharedSecurityConfig (the canonical base)
-    - contextcore/security.py → SecurityConfig (guard/interceptor dataclass, different purpose)
-    - contextbrain/core/config/security.py → SecurityConfig (domain-specific policies)
+    - ContextCore/config.py → SharedSecurityConfig (the canonical base)
+    - ContextCore/security.py → SecurityConfig (guard/interceptor dataclass, different purpose)
+    - ContextBrain/core/config/security.py → SecurityConfig (domain-specific policies)
 
     These are NOT duplicates — they serve different roles.
     This test flags any *new* standalone SecurityConfig that:
@@ -156,11 +156,11 @@ class TestNoSecurityConfigDuplication:
         """No service should clone SharedSecurityConfig fields."""
         violations = []
         for filepath in _get_all_python_files():
-            # Skip contextcore (it defines the bases)
-            if "contextcore" in filepath.parts:
+            # Skip ContextCore (it defines the bases)
+            if "ContextCore" in filepath.parts:
                 continue
-            # Skip contextbrain's domain-specific security config
-            if "contextbrain" in filepath.parts and filepath.name == "security.py":
+            # Skip ContextBrain's domain-specific security config
+            if "ContextBrain" in filepath.parts and filepath.name == "security.py":
                 continue
 
             content = filepath.read_text(encoding="utf-8", errors="replace")
@@ -176,7 +176,7 @@ class TestNoSecurityConfigDuplication:
             for v in violations:
                 msg += f"  {v}\n"
             msg += (
-                "\nMigrate to: from contextcore.config import SharedSecurityConfig\n"
+                "\nMigrate to: from ContextCore.config import SharedSecurityConfig\n"
                 "and extend it with service-specific fields."
             )
             pytest.fail(msg)
@@ -191,7 +191,7 @@ def _get_public_api_modules() -> list[Path]:
     """Get modules that are part of a service's PUBLIC API surface.
 
     Only checks modules imported from the **top-level package __init__.py**
-    (e.g. contextcore/__init__.py, contextbrain/__init__.py).
+    (e.g. ContextCore/__init__.py, ContextBrain/__init__.py).
 
     Internal sub-package __init__.py files (e.g. graphs/__init__.py,
     ingestion/__init__.py) are NOT considered public API boundaries.
@@ -269,7 +269,7 @@ class TestExplicitExports:
             msg = "Public API modules without __all__:\n"
             for v in modules_without_all:
                 msg += f"  {v}\n"
-            msg += "\nAdd __all__ = [...] to each module. See contextcore-rules.md #2."
+            msg += "\nAdd __all__ = [...] to each module. See ContextCore-rules.md #2."
             pytest.fail(msg)
 
 
@@ -325,57 +325,57 @@ class TestNoHardcodedSecrets:
             msg = "Possible hardcoded secrets found:\n"
             for filepath, line_num, line in violations[:10]:  # Limit output
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += "\nMove secrets to config/env. See contextcore-rules.md #4."
+            msg += "\nMove secrets to config/env. See ContextCore-rules.md #4."
             pytest.fail(msg)
 
 
 # =========================================
-# Test 5: Token handling uses contextcore
+# Test 5: Token handling uses ContextCore
 # =========================================
 
 
 class TestTokenHandlingCentralized:
-    """Ensure token handling goes through contextcore.token_utils."""
+    """Ensure token handling goes through ContextCore.token_utils."""
 
     def test_no_inline_hmac_in_services(self):
         """Services should not have inline HMAC token code."""
         violations = []
         for filepath in _get_all_python_files():
-            # Skip contextcore itself
-            if "contextcore" in filepath.parts:
+            # Skip ContextCore itself
+            if "ContextCore" in filepath.parts:
                 continue
 
             content = filepath.read_text(encoding="utf-8", errors="replace")
 
-            # Look for inline HMAC usage (not imported from contextcore)
+            # Look for inline HMAC usage (not imported from ContextCore)
             if "hmac.new(" in content or "hmac.HMAC(" in content:
-                # Check if it's imported from contextcore
-                if "from contextcore" not in content:
+                # Check if it's imported from ContextCore
+                if "from ContextCore" not in content:
                     rel = filepath.relative_to(MONOREPO_ROOT)
                     violations.append(str(rel))
 
         if violations:
-            msg = "Inline HMAC token code found (should use contextcore.token_utils):\n"
+            msg = "Inline HMAC token code found (should use ContextCore.token_utils):\n"
             for v in violations:
                 msg += f"  {v}\n"
-            msg += "\nUse: from contextcore import serialize_token, parse_token_string"
+            msg += "\nUse: from ContextCore import serialize_token, parse_token_string"
             pytest.fail(msg)
 
 
 # =========================================
-# Test 6: gRPC proto imports from contextcore
+# Test 6: gRPC proto imports from ContextCore
 # =========================================
 
 
 class TestGrpcProtosFromCore:
-    """Ensure gRPC proto stubs are imported from contextcore, not local copies."""
+    """Ensure gRPC proto stubs are imported from ContextCore, not local copies."""
 
     def test_no_local_proto_imports(self):
-        """Services must import proto stubs from contextcore, not local copies."""
+        """Services must import proto stubs from ContextCore, not local copies."""
         violations = []
         for filepath in _get_all_python_files():
-            # Skip contextcore itself (it defines the protos)
-            if "contextcore" in filepath.parts:
+            # Skip ContextCore itself (it defines the protos)
+            if "ContextCore" in filepath.parts:
                 continue
 
             content = filepath.read_text(encoding="utf-8", errors="replace")
@@ -385,7 +385,7 @@ class TestGrpcProtosFromCore:
                 if stripped.startswith("#"):
                     continue
 
-                # Check for local proto imports (not from contextcore)
+                # Check for local proto imports (not from ContextCore)
                 if re.search(r"from\s+\.\s*import\s+\w+_pb2", stripped):
                     rel = filepath.relative_to(MONOREPO_ROOT)
                     violations.append((str(rel), line_num, stripped))
@@ -393,15 +393,15 @@ class TestGrpcProtosFromCore:
                     r"import\s+(?:brain|commerce|worker|router|context_unit)_pb2",
                     stripped,
                 ):
-                    if "contextcore" not in stripped:
+                    if "ContextCore" not in stripped:
                         rel = filepath.relative_to(MONOREPO_ROOT)
                         violations.append((str(rel), line_num, stripped))
 
         if violations:
-            msg = "Local proto imports found (should use contextcore):\n"
+            msg = "Local proto imports found (should use ContextCore):\n"
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += "\nUse: from contextcore import brain_pb2, brain_pb2_grpc\nSee contextcore-rules.md #1."
+            msg += "\nUse: from ContextCore import brain_pb2, brain_pb2_grpc\nSee ContextCore-rules.md #1."
             pytest.fail(msg)
 
 
@@ -415,14 +415,14 @@ class TestSigningModuleIntegrity:
 
     def test_hmac_backend_implements_protocol(self):
         """HmacBackend must satisfy AuthBackend protocol."""
-        from contextcore.signing import AuthBackend, HmacBackend
+        from ContextCore.signing import AuthBackend, HmacBackend
 
         backend = HmacBackend("test-project", "test-secret")
         assert isinstance(backend, AuthBackend)
 
     def test_hmac_backend_sign_verify_roundtrip(self):
         """HmacBackend sign/verify roundtrip works."""
-        from contextcore.signing import HmacBackend
+        from ContextCore.signing import HmacBackend
 
         backend = HmacBackend("test-project", "test-secret")
         payload = b'{"token_id":"abc","permissions":["read"]}'
@@ -436,7 +436,7 @@ class TestSigningModuleIntegrity:
 
     def test_hmac_backend_composite_kid(self):
         """HmacBackend produces composite kid (project_id:key_version)."""
-        from contextcore.signing import HmacBackend
+        from ContextCore.signing import HmacBackend
 
         backend = HmacBackend("my-project", "my-secret", kid="hmac-002")
         assert backend.active_kid == "my-project:hmac-002"
@@ -444,7 +444,7 @@ class TestSigningModuleIntegrity:
 
     def test_hmac_backend_verify_empty_string(self):
         """HmacBackend returns None for empty input."""
-        from contextcore.signing import HmacBackend
+        from ContextCore.signing import HmacBackend
 
         backend = HmacBackend("test", "secret")
         assert backend.verify("") is None
@@ -452,7 +452,7 @@ class TestSigningModuleIntegrity:
 
     def test_hmac_per_project_isolation(self):
         """Token signed by project A is rejected by project B."""
-        from contextcore.signing import HmacBackend
+        from ContextCore.signing import HmacBackend
 
         backend_a = HmacBackend("project-a", "secret-a")
         backend_b = HmacBackend("project-b", "secret-b")
@@ -468,8 +468,8 @@ class TestSigningModuleIntegrity:
 
     def test_get_signing_backend_requires_secret(self):
         """Factory raises when CU_PROJECT_SECRET is empty."""
-        from contextcore.exceptions import ConfigurationError
-        from contextcore.signing import get_signing_backend, reset_signing_backend
+        from ContextCore.exceptions import ConfigurationError
+        from ContextCore.signing import get_signing_backend, reset_signing_backend
 
         reset_signing_backend()
         with pytest.raises(ConfigurationError, match="CU_PROJECT_SECRET"):
@@ -477,8 +477,8 @@ class TestSigningModuleIntegrity:
 
     def test_get_signing_backend_requires_project_id(self):
         """Factory raises when no project_id and no cached backend."""
-        from contextcore.exceptions import ConfigurationError
-        from contextcore.signing import get_signing_backend, reset_signing_backend
+        from ContextCore.exceptions import ConfigurationError
+        from ContextCore.signing import get_signing_backend, reset_signing_backend
 
         reset_signing_backend()
         with pytest.raises(ConfigurationError, match="signing backend"):
@@ -486,7 +486,7 @@ class TestSigningModuleIntegrity:
 
     def test_get_signing_backend_hmac_mode(self):
         """Factory returns HmacBackend when only project_secret is provided."""
-        from contextcore.signing import HmacBackend, get_signing_backend, reset_signing_backend
+        from ContextCore.signing import HmacBackend, get_signing_backend, reset_signing_backend
 
         reset_signing_backend()
         backend = get_signing_backend(project_id="test", project_secret="my-secret", shield_url="")
@@ -495,7 +495,7 @@ class TestSigningModuleIntegrity:
 
     def test_get_signing_backend_caches(self):
         """Factory caches backend for subsequent calls."""
-        from contextcore.signing import HmacBackend, get_signing_backend, reset_signing_backend, set_signing_backend
+        from ContextCore.signing import HmacBackend, get_signing_backend, reset_signing_backend, set_signing_backend
 
         reset_signing_backend()
         backend = HmacBackend("cached-project", "cached-secret")
@@ -508,7 +508,7 @@ class TestSigningModuleIntegrity:
 
     def test_unsigned_backend_removed(self):
         """UnsignedBackend must NOT exist in signing module."""
-        import contextcore.signing as signing_mod
+        import ContextCore.signing as signing_mod
 
         assert not hasattr(signing_mod, "UnsignedBackend"), (
             "UnsignedBackend is deprecated and must be removed. Security is always enforced."
@@ -516,7 +516,7 @@ class TestSigningModuleIntegrity:
 
     def test_enforcement_mode_removed(self):
         """EnforcementMode must NOT exist in security module."""
-        import contextcore.security.interceptors as interceptors_mod
+        import ContextCore.security.interceptors as interceptors_mod
 
         assert not hasattr(interceptors_mod, "EnforcementMode"), (
             "EnforcementMode is deprecated. Security is always enforced."
@@ -524,7 +524,7 @@ class TestSigningModuleIntegrity:
 
     def test_signed_payload_serialize_format(self):
         """SignedPayload.serialize() produces kid.payload.signature format."""
-        from contextcore.signing import SignedPayload
+        from ContextCore.signing import SignedPayload
 
         sp = SignedPayload(payload="abc", signature="def", kid="key-1", algorithm="test")
         assert sp.serialize() == "key-1.abc.def"
@@ -540,21 +540,21 @@ class TestSharedSecurityConfig:
 
     def test_default_values(self):
         """Default config should load without error."""
-        from contextcore.config import SharedSecurityConfig
+        from ContextCore.config import SharedSecurityConfig
 
         cfg = SharedSecurityConfig()
         assert isinstance(cfg, SharedSecurityConfig)
 
     def test_shared_config_has_security(self):
         """SharedConfig.security is a SharedSecurityConfig."""
-        from contextcore.config import SharedConfig, SharedSecurityConfig
+        from ContextCore.config import SharedConfig, SharedSecurityConfig
 
         cfg = SharedConfig()
         assert isinstance(cfg.security, SharedSecurityConfig)
 
     def test_legacy_fields_removed(self):
         """SharedSecurityConfig must NOT have legacy fields."""
-        from contextcore.config import SharedSecurityConfig
+        from ContextCore.config import SharedSecurityConfig
 
         cfg = SharedSecurityConfig()
         assert not hasattr(cfg, "enabled"), "enabled field is deprecated"
@@ -569,9 +569,9 @@ class TestSharedSecurityConfig:
 
     def test_signing_backend_type_removed(self):
         """SigningBackendType enum must NOT exist in config."""
-        import contextcore.config as config_mod
+        import ContextCore.config as config_mod
 
         assert not hasattr(config_mod, "SigningBackendType"), (
             "SigningBackendType is deprecated. Security is driven by "
-            "CU_PROJECT_SECRET / CONTEXTSHIELD_GRPC_URL environment variables."
+            "CU_PROJECT_SECRET / CU_SHIELD_GRPC_URL environment variables."
         )

@@ -1,12 +1,12 @@
 ---
 # contextunity role -- deploy services to isolated /opt/context<svc>/ directories
-# Contextcore is synced once to /opt/contextcore/ (shared by all services on host)
+# Contextcore is synced once to /opt/cu.core/ (shared by all services on host)
 
-# -- Sync contextcore (once per host) --
-- name: Sync contextcore to /opt/contextcore
+# -- Sync cu.core (once per host) --
+- name: Sync cu.core to /opt/cu.core
   synchronize:
-    src: "{{ role_path }}/../../../../services/contextcore/"
-    dest: /opt/contextcore/
+    src: "{{ role_path }}/../../../../services/core/"
+    dest: /opt/cu.core/
     delete: true
     checksum: true
     rsync_opts:
@@ -18,9 +18,9 @@
       - "--exclude=.pytest_cache"
   tags: [sync]
 
-- name: Set contextcore ownership
+- name: Set cu.core ownership
   file:
-    path: /opt/contextcore
+    path: /opt/cu.core
     owner: contextunity
     group: contextunity
     recurse: true

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from contextcore import ContextToken, TokenBuilder
+from cu.core import ContextToken, TokenBuilder
 
 
 @pytest.fixture(autouse=True)
@@ -13,9 +13,9 @@ def auth_env(monkeypatch):
     """Set default Open Source auth environment for integration tests.
     Also initializes the global signing backend so clients can pick it up.
     """
-    from contextcore.config import get_core_config
-    from contextcore.sdk.identity import set_project_identity
-    from contextcore.signing import HmacBackend, set_signing_backend
+    from cu.core.config import get_core_config
+    from cu.core.sdk.identity import set_project_identity
+    from cu.core.signing import HmacBackend, set_signing_backend
 
     config = get_core_config()
     monkeypatch.setattr(config.security, "project_secret", "test-secret-1234")

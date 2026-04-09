@@ -6,13 +6,13 @@ trigger: always_on
 
 ## 🔴 MANDATORY: ContextUnit Protocol
 1. **ALL gRPC calls MUST use ContextUnit** — domain-specific protos are FORBIDDEN
-2. **SDK First**: Use `BrainClient`/`WorkerClient` from `contextcore` instead of raw gRPC
+2. **SDK First**: Use `BrainClient`/`WorkerClient` from `cu.core` instead of raw gRPC
 3. **Payload Validation**: Server must validate `ContextUnit.payload` via Pydantic models
 4. **Provenance Required**: Every operation must add to `provenance` list
 
 ```python
 # ✅ CORRECT
-from contextcore import BrainClient
+from cu.core import BrainClient
 client = BrainClient()
 await client.upsert_news_post(tenant_id="abc", headline="...", content="...")
 
@@ -24,7 +24,7 @@ await client.upsert_news_post(tenant_id="abc", headline="...", content="...")
 3. **Single-File Mandate**: Core logic for simple agents should be implementable in a single file when possible.
 4. **Security First**:
    - No raw secrets in code. Use `core.config.Config` (no direct `os.environ`).
-   - PII must be redacted via ContextZero before sending to external LLMs.
+   - PII must be redacted via cu.zero before sending to external LLMs.
 
 ## Engineering Principles & Code Quality
 
@@ -69,5 +69,5 @@ await client.upsert_news_post(tenant_id="abc", headline="...", content="...")
 - **Voice Native**: Always consider how features translate to a voice interface.
 - **Voice Native**: Always consider how features translate to a voice interface.
 - **Documentation**: Keep technical docs, plans, and `AGENTS.md` (laconic and directive) in sync with code.
-    - **Full Documentation**: Every service must maintain its "source of truth" documentation in `context*/context*-fulldoc.md` (e.g., `contextcommerce/contextcommerce-fulldoc.md`).
+    - **Full Documentation**: Every service must maintain its "source of truth" documentation in `context*/context*-fulldoc.md` (e.g., `cu.commerce/cu.commerce-fulldoc.md`).
 - **Relentless Execution**: When a plan is provided, DO NOT STOP until it is fully realized. If you ask clarifying questions, immediately return to executing the full plan afterwards. Analyze plan completeness and continue automatically if unfinished. **Loop Protection**: If a task gets stuck in a cycle (2-3 similar results/errors), stop and ask for clarification to avoid excessive token usage.

@@ -106,7 +106,7 @@
     state: present
     db: contextunity
 
-- name: Create brain_admin role (used by ContextView dashboard, bypasses RLS)
+- name: Create brain_admin role (used by cu.view dashboard, bypasses RLS)
   become_user: postgres
   community.postgresql.postgresql_user:
     name: brain_admin

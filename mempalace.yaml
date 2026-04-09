@@ -1,0 +1,36 @@
+wing: contextunity
+rooms:
+- name: documentation
+  description: Files from docs/
+- name: plans
+  description: Files from plans/
+- name: rules
+  description: Files from rules/
+- name: testing
+  description: Files from tests/
+- name: configuration
+  description: Files from infrastructure/
+- name: scripts
+  description: Files from scripts/
+- name: packages
+  description: Files from packages/
+- name: general
+  description: Files that don't fit other rooms
+- name: cu.router
+  description: Files from services/router
+- name: cu.brain
+  description: Files from services/brain
+- name: cu.worker
+  description: Files from services/worker
+- name: cu.shield
+  description: Files from services/shield
+- name: cu.zero
+  description: Files from services/zero
+- name: cu.spatial
+  description: Files from services/spatial
+- name: cu.workshop
+  description: Files from services/workshop
+- name: cu.view
+  description: Files from services/view
+- name: cu.commerce
+  description: Files from packages/commerce
