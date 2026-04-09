@@ -35,6 +35,9 @@ dev = [
     "contextunity-core",
 ]
 
+[project.scripts]
+contextzero = "cu.zero.cli:app"
+
 [tool.uv.sources]
 contextunity-core = { workspace = true }
 

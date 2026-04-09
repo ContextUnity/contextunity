@@ -27,7 +27,6 @@ from enum import Enum
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.shield.config import load_shield_config
 
 logger = get_context_unit_logger(__name__)

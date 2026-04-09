@@ -6,8 +6,6 @@ import time
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
-from cu.router.core import BaseTransformer, Config, ContextUnit
 from cu.router.modules.ingestion.rag.config import get_assets_paths, load_config
 from cu.router.modules.ingestion.rag.core import get_all_plugins
 from cu.router.modules.ingestion.rag.core.utils import parallel_map, resolve_workers
@@ -17,6 +15,8 @@ from cu.router.modules.ingestion.rag.stages.store import (
     read_raw_data_jsonl,
     write_shadow_records_jsonl,
 )
+
+from cu.router.core import BaseTransformer, Config, ContextUnit
 
 logger = get_context_unit_logger(__name__)
 

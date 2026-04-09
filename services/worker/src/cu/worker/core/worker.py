@@ -106,7 +106,6 @@ async def run_workers(
     heartbeat_task = None
     try:
         from cu.core import register_service
-
         from cu.worker.config import get_config
 
         cfg = get_config()

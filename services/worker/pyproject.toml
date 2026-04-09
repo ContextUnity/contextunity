@@ -25,6 +25,9 @@ dependencies = [
     "contextunity-core>=0.5.1",
 ]
 
+[project.scripts]
+contextworker = "cu.worker.cli:app"
+
 [project.urls]
 Homepage = "https://contextworker.dev"
 Documentation = "https://contextworker.dev"

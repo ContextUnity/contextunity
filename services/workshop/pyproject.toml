@@ -24,6 +24,9 @@ dependencies = [
 Homepage = "https://contextunity.dev"
 Repository = "https://github.com/ContextUnity/contextworkshop"
 
+[project.scripts]
+contextworkshop = "cu.workshop.cli:app"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -144,7 +144,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
             if workflow_type == "harvest":
                 from cu.core.exceptions import SecurityError
-
                 from cu.worker.workflows import HarvesterImportWorkflow
 
                 raw_url = unit.payload.get("url")

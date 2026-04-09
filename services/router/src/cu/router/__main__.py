@@ -1,22 +1,15 @@
-"""cu.router — gRPC service entry point.
+"""cu.router — gRPC service entry point."""
 
-Start the Router gRPC server:
-    python -m cu.router
-"""
+from __future__ import annotations
 
-import asyncio
-import warnings
+import sys
 
-# Pydantic V1 compatibility shim in langchain-core emits a spurious UserWarning
-# on Python 3.14+ where pydantic.v1 is not available. Suppress it cleanly.
-warnings.filterwarnings(
-    "ignore",
-    message="Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater",
-    category=UserWarning,
-    module="pydantic",
-)
+from .cli import app
 
-from cu.router.service.server import serve  # noqa: E402
+
+def main():
+    app(sys.argv[1:])
+
 
 if __name__ == "__main__":
-    asyncio.run(serve())
+    main()

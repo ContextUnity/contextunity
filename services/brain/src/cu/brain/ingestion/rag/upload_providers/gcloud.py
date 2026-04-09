@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from cu.brain.retrieval.rag.settings import resolve_data_store_id
 from cu.core import get_context_unit_logger
 
 from cu.brain.core import get_core_config, get_env
-from cu.brain.retrieval.rag.settings import resolve_data_store_id
 
 from .base import (
     UploadProvider,

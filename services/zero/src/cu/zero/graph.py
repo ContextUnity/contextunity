@@ -20,9 +20,8 @@ import time
 import uuid
 
 from cu.core import get_context_unit_logger
-from langgraph.graph import END, StateGraph
-
 from cu.zero.schemas import ZeroState, ZeroStateUpdate
+from langgraph.graph import END, StateGraph
 
 logger = get_context_unit_logger(__name__)
 
@@ -207,7 +206,6 @@ async def audit_node(state: ZeroState) -> ZeroStateUpdate:
     # Log trace to Brain (best-effort — never block the pipeline)
     try:
         from cu.core import BrainClient
-
         from cu.zero.brain_token import get_brain_service_token
 
         brain = BrainClient(token=get_brain_service_token())

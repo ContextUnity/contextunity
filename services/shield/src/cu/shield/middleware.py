@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.shield.firewall.shield import Shield, ShieldResult
 
 logger = get_context_unit_logger(__name__)

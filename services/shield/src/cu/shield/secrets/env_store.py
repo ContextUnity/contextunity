@@ -12,7 +12,6 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from cu.core import get_context_unit_logger
-
 from cu.shield.secrets.models import SecretMeta, SecretValue
 
 logger = get_context_unit_logger(__name__)

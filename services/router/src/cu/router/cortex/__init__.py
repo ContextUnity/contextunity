@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from cu.router.cortex.graphs.brain import build_graph, compile_graph, reset_graph
+    from cu.router.cortex.runners.ingestion import invoke_ingestion, stream_ingestion
+
     from cu.router.cortex.models import Citation, RetrievedDoc
     from cu.router.cortex.runners.chat import (
         create_input_from_query,
@@ -29,7 +31,6 @@ if TYPE_CHECKING:
         invoke_agent_sync,
         stream_agent,
     )
-    from cu.router.cortex.runners.ingestion import invoke_ingestion, stream_ingestion
     from cu.router.cortex.services import get_graph_service
     from cu.router.cortex.state import (
         AgentState,

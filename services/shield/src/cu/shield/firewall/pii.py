@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Literal
 
 from cu.core import get_context_unit_logger
-
 from cu.shield.firewall.validators import Severity, ValidatorResult
 
 logger = get_context_unit_logger(__name__)

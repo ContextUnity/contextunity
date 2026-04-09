@@ -181,7 +181,6 @@ def _run_stream(
 ) -> None:
     """Run a single BiDi stream session."""
     import grpc
-
     from cu.core import router_pb2_grpc
     from cu.core.grpc_utils import create_channel_sync
     from cu.core.token_utils import create_grpc_metadata_with_token

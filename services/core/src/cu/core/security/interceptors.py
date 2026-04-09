@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from cu.core.signing import AuthBackend
 
 import grpc
-
 from cu.core.logging import get_context_unit_logger
 
 from ..tokens import ContextToken

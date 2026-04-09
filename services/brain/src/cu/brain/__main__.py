@@ -1,7 +1,13 @@
-import asyncio
+from __future__ import annotations
 
-from .service import serve
+import sys
+
+from .cli import app
+
+
+def main():
+    app(sys.argv[1:])
+
 
 if __name__ == "__main__":
-    # .env loaded in serve() via Config.load() (single config entry)
-    asyncio.run(serve())
+    main()

@@ -32,7 +32,6 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.middleware import PrivacyMiddleware
 
 logger = get_context_unit_logger(__name__)

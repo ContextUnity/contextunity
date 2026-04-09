@@ -13,7 +13,6 @@ import re
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.masking.config import EntityRule, MaskingConfig
 from cu.zero.masking.store import MappingStore
 

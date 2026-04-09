@@ -14,12 +14,12 @@ from cu.core.exceptions import ContextUnityError, error_registry
 from cu.brain.core.exceptions import ContextbrainError
 
 
-def test_cu.brain_error_inherits_from_core() -> None:
+def test_cu_brain_error_inherits_from_core() -> None:
     """ContextbrainError must be a subclass of ContextUnityError."""
     assert issubclass(ContextbrainError, ContextUnityError)
 
 
-def test_cu.brain_error_has_code() -> None:
+def test_cu_brain_error_has_code() -> None:
     """ContextbrainError must have a valid code from parent."""
     code = getattr(ContextbrainError, "code", None)
     assert isinstance(code, str) and code.strip()

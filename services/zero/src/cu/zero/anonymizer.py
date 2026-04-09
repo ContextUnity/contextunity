@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.masking import MappingStore, MaskingConfig, PIIMasker, PIIUnmasker
 
 logger = get_context_unit_logger(__name__)

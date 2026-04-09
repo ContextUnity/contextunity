@@ -132,7 +132,7 @@ all_experimental = [
 ]
 
 [project.scripts]
-contextunity-brain = "cu.brain.cli.app:main"
+contextbrain = "cu.brain.cli:app"
 
 [build-system]
 requires = ["hatchling"]

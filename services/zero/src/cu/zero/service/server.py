@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import grpc
 from cu.core import get_context_unit_logger, zero_pb2_grpc
-
 from cu.zero.config import ZeroConfig, get_config
 from cu.zero.service.servicer import ZeroServicer
 

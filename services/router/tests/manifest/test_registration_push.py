@@ -97,9 +97,7 @@ async def test_register_manifest_success(test_bundle):
         patch("cu.core.discovery.verify_project_owner", return_value=True),
         patch("cu.core.discovery.register_project"),
         patch("cu.core.token_utils.verify_token_string", return_value=_make_mock_token()),
-        patch(
-            "cu.core.discovery.get_project_key", return_value={"project_secret": "mock_secret"}
-        ),
+        patch("cu.core.discovery.get_project_key", return_value={"project_secret": "mock_secret"}),
     ):
         response = await service.RegisterManifest(request=MagicMock(), context=_make_context())
 
@@ -136,9 +134,7 @@ async def test_register_manifest_hash_match(test_bundle):
         patch("cu.core.discovery.verify_project_owner", return_value=True),
         patch("cu.core.discovery.register_project"),
         patch("cu.core.token_utils.verify_token_string", return_value=_make_mock_token()),
-        patch(
-            "cu.core.discovery.get_project_key", return_value={"project_secret": "mock_secret"}
-        ),
+        patch("cu.core.discovery.get_project_key", return_value={"project_secret": "mock_secret"}),
     ):
         # Hash matches so it should skip registration
         response = await service.RegisterManifest(request=MagicMock(), context=_make_context())

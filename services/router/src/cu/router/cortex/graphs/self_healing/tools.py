@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from cu.core import get_context_unit_logger
 from contextunity.api.admin_client import AdminClient
 from contextunity.healing.code_fixer import CodeFixer
 from contextunity.healing.service_healer import ServiceHealer
+from cu.core import get_context_unit_logger
 from langchain_core.tools import tool
 
 from cu.router.modules.tools import register_tool as _register_tool

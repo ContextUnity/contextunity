@@ -11,7 +11,6 @@ import re
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.masking.store import TOKEN_PATTERN, MappingStore
 
 logger = get_context_unit_logger(__name__)

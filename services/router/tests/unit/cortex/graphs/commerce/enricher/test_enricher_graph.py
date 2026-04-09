@@ -74,9 +74,7 @@ async def test_enricher_graph_execution_mocked(graph):
             "cu.router.service.stream_executors.get_stream_executor_manager",
             return_value=mock_manager,
         ),
-        patch(
-            "cu.router.modules.models.registry.model_registry.create_llm", return_value=mock_llm
-        ),
+        patch("cu.router.modules.models.registry.model_registry.create_llm", return_value=mock_llm),
     ):
         initial_state = {
             "tenant_id": "test_tenant",

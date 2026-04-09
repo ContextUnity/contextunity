@@ -265,8 +265,7 @@ def _check_version_compatibility(manifest: PluginManifest) -> None:
         exact = Version(required[2:])
         if current != exact:
             raise ValueError(
-                f"Plugin '{manifest.name}' requires cu.router=={exact}, "
-                f"but {current} is installed"
+                f"Plugin '{manifest.name}' requires cu.router=={exact}, but {current} is installed"
             )
 
 

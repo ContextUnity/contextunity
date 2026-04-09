@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from cu.core import get_context_unit_logger
-
 from cu.shield.secrets.backend import SecretBackend
 from cu.shield.secrets.env_store import EnvSecretStore
 

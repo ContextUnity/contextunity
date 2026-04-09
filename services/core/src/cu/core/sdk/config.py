@@ -33,9 +33,8 @@ if TYPE_CHECKING:
     from cu.core.manifest.models import ContextUnityProject
     from cu.core.signing import AuthBackend
 
-from pydantic import BaseModel, Field
-
 from cu.core.logging import get_context_unit_logger
+from pydantic import BaseModel, Field
 
 logger = get_context_unit_logger(__name__)
 

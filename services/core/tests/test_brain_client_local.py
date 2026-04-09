@@ -235,7 +235,7 @@ class TestBrainClientModeSelection:
                 options=_GRPC_OPTIONS,
             )
 
-    def test_local_mode_fails_without_cu.brain(self, monkeypatch):
+    def test_local_mode_fails_without_cu_brain(self, monkeypatch):
         """Local mode should raise ImportError if cu.brain is not installed."""
         monkeypatch.setenv("CU_BRAIN_MODE", "local")
 

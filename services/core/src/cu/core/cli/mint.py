@@ -140,7 +140,6 @@ def cmd_rotate_redis_key(args: argparse.Namespace) -> int:
 
     try:
         import redis as redis_sync
-
         from cu.core.discovery import PROJECTS_PREFIX, _get_redis_url
     except ImportError:
         print("❌ Error: Redis required for this operation.", file=sys.stderr)

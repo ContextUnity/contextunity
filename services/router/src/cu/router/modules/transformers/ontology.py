@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
-from cu.router.core import BaseTransformer, ContextUnit
 from cu.router.modules.ingestion.rag.config import get_assets_paths, load_config
 from cu.router.modules.ingestion.rag.graph.builder import ALLOWED_RELATION_LABELS
 from cu.router.modules.ingestion.rag.settings import RagIngestionConfig
+
+from cu.router.core import BaseTransformer, ContextUnit
 
 logger = get_context_unit_logger(__name__)
 

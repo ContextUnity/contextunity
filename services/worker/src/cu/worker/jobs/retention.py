@@ -24,7 +24,6 @@ from datetime import datetime
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.worker.schemas import EpisodeDict, RetentionStats
 
 logger = get_context_unit_logger(__name__)
@@ -53,7 +52,6 @@ async def run_retention(
         Dict with stats: deleted_count, distilled_facts, duration_ms.
     """
     from cu.core import BrainClient
-
     from cu.worker.core.brain_token import get_brain_service_token
 
     start = datetime.now()

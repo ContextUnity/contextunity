@@ -157,9 +157,7 @@ class Config(BaseModel):
         # Optional host/embedding alias (e.g. when cu.brain is used as a library):
         # - CU_BRAIN_VERTEX_PROJECT_ID
         # - CU_BRAIN_VERTEX_LOCATION
-        if project_id := (
-            get_env("VERTEX_PROJECT_ID") or get_env("CU_BRAIN_VERTEX_PROJECT_ID")
-        ):
+        if project_id := (get_env("VERTEX_PROJECT_ID") or get_env("CU_BRAIN_VERTEX_PROJECT_ID")):
             self.vertex.project_id = project_id
         if location := (get_env("VERTEX_LOCATION") or get_env("CU_BRAIN_VERTEX_LOCATION")):
             self.vertex.location = location
@@ -170,8 +168,7 @@ class Config(BaseModel):
         ):
             self.vertex.discovery_engine_location = v
         if v := (
-            get_env("VERTEX_DATA_STORE_LOCATION")
-            or get_env("CU_BRAIN_VERTEX_DATA_STORE_LOCATION")
+            get_env("VERTEX_DATA_STORE_LOCATION") or get_env("CU_BRAIN_VERTEX_DATA_STORE_LOCATION")
         ):
             self.vertex.data_store_location = v
         if credentials_path := (

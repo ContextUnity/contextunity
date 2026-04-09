@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.anonymizer import Anonymizer
 from cu.zero.config import ZeroConfig, get_config
 from cu.zero.masking import EntityRule, MappingStore, MaskingConfig

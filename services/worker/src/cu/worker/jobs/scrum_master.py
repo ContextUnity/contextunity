@@ -8,7 +8,6 @@ from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
     from cu.core import context_unit_pb2
-
     from cu.worker.core.worker_sdk import AgenticWorkflow
 
 logger = get_context_unit_logger(__name__)

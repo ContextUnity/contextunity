@@ -18,10 +18,10 @@ from typing import (
 from cu.core import get_context_unit_logger
 
 if TYPE_CHECKING:
+    from cu.brain.core.tokens import ContextToken
     from cu.core import ContextUnit
 
     from cu.brain.core.state import AgentState
-    from cu.brain.core.tokens import ContextToken
 else:
     ContextUnit = Any  # type: ignore[misc,assignment]
     ContextToken = Any  # type: ignore[misc,assignment]

@@ -16,6 +16,7 @@ import argparse
 import sqlite3
 import sys
 
+import typer
 from cu.core import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)
@@ -45,7 +46,6 @@ def cmd_project_create(args: argparse.Namespace) -> None:
 
     # Generate an HMAC secret for Shield authentication
     from cu.core.cli.mint import generate_hmac_secret
-
     from cu.shield.manifest import SERVICE_PERMISSIONS_MAP
 
     if args.hmac_secret:
@@ -344,67 +344,116 @@ def cmd_rotate_master_key(args: argparse.Namespace) -> None:
 
 # ── Entry Point ──────────────────────────────────────────────────
 
+app = typer.Typer(
+    name="contextshield",
+    help="cu.shield security management CLI",
+    add_completion=False,
+)
+
+
+class SimpleArgs:
+    pass
+
+
+@app.command("project-delete")
+def project_delete(project_id: str):
+    """Delete a project from ShieldDB"""
+    args = SimpleArgs()
+    args.project_id = project_id
+    cmd_project_delete(args)
+
+
+@app.command("project-create")
+def project_create(
+    project_id: str,
+    services: str = typer.Option(None, help="Comma-separated list of services (brain,router,zero...)"),
+    hmac_secret: str = typer.Option(None, help="Exact HMAC secret to use"),
+):
+    """Create project and generate PKI keys"""
+    args = SimpleArgs()
+    args.project_id = project_id
+    args.services = services
+    args.hmac_secret = hmac_secret
+    cmd_project_create(args)
+
+
+@app.command("project-list")
+def project_list():
+    """List all registered projects in ShieldDB"""
+    args = SimpleArgs()
+    cmd_project_list(args)
+
+
+@app.command("project-rotate")
+def project_rotate(project_id: str):
+    """Rotate project's PKI keys"""
+    args = SimpleArgs()
+    args.project_id = project_id
+    cmd_project_rotate(args)
+
+
+@app.command("rotate-master-key")
+def rotate_master_key():
+    """Re-encrypt the backend DB with a new master key"""
+    args = SimpleArgs()
+    cmd_rotate_master_key(args)
+
+
+@app.command("project-policy")
+def project_policy(
+    project_id: str,
+    ttl: int = typer.Option(None, help="Set max TTL in seconds"),
+    set_permissions: str = typer.Option(None, "--set", help="Comma-separated list of allowed permissions"),
+    allow: str = typer.Option(None, help="Permissions to add"),
+    deny: str = typer.Option(None, help="Permissions to remove"),
+):
+    """Manage project's token policy"""
+    args = SimpleArgs()
+    args.project_id = project_id
+    args.ttl = ttl
+    args.set = set_permissions
+    args.allow = allow
+    args.deny = deny
+    cmd_project_policy(args)
+
+
+@app.command("project-sync")
+def project_sync(manifest_path: str, hmac_secret: str = typer.Option(None, help="Optional existing HMAC secret")):
+    """Parse project manifest and sync permissions automatically"""
+    args = SimpleArgs()
+    args.manifest_path = manifest_path
+    args.hmac_secret = hmac_secret
+    cmd_project_sync(args)
+
+
+@app.command("create-view")
+def create_view(hmac_secret: str = typer.Option(None, help="Exact HMAC secret to use")):
+    """Create the 'cu.view' project in Shield with predefined admin permissions"""
+    args = SimpleArgs()
+    args.hmac_secret = hmac_secret
+    cmd_create_view(args)
+
+
+@app.command("serve")
+def serve(port: int = typer.Option(50054, help="Port to bind the gRPC service")):
+    """Start the cu.shield gRPC service"""
+    import asyncio
+
+    from cu.shield.service.server import serve as grpc_serve
+
+    try:
+        asyncio.run(grpc_serve(port=port))
+    except KeyboardInterrupt:
+        pass
+
 
 def main(argv: list[str] | None = None) -> None:
-    """contextctl main entry point."""
-    parser = argparse.ArgumentParser(
-        prog="contextctl",
-        description="cu.shield security management CLI",
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
+    """contextshield main entry point."""
+    if argv is not None:
+        import sys
 
-    # project-delete
-    p_delete = sub.add_parser("project-delete", help="Delete a project from ShieldDB")
-    p_delete.add_argument("project_id", help="Project identifier")
-
-    # project-create
-    p_create = sub.add_parser("project-create", help="Create project and generate PKI keys")
-    p_create.add_argument("project_id", help="Project identifier")
-    p_create.add_argument("--services", help="Comma-separated list of services to grant (brain,router,zero...)")
-    p_create.add_argument("--hmac-secret", help="Exact HMAC secret to use (auto-generates if not provided)")
-
-    # project-list
-    sub.add_parser("project-list", help="List all registered projects in ShieldDB")
-
-    # project-rotate
-    p_rotate_proj = sub.add_parser("project-rotate", help="Rotate project's PKI keys")
-    p_rotate_proj.add_argument("project_id", help="Project identifier")
-
-    sub.add_parser("rotate-master-key", help="Re-encrypt the backend DB with a new master key")
-
-    # project-policy
-    p_policy = sub.add_parser("project-policy", help="Manage project's token policy")
-    p_policy.add_argument("project_id", help="Project identifier")
-    p_policy.add_argument("--ttl", type=int, help="Set max TTL in seconds")
-    p_policy.add_argument("--set", help="Comma-separated list of allowed permissions (OVERWRITES ALL)")
-    p_policy.add_argument("--allow", help="Comma-separated list of permissions to add")
-    p_policy.add_argument("--deny", help="Comma-separated list of permissions to remove (revoke)")
-
-    # project-sync
-    p_sync = sub.add_parser("project-sync", help="Parse project manifest and sync permissions automatically")
-    p_sync.add_argument("manifest_path", help="Path to project directory or contextunity.project.yaml")
-    p_sync.add_argument("--hmac-secret", help="Optional existing HMAC secret (if the project needs auto-creation)")
-
-    # create-view
-    p_create_view = sub.add_parser(
-        "create-view", help="Create the cu.view project with predefined admin permissions"
-    )
-    p_create_view.add_argument("--hmac-secret", help="Exact HMAC secret to use (auto-generates if not provided)")
-
-    args = parser.parse_args(argv)
-
-    commands = {
-        "project-create": cmd_project_create,
-        "project-list": cmd_project_list,
-        "project-rotate": cmd_project_rotate,
-        "rotate-master-key": cmd_rotate_master_key,
-        "project-policy": cmd_project_policy,
-        "project-delete": cmd_project_delete,
-        "project-sync": cmd_project_sync,
-        "create-view": cmd_create_view,
-    }
-
-    commands[args.command](args)
+        sys.argv = [sys.argv[0]] + argv
+    app()
 
 
 if __name__ == "__main__":

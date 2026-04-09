@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-
 from cu.core.logging import get_context_unit_logger
 
 logger = get_context_unit_logger(__name__)

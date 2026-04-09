@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import time
 
+from cu.brain.transformers.keyphrases import KeyphraseTransformer
+from cu.brain.transformers.ner import NERTransformer
 from cu.core import ContextUnit, get_context_unit_logger
 
 from cu.brain.core import Config
@@ -15,8 +17,6 @@ from cu.brain.ingestion.rag.stages.store import (
     read_raw_data_jsonl,
     write_raw_data_jsonl,
 )
-from cu.brain.transformers.keyphrases import KeyphraseTransformer
-from cu.brain.transformers.ner import NERTransformer
 
 logger = get_context_unit_logger(__name__)
 

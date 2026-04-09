@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.masking.encryption import (
     EncryptionBackend,
     EphemeralAES256Backend,

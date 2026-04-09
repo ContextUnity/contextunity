@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any
 
 from cu.core import get_context_unit_logger
-
-from cu.router.core import BaseTransformer, Config, ContextUnit
 from cu.router.modules.ingestion.rag.config import get_assets_paths, load_config
 from cu.router.modules.ingestion.rag.core.utils import resolve_workers
 from cu.router.modules.ingestion.rag.graph.builder import GraphBuilder
 from cu.router.modules.ingestion.rag.settings import RagIngestionConfig
 from cu.router.modules.ingestion.rag.stages.store import read_raw_data_jsonl
+
+from cu.router.core import BaseTransformer, Config, ContextUnit
 
 logger = get_context_unit_logger(__name__)
 

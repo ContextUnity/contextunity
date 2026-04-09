@@ -13,7 +13,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from cu.core import get_context_unit_logger
-
 from cu.zero.masking.config import EntityRule, MaskingConfig
 
 logger = get_context_unit_logger(__name__)

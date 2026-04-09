@@ -11,10 +11,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from cu.brain.core.tokens import ContextToken
 from cu.core import ContextUnit, get_context_unit_logger
 
 from cu.brain.core.interfaces import BaseProvider, IRead, IWrite
-from cu.brain.core.tokens import ContextToken
 
 logger = get_context_unit_logger(__name__)
 

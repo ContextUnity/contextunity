@@ -885,16 +885,14 @@ class TestRouterPayloadContract:
 class TestExportConsistency:
     """Verify that all __all__ exports are actually importable."""
 
-    def test_cu.core_exports(self):
+    def test_cu_core_exports(self):
         """Every item in cu.core.__all__ must be importable."""
         import cu.core
 
         for name in cu.core.__all__:
-            assert hasattr(cu.core, name), (
-                f"cu.core.__all__ lists '{name}' but it's not importable"
-            )
+            assert hasattr(cu.core, name), f"cu.core.__all__ lists '{name}' but it's not importable"
 
-    def test_cu.shield_exports(self):
+    def test_cu_shield_exports(self):
         """Every item in cu.shield.__all__ must be importable."""
         import cu.shield
 
@@ -903,16 +901,14 @@ class TestExportConsistency:
                 f"cu.shield.__all__ lists '{name}' but it's not importable"
             )
 
-    def test_cu.zero_exports(self):
+    def test_cu_zero_exports(self):
         """Every item in cu.zero.__all__ must be importable."""
         import cu.zero
 
         for name in cu.zero.__all__:
-            assert hasattr(cu.zero, name), (
-                f"cu.zero.__all__ lists '{name}' but it's not importable"
-            )
+            assert hasattr(cu.zero, name), f"cu.zero.__all__ lists '{name}' but it's not importable"
 
-    def test_cu.router_exports(self):
+    def test_cu_router_exports(self):
         """cu.router.__all__ must list all expected exports.
 
         Some exports require optional project-specific graphs (e.g., cortex.graphs.brain)
@@ -979,7 +975,7 @@ class TestCrossServiceTypeConsistency:
 
         assert SS1 is SS2
 
-    def test_shield_policy_uses_cu.core_token(self):
+    def test_shield_policy_uses_cu_core_token(self):
         """Shield's PolicyEngine must use the same ContextToken from cu.core."""
         from cu.core.tokens import ContextToken
         from cu.shield.policy import PermissionCondition, Policy, PolicyEngine

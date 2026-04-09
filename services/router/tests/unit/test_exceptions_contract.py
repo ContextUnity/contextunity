@@ -14,12 +14,12 @@ from cu.core.exceptions import ContextUnityError, error_registry
 from cu.router.core.exceptions import ContextrouterError
 
 
-def test_cu.router_error_inherits_from_core() -> None:
+def test_cu_router_error_inherits_from_core() -> None:
     """ContextrouterError must be a subclass of ContextUnityError."""
     assert issubclass(ContextrouterError, ContextUnityError)
 
 
-def test_cu.router_error_has_code() -> None:
+def test_cu_router_error_has_code() -> None:
     """ContextrouterError must have a valid code from parent."""
     code = getattr(ContextrouterError, "code", None)
     assert isinstance(code, str) and code.strip()

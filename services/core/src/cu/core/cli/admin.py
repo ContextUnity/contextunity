@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 import yaml
-
 from cu.core import ContextUnit, get_context_unit_logger
 from cu.core.config import get_core_config
 from cu.core.permissions import Permissions

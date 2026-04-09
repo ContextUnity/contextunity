@@ -26,7 +26,6 @@ import re
 from dataclasses import dataclass, field
 
 from cu.core import get_context_unit_logger
-
 from cu.shield.firewall.validators import (
     InjectionValidator,
     Severity,
