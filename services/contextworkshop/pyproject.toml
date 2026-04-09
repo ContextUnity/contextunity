@@ -1,6 +1,6 @@
 [project]
 name = "contextworkshop"
-version = "0.2.2"
+version = "0.3.0"
 description = "CI/CD Toolkit & MCP Server for ContextUnity — documentation search, devtools, deployment automation"
 readme = "README.md"
 requires-python = "==3.13.*"
@@ -17,6 +17,7 @@ classifiers = [
 dependencies = [
     "fastmcp>=2.0.0",
     "contextcore",
+    "jinja2>=3.1.0",
 ]
 
 [project.urls]

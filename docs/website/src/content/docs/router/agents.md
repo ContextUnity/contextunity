@@ -92,7 +92,7 @@ Used when a project needs a unique topology (like Pink Pony). If `template` isn'
 ```yaml
 router:
   graph:
-    id: "pinkpony"
+    id: "my-project"
     template: custom # Or simply omit template
     nodes:
       - name: "tech_reporter"

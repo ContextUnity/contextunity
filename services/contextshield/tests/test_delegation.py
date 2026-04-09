@@ -37,13 +37,13 @@ class TestDelegationChain:
         chain = DelegationChain(signer=signer)
         token = chain.mint_root(
             permissions=["admin:read", "admin:write"],
-            allowed_tenants=["traverse"],
+            allowed_tenants=["tenant_b"],
             ttl=3600,
         )
         assert len(token.chain) == 1
         assert token.chain[0].index == 0
         assert token.effective_permissions == ("admin:read", "admin:write")
-        assert token.effective_tenants == ("traverse",)
+        assert token.effective_tenants == ("tenant_b",)
         assert token.revocation_id is not None
 
     def test_verify_root(self, signer, verifier) -> None:
@@ -51,7 +51,7 @@ class TestDelegationChain:
         chain = DelegationChain(signer=signer)
         token = chain.mint_root(
             permissions=["brain:read"],
-            allowed_tenants=["traverse"],
+            allowed_tenants=["tenant_b"],
             ttl=3600,
         )
         assert chain.verify(token, verifier=verifier) is True
@@ -61,7 +61,7 @@ class TestDelegationChain:
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read", "brain:write", "commerce:read"],
-            allowed_tenants=["traverse"],
+            allowed_tenants=["tenant_b"],
             ttl=3600,
         )
         attenuated = chain.attenuate(root, permissions=["brain:read"])
@@ -74,11 +74,11 @@ class TestDelegationChain:
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read"],
-            allowed_tenants=["traverse", "pinkpony"],
+            allowed_tenants=["tenant_b", "tenant_c"],
             ttl=3600,
         )
-        attenuated = chain.attenuate(root, allowed_tenants=["traverse"])
-        assert attenuated.effective_tenants == ("traverse",)
+        attenuated = chain.attenuate(root, allowed_tenants=["tenant_b"])
+        assert attenuated.effective_tenants == ("tenant_b",)
         assert chain.verify(attenuated, verifier=verifier) is True
 
     def test_attenuate_ttl(self, signer, verifier) -> None:
@@ -100,7 +100,7 @@ class TestDelegationChain:
         # Router creates root
         root = chain.mint_root(
             permissions=["router:execute", "brain:read", "brain:write"],
-            allowed_tenants=["traverse"],
+            allowed_tenants=["tenant_b"],
             ttl=3600,
         )
 
@@ -127,7 +127,7 @@ class TestDelegationChain:
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read"],
-            allowed_tenants=["traverse"],
+            allowed_tenants=["tenant_b"],
             ttl=3600,
         )
         # Try to add a permission that root doesn't have
@@ -143,7 +143,7 @@ class TestDelegationChain:
         root = chain.mint_root(
             token_id="serial-test",
             permissions=["brain:read"],
-            allowed_tenants=["traverse"],
+            allowed_tenants=["tenant_b"],
             ttl=3600,
         )
         attenuated = chain.attenuate(root, ttl=60)

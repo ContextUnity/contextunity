@@ -26,7 +26,7 @@ def reader_token():
     return ContextToken(
         token_id="reader-001",
         permissions=("brain:read", "commerce:read"),
-        allowed_tenants=("traverse",),
+        allowed_tenants=("tenant_b",),
     )
 
 
@@ -50,11 +50,11 @@ class TestPermissionCondition:
 
 class TestTenantCondition:
     def test_literal_match(self, reader_token) -> None:
-        cond = TenantCondition("traverse")
+        cond = TenantCondition("tenant_b")
         assert cond.evaluate(reader_token, {}) is True
 
     def test_literal_no_match(self, reader_token) -> None:
-        cond = TenantCondition("pinkpony")
+        cond = TenantCondition("tenant_c")
         assert cond.evaluate(reader_token, {}) is False
 
     def test_admin_token_any_tenant(self, admin_token) -> None:
@@ -63,8 +63,8 @@ class TestTenantCondition:
 
     def test_context_reference(self, reader_token) -> None:
         cond = TenantCondition("context.tenant_id")
-        assert cond.evaluate(reader_token, {"tenant_id": "traverse"}) is True
-        assert cond.evaluate(reader_token, {"tenant_id": "pinkpony"}) is False
+        assert cond.evaluate(reader_token, {"tenant_id": "tenant_b"}) is True
+        assert cond.evaluate(reader_token, {"tenant_id": "tenant_c"}) is False
 
 
 class TestOperationCondition:
@@ -95,8 +95,8 @@ class TestContextCondition:
     def test_token_reference(self, reader_token) -> None:
         """context value compared against token attribute."""
         cond = ContextCondition(field="tenant_id", equals="token.allowed_tenants")
-        assert cond.evaluate(reader_token, {"tenant_id": "traverse"}) is True
-        assert cond.evaluate(reader_token, {"tenant_id": "pinkpony"}) is False
+        assert cond.evaluate(reader_token, {"tenant_id": "tenant_b"}) is True
+        assert cond.evaluate(reader_token, {"tenant_id": "tenant_c"}) is False
 
 
 class TestPolicyEngine:
@@ -203,11 +203,11 @@ class TestPolicyEngine:
         engine = PolicyEngine(
             [
                 Policy(
-                    name="read-traverse",
+                    name="read-tenant_b",
                     effect="allow",
                     conditions=(
                         PermissionCondition("brain:read"),
-                        TenantCondition("traverse"),
+                        TenantCondition("tenant_b"),
                         OperationCondition("read"),
                     ),
                 ),
@@ -217,7 +217,7 @@ class TestPolicyEngine:
             reader_token,
             {
                 "operation": "read",
-                "tenant_id": "traverse",
+                "tenant_id": "tenant_b",
             },
         )
         assert result.allowed is True

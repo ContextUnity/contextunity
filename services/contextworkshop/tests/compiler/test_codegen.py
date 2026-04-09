@@ -17,7 +17,7 @@ stages:
     type: agent
     graph: matcher_graph
     config:
-      brain_tenant: traverse
+      brain_tenant: tenant_b
 
   - name: save_matches
     type: sink

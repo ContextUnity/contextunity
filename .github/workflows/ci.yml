@@ -313,7 +313,7 @@ jobs:
 
       - name: Add CNAME and .nojekyll
         run: |
-          echo "docs.contextunity.com" > docs/website/dist/CNAME
+          echo "contextunity.com" > docs/website/dist/CNAME
           touch docs/website/dist/.nojekyll
 
       - name: Push to ContextUnity/docs
@@ -454,9 +454,8 @@ jobs:
       - run: uv build --package contextcore
       - name: Publish
         env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: uv pip install twine && twine upload dist/*
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish
 
   publish-contextbrain:
     name: Publish contextbrain
@@ -474,9 +473,8 @@ jobs:
       - run: uv build --package contextbrain
       - name: Publish
         env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: uv pip install twine && twine upload dist/*
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish
 
   publish-contextrouter:
     name: Publish contextrouter
@@ -494,9 +492,8 @@ jobs:
       - run: uv build --package contextrouter
       - name: Publish
         env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: uv pip install twine && twine upload dist/*
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish
 
   publish-contextworker:
     name: Publish contextworker
@@ -514,6 +511,5 @@ jobs:
       - run: uv build --package contextworker
       - name: Publish
         env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: uv pip install twine && twine upload dist/*
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish

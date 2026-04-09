@@ -14,7 +14,7 @@ ContextUnity relies on **Redis-based service discovery** for internal load balan
 
 - **ServiceInfo**: Contains `service` name, `instance` ID, and `endpoint` (IP:Port).
 - **Graceful degradation**: If `redis` is unavailable during startup, services fallback to environment variable definitions, though this is heavily discouraged for production.
-- **Project Auto-Connection**: Sub-projects (Traverse, PinkPony) utilize the internal SDK to locate services dynamically by querying Redis.
+- **Project Auto-Connection**: Sub-projects (Project A, Project B) utilize the internal SDK to locate services dynamically by querying Redis.
 
 *Notice*: The **ContextWorker** does NOT participate in custom Redis capability advertisement or tool discovery registries. 
 

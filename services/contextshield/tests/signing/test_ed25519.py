@@ -31,7 +31,7 @@ class TestEd25519Signing:
         token = ContextToken(
             token_id="secure123",
             permissions=("router:execute", "brain:read"),
-            allowed_tenants=("traverse",),
+            allowed_tenants=("tenant_b",),
             exp_unix=9999999999.0,
         )
         signed = serialize_token(token, backend=signer)
@@ -41,7 +41,7 @@ class TestEd25519Signing:
         assert parsed is not None
         assert parsed.token_id == "secure123"
         assert parsed.permissions == ("router:execute", "brain:read")
-        assert parsed.allowed_tenants == ("traverse",)
+        assert parsed.allowed_tenants == ("tenant_b",)
         assert parsed.exp_unix == 9999999999.0
 
     def test_ed25519_wire_format(self, keypair) -> None:
@@ -71,7 +71,7 @@ class TestEd25519Signing:
         token = ContextToken(
             token_id="legit",
             permissions=("router:execute",),
-            allowed_tenants=("traverse",),
+            allowed_tenants=("tenant_b",),
         )
         signed = serialize_token(token, backend=signer)
 

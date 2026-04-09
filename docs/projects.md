@@ -72,17 +72,9 @@ from django.apps import AppConfig
 class ChatConfig(AppConfig):
     name = "chat"
     def ready(self):
-        import sys
-        import os
-
-        # Only bootstrap in the actual server worker process
-        is_runserver = "runserver" in sys.argv
-        is_gunicorn = "gunicorn" in os.environ.get("SERVER_SOFTWARE", "")
-
-        if is_gunicorn or (is_runserver and os.environ.get("RUN_MAIN") == "true"):
-            import chat.tools  # Loads @federated_tool definitions
-            from contextcore.sdk.bootstrap import bootstrap_django
-            bootstrap_django()
+        import chat.tools  # Loads @federated_tool definitions
+        from contextcore.sdk.bootstrap import bootstrap_django
+        bootstrap_django()
 ```
 
 This single call:

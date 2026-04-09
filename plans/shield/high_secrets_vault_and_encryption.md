@@ -77,7 +77,7 @@ Service (e.g. Router)                        ContextShield
 
 Examples:
   production/openai/api_key
-  production/traverse/db/password
+  production/tenant_a/db/password
   production/contextbrain/postgres/connection_string
   staging/pink-pony/telegram/bot_token
   production/contextshield/signing/ed25519_private_key
@@ -524,7 +524,7 @@ class SecretACL:
         acl:
           - prefix: "production/openai/"
             allowed_services: ["contextrouter", "dispatcher-agent"]
-          - prefix: "production/traverse/db/"
+          - prefix: "production/tenant_a/db/"
             allowed_services: ["contextcommerce", "contextbrain"]
           - prefix: "production/*/telegram/"
             allowed_services: ["pink-pony-bot"]
@@ -644,7 +644,7 @@ SHIELD_ENCRYPTION_KEY  (env var / KMS / Kubernetes Secret)
 │  PgSecretStore (PostgreSQL — shield.secrets table)  │
 │                                                     │
 │  tenants/contextmed/signing_key      → 0x8A3F... (bytea) │
-│  tenants/traverse/signing_key  → 0xC1D2... (bytea) │
+│  tenants/tenant_a/signing_key  → 0xC1D2... (bytea) │
 │  production/openai/api_key     → 0x7B9E... (bytea) │
 │                                                     │
 │  All values encrypted at app level before INSERT    │
@@ -709,7 +709,7 @@ Shield (key owner)                     Redis                          Brain/Work
 
 ```
 contextunity:keys:contextmed:pub       → PEM-encoded public key
-contextunity:keys:traverse:pub   → PEM-encoded public key
+contextunity:keys:tenant_a:pub   → PEM-encoded public key
 contextunity:keys:_index         → JSON set of all tenant IDs with keys
 contextunity:keys:_version       → monotonic counter (incremented on any change)
 ```

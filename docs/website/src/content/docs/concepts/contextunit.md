@@ -100,7 +100,7 @@ except Exception as e:
 
 ## Conformance
 
-As of February 2026, all services enforce **100% ContextUnit conformance**. The `test_contextunit_conformance.py` scanner in integration tests checks:
+As of February 2026, all services enforce **100% ContextUnit conformance**. The `test_architecture_conformance.py` scanner in integration tests checks:
 
 - No raw `context_unit_pb2.ContextUnit()` constructors
 - Every `ContextUnit()` has a `provenance` argument

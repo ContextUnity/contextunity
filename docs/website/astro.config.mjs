@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
 export default defineConfig({
-	site: 'https://docs.contextunity.com',
+	site: 'https://contextunity.com',
 	integrations: [
 		starlight({
 			title: 'ContextUnity',

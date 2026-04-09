@@ -369,14 +369,14 @@ class TestCrossServiceScenarios:
 
     @pytest.mark.asyncio
     async def test_nszu_to_router_execute(self):
-        """NSZU → Router: router:execute allows ExecuteDispatcher."""
+        """TenantA → Router: router:execute allows ExecuteDispatcher."""
         from contextrouter.service.interceptors import (
             RouterPermissionInterceptor,
         )
 
         interceptor = RouterPermissionInterceptor()
         token = ContextToken(
-            token_id="nszu-router",
+            token_id="tenant_a-router",
             permissions=("router:execute", "tools:register"),
         )
         details = _make_details("ExecuteDispatcher", token=token)
@@ -385,14 +385,14 @@ class TestCrossServiceScenarios:
 
     @pytest.mark.asyncio
     async def test_nszu_to_router_register_manifest(self):
-        """NSZU → Router: tools:register allows RegisterManifest."""
+        """TenantA → Router: tools:register allows RegisterManifest."""
         from contextrouter.service.interceptors import (
             RouterPermissionInterceptor,
         )
 
         interceptor = RouterPermissionInterceptor()
         token = ContextToken(
-            token_id="nszu-router",
+            token_id="tenant_a-router",
             permissions=("router:execute", "tools:register"),
         )
         details = _make_details("RegisterManifest", token=token)
