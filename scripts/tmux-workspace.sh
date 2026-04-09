@@ -1,0 +1,79 @@
+#!/bin/bash
+# ContextUnity Tmux Workspace Generator
+
+echo "Checking tmux sessions..."
+
+# 1. CU-PROJECTS
+# Tabs by number of folders in Projects/cu-projects
+if ! tmux has-session -t CU-PROJECTS 2>/dev/null; then
+    echo "Creating CU-PROJECTS session..."
+    cd ~/Projects/cu-projects || exit 1
+    first=true
+    for dir in */ ; do
+        # Ignore empty or non-directories
+        [ -d "$dir" ] || continue
+        dir=${dir%/}
+        if [ "$first" = true ]; then
+            tmux new-session -d -s CU-PROJECTS -n "$dir" -c "$PWD/$dir"
+            first=false
+        else
+            tmux new-window -t CU-PROJECTS -n "$dir" -c "$PWD/$dir"
+        fi
+    done
+else
+    echo "Session CU-PROJECTS already exists."
+fi
+
+# 2. CU-DEV
+# Tabs for contextunity/services/* -> cd into each and run "mise run <service>"
+if ! tmux has-session -t CU-DEV 2>/dev/null; then
+    echo "Creating CU-DEV session..."
+    cd ~/Projects/contextunity/services || exit 1
+    first=true
+    for dir in */ ; do
+        [ -d "$dir" ] || continue
+        dir=${dir%/}
+        if [ "$first" = true ]; then
+            tmux new-session -d -s CU-DEV -n "$dir" -c "$PWD/$dir"
+            first=false
+        else
+            tmux new-window -t CU-DEV -n "$dir" -c "$PWD/$dir"
+        fi
+        # Run mise run <service> in the tab
+        tmux send-keys -t CU-DEV:"$dir" "mise run $dir" C-m
+    done
+else
+    echo "Session CU-DEV already exists."
+fi
+
+# 3. CU-STAGE
+# Tabs for cu-* hosts from ssh config and ssh into them
+if ! tmux has-session -t CU-STAGE 2>/dev/null; then
+    echo "Creating CU-STAGE session..."
+    # Extract cu-* hosts from ssh config (excluding wildcards like cu-*)
+    HOSTS=$(grep -h -i '^\s*Host cu-' ~/.ssh/config.d/* ~/.ssh/config 2>/dev/null | awk '{print $2}' | grep -v '\*' | sort -u)
+    
+    first=true
+    for host in $HOSTS; do
+        if [ -z "$host" ]; then
+            continue
+        fi
+        
+        if [ "$first" = true ]; then
+            tmux new-session -d -s CU-STAGE -n "$host"
+            first=false
+        else
+            tmux new-window -t CU-STAGE -n "$host"
+        fi
+        # SSH into the host
+        tmux send-keys -t CU-STAGE:"$host" "ssh $host" C-m
+    done
+else
+    echo "Session CU-STAGE already exists."
+fi
+
+echo "=========================================="
+echo "Tmux workspaces are ready!"
+echo "Use 'tmux attach -t CU-PROJECTS' to connect to projects."
+echo "Use 'tmux attach -t CU-DEV' to connect to services."
+echo "Use 'tmux attach -t CU-STAGE' to connect to infrastructure."
