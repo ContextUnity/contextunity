@@ -11,6 +11,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   # ═══════════════════════════════════════════════
   # Stage 1: Detect what changed
@@ -453,8 +457,6 @@ jobs:
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextcore
       - name: Publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: uv publish
 
   publish-contextbrain:
@@ -472,8 +474,6 @@ jobs:
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextbrain
       - name: Publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: uv publish
 
   publish-contextrouter:
@@ -491,8 +491,6 @@ jobs:
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextrouter
       - name: Publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: uv publish
 
   publish-contextworker:
@@ -510,6 +508,4 @@ jobs:
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextworker
       - name: Publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: uv publish
