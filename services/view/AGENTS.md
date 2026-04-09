@@ -23,7 +23,7 @@ When modifying or extending this service, update documentation strictly across t
 
 ## Rules specific to cu.view
 - **Do not introduce heavy frontend frameworks** (React/Vue) — cu.view uses standard Django template rendering relying on clean HTML/Vanilla CSS integrations (`includes/_design_components.html`).
-- Changes touching `AdminService` gRPC definitions must map back to their proto bounds located in `services/core/protos/admin.proto`.
+- Changes touching `AdminService` gRPC definitions must map back to their proto bounds located in `packages/core/protos/admin.proto`.
 
 
 ## AI Agent Rules (`rules/`)

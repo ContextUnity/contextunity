@@ -1,9 +1,0 @@
-[horoshop]
-domain = "traverse.horoshop.ua"
-login_env = "HOROSHOP_LOGIN"
-password_env = "HOROSHOP_PASSWORD"
-
-[sync]
-schedule = "0 3 * * *" # Daily at 3 AM
-images_enabled = true
-seo_enabled = true

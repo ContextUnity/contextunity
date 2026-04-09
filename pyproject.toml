@@ -8,17 +8,21 @@ dependencies = []
 
 [tool.uv.workspace]
 members = [
-    "services/core",
+    # packages (foundational libraries)
+    "packages/core",
+    "packages/cli",
+    # extensions (optional domain modules)
+    "extensions/commerce",
+    "extensions/django-grid",
+    # services (autonomous processes)
     "services/brain",
     "services/router",
-    "packages/ext-commerce",
     "services/worker",
     "services/shield",
     "services/zero",
     "services/view",
     "services/spatial",
     "services/workshop",
-    "packages/django-grid-table",
 ]
 
 [tool.uv.sources]

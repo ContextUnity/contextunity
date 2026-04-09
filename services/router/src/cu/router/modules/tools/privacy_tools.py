@@ -45,7 +45,7 @@ def _get_grpc_stub():
 
     from cu.router.core import get_core_config
 
-    host = get_core_config().router.cu.zero_grpc_host
+    host = get_core_config().router.zero_grpc_host
     if not host:
         return None
 

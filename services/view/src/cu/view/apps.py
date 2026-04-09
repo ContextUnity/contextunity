@@ -22,22 +22,22 @@ class ContextviewConfig(AppConfig):
         if os.environ.get("RUN_MAIN") != "true":  # nosec
             return
 
-        from cu.core.signing import get_signing_backend, set_signing_backend
-
         import threading
         import time
+
+        from cu.core.signing import get_signing_backend, set_signing_backend
 
         def init_signing():
             attempts = 0
             while True:
                 try:
-                    bag = get_signing_backend(project_id="cu.view")
+                    bag = get_signing_backend(project_id="contextview")
                     set_signing_backend(bag)
-                    logger.info("cu.view signing backend initialized after %d attempts", attempts + 1)
+                    logger.info("contextview signing backend initialized after %d attempts", attempts + 1)
                     break
                 except Exception as e:
                     attempts += 1
-                    logger.warning("cu.view failed to initialize signing backend (attempt %d): %s. Retrying in 2s...", attempts, e)
+                    logger.warning("contextview failed to initialize signing backend (attempt %d): %s. Retrying in 2s...", attempts, e)
                     time.sleep(2)
 
         threading.Thread(target=init_signing, name="signing-init", daemon=True).start()

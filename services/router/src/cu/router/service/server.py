@@ -39,7 +39,7 @@ async def serve():
     interceptors = []
     interceptors.append(
         RouterPermissionInterceptor(
-            shield_url=cfg.router.cu.shield_grpc_host or config.shield_url,
+            shield_url=cfg.router.shield_grpc_host or config.shield_url,
         )
     )
 

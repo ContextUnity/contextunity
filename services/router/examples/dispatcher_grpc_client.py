@@ -111,7 +111,7 @@ async def main() -> None:
     except grpc.RpcError as e:
         print(f"gRPC Error: {e.code()} - {e.details()}")
         print("\nMake sure the gRPC server is running:")
-        print("  python -m cu.router.service")
+        print("  contextrouter serve")
 
 
 if __name__ == "__main__":

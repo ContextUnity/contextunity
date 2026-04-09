@@ -35,9 +35,9 @@ logger = get_context_unit_logger(__name__)
 MCP_PORT = int(os.getenv("MCP_PORT", "8301"))  # nosec
 
 mcp = FastMCP(
-    "cu.view",
+    "contextview",
     instructions=(
-        "cu.view Admin — ContextUnity Dashboard & Monitoring.\n\n"
+        "ContextView Admin — ContextUnity Dashboard & Monitoring.\n\n"
         "## Available Tools\n\n"
         "### Traces (tag: traces)\n"
         "- `get_recent_traces` — Get recent execution traces from Brain\n"

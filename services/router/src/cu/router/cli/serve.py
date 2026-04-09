@@ -1,11 +1,15 @@
 import asyncio
-import click
+
+import typer
+
 from cu.router.cli.registry import register_command
 
-@click.command()
+app = typer.Typer()
+
+@app.callback(invoke_without_command=True)
 def serve():
     """Start the ContextRouter gRPC service."""
     from cu.router.service.server import serve as grpc_serve
     asyncio.run(grpc_serve())
 
-register_command("serve", serve)
+register_command("serve", app)

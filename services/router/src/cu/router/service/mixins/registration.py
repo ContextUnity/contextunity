@@ -46,7 +46,7 @@ async def _build_registration_verifier(
     2. Shield: fetch Ed25519 public key (Enterprise mode)
     3. Env: CU_PROJECT_SECRET from SharedConfig (HMAC single-project mode)
     """
-    parts = token_str.split(".")
+    parts = token_str.rsplit(".", 2)
     if len(parts) != 3:
         raise PermissionError("Registration token must use composite kid wire format")
 

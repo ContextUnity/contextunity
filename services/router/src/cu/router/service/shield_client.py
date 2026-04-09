@@ -33,7 +33,7 @@ def _get_shield_url() -> str:
         from cu.router.core import get_core_config
 
         config = get_core_config()
-        return config.router.cu.shield_grpc_host or _DEFAULT_SHIELD_URL
+        return config.router.shield_grpc_host or _DEFAULT_SHIELD_URL
     except Exception:
         return _DEFAULT_SHIELD_URL
 

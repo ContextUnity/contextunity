@@ -74,23 +74,6 @@ class TestProtoCompilationAll:
         for rpc in expected:
             assert hasattr(servicer, rpc), f"RouterService missing RPC: {rpc}"
 
-    def test_commerce_proto_rpcs(self):
-        """commerce.proto: CommerceService with 7 RPCs."""
-        from cu.core import commerce_pb2_grpc
-
-        servicer = commerce_pb2_grpc.CommerceServiceServicer()
-        expected = [
-            "GetProduct",
-            "UpdateProduct",
-            "GetProducts",
-            "UpsertDealerProduct",
-            "UpdateEnrichment",
-            "TriggerHarvest",
-            "GetPendingVerifications",
-            "SubmitVerification",
-        ]
-        for rpc in expected:
-            assert hasattr(servicer, rpc), f"CommerceService missing RPC: {rpc}"
 
     def test_worker_proto_rpcs(self):
         """worker.proto: WorkerService with 3 RPCs."""
