@@ -24,12 +24,23 @@ class ContextviewConfig(AppConfig):
 
         from cu.core.signing import get_signing_backend, set_signing_backend
 
-        try:
-            bag = get_signing_backend(project_id="cu.view")
-            set_signing_backend(bag)
-            logger.info("cu.view signing backend initialized")
-        except Exception as e:
-            logger.warning("cu.view failed to initialize signing backend: %s", e)
+        import threading
+        import time
+
+        def init_signing():
+            attempts = 0
+            while True:
+                try:
+                    bag = get_signing_backend(project_id="cu.view")
+                    set_signing_backend(bag)
+                    logger.info("cu.view signing backend initialized after %d attempts", attempts + 1)
+                    break
+                except Exception as e:
+                    attempts += 1
+                    logger.warning("cu.view failed to initialize signing backend (attempt %d): %s. Retrying in 2s...", attempts, e)
+                    time.sleep(2)
+
+        threading.Thread(target=init_signing, name="signing-init", daemon=True).start()
 
         try:
             from cu.view.mcp.server import start_mcp_background

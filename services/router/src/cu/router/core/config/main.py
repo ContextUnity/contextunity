@@ -215,22 +215,22 @@ class Config(BaseModel):
             default_host="localhost:50052",
         )
 
-        self.router.cu.zero_grpc_host = resolve_service_endpoint(
+        self.router.zero_grpc_host = resolve_service_endpoint(
             "zero",
-            configured_host=self.router.cu.zero_grpc_host,
+            configured_host=self.router.zero_grpc_host,
         )
 
-        self.router.cu.shield_grpc_host = resolve_service_endpoint(
+        self.router.shield_grpc_host = resolve_service_endpoint(
             "shield",
-            configured_host=self.router.cu.shield_grpc_host,
+            configured_host=self.router.shield_grpc_host,
         )
 
         logger.info(
             "Service endpoints resolved: brain=%s, worker=%s, zero=%s, shield=%s",
             self.brain.grpc_endpoint or "(none)",
             self.router.worker_grpc_endpoint or "(none)",
-            self.router.cu.zero_grpc_host or "(disabled)",
-            self.router.cu.shield_grpc_host or "(disabled)",
+            self.router.zero_grpc_host or "(disabled)",
+            self.router.shield_grpc_host or "(disabled)",
         )
 
     def _apply_env_overrides(self) -> None:
@@ -316,9 +316,9 @@ class Config(BaseModel):
         if v := get_env("CU_WORKER_GRPC_URL"):
             self.router.worker_grpc_endpoint = v
         if v := (get_env("CU_ZERO_GRPC_URL") or get_env("CU_ZERO_GRPC_HOST")):
-            self.router.cu.zero_grpc_host = v
+            self.router.zero_grpc_host = v
         if v := (get_env("CU_SHIELD_GRPC_URL") or get_env("CU_SHIELD_GRPC_HOST")):
-            self.router.cu.shield_grpc_host = v
+            self.router.shield_grpc_host = v
         if v := get_env("GCS_DEFAULT_BUCKET"):
             self.router.gcs_default_bucket = v
         if brain_idx := get_bool_env("CU_BRAIN_INDEX_TOOLS"):

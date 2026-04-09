@@ -130,7 +130,7 @@ rlm = [
 ]
 
 [project.scripts]
-contextrouter = "cu.router.cli:app"
+contextrouter = "cu.router.cli.app:main"
 
 [build-system]
 requires = ["hatchling"]
