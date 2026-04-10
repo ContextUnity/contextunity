@@ -19,16 +19,16 @@ from contextunity.workshop.config import config
 logger = get_context_unit_logger(__name__)
 
 # ── Known documentation sources ────────────────────────────────
-SERVICES = [
-    "contextunity.core",
-    "contextunity.brain",
-    "contextunity.commerce",
-    "contextunity.router",
-    "contextunity.view",
-    "contextunity.worker",
-    "contextunity.shield",
-    "contextunity.zero",
-]
+SERVICES = {
+    "contextunity.core": ("packages/core", "contextcore-fulldoc.md"),
+    "contextunity.brain": ("services/brain", "contextbrain-fulldoc.md"),
+    "contextunity.commerce": ("extensions/commerce", "contextcommerce-fulldoc.md"),
+    "contextunity.router": ("services/router", "contextrouter-fulldoc.md"),
+    "contextunity.view": ("services/view", "contextview-fulldoc.md"),
+    "contextunity.worker": ("services/worker", "contextworker-fulldoc.md"),
+    "contextunity.shield": ("services/shield", "contextshield-fulldoc.md"),
+    "contextunity.zero": ("services/zero", "contextzero-fulldoc.md"),
+}
 
 SOURCE_TYPE = "documentation"
 
@@ -63,17 +63,17 @@ def _discover_docs(
 
     Returns list of dicts with keys: service, path, rel_path.
     """
-    services_dir = config.services_path
-    targets = [service_filter] if service_filter else SERVICES
+    targets = [service_filter] if service_filter else SERVICES.keys()
     docs: list[dict[str, Any]] = []
 
     for svc in targets:
-        svc_dir = services_dir / svc
-        if not svc_dir.is_dir():
-            logger.warning("Service dir not found: %s", svc_dir)
+        if svc not in SERVICES:
+            logger.warning("Unknown service: %s", svc)
             continue
-        pat = f"{svc}-fulldoc.md"
-        fulldoc = svc_dir / pat
+
+        svc_dir, pat = SERVICES[svc]
+        fulldoc = config.monorepo_path / svc_dir / pat
+
         if fulldoc.is_file():
             rel = fulldoc.relative_to(config.monorepo_path)
             docs.append(
@@ -83,6 +83,9 @@ def _discover_docs(
                     "rel_path": str(rel),
                 }
             )
+        else:
+            logger.warning("Fulldoc not found: %s", fulldoc)
+
     return docs
 
 

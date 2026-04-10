@@ -23,7 +23,7 @@
 # -- Sync service code directly to /opt/context<svc>/ --
 - name: "{{ svc }} - Sync service code"
   synchronize:
-    src: "{{ role_path }}/../../../../services/context{{ svc }}/"
+    src: "{{ role_path }}/../../../../services/{{ svc }}/"
     dest: "{{ svc_install_dir }}/"
     delete: true
     checksum: true
@@ -42,12 +42,12 @@
 
 # -- Patch workspace references -> path references --
 # Services reference contextcore as { workspace = true } which only works
-# inside the monorepo. Replace with path reference to /opt/contextcore.
-- name: "{{ svc }} - Patch contextcore workspace -> path"
+# inside the monorepo. Replace with path reference to /opt/cu.core.
+- name: "{{ svc }} - Patch contextunity.core workspace -> path"
   replace:
     path: "{{ svc_install_dir }}/pyproject.toml"
-    regexp: 'contextcore\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
-    replace: 'contextcore = { path = "/opt/contextcore" }'
+    regexp: '"?contextunity\.core"?\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
+    replace: '"contextunity.core" = { path = "/opt/cu.core" }'
   tags: [sync]
 
 # Remove workspace source entries for packages NOT deployed locally
@@ -65,7 +65,7 @@
 - name: "{{ svc }} - Remove workspace-only dependency lines"
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
-    regexp: '^\s*"(contextzero|contextshield)[^"]*",?\s*$'
+    regexp: '^\s*"(contextunity\.zero|contextunity\.shield)[^"]*",?\s*$'
     state: absent
   tags: [sync]
 
@@ -93,12 +93,12 @@
   register: venv_result
   tags: [install]
 
-- name: "{{ svc }} - Install contextcore + service"
+- name: "{{ svc }} - Install contextunity.core + service"
   command: >-
     {{ uv_bin }} pip install
     --reinstall
     --python {{ svc_install_dir }}/.venv/bin/python
-    /opt/contextcore
+    /opt/cu.core
     "{{ svc_install_dir }}{% if cu_service_extras is defined and svc in cu_service_extras %}[{{ cu_service_extras[svc] | join(',') }}]{% endif %}"
   become_user: contextunity
   register: pip_result
@@ -106,7 +106,7 @@
   tags: [install]
 
 - name: "{{ svc }} - Verify install"
-  command: "{{ uv_bin }} pip show --python {{ svc_install_dir }}/.venv/bin/python context{{ svc }}"
+  command: "{{ uv_bin }} pip show --python {{ svc_install_dir }}/.venv/bin/python contextunity.{{ svc }}"
   become_user: contextunity
   changed_when: false
   when: pip_result is changed

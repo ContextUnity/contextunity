@@ -27,17 +27,17 @@ MONOREPO_ROOT = Path(__file__).parent.parent
 SERVICES_DIR = MONOREPO_ROOT / "services"
 
 # Services that contain application code (not just protos/stubs)
-APPLICATION_SERVICES = [
-    "contextbrain",
-    "contextcommerce",
-    "contextcore",
-    "contextrouter",
-    "contextshield",
-    "contextview",
-    "contextworker",
-    "contextzero",
-    "contextworkshop",
-]
+APPLICATION_SERVICES = {
+    "brain": SERVICES_DIR / "brain",
+    "commerce": MONOREPO_ROOT / "extensions" / "commerce",
+    "core": MONOREPO_ROOT / "packages" / "core",
+    "router": SERVICES_DIR / "router",
+    "shield": SERVICES_DIR / "shield",
+    "view": SERVICES_DIR / "view",
+    "worker": SERVICES_DIR / "worker",
+    "zero": SERVICES_DIR / "zero",
+    "workshop": SERVICES_DIR / "workshop",
+}
 
 # Files to exclude from scanning
 EXCLUDE_PATTERNS = {
@@ -53,10 +53,10 @@ EXCLUDE_PATTERNS = {
 # Files where tokenless BrainClient is acceptable
 BRAIN_CLIENT_TOKEN_ALLOWLIST = {
     # SDK definition itself
-    "contextcore/sdk/brain/__init__.py",
-    "contextcore/sdk/brain/base.py",
-    "contextcore/sdk/clients/brain/__init__.py",
-    "contextcore/sdk/smart_client.py",
+    "contextunity/core/sdk/brain/__init__.py",
+    "contextunity/core/sdk/brain/base.py",
+    "contextunity/core/sdk/clients/brain/__init__.py",
+    "contextunity/core/sdk/smart_client.py",
     # Test files — test isolation, mocks
     "core/tests.py",
     # brain_token.py modules — they CREATE the token + client pair
@@ -67,15 +67,19 @@ BRAIN_CLIENT_TOKEN_ALLOWLIST = {
 
 # Files where raw insecure_channel is acceptable
 INSECURE_CHANNEL_ALLOWLIST = {
-    "contextcore/grpc_utils.py",  # The utility that wraps channel creation
-    "contextshield/tls.py",  # TLS utility module
-    "contextcore/sdk/brain/base.py",  # BrainClient uses grpc_utils internally
+    "contextunity/core/grpc_utils.py",  # The utility that wraps channel creation
+    "contextunity/shield/tls.py",  # TLS utility module
+    "contextunity/core/sdk/brain/base.py",  # BrainClient uses grpc_utils internally
 }
 
 
 def _get_src_files(service_name: str) -> list[Path]:
     """Get all Python source files for a service (not tests)."""
-    src_dir = SERVICES_DIR / service_name / "src"
+    if service_name in APPLICATION_SERVICES:
+        src_dir = APPLICATION_SERVICES[service_name] / "src"
+    else:
+        src_dir = SERVICES_DIR / service_name / "src"
+
     if not src_dir.exists():
         return []
     files = []
@@ -170,8 +174,8 @@ class TestWorkerClientTokenCompliance:
         pattern = re.compile(r"WorkerClient\(")
         # Allow the SDK definition itself
         allowlist = {
-            "contextcore/sdk/worker_client.py",
-            "contextcore/sdk/smart_client.py",
+            "contextunity/core/sdk/worker_client.py",
+            "contextunity/core/sdk/smart_client.py",
         }
 
         for filepath in _get_all_src_files():
@@ -239,7 +243,7 @@ class TestNoRawInsecureChannel:
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
             msg += (
-                "\nUse contextcore.grpc_utils.create_channel_sync() or "
+                "\nUse contextunity.core.grpc_utils.create_channel_sync() or "
                 "create_channel_async() instead.\n"
                 "These handle TLS and channel options centrally."
             )
@@ -256,10 +260,10 @@ class TestAllServicesHaveInterceptors:
 
     # Services that MUST have a PermissionInterceptor
     SERVICES_WITH_GRPC_SERVERS = {
-        "contextbrain": "BrainPermissionInterceptor",
-        "contextrouter": "RouterPermissionInterceptor",
-        "contextworker": "WorkerPermissionInterceptor",
-        "contextzero": "ZeroPermissionInterceptor",
+        "brain": "BrainPermissionInterceptor",
+        "router": "RouterPermissionInterceptor",
+        "worker": "WorkerPermissionInterceptor",
+        "zero": "ZeroPermissionInterceptor",
     }
 
     @pytest.mark.parametrize(
@@ -269,7 +273,7 @@ class TestAllServicesHaveInterceptors:
     )
     def test_service_has_interceptor(self, service: str, interceptor_name: str):
         """Service must define its PermissionInterceptor."""
-        src_dir = SERVICES_DIR / service / "src"
+        src_dir = APPLICATION_SERVICES.get(service, SERVICES_DIR / service) / "src"
         found = False
 
         for filepath in src_dir.rglob("*.py"):
@@ -299,10 +303,10 @@ class TestInterceptorsAlwaysEnforce:
         violations = []
 
         service_interceptor_services = [
-            "contextbrain",
-            "contextrouter",
-            "contextworker",
-            "contextzero",
+            "brain",
+            "router",
+            "worker",
+            "zero",
         ]
 
         for service in service_interceptor_services:
@@ -336,10 +340,10 @@ class TestInterceptorsAlwaysEnforce:
         violations = []
 
         service_interceptor_services = [
-            "contextbrain",
-            "contextrouter",
-            "contextworker",
-            "contextzero",
+            "brain",
+            "router",
+            "worker",
+            "zero",
         ]
 
         for service in service_interceptor_services:
@@ -370,7 +374,7 @@ class TestInterceptorsAlwaysEnforce:
         violations = []
         server_filenames = {"server.py", "service.py"}
 
-        for service in ["contextbrain", "contextrouter", "contextworker", "contextzero"]:
+        for service in ["brain", "router", "worker", "zero"]:
             for filepath in _get_src_files(service):
                 if filepath.name not in server_filenames:
                     continue
@@ -403,17 +407,17 @@ class TestServiceBrainTokenModules:
 
     # Services that are known to call BrainClient
     SERVICES_USING_BRAIN = [
-        "contextrouter",
-        "contextcommerce",
-        "contextworker",
-        "contextview",
-        "contextzero",
+        "router",
+        "commerce",
+        "worker",
+        "view",
+        "zero",
     ]
 
     @pytest.mark.parametrize("service", SERVICES_USING_BRAIN)
     def test_service_has_brain_token_module(self, service: str):
         """Service must have a brain_token.py for centralized token creation."""
-        src_dir = SERVICES_DIR / service / "src"
+        src_dir = APPLICATION_SERVICES.get(service, SERVICES_DIR / service) / "src"
         found = False
 
         for filepath in src_dir.rglob("brain_token.py"):
@@ -453,7 +457,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_brain_rpc_map_covers_implemented_rpcs(self):
         """Brain RPC map must cover all RPCs the service actually implements."""
-        pytest.importorskip("contextbrain")
+        pytest.importorskip("contextunity.brain")
         from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP
 
         mapped_rpcs = set(RPC_PERMISSION_MAP.keys())
@@ -507,7 +511,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_all_rpc_maps_have_valid_permissions(self):
         """All RPC permission values must be non-empty and namespaced."""
-        pytest.importorskip("contextbrain")
+        pytest.importorskip("contextunity.brain")
         from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP as brain_map
         from contextunity.router.service.interceptors import RPC_PERMISSION_MAP as router_map
         from contextunity.worker.interceptors import RPC_PERMISSION_MAP as worker_map

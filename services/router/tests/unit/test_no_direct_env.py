@@ -24,7 +24,7 @@ from pathlib import Path
 # tests/unit/test_no_direct_env.py → ../../src/cu.router
 _TESTS_DIR = Path(__file__).resolve().parent.parent  # tests/
 _PROJECT_ROOT = _TESTS_DIR.parent  # services/router/
-_PKG_ROOT = _PROJECT_ROOT / "src" / "cu" / "router"
+_PKG_ROOT = _PROJECT_ROOT / "src" / "contextunity" / "router"
 
 # Files that are allowed to access os.environ / os.getenv
 _ALLOWED_FILES = {
