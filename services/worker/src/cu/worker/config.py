@@ -58,6 +58,11 @@ class WorkerConfig(BaseSettings):
         default="",
         validation_alias="WORKER_MODULES",
     )
+    worker_engine: str = Field(
+        default="temporal",
+        description="Execution engine: 'temporal' (default) or 'huey' (local)",
+        validation_alias="WORKER_ENGINE",
+    )
 
     # Logging
     log_level: str = Field(default="INFO")
