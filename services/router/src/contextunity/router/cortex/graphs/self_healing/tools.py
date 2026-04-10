@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from contextunity.api.admin_client import AdminClient
+from contextunity.core import get_context_unit_logger
 from contextunity.healing.code_fixer import CodeFixer
 from contextunity.healing.service_healer import ServiceHealer
-from contextunity.core import get_context_unit_logger
 from langchain_core.tools import tool
 
 from contextunity.router.modules.tools import register_tool as _register_tool

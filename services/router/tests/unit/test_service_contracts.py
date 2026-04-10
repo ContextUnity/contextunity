@@ -871,6 +871,8 @@ class TestExportConsistency:
         """Every item in cu.core.__all__ must be importable."""
         import contextunity.core
 
+        import contextunity as cu
+
         for name in cu.core.__all__:
             assert hasattr(cu.core, name), (
                 f"contextunity.core.__all__ lists '{name}' but it's not importable"
@@ -880,6 +882,8 @@ class TestExportConsistency:
         """Every item in cu.shield.__all__ must be importable."""
         import contextunity.shield
 
+        import contextunity as cu
+
         for name in cu.shield.__all__:
             assert hasattr(cu.shield, name), (
                 f"contextunity.shield.__all__ lists '{name}' but it's not importable"
@@ -888,6 +892,8 @@ class TestExportConsistency:
     def test_cu_zero_exports(self):
         """Every item in cu.zero.__all__ must be importable."""
         import contextunity.zero
+
+        import contextunity as cu
 
         for name in cu.zero.__all__:
             assert hasattr(cu.zero, name), (
@@ -901,6 +907,7 @@ class TestExportConsistency:
         which may not exist in all environments. We verify the __all__ list is defined
         and that non-lazy exports are accessible.
         """
+        import contextunity as cu
         import contextunity.router
 
         assert hasattr(cu.router, "__all__")

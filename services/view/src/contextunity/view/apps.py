@@ -40,7 +40,8 @@ class ContextviewConfig(AppConfig):
                 except Exception as e:
                     attempts += 1
                     logger.warning(
-                        "contextview failed to initialize signing backend (attempt %d): %s. Retrying in 2s...",
+                        "contextview failed to initialize signing backend (attempt %d): %s. "
+                        "Retrying in 2s...",
                         attempts,
                         e,
                     )

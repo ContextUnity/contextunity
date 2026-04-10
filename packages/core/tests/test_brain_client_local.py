@@ -159,7 +159,7 @@ class TestBrainClientModeSelection:
 
     @pytest.fixture(autouse=True)
     def reset_core_config(self):
-        import contextunity.core.config
+        import contextunity as cu
 
         cu.core.config._core_config = None
         yield

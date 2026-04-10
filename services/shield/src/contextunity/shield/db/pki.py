@@ -4,9 +4,9 @@ import base64
 import json
 import time
 
+from contextunity.core import get_context_unit_logger
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from contextunity.core import get_context_unit_logger
 
 from .core import ShieldDBCore
 from .models import ProjectKeyRecord

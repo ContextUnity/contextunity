@@ -20,13 +20,13 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+from contextunity.core import get_context_unit_logger
+from contextunity.core.signing import SignedPayload
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from contextunity.core import get_context_unit_logger
-from contextunity.core.signing import SignedPayload
 
 logger = get_context_unit_logger(__name__)
 

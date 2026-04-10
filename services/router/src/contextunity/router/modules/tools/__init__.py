@@ -310,7 +310,10 @@ def discover_all_tools() -> list[SecureTool]:
 
     # Discover SQL tools (if configured)
     try:
-        from contextunity.router.modules.tools.sql import SQLToolConfig, create_sql_tools  # noqa: F401
+        from contextunity.router.modules.tools.sql import (  # noqa: F401
+            SQLToolConfig,
+            create_sql_tools,
+        )
 
         # SQL tools require project-specific config, so only add if registered
         # Projects register their SQL tools via register_tool()

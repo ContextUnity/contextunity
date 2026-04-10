@@ -14,8 +14,8 @@ from typing import Any, Dict, Literal
 
 from contextunity.analytics.error_detector import ErrorDetector
 from contextunity.api.admin_client import AdminClient
-from contextunity.healing.service_healer import ServiceHealer
 from contextunity.core import get_context_unit_logger
+from contextunity.healing.service_healer import ServiceHealer
 from langgraph.graph import END, StateGraph
 
 from contextunity.router.core.registry import register_graph
