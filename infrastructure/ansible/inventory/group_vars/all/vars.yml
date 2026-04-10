@@ -64,21 +64,21 @@ cu_service_extras:
 cu_service_config:
   brain:
     description: "ContextBrain -- Knowledge Storage & RAG gRPC Service"
-    exec: "contextbrain"
+    exec: "contextbrain serve"
     port: "{{ service_ports.brain }}"
     env_template: brain.env.j2
     stop_timeout: 30
 
   router:
     description: "ContextRouter -- AI Orchestration gRPC Service"
-    exec: "contextrouter"
+    exec: "contextrouter serve"
     port: "{{ service_ports.router }}"
     env_template: router.env.j2
     stop_timeout: 30
 
   worker:
     description: "ContextWorker -- Temporal Worker gRPC Service"
-    exec: "contextworker"
+    exec: "contextworker serve"
     port: "{{ service_ports.worker }}"
     env_template: worker.env.j2
     stop_timeout: 30
@@ -94,13 +94,13 @@ cu_service_config:
 
   zero:
     description: "ContextZero -- PII Privacy Proxy"
-    exec: "contextzero --port {{ service_ports.zero }}"
+    exec: "contextzero serve --port {{ service_ports.zero }}"
     port: "{{ service_ports.zero }}"
     env_template: zero.env.j2
 
   shield:
     description: "ContextShield -- Security Authority"
-    exec: "contextshield --service --port {{ service_ports.shield }}"
+    exec: "contextshield serve --port {{ service_ports.shield }}"
     port: "{{ service_ports.shield }}"
     env_template: shield.env.j2
 
