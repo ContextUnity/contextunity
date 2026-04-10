@@ -8,6 +8,20 @@
   set_fact:
     svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
 
+- name: "{{ svc }} - Stop/disable legacy context{{ svc }} service if exists"
+  systemd:
+    name: "context{{ svc }}"
+    state: stopped
+    enabled: false
+  ignore_errors: true
+  tags: [sync, install, deploy]
+
+- name: "{{ svc }} - Remove legacy install directory"
+  file:
+    path: "/opt/context{{ svc }}"
+    state: absent
+  tags: [sync, install]
+
 # -- TLS certificates --
 - name: "{{ svc }} - Deploy TLS certificates"
   include_tasks: tls.yml
@@ -52,7 +66,7 @@
 - name: "{{ svc }} - Deploy systemd unit"
   template:
     src: service.j2
-    dest: "/etc/systemd/system/context{{ svc }}.service"
+    dest: "/etc/systemd/system/contextunity-{{ svc }}.service"
     mode: "0644"
   notify: "restart {{ svc }}"
 
@@ -86,7 +100,7 @@
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
   systemd:
-    name: "context{{ svc }}"
+    name: "contextunity-{{ svc }}"
     state: started
     enabled: true
     daemon_reload: true
@@ -110,5 +124,5 @@
 
 - name: "{{ svc }} - Port check warning"
   debug:
-    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u context{{ svc }}"
+    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u contextunity-{{ svc }}"
   when: port_check is failed

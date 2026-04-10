@@ -89,10 +89,10 @@ cmd_logs() {
     local svc="${2:-}"
     local unit=""
     if [[ -n "$svc" ]]; then
-        unit="-u context${svc}"
+        unit="-u contextunity-${svc}"
     else
-        # All context* units on that host
-        unit="-u 'context*'"
+        # All contextunity* units on that host
+        unit="-u 'contextunity*'"
     fi
     echo -e "${GREEN}▶ Logs:${NC} ${BOLD}${host}${NC} ${svc:-all services}"
     # shellcheck disable=SC2029
@@ -113,11 +113,11 @@ cmd_restart() {
     shift 2>/dev/null || true
     echo -e "${GREEN}▶ Restart services:${NC} ${BOLD}${hosts}${NC}"
     ansible "$hosts" -b -m shell \
-        -a "systemctl restart context*.service" \
+        -a "systemctl restart contextunity*.service" \
         "${VAULT_ARGS[@]}" "$@"
     # Show status after restart
     ansible "$hosts" -b -m command \
-        -a 'systemctl list-units "context*" --no-pager' \
+        -a 'systemctl list-units "contextunity*" --no-pager' \
         "${VAULT_ARGS[@]}" "$@"
 }
 

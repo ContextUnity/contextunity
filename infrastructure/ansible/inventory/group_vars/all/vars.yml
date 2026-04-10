@@ -7,7 +7,7 @@ uv_bin: /usr/local/bin/uv
 
 # -- Per-service install directories --
 # Used in templates: /opt/context{{ svc }}
-cu_install_prefix: /opt/context
+cu_install_prefix: /opt/contextunity-
 
 # -- Service ports --
 service_ports:
@@ -64,26 +64,26 @@ cu_service_extras:
 cu_service_config:
   brain:
     description: "ContextBrain -- Knowledge Storage & RAG gRPC Service"
-    exec: "python -m contextbrain"
+    exec: "python -m contextunity.brain"
     port: "{{ service_ports.brain }}"
     env_template: brain.env.j2
     stop_timeout: 30
 
   router:
     description: "ContextRouter -- AI Orchestration gRPC Service"
-    exec: "python -m contextrouter"
+    exec: "python -m contextunity.router"
     port: "{{ service_ports.router }}"
     env_template: router.env.j2
     stop_timeout: 30
 
   worker:
     description: "ContextWorker -- Temporal Worker gRPC Service"
-    exec: "python -m contextworker"
+    exec: "python -m contextunity.worker"
     port: "{{ service_ports.worker }}"
     env_template: worker.env.j2
     stop_timeout: 30
     extra_units:
-      - name: contextworker-temporal
+      - name: contextunity-worker-temporal
 
   view:
     description: "ContextView -- Admin Dashboard (Django)"
@@ -94,13 +94,13 @@ cu_service_config:
 
   zero:
     description: "ContextZero -- PII Privacy Proxy"
-    exec: "python -m contextzero --port {{ service_ports.zero }}"
+    exec: "python -m contextunity.zero --port {{ service_ports.zero }}"
     port: "{{ service_ports.zero }}"
     env_template: zero.env.j2
 
   shield:
     description: "ContextShield -- Security Authority"
-    exec: "python -m contextshield --service --port {{ service_ports.shield }}"
+    exec: "python -m contextunity.shield --service --port {{ service_ports.shield }}"
     port: "{{ service_ports.shield }}"
     env_template: shield.env.j2
 
