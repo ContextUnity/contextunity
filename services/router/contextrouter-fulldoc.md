@@ -690,9 +690,9 @@ Predefined profiles in `cu.core.permissions.PROJECT_PROFILES`:
 |---------|-------------|
 | `rag_readonly` | `graph:rag`, `brain:read`, `memory:read` |
 | `rag_full` | + `memory:write`, `trace:write` |
-| `commerce` | `graph:commerce`, `brain:read`, `brain:write` |
-| `medical` | `graph:medical`, + memory, + `zero:anonymize` |
 | `admin` | `admin:all` (superadmin) |
+
+Graph permissions are **manifest-driven**: each project gets `graph:{template}` matching its `router.graph.template` from `contextunity.project.yaml` (e.g. `graph:sql_analytics`, `graph:gardener`). Projects never receive `graph:*`.
 
 ---
 

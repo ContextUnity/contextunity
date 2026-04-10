@@ -1554,9 +1554,10 @@ Defined in `cu.core.permissions.Permissions`:
 | `TRACE_WRITE` | `trace:write` | Log agent traces |
 | `GRAPH_RAG` | `graph:rag` | Access RAG retrieval graph |
 | `GRAPH_DISPATCHER` | `graph:dispatcher` | Access dispatcher graph |
-| `GRAPH_ALL` | `graph:*` | Access all graphs |
 | `TOOL_ALL` | `tool:*` | Access all tools |
 | `ADMIN_ALL` | `admin:all` | Superadmin (inherits everything) |
+
+> **Graph permissions are manifest-driven**: `project-sync` extracts `graph:{template}` from `contextunity.project.yaml` (e.g. `graph:sql_analytics`, `graph:gardener`). Projects receive only their declared graph, never `graph:*`.
 
 #### Dynamic Builders
 
@@ -1613,7 +1614,7 @@ Checks performed in order:
 2. **Tenant binding** — verify token's `allowed_tenants` covers target tenant
 3. **Explicit permission** — check via inheritance-expanded permissions
 4. **Tool access** — wildcards (`tool:*`, `admin:all`) resolved
-5. **Graph access** — `graph:*` or `graph:{id}` check
+5. **Graph access** — `graph:{template}` from manifest (scoped per-project)
 6. **Registration access** — `tools:register` or `tools:register:{project_id}`
 
 ### ServicePermissionInterceptor (`security/interceptors.py`)
@@ -2723,9 +2724,9 @@ Predefined profiles in `cu.core.permissions.PROJECT_PROFILES`:
 |---------|-------------|
 | `rag_readonly` | `graph:rag`, `brain:read`, `memory:read` |
 | `rag_full` | + `memory:write`, `trace:write` |
-| `commerce` | `graph:commerce`, `brain:read`, `brain:write` |
-| `medical` | `graph:medical`, + memory, + `zero:anonymize` |
 | `admin` | `admin:all` (superadmin) |
+
+Graph permissions are **manifest-driven**: each project gets `graph:{template}` matching its `router.graph.template` from `contextunity.project.yaml` (e.g. `graph:sql_analytics`, `graph:gardener`). Projects never receive `graph:*`.
 
 ---
 

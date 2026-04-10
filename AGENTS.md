@@ -4,17 +4,23 @@ Guidance for AI agents and contributors working in the ContextUnity monorepo.
 
 ## Repo layout
 
-- **services/** — All platform services:
-  - `cu.core` — Kernel: shared types, ContextUnit protocol, gRPC contracts, signing, **centralized exceptions**
-  - `cu.brain` — Memory: vector storage, knowledge graph, taxonomy, gRPC service
-  - `cu.router` — Gateway: LangGraph agents, LLM routing, RAG, plugin system
-  - `cu.worker` — Executor: Temporal workflows, schedules, agent registry
-  - `cu.commerce` — Platform: Django Oscar PIM, harvester, product matching
-  - `cu.shield` — Security: AI Firewall, policy engine, compliance, audit, signing backends
-  - `cu.zero` — Privacy: PII anonymization, persona engine, proxy service
-  - `cu.view` — Dashboard: admin UI, MCP server, observability
-  - `cu.spatial` — Geo: geospatial intelligence (planned)
-  - `cu.workshop` — DevOps: CI/CD pipelines, deployment automation (planned)
+The monorepo uses a three-tier taxonomy based on **how** a component is used:
+
+- **packages/** — Pip-installable libraries imported by services and projects. Foundational, needed by most users.
+  - `core` — Kernel: shared types, ContextUnit protocol, gRPC contracts, signing, **centralized exceptions**
+  - `cli` — Unified CLI metapackage for local development (planned)
+- **extensions/** — Optional domain-specific modules. Not needed by 90% of users; solve narrow vertical problems.
+  - `commerce` — Platform: Django Oscar PIM, harvester, product matching
+  - `django-grid` — AG Grid integration for Django
+- **services/** — Autonomous processes that run as daemons (gRPC servers, Temporal workers). They are started, stopped, and deployed.
+  - `brain` — Memory: vector storage, knowledge graph, taxonomy, gRPC service
+  - `router` — Gateway: LangGraph agents, LLM routing, RAG, plugin system
+  - `worker` — Executor: Temporal workflows, schedules, agent registry
+  - `shield` — Security: AI Firewall, policy engine, compliance, audit, signing backends
+  - `zero` — Privacy: PII anonymization, persona engine, proxy service
+  - `view` — Dashboard: admin UI, MCP server, observability
+  - `spatial` — Geo: geospatial intelligence (planned)
+  - `workshop` — DevOps: CI/CD pipelines, deployment automation (planned)
 - **docs/** — Doc sites (Astro) per component + root-level .md (architecture, deployment). Service-specific reference stays in **services/\<name\>/\<name\>-fulldoc.md** (do not move to root).
 - **plans/** — All implementation plans (by theme); single source of truth. No plans live under services/. See plans/readme.md.
 - **tests/** — Root-level tests; **tests/integration/** — cross-service integration tests; unit tests stay in **services/\<svc\>/tests/**
@@ -121,9 +127,9 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 - **Secret flow**: `model_secret_ref` in manifest nodes declares env var names. SDK resolves values from `os.environ` and:
   - **Shield ON**: sends API keys to Shield via `PutSecret` (`{tenant}/api_keys/{provider}`). Bundle reaches Router without secrets.
   - **Shield OFF**: includes secrets inline in bundle. Router stores per-tenant in memory. `create_llm(tenant_id=...)` falls back to in-memory store.
-- **Scaffold reference**: See `.agent/skills/new_project/SKILL.md` and `services/core/src/cu.core/manifest/examples/`.
+- **Scaffold reference**: See `.agent/skills/new_project/SKILL.md` and `packages/core/src/cu.core/manifest/examples/`.
 
 ## Communication
 
-- All services use **gRPC** and the **ContextUnit** protocol; protos in `services/core/protos/`.
+- All services use **gRPC** and the **ContextUnit** protocol; protos in `packages/core/protos/`.
 - **STRICT ENFORCEMENT**: If you modify ANY `.proto` file, you MUST immediately run `uv run scripts/build_protos.py`. The Git commit hooks and Ansible pre-flight checks will strictly block commits and deployments if they detect untracked generated protobuf changes.

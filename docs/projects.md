@@ -61,7 +61,7 @@ router:
     tracing_enabled: true
 ```
 
-> **Full manifest reference:** `services/core/src/cu.core/manifest/examples/contextunity.project.yaml`
+> **Full manifest reference:** `packages/core/src/cu.core/manifest/examples/contextunity.project.yaml`
 
 ### 2. Bootstrap in One Call
 
@@ -260,8 +260,8 @@ cu-projects/<name>/
 
 - Architecture: `docs/architecture.md`
 - Deployment: `docs/deployment.md`
-- Manifest schema: `services/core/src/cu.core/manifest/models.py`
-- Golden example: `services/core/src/cu.core/manifest/examples/contextunity.project.yaml`
+- Manifest schema: `packages/core/src/cu.core/manifest/models.py`
+- Golden example: `packages/core/src/cu.core/manifest/examples/contextunity.project.yaml`
 - New project guide: `.agent/skills/new_project/SKILL.md`
 - Scaffold script: `.agent/skills/new_project/scripts/scaffold.sh`
 - Plans: `plans/readme.md`

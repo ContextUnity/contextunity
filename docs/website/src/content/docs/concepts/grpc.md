@@ -200,7 +200,7 @@ worker_stub = worker_pb2_grpc.WorkerServiceStub(worker_channel)
 After editing any `.proto` file, regenerate Python stubs:
 
 ```bash
-cd services/core
+cd packages/core
 ./compile_protos.sh
 ```
 

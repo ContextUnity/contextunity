@@ -85,6 +85,6 @@ See [Security Integration](/core/security/) for details.
 
 ## Full Reference
 
-- **Manifest schema** — `services/core/src/cu.core/manifest/models.py`
-- **Golden example** — `services/core/src/cu.core/manifest/examples/`
+- **Manifest schema** — `packages/core/src/cu.core/manifest/models.py`
+- **Golden example** — `packages/core/src/cu.core/manifest/examples/`
 - **Root docs** — `docs/projects.md` (in repo) — full integration guide
