@@ -8,19 +8,19 @@ uv = "latest"
 
 [tasks.mint-hmac]
 description = "Generate a new CU_PROJECT_SECRET for Open Source authentication"
-run = "uv run --directory services/core python -m cu.core.cli.mint hmac"
+run = "uv run --directory packages/core python -m cu.core.cli.mint hmac"
 
 [tasks.mint-shield]
 description = "Generate a new SHIELD_MASTER_KEY for cu.shield Enterprise"
-run = "uv run --directory services/core python -m cu.core.cli.mint shield"
+run = "uv run --directory packages/core python -m cu.core.cli.mint shield"
 
 [tasks.mint-redis]
 description = "Generate a new REDIS_SECRET_KEY to encrypt project tokens in Redis"
-run = "uv run --directory services/core python -m cu.core.cli.mint redis"
+run = "uv run --directory packages/core python -m cu.core.cli.mint redis"
 [tasks.rotate-shield]
 description = "Re-encrypt the cu.shield database with a new SHIELD_MASTER_KEY"
 run = "uv run --directory services/shield python -m cu.shield.cli rotate-master-key"
 
 [tasks.rotate-redis]
 description = "Re-encrypt the Redis project secrets with a new REDIS_SECRET_KEY"
-run = "uv run --directory services/core python -m cu.core.cli.mint rotate-redis-key"
+run = "uv run --directory packages/core python -m cu.core.cli.mint rotate-redis-key"

@@ -81,7 +81,7 @@ run = "./scripts/publish-pypi.sh $1 --test"
 description = "Lint all services"
 run = """
 cd $CU_ROOT
-for svc in services/core services/router services/brain services/worker packages/ext-commerce services/shield services/zero; do
+for svc in packages/core services/router services/brain services/worker extensions/commerce services/shield services/zero; do
   if [ -f "$svc/.mise.toml" ]; then
     echo "=== Linting $svc ==="
     (cd "$svc" && mise run lint) || true
@@ -93,7 +93,7 @@ done
 description = "Test all services"
 run = """
 cd $CU_ROOT
-for svc in services/core services/router services/brain services/worker services/shield services/zero; do
+for svc in packages/core services/router services/brain services/worker services/shield services/zero; do
   if [ -f "$svc/.mise.toml" ]; then
     echo "=== Testing $svc ==="
     (cd "$svc" && mise run test) || true
@@ -103,7 +103,7 @@ done
 
 [tasks.compile-protos]
 description = "Compile all Protocol Buffer files"
-run = "cd $CU_ROOT/services/core && ./compile_protos.sh"
+run = "cd $CU_ROOT/packages/core && ./compile_protos.sh"
 
 # =============================================================================
 # Stop Commands

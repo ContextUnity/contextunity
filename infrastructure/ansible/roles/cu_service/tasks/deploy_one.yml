@@ -16,7 +16,8 @@
 
 # -- Key Rotation (Optional) --
 - name: "{{ svc }} - Rotate Shield Master Key"
-  command: >
+  shell: |
+    set -a && source /opt/contextshield/.env && set +a
     {{ uv_bin }} run python -m contextshield.cli rotate-master-key
   args:
     chdir: "{{ svc_install_dir }}"

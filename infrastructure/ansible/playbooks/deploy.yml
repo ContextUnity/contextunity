@@ -17,7 +17,7 @@
       delegate_to: localhost
       run_once: true
       become: false
-      command: bash -c "uv run scripts/build_protos.py && git diff --quiet services/core/src/cu.core/protos/"
+      command: bash -c "uv run scripts/build_protos.py && git diff --quiet packages/core/src/cu.core/protos/"
       register: proto_check
       failed_when: proto_check.rc != 0
       changed_when: false

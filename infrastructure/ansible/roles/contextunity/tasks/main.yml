@@ -5,7 +5,7 @@
 # -- Sync cu.core (once per host) --
 - name: Sync cu.core to /opt/cu.core
   synchronize:
-    src: "{{ role_path }}/../../../../services/core/"
+    src: "{{ role_path }}/../../../../packages/core/"
     dest: /opt/cu.core/
     delete: true
     checksum: true

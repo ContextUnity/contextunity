@@ -20,7 +20,7 @@ if [ -n "$SERVICE" ]; then
   uv build
   echo "Done: dist/ in $(pwd)"
 else
-  for dir in services/core services/brain services/router services/worker services/shield services/zero; do
+  for dir in packages/core services/brain services/router services/worker services/shield services/zero; do
     if [ -f "$dir/pyproject.toml" ]; then
       echo "Building $dir..."
       (cd "$dir" && uv build) || true
