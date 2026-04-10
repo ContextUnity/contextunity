@@ -66,7 +66,7 @@
 - name: "{{ svc }} - Deploy systemd unit"
   template:
     src: service.j2
-    dest: "/etc/systemd/system/contextunity-{{ svc }}.service"
+    dest: "/etc/systemd/system/context{{ svc }}.service"
     mode: "0644"
   notify: "restart {{ svc }}"
 
@@ -100,7 +100,7 @@
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
   systemd:
-    name: "contextunity-{{ svc }}"
+    name: "context{{ svc }}"
     state: started
     enabled: true
     daemon_reload: true
@@ -124,5 +124,5 @@
 
 - name: "{{ svc }} - Port check warning"
   debug:
-    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u contextunity-{{ svc }}"
+    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u context{{ svc }}"
   when: port_check is failed

@@ -83,7 +83,7 @@ cu_service_config:
     env_template: worker.env.j2
     stop_timeout: 30
     extra_units:
-      - name: contextunity-worker-temporal
+      - name: contextworker-temporal
 
   view:
     description: "ContextView -- Admin Dashboard (Django)"
