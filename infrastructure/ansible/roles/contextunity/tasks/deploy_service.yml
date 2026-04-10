@@ -47,7 +47,7 @@
   replace:
     path: "{{ svc_install_dir }}/pyproject.toml"
     regexp: '"?contextunity-core"?\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
-    replace: 'contextunity-core = { path = "/opt/cu.core" }'
+    replace: 'contextunity-core = { path = "/opt/contextunity-core" }'
   tags: [sync]
 
 # Remove workspace source entries for packages NOT deployed locally
@@ -98,7 +98,7 @@
     {{ uv_bin }} pip install
     --reinstall
     --python {{ svc_install_dir }}/.venv/bin/python
-    /opt/cu.core
+    /opt/contextunity-core
     "{{ svc_install_dir }}{% if cu_service_extras is defined and svc in cu_service_extras %}[{{ cu_service_extras[svc] | join(',') }}]{% endif %}"
   become_user: contextunity
   register: pip_result
