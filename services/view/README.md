@@ -1,4 +1,4 @@
-# cu.view
+# ContextView
 
 **Observability Dashboard for ContextUnity** — admin UI, memory inspection, agent traces, and Langfuse cross-referencing.
 

@@ -1,4 +1,4 @@
-# cu.router
+# ContextRouter
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
@@ -8,7 +8,7 @@
 
 > ⚠️ **Early Version**: This is an early version of cu.router. Documentation is actively being developed, and the API may change.
 
-## What is cu.router?
+## What is ContextRouter?
 
 cu.router is the **AI Gateway and Agent Orchestration** layer of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It's built on LangGraph and provides:
 

@@ -3,10 +3,10 @@
 # Called from main.yml with loop_var: svc
 #
 # Directory layout on remote:
-#   /opt/contextcore/               # shared kernel (synced by main.yml)
+#   /opt/contextunity-core/           # shared kernel (synced by main.yml)
 #   /opt/context<svc>/              # service code directly here
 #   ├── pyproject.toml
-#   ├── src/context<svc>/
+#   ├── src/contextunity/<svc>/
 #   └── .venv/                      # created by uv pip install
 
 - name: "{{ svc }} - Set install directory"
@@ -42,7 +42,7 @@
 
 # -- Patch workspace references -> path references --
 # Services reference contextcore as { workspace = true } which only works
-# inside the monorepo. Replace with path reference to /opt/cu.core.
+# inside the monorepo. Replace with path reference to /opt/contextunity-core.
 - name: "{{ svc }} - Patch contextunity.core workspace -> path"
   replace:
     path: "{{ svc_install_dir }}/pyproject.toml"

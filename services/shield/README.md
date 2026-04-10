@@ -1,4 +1,4 @@
-# cu.shield
+# ContextShield
 
 **AI Firewall and security layer** for protecting the ContextUnity ecosystem from prompt injection, PII leakage, jailbreak attacks, and other security threats.
 

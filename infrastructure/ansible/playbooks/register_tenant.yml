@@ -22,8 +22,8 @@
 
     - name: Run contextshield project-create
       shell: >
-        set -a && source /opt/contextshield/.env && set +a &&
-        /opt/contextshield/.venv/bin/python -m contextshield.cli project-create 
+        set -a && source {{ cu_install_prefix }}shield/.env && set +a &&
+        {{ cu_install_prefix }}shield/.venv/bin/contextshield project-create 
         {{ tenant_id }} 
         --services "{{ granted_services }}"
         {{ secret_arg }}

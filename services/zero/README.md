@@ -1,4 +1,4 @@
-# cu.zero
+# ContextZero
 
 **Privacy proxy, PII anonymization, and persona engine** for the ContextUnity ecosystem.
 

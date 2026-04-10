@@ -1,4 +1,4 @@
-# cu.zero — Agent instructions
+# ContextZero — Agent instructions
 
 Privacy Proxy layer: PII detection, redaction (masking), persona engine, LangGraph privacy subgraph, and reverse anonymization.
 

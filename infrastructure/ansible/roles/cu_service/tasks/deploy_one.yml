@@ -31,8 +31,8 @@
 # -- Key Rotation (Optional) --
 - name: "{{ svc }} - Rotate Shield Master Key"
   shell: |
-    set -a && source /opt/contextshield/.env && set +a
-    {{ uv_bin }} run python -m contextshield.cli rotate-master-key
+    set -a && source {{ cu_install_prefix }}shield/.env && set +a
+    {{ svc_install_dir }}/.venv/bin/contextshield rotate-master-key
   args:
     chdir: "{{ svc_install_dir }}"
   environment:
@@ -43,7 +43,7 @@
 
 - name: "{{ svc }} - Rotate Redis Secret Key"
   command: >
-    {{ uv_bin }} run python -m contextcore.cli.mint rotate-redis-key
+    {{ svc_install_dir }}/.venv/bin/python -m contextunity.core.cli.mint rotate-redis-key
   args:
     chdir: "{{ svc_install_dir }}"
   environment:

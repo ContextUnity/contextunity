@@ -11,7 +11,7 @@ User=contextunity
 Group=contextunity
 WorkingDirectory={{ svc_install_dir }}
 EnvironmentFile={{ svc_install_dir }}/.env
-ExecStart={{ svc_install_dir }}/.venv/bin/python -m contextunity.worker --temporal
+ExecStart={{ svc_install_dir }}/.venv/bin/contextworker --temporal
 
 TimeoutStopSec=60
 KillMode=mixed
@@ -26,7 +26,7 @@ PrivateTmp=true
 
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=contextunity-worker-temporal
+SyslogIdentifier=contextworker-temporal
 
 [Install]
 WantedBy=multi-user.target

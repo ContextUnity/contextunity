@@ -1,4 +1,4 @@
-# cu.shield — Agent instructions
+# ContextShield — Agent instructions
 
 Security layer: AI Firewall, Policy Engine, compliance checker, audit trail, and token signing backends.
 

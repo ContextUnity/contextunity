@@ -1,4 +1,4 @@
-# cu.view — Agent instructions
+# ContextView — Agent instructions
 
 Observability pane: Django-based Admin UI, gRPC orchestration admin, MCP diagnostic tools, Langfuse telemetry, and System Topography.
 

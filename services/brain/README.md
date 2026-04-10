@@ -1,4 +1,4 @@
-# cu.brain
+# ContextBrain
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
@@ -7,7 +7,7 @@
 
 > ⚠️ **Early Version**: This is an early version of cu.brain. Documentation is actively being developed, and the API may change.
 
-## What is cu.brain?
+## What is ContextBrain?
 
 cu.brain is the **Knowledge Storage and RAG Service** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It provides:
 

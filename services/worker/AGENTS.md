@@ -1,4 +1,4 @@
-# cu.worker — Agent instructions
+# ContextWorker — Agent instructions
 
 Action layer: Temporal job runner, scheduled tasks (cron), local Python sandboxing (Code Interpreter), and sub-agent execution loops.
 

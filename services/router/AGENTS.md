@@ -1,4 +1,4 @@
-# cu.router — Agent instructions
+# ContextRouter — Agent instructions
 
 Gateway layer: Dispatcher, LangGraph orchestrations, RAG retrieval pipelines, LLM model registries, and the Tool Executor framework.
 

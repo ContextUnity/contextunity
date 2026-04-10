@@ -1,4 +1,4 @@
-# cu.brain — Agent instructions
+# ContextBrain — Agent instructions
 
 Knowledge layer: vector databases, knowledge graphs, taxonomy hierarchies, data ingestion pipelines, and episodic agent memory storage.
 
