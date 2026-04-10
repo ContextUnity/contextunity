@@ -149,23 +149,31 @@ def get_embedding_cache(redis_url: Optional[str] = None) -> EmbeddingCache:
 # ─── Embedders ────────────────────────────────────────────────────────────────
 
 
-class OpenAIEmbedder:
-    """OpenAI API-based embeddings with Redis + in-memory cache."""
+class ApiEmbedder:
+    """API-based embeddings (OpenAI, Local Ollama/vLLM) with Redis + in-memory cache."""
 
-    _instance: Optional["OpenAIEmbedder"] = None
+    _instance: Optional["ApiEmbedder"] = None
 
     def __init__(self, model_name: str = "text-embedding-3-small"):
         self._model_name = model_name
         from cu.brain.core.config.main import Config
 
-        self._api_key = Config.load().openai.api_key
+        cfg = Config.load()
+        self._api_key = cfg.openai.api_key
+        # Default to OpenAI, but allow overriding for local API providers (Ollama/vLLM)
+        self._base_url = "https://api.openai.com/v1/embeddings"
+        if cfg.local.ollama_base_url:
+            self._base_url = f"{cfg.local.ollama_base_url}/api/embeddings"
+        elif cfg.local.vllm_base_url:
+            self._base_url = f"{cfg.local.vllm_base_url}/v1/embeddings"
+
         self._dim = 1536 if "small" in model_name or "ada" in model_name else 3072
         self._cache = get_embedding_cache()
-        if not self._api_key:
-            logger.warning("OPENAI_API_KEY not set, embeddings will fail")
+        if not self._api_key and "openai.com" in self._base_url:
+            logger.warning("OPENAI_API_KEY not set for OpenAI API embedder. Embeddings may fail.")
 
     @classmethod
-    def get_instance(cls) -> "OpenAIEmbedder":
+    def get_instance(cls) -> "ApiEmbedder":
         if cls._instance is None:
             from cu.brain.core.config.main import Config
 
@@ -179,53 +187,64 @@ class OpenAIEmbedder:
         return asyncio.get_event_loop().run_until_complete(self.embed_async(text))
 
     async def embed_async(self, text: str) -> list[float]:
-        if not self._api_key:
-            logger.error("OPENAI_API_KEY not set")
-            return [0.0] * self._dim
-
         # Check cache
         cached = await self._cache.get(self._model_name, text)
         if cached is not None:
             logger.debug("Embedding cache HIT (stats: %s)", self._cache.stats)
             return cached
 
-        # Cache miss → call OpenAI
+        # Cache miss → call API
         try:
             import httpx
 
+            headers = {"Content-Type": "application/json"}
+            if self._api_key:
+                headers["Authorization"] = f"Bearer {self._api_key}"
+
+            payload = {"model": self._model_name, "input": text}
+
+            # Adjust payload for Ollama
+            if "/api/embeddings" in self._base_url:
+                payload = {"model": self._model_name, "prompt": text}
+
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    "https://api.openai.com/v1/embeddings",
-                    headers={
-                        "Authorization": f"Bearer {self._api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={"model": self._model_name, "input": text},
+                    self._base_url,
+                    headers=headers,
+                    json=payload,
                     timeout=30.0,
                 )
                 response.raise_for_status()
                 data = response.json()
-                embedding = data["data"][0]["embedding"]
+
+                if "/api/embeddings" in self._base_url:
+                    embedding = data["embedding"]
+                else:
+                    embedding = data["data"][0]["embedding"]
 
                 # Store in cache
                 await self._cache.put(self._model_name, text, embedding)
 
                 return embedding
         except Exception as e:
-            logger.error(f"OpenAI embedding error: {e}")
+            logger.error(f"API embedding error: {e}")
             return [0.0] * self._dim
 
 
 class LocalEmbedder:
-    """Local embeddings using SentenceTransformers."""
+    """Local embeddings using SentenceTransformers.
+
+    Default model: 'paraphrase-multilingual-MiniLM-L12-v2' (ideal for bilingual EN/UA setups).
+    Runs completely offline on local CPU/GPU.
+    """
 
     _instance: Optional["LocalEmbedder"] = None
     _warned: bool = False
 
-    def __init__(self, model_name: str = "all-mpnet-base-v2"):
+    def __init__(self, model_name: str = "paraphrase-multilingual-MiniLM-L12-v2"):
         self._model = None
         self._model_name = model_name
-        self._dim = 768
+        self._dim = 384  # MiniLM uses 384 dimensions
         self._fallback_mode = False
 
     @classmethod
@@ -243,10 +262,12 @@ class LocalEmbedder:
             from sentence_transformers import SentenceTransformer
 
             self._model = SentenceTransformer(self._model_name)
-            logger.info(f"Loaded embedding model: {self._model_name}")
+            logger.info(f"Loaded local embedding model: {self._model_name}")
         except ImportError:
             self._fallback_mode = True
-            logger.critical("SentenceTransformers not installed! Semantic search will NOT work.")
+            logger.critical(
+                "SentenceTransformers not installed! Local semantic search will NOT work."
+            )
             self._model = None
         return self._model
 
@@ -291,18 +312,19 @@ def get_embedder(config=None):
     embedder_type = brain_cfg.embedder_type.lower()
     openai_key = brain_cfg.openai.api_key
 
-    if embedder_type == "openai":
-        return OpenAIEmbedder.get_instance()
+    if embedder_type in ("api", "openai"):
+        return ApiEmbedder.get_instance()
     elif embedder_type == "local":
         return LocalEmbedder.get_instance()
     else:
-        if openai_key:
-            return OpenAIEmbedder.get_instance()
+        # Auto-detect fallback
+        if openai_key or brain_cfg.local.ollama_base_url or brain_cfg.local.vllm_base_url:
+            return ApiEmbedder.get_instance()
         return LocalEmbedder.get_instance()
 
 
 __all__ = [
-    "OpenAIEmbedder",
+    "ApiEmbedder",
     "LocalEmbedder",
     "EmbeddingCache",
     "get_embedder",
