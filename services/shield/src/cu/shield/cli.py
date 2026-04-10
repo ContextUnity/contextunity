@@ -207,10 +207,10 @@ def cmd_project_sync(args: argparse.Namespace) -> None:
 
 
 def cmd_create_view(args: argparse.Namespace) -> None:
-    """Create the 'cu.view' project in Shield with necessary admin permissions."""
+    """Create the 'contextview' project in Shield with necessary admin permissions."""
     db = _get_shield_db()
 
-    # cu.view requires broad read/metrics permissions and agent config/admin capabilities
+    # contextview requires broad read/metrics permissions and agent config/admin capabilities
     permissions = [
         "brain:read",
         "trace:read",
@@ -225,18 +225,18 @@ def cmd_create_view(args: argparse.Namespace) -> None:
 
     if args.hmac_secret:
         hmac_secret = args.hmac_secret
-        print("🛡️  Using provided HMAC secret for cu.view.")
+        print("🛡️  Using provided HMAC secret for contextview.")
     else:
         hmac_secret = generate_hmac_secret(urlsafe=True)
 
     try:
-        record = db.create_project("cu.view", hmac_secret=hmac_secret, permissions=permissions)
+        record = db.create_project("contextview", hmac_secret=hmac_secret, permissions=permissions)
 
-        print("\n✅ cu.view project created successfully in Shield.")
+        print("\n✅ contextview project created successfully in Shield.")
         print(f"   Key ID (kid):    {record.kid}")
         print(f"   Permissions:     {', '.join(permissions)}")
         if record.hmac_secret:
-            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO cu.view .env AS CU_PROJECT_SECRET")
+            print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO VIEW .env AS CU_PROJECT_SECRET")
 
     except ValueError as e:
         print(f"❌ Error: {e}")
@@ -428,7 +428,7 @@ def project_sync(manifest_path: str, hmac_secret: str = typer.Option(None, help=
 
 @app.command("create-view")
 def create_view(hmac_secret: str = typer.Option(None, help="Exact HMAC secret to use")):
-    """Create the 'cu.view' project in Shield with predefined admin permissions"""
+    """Create the 'contextview' project in Shield with predefined admin permissions"""
     args = SimpleArgs()
     args.hmac_secret = hmac_secret
     cmd_create_view(args)
