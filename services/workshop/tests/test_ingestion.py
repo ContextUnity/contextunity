@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cu.workshop.mcp.tools.ingestion import (
+from contextunity.workshop.mcp.tools.ingestion import (
     _chunk_markdown,
     _discover_docs,
     _sha256,
@@ -116,13 +116,13 @@ class TestDiscoverDocs:
         assert len(docs) >= 7, f"Expected >=7 docs, got {len(docs)}: {docs}"
 
         services_found = {d["service"] for d in docs}
-        assert "cu.core" in services_found
-        assert "cu.brain" in services_found
+        assert "contextunity.core" in services_found
+        assert "contextunity.brain" in services_found
 
     def test_filter_by_service(self):
-        docs = _discover_docs("cu.core")
+        docs = _discover_docs("contextunity.core")
         assert len(docs) == 1
-        assert docs[0]["service"] == "cu.core"
+        assert docs[0]["service"] == "contextunity.core"
         assert "fulldoc.md" in docs[0]["rel_path"]
 
     def test_nonexistent_service(self):

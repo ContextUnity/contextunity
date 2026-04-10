@@ -12,7 +12,7 @@ When working with packages, modules, or services in ContextUnity, you must adher
     *   **Prohibited**: `cu.commerce`, `cu.core`, `src.tasks`, `src.mcp`.
 *   **PyPI Package Name**: All build artifacts published to PyPI must use the `contextunity-*` prefix (e.g., `contextunity-core`, `contextunity-commerce`).
     *   **Prohibited**: `cu.core`, `cu.core`.
-*   **Django App Names**: Any AppConfig must define `name` strictly matching its python path: `name = 'cu.commerce.pim'`.
+*   **Django App Names**: Any AppConfig must define `name` strictly matching its python path: `name = 'contextunity.commerce.pim'`.
 
 ## 2. Django Migration / Schema Protection
 
@@ -25,7 +25,7 @@ If you rename `src.wiki` to `cu.commerce.wiki`, Django will attempt to look for 
 from django.apps import AppConfig
 
 class PIMConfig(AppConfig):
-    name = "cu.commerce.pim"
+    name = "contextunity.commerce.pim"
     label = "src_api"  # PRESERVED LEGACY DB PREFIX
 ```
 

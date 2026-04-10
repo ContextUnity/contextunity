@@ -2,7 +2,7 @@
 """Initialize Brain database schema from scratch.
 
 Usage:
-    # With uv (from cu.brain directory):
+    # With uv (from contextunity.brain directory):
     uv run python -m scripts.init_brain
 
     # With env vars:
@@ -31,7 +31,7 @@ async def init_brain(
     include_commerce: bool = False,
 ) -> None:
     """Create Brain schema and all tables."""
-    from cu.brain.storage.postgres import PostgresKnowledgeStore
+    from contextunity.brain.storage.postgres import PostgresKnowledgeStore
 
     store = PostgresKnowledgeStore(dsn=dsn)
 

@@ -1,10 +1,10 @@
 """Tests for QA BulkRunner — concurrent prompt testing."""
 
 import pytest
-from cu.zero.config import ZeroConfig
-from cu.zero.masking import EntityRule, MaskingConfig
-from cu.zero.middleware import PrivacyMiddleware
-from cu.zero.qa import BulkReport, BulkRunner, PromptCase, PromptResult
+from contextunity.zero.config import ZeroConfig
+from contextunity.zero.masking import EntityRule, MaskingConfig
+from contextunity.zero.middleware import PrivacyMiddleware
+from contextunity.zero.qa import BulkReport, BulkRunner, PromptCase, PromptResult
 
 
 def _make_middleware() -> PrivacyMiddleware:

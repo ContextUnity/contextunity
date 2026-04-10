@@ -7,7 +7,7 @@ so that MappingStore never falls back to PlaintextBackend in tests.
 from __future__ import annotations
 
 import pytest
-from cu.zero.masking.encryption import EphemeralAES256Backend
+from contextunity.zero.masking.encryption import EphemeralAES256Backend
 
 
 @pytest.fixture

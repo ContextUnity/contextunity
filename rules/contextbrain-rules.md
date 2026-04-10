@@ -19,7 +19,7 @@ ContextBrain is the intelligence hub. It manages long-term memory, knowledge ret
 Brain uses a modular schema system. Only install what you need:
 
 ```python
-from cu.brain.storage.postgres.schema import build_schema_sql
+from contextunity.brain.storage.postgres.schema import build_schema_sql
 
 # Core only (knowledge nodes, edges, episodes, user_facts)
 statements = build_schema_sql(vector_dim=1536)
@@ -69,7 +69,7 @@ Brain supports multiple embedding backends:
 
 ### SDK Usage (Recommended)
 ```python
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 
 client = BrainClient(host="localhost:50051")
 await client.search(tenant_id="abc", query_text="...")

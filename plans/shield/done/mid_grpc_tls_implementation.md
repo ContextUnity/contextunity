@@ -345,7 +345,7 @@ Each service's `serve()` function must be updated:
 server.add_insecure_port(f"[::]:{port}")
 
 # After:
-from cu.core.grpc_utils import create_server_credentials
+from contextunity.core.grpc_utils import create_server_credentials
 
 credentials = create_server_credentials()
 if credentials:
@@ -372,7 +372,7 @@ All `grpc.insecure_channel()` calls must be replaced:
 channel = grpc.insecure_channel(router_url)
 
 # After:
-from cu.core.grpc_utils import create_channel
+from contextunity.core.grpc_utils import create_channel
 channel = create_channel(router_url)  # Async channel
 # or for sync:
 channel = create_channel_sync(router_url)

@@ -45,7 +45,7 @@ Each service constructs its own `ServicePermissionInterceptor` with a service-sp
 
 ```python
 import grpc
-from cu.core import (
+from contextunity.core import (
     ServicePermissionInterceptor,   # Server-side: checks per-RPC permissions
     get_security_guard,             # Token validation, Shield firewall
     TokenMetadataInterceptor,       # Client-side: injects token into metadata
@@ -63,7 +63,7 @@ async def MyMethod(self, request, context):
 ### Client-side: TokenMetadataInterceptor
 
 ```python
-from cu.core import TokenMetadataInterceptor
+from contextunity.core import TokenMetadataInterceptor
 
 interceptor = TokenMetadataInterceptor(token)
 channel = grpc.aio.insecure_channel("brain:50051", interceptors=[interceptor])
@@ -74,7 +74,7 @@ channel = grpc.aio.insecure_channel("brain:50051", interceptors=[interceptor])
 The SDK uses `AuthBackend` for token attachment. Verification happens service-side.
 
 ```python
-from cu.core import (
+from contextunity.core import (
     AuthBackend,         # Protocol
     HmacBackend,         # Open Source: HMAC-SHA256
     SessionTokenBackend, # Enterprise: Ed25519 signed by Shield
@@ -137,7 +137,7 @@ For the full implementation guide, fallback mechanisms, and Redis configuration,
 ## gRPC TLS
 
 ```python
-from cu.core.grpc_utils import create_channel_sync, create_channel
+from contextunity.core.grpc_utils import create_channel_sync, create_channel
 
 # TLS is automatically enabled if GRPC_TLS_ENABLED=true or the URL starts with grpcs://
 channel = create_channel_sync("brain.local:50051")

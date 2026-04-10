@@ -110,9 +110,9 @@ Instead of manual generic gRPC scripting, invoke `register_and_start()` on appli
 
 ```python
 import os
-from cu.core.sdk.config import ProjectBootstrapConfig
-from cu.core.sdk.bootstrap import register_and_start
-from cu.core.sdk import FederatedToolCallContext
+from contextunity.core.sdk.config import ProjectBootstrapConfig
+from contextunity.core.sdk.bootstrap import register_and_start
+from contextunity.core.sdk import FederatedToolCallContext
 from .prompts import DB_SCHEMA, PLANNER_PROMPT
 
 def tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
@@ -148,7 +148,7 @@ def boot_agent():
 Once running, any part of your code can invoke the graph. The SDK's `SyncRouterClient` will handle secure `ContextToken` generation and tenant scoping automatically.
 
 ```python
-from cu.core.sdk.clients.router import SyncRouterClient
+from contextunity.core.sdk.clients.router import SyncRouterClient
 
 def analyze_data(user_query: str):
     with SyncRouterClient() as client:

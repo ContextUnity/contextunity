@@ -1,10 +1,10 @@
 """Tests for cu.zero gRPC service."""
 
 import pytest
-from cu.core import context_unit_pb2
-from cu.zero.masking import MaskingConfig
-from cu.zero.proxy import ProxyService
-from cu.zero.service import ZeroServicer
+from contextunity.core import context_unit_pb2
+from contextunity.zero.masking import MaskingConfig
+from contextunity.zero.proxy import ProxyService
+from contextunity.zero.service import ZeroServicer
 
 
 class FakeContext:
@@ -26,7 +26,7 @@ def _make_request(payload: dict) -> context_unit_pb2.ContextUnit:
 
     Uses Pydantic ContextUnit → protobuf, matching the production code path.
     """
-    from cu.core import ContextUnit
+    from contextunity.core import ContextUnit
 
     unit = ContextUnit(
         payload=payload,
@@ -36,7 +36,7 @@ def _make_request(payload: dict) -> context_unit_pb2.ContextUnit:
 
 def _parse_response(unit_pb: context_unit_pb2.ContextUnit) -> dict:
     """Extract payload from a ContextUnit response via Pydantic parsing."""
-    from cu.core import ContextUnit
+    from contextunity.core import ContextUnit
 
     unit = ContextUnit.from_protobuf(unit_pb)
     return unit.payload or {}

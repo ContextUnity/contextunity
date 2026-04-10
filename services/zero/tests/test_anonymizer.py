@@ -1,7 +1,7 @@
 """Tests for the Anonymizer pipeline."""
 
-from cu.zero.anonymizer import AnonymizationResult, Anonymizer
-from cu.zero.masking import EntityRule, MappingStore, MaskingConfig
+from contextunity.zero.anonymizer import AnonymizationResult, Anonymizer
+from contextunity.zero.masking import EntityRule, MappingStore, MaskingConfig
 
 
 def _make_anonymizer(rules: list[EntityRule] | None = None) -> Anonymizer:

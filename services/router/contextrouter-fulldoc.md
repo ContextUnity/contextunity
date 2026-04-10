@@ -20,10 +20,10 @@ cu.router sits at the center of the ContextUnity ecosystem, receiving requests f
 
 ### ContextUnit Protocol
 
-All data flowing through cu.router uses the ContextUnit protocol from cu.core:
+All data flowing through cu.router uses the ContextUnit protocol from contextunity.core:
 
 ```python
-from cu.core import ContextUnit, ContextToken
+from contextunity.core import ContextUnit, ContextToken
 
 unit = ContextUnit(
     payload={"query": "What is RAG?"},
@@ -157,7 +157,7 @@ cu.router is the orchestration hub that connects all ContextUnity services:
 All memory operations delegate to cu.brain:
 
 ```python
-from cu.router.modules.providers.storage import BrainProvider
+from contextunity.router.modules.providers.storage import BrainProvider
 
 brain = BrainProvider(config)
 results = await brain.search("product taxonomy", limit=10)
@@ -226,7 +226,7 @@ start_executor_stream(router_url, database_url, "my_project")
 Singleton that tracks active project streams:
 
 ```python
-from cu.router.service.stream_executors import get_stream_executor_manager
+from contextunity.router.service.stream_executors import get_stream_executor_manager
 
 manager = get_stream_executor_manager()
 
@@ -330,7 +330,7 @@ Multi-stage news curation pipeline:
 All LLM usage MUST go through the model registry:
 
 ```python
-from cu.router.modules.models import model_registry
+from contextunity.router.modules.models import model_registry
 
 # Configuration-driven selection with fallback
 model = model_registry.get_llm_with_fallback(
@@ -426,7 +426,7 @@ LANGFUSE_ENVIRONMENT="stage"
 ### Config Classes
 
 ```python
-from cu.router.core.config import RouterConfig
+from contextunity.router.core.config import RouterConfig
 
 config = RouterConfig.from_env()
 # Access: config.models, config.brain, config.providers
@@ -657,7 +657,7 @@ uv run pytest --cov=cu.router
 When security is enabled, Router mints a `ContextToken` for each request. The token's permissions are determined by:
 
 1. **Default permissions** from `SecurityPoliciesConfig` (config-driven)
-2. **Agent max permissions** from cu.view (cached in `AgentConfigCache`, TTL 5 min)
+2. **Agent max permissions** from contextunity.view (cached in `AgentConfigCache`, TTL 5 min)
 3. **Effective = intersection** — `intersect_permissions(agent_max, default)`
 
 ```python
@@ -670,10 +670,10 @@ token = await _mint_access_token(user_ctx)
 
 ### AgentConfigCache
 
-Fetches agent permission profiles from cu.view's `AdminService.GetAgentConfig` and caches them in-memory:
+Fetches agent permission profiles from contextunity.view's `AdminService.GetAgentConfig` and caches them in-memory:
 
 ```python
-from cu.router.core.agent_config_cache import get_agent_config_cache
+from contextunity.router.core.agent_config_cache import get_agent_config_cache
 
 cache = get_agent_config_cache()
 profile = await cache.get_agent_permissions("my-agent", default_permissions=(...))
@@ -682,7 +682,7 @@ profile = await cache.get_agent_permissions("my-agent", default_permissions=(...
 # profile.profile_name — e.g. "rag_full", "commerce"
 ```
 
-### Permission Profiles (from cu.core)
+### Permission Profiles (from contextunity.core)
 
 Predefined profiles in `cu.core.permissions.PROJECT_PROFILES`:
 
@@ -1018,7 +1018,7 @@ graphs/
 Dispatches to the correct graph based on configuration.
 
 ```python
-from cu.router.cortex.graphs import compile_graph
+from contextunity.router.cortex.graphs import compile_graph
 
 # Use config (router.graph setting)
 graph = compile_graph()
@@ -1037,14 +1037,14 @@ graph = compile_graph("commerce")
 Commerce graphs use subgraph architecture:
 
 ```python
-from cu.router.cortex.graphs.commerce import build_commerce_graph
+from contextunity.router.cortex.graphs.commerce import build_commerce_graph
 
 # Programmatic access
 graph = build_commerce_graph()
 result = await graph.ainvoke({"intent": "enrich", ...})
 
 # Chat mode (LLM intent detection)
-from cu.router.cortex.graphs.commerce import invoke_chat
+from contextunity.router.cortex.graphs.commerce import invoke_chat
 result = await invoke_chat("Classify products from Vysota")
 ```
 
@@ -1073,13 +1073,13 @@ START → extract_query → fetch_memory → detect_intent
 
 **Typical invocation** via runners:
 ```python
-from cu.router.cortex.runners.chat import stream_agent, invoke_agent
+from contextunity.router.cortex.runners.chat import stream_agent, invoke_agent
 ```
 
 ## Registering Custom Graphs
 
 ```python
-from cu.router.core.registry import register_graph
+from contextunity.router.core.registry import register_graph
 
 @register_graph("my_custom")
 def build_my_graph():
@@ -1108,7 +1108,7 @@ This package defines the **multimodal model registry contract** used by the cort
 Models use a **unified multimodal contract** that accepts text, image, and audio parts:
 
 ```python
-from cu.router.modules.models.types import ModelRequest, TextPart, ImagePart
+from contextunity.router.modules.models.types import ModelRequest, TextPart, ImagePart
 
 # Text-only request
 request = ModelRequest(
@@ -1145,7 +1145,7 @@ Examples:
 Models support **strict capability-based fallback**:
 
 ```python
-from cu.router.modules.models.registry import model_registry
+from contextunity.router.modules.models.registry import model_registry
 
 # Get model with fallback
 model = model_registry.get_llm_with_fallback(
@@ -1227,7 +1227,7 @@ pip install rlm  # or: uv add rlm
 
 **Usage:**
 ```python
-from cu.router.modules.models import model_registry
+from contextunity.router.modules.models import model_registry
 
 # Create RLM-wrapped model
 model = model_registry.create_llm(

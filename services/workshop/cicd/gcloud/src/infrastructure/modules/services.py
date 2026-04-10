@@ -383,7 +383,7 @@ class ServicesResources:
 
         # Add BUILD_NUMBER if provided (set during deployment via Pulumi config)
         # Check Pulumi config first, then environment variable
-        pulumi_config = pulumi.Config("cu.router-gcloud")
+        pulumi_config = pulumi.Config("contextunity.router-gcloud")
         build_number = pulumi_config.get("build_number") or os.getenv("BUILD_NUMBER")
         if build_number:
             env_vars.append(

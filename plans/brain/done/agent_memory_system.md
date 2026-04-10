@@ -164,12 +164,12 @@ Cognee is stable and working. This plan doesn't change anything about it.
 
 ```python
 # ❌ CURRENT — Router owns Redis directly
-from cu.router.modules.providers.redis import RedisProvider
+from contextunity.router.modules.providers.redis import RedisProvider
 redis = RedisProvider(host="localhost")
 await redis.set("my_key", "value")
 
 # ✅ TARGET — Brain provides Working Memory via SDK
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 brain = BrainClient(host="brain:50051")
 await brain.set_working_memory(tenant_id="contextmed", session_id="s1", key="prefs", value={"lang": "uk"})
 await brain.get_working_memory(tenant_id="contextmed", session_id="s1", key="prefs")

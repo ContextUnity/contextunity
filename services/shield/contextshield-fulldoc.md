@@ -59,7 +59,7 @@ cu.shield is the security perimeter of ContextUnity. It enforces:
 │  │   ├── kms.py           ← Cloud KMS backend                            │
 │  │   └── factory.py       ← create_backend() factory                     │
 │  │                                                                       │
-│  └── masking/             ← PII masking (re-export from cu.zero)     │
+│  └── masking/             ← PII masking (re-export from contextunity.zero)     │
 │      └── ...              ← Deprecated — use cu.zero.masking         │
 │                                                                          │
 │  protos/ (in cu.core)                                                │
@@ -81,8 +81,8 @@ The `Shield` orchestrates multiple validators to make a unified `allow/deny` dec
 The `PIIValidator` now dynamically loads detection patterns from `firewall/rules/pii.yaml`, meaning you don't need to redeploy Python code to add new block rules:
 
 ```python
-from cu.shield.firewall.pii import PIIValidator
-from cu.shield import Shield
+from contextunity.shield.firewall.pii import PIIValidator
+from contextunity.shield import Shield
 
 # PIIValidator uses 2 strategies: fast pattern matching (Regex via YAML) and ML (Presidio)
 pii_validator = PIIValidator(strategy="both", block_on_detection=True)
@@ -103,8 +103,8 @@ if result.blocked:
 Declarative authorization with ContextToken:
 
 ```python
-from cu.core.tokens import ContextToken, TokenBuilder
-from cu.shield import PolicyEngine, Policy, PermissionCondition, TenantCondition
+from contextunity.core.tokens import ContextToken, TokenBuilder
+from contextunity.shield import PolicyEngine, Policy, PermissionCondition, TenantCondition
 
 # Create token
 builder = TokenBuilder()
@@ -132,7 +132,7 @@ print(result.matched_policy) # "catalog-readers"
 ### Compliance Checker
 
 ```python
-from cu.shield import ComplianceChecker
+from contextunity.shield import ComplianceChecker
 
 checker = ComplianceChecker(standards=["gdpr", "hipaa"])
 report = checker.check()
@@ -143,7 +143,7 @@ print(f"Score: {report.overall_score}/100")
 ### Audit Trail
 
 ```python
-from cu.shield import AuditTrail, AuditEvent, AuditEventType
+from contextunity.shield import AuditTrail, AuditEvent, AuditEventType
 
 trail = AuditTrail(log_path="audit.jsonl")
 trail.log_shield_check(allowed=False, flags=["injection"], tenant="acme")
@@ -201,7 +201,7 @@ resp = await stub.Scan(req, metadata=_shield_metadata())
 
 ## ContextToken Integration
 
-cu.shield's PolicyEngine works directly with ContextToken from cu.core:
+cu.shield's PolicyEngine works directly with ContextToken from contextunity.core:
 
 ```
 ContextToken

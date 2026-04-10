@@ -3,13 +3,13 @@
 import time
 
 import pytest
-from cu.shield.delegation import AttenuationBlock, ChainToken, DelegationChain
+from contextunity.shield.delegation import AttenuationBlock, ChainToken, DelegationChain
 
 
 @pytest.fixture
 def keypair(tmp_path):
     """Generate Ed25519 keypair for testing."""
-    from cu.core.ed25519 import Ed25519Backend
+    from contextunity.core.ed25519 import Ed25519Backend
 
     priv = str(tmp_path / "chain.key")
     pub = str(tmp_path / "chain.pub")
@@ -19,14 +19,14 @@ def keypair(tmp_path):
 
 @pytest.fixture
 def signer(keypair):
-    from cu.core.ed25519 import Ed25519Backend
+    from contextunity.core.ed25519 import Ed25519Backend
 
     return Ed25519Backend(private_key_path=keypair[0])
 
 
 @pytest.fixture
 def verifier(keypair):
-    from cu.core.ed25519 import Ed25519Backend
+    from contextunity.core.ed25519 import Ed25519Backend
 
     return Ed25519Backend(public_key_path=keypair[1])
 
@@ -191,7 +191,7 @@ class TestDelegationChain:
 
     def test_wrong_key_rejected(self, signer, tmp_path) -> None:
         """Chain signed with different key is rejected."""
-        from cu.core.ed25519 import Ed25519Backend
+        from contextunity.core.ed25519 import Ed25519Backend
 
         # Different verifier keypair
         other_pub = str(tmp_path / "other.pub")

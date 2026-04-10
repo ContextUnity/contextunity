@@ -2,15 +2,16 @@
 set -e
 
 PROTO_DIR="protos"
-OUT_DIR="src/cu/core"
+OUT_DIR="src/contextunity/core"
 
 # Compile all protos directly into the cu.core package root.
 # No separate generated/ directory — all stubs live alongside the code.
 uv run python -m grpc_tools.protoc \
-    --proto_path=$PROTO_DIR \
-    --python_out=$OUT_DIR \
-    --grpc_python_out=$OUT_DIR \
-    $PROTO_DIR/*.proto
+    -Iprotos \
+    --python_out=src/contextunity/core \
+    --pyi_out=src/contextunity/core \
+    --grpc_python_out=src/contextunity/core \
+    protos/*.proto
 
 # Fix imports: protoc generates "import context_unit_pb2" but we need
 # relative imports for proper package structure.

@@ -59,7 +59,7 @@ python -m cu.worker --temporal --modules harvest gardener
 Temporal workflow modules register via `WorkerRegistry`:
 
 ```python
-from cu.worker.core.registry import WorkerRegistry, ModuleConfig
+from contextunity.worker.core.registry import WorkerRegistry, ModuleConfig
 
 registry = WorkerRegistry()
 registry.register(

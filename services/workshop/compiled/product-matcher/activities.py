@@ -1,6 +1,6 @@
 from typing import Any
 
-from cu.core import get_context_unit_logger
+from contextunity.core import get_context_unit_logger
 from temporalio import activity
 
 logger = get_context_unit_logger(__name__)

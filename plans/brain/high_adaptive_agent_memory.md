@@ -132,7 +132,7 @@ async def fetch_and_format_core_memory(
         return ""
 
     try:
-        from cu.router.modules.tools.brain_memory_tools import _get_brain_client
+        from contextunity.router.modules.tools.brain_memory_tools import _get_brain_client
         brain = _get_brain_client()
         facts = await brain.get_user_facts(
             tenant_id=tenant_id,
@@ -293,7 +293,7 @@ async def extract_facts_with_llm(
 
     try:
         # Use Router's LLM infrastructure (via gRPC or direct)
-        from cu.worker.subagents.rlm_tool import call_llm
+        from contextunity.worker.subagents.rlm_tool import call_llm
         response = await call_llm(
             prompt=prompt,
             model=model,
@@ -334,7 +334,7 @@ async def extract_facts_with_llm(
 # In _distill_episodes():
 
 if use_llm:
-    from cu.worker.jobs.distillation import extract_facts_with_llm
+    from contextunity.worker.jobs.distillation import extract_facts_with_llm
     facts_list = await extract_facts_with_llm(episodes=user_episodes)
     facts = {f["key"]: f["value"] for f in facts_list}
     confidences = {f["key"]: f["confidence"] for f in facts_list}
@@ -471,7 +471,7 @@ async def auto_extract_memory(
     )
 
     try:
-        from cu.router.modules.tools.brain_memory_tools import _get_brain_client
+        from contextunity.router.modules.tools.brain_memory_tools import _get_brain_client
 
         # Call lightweight LLM
         response = await _call_extraction_llm(

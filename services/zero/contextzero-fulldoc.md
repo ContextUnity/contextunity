@@ -85,8 +85,8 @@ rules:
 Rules are dynamically parsed into `EntityRule` instances and mounted in `DEFAULT_MASKING_CONFIG`.
 
 ```python
-from cu.zero.masking.defaults import DEFAULT_MASKING_CONFIG
-from cu.zero.proxy import ProxyService
+from contextunity.zero.masking.defaults import DEFAULT_MASKING_CONFIG
+from contextunity.zero.proxy import ProxyService
 
 # Launch the proxy using the YAML-driven defaults
 proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
@@ -97,8 +97,8 @@ proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
 The central orchestrator for privacy operations. Supports per-call rule merging:
 
 ```python
-from cu.zero.proxy import ProxyService, ProxyRequest, DeanonymizeRequest
-from cu.zero.masking import DEFAULT_MASKING_CONFIG, EntityRule
+from contextunity.zero.proxy import ProxyService, ProxyRequest, DeanonymizeRequest
+from contextunity.zero.masking import DEFAULT_MASKING_CONFIG, EntityRule
 
 proxy = ProxyService.create(masking_config=DEFAULT_MASKING_CONFIG)
 
@@ -129,8 +129,8 @@ Projects pass additional rules in the Anonymize `entity_rules` payload field.
 Rules are merged with `DEFAULT_MASKING_CONFIG` when creating a new session:
 
 ```python
-from cu.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
-from cu.core.grpc_utils import create_channel_sync
+from contextunity.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from contextunity.core.grpc_utils import create_channel_sync
 
 channel = create_channel_sync("localhost:50053")
 stub = zero_pb2_grpc.ZeroServiceStub(channel)
@@ -203,7 +203,7 @@ Registered as `privacy_proxy` builtin graph in Router dispatcher:
 
 ```python
 # In Router's dispatcher.py
-from cu.zero.graph import build_zero_graph
+from contextunity.zero.graph import build_zero_graph
 graph_registry.register("privacy_proxy", build_zero_graph, builtin=True)
 ```
 

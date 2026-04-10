@@ -1,7 +1,7 @@
 """Tests for Shield middleware — Router integration."""
 
 import pytest
-from cu.shield.middleware import (
+from contextunity.shield.middleware import (
     MiddlewareConfig,
     ShieldMiddleware,
 )

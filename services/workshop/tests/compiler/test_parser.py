@@ -1,6 +1,6 @@
 import pytest
 
-from cu.workshop.compiler.parser import parse_blueprint
+from contextunity.workshop.compiler.parser import parse_blueprint
 
 VALID_YAML = """
 apiVersion: workshop/v1

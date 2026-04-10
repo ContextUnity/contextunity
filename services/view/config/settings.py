@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import environ
-from cu.core.config import get_core_config
+from contextunity.core.config import get_core_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SRC_DIR = BASE_DIR / "src"
@@ -64,8 +64,8 @@ INSTALLED_APPS = [
     "django_tables2",
     "django_filters",
     # Project apps
-    "cu.view",
-    "cu.view.dashboard",
+    "contextunity.view",
+    "contextunity.view.dashboard",
 ]
 
 SITE_ID = 1
@@ -147,7 +147,7 @@ JAZZMIN_SETTINGS = {
     "site_icon": None,
     "welcome_sign": "Welcome to ContextUnity Admin",
     "copyright": "ContextUnity",
-    "search_model": ["cu.view.Agent"],
+    "search_model": ["contextunity.view.Agent"],
     "user_avatar": None,
     "topmenu_links": [
         {"name": "Dashboard", "url": "dashboard:index", "permissions": ["auth.view_user"]},
@@ -159,9 +159,9 @@ JAZZMIN_SETTINGS = {
     "navigation_expanded": True,
     "hide_apps": [],
     "hide_models": [],
-    "order_with_respect_to": ["cu.view"],
+    "order_with_respect_to": ["contextunity.view"],
     "custom_links": {
-        "cu.view": [
+        "contextunity.view": [
             {
                 "name": "Dashboard",
                 "url": "dashboard:index",
@@ -171,7 +171,7 @@ JAZZMIN_SETTINGS = {
         ]
     },
     "icons": {
-        "cu.view.Agent": "fas fa-robot",
+        "contextunity.view.Agent": "fas fa-robot",
     },
     "default_icon_parents": "fas fa-circle",
     "default_icon_children": "fas fa-circle",
@@ -182,7 +182,7 @@ JAZZMIN_SETTINGS = {
     "show_ui_builder": False,
     "changeform_format": "horizontal_tabs",
     "changeform_format_overrides": {
-        "cu.view.agent": "collapsible",
+        "contextunity.view.agent": "collapsible",
     },
 }
 
@@ -258,7 +258,7 @@ def _discover_or_fallback(
 
     # 2. Redis auto-discovery via cu.core
     try:
-        from cu.core import discover_endpoints
+        from contextunity.core import discover_endpoints
 
         discovered = discover_endpoints(service_type, redis_url=REDIS_URL)
         if discovered:

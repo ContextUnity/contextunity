@@ -7,7 +7,7 @@ from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    path("", include("cu.view.dashboard.urls")),
+    path("", include("contextunity.view.dashboard.urls")),
 ]
 
 if settings.DEBUG:

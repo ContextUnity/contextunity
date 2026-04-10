@@ -6,10 +6,10 @@ Connectors are responsible for fetching raw data from external sources.
 import asyncio
 from typing import AsyncIterator
 
-from cu.core import ContextUnit
+from contextunity.core import ContextUnit
 
-from cu.brain.core.interfaces import BaseConnector
-from cu.brain.core.registry import register_connector
+from contextunity.brain.core.interfaces import BaseConnector
+from contextunity.brain.core.registry import register_connector
 
 
 @register_connector("my_custom_api")
@@ -39,7 +39,7 @@ class MyCustomConnector(BaseConnector):
 
 
 async def main():
-    from cu.brain.core.registry import create_connector
+    from contextunity.brain.core.registry import create_connector
 
     # Instantiate via registry (how the framework does it)
     connector = create_connector("my_custom_api", params={"api_url": "https://api.martinell.ai"})

@@ -6,7 +6,7 @@ Place this file in a directory listed in your settings.toml [plugins].paths
 
 from __future__ import annotations
 
-from cu.router.core.registry import register_agent, register_transformer
+from contextunity.router.core.registry import register_agent, register_transformer
 
 
 @register_agent("custom_research_agent")

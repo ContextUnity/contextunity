@@ -65,7 +65,7 @@ unit = context_unit_pb2.ContextUnit()
 unit.payload.update({"key": "value"})
 
 # ✅ CORRECT
-from cu.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, context_unit_pb2
 
 unit = ContextUnit(
     payload={"key": "value"},
@@ -105,7 +105,7 @@ Every `ContextUnit` MUST have a `provenance` list. This is the "trace bullet" th
 
 ### Key exports
 ```python
-from cu.core.exceptions import (
+from contextunity.core.exceptions import (
     ContextUnityError,      # Base for ALL service errors
     SecurityError,          # Auth/token failures → PERMISSION_DENIED
     StorageError,           # DB errors → UNAVAILABLE
@@ -121,16 +121,16 @@ from cu.core.exceptions import (
 Services define ONLY their base class (no re-exports):
 ```python
 # In cu/brain/core/exceptions.py (entire file):
-from cu.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError
 class ContextbrainError(ContextUnityError): pass
 
-# All shared exceptions import from cu.core directly:
-from cu.core.exceptions import StorageError, grpc_error_handler
+# All shared exceptions import from contextunity.core directly:
+from contextunity.core.exceptions import StorageError, grpc_error_handler
 ```
 
 ### gRPC handler usage
 ```python
-from cu.core.exceptions import grpc_error_handler
+from contextunity.core.exceptions import grpc_error_handler
 
 class BrainService:
     @grpc_error_handler  # Auto-maps errors to gRPC status codes

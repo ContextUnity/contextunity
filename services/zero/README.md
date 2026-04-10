@@ -32,8 +32,8 @@ User Request → cu.zero (PrivacyMiddleware)
 ### Full Pipeline (recommended)
 
 ```python
-from cu.zero import PrivacyMiddleware, ZeroConfig
-from cu.zero.masking import MaskingConfig, EntityRule
+from contextunity.zero import PrivacyMiddleware, ZeroConfig
+from contextunity.zero.masking import MaskingConfig, EntityRule
 
 # Define what PII to detect
 masking_config = MaskingConfig(
@@ -60,8 +60,8 @@ response, ctx = await middleware.process(
 ### Low-Level Anonymizer
 
 ```python
-from cu.zero import Anonymizer
-from cu.zero.masking import MappingStore, MaskingConfig, EntityRule
+from contextunity.zero import Anonymizer
+from contextunity.zero.masking import MappingStore, MaskingConfig, EntityRule
 
 store = MappingStore(session_id="my-session")
 config = MaskingConfig(
@@ -86,7 +86,7 @@ restored = anon.deanonymize(llm_response)
 ### Persona Engine
 
 ```python
-from cu.zero import PersonaEngine, PersonaTemplate
+from contextunity.zero import PersonaEngine, PersonaTemplate
 
 engine = PersonaEngine()
 
@@ -135,8 +135,8 @@ cu.zero runs as a gRPC service (port `50053`). Projects call it via `zero.proto`
 ### Anonymize (with project-specific rules)
 
 ```python
-from cu.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
-from cu.core.grpc_utils import create_channel_sync
+from contextunity.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from contextunity.core.grpc_utils import create_channel_sync
 
 channel = create_channel_sync("localhost:50053")
 stub = zero_pb2_grpc.ZeroServiceStub(channel)
@@ -223,7 +223,7 @@ cu.zero is designed to sit in the cu.router outbound LLM path:
 
 ```python
 # In cu.router graph node:
-from cu.zero import PrivacyMiddleware
+from contextunity.zero import PrivacyMiddleware
 
 middleware = PrivacyMiddleware.from_config()
 

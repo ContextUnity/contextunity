@@ -95,7 +95,7 @@ where the native extension can't be built:
 ```python
 # cu/shield/firewall/validators.py
 try:
-    from cu.shield._shield_rs import check_injection as _check_injection_rs
+    from contextunity.shield._shield_rs import check_injection as _check_injection_rs
     _USE_RUST = True
 except ImportError:
     _USE_RUST = False

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from cu.core import ContextUnit, CotStep, SecurityScopes, UnitMetrics, context_unit_pb2
+from contextunity.core import ContextUnit, CotStep, SecurityScopes, UnitMetrics, context_unit_pb2
 from google.protobuf.struct_pb2 import Struct
 
 

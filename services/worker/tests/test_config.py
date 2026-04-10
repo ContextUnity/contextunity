@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cu.worker.config import WorkerConfig, get_config
+from contextunity.worker.config import WorkerConfig, get_config
 
 
 class TestWorkerConfig:
@@ -27,7 +27,7 @@ class TestWorkerConfig:
         monkeypatch.setenv("WORKER_PORT", "50099")
 
         # Reset singleton so fresh config is created
-        import cu.worker.config as cfg
+        import contextunity.worker.config as cfg
 
         monkeypatch.setattr(cfg, "_config", None)
 
@@ -50,7 +50,7 @@ class TestGetConfig:
     """Test get_config() singleton."""
 
     def test_returns_singleton(self, monkeypatch):
-        import cu.worker.config as cfg
+        import contextunity.worker.config as cfg
 
         monkeypatch.setattr(cfg, "_config", None)
 
@@ -59,7 +59,7 @@ class TestGetConfig:
         assert c1 is c2
 
     def test_reset_creates_new(self, monkeypatch):
-        import cu.worker.config as cfg
+        import contextunity.worker.config as cfg
 
         monkeypatch.setattr(cfg, "_config", None)
 

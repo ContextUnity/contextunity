@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 
 import grpc
-from cu.core import ContextUnit, create_channel, router_pb2_grpc
+from contextunity.core import ContextUnit, create_channel, router_pb2_grpc
 
 
 async def example_execute_dispatcher() -> None:

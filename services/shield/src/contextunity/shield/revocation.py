@@ -1,0 +1,154 @@
+"""Token revocation store — instant token invalidation.
+
+Uses Redis SET for O(1) lookup. Revoked tokens are automatically cleaned up
+after their TTL expires (they'd naturally expire anyway).
+
+This module lives in cu.shield (Pro) because it requires Redis.
+cu.core provides the `revocation_id` field on ContextToken.
+
+Usage:
+    store = RevocationStore(redis_url="redis://localhost:6379/0")
+    await store.revoke("rev-XYZ789", ttl=3600)
+    is_revoked = await store.is_revoked("rev-XYZ789")
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from contextunity.core import get_context_unit_logger
+
+logger = get_context_unit_logger(__name__)
+
+# Redis key prefix for revocation entries
+REVOCATION_KEY_PREFIX = "contextunity:revoked"
+
+
+class RevocationStore:
+    """Redis-backed token revocation store.
+
+    Provides O(1) check for revoked tokens. Entries auto-expire
+    after the token's TTL (no manual cleanup needed).
+
+    Args:
+        redis_url: Redis connection URL.
+        key_prefix: Redis key prefix (default: contextunity:revoked).
+    """
+
+    def __init__(
+        self,
+        *,
+        redis_url: str = "redis://localhost:6379/0",
+        key_prefix: str = REVOCATION_KEY_PREFIX,
+        socket_connect_timeout: int = 5,
+    ) -> None:
+        self._redis_url = redis_url
+        self._key_prefix = key_prefix
+        self._socket_connect_timeout = socket_connect_timeout
+        self._redis = None
+
+    async def _get_redis(self):
+        """Lazy Redis connection."""
+        if self._redis is None:
+            try:
+                import redis.asyncio as aioredis
+            except ImportError:
+                raise ImportError("RevocationStore requires redis[async]. Install with: pip install redis[async]")
+            self._redis = aioredis.from_url(
+                self._redis_url,
+                decode_responses=True,
+                socket_connect_timeout=self._socket_connect_timeout,
+            )
+        return self._redis
+
+    async def revoke(
+        self,
+        revocation_id: str,
+        *,
+        ttl: int = 3600,
+        reason: str = "",
+    ) -> None:
+        """Revoke a token by its revocation_id.
+
+        Args:
+            revocation_id: Token's revocation identifier.
+            ttl: How long to keep the revocation entry (seconds).
+                 Should match or exceed the token's remaining TTL.
+            reason: Human-readable reason for revocation (audit).
+        """
+        r = await self._get_redis()
+        key = f"{self._key_prefix}:{revocation_id}"
+        await r.set(key, reason or "revoked", ex=ttl)
+        logger.info(
+            "Token revoked: %s (ttl=%ds, reason=%s)",
+            revocation_id,
+            ttl,
+            reason or "unspecified",
+        )
+
+    async def is_revoked(self, revocation_id: str) -> bool:
+        """Check if a token is revoked.
+
+        O(1) Redis GET — safe to call on every request.
+
+        Args:
+            revocation_id: Token's revocation identifier.
+
+        Returns:
+            True if revoked, False otherwise.
+        """
+        if not revocation_id:
+            return False
+        r = await self._get_redis()
+        key = f"{self._key_prefix}:{revocation_id}"
+        return await r.exists(key) > 0
+
+    async def revoke_batch(
+        self,
+        revocation_ids: list[str],
+        *,
+        ttl: int = 3600,
+        reason: str = "",
+    ) -> int:
+        """Revoke multiple tokens at once.
+
+        Args:
+            revocation_ids: List of revocation identifiers.
+            ttl: TTL for all entries.
+            reason: Shared reason for all revocations.
+
+        Returns:
+            Number of tokens revoked.
+        """
+        if not revocation_ids:
+            return 0
+        r = await self._get_redis()
+        pipe = r.pipeline()
+        for rev_id in revocation_ids:
+            key = f"{self._key_prefix}:{rev_id}"
+            pipe.set(key, reason or "revoked", ex=ttl)
+        await pipe.execute()
+        logger.info(
+            "Batch revoked %d tokens (reason=%s)",
+            len(revocation_ids),
+            reason or "unspecified",
+        )
+        return len(revocation_ids)
+
+    async def get_reason(self, revocation_id: str) -> Optional[str]:
+        """Get revocation reason (for audit).
+
+        Returns None if not revoked.
+        """
+        r = await self._get_redis()
+        key = f"{self._key_prefix}:{revocation_id}"
+        return await r.get(key)
+
+    async def close(self) -> None:
+        """Close Redis connection."""
+        if self._redis:
+            await self._redis.aclose()
+            self._redis = None
+
+
+__all__ = ["RevocationStore", "REVOCATION_KEY_PREFIX"]

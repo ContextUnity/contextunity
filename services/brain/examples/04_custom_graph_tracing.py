@@ -15,8 +15,8 @@ Run:
 
 import asyncio
 
-from cu.brain.cortex.state import AgentState, InputState, OutputState
-from cu.brain.modules.observability import get_langfuse_callbacks, retrieval_span
+from contextunity.brain.cortex.state import AgentState, InputState, OutputState
+from contextunity.brain.modules.observability import get_langfuse_callbacks, retrieval_span
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 
@@ -31,7 +31,7 @@ def build_example_custom_graph():
             # Simulate analysis
             analysis = {
                 "intent": "question" if "?" in query else "statement",
-                "topic": "cu.router" if "cu.router" in query else "general",
+                "topic": "contextunity.router" if "contextunity.router" in query else "general",
                 "complexity": "high" if len(query) > 50 else "low",
             }
 
@@ -54,10 +54,10 @@ def build_example_custom_graph():
             analysis = state.get("query_analysis", {})
 
             docs = []
-            if analysis.get("topic") == "cu.router":
+            if analysis.get("topic") == "contextunity.router":
                 docs = [
                     {
-                        "content": "cu.router is a modular LangGraph-powered agent framework for RAG applications.",
+                        "content": "contextunity.router is a modular LangGraph-powered agent framework for RAG applications.",
                         "source": "documentation",
                         "relevance": 0.95,
                     },
@@ -208,7 +208,7 @@ async def run_streaming_example():
 
 
 if __name__ == "__main__":
-    print("cu.router Custom Graph Tracing Example")
+    print("contextunity.router Custom Graph Tracing Example")
     print("=" * 50)
 
     # Run the main example

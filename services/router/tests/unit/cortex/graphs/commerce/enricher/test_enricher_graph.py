@@ -1,6 +1,6 @@
 import pytest
 
-from cu.router.cortex.graphs.commerce.enricher import build_enricher_graph
+from contextunity.router.cortex.graphs.commerce.enricher import build_enricher_graph
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ async def test_enricher_graph_execution_mocked(graph):
     mock_llm = AsyncMock()
 
     async def mock_generate(req):
-        from cu.router.modules.models.types import ModelResponse, ProviderInfo
+        from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
 
         sys_text = req.system.lower()
 
@@ -71,10 +71,13 @@ async def test_enricher_graph_execution_mocked(graph):
 
     with (
         patch(
-            "cu.router.service.stream_executors.get_stream_executor_manager",
+            "contextunity.router.service.stream_executors.get_stream_executor_manager",
             return_value=mock_manager,
         ),
-        patch("cu.router.modules.models.registry.model_registry.create_llm", return_value=mock_llm),
+        patch(
+            "contextunity.router.modules.models.registry.model_registry.create_llm",
+            return_value=mock_llm,
+        ),
     ):
         initial_state = {
             "tenant_id": "test_tenant",

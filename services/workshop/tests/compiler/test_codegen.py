@@ -1,5 +1,5 @@
-from cu.workshop.compiler.codegen import generate_code
-from cu.workshop.compiler.parser import parse_blueprint
+from contextunity.workshop.compiler.codegen import generate_code
+from contextunity.workshop.compiler.parser import parse_blueprint
 
 VALID_YAML = """
 apiVersion: workshop/v1

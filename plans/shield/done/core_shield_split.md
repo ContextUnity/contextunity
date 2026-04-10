@@ -62,9 +62,9 @@ def get_signing_backend(config: SharedSecurityConfig) -> SigningBackend | None:
     if not config.enabled:
         return None
 
-    # Try importing from cu.shield (Pro)
+    # Try importing from contextunity.shield (Pro)
     try:
-        from cu.shield.signing import create_backend
+        from contextunity.shield.signing import create_backend
         return create_backend(config)
     except ImportError:
         import logging
@@ -105,7 +105,7 @@ cu/shield/ (PRIVATE/PRO)
 ## Migration Steps
 
 ### Phase 1: Core cleanup (day 1)
-1. Remove HmacBackend from cu.core/signing.py
+1. Remove HmacBackend from contextunity.core/signing.py
 2. Keep only: SigningBackend Protocol + SignedPayload + get_signing_backend()
 3. Update token_utils: backend=None → unsigned mode (no signature)
 4. Set security.enabled=False by default

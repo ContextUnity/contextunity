@@ -18,7 +18,7 @@ Projects specify their own `fallback_keys` array when defining an LLM node in th
 If a project omits `fallback_keys`, the graph will normally fail if the primary model errors out. However, Router administrators can configure `CU_ROUTER_ALLOW_GLOBAL_FALLBACK=true` along with `CU_ROUTER_FALLBACK_LLMS`. This creates a global safety net that intercepts failures using the Router's own baseline models.
 
 ```python
-from cu.router.modules.models import model_registry
+from contextunity.router.modules.models import model_registry
 
 model = model_registry.get_llm_with_fallback(
     key="openai/gpt-5-mini",

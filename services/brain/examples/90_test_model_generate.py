@@ -13,15 +13,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from cu.brain.modules.models.registry import model_registry
-from cu.brain.modules.models.types import (
+from contextunity.brain.modules.models.registry import model_registry
+from contextunity.brain.modules.models.types import (
     FinalTextEvent,
     ModelRequest,
     TextDeltaEvent,
     TextPart,
 )
 
-from cu.brain.core.config import Config
+from contextunity.brain.core.config import Config
 
 
 async def main() -> None:

@@ -123,7 +123,7 @@ class DispatcherState(TypedDict):
 
 **API**:
 ```python
-from cu.router.modules.tools import (
+from contextunity.router.modules.tools import (
     register_tool,
     discover_all_tools,
     get_tool,
@@ -143,7 +143,7 @@ from cu.router.modules.tools import (
 
 **API**:
 ```python
-from cu.router import get_dispatcher_service
+from contextunity.router import get_dispatcher_service
 
 service = get_dispatcher_service()
 result = await service.invoke(messages, session_id, platform)
@@ -159,7 +159,7 @@ result = await service.invoke(messages, session_id, platform)
 
 **Usage**:
 ```python
-from cu.router import invoke_dispatcher, stream_dispatcher
+from contextunity.router import invoke_dispatcher, stream_dispatcher
 
 result = await invoke_dispatcher(
     messages=[{"role": "user", "content": "..."}],
@@ -214,7 +214,7 @@ All requests/responses use ContextUnit:
 
 **Example**:
 ```python
-from cu.core import ContextUnit, SecurityScopes
+from contextunity.core import ContextUnit, SecurityScopes
 
 unit = ContextUnit(
     payload={...},
@@ -261,7 +261,7 @@ The dispatcher automatically discovers tools from:
 ### Tool Registration
 
 ```python
-from cu.router.modules.tools import register_tool
+from contextunity.router.modules.tools import register_tool
 from langchain_core.tools import tool
 
 @tool

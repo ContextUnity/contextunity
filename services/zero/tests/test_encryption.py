@@ -1,7 +1,7 @@
 """Tests for EphemeralAES256Backend — RAM-only AES-256-GCM encryption."""
 
 import pytest
-from cu.zero.masking.encryption import (
+from contextunity.zero.masking.encryption import (
     EphemeralAES256Backend,
     FernetBackend,
     PlaintextBackend,

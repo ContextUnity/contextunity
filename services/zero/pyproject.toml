@@ -36,10 +36,10 @@ dev = [
 ]
 
 [project.scripts]
-contextzero = "cu.zero.cli:app"
+contextzero = "contextunity.zero.cli:app"
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cu"]
+packages = ["src/contextunity"]

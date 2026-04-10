@@ -1,8 +1,8 @@
 """Tests for MappingStore — encrypted PII ↔ token storage."""
 
 import pytest
-from cu.zero.masking.encryption import FernetBackend
-from cu.zero.masking.store import MappingStore
+from contextunity.zero.masking.encryption import FernetBackend
+from contextunity.zero.masking.store import MappingStore
 
 
 @pytest.fixture

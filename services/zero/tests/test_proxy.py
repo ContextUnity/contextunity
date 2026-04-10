@@ -1,9 +1,9 @@
 """Tests for ProxyService — standalone privacy proxy."""
 
 import pytest
-from cu.zero.config import ZeroConfig
-from cu.zero.masking import EntityRule, MaskingConfig
-from cu.zero.proxy import DeanonymizeRequest, ProxyRequest, ProxyResponse, ProxyService
+from contextunity.zero.config import ZeroConfig
+from contextunity.zero.masking import EntityRule, MaskingConfig
+from contextunity.zero.proxy import DeanonymizeRequest, ProxyRequest, ProxyResponse, ProxyService
 
 
 def _make_proxy(persona_enabled: bool = False) -> ProxyService:

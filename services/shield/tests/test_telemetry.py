@@ -1,6 +1,6 @@
 """Tests for telemetry — OpenTelemetry integration (no-op mode)."""
 
-from cu.shield.telemetry import (
+from contextunity.shield.telemetry import (
     InstrumentedShield,
     record_security_event,
     set_shield_attributes,
@@ -37,7 +37,7 @@ class TestInstrumentedShield:
     """InstrumentedShield wrapper."""
 
     def test_check_delegates_to_shield(self):
-        from cu.shield.firewall import Shield
+        from contextunity.shield.firewall import Shield
 
         shield = Shield()
         instrumented = InstrumentedShield(shield)
@@ -46,7 +46,7 @@ class TestInstrumentedShield:
         assert result.allowed
 
     def test_check_detects_injection(self):
-        from cu.shield.firewall import Shield
+        from contextunity.shield.firewall import Shield
 
         shield = Shield()
         instrumented = InstrumentedShield(shield)

@@ -130,7 +130,7 @@ rlm = [
 ]
 
 [project.scripts]
-contextrouter = "cu.router.cli.app:main"
+contextrouter = "contextunity.router.cli.app:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -140,7 +140,7 @@ build-backend = "hatchling.build"
 # rlms is on PyPI — no git overrides needed
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cu"]
+packages = ["src/contextunity"]
 
 [tool.ruff]
 target-version = "py313"

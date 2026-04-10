@@ -1,7 +1,7 @@
 """Tests for RAG context security validator."""
 
 import pytest
-from cu.shield.firewall.rag import RAGContextValidator
+from contextunity.shield.firewall.rag import RAGContextValidator
 
 
 class TestRAGContextCheck:

@@ -2,7 +2,7 @@
 
 import json
 
-from cu.shield.audit import (
+from contextunity.shield.audit import (
     AuditEvent,
     AuditEventType,
     AuditTrail,

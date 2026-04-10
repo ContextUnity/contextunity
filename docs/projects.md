@@ -73,7 +73,7 @@ class ChatConfig(AppConfig):
     name = "chat"
     def ready(self):
         import chat.tools  # Loads @federated_tool definitions
-        from cu.core.sdk.bootstrap import bootstrap_django
+        from contextunity.core.sdk.bootstrap import bootstrap_django
         bootstrap_django()
 ```
 
@@ -93,8 +93,8 @@ The `import chat.tools` line ensures that Python evaluates your tool modules, tr
 
 ```python
 # chat/tools.py
-from cu.core.sdk.tools import federated_tool
-from cu.core.sdk import FederatedToolCallContext
+from contextunity.core.sdk.tools import federated_tool
+from contextunity.core.sdk import FederatedToolCallContext
 
 @federated_tool("patient_sql_tool")
 async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> dict:
@@ -138,8 +138,8 @@ The manifest-driven pattern is the canonical integration:
 3. **SDK bootstrap** handles everything automatically (`bootstrap_django` or `bootstrap_standalone`).
 
 ```python
-from cu.core.sdk.tools import federated_tool
-from cu.core.sdk import FederatedToolCallContext
+from contextunity.core.sdk.tools import federated_tool
+from contextunity.core.sdk import FederatedToolCallContext
 
 @federated_tool("my_sql_tool")
 async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
@@ -153,7 +153,7 @@ async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
 For per-request calls to the Router (chat dispatch, agent execution), never manually open gRPC channels or mint tokens. Use the SDK clients (`SyncRouterClient` or `AsyncRouterClient`) which automatically handle metadata, token minting, and tracing headers:
 
 ```python
-from cu.core.sdk.clients.router import SyncRouterClient
+from contextunity.core.sdk.clients.router import SyncRouterClient
 
 def call_ai(messages: list, user_id: str):
     # The client automatically mints a short-lived ContextToken,
@@ -170,7 +170,7 @@ def call_ai(messages: list, user_id: str):
 ### Pattern C: Brain SDK (Knowledge Store)
 
 ```python
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 
 brain = BrainClient(host="localhost:50051")
 
@@ -242,10 +242,10 @@ cu-projects/<name>/
 | API keys only in Router's `.env` | Project API keys go in **project's** `.env` — synced to Shield at startup |
 | `rlm_api_key` in gRPC payload | **Never pass keys in payloads.** Router resolves from Shield → env fallback |
 | `dict(response.payload)` | Use `MessageToDict(response.payload)` |
-| `from cu.core.sdk import BrainClient` | Use `from cu.core import BrainClient` |
+| `from contextunity.core.sdk import BrainClient` | Use `from contextunity.core import BrainClient` |
 | `timeout=60` for dispatch | Use **120–180s** for multi-iteration ReAct agents |
 | `tool:*` wildcard in production | Use specific `tool:execute_my_sql` — wildcard logs a warning |
-| `from cu.router import ...` in project | Projects MUST NOT import router internals — use gRPC + manifest |
+| `from contextunity.router import ...` in project | Projects MUST NOT import router internals — use gRPC + manifest |
 | `cu.core` as main dep | Use optional `ai` extra — project works without AI |
 | `grpc.insecure_channel()` directly | Use `create_channel_sync()` from `cu.core.grpc_utils` — TLS-aware |
 

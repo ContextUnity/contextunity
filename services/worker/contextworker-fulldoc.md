@@ -114,7 +114,7 @@ All requests use ContextUnit protocol for provenance tracking.
 Temporal workflow modules register via the `WorkerRegistry`:
 
 ```python
-from cu.worker.core.registry import WorkerRegistry, ModuleConfig
+from contextunity.worker.core.registry import WorkerRegistry, ModuleConfig
 
 registry = WorkerRegistry()
 
@@ -155,7 +155,7 @@ The sub-agent framework provides execution with logical isolation and Brain reco
 > ⚠️ **Note:** Current isolation is **logical only** (via Redis prefixes and DB schemas). Strict runtime sandboxing (e.g., gVisor, containers) is a **planned feature** and not yet implemented. Do not execute untrusted code in this version.
 
 ```python
-from cu.worker.subagents.executor import SubAgentExecutor
+from contextunity.worker.subagents.executor import SubAgentExecutor
 
 executor = SubAgentExecutor(
     brain_endpoint="localhost:50051",
@@ -221,7 +221,7 @@ python -m cu.worker.schedules delete my-schedule-id
 ### Programmatic API
 
 ```python
-from cu.worker.schedules import (
+from contextunity.worker.schedules import (
     create_schedule,
     list_schedules,
     pause_schedule,
@@ -256,7 +256,7 @@ await create_schedule(client, config, tenant_id="myproject")
 ### Config Class
 
 ```python
-from cu.worker.config import WorkerConfig
+from contextunity.worker.config import WorkerConfig
 
 config = WorkerConfig()
 # config.temporal_host, config.temporal_namespace, config.brain_endpoint, config.worker_port

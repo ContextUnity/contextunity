@@ -130,8 +130,8 @@ def discover_all_tools() -> list[BaseTool]:
 
     # Discover MCP tools (NEW - follows same pattern)
     try:
-        from cu.router.modules.tools.mcp_discovery import discover_mcp_tools
-        from cu.router.core import get_core_config
+        from contextunity.router.modules.tools.mcp_discovery import discover_mcp_tools
+        from contextunity.router.core import get_core_config
 
         config = get_core_config()
         if hasattr(config, "mcp") and config.mcp.enabled:
@@ -382,8 +382,8 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
 ```python
 # cu/router/modules/tools/rate_limiter.py
 
-from cu.router.modules.providers.redis import RedisProvider
-from cu.router.modules.providers.rate_limiter import RateLimiter
+from contextunity.router.modules.providers.redis import RedisProvider
+from contextunity.router.modules.providers.rate_limiter import RateLimiter
 import time
 
 class ToolRateLimiter:
@@ -438,7 +438,7 @@ class ToolRateLimiter:
 # cu/router/cortex/graphs/dispatcher_agent/builder.py
 
 import asyncio
-from cu.router.modules.tools.metadata import get_tool_metadata
+from contextunity.router.modules.tools.metadata import get_tool_metadata
 
 async def execute_tool_with_timeout(
     tool: BaseTool,
@@ -491,7 +491,7 @@ async def execute_tool_with_timeout(
 
 from contextlib import contextmanager
 from typing import Any, Generator
-from cu.core import ContextUnit
+from contextunity.core import ContextUnit
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 

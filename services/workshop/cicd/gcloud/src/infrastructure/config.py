@@ -51,7 +51,7 @@ class Config:
         )
         # Note: GEMINI_MODEL is not set at deploy time - the code uses its own default
         self.artifact_registry_repo = config.get("artifact_registry_repo") or os.getenv(
-            "ARTIFACT_REGISTRY_REPO", "cu.router-repo"
+            "ARTIFACT_REGISTRY_REPO", "contextunity.router-repo"
         )
 
         # VPC configuration
@@ -103,16 +103,16 @@ class Config:
 
         # Service names (configurable)
         self.api_service_name = config.get("api_service_name") or os.getenv(
-            "API_SERVICE_NAME", "cu.router-api"
+            "API_SERVICE_NAME", "contextunity.router-api"
         )
         self.frontend_service_name = config.get("frontend_service_name") or os.getenv(
-            "FRONTEND_SERVICE_NAME", "cu.router-frontend"
+            "FRONTEND_SERVICE_NAME", "contextunity.router-frontend"
         )
         self.api_sa_id = config.get("api_sa_id") or os.getenv(
-            "API_SA_ID", "cu.router-api-sa"
+            "API_SA_ID", "contextunity.router-api-sa"
         )
         self.frontend_sa_id = config.get("frontend_sa_id") or os.getenv(
-            "FRONTEND_SA_ID", "cu.router-front-sa"
+            "FRONTEND_SA_ID", "contextunity.router-front-sa"
         )
 
         # Environment variables for Cloud Run services

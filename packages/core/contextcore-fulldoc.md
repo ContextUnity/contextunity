@@ -110,7 +110,7 @@ The atomic unit of data exchange. Every piece of data flowing through ContextUni
 ### Structure
 
 ```python
-from cu.core import ContextUnit, SecurityScopes, UnitMetrics
+from contextunity.core import ContextUnit, SecurityScopes, UnitMetrics
 from uuid import uuid4
 
 unit = ContextUnit(
@@ -164,7 +164,7 @@ The `payload` dict carries operation-specific data. This unifies the protocol ac
 Capability-based access control tokens.
 
 ```python
-from cu.core import ContextToken, TokenBuilder
+from contextunity.core import ContextToken, TokenBuilder
 
 # Create token with permissions
 token = ContextToken(
@@ -225,7 +225,7 @@ Defined in `cu.core.permissions.Permissions`:
 #### Dynamic Builders
 
 ```python
-from cu.core.permissions import Permissions
+from contextunity.core.permissions import Permissions
 
 Permissions.tool("sql")            # "tool:sql"
 Permissions.tool("sql", "read")    # "tool:sql:read"
@@ -236,7 +236,7 @@ Permissions.service("brain", "read") # "brain:read"
 #### Access Checking Helpers
 
 ```python
-from cu.core.permissions import (
+from contextunity.core.permissions import (
     has_tool_access, has_graph_access,
     extract_tool_names, check_tool_scope,
 )
@@ -256,7 +256,7 @@ check_tool_scope(perms, "sql", "write")             # "safe" | "confirm" | "deny
 All authorization decisions go through a single `authorize()` function:
 
 ```python
-from cu.core.authz import authorize, get_auth_context, VerifiedAuthContext
+from contextunity.core.authz import authorize, get_auth_context, VerifiedAuthContext
 
 # In gRPC handler — get verified context from interceptor
 auth_ctx = get_auth_context()
@@ -286,7 +286,7 @@ Base interceptor class used by every gRPC service. Maps RPC methods
 to required permissions and creates `VerifiedAuthContext`:
 
 ```python
-from cu.core.security import ServicePermissionInterceptor
+from contextunity.core.security import ServicePermissionInterceptor
 
 class BrainPermissionInterceptor(ServicePermissionInterceptor):
     def __init__(self, *, shield_url: str = ""):
@@ -313,7 +313,7 @@ RPC is added to `.proto` but missing from `RPC_PERMISSION_MAP`.
 Centralized token extraction and forwarding for cross-service calls:
 
 ```python
-from cu.core import (
+from contextunity.core import (
     extract_token_from_grpc_metadata,
     create_grpc_metadata_with_token,
     extract_token_from_http_request,
@@ -359,7 +359,7 @@ Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
 7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for cu.view observability
 
 ```python
-from cu.core.sdk.prompt_integrity import (
+from contextunity.core.sdk.prompt_integrity import (
     compute_prompt_version,  # SHA-256[:8] → "a1b2c3d4"
     sign_prompt,             # HMAC sign → "kid.payload.signature"
     verify_prompt,           # Constant-time HMAC verify → bool
@@ -415,11 +415,11 @@ uv run python -m cu.core.cli.admin sync-policy /path/to/contextunity.project.yam
 Redis-based service registration and discovery:
 
 ```python
-from cu.core import register_service, discover_services, ServiceInfo
+from contextunity.core import register_service, discover_services, ServiceInfo
 
 # Register on startup (auto-heartbeat every TTL/2)
 await register_service(
-    service="cu.brain",
+    service="contextunity.brain",
     port=50051,
     tenant_ids=["traverse", "pony"],
     redis_url="redis://localhost:6379",
@@ -427,7 +427,7 @@ await register_service(
 
 # Discover running instances
 instances: list[ServiceInfo] = discover_services(
-    service="cu.brain",
+    service="contextunity.brain",
     redis_url="redis://localhost:6379",
 )
 ```
@@ -439,7 +439,7 @@ instances: list[ServiceInfo] = discover_services(
 Unified error codes with gRPC status code mapping:
 
 ```python
-from cu.core import (
+from contextunity.core import (
     ContextUnityError,       # Base for all errors
     ConfigurationError,      # Bad config
     RetrievalError,          # Search/RAG failures
@@ -535,7 +535,7 @@ service WorkerService {
 Common settings validated with Pydantic.
 
 ```python
-from cu.core import SharedConfig, LogLevel, load_shared_config_from_env
+from contextunity.core import SharedConfig, LogLevel, load_shared_config_from_env
 
 # Load from environment
 config = load_shared_config_from_env()
@@ -581,7 +581,7 @@ Security is always on — no toggle needed. Backend is auto-detected from enviro
 Structured logging with automatic secret redaction.
 
 ```python
-from cu.core import setup_logging, get_context_unit_logger, load_shared_config_from_env
+from contextunity.core import setup_logging, get_context_unit_logger, load_shared_config_from_env
 
 # Setup at application start
 config = load_shared_config_from_env()
@@ -594,7 +594,7 @@ logger = get_context_unit_logger(__name__)
 logger.info("Processing request", unit=context_unit)
 
 # Safe logging of sensitive data
-from cu.core import safe_log_value
+from contextunity.core import safe_log_value
 logger.info("User data: %s", safe_log_value(user_data))
 ```
 
@@ -605,7 +605,7 @@ logger.info("User data: %s", safe_log_value(user_data))
 Abstract interfaces for data transformers.
 
 ```python
-from cu.core.interfaces import BaseTransformer, Transformer
+from contextunity.core.interfaces import BaseTransformer, Transformer
 
 class MyTransformer(Transformer):
     name = "my_transformer"

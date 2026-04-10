@@ -287,7 +287,7 @@ Usage:
 # In each closed-source service startup:
 
 # cu/shield/__main__.py
-from cu.shield.licensing.verifier import verify_license
+from contextunity.shield.licensing.verifier import verify_license
 
 def main():
     license_data = verify_license()  # exit(1) if invalid

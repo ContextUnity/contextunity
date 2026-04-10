@@ -18,7 +18,7 @@ All ContextUnity components use `BrainClient` from `cu.core` to access Brain. **
 ## Quick Start
 
 ```python
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 
 # Initialize client — reads CU_BRAIN_GRPC_URL + GRPC_TLS_ENABLED from env
 client = BrainClient()
@@ -111,7 +111,7 @@ facts = await client.get_user_facts(
 
 ### Traces (agent execution logging)
 ```python
-from cu.core.sdk.clients.brain.traces import TraceEntry
+from contextunity.core.sdk.clients.brain.traces import TraceEntry
 
 await client.log_trace(
     tenant_id="tenant_123",
@@ -169,7 +169,7 @@ await client.upsert_dealer_product(
 
 ```python
 import grpc
-from cu.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError
 
 try:
     results = await client.search(tenant_id, query_text="...")

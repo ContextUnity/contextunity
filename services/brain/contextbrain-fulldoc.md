@@ -178,7 +178,7 @@ service BrainService {
 ### Python Client
 
 ```python
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 
 client = BrainClient(host="localhost:50051")
 
@@ -206,7 +206,7 @@ Brain uses structured error codes for gRPC responses:
 #### Using Error Decorators
 
 ```python
-from cu.brain.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from contextunity.brain.core.exceptions import grpc_error_handler, grpc_stream_error_handler
 
 # For unary methods
 @grpc_error_handler
@@ -284,7 +284,7 @@ Handlers use `validate_token_for_read/write()` which delegates to
 the canonical `authorize()` engine from `cu.core.authz`:
 
 ```python
-from cu.brain.service.helpers import validate_token_for_read
+from contextunity.brain.service.helpers import validate_token_for_read
 
 async def Search(self, request, context):
     token = validate_token_for_read(context, params.tenant_id)
@@ -345,7 +345,7 @@ Redis stays entirely in Router for compute state:
 ### Pipeline Configuration
 
 ```python
-from cu.brain.ingestion import IngestPipeline
+from contextunity.brain.ingestion import IngestPipeline
 
 pipeline = IngestPipeline(
     source="file:///path/to/docs",
@@ -405,7 +405,7 @@ Query text → sha256 hash → cache key
 ### Usage
 
 ```python
-from cu.brain.service.embedders import get_embedding_cache
+from contextunity.brain.service.embedders import get_embedding_cache
 
 cache = get_embedding_cache()
 print(cache.stats)  # {'hits': 45, 'misses': 5, 'hit_rate': '90%', ...}
@@ -436,7 +436,7 @@ Documents are automatically classified against 12 predefined labels:
 Custom labels can be provided:
 
 ```python
-from cu.brain.service.nlp import NLPEnricher
+from contextunity.brain.service.nlp import NLPEnricher
 
 enricher = NLPEnricher(category_labels=["finance", "healthcare", "legal"])
 result = enricher.enrich("Patient records must comply with HIPAA regulations.")
@@ -491,7 +491,7 @@ Taxonomy definitions are stored in Brain and synced from Commerce:
 mise run taxonomy_sync
 
 # Direct Python
-from cu.brain.storage.postgres import TaxonomyStore
+from contextunity.brain.storage.postgres import TaxonomyStore
 store = TaxonomyStore(connection)
 await store.sync_from_yaml("metadata/taxonomy.yaml")
 ```
@@ -525,7 +525,7 @@ REDIS_URL="redis://localhost:6379/0"  # Optional, fallback: in-memory cache
 ### Config Class
 
 ```python
-from cu.brain.core import get_core_config
+from contextunity.brain.core import get_core_config
 
 config = get_core_config()
 # Access: config.database_url, config.port, config.postgres.vector_dim
@@ -556,7 +556,7 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY . .
 RUN pip install -e ".[all]"
-CMD ["python", "-m", "cu.brain"]
+CMD ["python", "-m", "contextunity.brain"]
 ```
 
 ---
@@ -571,7 +571,7 @@ mise run db_shell
 uv run python -m cu.brain.ingest --source file://docs/
 
 # Test search
-uv run python -c "from cu.brain import search; print(search('query'))"
+uv run python -c "from contextunity.brain import search; print(search('query'))"
 ```
 
 ---
@@ -627,7 +627,7 @@ uv run pytest --cov=cu.brain
 
 ```python
 # Router uses BrainProvider
-from cu.router.modules.providers.storage import BrainProvider
+from contextunity.router.modules.providers.storage import BrainProvider
 brain = BrainProvider(config)
 results = await brain.search(query)
 ```
@@ -636,7 +636,7 @@ results = await brain.search(query)
 
 ```python
 # Commerce syncs taxonomy
-from cu.commerce.management.commands import taxonomy_sync
+from contextunity.commerce.management.commands import taxonomy_sync
 # Pushes YAML definitions to Brain
 ```
 
@@ -837,7 +837,7 @@ Priority: `CU_BRAIN_CONFIG_PATH` > `CU_BRAIN_ASSETS_PATH` > package default
 ### Short imports
 
 ```python
-from cu.brain.modules.ingestion.rag import (
+from contextunity.brain.modules.ingestion.rag import (
     load_config,
     get_assets_paths,
     preprocess_to_clean_text,
@@ -854,7 +854,7 @@ from cu.brain.modules.ingestion.rag import (
 ### Programmatic usage
 
 ```python
-from cu.router.modules.ingestion.rag import load_config, preprocess_to_clean_text
+from contextunity.router.modules.ingestion.rag import load_config, preprocess_to_clean_text
 
 cfg = load_config()
 preprocess_to_clean_text(config=cfg, only_types=["book", "video"], overwrite=True)

@@ -1,5 +1,5 @@
 import pytest
-from cu.core.manifest import ContextUnityMigrationOverlay, ContextUnityProject
+from contextunity.core.manifest import ContextUnityMigrationOverlay, ContextUnityProject
 from pydantic import ValidationError
 
 

@@ -74,7 +74,7 @@ cu.core/
 ### ContextUnit — The Atomic Unit
 
 ```python
-from cu.core import ContextUnit, SecurityScopes, UnitMetrics
+from contextunity.core import ContextUnit, SecurityScopes, UnitMetrics
 from uuid import uuid4
 
 unit = ContextUnit(
@@ -91,7 +91,7 @@ unit = ContextUnit(
 ### ContextToken — Access Control (SPOT for Identity)
 
 ```python
-from cu.core import ContextToken, SecurityScopes
+from contextunity.core import ContextToken, SecurityScopes
 
 token = ContextToken(
     token_id="token_123",
@@ -108,7 +108,7 @@ if token.can_read(unit.security):
 ### Centralized Logging
 
 ```python
-from cu.core import setup_logging, get_context_unit_logger, SharedConfig
+from contextunity.core import setup_logging, get_context_unit_logger, SharedConfig
 
 config = SharedConfig(service_name="my-service")
 setup_logging(config=config)
@@ -120,7 +120,7 @@ logger.info("Processing request", unit=context_unit)  # trace_id auto-included
 ### gRPC Client
 
 ```python
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 
 client = BrainClient(host="localhost:50051")
 
@@ -211,7 +211,7 @@ Capability-based access tokens with:
 Hierarchical permission format: `{domain}:{action}[:{resource}]`
 
 ```python
-from cu.core.permissions import Permissions, has_registration_access
+from contextunity.core.permissions import Permissions, has_registration_access
 
 # Static constants
 Permissions.BRAIN_READ         # "brain:read"

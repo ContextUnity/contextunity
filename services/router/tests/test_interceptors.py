@@ -10,10 +10,10 @@ Key tests:
 
 from __future__ import annotations
 
-import cu.core.router_pb2 as router_pb2
-from cu.core.permissions import Permissions
+import contextunity.core.router_pb2 as router_pb2
+from contextunity.core.permissions import Permissions
 
-from cu.router.service.interceptors import (
+from contextunity.router.service.interceptors import (
     RPC_PERMISSION_MAP,
     RouterPermissionInterceptor,
 )

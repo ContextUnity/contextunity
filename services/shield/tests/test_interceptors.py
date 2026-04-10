@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import cu.core.shield_pb2 as shield_pb2
-from cu.core.permissions import Permissions
-from cu.shield.service.interceptors import RPC_PERMISSION_MAP, ShieldPermissionInterceptor
+import contextunity.core.shield_pb2 as shield_pb2
+from contextunity.core.permissions import Permissions
+from contextunity.shield.service.interceptors import RPC_PERMISSION_MAP, ShieldPermissionInterceptor
 
 
 def _get_proto_rpc_names() -> set[str]:

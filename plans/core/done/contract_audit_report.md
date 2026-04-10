@@ -28,7 +28,7 @@ Comprehensive audit of all 8 ContextUnity services:
 
 ### 🟡 Warning: shield_pb2 and zero_pb2 Not in Root
 
-~~Shield and zero protos only exist in `cu/core/generated/` (not root).~~ **RESOLVED**: `generated/` directory removed. All 8 services now compile directly to `cu/core/` root. Single import path: `from cu.core import X_pb2_grpc`.
+~~Shield and zero protos only exist in `cu/core/generated/` (not root).~~ **RESOLVED**: `generated/` directory removed. All 8 services now compile directly to `cu/core/` root. Single import path: `from contextunity.core import X_pb2_grpc`.
 
 ### ✅ Shield.check() API Verified
 
@@ -107,4 +107,4 @@ All `__all__` exports are importable for:
 1. **Add shield_pb2 / zero_pb2 to root exports** when services mature (currently generated-only, which is fine)
 2. **Run contract tests in CI** — they catch exactly the kind of stale-stub bugs that are hard to detect otherwise
 3. **Add compile_protos.sh to CI pre-test step** to ensure stubs are always up to date
-4. **Add admin_pb2 to root exports and compile_protos.sh** — ContextView already implements AdminService (9 of 18 RPCs), but `admin_pb2_grpc` is only in `generated/`. Adding it to root exports (like brain/router/commerce/worker) would make `from cu.core import admin_pb2_grpc` work and eliminate the fallback import logic in `cu/view/service/server.py`
+4. **Add admin_pb2 to root exports and compile_protos.sh** — ContextView already implements AdminService (9 of 18 RPCs), but `admin_pb2_grpc` is only in `generated/`. Adding it to root exports (like brain/router/commerce/worker) would make `from contextunity.core import admin_pb2_grpc` work and eliminate the fallback import logic in `cu/view/service/server.py`

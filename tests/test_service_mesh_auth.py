@@ -23,10 +23,10 @@ from unittest.mock import AsyncMock
 
 import grpc
 import pytest
-from cu.core import ContextToken
-from cu.core.security import ServicePermissionInterceptor
-from cu.core.signing import HmacBackend
-from cu.core.token_utils import serialize_token
+from contextunity.core import ContextToken
+from contextunity.core.security import ServicePermissionInterceptor
+from contextunity.core.signing import HmacBackend
+from contextunity.core.token_utils import serialize_token
 
 # ── Shared test signing backend ──────────────────────────────
 
@@ -102,7 +102,7 @@ def _interceptor() -> ServicePermissionInterceptor:
 @pytest.fixture(autouse=True)
 def _set_project_secret(monkeypatch):
     """Set project_secret so the interceptor can verify tokens."""
-    from cu.core.config import get_core_config
+    from contextunity.core.config import get_core_config
 
     config = get_core_config()
     monkeypatch.setattr(config.security, "project_secret", TEST_PROJECT_SECRET)
@@ -246,7 +246,7 @@ class TestCrossServiceScenarios:
     async def test_router_to_brain_search(self):
         """Router → Brain: Search with brain:read token."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import (
+        from contextunity.brain.service.interceptors import (
             BrainPermissionInterceptor,
         )
 
@@ -263,7 +263,7 @@ class TestCrossServiceScenarios:
     async def test_router_to_brain_ingest(self):
         """Router → Brain: IngestDocument with brain:write token."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import (
+        from contextunity.brain.service.interceptors import (
             BrainPermissionInterceptor,
         )
 
@@ -280,7 +280,7 @@ class TestCrossServiceScenarios:
     async def test_router_to_brain_log_trace(self):
         """Router → Brain: LogTrace with trace:write token."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import (
+        from contextunity.brain.service.interceptors import (
             BrainPermissionInterceptor,
         )
 
@@ -297,7 +297,7 @@ class TestCrossServiceScenarios:
     async def test_view_to_brain_read_only(self):
         """View → Brain: Read-only token can read, cannot write."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import (
+        from contextunity.brain.service.interceptors import (
             BrainPermissionInterceptor,
         )
 
@@ -320,7 +320,7 @@ class TestCrossServiceScenarios:
     async def test_zero_brain_minimal_token(self):
         """Zero → Brain: Only trace:write, cannot read brain."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import (
+        from contextunity.brain.service.interceptors import (
             BrainPermissionInterceptor,
         )
 
@@ -342,7 +342,7 @@ class TestCrossServiceScenarios:
     @pytest.mark.asyncio
     async def test_router_to_zero_anonymize(self):
         """Router → Zero: zero:* wildcard allows Anonymize."""
-        from cu.zero.service.interceptors import ZeroPermissionInterceptor
+        from contextunity.zero.service.interceptors import ZeroPermissionInterceptor
 
         interceptor = ZeroPermissionInterceptor()
         token = ContextToken(
@@ -356,7 +356,7 @@ class TestCrossServiceScenarios:
     @pytest.mark.asyncio
     async def test_router_to_zero_deanonymize(self):
         """Router → Zero: zero:* wildcard allows Deanonymize."""
-        from cu.zero.service.interceptors import ZeroPermissionInterceptor
+        from contextunity.zero.service.interceptors import ZeroPermissionInterceptor
 
         interceptor = ZeroPermissionInterceptor()
         token = ContextToken(
@@ -370,7 +370,7 @@ class TestCrossServiceScenarios:
     @pytest.mark.asyncio
     async def test_nszu_to_router_execute(self):
         """TenantA → Router: router:execute allows ExecuteDispatcher."""
-        from cu.router.service.interceptors import (
+        from contextunity.router.service.interceptors import (
             RouterPermissionInterceptor,
         )
 
@@ -386,7 +386,7 @@ class TestCrossServiceScenarios:
     @pytest.mark.asyncio
     async def test_nszu_to_router_register_manifest(self):
         """TenantA → Router: tools:register allows RegisterManifest."""
-        from cu.router.service.interceptors import (
+        from contextunity.router.service.interceptors import (
             RouterPermissionInterceptor,
         )
 
@@ -402,7 +402,7 @@ class TestCrossServiceScenarios:
     @pytest.mark.asyncio
     async def test_worker_execute_workflow(self):
         """Any client → Worker: worker:execute allows StartWorkflow."""
-        from cu.worker.interceptors import WorkerPermissionInterceptor
+        from contextunity.worker.interceptors import WorkerPermissionInterceptor
 
         interceptor = WorkerPermissionInterceptor()
         token = ContextToken(
@@ -416,7 +416,7 @@ class TestCrossServiceScenarios:
     @pytest.mark.asyncio
     async def test_worker_read_only_cannot_execute(self):
         """worker:read token cannot StartWorkflow (requires worker:execute)."""
-        from cu.worker.interceptors import WorkerPermissionInterceptor
+        from contextunity.worker.interceptors import WorkerPermissionInterceptor
 
         interceptor = WorkerPermissionInterceptor()
         token = ContextToken(
@@ -442,7 +442,7 @@ class TestServiceTokenPermissions:
 
     def test_router_brain_token_covers_all_calls(self):
         """Router's brain token must cover Search, IngestDocument, LogTrace, etc."""
-        from cu.router.core.brain_token import get_brain_service_token
+        from contextunity.router.core.brain_token import get_brain_service_token
 
         token = get_brain_service_token()
         assert "brain:read" in token.permissions
@@ -454,7 +454,7 @@ class TestServiceTokenPermissions:
     def test_view_brain_token_is_read_only(self):
         """View's brain token must NOT have write permissions."""
         contextview = pytest.importorskip("contextview")  # noqa: F841
-        from cu.view.core.brain_token import get_brain_service_token
+        from contextunity.view.core.brain_token import get_brain_service_token
 
         token = get_brain_service_token()
         assert "brain:read" in token.permissions
@@ -464,7 +464,7 @@ class TestServiceTokenPermissions:
 
     def test_zero_brain_token_is_minimal(self):
         """Zero's brain token should only have trace:write."""
-        from cu.zero.brain_token import get_brain_service_token
+        from contextunity.zero.brain_token import get_brain_service_token
 
         token = get_brain_service_token()
         assert "trace:write" in token.permissions
@@ -474,7 +474,7 @@ class TestServiceTokenPermissions:
 
     def test_worker_brain_token_has_write_access(self):
         """Worker's brain token needs write access for batch jobs."""
-        from cu.worker.core.brain_token import get_brain_service_token
+        from contextunity.worker.core.brain_token import get_brain_service_token
 
         token = get_brain_service_token()
         assert "brain:read" in token.permissions
@@ -484,7 +484,7 @@ class TestServiceTokenPermissions:
     def test_commerce_brain_token_covers_sync(self):
         """Commerce's brain token needs read/write for product sync."""
         pytest.importorskip("contextcommerce")
-        from cu.commerce.core.brain_token import get_brain_service_token
+        from contextunity.commerce.core.brain_token import get_brain_service_token
 
         token = get_brain_service_token()
         assert "brain:read" in token.permissions

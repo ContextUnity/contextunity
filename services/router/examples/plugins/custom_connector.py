@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cu.router.core.registry import register_connector
+from contextunity.router.core.registry import register_connector
 
 
 @register_connector("custom_api")

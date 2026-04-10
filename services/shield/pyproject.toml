@@ -37,10 +37,10 @@ dev = [
 ]
 
 [project.scripts]
-contextshield = "cu.shield.cli:app"
+contextshield = "contextunity.shield.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cu"]
+packages = ["src/contextunity"]
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }

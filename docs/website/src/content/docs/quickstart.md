@@ -76,8 +76,8 @@ uv run python -m contextrouter
 Once Brain and Router are running, connect from any Python script:
 
 ```python
-from cu.core import ContextUnit, create_channel_sync
-from cu.core import router_pb2, router_pb2_grpc
+from contextunity.core import ContextUnit, create_channel_sync
+from contextunity.core import router_pb2, router_pb2_grpc
 
 # Connect to Router
 channel = create_channel_sync("localhost:50052")

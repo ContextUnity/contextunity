@@ -1,8 +1,8 @@
 """Tests for PolicyEngine."""
 
 import pytest
-from cu.core.tokens import ContextToken
-from cu.shield.policy import (
+from contextunity.core.tokens import ContextToken
+from contextunity.shield.policy import (
     ContextCondition,
     OperationCondition,
     PermissionCondition,

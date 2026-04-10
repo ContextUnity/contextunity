@@ -44,7 +44,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["ruff>=0.4.0", "pytest>=9.0.0", "pytest-django>=4.9.0"]
-ai = ["cu.core"]
+ai = ["contextunity.core"]
 
 [build-system]
 requires = ["setuptools>=61.0"]
@@ -275,7 +275,7 @@ class ChatConfig(AppConfig):
             return
 
         from django.conf import settings
-        from cu.core.sdk.bootstrap import register_and_start
+        from contextunity.core.sdk.bootstrap import register_and_start
         from .prompts import SYSTEM_PROMPT
         
         # In a real app with tools, define a tool_handler here
@@ -347,7 +347,7 @@ def chat_send(request):
 
     try:
         user_id = str(request.user.id) if request.user.is_authenticated else "anonymous"
-        from cu.core.sdk.clients.router import SyncRouterClient
+        from contextunity.core.sdk.clients.router import SyncRouterClient
         with SyncRouterClient() as client:
             res, _ = client.execute_agent(
                 graph_name="$TENANT_ID",

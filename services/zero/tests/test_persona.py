@@ -1,7 +1,7 @@
 """Tests for the Persona Engine."""
 
 import pytest
-from cu.zero.persona import (
+from contextunity.zero.persona import (
     BUILTIN_TEMPLATES,
     Persona,
     PersonaEngine,

@@ -5,8 +5,8 @@ cu.router allows using individual modules without running the full LangGraph age
 
 import asyncio
 
-from cu.router.core.config import get_core_config
-from cu.router.modules.retrieval import RetrievalPipeline
+from contextunity.router.core.config import get_core_config
+from contextunity.router.modules.retrieval import RetrievalPipeline
 
 
 async def main():

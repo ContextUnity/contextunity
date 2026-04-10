@@ -1,6 +1,6 @@
 """Tests for compliance checker."""
 
-from cu.shield.compliance import (
+from contextunity.shield.compliance import (
     ComplianceChecker,
     ComplianceReport,
     ComplianceStandard,
@@ -67,9 +67,9 @@ class TestComplianceChecker:
 
     def test_encryption_key_configured(self, monkeypatch):
         monkeypatch.setenv("SHIELD_ENCRYPTION_KEY", "test-key")
-        from cu.core.config import load_shared_config_from_env
+        from contextunity.core.config import load_shared_config_from_env
 
-        monkeypatch.setattr("cu.core.config.get_core_config", load_shared_config_from_env)
+        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
         checker = ComplianceChecker(standards=["gdpr"])
         report = checker.check()
         enc_finding = next(
@@ -81,9 +81,9 @@ class TestComplianceChecker:
 
     def test_signing_enabled(self, monkeypatch):
         monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret")
-        from cu.core.config import load_shared_config_from_env
+        from contextunity.core.config import load_shared_config_from_env
 
-        monkeypatch.setattr("cu.core.config.get_core_config", load_shared_config_from_env)
+        monkeypatch.setattr("contextunity.core.config.get_core_config", load_shared_config_from_env)
         checker = ComplianceChecker(standards=["soc2"])
         report = checker.check()
         sign_finding = next(

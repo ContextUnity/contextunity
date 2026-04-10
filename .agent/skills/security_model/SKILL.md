@@ -58,9 +58,9 @@ Each layer operates **independently**. Bypassing one does NOT bypass the others.
 
 ```python
 import time
-from cu.core.tokens import ContextToken
-from cu.core.permissions import Permissions
-from cu.core.sdk.identity import get_tenant_id, get_project_id
+from contextunity.core.tokens import ContextToken
+from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.identity import get_tenant_id, get_project_id
 
 # Service token (machine-to-machine)
 token = ContextToken(
@@ -97,7 +97,7 @@ token = ContextToken(
 
 ```python
 # Identity comes from manifest, NOT env
-from cu.core.sdk.identity import get_tenant_id, get_project_id
+from contextunity.core.sdk.identity import get_tenant_id, get_project_id
 
 config = ProjectBootstrapConfig.from_env(manifest_path="contextunity.project.yaml")
 register_and_start(config=config, tool_handler=my_handler)
@@ -108,9 +108,9 @@ register_and_start(config=config, tool_handler=my_handler)
 
 ```python
 import time
-from cu.core.tokens import ContextToken
-from cu.core.permissions import Permissions
-from cu.core.sdk.identity import get_tenant_id, get_project_id
+from contextunity.core.tokens import ContextToken
+from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.identity import get_tenant_id, get_project_id
 
 token = ContextToken(
     token_id=f"{get_project_id()}-service",
@@ -128,7 +128,7 @@ token = ContextToken(
 ### ✅ Channel Creation
 
 ```python
-from cu.core.grpc_utils import create_channel_sync
+from contextunity.core.grpc_utils import create_channel_sync
 channel = create_channel_sync(router_url)  # TLS-aware via GRPC_TLS_ENABLED
 ```
 

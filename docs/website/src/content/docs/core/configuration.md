@@ -8,7 +8,7 @@ cu.core uses Pydantic `BaseModel` as the configuration contract. Values are load
 ## SharedConfig
 
 ```python
-from cu.core.config import SharedConfig, load_shared_config_from_env
+from contextunity.core.config import SharedConfig, load_shared_config_from_env
 
 config = load_shared_config_from_env()
 ```

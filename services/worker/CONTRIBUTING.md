@@ -124,7 +124,7 @@ class MyAgent(BaseAgent):
     async def poll_for_work(self) -> list:
         """Query for pending items."""
         # Import domain models here to avoid circular imports
-        from cu.commerce.models import PendingItem
+        from contextunity.commerce.models import PendingItem
 
         return await PendingItem.objects.filter(
             status="pending"
@@ -157,7 +157,7 @@ def _load_agents():
 python -m cu.worker --agents myagent
 
 # Verify registration
-python -c "from cu.worker.registry import list_agents; print(list_agents())"
+python -c "from contextunity.worker.registry import list_agents; print(list_agents())"
 ```
 
 ---
@@ -194,7 +194,7 @@ class MyWorkflowResult:
 async def fetch_items(item_ids: list[str]) -> list[dict]:
     """Activity: Fetch items from database."""
     # Activities can have side effects (DB, HTTP, etc.)
-    from cu.commerce.models import Item
+    from contextunity.commerce.models import Item
     return await Item.objects.filter(id__in=item_ids).values()
 
 
@@ -319,7 +319,7 @@ python -m cu.worker.schedules create --tenant-id myproject
 
 # Or create individually
 python -c "
-from cu.worker.schedules import create_schedule, ScheduleConfig
+from contextunity.worker.schedules import create_schedule, ScheduleConfig
 import asyncio
 
 config = ScheduleConfig(
@@ -366,7 +366,7 @@ python -m cu.worker.schedules trigger my-schedule
 All gRPC communication uses ContextUnit:
 
 ```python
-from cu.core import ContextUnit
+from contextunity.core import ContextUnit
 
 unit = ContextUnit(
     payload={"workflow_type": "harvest", "supplier_code": "..."},
@@ -383,7 +383,7 @@ All settings via `WorkerConfig` from `config.py`:
 host = os.environ.get("TEMPORAL_HOST")
 
 # ✅ CORRECT
-from cu.worker.config import WorkerConfig
+from contextunity.worker.config import WorkerConfig
 config = WorkerConfig()
 host = config.temporal_host
 ```

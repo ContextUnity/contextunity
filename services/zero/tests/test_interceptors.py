@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from cu.core.permissions import (
+from contextunity.core.permissions import (
     NAMESPACE_PROFILES,
     Permissions,
     expand_permissions,
 )
-from cu.core.security import check_permission
-from cu.core.security.interceptors import _extract_rpc_name
-from cu.zero.service.interceptors import (
+from contextunity.core.security import check_permission
+from contextunity.core.security.interceptors import _extract_rpc_name
+from contextunity.zero.service.interceptors import (
     RPC_PERMISSION_MAP,
     ZeroPermissionInterceptor,
 )
@@ -127,7 +127,7 @@ class TestCheckZeroPermission:
     """Test the permission check helper."""
 
     def test_direct_permission_allowed(self):
-        from cu.core import ContextToken
+        from contextunity.core import ContextToken
 
         token = ContextToken(
             token_id="t1",
@@ -138,7 +138,7 @@ class TestCheckZeroPermission:
 
     def test_inherited_permission_allowed(self):
         """zero:anonymize should grant zero:deanonymize via inheritance."""
-        from cu.core import ContextToken
+        from contextunity.core import ContextToken
 
         token = ContextToken(
             token_id="t2",
@@ -148,7 +148,7 @@ class TestCheckZeroPermission:
         assert result is None
 
     def test_missing_permission_denied(self):
-        from cu.core import ContextToken
+        from contextunity.core import ContextToken
 
         token = ContextToken(
             token_id="t3",
@@ -175,7 +175,7 @@ class TestZeroPermissionInterceptor:
 
 def _get_proto_rpc_names() -> set[str]:
     """Extract all RPC method names from ZeroService descriptor."""
-    import cu.core.zero_pb2 as zero_pb2
+    import contextunity.core.zero_pb2 as zero_pb2
 
     service = zero_pb2.DESCRIPTOR.services_by_name.get("ZeroService")
     if service is None:

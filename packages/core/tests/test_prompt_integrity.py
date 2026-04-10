@@ -1,8 +1,8 @@
 """Tests for cu.core.prompt_integrity — signing and content-addressable versioning."""
 
 import pytest
-from cu.core.sdk.prompt_integrity import compute_prompt_version, sign_prompt, verify_prompt
-from cu.core.signing import HmacBackend
+from contextunity.core.sdk.prompt_integrity import compute_prompt_version, sign_prompt, verify_prompt
+from contextunity.core.signing import HmacBackend
 
 
 @pytest.fixture

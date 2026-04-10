@@ -5,7 +5,7 @@ This script demonstrates how to initialize the agent and stream events from it.
 
 import asyncio
 
-from cu.router.cortex import stream_agent
+from contextunity.router.cortex import stream_agent
 
 
 async def main():

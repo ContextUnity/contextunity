@@ -4,7 +4,7 @@ This conformance test scans the cu.router codebase and **fails** if any
 Python file outside `core/config/` reads `os.environ` or `os.getenv` directly.
 
 All configuration must flow through the Config system:
-  - `from cu.router.core import get_core_config`
+  - `from contextunity.router.core import get_core_config`
   - `get_core_config().section.field`
 
 The ONLY permitted files are:
@@ -125,7 +125,7 @@ def test_no_direct_os_environ_usage():
             "All configuration must go through get_core_config().\n"
             "Only core/config/base.py is allowed to access os.environ.\n\n"
             "Violations:\n" + "\n".join(all_violations) + "\n\n"
-            "Fix: Replace with `from cu.router.core import get_core_config`\n"
+            "Fix: Replace with `from contextunity.router.core import get_core_config`\n"
             "     then use `get_core_config().section.field`\n"
         )
         raise AssertionError(msg)

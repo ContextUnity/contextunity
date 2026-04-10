@@ -1,7 +1,7 @@
 """Tests for encryption backends."""
 
 import pytest
-from cu.zero.masking.encryption import FernetBackend, PlaintextBackend
+from contextunity.zero.masking.encryption import FernetBackend, PlaintextBackend
 
 
 class TestFernetBackend:

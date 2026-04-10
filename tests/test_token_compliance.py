@@ -454,7 +454,7 @@ class TestRPCPermissionMapCompleteness:
     def test_brain_rpc_map_covers_implemented_rpcs(self):
         """Brain RPC map must cover all RPCs the service actually implements."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import RPC_PERMISSION_MAP
+        from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP
 
         mapped_rpcs = set(RPC_PERMISSION_MAP.keys())
         # The map must not be empty
@@ -466,7 +466,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_router_rpc_map_covers_all_known_rpcs(self):
         """Router RPC map must cover all known Router RPCs."""
-        from cu.router.service.interceptors import RPC_PERMISSION_MAP
+        from contextunity.router.service.interceptors import RPC_PERMISSION_MAP
 
         expected = {
             "ExecuteAgent",
@@ -482,7 +482,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_worker_rpc_map_covers_all_known_rpcs(self):
         """Worker RPC map must cover all known Worker RPCs."""
-        from cu.worker.interceptors import RPC_PERMISSION_MAP
+        from contextunity.worker.interceptors import RPC_PERMISSION_MAP
 
         expected = {"StartWorkflow", "GetTaskStatus", "ExecuteCode"}
         mapped = set(RPC_PERMISSION_MAP.keys())
@@ -491,7 +491,7 @@ class TestRPCPermissionMapCompleteness:
 
     def test_zero_rpc_map_covers_all_known_rpcs(self):
         """Zero RPC map must cover all known Zero RPCs."""
-        from cu.zero.service.interceptors import RPC_PERMISSION_MAP
+        from contextunity.zero.service.interceptors import RPC_PERMISSION_MAP
 
         expected = {
             "Anonymize",
@@ -508,10 +508,10 @@ class TestRPCPermissionMapCompleteness:
     def test_all_rpc_maps_have_valid_permissions(self):
         """All RPC permission values must be non-empty and namespaced."""
         pytest.importorskip("contextbrain")
-        from cu.brain.service.interceptors import RPC_PERMISSION_MAP as brain_map
-        from cu.router.service.interceptors import RPC_PERMISSION_MAP as router_map
-        from cu.worker.interceptors import RPC_PERMISSION_MAP as worker_map
-        from cu.zero.service.interceptors import RPC_PERMISSION_MAP as zero_map
+        from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP as brain_map
+        from contextunity.router.service.interceptors import RPC_PERMISSION_MAP as router_map
+        from contextunity.worker.interceptors import RPC_PERMISSION_MAP as worker_map
+        from contextunity.zero.service.interceptors import RPC_PERMISSION_MAP as zero_map
 
         for label, rpc_map in [
             ("Brain", brain_map),

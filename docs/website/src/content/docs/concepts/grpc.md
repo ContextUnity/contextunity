@@ -181,8 +181,8 @@ service AdminService {
 ## Connecting to Services
 
 ```python
-from cu.core import create_channel_sync
-from cu.core import brain_pb2_grpc, router_pb2_grpc, worker_pb2_grpc
+from contextunity.core import create_channel_sync
+from contextunity.core import brain_pb2_grpc, router_pb2_grpc, worker_pb2_grpc
 
 # Create channels
 brain_channel = create_channel_sync("localhost:50051")

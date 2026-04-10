@@ -415,7 +415,7 @@ def trigger_job(request, job_key):
         return JsonResponse({"status": "completed", "result": result})
 
     # Temporal workflow trigger
-    from cu.core import WorkerClient
+    from contextunity.core import WorkerClient
     worker = WorkerClient()
     workflow_id = await worker.start_workflow(
         workflow_name=job["workflow"],
@@ -586,7 +586,7 @@ class ContextTokenMiddleware:
         User.profile stores: allowed_tenants, permissions
         SuperAdmin (is_superuser=True) gets empty allowed_tenants.
         """
-        from cu.core import TokenBuilder
+        from contextunity.core import TokenBuilder
 
         builder = TokenBuilder()
         if user.is_superuser:

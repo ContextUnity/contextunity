@@ -7,7 +7,7 @@ import logging
 from uuid import uuid4
 
 import pytest
-from cu.core import (
+from contextunity.core import (
     ContextUnit,
     LogLevel,
     SharedConfig,
@@ -223,7 +223,7 @@ class TestContextUnitFormatter:
 
     def test_json_format(self) -> None:
         """Test JSON formatter."""
-        from cu.core.logging import ContextUnitFormatter
+        from contextunity.core.logging import ContextUnitFormatter
 
         formatter = ContextUnitFormatter(json_format=True)
         record = logging.LogRecord(
@@ -246,7 +246,7 @@ class TestContextUnitFormatter:
 
     def test_plain_format(self) -> None:
         """Test plain text formatter."""
-        from cu.core.logging import ContextUnitFormatter
+        from contextunity.core.logging import ContextUnitFormatter
 
         formatter = ContextUnitFormatter(json_format=False)
         record = logging.LogRecord(

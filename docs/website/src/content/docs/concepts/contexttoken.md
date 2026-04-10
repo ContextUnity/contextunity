@@ -10,7 +10,7 @@ description: Capability-based authorization tokens for zero-trust inter-service 
 `ContextToken` is a frozen dataclass:
 
 ```python
-from cu.core.tokens import ContextToken
+from contextunity.core.tokens import ContextToken
 
 @dataclass(frozen=True)
 class ContextToken:
@@ -29,7 +29,7 @@ class ContextToken:
 Tokens are created via `TokenBuilder.mint_root()`:
 
 ```python
-from cu.core.tokens import TokenBuilder
+from contextunity.core.tokens import TokenBuilder
 
 builder = TokenBuilder()
 

@@ -53,7 +53,7 @@ Every delegation MUST define:
 
 ```
 ❌ BAD:  "Research how auth works"
-✅ GOOD: "Find all files importing from cu.core.tokens.
+✅ GOOD: "Find all files importing from contextunity.core.tokens.
          Return: list of (file_path, imported_names, usage_context).
          Stop after scanning services/ directory."
 ```

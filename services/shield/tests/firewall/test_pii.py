@@ -1,8 +1,8 @@
 """Tests for PIIValidator — PII detection in prompts."""
 
 import pytest
-from cu.shield.firewall.pii import PIIValidator
-from cu.shield.firewall.validators import Severity
+from contextunity.shield.firewall.pii import PIIValidator
+from contextunity.shield.firewall.validators import Severity
 
 
 class TestPatternDetection:

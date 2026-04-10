@@ -1,9 +1,9 @@
 """Tests for PrivacyMiddleware — the Router integration layer."""
 
 import pytest
-from cu.zero.config import ZeroConfig
-from cu.zero.masking import EntityRule, MaskingConfig
-from cu.zero.middleware import PrivacyMiddleware
+from contextunity.zero.config import ZeroConfig
+from contextunity.zero.masking import EntityRule, MaskingConfig
+from contextunity.zero.middleware import PrivacyMiddleware
 
 
 class TestPrivacyMiddlewareSync:

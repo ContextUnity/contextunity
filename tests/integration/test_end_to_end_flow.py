@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from cu.core import ContextToken, ContextUnit
+from contextunity.core import ContextToken, ContextUnit
 
 
 @pytest.mark.integration
@@ -15,7 +15,7 @@ async def test_router_to_worker_to_brain_flow(
     test_trace_id: str,
 ):
     """Test complete flow: Router → Worker → Brain."""
-    from cu.core import BrainClient, WorkerClient
+    from contextunity.core import BrainClient, WorkerClient
 
     worker_url = os.getenv("CU_WORKER_GRPC_URL", "localhost:50052")
     worker_client = WorkerClient(host=worker_url, mode="grpc", token=test_token)
@@ -64,7 +64,7 @@ async def test_gardener_flow_with_trace(
     test_trace_id: str,
 ):
     """Test Gardener flow: Router → Brain (get products) → Brain (update enrichment)."""
-    from cu.core import BrainClient
+    from contextunity.core import BrainClient
 
     brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
@@ -99,7 +99,7 @@ async def test_subagent_step_recording(
     test_trace_id: str,
 ):
     """Test that sub-agent steps are recorded with correct trace_id."""
-    from cu.core import BrainClient
+    from contextunity.core import BrainClient
 
     brain_url = os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051")
     client = BrainClient(host=brain_url, mode="grpc", token=test_token)
@@ -128,7 +128,7 @@ async def test_subagent_step_recording(
 @pytest.mark.asyncio
 async def test_error_propagation_with_trace(test_trace_id: str):
     """Test that errors preserve trace_id for debugging."""
-    from cu.core import ContextUnit
+    from contextunity.core import ContextUnit
 
     error_unit = ContextUnit(
         payload={

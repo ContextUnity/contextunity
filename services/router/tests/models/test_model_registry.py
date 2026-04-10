@@ -4,10 +4,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from cu.router.core.config import Config
-from cu.router.modules.models.base import BaseModel
-from cu.router.modules.models.registry import ModelRegistry
-from cu.router.modules.models.types import (
+from contextunity.router.core.config import Config
+from contextunity.router.modules.models.base import BaseModel
+from contextunity.router.modules.models.registry import ModelRegistry
+from contextunity.router.modules.models.types import (
     FinalTextEvent,
     ModelCapabilities,
     ModelRequest,

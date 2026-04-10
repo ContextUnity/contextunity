@@ -6,12 +6,12 @@ Place this file in a directory listed in your settings.toml [plugins].paths
 
 from __future__ import annotations
 
-from cu.brain.cortex.state import AgentState, InputState, OutputState
-from cu.brain.modules.observability import get_langfuse_callbacks, retrieval_span
+from contextunity.brain.cortex.state import AgentState, InputState, OutputState
+from contextunity.brain.modules.observability import get_langfuse_callbacks, retrieval_span
 from langchain_core.messages import HumanMessage
 from langgraph.graph import END, START, StateGraph
 
-from cu.brain.core.registry import register_graph
+from contextunity.brain.core.registry import register_graph
 
 
 @register_graph("simple_echo_graph")
@@ -129,7 +129,7 @@ def build_traced_custom_graph():
         ) as span_ctx:
             # Your custom retrieval logic here
             state["retrieved_docs"] = [
-                {"content": "cu.router is a modular RAG framework", "title": "About"},
+                {"content": "contextunity.router is a modular RAG framework", "title": "About"},
                 {"content": "Built with LangGraph for orchestration", "title": "Architecture"},
                 {"content": "Supports custom graphs and plugins", "title": "Extensibility"},
             ]

@@ -27,7 +27,7 @@ Think of it as the **"Mind"** that processes requests, delegates memory to Brain
 All data flowing through cu.router uses the **ContextUnit** protocol from [cu.core](https://github.com/ContextUnity/cu.core):
 
 ```python
-from cu.core import ContextUnit, ContextToken
+from contextunity.core import ContextUnit, ContextToken
 
 unit = ContextUnit(
     payload={"query": "What is RAG?"},
@@ -48,7 +48,7 @@ Every transformation adds to the provenance chain, enabling full traceability.
 All LLM usage goes through the central registry with automatic fallback:
 
 ```python
-from cu.router.modules.models import model_registry
+from contextunity.router.modules.models import model_registry
 
 model = model_registry.get_llm_with_fallback(
     key="openai/gpt-5-mini",
@@ -115,7 +115,7 @@ cu.router is the orchestration layer that connects all ContextUnity services:
 cu.router delegates all memory operations to **cu.brain** via the `BrainProvider`:
 
 ```python
-from cu.router.modules.providers.storage import BrainProvider
+from contextunity.router.modules.providers.storage import BrainProvider
 
 brain = BrainProvider(config)
 results = await brain.search("product taxonomy", limit=10)
@@ -148,7 +148,7 @@ Set your mode via `BRAIN_MODE=local` or `BRAIN_MODE=grpc`.
 ## Quick Start
 
 ```python
-from cu.router.cortex import stream_agent
+from contextunity.router.cortex import stream_agent
 
 async for event in stream_agent(
     messages=[{"role": "user", "content": "How does RAG work?"}],

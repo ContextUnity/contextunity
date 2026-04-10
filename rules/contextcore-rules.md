@@ -25,7 +25,7 @@ ContextCore is the "source of truth" for the entire ecosystem. It defines the Sh
 ### SDK First (Recommended)
 ```python
 # ✅ CORRECT: Use SDK for common operations
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 
 client = BrainClient(host="localhost:50051")
 results = await client.search(tenant_id="abc", query_text="test")
@@ -35,7 +35,7 @@ await client.upsert_news_item(tenant_id="abc", url="...", headline="...")
 ### Direct gRPC (Only when SDK doesn't support)
 ```python
 # ⚠️ ONLY if SDK lacks the method - then add it to SDK!
-from cu.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextunity.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
 
 unit = ContextUnit(
     payload={"tenant_id": "abc", "custom_field": "value"},
@@ -97,7 +97,7 @@ All services MUST use the unified exception hierarchy from `contextcore.exceptio
 
 ### Base Class
 ```python
-from cu.core.exceptions import ContextUnityError  # Base for ALL service errors
+from contextunity.core.exceptions import ContextUnityError  # Base for ALL service errors
 ```
 
 ### Hierarchy
@@ -123,16 +123,16 @@ ContextUnityError           ← base for everything
 Services define ONLY their base class — no re-exports of shared exceptions:
 ```python
 # cu/brain/core/exceptions.py — ENTIRE file:
-from cu.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError
 class ContextbrainError(ContextUnityError): pass
 
-# All other exceptions import from cu.core directly:
-from cu.core.exceptions import StorageError, grpc_error_handler
+# All other exceptions import from contextunity.core directly:
+from contextunity.core.exceptions import StorageError, grpc_error_handler
 ```
 
-### gRPC Error Handlers (from cu.core)
+### gRPC Error Handlers (from contextunity.core)
 ```python
-from cu.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
 
 @grpc_error_handler        # For unary RPCs
 async def MyMethod(self, request, context): ...

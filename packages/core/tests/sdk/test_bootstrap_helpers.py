@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-from cu.core.sdk.bootstrap.helpers import (
+from contextunity.core.sdk.bootstrap.helpers import (
     _build_prompt_map,
     _find_manifest_path,
 )
@@ -16,14 +16,14 @@ from cu.core.sdk.bootstrap.helpers import (
 
 class TestFindManifestPath:
     def test_explicit_hint_wins(self):
-        import cu.core.config as core_config
+        import contextunity.core.config as core_config
 
         core_config._core_config = None
         result = _find_manifest_path("/some/explicit/path.yaml")
         assert result == "/some/explicit/path.yaml"
 
     def test_env_var_second(self, monkeypatch):
-        import cu.core.config as core_config
+        import contextunity.core.config as core_config
 
         core_config._core_config = None
         monkeypatch.setenv("CU_MANIFEST_PATH", "/env/manifest.yaml")
@@ -31,7 +31,7 @@ class TestFindManifestPath:
         assert result == "/env/manifest.yaml"
 
     def test_walks_up_cwd(self, tmp_path, monkeypatch):
-        import cu.core.config as core_config
+        import contextunity.core.config as core_config
 
         core_config._core_config = None
         manifest = tmp_path / "contextunity.project.yaml"
@@ -46,7 +46,7 @@ class TestFindManifestPath:
         assert result == str(manifest)
 
     def test_default_fallback(self, tmp_path, monkeypatch):
-        import cu.core.config as core_config
+        import contextunity.core.config as core_config
 
         core_config._core_config = None
         monkeypatch.chdir(tmp_path)
@@ -148,7 +148,7 @@ class TestBuildPromptMap:
 
 # helpers.py does `_bootstrap_api.register_and_start(...)` where _bootstrap_api
 # is imported from `.api`. We patch the function on that module object.
-_PATCH_TARGET = "cu.core.sdk.bootstrap.helpers._bootstrap_api.register_and_start"
+_PATCH_TARGET = "contextunity.core.sdk.bootstrap.helpers._bootstrap_api.register_and_start"
 
 
 # ── bootstrap_standalone ──
@@ -157,7 +157,7 @@ _PATCH_TARGET = "cu.core.sdk.bootstrap.helpers._bootstrap_api.register_and_start
 class TestBootstrapStandalone:
     def test_runs_once(self, monkeypatch, tmp_path):
         """Double-checked locking should ensure single execution."""
-        import cu.core.sdk.bootstrap.helpers as helpers_mod
+        import contextunity.core.sdk.bootstrap.helpers as helpers_mod
 
         helpers_mod._BOOTSTRAPPED = False
         monkeypatch.setenv("CU_MANIFEST_PATH", str(tmp_path / "m.yaml"))

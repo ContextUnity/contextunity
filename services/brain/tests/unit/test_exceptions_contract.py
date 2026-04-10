@@ -4,14 +4,14 @@ Verifies that:
 1. ContextbrainError inherits from ContextUnityError (centralized hierarchy)
 2. All error subclasses have stable error codes
 3. ErrorRegistry contains expected base codes
-4. gRPC error handlers are importable from cu.core
+4. gRPC error handlers are importable from contextunity.core
 """
 
 from __future__ import annotations
 
-from cu.core.exceptions import ContextUnityError, error_registry
+from contextunity.core.exceptions import ContextUnityError, error_registry
 
-from cu.brain.core.exceptions import ContextbrainError
+from contextunity.brain.core.exceptions import ContextbrainError
 
 
 def test_cu_brain_error_inherits_from_core() -> None:
@@ -42,8 +42,8 @@ def test_error_registry_contains_base_codes() -> None:
 
 
 def test_grpc_handlers_importable() -> None:
-    """gRPC error handlers must be importable from cu.core."""
-    from cu.core.exceptions import grpc_error_handler, grpc_stream_error_handler
+    """gRPC error handlers must be importable from contextunity.core."""
+    from contextunity.core.exceptions import grpc_error_handler, grpc_stream_error_handler
 
     assert callable(grpc_error_handler)
     assert callable(grpc_stream_error_handler)

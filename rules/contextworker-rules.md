@@ -29,7 +29,7 @@ Worker only **orchestrates** these services, never implements their logic.
 ## Agent Registry Pattern
 
 ```python
-from cu.worker.registry import register, BaseAgent
+from contextunity.worker.registry import register, BaseAgent
 
 @register("myagent")
 class MyAgent(BaseAgent):
@@ -48,7 +48,7 @@ class MyAgent(BaseAgent):
 All gRPC communication uses ContextUnit:
 
 ```python
-from cu.core import ContextUnit
+from contextunity.core import ContextUnit
 
 unit = ContextUnit(
     payload={"workflow_type": "harvest", "supplier_code": "..."},
@@ -85,7 +85,7 @@ All settings MUST go through `WorkerConfig`:
 host = os.environ.get("TEMPORAL_HOST")
 
 # ✅ CORRECT
-from cu.worker.config import WorkerConfig
+from contextunity.worker.config import WorkerConfig
 config = WorkerConfig()
 host = config.temporal_host
 ```

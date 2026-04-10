@@ -52,7 +52,7 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Date**: 2026-01-28
 - **Context**: Scattered `os.getenv()` calls led to inconsistent defaults and missing validation
 - **Root Cause**: No centralized config enforcement
-- **Rule**: Use `SharedConfig` / `SharedSecurityConfig` from cu.core. Direct `os.getenv()` is forbidden for managed settings
+- **Rule**: Use `SharedConfig` / `SharedSecurityConfig` from contextunity.core. Direct `os.getenv()` is forbidden for managed settings
 - **Affected**: All services
 
 ### [SYNTAX] Tailwind browser CDN breaks Django {{ }} tags

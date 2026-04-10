@@ -5,7 +5,7 @@ Tests for WorkerService gRPC service.
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from cu.worker.service import WorkerService
+from contextunity.worker.service import WorkerService
 
 
 class TestWorkerServiceInit:

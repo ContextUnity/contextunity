@@ -1,6 +1,6 @@
 """Tests for contextctl CLI — project management commands."""
 
-from cu.shield.cli import app
+from contextunity.shield.cli import app
 from typer.testing import CliRunner
 
 runner = CliRunner()

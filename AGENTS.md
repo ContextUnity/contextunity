@@ -100,7 +100,7 @@ Skills are **operational procedures** — "how to do X". Agent sees the list, re
 - **Singleton Backend:** `set_signing_backend()` at bootstrap → `get_signing_backend()` everywhere (no args).
 - **Token handling:** Always use `cu.core.token_utils` (`serialize_token`, `parse_token_string`, `verify_token_string`). Never write inline HMAC/crypto in services.
 - **Redis encryption:** Project secrets stored encrypted at rest via `REDIS_SECRET_KEY`. Set `REDIS_SECRET_KEY=false` for dev.
-- **gRPC protos:** Import from `cu.core` (`from cu.core import brain_pb2`), never local copies.
+- **gRPC protos:** Import from `cu.core` (`from contextunity.core import brain_pb2`), never local copies.
 - **Architecture conformance tests:** `tests/test_architecture_conformance.py` enforces all of the above. Run before every PR.
 
 ## Project-agnostic design

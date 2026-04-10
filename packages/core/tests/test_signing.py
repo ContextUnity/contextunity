@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from cu.core.permissions import Permissions
-from cu.core.signing import HmacBackend
-from cu.core.token_utils import parse_token_string, serialize_token
-from cu.core.tokens import ContextToken
+from contextunity.core.permissions import Permissions
+from contextunity.core.signing import HmacBackend
+from contextunity.core.token_utils import parse_token_string, serialize_token
+from contextunity.core.tokens import ContextToken
 
 
 class TestHmacBackend:

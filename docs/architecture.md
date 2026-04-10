@@ -79,7 +79,7 @@ TOML config (settings.toml)
 Pydantic model defaults (lowest priority)
 ```
 
-Each service defines its own config model extending `SharedConfig` from cu.core.
+Each service defines its own config model extending `SharedConfig` from contextunity.core.
 
 ## Licensing
 

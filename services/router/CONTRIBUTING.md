@@ -87,8 +87,8 @@ from __future__ import annotations
 import logging
 from typing import AsyncIterator
 
-from cu.router.core import Config
-from cu.core.tokens import ContextToken
+from contextunity.router.core import Config
+from contextunity.core.tokens import ContextToken
 
 from ..base import BaseModel
 from ..registry import model_registry
@@ -162,7 +162,7 @@ class NewProviderLLM(BaseModel):
 ```python
 BUILTIN_LLMS: dict[str, str] = {
     # ... existing providers ...
-    "newprovider/*": "cu.router.modules.models.llm.newprovider.NewProviderLLM",
+    "newprovider/*": "contextunity.router.modules.models.llm.newprovider.NewProviderLLM",
 }
 ```
 
@@ -345,12 +345,12 @@ Register graph at application startup:
 
 ```python
 # In your external package's __init__.py or startup script
-from cu.router.core.registry import register_graph
+from contextunity.router.core.registry import register_graph
 
 @register_graph("external_commerce")
 def build_commerce_graph():
-    """Commerce-specific graph from cu.commerce."""
-    from cu.commerce.graphs import create_enrichment_graph
+    """Commerce-specific graph from contextunity.commerce."""
+    from contextunity.commerce.graphs import create_enrichment_graph
     return create_enrichment_graph()
 ```
 
@@ -366,11 +366,11 @@ When you control both packages:
 
 ```python
 # In your application
-from cu.router.cortex.graphs import compile_graph
-from cu.router.core.registry import graph_registry
+from contextunity.router.cortex.graphs import compile_graph
+from contextunity.router.core.registry import graph_registry
 
 # Register external graph
-from cu.commerce.agents.gardener import build_gardener_graph
+from contextunity.commerce.agents.gardener import build_gardener_graph
 graph_registry.register("gardener", build_gardener_graph)
 
 # Compile and use
@@ -403,7 +403,7 @@ Tools expose functionality to LLMs via function calling.
 Create `modules/tools/mytool.py`:
 
 ```python
-from cu.router.modules.tools import tool_registry
+from contextunity.router.modules.tools import tool_registry
 
 @tool_registry.register("mytool")
 async def mytool(query: str, limit: int = 10) -> dict:
@@ -436,7 +436,7 @@ from .mytool import mytool
 All data flowing through cu.router MUST use the ContextUnit protocol from `cu.core`:
 
 ```python
-from cu.core import ContextUnit, ContextToken
+from contextunity.core import ContextUnit, ContextToken
 
 # Every piece of data has provenance
 unit = ContextUnit(

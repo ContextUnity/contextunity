@@ -38,7 +38,7 @@ Worker contains **NO business logic**. It provides infrastructure for:
 All inter-service communication uses ContextUnit:
 
 ```python
-from cu.core import ContextUnit
+from contextunity.core import ContextUnit
 
 # Trigger workflow via gRPC
 unit = ContextUnit(

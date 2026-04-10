@@ -101,7 +101,7 @@ BrainService provides these operations:
 ### As Python Library
 
 ```python
-from cu.brain.storage.postgres import PostgresKnowledgeStore
+from contextunity.brain.storage.postgres import PostgresKnowledgeStore
 import asyncio
 
 async def main():
@@ -129,7 +129,7 @@ asyncio.run(main())
 ### As gRPC Service
 
 ```python
-from cu.core import brain_pb2, brain_pb2_grpc, create_channel_sync
+from contextunity.core import brain_pb2, brain_pb2_grpc, create_channel_sync
 
 channel = create_channel_sync("localhost:50051")
 stub = brain_pb2_grpc.BrainServiceStub(channel)

@@ -12,7 +12,7 @@ trigger: always_on
 
 ```python
 # ✅ CORRECT
-from cu.core import BrainClient
+from contextunity.core import BrainClient
 client = BrainClient()
 await client.upsert_news_post(tenant_id="abc", headline="...", content="...")
 

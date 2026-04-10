@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from cu.brain.cortex import stream_agent
+from contextunity.brain.cortex import stream_agent
 from langchain_core.messages import HumanMessage
 
 

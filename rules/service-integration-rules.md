@@ -14,7 +14,7 @@ These rules came from real implementation errors. Follow them strictly.
 
 ```python
 # ✅ CORRECT: Use ContextUnit for all gRPC calls
-from cu.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextunity.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
 
 unit = ContextUnit(
     payload={"tenant_id": "abc", "query_text": "search terms", "limit": 10},
@@ -184,11 +184,11 @@ All service exceptions MUST inherit from `cu.core.exceptions.ContextUnityError`.
 
 ```python
 # ✅ CORRECT: Service-specific error inherits from core hierarchy
-from cu.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError
 class ContextbrainError(ContextUnityError): pass
 
-# ✅ CORRECT: Use gRPC error handler from cu.core
-from cu.core.exceptions import grpc_error_handler
+# ✅ CORRECT: Use gRPC error handler from contextunity.core
+from contextunity.core.exceptions import grpc_error_handler
 
 @grpc_error_handler
 async def MyMethod(self, request, context):

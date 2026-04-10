@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import asyncio
 
-from cu.brain.modules.transformers.keyphrases import KeyphraseTransformer
-from cu.core import ContextUnit
+from contextunity.brain.modules.transformers.keyphrases import KeyphraseTransformer
+from contextunity.core import ContextUnit
 
 
 async def main() -> None:

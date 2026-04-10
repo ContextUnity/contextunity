@@ -23,7 +23,7 @@ You are the **AI Gateway Router**. Orchestrate communication between users and L
 All data crossing module boundaries MUST use ContextUnit from `cu.core`:
 
 ```python
-from cu.core import ContextUnit, ContextToken
+from contextunity.core import ContextUnit, ContextToken
 
 unit = ContextUnit(
     payload={"query": "..."},
@@ -52,7 +52,7 @@ model = model_registry.get_llm_with_fallback(
 
 ```python
 # ❌ FORBIDDEN - Direct provider imports in cortex/graphs/
-from cu.router.modules.models.llm.openai import OpenAILLM  # NO!
+from contextunity.router.modules.models.llm.openai import OpenAILLM  # NO!
 
 # ❌ FORBIDDEN - Hardcoded fallback lists
 fallback_keys=["gpt-4o", "claude-sonnet"]  # NO! Use config.models.fallback_llms

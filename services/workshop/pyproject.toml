@@ -25,14 +25,14 @@ Homepage = "https://contextunity.dev"
 Repository = "https://github.com/ContextUnity/contextworkshop"
 
 [project.scripts]
-contextworkshop = "cu.workshop.cli:app"
+contextworkshop = "contextunity.workshop.cli:app"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cu"]
+packages = ["src/contextunity"]
 
 [dependency-groups]
 dev = [
@@ -51,7 +51,7 @@ select = ["E", "F", "W", "I"]
 [tool.ruff.lint.per-file-ignores]
 # codegen.py embeds Jinja2 templates as Python string literals;
 # long lines inside those templates cannot be broken.
-"src/cu/workshop/compiler/codegen.py" = ["E501"]
+"src/contextunity/workshop/compiler/codegen.py" = ["E501"]
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }

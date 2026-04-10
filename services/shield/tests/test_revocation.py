@@ -11,27 +11,27 @@ class TestRevocationStore:
     @pytest.fixture
     def store(self):
         """Create an in-memory fake for unit tests."""
-        from cu.shield.revocation import RevocationStore
+        from contextunity.shield.revocation import RevocationStore
 
         return RevocationStore(redis_url="redis://localhost:6379/15")
 
     def test_revocation_store_instantiation(self) -> None:
         """RevocationStore can be created without Redis connection."""
-        from cu.shield.revocation import RevocationStore
+        from contextunity.shield.revocation import RevocationStore
 
         store = RevocationStore(redis_url="redis://localhost:6379/0")
         assert store is not None
 
     def test_revocation_key_prefix(self) -> None:
         """Default key prefix is correct."""
-        from cu.shield.revocation import REVOCATION_KEY_PREFIX
+        from contextunity.shield.revocation import REVOCATION_KEY_PREFIX
 
         assert REVOCATION_KEY_PREFIX == "contextunity:revoked"
 
     def test_empty_revocation_id_not_revoked(self) -> None:
         """Empty revocation_id is never revoked (sync check)."""
         # is_revoked is async, but we test the edge case with empty string
-        from cu.shield.revocation import RevocationStore
+        from contextunity.shield.revocation import RevocationStore
 
         store = RevocationStore()
         # Can't call async here; just verify the store exists
@@ -43,7 +43,7 @@ class TestRevocationStoreAsync:
 
     @pytest.fixture
     async def store(self):
-        from cu.shield.revocation import RevocationStore
+        from contextunity.shield.revocation import RevocationStore
 
         store = RevocationStore(
             redis_url="redis://localhost:6379/15",

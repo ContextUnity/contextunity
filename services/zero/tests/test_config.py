@@ -1,6 +1,6 @@
 """Tests for ZeroConfig."""
 
-from cu.zero.config import ZeroConfig, get_config
+from contextunity.zero.config import ZeroConfig, get_config
 
 
 class TestZeroConfig:
@@ -32,7 +32,7 @@ class TestZeroConfig:
 
     def test_get_config_singleton(self):
         """Verify get_config returns singleton."""
-        import cu.zero.config as cfg
+        import contextunity.zero.config as cfg
 
         cfg._config = None
         c1 = get_config()

@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from cu.brain.cortex import stream_agent
+from contextunity.brain.cortex import stream_agent
 from langchain_core.messages import HumanMessage
 
 
@@ -28,7 +28,7 @@ def run_ingestion(config_path: Path) -> None:
     cmd = [
         sys.executable,
         "-m",
-        "cu.brain.cli.app",
+        "contextunity.brain.cli.app",
         "ingest",
         "run",
         "--config-path",

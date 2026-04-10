@@ -188,7 +188,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ai = [
-    "cu.core",    # ContextUnity kernel — gRPC stubs + SDK
+    "contextunity.core",    # ContextUnity kernel — gRPC stubs + SDK
 ]
 
 [build-system]
@@ -268,7 +268,7 @@ class ChatConfig(AppConfig):
             import chat.tools
             
             # 3. Call the SDK bootstrap helper
-            from cu.core.sdk.bootstrap import bootstrap_django
+            from contextunity.core.sdk.bootstrap import bootstrap_django
             bootstrap_django()
 ```
 
@@ -279,7 +279,7 @@ class ChatConfig(AppConfig):
 import asyncio
 import my_agent.tools  # 1. Triggers @federated_tool registration
 
-from cu.core.sdk.bootstrap import bootstrap_standalone
+from contextunity.core.sdk.bootstrap import bootstrap_standalone
 
 async def main():
     # 2. Safe, idempotent standalone bootstrap
@@ -302,8 +302,8 @@ Tools execute **in your project**, not in the Router. All you need is the `@fede
 
 ```python
 # chat/tools.py (or my_agent/tools.py)
-from cu.core.sdk.tools import federated_tool
-from cu.core.sdk import FederatedToolCallContext
+from contextunity.core.sdk.tools import federated_tool
+from contextunity.core.sdk import FederatedToolCallContext
 
 @federated_tool("my_sql_tool")
 async def execute_safe_query(sql: str, ctx: FederatedToolCallContext) -> dict:
@@ -323,8 +323,8 @@ When your Django views or background tasks need to start an AI agent, use the SD
 ```python
 # chat/views.py (or similar inside your project)
 from django.http import StreamingHttpResponse
-from cu.core.sdk.clients.router import SyncRouterClient
-from cu.core.sdk.streaming.heartbeat import stream_with_heartbeat
+from contextunity.core.sdk.clients.router import SyncRouterClient
+from contextunity.core.sdk.streaming.heartbeat import stream_with_heartbeat
 from django.conf import settings
 
 def chat_send(request):

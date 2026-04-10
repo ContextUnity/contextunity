@@ -46,7 +46,7 @@ class TestKnowledgeMixinLocalMode:
     @pytest.mark.asyncio
     async def test_local_search_calls_storage(self, mock_client):
         """Local search should call storage.hybrid_search."""
-        from cu.core.sdk.clients.brain.knowledge import KnowledgeMixin
+        from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 
         # Bind mixin methods to mock client (search method not needed for this test)
         _local_search = KnowledgeMixin._local_search.__get__(mock_client, type(mock_client))
@@ -65,13 +65,13 @@ class TestKnowledgeMixinLocalMode:
     @pytest.mark.asyncio
     async def test_local_upsert_calls_storage(self, mock_client):
         """Local upsert should call storage.upsert_knowledge."""
-        from cu.core.sdk.clients.brain.knowledge import KnowledgeMixin
+        from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 
         _local_upsert = KnowledgeMixin._local_upsert.__get__(mock_client, type(mock_client))
 
         # This will fail because we don't have full Brain imports
         # but it tests the structure
-        with patch("cu.core.sdk.clients.brain.knowledge.logger"):
+        with patch("contextunity.core.sdk.clients.brain.knowledge.logger"):
             result = await _local_upsert(
                 tenant_id="test",
                 content="Test content",
@@ -96,7 +96,7 @@ class TestCommerceMixinLocalMode:
     @pytest.mark.asyncio
     async def test_local_get_products_calls_storage(self, mock_client):
         """Local get_products should call storage."""
-        from cu.core.sdk.clients.brain.commerce import CommerceMixin
+        from contextunity.core.sdk.clients.brain.commerce import CommerceMixin
 
         _local_get_products = CommerceMixin._local_get_products.__get__(mock_client, type(mock_client))
 
@@ -113,7 +113,7 @@ class TestCommerceMixinLocalMode:
     @pytest.mark.asyncio
     async def test_local_update_enrichment_returns_bool(self, mock_client):
         """Local update_enrichment should return boolean."""
-        from cu.core.sdk.clients.brain.commerce import CommerceMixin
+        from contextunity.core.sdk.clients.brain.commerce import CommerceMixin
 
         _local_update_enrichment = CommerceMixin._local_update_enrichment.__get__(mock_client, type(mock_client))
 
@@ -131,7 +131,7 @@ class TestCommerceMixinLocalMode:
     @pytest.mark.asyncio
     async def test_local_upsert_dealer_product_returns_id(self, mock_client):
         """Local upsert_dealer_product should return product ID."""
-        from cu.core.sdk.clients.brain.commerce import CommerceMixin
+        from contextunity.core.sdk.clients.brain.commerce import CommerceMixin
 
         _local_upsert = CommerceMixin._local_upsert_dealer_product.__get__(mock_client, type(mock_client))
 
@@ -159,7 +159,7 @@ class TestBrainClientModeSelection:
 
     @pytest.fixture(autouse=True)
     def reset_core_config(self):
-        import cu.core.config
+        import contextunity.core.config
 
         cu.core.config._core_config = None
         yield
@@ -171,12 +171,12 @@ class TestBrainClientModeSelection:
 
         mock_stub = MagicMock()
         with (
-            patch("cu.core.sdk.clients.brain.base._ensure_protos"),
-            patch("cu.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
+            patch("contextunity.core.sdk.clients.brain.base._ensure_protos"),
+            patch("contextunity.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
             patch("grpc.aio.insecure_channel") as mock_channel,
         ):
-            from cu.core.grpc_utils import _GRPC_OPTIONS
-            from cu.core.sdk.clients.brain.base import BrainClientBase
+            from contextunity.core.grpc_utils import _GRPC_OPTIONS
+            from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase()
             assert client.mode == "grpc"
@@ -191,9 +191,9 @@ class TestBrainClientModeSelection:
         monkeypatch.setenv("CU_BRAIN_MODE", "local")
 
         mock_service = MagicMock()
-        with patch.dict("sys.modules", {"cu.brain": mock_service}):
+        with patch.dict("sys.modules", {"contextunity.brain": mock_service}):
             mock_service.BrainService = MagicMock(return_value=MagicMock())
-            from cu.core.sdk.clients.brain.base import BrainClientBase
+            from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase()
             assert client.mode == "local"
@@ -205,11 +205,11 @@ class TestBrainClientModeSelection:
 
         mock_stub = MagicMock()
         with (
-            patch("cu.core.sdk.clients.brain.base._ensure_protos"),
-            patch("cu.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
+            patch("contextunity.core.sdk.clients.brain.base._ensure_protos"),
+            patch("contextunity.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
             patch("grpc.aio.insecure_channel"),
         ):
-            from cu.core.sdk.clients.brain.base import BrainClientBase
+            from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase(mode="grpc")
             assert client.mode == "grpc"
@@ -221,12 +221,12 @@ class TestBrainClientModeSelection:
 
         mock_stub = MagicMock()
         with (
-            patch("cu.core.sdk.clients.brain.base._ensure_protos"),
-            patch("cu.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
+            patch("contextunity.core.sdk.clients.brain.base._ensure_protos"),
+            patch("contextunity.core.sdk.clients.brain.base.brain_pb2_grpc", mock_stub),
             patch("grpc.aio.insecure_channel") as mock_channel,
         ):
-            from cu.core.grpc_utils import _GRPC_OPTIONS
-            from cu.core.sdk.clients.brain.base import BrainClientBase
+            from contextunity.core.grpc_utils import _GRPC_OPTIONS
+            from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
             client = BrainClientBase()
             assert client.host == "brain.example.com:50051"
@@ -239,8 +239,8 @@ class TestBrainClientModeSelection:
         """Local mode should raise ImportError if cu.brain is not installed."""
         monkeypatch.setenv("CU_BRAIN_MODE", "local")
 
-        with patch.dict("sys.modules", {"cu.brain": None}):
-            from cu.core.sdk.clients.brain.base import BrainClientBase
+        with patch.dict("sys.modules", {"contextunity.brain": None}):
+            from contextunity.core.sdk.clients.brain.base import BrainClientBase
 
             with pytest.raises((ImportError, ModuleNotFoundError)):
                 BrainClientBase()

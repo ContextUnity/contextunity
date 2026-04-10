@@ -9,7 +9,7 @@
 ## Correct Pattern
 
 ```python
-from cu.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, context_unit_pb2
 
 # ✅ Construct via Pydantic
 unit = ContextUnit(

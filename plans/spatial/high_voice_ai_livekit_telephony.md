@@ -192,8 +192,8 @@ from livekit.agents import AgentSession, Agent, RoomInputOptions
 from livekit.agents.llm import function_tool
 from livekit.plugins import openai
 
-from cu.core import ContextUnit, ContextToken
-from cu.core.sdk import BrainClient, RouterClient, ShieldClient
+from contextunity.core import ContextUnit, ContextToken
+from contextunity.core.sdk import BrainClient, RouterClient, ShieldClient
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +321,7 @@ if __name__ == "__main__":
 # services/contextspatial/src/contextspatial/voice/flush.py
 """Session flush — pack transcript into ContextUnit on session end."""
 
-from cu.core import ContextUnit
+from contextunity.core import ContextUnit
 from datetime import datetime
 
 async def flush_voice_session(

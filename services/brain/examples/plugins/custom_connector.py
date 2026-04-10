@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cu.brain.core.registry import register_connector
+from contextunity.brain.core.registry import register_connector
 
 
 @register_connector("custom_api")

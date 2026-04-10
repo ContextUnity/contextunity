@@ -1,12 +1,12 @@
 """Example of using custom errors with the error registry.
 
 This script demonstrates how to define, register, and use custom exceptions.
-All base exceptions come from cu.core.exceptions.
+All base exceptions come from contextunity.core.exceptions.
 """
 
-from cu.core.exceptions import error_registry, register_error
+from contextunity.core.exceptions import error_registry, register_error
 
-from cu.brain.core.exceptions import ContextbrainError
+from contextunity.brain.core.exceptions import ContextbrainError
 
 
 # 1. Define and register a custom error for a specific module

@@ -70,7 +70,7 @@ Domain data goes in `payload` (a `google.protobuf.Struct`).
 
 The **actual** Shield API is:
 ```python
-from cu.shield import Shield
+from contextunity.shield import Shield
 shield = Shield()
 result = shield.check(user_input="...", context="...")  # ← .check() NOT .scan()
 result.allowed    # bool
@@ -97,7 +97,7 @@ result.blocked   # property (not result.allowed)
 ### 3. ContextToken API
 
 ```python
-from cu.core.tokens import ContextToken, TokenBuilder
+from contextunity.core.tokens import ContextToken, TokenBuilder
 
 token.has_permission("catalog:read")    # exact match
 token.can_access_tenant("acme")         # True if empty allowed_tenants (admin)
@@ -118,7 +118,7 @@ builder.verify_unit_access(token, unit, operation="read"|"write")
 ContextToken → serialize_token(token) → "kid.payload_b64.signature" → parse_token_string(str) → ContextToken
 ```
 
-Backends: `UnsignedBackend` (dev), `Ed25519Backend` / `KmsBackend` (prod, from cu.shield).
+Backends: `UnsignedBackend` (dev), `Ed25519Backend` / `KmsBackend` (prod, from contextunity.shield).
 
 ### 5. Proto Exports
 
@@ -134,7 +134,7 @@ and also copies to root for backward compatibility.
 Every tool in Router is wrapped in `SecureTool` (enforced at registration):
 
 ```python
-from cu.router.modules.tools import SecureTool
+from contextunity.router.modules.tools import SecureTool
 
 # SecureTool enforces:
 # - required_permission: token must have `tool:{name}` (auto-generated)
@@ -175,13 +175,13 @@ This is enforced by the contextcore-rules.md user rule.
 All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`:
 
 ```python
-from cu.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError
 
 # ✅ Service-specific base:
 class ContextbrainError(ContextUnityError): pass
 
-# ✅ gRPC handlers from cu.core:
-from cu.core.exceptions import grpc_error_handler
+# ✅ gRPC handlers from contextunity.core:
+from contextunity.core.exceptions import grpc_error_handler
 
 # ❌ NEVER: bare Exception, copy-paste of ErrorRegistry or gRPC handlers
 ```

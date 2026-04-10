@@ -6,8 +6,8 @@ import base64
 import json
 
 import pytest
-from cu.core.ed25519 import Ed25519Backend
-from cu.shield.db import ShieldDB
+from contextunity.core.ed25519 import Ed25519Backend
+from contextunity.shield.db import ShieldDB
 
 # ── ShieldDB Tests ──────────────────────────────────────────────
 

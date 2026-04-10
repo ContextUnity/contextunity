@@ -38,7 +38,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cu/view\", \"config"]
+packages = ["src/contextunity/view", "config"]
 
 [tool.ruff]
 line-length = 100

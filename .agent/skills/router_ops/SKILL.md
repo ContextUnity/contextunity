@@ -60,7 +60,7 @@ services/router/src/cu.router/
 ├── core/                          # Configuration and infrastructure
 │   ├── config/                    # RouterConfig
 │   ├── plugins.py                 # Plugin manifest, context, loading
-│   ├── agent_config_cache.py      # AgentConfigCache (from cu.view, TTL 5min)
+│   ├── agent_config_cache.py      # AgentConfigCache (from contextunity.view, TTL 5min)
 │   └── tokens.py                  # Token utilities
 │
 └── cli/                           # CLI commands
@@ -72,8 +72,8 @@ services/router/src/cu.router/
 All LLM usage in `cortex/graphs/` MUST go through `model_registry`:
 
 ```python
-from cu.router.modules.models import model_registry
-from cu.router.core import get_core_config
+from contextunity.router.modules.models import model_registry
+from contextunity.router.core import get_core_config
 
 config = get_core_config()
 

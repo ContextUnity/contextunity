@@ -33,7 +33,7 @@ Every service that touches the data **extends the provenance** — never replace
 Always use the Pydantic wrapper, never raw Protobuf constructors:
 
 ```python
-from cu.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, context_unit_pb2
 
 # ✅ Correct — Pydantic model with type safety
 unit = ContextUnit(

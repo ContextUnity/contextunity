@@ -20,8 +20,8 @@ CORTEX_GRAPHS = "src/cu.router/cortex/graphs"
 VIOLATIONS = [
     {
         "name": "Direct LLM provider import",
-        "pattern": r"from cu.router\.modules\.models\.llm\.(openai|anthropic|vertex|groq|runpod|local_openai)",
-        "message": "Use `from cu.router.modules.models import model_registry` instead",
+        "pattern": r"from contextunity.router\.modules\.models\.llm\.(openai|anthropic|vertex|groq|runpod|local_openai)",
+        "message": "Use `from contextunity.router.modules.models import model_registry` instead",
         "exclude": [],
     },
     {
@@ -44,8 +44,8 @@ VIOLATIONS = [
     },
     {
         "name": "Deprecated SerperSearch import (moved to connectors)",
-        "pattern": r"from cu.router\.modules\.models\.llm\.serper",
-        "message": "Serper moved to connectors: `from cu.router.modules.connectors.serper import SerperSearchConnector`",
+        "pattern": r"from contextunity.router\.modules\.models\.llm\.serper",
+        "message": "Serper moved to connectors: `from contextunity.router.modules.connectors.serper import SerperSearchConnector`",
         "exclude": [],
     },
     {

@@ -26,7 +26,7 @@ cu.shield v0.3.0 is a pure Python security layer providing:
 ### Firewall
 
 ```python
-from cu.shield.firewall import Shield, ShieldResult
+from contextunity.shield.firewall import Shield, ShieldResult
 
 shield = Shield()
 result = shield.check(user_input="...", context="...")
@@ -38,7 +38,7 @@ if result.blocked:
 ### Middleware (Router Integration)
 
 ```python
-from cu.shield.middleware import ShieldMiddleware, MiddlewareConfig
+from contextunity.shield.middleware import ShieldMiddleware, MiddlewareConfig
 
 config = MiddlewareConfig(shield_enabled=True, pii_detection=True)
 middleware = ShieldMiddleware(config=config)
@@ -52,8 +52,8 @@ result = await middleware.pre_llm_guard(
 ### Token Signing
 
 ```python
-from cu.core.ed25519 import Ed25519Backend
-from cu.core.token_utils import serialize_token
+from contextunity.core.ed25519 import Ed25519Backend
+from contextunity.core.token_utils import serialize_token
 
 backend = Ed25519Backend(private_key_path="keys/signing.key")
 signed = serialize_token(token, backend=backend)
@@ -163,10 +163,10 @@ cu.shield/
 - `pydantic>=2.0` — configuration models
 
 ### Optional
-- `google-cloud-kms>=2.0` — Cloud KMS backend (`pip install 'cu.shield[kms]'`)
-- `presidio-analyzer>=2.2` — ML-based PII detection (`pip install 'cu.shield[presidio]'`)
-- `opentelemetry-sdk>=1.20` — OTEL tracing (`pip install 'cu.shield[telemetry]'`)
-- `redis[async]>=5.0` — token revocation (`pip install 'cu.shield[redis]'`)
+- `google-cloud-kms>=2.0` — Cloud KMS backend (`pip install 'contextunity.shield[kms]'`)
+- `presidio-analyzer>=2.2` — ML-based PII detection (`pip install 'contextunity.shield[presidio]'`)
+- `opentelemetry-sdk>=1.20` — OTEL tracing (`pip install 'contextunity.shield[telemetry]'`)
+- `redis[async]>=5.0` — token revocation (`pip install 'contextunity.shield[redis]'`)
 
 ## Environment Variables
 

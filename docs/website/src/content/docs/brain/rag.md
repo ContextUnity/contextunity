@@ -48,7 +48,7 @@ The ingestion pipeline in `cu/brain/ingestion/rag/` handles:
 Brain also supports a specialised news engine:
 
 ```python
-from cu.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, context_unit_pb2
 
 # Store news fact
 unit = ContextUnit(payload={

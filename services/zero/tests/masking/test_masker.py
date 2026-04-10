@@ -1,9 +1,9 @@
 """Tests for PIIMasker — text and DataFrame masking."""
 
 import pytest
-from cu.zero.masking.config import EntityRule, MaskingConfig
-from cu.zero.masking.masker import PIIMasker
-from cu.zero.masking.store import MappingStore
+from contextunity.zero.masking.config import EntityRule, MaskingConfig
+from contextunity.zero.masking.masker import PIIMasker
+from contextunity.zero.masking.store import MappingStore
 
 
 @pytest.fixture

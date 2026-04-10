@@ -43,8 +43,8 @@ router:
 
 ```python
 # my_project/tools.py
-from cu.core.sdk.tools import federated_tool
-from cu.core.sdk import FederatedToolCallContext
+from contextunity.core.sdk.tools import federated_tool
+from contextunity.core.sdk import FederatedToolCallContext
 
 @federated_tool("my_sql_tool")
 async def execute_query(query: str, ctx: FederatedToolCallContext) -> dict:
@@ -59,7 +59,7 @@ async def execute_query(query: str, ctx: FederatedToolCallContext) -> dict:
 
 ```python
 import my_project.tools  # Evaluates the file, registering @federated_tool definitions
-from cu.core.sdk.bootstrap import bootstrap_standalone
+from contextunity.core.sdk.bootstrap import bootstrap_standalone
 
 # Safe, idempotent bootstrap
 bootstrap_standalone()
