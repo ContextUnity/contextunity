@@ -1,4 +1,4 @@
-# cu.spatial — Agent instructions
+# ContextSpatial — Agent instructions
 
 Geospatial intelligence layer: location indexing, spatial search, geographic data processing (planned).
 
@@ -6,16 +6,16 @@ Geospatial intelligence layer: location indexing, spatial search, geographic dat
 - **Status**: Scaffold — package structure created, implementation planned.
 - **Docs**:
   - plans: `plans/spatial/`
-  - service reference: `services/spatial/cu.spatial-fulldoc.md` (create when implementation starts)
+  - service reference: `services/spatial/ContextSpatial-fulldoc.md` (create when implementation starts)
 - **Trackers**:
   - plans: `plans/readme.md`
   - doc sync: `plans/documentation_alignment_matrix.md`
 
-## Rules specific to cu.spatial
-- **CRITICAL**: Before writing code, you MUST read and follow `rules/cu.spatial-rules.md`.
+## Rules specific to ContextSpatial
+- **CRITICAL**: Before writing code, you MUST read and follow `rules/ContextSpatial-rules.md`.
 
 
 ## AI Agent Rules (`rules/`)
 ContextUnity uses strict AI assistant rules. You **MUST** review and adhere to the following rule files before modifying this service:
 - `rules/global-rules.md` (General ContextUnity architecture and boundaries)
-- `rules/cu.spatial-rules.md` (Specific constraints for the **cu.spatial** domain)
+- `rules/ContextSpatial-rules.md` (Specific constraints for the **ContextSpatial** domain)

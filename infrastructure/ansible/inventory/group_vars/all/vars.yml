@@ -7,7 +7,7 @@ uv_bin: /usr/local/bin/uv
 
 # -- Per-service install directories --
 # Used in templates: /opt/context{{ svc }}
-cu_install_prefix: /opt/contextunity-
+cu_install_prefix: /opt/context
 
 # -- Service ports --
 service_ports:

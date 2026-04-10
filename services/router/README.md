@@ -3,14 +3,14 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph](https://img.shields.io/badge/orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
-[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/cu.router)
-[![Docs](https://img.shields.io/badge/docs-cu.router.dev-green.svg)](https://cu.router.dev)
+[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/ContextRouter)
+[![Docs](https://img.shields.io/badge/docs-contextrouter.dev-green.svg)](https://contextrouter.dev)
 
-> ⚠️ **Early Version**: This is an early version of cu.router. Documentation is actively being developed, and the API may change.
+> ⚠️ **Early Version**: This is an early version of ContextRouter. Documentation is actively being developed, and the API may change.
 
 ## What is ContextRouter?
 
-cu.router is the **AI Gateway and Agent Orchestration** layer of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It's built on LangGraph and provides:
+ContextRouter is the **AI Gateway and Agent Orchestration** layer of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It's built on LangGraph and provides:
 
 - **LLM Provider Routing** — OpenAI, Anthropic, Vertex AI, Groq, Perplexity, local models
 - **Agent Orchestration** — LangGraph state machines for complex workflows
@@ -24,7 +24,7 @@ Think of it as the **"Mind"** that processes requests, delegates memory to Brain
 
 ### ContextUnit — The Atomic Unit
 
-All data flowing through cu.router uses the **ContextUnit** protocol from [cu.core](https://github.com/ContextUnity/cu.core):
+All data flowing through ContextRouter uses the **ContextUnit** protocol from [ContextCore](https://github.com/ContextUnity/ContextCore):
 
 ```python
 from contextunity.core import ContextUnit, ContextToken
@@ -62,11 +62,11 @@ response = await model.generate(request)
 
 ## Integration with ContextUnity
 
-cu.router is the orchestration layer that connects all ContextUnity services:
+ContextRouter is the orchestration layer that connects all ContextUnity services:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                         cu.router                               │
+│                         ContextRouter                               │
 │                     (The "Mind" — Orchestration)                    │
 ├─────────────────────────────────────────────────────────────────────┤
 │  • Receives requests from protocols (Telegram, Web, API)            │
@@ -78,7 +78,7 @@ cu.router is the orchestration layer that connects all ContextUnity services:
                 │                                     │
                 ▼                                     ▼
 ┌───────────────────────────┐           ┌───────────────────────────┐
-│      cu.brain         │           │     cu.commerce       │
+│      ContextBrain         │           │     ContextCommerce       │
 │  (The "Memory" — RAG)     │           │   (The "Store" — PIM)     │
 ├───────────────────────────┤           ├───────────────────────────┤
 │ • Vector storage          │           │ • Product catalog         │
@@ -92,7 +92,7 @@ cu.router is the orchestration layer that connects all ContextUnity services:
                                   │
                                   ▼
                     ┌───────────────────────────┐
-                    │      cu.worker        │
+                    │      ContextWorker        │
                     │  (The "Hands" — Tasks)    │
                     ├───────────────────────────┤
                     │ • Temporal workflows      │
@@ -103,16 +103,16 @@ cu.router is the orchestration layer that connects all ContextUnity services:
 
 | Service | Role | How Router Uses It |
 |---------|------|-------------------|
-| **cu.core** | Shared types, ContextUnit, gRPC contracts | Types, tokens, protos |
-| **cu.brain** | Knowledge storage and RAG | Search, memory, taxonomy via gRPC |
-| **cu.worker** | Background task execution | Triggers workflows via Temporal |
-| **cu.commerce** | E-commerce platform | Products, enrichment, matching |
+| **ContextCore** | Shared types, ContextUnit, gRPC contracts | Types, tokens, protos |
+| **ContextBrain** | Knowledge storage and RAG | Search, memory, taxonomy via gRPC |
+| **ContextWorker** | Background task execution | Triggers workflows via Temporal |
+| **ContextCommerce** | E-commerce platform | Products, enrichment, matching |
 
 > **What is gRPC?** [gRPC](https://grpc.io/) is a high-performance RPC framework that uses Protocol Buffers for serialization. It enables type-safe, efficient communication between services — faster than REST, with built-in streaming support.
 
 ### Memory & Retrieval (The Brain)
 
-cu.router delegates all memory operations to **cu.brain** via the `BrainProvider`:
+ContextRouter delegates all memory operations to **ContextBrain** via the `BrainProvider`:
 
 ```python
 from contextunity.router.modules.providers.storage import BrainProvider
@@ -161,13 +161,13 @@ async for event in stream_agent(
 ## Installation
 
 ```bash
-pip install cu.router
+pip install ContextRouter
 
 # With all providers (recommended):
-pip install cu.router[vertex,storage,ingestion]
+pip install ContextRouter[vertex,storage,ingestion]
 
 # Observability (optional):
-pip install cu.router[observability]
+pip install ContextRouter[observability]
 ```
 
 ## Configuration
@@ -193,8 +193,8 @@ export PERPLEXITY_API_KEY="pplx-..."
 
 ## Documentation
 
-- [Full Documentation](https://cu.router.dev) — complete guides and API reference
-- [Technical Reference](./cu.router-fulldoc.md) — architecture deep-dive
+- [Full Documentation](https://contextrouter.dev) — complete guides and API reference
+- [Technical Reference](./contextrouter-fulldoc.md) — architecture deep-dive
 - [Contributing Guide](./CONTRIBUTING.md) — Golden Paths for adding functionality
 
 ### Dispatcher Agent
@@ -227,11 +227,11 @@ agent → security → [execute|blocked|end]
 ## Testing & docs
 
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
-- [Security guide](https://cu.router.dev/guides/security/) — includes Dispatcher REST API `allowed_tools` / `denied_tools`
+- [Security guide](https://contextrouter.dev/guides/security/) — includes Dispatcher REST API `allowed_tools` / `denied_tools`
 
 ## Security
 
-cu.router enforces multi-layer security for all inter-service communication.
+ContextRouter enforces multi-layer security for all inter-service communication.
 See [Security Architecture](../../docs/security_architecture.md) for the full model.
 
 ### Registration Security (Three Layers)

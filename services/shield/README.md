@@ -4,7 +4,7 @@
 
 ## Overview
 
-cu.shield v0.3.0 is a pure Python security layer providing:
+ContextShield v0.3.0 is a pure Python security layer providing:
 
 - **Prompt injection detection** — regex-based pattern matching (<1ms latency)
 - **Jailbreak prevention** — heuristic detection of bypass attempts
@@ -63,16 +63,16 @@ signed = serialize_token(token, backend=backend)
 
 ```bash
 # Generate Ed25519 keypair
-python -m cu.shield keygen --out keys/ --kid key-001
+python -m contextunity.shield keygen --out keys/ --kid key-001
 
 # Mint a token
-python -m cu.shield mint --permissions "brain:read,brain:write" --ttl 3600
+python -m contextunity.shield mint --permissions "brain:read,brain:write" --ttl 3600
 
 # Key rotation
-python -m cu.shield rotate --out keys/ --old-kid key-001 --new-kid key-002
+python -m contextunity.shield rotate --out keys/ --old-kid key-001 --new-kid key-002
 
 # Check configuration status
-python -m cu.shield status
+python -m contextunity.shield status
 ```
 
 ## Module Reference
@@ -116,7 +116,7 @@ python -m cu.shield status
 ## Architecture
 
 ```
-cu.shield/
+ContextShield/
 ├── firewall/
 │   ├── shield.py          # Shield orchestrator
 │   ├── validators.py      # Injection + Jailbreak validators
@@ -135,30 +135,30 @@ cu.shield/
 ├── telemetry.py           # OpenTelemetry integration
 ├── tls.py                 # gRPC TLS helpers
 ├── cli.py                 # contextctl CLI
-└── masking/               # backward-compat → cu.zero
+└── masking/               # backward-compat → ContextZero
 ```
 
 ## Integration with ContextUnity
 
-### cu.router
+### ContextRouter
 - **ShieldMiddleware** — pre-LLM guard layer in the dispatcher graph
 - **RAGContextValidator** — scan retrieved chunks before sending to LLM
 - **AuditTrail** — log all security decisions
 
-### cu.zero
-- **PII masking** lives in `cu.zero.masking` (Shield detects, Zero masks)
+### ContextZero
+- **PII masking** lives in `contextunity.zero.masking` (Shield detects, Zero masks)
 - Shield answers: "should this be blocked?"
 - Zero answers: "how to mask/anonymize?"
 
-### cu.brain
+### ContextBrain
 - **RAG hardening** — validate retrieved context for poisoning attacks
 - **Token verification** — verify delegation chain from Router
 
 ## Dependencies
 
 ### Required
-- `cu.core` — token types, signing protocol
-- `cu.zero` — PII masking (re-exported for backward compat)
+- `ContextCore` — token types, signing protocol
+- `ContextZero` — PII masking (re-exported for backward compat)
 - `cryptography>=42.0` — Ed25519 signing
 - `pydantic>=2.0` — configuration models
 
@@ -196,4 +196,4 @@ All 180 tests pass (8 skipped: Redis async, pandas).
 
 ---
 
-*cu.shield v0.3.0 — February 2026*
+*ContextShield v0.3.0 — February 2026*

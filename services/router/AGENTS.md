@@ -6,8 +6,8 @@ Gateway layer: Dispatcher, LangGraph orchestrations, RAG retrieval pipelines, LL
 
 ## Navigation & Entry
 - **Workspace**: `services/router/`
-- **Application Execution**: Run the server via `cu.router serve`.
-- **Tests**: run `uv run --package cu.router pytest` from the monorepo root.
+- **Application Execution**: Run the server via `ContextRouter serve`.
+- **Tests**: run `uv run --package contextunity-router pytest` from the monorepo root.
 
 ## Architecture Context (Current Code State)
 - **Cortex (`cortex/`)**: The beating heart of the reasoning engine.
@@ -20,12 +20,12 @@ Gateway layer: Dispatcher, LangGraph orchestrations, RAG retrieval pipelines, LL
 
 ## Documentation Strategy
 When modifying or extending this service, update documentation strictly across these boundaries:
-1. **Technical Specifications**: `services/router/cu.router-fulldoc.md`. Document any newly added LLM adapters, LangGraph states, or updates to the `ToolExecutorStream`.
+1. **Technical Specifications**: `services/router/contextrouter-fulldoc.md`. Document any newly added LLM adapters, LangGraph states, or updates to the `ToolExecutorStream`.
 2. **Public Website**: `docs/website/src/content/docs/router/`. For general deployment paradigms, orchestration concepts, or plugin development guides.
 3. **Plans & Architecture**: `plans/router/`.
 
-## Rules specific to cu.router
-- **Model Agnosticism**: All LLM callsMUST be routed through `cu.router.cortex.models`, never instantiating direct provider SDKs inside graph nodes.
+## Rules specific to ContextRouter
+- **Model Agnosticism**: All LLM callsMUST be routed through `ContextRouter.cortex.models`, never instantiating direct provider SDKs inside graph nodes.
 - **Project Isolation**: Do not hardcode project-specific logic inside Router. Use the plugin framework (`plugins.py`) or external tool registrations to inject domain rules.
 - Maintain `ContextUnit` provenance chains across all agent boundaries. Record every Graph node transition as a `trace` or `thought` inside the unit payload.
 
@@ -33,4 +33,4 @@ When modifying or extending this service, update documentation strictly across t
 ## AI Agent Rules (`rules/`)
 ContextUnity uses strict AI assistant rules. You **MUST** review and adhere to the following rule files before modifying this service:
 - `rules/global-rules.md` (General ContextUnity architecture and boundaries)
-- `rules/cu.router-rules.md` (Specific constraints for the **cu.router** domain)
+- `rules/ContextRouter-rules.md` (Specific constraints for the **ContextRouter** domain)

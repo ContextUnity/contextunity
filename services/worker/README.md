@@ -3,14 +3,14 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![Temporal](https://img.shields.io/badge/workflows-Temporal-purple.svg)](https://temporal.io/)
-[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/cu.worker)
-[![Docs](https://img.shields.io/badge/docs-cu.worker.dev-green.svg)](https://cu.worker.dev)
+[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/ContextWorker)
+[![Docs](https://img.shields.io/badge/docs-contextworker.dev-green.svg)](https://contextworker.dev)
 
-> ⚠️ **Early Version**: This is an early version of cu.worker. Documentation is actively being developed, and the API may change.
+> ⚠️ **Early Version**: This is an early version of ContextWorker. Documentation is actively being developed, and the API may change.
 
 ## What is ContextWorker?
 
-cu.worker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on [Temporal](https://temporal.io/), it provides:
+ContextWorker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on [Temporal](https://temporal.io/), it provides:
 
 - **Durable Workflows** — long-running processes that survive restarts and failures
 - **Scheduled Jobs** — cron-based recurring tasks (harvesting, enrichment, sync)
@@ -30,8 +30,8 @@ Worker contains **NO business logic**. It provides infrastructure for:
 - gRPC service for workflow triggers
 
 **Business logic lives in domain packages:**
-- Commerce harvesting → `cu.commerce`
-- AI enrichment → `cu.router`
+- Commerce harvesting → `ContextCommerce`
+- AI enrichment → `ContextRouter`
 
 ### ContextUnit Protocol
 
@@ -57,7 +57,7 @@ unit = ContextUnit(
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                         cu.router                               │
+│                         ContextRouter                               │
 │                     (The "Mind" — Orchestration)                    │
 ├─────────────────────────────────────────────────────────────────────┤
 │  • Orchestrates AI agents (Gardener, Matcher)                       │
@@ -67,7 +67,7 @@ unit = ContextUnit(
                                     │ triggers via gRPC
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                         cu.worker                               │
+│                         ContextWorker                               │
 │                     (The "Hands" — Execution)                       │
 ├─────────────────────────────────────────────────────────────────────┤
 │  • Executes durable Temporal workflows                              │
@@ -78,7 +78,7 @@ unit = ContextUnit(
                                     │ runs workflows defined in
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        cu.commerce                              │
+│                        ContextCommerce                              │
 │                    (The "Store" — Domain Logic)                     │
 ├─────────────────────────────────────────────────────────────────────┤
 │  • Defines harvester workflows/activities                           │
@@ -89,10 +89,10 @@ unit = ContextUnit(
 
 | Service | Role | How Worker Uses It |
 |---------|------|-------------------|
-| **cu.core** | Shared types, gRPC protos | worker.proto, ContextUnit |
-| **cu.router** | AI orchestration | Executes Gardener/Matcher agents |
-| **cu.commerce** | E-commerce platform | Provides workflows/activities |
-| **cu.brain** | Knowledge storage | Taxonomy lookups via gRPC |
+| **ContextCore** | Shared types, gRPC protos | worker.proto, ContextUnit |
+| **ContextRouter** | AI orchestration | Executes Gardener/Matcher agents |
+| **ContextCommerce** | E-commerce platform | Provides workflows/activities |
+| **ContextBrain** | Knowledge storage | Taxonomy lookups via gRPC |
 
 ## Key Features
 
@@ -105,7 +105,7 @@ unit = ContextUnit(
 ## Architecture
 
 ```
-src/cu.worker/
+src/contextunity/worker/
 ├── __main__.py       # CLI entry point
 ├── config.py         # Pydantic settings (WorkerConfig)
 ├── registry.py       # Agent registry (@register decorator)
@@ -129,26 +129,26 @@ src/cu.worker/
 
 ```bash
 # Install
-pip install cu.worker
+pip install ContextWorker
 
 # Run worker (discovers agents automatically)
-python -m cu.worker
+python -m contextunity.worker
 
 # Run specific agents
-python -m cu.worker --agents gardener harvester
+python -m contextunity.worker --agents gardener harvester
 
 # Create schedules for tenant
-python -m cu.worker.schedules create --tenant-id myproject
+python -m contextunity.worker.schedules create --tenant-id myproject
 ```
 
 ## Installation
 
 ```bash
 # Standalone (infrastructure only)
-pip install cu.worker
+pip install ContextWorker
 
 # With Commerce modules (full stack)
-pip install cu.commerce  # Includes cu.worker as dependency
+pip install ContextCommerce  # Includes ContextWorker as dependency
 ```
 
 ## Configuration
@@ -169,8 +169,8 @@ export PROJECT_DIR="."
 
 ## Documentation
 
-- [Full Documentation](https://cu.worker.dev) — complete guides and API reference
-- [Technical Reference](./cu.worker-fulldoc.md) — architecture deep-dive
+- [Full Documentation](https://contextworker.dev) — complete guides and API reference
+- [Technical Reference](./contextworker-fulldoc.md) — architecture deep-dive
 - [Contributing Guide](./CONTRIBUTING.md) — Golden Paths for adding functionality
 - [Temporal Docs](https://docs.temporal.io/) — workflow engine documentation
 

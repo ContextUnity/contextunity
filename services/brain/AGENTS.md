@@ -6,8 +6,8 @@ Knowledge layer: vector databases, knowledge graphs, taxonomy hierarchies, data 
 
 ## Navigation & Entry
 - **Workspace**: `services/brain/`
-- **Application Execution**: Run the gRPC server via `python -m cu.brain`.
-- **Tests**: run `uv run --package cu.brain pytest` from the monorepo root.
+- **Application Execution**: Run the gRPC server via `python -m contextunity.brain`.
+- **Tests**: run `uv run --package contextunity-brain pytest` from the monorepo root.
 
 ## Architecture Context (Current Code State)
 - **Data Stores (`storage/`)**: Integrates natively with `pgvector` inside PostgreSQL. It manages:
@@ -20,17 +20,17 @@ Knowledge layer: vector databases, knowledge graphs, taxonomy hierarchies, data 
 
 ## Documentation Strategy
 When modifying or extending this service, update documentation strictly across these boundaries:
-1. **Technical Specifications**: `services/brain/cu.brain-fulldoc.md`. Update this when changing database schemas (`storage/`), adding new ingestion sources, or changing gRPC signatures.
+1. **Technical Specifications**: `services/brain/contextbrain-fulldoc.md`. Update this when changing database schemas (`storage/`), adding new ingestion sources, or changing gRPC signatures.
 2. **Public Website**: `docs/website/src/content/docs/brain/`. For conceptual discussions on Vector similarity or RAG architecture.
 3. **Plans & Architecture**: `plans/brain/`.
 
-## Rules specific to cu.brain
+## Rules specific to ContextBrain
 - Any direct interaction with PostgreSQL MUST be conducted through the abstracted layers in `storage/`, never through naked SQL execution outside of dedicated repositories.
 - `ContextToken` validation is non-negotiable. Do not expose `storage/` methods via gRPC without ensuring the `BrainPermissionInterceptor` is active.
-- Rely on `cu.core` for `ContextUnit` protobuf manipulation.
+- Rely on `ContextCore` for `ContextUnit` protobuf manipulation.
 
 
 ## AI Agent Rules (`rules/`)
 ContextUnity uses strict AI assistant rules. You **MUST** review and adhere to the following rule files before modifying this service:
 - `rules/global-rules.md` (General ContextUnity architecture and boundaries)
-- `rules/cu.brain-rules.md` (Specific constraints for the **cu.brain** domain)
+- `rules/ContextBrain-rules.md` (Specific constraints for the **ContextBrain** domain)

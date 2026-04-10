@@ -4,27 +4,27 @@
 
 ## Overview
 
-cu.zero provides a privacy boundary before external LLM calls:
+ContextZero provides a privacy boundary before external LLM calls:
 - **Anonymize** input (PII redaction + hashing with ephemeral tokens)
 - **Inject persona** layer (synthetic identity, system prompts)
 - **Restore** protected values in LLM output
-- Works seamlessly with cu.router via `PrivacyMiddleware`
+- Works seamlessly with ContextRouter via `PrivacyMiddleware`
 
 ## Architecture
 
 ```
-User Request → cu.zero (PrivacyMiddleware)
+User Request → ContextZero (PrivacyMiddleware)
                     ↓
             [1. PII Detection & Masking]
             [2. Persona Injection]
                     ↓
             [Anonymized + Persona-enriched Request]
                     ↓
-        cu.router → External LLM
+        ContextRouter → External LLM
                     ↓
         [LLM Response with Tokens]
                     ↓
-        cu.zero → [3. PII Restoration] → Clean Response
+        ContextZero → [3. PII Restoration] → Clean Response
 ```
 
 ## Quick Start
@@ -108,7 +108,7 @@ engine.register_template(PersonaTemplate(
 ## Modules
 
 ```
-src/cu.zero/
+src/contextunity/zero/
 ├── __init__.py       # Public API exports
 ├── config.py         # ZeroConfig (pydantic-settings, CU_ZERO_ prefix)
 ├── anonymizer.py     # Anonymizer — mask/unmask pipeline
@@ -117,7 +117,7 @@ src/cu.zero/
 ├── proxy.py          # ProxyService — session management with per-call rule merging
 ├── service/          # gRPC service (ZeroServicer)
 │   └── __init__.py   # Anonymize, Deanonymize, ScanPII, DestroySession RPCs
-└── masking/          # Low-level PII masking (shared with cu.shield)
+└── masking/          # Low-level PII masking (shared with ContextShield)
     ├── config.py     # MaskingConfig, EntityRule
     ├── defaults.py   # DEFAULT_MASKING_CONFIG — built-in Ukrainian + int'l PII rules
     ├── masker.py     # PIIMasker — text & DataFrame masking
@@ -130,7 +130,7 @@ src/cu.zero/
 
 ## gRPC Service
 
-cu.zero runs as a gRPC service (port `50053`). Projects call it via `zero.proto`:
+ContextZero runs as a gRPC service (port `50053`). Projects call it via `zero.proto`:
 
 ### Anonymize (with project-specific rules)
 
@@ -217,12 +217,12 @@ All config via `CU_ZERO_` environment prefix:
 | `creative` | en | Creative writing assistant |
 | `medical_ua` | uk | Медичний аналітик (no diagnoses) |
 
-## Integration with cu.router
+## Integration with ContextRouter
 
-cu.zero is designed to sit in the cu.router outbound LLM path:
+ContextZero is designed to sit in the ContextRouter outbound LLM path:
 
 ```python
-# In cu.router graph node:
+# In ContextRouter graph node:
 from contextunity.zero import PrivacyMiddleware
 
 middleware = PrivacyMiddleware.from_config()
@@ -261,11 +261,11 @@ uv run pytest services/zero/tests/ -v
 
 | Service | Role | Documentation |
 |---|---|---|
-| [cu.core](https://cu.core.dev) | Shared kernel — types, protocols, contracts | [cu.core.dev](https://cu.core.dev) |
-| [cu.brain](https://cu.brain.dev) | Semantic memory — knowledge & vector storage | [cu.brain.dev](https://cu.brain.dev) |
-| [cu.router](https://cu.router.dev) | Agent orchestration — LangGraph + plugins | [cu.router.dev](https://cu.router.dev) |
-| [cu.worker](https://cu.worker.dev) | Durable workflows — Temporal infrastructure | [cu.worker.dev](https://cu.worker.dev) |
-| **cu.zero** | Privacy proxy — PII anonymization | *you are here* |
+| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts | [contextcore.dev](https://contextcore.dev) |
+| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage | [contextbrain.dev](https://contextbrain.dev) |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
+| **ContextZero** | Privacy proxy — PII anonymization | *you are here* |
 
 ## License
 

@@ -2,14 +2,14 @@
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/cu.brain)
-[![Docs](https://img.shields.io/badge/docs-cu.brain.dev-green.svg)](https://cu.brain.dev)
+[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/ContextBrain)
+[![Docs](https://img.shields.io/badge/docs-contextbrain.dev-green.svg)](https://contextbrain.dev)
 
-> ⚠️ **Early Version**: This is an early version of cu.brain. Documentation is actively being developed, and the API may change.
+> ⚠️ **Early Version**: This is an early version of ContextBrain. Documentation is actively being developed, and the API may change.
 
 ## What is ContextBrain?
 
-cu.brain is the **Knowledge Storage and RAG Service** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It provides:
+ContextBrain is the **Knowledge Storage and RAG Service** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It provides:
 
 - **Vector storage** with PostgreSQL + pgvector
 - **Semantic search** with hybrid retrieval (vector + full-text)
@@ -17,11 +17,11 @@ cu.brain is the **Knowledge Storage and RAG Service** of the [ContextUnity](http
 - **Episodic memory** for conversation history
 - **gRPC API** for integration with other ContextUnity services
 
-It acts as a **centralized memory backend** that [cu.router](https://github.com/ContextUnity/cu.router) and other services use for retrieval and knowledge management.
+It acts as a **centralized memory backend** that [ContextRouter](https://github.com/ContextUnity/ContextRouter) and other services use for retrieval and knowledge management.
 
 ## What is it for?
 
-cu.brain is designed for:
+ContextBrain is designed for:
 
 - **RAG backends** — store and retrieve knowledge for LLM applications
 - **Product catalogs** — taxonomy, enrichment, and semantic search
@@ -46,7 +46,7 @@ cu.brain is designed for:
 ## Architecture
 
 ```
-cu.brain/
+ContextBrain/
 ├── service/                    # gRPC service (modular)
 │   ├── server.py               # Server setup
 │   ├── brain_service.py        # Main service class
@@ -77,7 +77,7 @@ cu.brain/
 
 ## gRPC API
 
-cu.brain exposes its functionality via [gRPC](https://grpc.io/) — a high-performance RPC framework. The protocol definitions (`.proto` files) are defined in [cu.core](https://github.com/ContextUnity/cu.core), the shared kernel of the ContextUnity ecosystem. This ensures type-safe communication between all services.
+ContextBrain exposes its functionality via [gRPC](https://grpc.io/) — a high-performance RPC framework. The protocol definitions (`.proto` files) are defined in [ContextCore](https://github.com/ContextUnity/ContextCore), the shared kernel of the ContextUnity ecosystem. This ensures type-safe communication between all services.
 
 BrainService provides these operations:
 
@@ -147,13 +147,13 @@ for result in response.results:
 ## Installation
 
 ```bash
-pip install cu.brain
+pip install ContextBrain
 
 # With PostgreSQL support (recommended):
-pip install cu.brain[storage]
+pip install ContextBrain[storage]
 
 # With Vertex AI support:
-pip install cu.brain[vertex]
+pip install ContextBrain[vertex]
 ```
 
 ## Configuration
@@ -210,7 +210,7 @@ uv run python scripts/init_db.py
 
 ```bash
 # Start gRPC server on :50051
-uv run python -m cu.brain
+uv run python -m contextunity.brain
 ```
 
 ### Running Tests
@@ -221,18 +221,18 @@ uv run pytest tests/ -v
 
 ## Documentation
 
-- [Full Documentation](https://cu.brain.dev) — complete guides and API reference
-- [Technical Reference](./cu.brain-fulldoc.md) — architecture deep-dive
-- [Proto Definitions](../cu.core/protos/brain.proto) — gRPC contract
+- [Full Documentation](https://contextbrain.dev) — complete guides and API reference
+- [Technical Reference](./contextbrain-fulldoc.md) — architecture deep-dive
+- [Proto Definitions](../ContextCore/protos/brain.proto) — gRPC contract
 
 ## Testing & docs
 
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
-- Doc site: [cu.brain.dev](https://cu.brain.dev)
+- Doc site: [contextbrain.dev](https://contextbrain.dev)
 
 ## Security
 
-cu.brain enforces multi-layer tenant isolation.
+ContextBrain enforces multi-layer tenant isolation.
 See [Security Architecture](../../docs/security_architecture.md) for the full model.
 
 ### Token Verification
@@ -260,8 +260,8 @@ USING (... AND (user_id IS NULL OR user_id = current_setting('app.current_user',
 ```
 
 - `brain_app` role: RLS enforced (used by service)
-- `brain_admin` role: BYPASSRLS (used by cu.view dashboard)
-- Wildcard `'*'` for admin access (cu.view) or bypassing user isolation
+- `brain_admin` role: BYPASSRLS (used by ContextView dashboard)
+- Wildcard `'*'` for admin access (ContextView) or bypassing user isolation
 
 ### Storage Layer
 
@@ -272,16 +272,16 @@ USING (... AND (user_id IS NULL OR user_id = current_setting('app.current_user',
 
 ## ContextUnity Ecosystem
 
-cu.brain is the semantic memory layer of the [ContextUnity](https://contextunity.dev) service mesh:
+ContextBrain is the semantic memory layer of the [ContextUnity](https://contextunity.dev) service mesh:
 
 | Service | Role | Documentation |
 |---|---|---|
-| [cu.core](https://cu.core.dev) | Shared kernel — types, protocols, contracts | [cu.core.dev](https://cu.core.dev) |
-| **cu.brain** | Semantic memory — knowledge & vector storage | *you are here* |
-| [cu.router](https://cu.router.dev) | Agent orchestration — LangGraph + plugins | [cu.router.dev](https://cu.router.dev) |
-| [cu.worker](https://cu.worker.dev) | Durable workflows — Temporal infrastructure | [cu.worker.dev](https://cu.worker.dev) |
-| cu.zero | Privacy proxy — PII anonymization | — |
-| cu.view | Observability dashboard — admin UI, MCP | — |
+| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts | [contextcore.dev](https://contextcore.dev) |
+| **ContextBrain** | Semantic memory — knowledge & vector storage | *you are here* |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
+| ContextZero | Privacy proxy — PII anonymization | — |
+| ContextView | Observability dashboard — admin UI, MCP | — |
 
 ## License
 

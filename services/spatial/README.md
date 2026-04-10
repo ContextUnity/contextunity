@@ -1,4 +1,4 @@
-# cu.spatial
+# ContextSpatial
 
 **Geospatial Intelligence for ContextUnity** — location-aware search, spatial indexing, and map-based data enrichment.
 
@@ -11,25 +11,25 @@
 ## Planned Capabilities
 
 - **Spatial indexing** — PostGIS-backed geospatial queries
-- **Location-aware search** — proximity search and geofencing for cu.brain knowledge
+- **Location-aware search** — proximity search and geofencing for ContextBrain knowledge
 - **Map enrichment** — geocoding, reverse geocoding, and POI resolution
 - **GeoJSON support** — native ContextUnit extension for spatial data
 
 ## Installation
 
 ```bash
-uv add cu.spatial
+uv add contextunity-spatial
 ```
 
 ## Ecosystem
 
 | Service | Role |
 |---|---|
-| [cu.core](https://cu.core.dev) | Shared kernel — types, protocols, contracts |
-| [cu.brain](https://cu.brain.dev) | Semantic memory — knowledge & vector storage |
-| [cu.router](https://cu.router.dev) | Agent orchestration — LangGraph + plugins |
-| [cu.worker](https://cu.worker.dev) | Durable workflows — Temporal infrastructure |
-| **cu.spatial** | Geospatial intelligence ← *you are here* |
+| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts |
+| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure |
+| **ContextSpatial** | Geospatial intelligence ← *you are here* |
 
 ## License
 

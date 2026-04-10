@@ -4,13 +4,13 @@
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![Django](https://img.shields.io/badge/framework-Django-green.svg)](https://www.djangoproject.com/)
-[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/cu.view)
+[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/ContextView)
 
 > Part of the [ContextUnity](https://contextunity.dev) service mesh.
 
 ## Overview
 
-cu.view provides operator-facing tooling for the ContextUnity ecosystem:
+ContextView provides operator-facing tooling for the ContextUnity ecosystem:
 
 - **Agent Management** — CRUD for agent configurations, permissions, tool policies
 - **Trace Observability** — search/browse agent traces, Langfuse cross-referencing
@@ -41,7 +41,7 @@ src/contextunity/
 
 ```bash
 # Install
-uv add cu.view
+uv add contextunity-view
 
 # Run MCP server (stdio mode for Cursor/Claude Desktop)
 uv run python -m contextunity.mcp.server
@@ -63,17 +63,17 @@ export LANGFUSE_PROJECT_ID="my-project"
 
 ## Documentation
 
-- [Technical Reference](./cu.view-fulldoc.md) — architecture deep-dive
+- [Technical Reference](./contextview-fulldoc.md) — architecture deep-dive
 
 ## ContextUnity Ecosystem
 
 | Service | Role | Documentation |
 |---|---|---|
-| [cu.core](https://cu.core.dev) | Shared kernel — types, protocols, contracts | [cu.core.dev](https://cu.core.dev) |
-| [cu.brain](https://cu.brain.dev) | Semantic memory — knowledge & vector storage | [cu.brain.dev](https://cu.brain.dev) |
-| [cu.router](https://cu.router.dev) | Agent orchestration — LangGraph + plugins | [cu.router.dev](https://cu.router.dev) |
-| [cu.worker](https://cu.worker.dev) | Durable workflows — Temporal infrastructure | [cu.worker.dev](https://cu.worker.dev) |
-| **cu.view** | Observability — admin UI, traces, MCP | *you are here* |
+| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts | [contextcore.dev](https://contextcore.dev) |
+| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage | [contextbrain.dev](https://contextbrain.dev) |
+| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
+| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
+| **ContextView** | Observability — admin UI, traces, MCP | *you are here* |
 
 ## License
 
