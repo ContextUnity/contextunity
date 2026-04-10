@@ -151,8 +151,8 @@ class Ed25519Backend:
 
         try:
             self._public_key.verify(signature, payload_b64.encode())
-        except Exception:
-            logger.warning("Ed25519Backend: signature verification failed")
+        except Exception as exc:
+            logger.warning("Ed25519Backend: signature verification failed (kid=%s, exc=%s)", self._kid, exc)
             return None
 
         try:

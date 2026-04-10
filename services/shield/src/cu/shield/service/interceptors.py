@@ -79,7 +79,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
 
     async def _build_verifier_backend(self, token_str: str):
         """Override to query ShieldDB directly instead of gRPC self-fetch."""
-        parts = token_str.split(".")
+        parts = token_str.rsplit(".", 2)
         if len(parts) != 3:
             return None
 

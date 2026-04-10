@@ -276,6 +276,47 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             backend = await self._build_verifier_backend(token_str)
             if backend:
                 token = verify_token_string(token_str, backend)
+
+                # ── Key-refresh retry for session tokens ──────────
+                # If verification failed, the cached public key in Redis
+                # may be stale (e.g. Shield was restarted with a new keypair).
+                # Fetch a fresh key from Shield and retry exactly once.
+                if token is None and self._shield_url:
+                    parts = token_str.rsplit(".", 2)
+                    if len(parts) == 3:
+                        kid = parts[0]
+                        if ":" in kid:
+                            _proj_id, key_ver = kid.split(":", 1)
+                            if "session" in key_ver:
+                                try:
+                                    from ..discovery import update_project_public_key
+                                    from ..token_utils import fetch_project_public_key_async
+
+                                    pub_b64, ret_kid = await fetch_project_public_key_async(
+                                        _proj_id,
+                                        kid,
+                                        self._shield_url,
+                                        provenance=f"{self._service_name.lower()}:key_refresh_retry",
+                                    )
+                                    update_project_public_key(_proj_id, pub_b64, ret_kid)
+
+                                    from cu.core.ed25519 import Ed25519Backend as _Ed
+
+                                    fresh_backend = _Ed(public_key_b64=pub_b64, kid=ret_kid)
+                                    token = verify_token_string(token_str, fresh_backend)
+                                    if token:
+                                        logger.info(
+                                            "%s key-refresh retry succeeded for %s (stale Redis cache)",
+                                            self._service_name,
+                                            kid,
+                                        )
+                                except Exception as retry_exc:
+                                    logger.debug(
+                                        "%s key-refresh retry failed for %s: %s",
+                                        self._service_name,
+                                        kid,
+                                        retry_exc,
+                                    )
         else:
             logger.info(
                 "%s RPC %s | caller=anonymous",

@@ -81,7 +81,7 @@ class ProjectBootstrapConfig(BaseModel):
     router_url: str = Field(default="", description="cu.router gRPC URL")
     brain_url: str = Field(default="", description="cu.brain gRPC URL")
     worker_url: str = Field(default="", description="cu.worker gRPC URL")
-    shield_url: str = Field(default="localhost:50054", description="cu.shield gRPC URL")
+    shield_url: str = Field(default="", description="cu.shield gRPC URL")
     zero_url: str = Field(default="", description="cu.zero gRPC URL")
     commerce_url: str = Field(default="", description="cu.commerce gRPC URL")
 

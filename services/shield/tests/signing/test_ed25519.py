@@ -54,7 +54,7 @@ class TestEd25519Signing:
 
         token = ContextToken(token_id="test", permissions=("read:data",))
         signed = serialize_token(token, backend=signer)
-        parts = signed.split(".")
+        parts = signed.rsplit(".", 2)
         assert len(parts) == 3
         assert parts[0] == "ed25519-002"  # kid
         assert parts[2] != ""  # non-empty signature
@@ -76,7 +76,7 @@ class TestEd25519Signing:
         signed = serialize_token(token, backend=signer)
 
         # Tamper: change payload but keep signature
-        kid, payload, sig = signed.split(".")
+        kid, payload, sig = signed.rsplit(".", 2)
         tampered = f"{kid}.AAAA{payload[4:]}.{sig}"
 
         parsed = verify_token_string(tampered, verifier_backend=verifier)

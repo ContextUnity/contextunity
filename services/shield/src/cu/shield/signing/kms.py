@@ -95,7 +95,7 @@ class KmsBackend:
         if not token_str or not token_str.strip():
             return None
 
-        parts = token_str.strip().split(".")
+        parts = token_str.strip().rsplit(".", 2)
         if len(parts) == 3:
             _kid, payload_b64, sig_b64 = parts
         elif len(parts) == 2:
