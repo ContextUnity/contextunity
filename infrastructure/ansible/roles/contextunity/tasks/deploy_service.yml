@@ -46,8 +46,8 @@
 - name: "{{ svc }} - Patch contextunity.core workspace -> path"
   replace:
     path: "{{ svc_install_dir }}/pyproject.toml"
-    regexp: '"?contextunity\.core"?\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
-    replace: '"contextunity.core" = { path = "/opt/cu.core" }'
+    regexp: '"?contextunity-core"?\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
+    replace: 'contextunity-core = { path = "/opt/cu.core" }'
   tags: [sync]
 
 # Remove workspace source entries for packages NOT deployed locally
@@ -65,7 +65,7 @@
 - name: "{{ svc }} - Remove workspace-only dependency lines"
   lineinfile:
     path: "{{ svc_install_dir }}/pyproject.toml"
-    regexp: '^\s*"(contextunity\.zero|contextunity\.shield)[^"]*",?\s*$'
+    regexp: '^\s*"?contextunity-(zero|shield)"?[^"]*",?\s*$'
     state: absent
   tags: [sync]
 
