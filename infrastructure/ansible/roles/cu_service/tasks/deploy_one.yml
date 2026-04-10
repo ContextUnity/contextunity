@@ -8,19 +8,7 @@
   set_fact:
     svc_install_dir: "{{ cu_install_prefix }}{{ svc }}"
 
-- name: "{{ svc }} - Stop/disable legacy context{{ svc }} service if exists"
-  systemd:
-    name: "context{{ svc }}"
-    state: stopped
-    enabled: false
-  ignore_errors: true
-  tags: [sync, install, deploy]
 
-- name: "{{ svc }} - Remove legacy install directory"
-  file:
-    path: "/opt/context{{ svc }}"
-    state: absent
-  tags: [sync, install]
 
 # -- TLS certificates --
 - name: "{{ svc }} - Deploy TLS certificates"
