@@ -23,10 +23,26 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         if not row:
             return None
 
+        raw_perms = row[2]
+        try:
+            # First try parsing it directly (new plaintext format)
+            perms = json.loads(raw_perms)
+        except json.JSONDecodeError:
+            # It might be legacy encrypted format
+            decrypted = self._decrypt_string(raw_perms)
+            try:
+                perms = json.loads(decrypted)
+            except json.JSONDecodeError:
+                if raw_perms.startswith("gAAAAA"):
+                    raise ValueError(
+                        f"Policy for '{project_id}' is legacy-encrypted. Provide SHIELD_MASTER_KEY to read or use --set to overwrite into plaintext in DB."
+                    )
+                raise ValueError(f"Corrupted permissions array for '{project_id}'")
+
         return ProjectPolicy(
             project_id=row[0],
             max_ttl_seconds=row[1],
-            allowed_permissions=tuple(json.loads(self._decrypt_string(row[2]))),
+            allowed_permissions=tuple(perms),
             created_at=row[3],
             updated_at=row[4],
         )
@@ -49,9 +65,16 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             add_allow: Add permissions to the allowed list incrementally.
             remove_allow: Remove permissions from the allowed list incrementally.
         """
-        policy = self.get_policy(project_id)
-        if not policy:
-            raise ValueError(f"No policy found for project '{project_id}'")
+        try:
+            policy = self.get_policy(project_id)
+        except ValueError as e:
+            if only_permissions is None:
+                # If we are doing incremental updates, we must be able to read existing policy
+                raise ValueError(f"Cannot update policy incrementally: {e}")
+            policy = None
+
+        if not policy and only_permissions is None:
+            raise ValueError(f"No readable policy found for project '{project_id}'")
 
         now = time.time()
         conn = self._conn()
@@ -65,7 +88,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
         if only_permissions is not None:
             conn.execute(
                 "UPDATE project_policies SET allowed_permissions = ?, updated_at = ? WHERE project_id = ?",
-                (self._encrypt_string(json.dumps(only_permissions)), now, project_id),
+                (json.dumps(only_permissions), now, project_id),
             )
         elif add_allow or remove_allow:
             allowed = list(policy.allowed_permissions)
@@ -80,7 +103,7 @@ class ShieldDBPolicyMixin(ShieldDBCore):
 
             conn.execute(
                 "UPDATE project_policies SET allowed_permissions = ?, updated_at = ? WHERE project_id = ?",
-                (self._encrypt_string(json.dumps(allowed)), now, project_id),
+                (json.dumps(allowed), now, project_id),
             )
 
         conn.commit()

@@ -192,12 +192,12 @@ def _create_bidi_tool(
         manager = get_stream_executor_manager()
 
         if not manager.is_available(project_id, name):
-            return {
-                "error": (
-                    f"No stream executor for project '{project_id}', tool '{name}'. "
-                    f"Project must open ToolExecutorStream."
-                )
-            }
+            from langchain_core.tools import ToolException
+
+            raise ToolException(
+                f"No stream executor for project '{project_id}', tool '{name}'. "
+                f"Project must open ToolExecutorStream."
+            )
 
         import asyncio
 
@@ -212,9 +212,15 @@ def _create_bidi_tool(
                 manager.execute(project_id, name, kwargs),
                 _main_loop,
             )
-            return future.result(timeout=120)
+            res = future.result(timeout=120)
         else:
-            return asyncio.run(manager.execute(project_id, name, kwargs))
+            res = asyncio.run(manager.execute(project_id, name, kwargs))
+
+        if isinstance(res, dict) and "error" in res:
+            from langchain_core.tools import ToolException
+
+            raise ToolException(res["error"])
+        return res
 
     from langchain_core.tools import StructuredTool
 
@@ -223,6 +229,7 @@ def _create_bidi_tool(
         name=name,
         description=description or f"BiDi tool: {name}",
         tags=["federated"],
+        handle_tool_error=True,
     )
 
     logger.info(

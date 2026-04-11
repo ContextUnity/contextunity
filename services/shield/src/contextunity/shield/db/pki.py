@@ -4,14 +4,14 @@ import base64
 import json
 import time
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from .core import ShieldDBCore
 from .models import ProjectKeyRecord
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class ShieldDBPKIMixin(ShieldDBCore):
@@ -67,7 +67,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
             (
                 project_id,
                 86400,
-                self._encrypt_string(json.dumps(permissions or [])),
+                json.dumps(permissions or []),
                 now,
                 now,
             ),
@@ -174,6 +174,29 @@ class ShieldDBPKIMixin(ShieldDBCore):
             rotated_at=now,
             rotation_count=rotation_count,
         )
+
+    def reset_hmac(self, project_id: str, hmac_secret: str | None = None) -> str:
+        """Reset HMAC secret for a project."""
+        conn = self._conn()
+        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
+        if not row:
+            conn.close()
+            raise ValueError(f"Project '{project_id}' not found")
+
+        from contextunity.core.cli.mint import generate_hmac_secret
+
+        secret = hmac_secret if hmac_secret else generate_hmac_secret(urlsafe=True)
+        encrypted_hmac = self._encrypt_secret(secret)
+
+        conn.execute(
+            "UPDATE project_keys SET hmac_secret_encrypted = ? WHERE project_id = ?",
+            (encrypted_hmac, project_id),
+        )
+        conn.commit()
+        conn.close()
+
+        logger.info("ShieldDB: reset HMAC secret for '%s'", project_id)
+        return secret
 
     def list_projects(self) -> list[ProjectKeyRecord]:
         """List all registered projects."""

@@ -217,19 +217,25 @@ def create_sql_tools(config: SQLToolConfig) -> list:
 
     Returns list of tool instances ready for ``llm.bind_tools(tools)``.
     """
-    from langchain_core.tools import tool
+    from langchain_core.tools import ToolException, tool
 
-    @tool
+    @tool(handle_tool_error=True)
     def validate_sql_tool(sql: str) -> dict:
         """Validate a SQL query for safety. Returns {valid, sql} or {valid, error}."""
-        return validate_sql(sql, config=config)
+        res = validate_sql(sql, config=config)
+        if not res.get("valid"):
+            raise ToolException(res.get("error", "Validation failed"))
+        return res
 
-    @tool
+    @tool(handle_tool_error=True)
     def execute_sql_tool(sql: str) -> dict:
         """Execute a validated read-only SQL query against the database.
         Returns {columns, rows, row_count, elapsed_ms} or {error}.
         """
-        return execute_sql(sql, config=config)
+        res = execute_sql(sql, config=config)
+        if "error" in res:
+            raise ToolException(res["error"])
+        return res
 
     return [validate_sql_tool, execute_sql_tool]
 
