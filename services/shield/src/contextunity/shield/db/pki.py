@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import os
+import re
 import time
 
 from contextunity.core import get_contextunit_logger
@@ -12,6 +15,19 @@ from .core import ShieldDBCore
 from .models import ProjectKeyRecord
 
 logger = get_contextunit_logger(__name__)
+
+_PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,62}$")
+
+
+def _validate_project_id(project_id: str) -> None:
+    """Ensure project_id is lowercase alphanumeric + hyphens only.
+
+    This is critical for admin token format safety: the token uses ':'
+    as delimiter (shield-admin:{project_id}:{secret}), so project_id
+    must never contain ':'.
+    """
+    if not _PROJECT_ID_RE.match(project_id):
+        raise ValueError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
 
 
 class ShieldDBPKIMixin(ShieldDBCore):
@@ -28,6 +44,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
 
         Also creates a default policy for the project.
         """
+        _validate_project_id(project_id)
         conn = self._conn()
         existing = conn.execute(
             "SELECT project_id FROM project_keys WHERE project_id = ?",
@@ -51,12 +68,17 @@ class ShieldDBPKIMixin(ShieldDBCore):
         encrypted_private = self._encrypt_key(private_key)
         encrypted_hmac = self._encrypt_secret(hmac_secret) if hmac_secret else None
 
+        raw_token_bytes = os.urandom(32)
+        token_b64 = base64.b64encode(raw_token_bytes).decode()
+        admin_token = f"shield-admin:{project_id}:{token_b64}"
+        admin_token_hash = hashlib.sha256(admin_token.encode()).hexdigest()
+
         conn.execute(
             """INSERT INTO project_keys
             (project_id, kid, algorithm, public_key_b64, private_key_encrypted,
-             hmac_secret_encrypted, created_at, rotated_at, rotation_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (project_id, kid, "ed25519", pub_b64, encrypted_private, encrypted_hmac, now, now, 0),
+             hmac_secret_encrypted, admin_token_hash, created_at, rotated_at, rotation_count)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (project_id, kid, "ed25519", pub_b64, encrypted_private, encrypted_hmac, admin_token_hash, now, now, 0),
         )
 
         conn.execute(
@@ -83,6 +105,8 @@ class ShieldDBPKIMixin(ShieldDBCore):
             public_key_b64=pub_b64,
             algorithm="ed25519",
             hmac_secret=hmac_secret,
+            admin_token=admin_token,
+            admin_token_hash=admin_token_hash,
             created_at=now,
             rotated_at=now,
             rotation_count=0,
@@ -197,6 +221,44 @@ class ShieldDBPKIMixin(ShieldDBCore):
 
         logger.info("ShieldDB: reset HMAC secret for '%s'", project_id)
         return secret
+
+    def set_admin_token(self, project_id: str) -> str:
+        """Generate, assign, and return a new admin token for a project."""
+        _validate_project_id(project_id)
+        conn = self._conn()
+        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
+        if not row:
+            conn.close()
+            raise ValueError(f"Project '{project_id}' not found")
+
+        raw_token_bytes = os.urandom(32)
+        token_b64 = base64.b64encode(raw_token_bytes).decode()
+        admin_token = f"shield-admin:{project_id}:{token_b64}"
+        admin_token_hash = hashlib.sha256(admin_token.encode()).hexdigest()
+
+        conn.execute(
+            "UPDATE project_keys SET admin_token_hash = ? WHERE project_id = ?", (admin_token_hash, project_id)
+        )
+        conn.commit()
+        conn.close()
+
+        logger.info("ShieldDB: set new admin token for '%s'", project_id)
+        return admin_token
+
+    def delete_admin_token(self, project_id: str) -> bool:
+        """Revoke the admin token for a project."""
+        conn = self._conn()
+        row = conn.execute("SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)).fetchone()
+        if not row:
+            conn.close()
+            return False
+
+        conn.execute("UPDATE project_keys SET admin_token_hash = NULL WHERE project_id = ?", (project_id,))
+        conn.commit()
+        conn.close()
+
+        logger.info("ShieldDB: revoked admin token for '%s'", project_id)
+        return True
 
     def list_projects(self) -> list[ProjectKeyRecord]:
         """List all registered projects."""

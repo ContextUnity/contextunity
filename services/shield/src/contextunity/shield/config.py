@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from enum import Enum
 
-from contextunity.core.config import SharedConfig, load_shared_config_from_env
+from contextunity.core.config import SharedConfig, _read_credential, load_shared_config_from_env
 from pydantic import Field, field_validator
 
 
@@ -82,10 +82,10 @@ def load_shield_config() -> ShieldConfig:
         shield_secret_backend=os.getenv("SHIELD_SECRET_BACKEND", "env"),
         shield_secret_dsn=os.getenv("SHIELD_SECRET_DSN", ""),
         shield_encryption_backend=os.getenv("SHIELD_ENCRYPTION_BACKEND", "fernet"),
-        shield_encryption_key=os.getenv("SHIELD_ENCRYPTION_KEY", ""),
+        shield_encryption_key=_read_credential("shield_encryption_key", os.getenv("SHIELD_ENCRYPTION_KEY", "")),
         shield_secret_acl_path=os.getenv("SHIELD_SECRET_ACL_PATH", ""),
         shield_db_path=os.getenv("SHIELD_DB_PATH", "data/shield.db"),
-        shield_master_key=os.getenv("SHIELD_MASTER_KEY", ""),
+        shield_master_key=base_config.security.shield_master_key,
         shield_audit_log_path=os.getenv("SHIELD_AUDIT_LOG_PATH", ""),
     )
 

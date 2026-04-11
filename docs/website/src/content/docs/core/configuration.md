@@ -79,3 +79,39 @@ my_new_option=os.getenv("MY_NEW_OPTION", ""),
 
 3. Document in README
 4. Add tests
+
+## Systemd Credentials (Production Hardening)
+
+In production, secrets can be provisioned via `systemd-creds` instead of `.env` files. The `_read_credential()` helper in `contextunity.core.config` checks for systemd-managed credentials first, then falls back to environment variables:
+
+```python
+from contextunity.core.config import _read_credential
+
+# Returns credential value from CREDENTIALS_DIRECTORY if available,
+# otherwise returns the fallback (env var value)
+secret = _read_credential("shield_master_key", os.getenv("SHIELD_MASTER_KEY", ""))
+```
+
+### How it works
+
+1. **systemd sets `CREDENTIALS_DIRECTORY`** when `LoadCredentialEncrypted` is configured in the unit file
+2. **`_read_credential(name)`** reads `$CREDENTIALS_DIRECTORY/{name}` if it exists
+3. **Falls back to env var** (from `.env`) if no credential file is found
+
+### Configuration priority
+
+```
+systemd-creds → .env → defaults
+```
+
+This is **optional** — `.env` files remain the default for development. No code changes needed in services that read through `SharedSecurityConfig`.
+
+:::tip[Managed Secrets]
+The following secrets are automatically handled via `_read_credential()`:
+- `shield_master_key` — Shield PKI encryption
+- `shield_encryption_key` — Shield compliance store
+- `cu_project_secret` — HMAC signing
+- `redis_secret_key` — Redis encryption
+- `django_secret_key` — View (Django) session key
+:::
+

@@ -5,6 +5,7 @@ Long-running Django service for monitoring and managing the ContextUnity ecosyst
 """
 
 # ── Paths ─────────────────────────────────────────────────────────
+import os
 import sys
 from pathlib import Path
 
@@ -31,6 +32,13 @@ env = environ.Env(
 )
 # .env is optional — defaults above work for local development
 environ.Env.read_env(BASE_DIR / ".env", overwrite=True)
+
+# ── Systemd-creds: inject secrets if available (production hardening) ──
+from contextunity.core.config import _read_credential  # noqa: E402
+
+_cred_secret = _read_credential("django_secret_key")
+if _cred_secret:
+    os.environ["SECRET_KEY"] = _cred_secret
 
 # ── Core ──────────────────────────────────────────────────────────
 

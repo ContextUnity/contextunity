@@ -59,20 +59,59 @@ backend = Ed25519Backend(private_key_path="keys/signing.key")
 signed = serialize_token(token, backend=backend)
 ```
 
-### contextctl CLI
+### contextshield CLI
 
 ```bash
-# Generate Ed25519 keypair
-python -m contextunity.shield keygen --out keys/ --kid key-001
-
-# Mint a token
-python -m contextunity.shield mint --permissions "brain:read,brain:write" --ttl 3600
+# Generate Ed25519 keypair for a project
+contextshield project-create my-project --permissions "brain:read,brain:write"
 
 # Key rotation
-python -m contextunity.shield rotate --out keys/ --old-kid key-001 --new-kid key-002
+contextshield key-rotate my-project
 
 # Check configuration status
-python -m contextunity.shield status
+contextshield status
+```
+
+### Admin Token Management
+
+Admin tokens decouple project operations from `SHIELD_MASTER_KEY`. They are generated at project creation and can be rotated independently.
+
+```bash
+# Generate a new admin token (replaces existing)
+contextshield admin-create my-project
+
+# Revoke admin token
+contextshield admin-delete my-project
+```
+
+### Remote Policy Management (via gRPC)
+
+Operators can manage project permissions remotely using their admin token:
+
+```bash
+# Update permissions
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Token..." \
+  --permissions "brain:read,brain:write,router:execute"
+
+# View current policy
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Token..." \
+  --action view_policy
+
+# Rotate HMAC secret
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Token..." \
+  --action reset_hmac
+```
+
+### Local Policy Management
+
+With local access to `SHIELD_MASTER_KEY` (auto-loaded from `.env`):
+
+```bash
+contextshield project-policy my-project \
+  --permissions "brain:read,brain:write"
 ```
 
 ## Module Reference
@@ -103,6 +142,14 @@ python -m contextunity.shield status
 | `DelegationChain` | Cryptographic permission attenuation trails |
 | `RevocationStore` | Redis-backed O(1) token revocation |
 
+### PKI & Admin
+
+| Module | Description |
+|--------|-------------|
+| `ShieldDBPKIMixin` | Per-project Ed25519 keypairs, admin token management |
+| `AdminClient` | gRPC client for remote policy management |
+| `_validate_project_id()` | Project ID format enforcement (`[a-z0-9][a-z0-9_-]{0,62}`) |
+
 ### Operational
 
 | Module | Description |
@@ -126,6 +173,12 @@ ContextShield/
 │   ├── ed25519.py         # Asymmetric signing
 │   ├── kms.py             # Cloud KMS/HSM
 │   └── factory.py         # Backend factory
+├── db/
+│   ├── core.py            # SQLite connection + migrations
+│   ├── models.py          # ProjectKeyRecord, ProjectPolicy
+│   ├── pki.py             # PKI mixin (create_project, admin tokens)
+│   └── policy.py          # Policy mixin (get/update policy)
+├── admin.py               # AdminClient (remote gRPC policy management)
 ├── delegation.py          # Delegation chain (attenuation)
 ├── policy.py              # Declarative policy engine
 ├── revocation.py          # Redis-backed revocation
@@ -134,7 +187,7 @@ ContextShield/
 ├── compliance.py          # Enterprise compliance checker
 ├── telemetry.py           # OpenTelemetry integration
 ├── tls.py                 # gRPC TLS helpers
-├── cli.py                 # contextctl CLI
+├── cli.py                 # contextshield CLI
 └── masking/               # backward-compat → ContextZero
 ```
 
@@ -158,7 +211,6 @@ ContextShield/
 
 ### Required
 - `ContextCore` — token types, signing protocol
-- `ContextZero` — PII masking (re-exported for backward compat)
 - `cryptography>=42.0` — Ed25519 signing
 - `pydantic>=2.0` — configuration models
 
@@ -172,18 +224,24 @@ ContextShield/
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
-| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
-| `SHIELD_SIGNING_KEY_ID` | `ed25519-001` | Active key identifier |
-| `SHIELD_PRIVATE_KEY_PATH` | — | Path to Ed25519 private key |
-| `SHIELD_PUBLIC_KEY_PATH` | — | Path to Ed25519 public key |
+| `SHIELD_MASTER_KEY` | — | Fernet key — encrypts private keys at rest |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's SQLite PKI database |
+| `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping store |
+| `SHIELD_SECRET_BACKEND` | `env` | Secret backend: `env`, `postgres`, `vault` |
 | `SHIELD_AUDIT_LOG_PATH` | — | Path for JSON-lines audit log |
-| `SHIELD_ENCRYPTION_KEY` | — | Encryption key for PII store |
-| `CU_SHIELD_GRPC_URL` | — | Shield gRPC service address |
+| `CU_SHIELD_GRPC_URL` | `localhost:50054` | Shield gRPC service address |
 | `GRPC_TLS_ENABLED` | `false` | Enable TLS for gRPC channels |
-| `GRPC_TLS_CA_CERT` | — | CA certificate path |
-| `GRPC_TLS_CLIENT_CERT` | — | Client cert for mTLS |
-| `GRPC_TLS_CLIENT_KEY` | — | Client key for mTLS |
+
+### Systemd Credentials (Production)
+
+Critical secrets can optionally be provisioned via `systemd-creds` for production hardening:
+
+```ini
+LoadCredentialEncrypted=shield_master_key:/etc/credstore.encrypted/shield_shield_master_key
+LoadCredentialEncrypted=shield_encryption_key:/etc/credstore.encrypted/shield_shield_encryption_key
+```
+
+Config loading uses `_read_credential()` from `cu.core` — checks `CREDENTIALS_DIRECTORY` first, falls back to `.env`. No code changes needed.
 
 ## Testing
 
@@ -192,8 +250,9 @@ cd services/shield
 uv run pytest tests/ -v
 ```
 
-All 180 tests pass (8 skipped: Redis async, pandas).
+172 tests pass (6 skipped: Redis async).
 
 ---
 
-*ContextShield v0.3.0 — February 2026*
+*ContextShield v0.4.0 — April 2026*
+

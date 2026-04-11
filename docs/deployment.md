@@ -60,12 +60,20 @@ See `services/<name>/.env.example` for available variables:
 - `services/shield/.env.example`
 - `services/zero/.env.example`
 
+### Systemd Credentials (Production)
+
+In production, critical secrets can be encrypted via `systemd-creds` instead of `.env`. Services use `_read_credential()` from `cu.core.config` which checks `CREDENTIALS_DIRECTORY` first, then falls back to env vars. See `docs/website/src/content/docs/infra/systemd.md` for details.
+
 ## Infrastructure Directory
 
 ```
 infrastructure/
 ├── scripts/
 │   └── start_contextunity_services.sh   # Unified service starter
+├── ansible/
+│   └── roles/cu_service/                # Service deployment role
+│       ├── tasks/deploy_one.yml         # Per-service deploy + credstore
+│       └── templates/service.j2         # Systemd unit template
 ├── docker/                               # Dockerfiles per service
 └── .env.example                          # Infrastructure-level env vars
 ```
@@ -76,6 +84,8 @@ infrastructure/
 - cu.view is optional and runs separately
 - Shield/Zero are optional — services degrade gracefully without them
 - Temporal server is required only for Worker and Commerce workflows
+- Shield admin tokens enable remote policy management without `SHIELD_MASTER_KEY`
+- `systemd-creds` is recommended for all production secrets
 
 ## References
 
@@ -83,3 +93,4 @@ infrastructure/
 - Projects: `docs/projects.md`
 - Security: `docs/security_architecture.md`
 - Plans: `plans/readme.md`
+

@@ -47,6 +47,9 @@ class ShieldDBCore:
             );
             CREATE INDEX IF NOT EXISTS idx_revoked_project ON revoked_tokens(project_id);
         """)
+        existing_cols = {row[1] for row in conn.execute("PRAGMA table_info(project_keys)").fetchall()}
+        if "admin_token_hash" not in existing_cols:
+            conn.execute("ALTER TABLE project_keys ADD COLUMN admin_token_hash TEXT")
         conn.commit()
         conn.close()
 

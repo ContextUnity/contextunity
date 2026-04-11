@@ -236,6 +236,23 @@ class SharedConfig(BaseModel):
     }
 
 
+def _read_credential(cred_name: str, fallback_value: str | None = None) -> str:
+    """Read secret from systemd LoadCredential path, fallback to env."""
+    import os
+
+    # Guard against path traversal (cred_name must be a simple filename)
+    if os.sep in cred_name or cred_name.startswith("."):
+        return fallback_value or ""
+
+    cred_path = os.environ.get("CREDENTIALS_DIRECTORY")
+    if cred_path:
+        full_path = os.path.join(cred_path, cred_name)
+        if os.path.exists(full_path):
+            with open(full_path) as f:
+                return f.read().strip()
+    return fallback_value or ""
+
+
 def load_shared_config_from_env() -> SharedConfig:
     """Load shared configuration from environment variables.
 
@@ -257,11 +274,11 @@ def load_shared_config_from_env() -> SharedConfig:
     """
     import os
 
-    # Security defaults
+    # Security defaults (systemd-creds first, then env)
     security = SharedSecurityConfig(
-        redis_secret_key=os.getenv("REDIS_SECRET_KEY", ""),
-        project_secret=os.getenv("CU_PROJECT_SECRET", ""),
-        shield_master_key=os.getenv("SHIELD_MASTER_KEY", ""),
+        redis_secret_key=_read_credential("redis_secret_key", os.getenv("REDIS_SECRET_KEY", "")),
+        project_secret=_read_credential("cu_project_secret", os.getenv("CU_PROJECT_SECRET", "")),
+        shield_master_key=_read_credential("shield_master_key", os.getenv("SHIELD_MASTER_KEY", "")),
     )
 
     return SharedConfig(
@@ -319,4 +336,5 @@ __all__ = [
     "LogLevel",
     "load_shared_config_from_env",
     "get_core_config",
+    "_read_credential",
 ]

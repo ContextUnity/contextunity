@@ -95,3 +95,54 @@ def rotate_master_key_db() -> None:
     print("   (Policies are plaintext — no re-encryption needed.)")
     print("=====================================================")
     print("🔑 Update your infrastructure/ansible (vault_shield_master_key) with the NEW key!")
+
+
+class AdminClient:
+    """Client for remote administration of Shield policy using gRPC."""
+
+    def __init__(self, admin_token: str):
+        self.admin_token = admin_token
+        from contextunity.shield.config import load_shield_config
+
+        config = load_shield_config()
+        # Fall back to typical local shield host/port if not explicitly set
+        self.grpc_url = config.shield_url or "localhost:50054"
+
+    def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict:
+        import grpc
+        from contextunity.core import contextunit_pb2, contextunit_pb2_grpc
+        from google.protobuf.struct_pb2 import Struct
+
+        payload = {"project_id": project_id, "action": action}
+        if permissions is not None:
+            payload["permissions"] = permissions
+
+        payload_struct = Struct()
+        payload_struct.update(payload)
+
+        request = contextunit_pb2.ContextUnit(
+            trace_id=f"cli-admin-{project_id}",
+            payload=payload_struct,
+        )
+
+        # For localhost, insecure or local_channel_credentials depending on if TLS is enabled
+        # Usually internal CLI runs with insecure_channel unless explicitly configured.
+        # But we don't assume localhost always. So let's try insecure channel for typical dev/internal
+        channel = grpc.insecure_channel(self.grpc_url)
+        try:
+            stub = contextunit_pb2_grpc.ShieldPKIStub(channel)
+            metadata = (("authorization", f"Bearer {self.admin_token}"),)
+
+            try:
+                response = stub.SyncProjectPolicy(request, metadata=metadata)
+            except grpc.RpcError as e:
+                raise Exception(f"gRPC Error: {e.details()}")
+
+            from google.protobuf.json_format import MessageToDict
+
+            resp_dict = MessageToDict(response.payload)
+            if "error" in resp_dict:
+                raise Exception(f"{resp_dict.get('error')}: {resp_dict.get('message', '')}")
+            return resp_dict
+        finally:
+            channel.close()

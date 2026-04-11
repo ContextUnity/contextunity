@@ -135,9 +135,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     perms_str = ",".join(permissions)
 
     print("\n" + "=" * 50)
-    print("🛡️  Shield Policy Command (run from Shield host):")
-    print(f"   cd /opt/contextunity/shield && uv run contextshield project-policy {project_id} --set {perms_str}")
-    print("\n   The CLI auto-loads .env from cwd — no manual sourcing needed.")
+    print("🛡️  Shield Policy Command (using Admin Token):")
+    print(f"   contextshield project-policy {project_id} --set {perms_str} --admin-token $ADMIN_TOKEN")
     return 0
 
 

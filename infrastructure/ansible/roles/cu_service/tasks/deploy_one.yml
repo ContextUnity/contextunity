@@ -10,11 +10,45 @@
 
 
 
+# -- Database Restoration (Shield) --
+- name: "{{ svc }} - Ensure data directory exists"
+  file:
+    path: "{{ svc_install_dir }}/data"
+    state: directory
+    owner: contextunity
+    group: contextunity
+    mode: "0755"
+  when: svc == "shield"
+
 # -- TLS certificates --
 - name: "{{ svc }} - Deploy TLS certificates"
   include_tasks: tls.yml
   when: grpc_tls_enabled | default(false) | bool
   tags: [tls]
+
+# -- Key Rotation (Optional) --
+- name: "{{ svc }} - Rotate Shield Master Key"
+  shell: |
+    set -a && source {{ cu_install_prefix }}shield/.env && set +a
+    {{ svc_install_dir }}/.venv/bin/contextshield rotate-master-key
+  args:
+    chdir: "{{ svc_install_dir }}"
+  environment:
+    NEW_KEY: "{{ shield_master_key | default('') }}"
+  become_user: contextunity
+  when: svc == "shield" and cu_rotate_shield_key | default(false) | bool
+  tags: [rotate_keys]
+
+- name: "{{ svc }} - Rotate Redis Secret Key"
+  command: >
+    {{ svc_install_dir }}/.venv/bin/python -m contextunity.core.cli.mint rotate-redis-key
+  args:
+    chdir: "{{ svc_install_dir }}"
+  environment:
+    NEW_KEY: "{{ redis_secret_key | default('') }}"
+  become_user: contextunity
+  when: svc == "router" and cu_rotate_redis_key | default(false) | bool
+  tags: [rotate_keys]
 
 
 # -- Environment file --
@@ -26,6 +60,25 @@
     group: contextunity
     mode: "0600"
   notify: "restart {{ svc }}"
+
+# -- Systemd Credentials (optional, production hardening) --
+- name: "{{ svc }} - Ensure /etc/credstore.encrypted exists"
+  file:
+    path: "/etc/credstore.encrypted"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: svc_cfg.credentials is defined
+
+- name: "{{ svc }} - Provision encrypted systemd credentials"
+  shell: |
+    echo -n "{{ item.value }}" | systemd-creds encrypt \
+      --name={{ item.name }} - \
+      /etc/credstore.encrypted/{{ svc }}_{{ item.name }}
+  loop: "{{ svc_cfg.credentials | default([]) }}"
+  when: item.value | length > 0
+  no_log: true
 
 # -- Primary systemd unit --
 - name: "{{ svc }} - Deploy systemd unit"

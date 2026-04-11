@@ -119,6 +119,8 @@ def project_create(
         print(f"   Default TTL:     {policy.max_ttl_seconds if policy else 'unknown'}s")
         if record.hmac_secret:
             print(f"   HMAC Secret:     {record.hmac_secret}  <-- ADD TO PROJECT .env AS CU_PROJECT_SECRET")
+        if record.admin_token:
+            print(f"   Admin Token:     {record.admin_token}  <-- ADD TO PROJECT ANSIBLE VAULT")
 
     except ValueError as e:
         print(f"❌ Error: {e}")
@@ -179,14 +181,13 @@ def project_policy(
     set_permissions: str = typer.Option(None, "--set", help="Comma-separated list of allowed permissions"),
     allow: str = typer.Option(None, help="Permissions to add"),
     deny: str = typer.Option(None, help="Permissions to remove"),
+    admin_token: str = typer.Option(None, help="Use remote RPC authenticated with admin token"),
 ):
     """Manage project's token policy.
 
-    Run this from the Shield service directory (e.g. /opt/contextunity/shield)
-    so the CLI auto-loads .env with SHIELD_MASTER_KEY.
+    If `--admin-token` is provided, connects via gRPC to the Shield daemon and manages policy remotely without requiring local `SHIELD_MASTER_KEY`.
+    Otherwise, runs directly against the local DB (auto-loads .env).
     """
-
-    db = _get_shield_db()
 
     kwargs = {}
     if ttl:
@@ -197,6 +198,38 @@ def project_policy(
         kwargs["add_allow"] = allow.split(",") if allow else []
     if deny is not None:
         kwargs["remove_allow"] = deny.split(",") if deny else []
+
+    if admin_token:
+        # Remote management via admin Client
+        from contextunity.shield.admin import AdminClient
+
+        try:
+            client = AdminClient(admin_token=admin_token)
+
+            if not kwargs:
+                policy = client.manage_policy(project_id, action="view_policy")
+                print(f"📋 Current policy for '{project_id}' (remote):")
+            else:
+                if "only_permissions" in kwargs:
+                    policy = client.manage_policy(
+                        project_id, action="set_permissions", permissions=kwargs["only_permissions"]
+                    )
+                    print(f"✅ Policy updated remotely for '{project_id}':")
+                else:
+                    print("❌ Error: Remote management currently only supports full override via --set.")
+                    raise typer.Exit(1)
+
+            print(f"   Max TTL:         {policy.get('max_ttl_seconds', 'unknown')} seconds")
+            print(f"   Allowed:         {', '.join(policy.get('allowed_permissions', [])) or '(none)'}")
+
+        except Exception as e:
+            print(f"❌ Error interacting with remote Shield: {e}")
+            raise typer.Exit(1)
+
+        return
+
+    # Local DB Management
+    db = _get_shield_db()
 
     try:
         if not kwargs:
@@ -213,6 +246,34 @@ def project_policy(
         print(f"   Allowed:         {', '.join(policy.allowed_permissions) or '(none)'}")
     except ValueError as e:
         print(f"❌ Error: {e}")
+        raise typer.Exit(1)
+
+
+@app.command("admin-create")
+def admin_create(project_id: str):
+    """Generate a new admin token for an existing project (replaces old one)."""
+    db = _get_shield_db()
+
+    try:
+        token = db.set_admin_token(project_id)
+        print(f"🔑 New admin token for '{project_id}':")
+        print(f"   {token}  <-- ADD TO ANSIBLE VAULT")
+        print("⚠️  Previous admin token is now INVALID.")
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        raise typer.Exit(1)
+
+
+@app.command("admin-delete")
+def admin_delete(project_id: str):
+    """Revoke the admin token for a project."""
+    db = _get_shield_db()
+
+    deleted = db.delete_admin_token(project_id)
+    if deleted:
+        print(f"🗑️  Admin token revoked for '{project_id}'. Remote policy management disabled.")
+    else:
+        print(f"❌ Project '{project_id}' not found.")
         raise typer.Exit(1)
 
 

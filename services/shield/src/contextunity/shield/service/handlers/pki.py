@@ -152,22 +152,85 @@ class PKIHandler:
             }
         )
 
-    async def sync_project_policy(self, request: ContextUnit, context) -> ContextUnit:
-        """Deprecated. Policy management is done locally via `contextshield project-policy`.
+    def _verify_admin_token(self, token_str: str) -> tuple[str, ContextUnit | None]:
+        """Verify admin token. Returns (project_id, error_response_or_None)."""
+        import hashlib
+        import hmac
 
-        The CLI auto-loads .env from cwd, so it picks up SHIELD_MASTER_KEY
-        without needing gRPC or remote admin tokens.
+        if not token_str or not token_str.startswith("shield-admin:"):
+            return "", self._respond({"error": "unauthenticated"})
+
+        parts = token_str.split(":", 2)  # shield-admin:{project_id}:{secret}
+        if len(parts) != 3:
+            return "", self._respond({"error": "invalid_token_format"})
+
+        project_id = parts[1]
+        token_hash = hashlib.sha256(token_str.encode()).hexdigest()
+
+        conn = self._db._conn()
+        row = conn.execute(
+            "SELECT admin_token_hash FROM project_keys WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()
+        conn.close()
+
+        if not row or not row[0]:
+            return "", self._respond({"error": "no_admin_token"})
+
+        if not hmac.compare_digest(row[0], token_hash):
+            return "", self._respond({"error": "invalid_admin_token"})
+
+        return project_id, None
+
+    def _extract_bearer(self, context) -> str:
+        metadata = dict(context.invocation_metadata())
+        auth_header = metadata.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            return auth_header[7:].strip()
+        return ""
+
+    async def sync_project_policy(self, request: ContextUnit, context) -> ContextUnit:
+        """Admin-authenticated policy management.
+
+        Auth: Bearer shield-admin:{project_id}:{secret}
+        Payload: { project_id, action, permissions?, hmac_secret? }
+        Actions: "set_permissions", "reset_hmac", "view_policy"
         """
-        return self._respond(
-            {
-                "error": "deprecated",
-                "message": (
-                    "SyncProjectPolicy gRPC is deprecated. "
-                    "Use 'contextshield project-policy <id> --set <perms>' locally on the Shield host. "
-                    "The CLI auto-loads .env from cwd."
-                ),
-            }
-        )
+        admin_token = self._extract_bearer(context)
+        project_id, error = self._verify_admin_token(admin_token)
+        if error:
+            return error
+
+        payload = _parse(request)
+        action = payload.get("action", "")
+        req_project = payload.get("project_id", "")
+
+        if req_project != project_id:
+            return self._respond({"error": "forbidden", "message": "Token scoped to different project"})
+
+        match action:
+            case "set_permissions":
+                perms = payload.get("permissions", [])
+                policy = self._db.update_policy(project_id, only_permissions=perms)
+                return self._respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
+            case "reset_hmac":
+                new_secret = self._db.reset_hmac(project_id)
+                return self._respond({"status": "ok", "new_hmac_secret": new_secret})
+            case "view_policy":
+                policy = self._db.get_policy(project_id)
+                if not policy:
+                    return self._respond({"error": "not_found", "message": f"No policy for '{project_id}'"})
+                return self._respond(
+                    {
+                        "project_id": policy.project_id,
+                        "max_ttl_seconds": policy.max_ttl_seconds,
+                        "allowed_permissions": list(policy.allowed_permissions),
+                        "created_at": policy.created_at,
+                        "updated_at": policy.updated_at,
+                    }
+                )
+            case _:
+                return self._respond({"error": "unknown_action"})
 
     async def get_project_public_key(self, request: ContextUnit, context) -> ContextUnit:
         """Return project's Ed25519 public key for verification.

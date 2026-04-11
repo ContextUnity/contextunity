@@ -21,6 +21,8 @@ class ProjectKeyRecord:
     public_key_b64: str
     algorithm: str = "ed25519"
     hmac_secret: str | None = None  # Present if project also uses HMAC
+    admin_token: str | None = None  # Present ONLY exactly when created/rotated out
+    admin_token_hash: str | None = None
     created_at: float = 0.0
     rotated_at: float = 0.0
     rotation_count: int = 0

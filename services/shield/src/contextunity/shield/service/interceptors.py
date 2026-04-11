@@ -123,7 +123,16 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
 
         # Shield's PKI endpoints verify authorization themselves against SQLite DB
         # because the generic interceptor doesn't have access to their local HMAC secrets.
-        if any(rpc in method for rpc in ["IssueSessionToken", "GetProjectPublicKey", "RotateProjectKey"]):
+        # SyncProjectPolicy uses admin token auth (not ContextToken), so it must also bypass.
+        if any(
+            rpc in method
+            for rpc in [
+                "IssueSessionToken",
+                "GetProjectPublicKey",
+                "RotateProjectKey",
+                "SyncProjectPolicy",
+            ]
+        ):
             return await continuation(handler_call_details)
 
         return await super().intercept_service(continuation, handler_call_details)

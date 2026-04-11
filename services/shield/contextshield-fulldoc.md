@@ -166,6 +166,109 @@ Proto RPCs:
   VerifyToken     — Token validation
   RevokeToken     — Instant invalidation
   GetStats        — Service statistics
+  SyncProjectPolicy — Admin-authenticated policy management (gRPC)
+```
+
+---
+
+## PKI & Admin Token Management
+
+Shield manages per-project Ed25519 keypairs and HMAC secrets in a local SQLite database (`data/shield.db`). Projects are created, rotated, and managed via the `contextshield` CLI.
+
+### Project Lifecycle
+
+```bash
+# Create a project (generates Ed25519 keypair + admin token)
+mise run project-create -- my-project --permissions "brain:read,brain:write"
+
+# Output includes:
+#   project_id: my-project
+#   admin_token: shield-admin:my-project:Abc123...  ← SAVE THIS
+#   public_key: ...
+#   hmac_secret: ... (if --hmac-secret provided)
+```
+
+### Project ID Constraints
+
+Project IDs must match `[a-z0-9][a-z0-9_-]{0,62}`:
+- Lowercase letters, digits, hyphens, and underscores only
+- Must start with a letter or digit
+- Max 63 characters
+- **No colons** (`:`) — this is critical because the admin token format uses `:` as delimiter
+
+### Admin Token Flow
+
+Admin tokens decouple project deployment operations from `SHIELD_MASTER_KEY`. A project operator receives their admin token at project creation and can manage their policy remotely without ever needing access to Shield's master key.
+
+```
+┌───────────────┐      ┌──────────────────┐      ┌────────────────────┐
+│  Operator CLI │─────▸│   Shield gRPC    │─────▸│  ShieldDB (SQLite) │
+│               │      │   PKIHandler     │      │                    │
+│  --admin-token│      │                  │      │  project_keys      │
+│  Bearer auth  │      │ _verify_admin    │      │  admin_token_hash  │
+└───────────────┘      │  _token()        │      │  (SHA-256)         │
+                       └──────────────────┘      └────────────────────┘
+```
+
+**Token format:** `shield-admin:{project_id}:{base64_secret}` → stored as SHA-256 hash.
+
+### Generating & Rotating Admin Tokens
+
+```bash
+# Generate a NEW admin token (replaces any existing one)
+mise run admin-create -- my-project
+# Output: shield-admin:my-project:NewBase64Secret...
+
+# Revoke an admin token (no replacement)
+mise run admin-delete -- my-project
+```
+
+### Remote Policy Management (via gRPC)
+
+With an admin token, operators can manage their project's policy remotely — no local `.env` or `SHIELD_MASTER_KEY` required:
+
+```bash
+# Update permissions remotely
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Abc123..." \
+  --permissions "brain:read,brain:write,router:execute"
+
+# View current policy
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Abc123..." \
+  --action view_policy
+
+# Rotate HMAC secret
+contextshield project-policy my-project \
+  --admin-token "shield-admin:my-project:Abc123..." \
+  --action reset_hmac
+```
+
+**gRPC payload structure (SyncProjectPolicy RPC):**
+```json
+{
+  "project_id": "my-project",
+  "action": "set_permissions",
+  "permissions": ["brain:read", "brain:write"]
+}
+```
+
+**Supported actions:**
+
+| Action | Description |
+|--------|-------------|
+| `set_permissions` | Update project's allowed permissions list |
+| `reset_hmac` | Generate new HMAC secret for the project |
+| `view_policy` | Read current policy (TTL, permissions, timestamps) |
+
+### Local Policy Management (with SHIELD_MASTER_KEY)
+
+For operators with local access to the Shield host:
+
+```bash
+# Local mode (auto-loads .env with SHIELD_MASTER_KEY)
+contextshield project-policy my-project \
+  --permissions "brain:read,brain:write"
 ```
 
 ---
@@ -220,15 +323,31 @@ populated from ContextToken permissions.
 
 ## Configuration
 
-Environment variables:
+### Environment Variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `SHIELD_MASTER_KEY` | — | Master key for Shield's internal crypto operations |
-| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's local database |
-| `CU_SHIELD_PRIVATE_KEY_PATH` | — | Ed25519 private key path |
-| `CU_SHIELD_AUDIT_LOG_PATH` | — | Audit log file path |
-| `CU_SHIELD_GRPC_URL` | — | Shield gRPC service address |
+| `SHIELD_MASTER_KEY` | — | Fernet key — encrypts private keys at rest in ShieldDB |
+| `SHIELD_DB_PATH` | `data/shield.db` | Path to Shield's SQLite PKI database |
+| `SHIELD_ENCRYPTION_KEY` | — | Fernet key for PII mapping / compliance store |
+| `SHIELD_SECRET_BACKEND` | `env` | Backend for storing secrets: `env`, `postgres`, `vault` |
+| `SHIELD_AUDIT_LOG_PATH` | — | Path to compliance audit log files |
+| `CU_SHIELD_GRPC_URL` | `localhost:50054` | Shield gRPC service address |
+| `GRPC_TLS_ENABLED` | `false` | Enable TLS for gRPC channels |
+
+### Systemd Credentials (Production Hardening)
+
+In production deployments, critical secrets (`SHIELD_MASTER_KEY`, `SHIELD_ENCRYPTION_KEY`) can be provisioned via `systemd-creds` instead of `.env` files:
+
+```ini
+# In the systemd unit file
+LoadCredentialEncrypted=shield_master_key:/etc/credstore.encrypted/shield_shield_master_key
+LoadCredentialEncrypted=shield_encryption_key:/etc/credstore.encrypted/shield_shield_encryption_key
+```
+
+The config loader uses `_read_credential()` from `cu.core`, which checks `CREDENTIALS_DIRECTORY` (set by systemd) first, then falls back to environment variables. **No code changes are needed** — services that read via `SharedSecurityConfig` or `_read_credential()` automatically benefit.
+
+This is **optional** — `.env` files remain the default for development and basic deployments.
 
 ---
 
@@ -244,11 +363,14 @@ uv run pytest services/shield/tests/ -v
 
 Core:
 - `cu.core` — ContextToken, ContextUnit
+- `cryptography` — Ed25519 signing
 
 Optional:
-- `cryptography` — Ed25519 signing
 - `grpcio` — gRPC service
 - `cu.zero` — PII masking (used by PIIValidator)
 
 
 ---
+
+*ContextShield v0.4.0 — April 2026*
+

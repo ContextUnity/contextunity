@@ -112,16 +112,19 @@ When `REDIS_SECRET_KEY` is configured:
 To upgrade a project to the cu.shield zero-trust architecture:
 
 1. Deploy the cu.shield service and point `CU_SHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
-2. Register the project's manifest and tools to Shield using the Admin CLI. In project environments using our standard `deploy.sh` script, you can run:
+2. Create the project in Shield. This generates the Ed25519 keypair and an admin token:
    ```bash
-   ./deploy.sh shield_register_project
+   contextshield project-create my-project \
+     --permissions "brain:read,brain:write,router:execute"
+   # Output includes admin_token — save it to Ansible vault
    ```
-   *Alternatively, run it manually providing your vault's `SHIELD_MASTER_KEY`:*
+3. Use the admin token to manage project permissions remotely (no `SHIELD_MASTER_KEY` needed):
    ```bash
-   SHIELD_MASTER_KEY="your-secret" CU_SHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
-   uv run python -m cu.core.cli.admin sync-policy /path/to/contextunity.project.yaml
+   contextshield project-policy my-project \
+     --admin-token "shield-admin:my-project:Token..." \
+     --permissions "brain:read,brain:write,router:execute"
    ```
-3. Set `CU_SHIELD_GRPC_URL` in the project's own `.env`.
+4. Set `CU_SHIELD_GRPC_URL` in the project's own `.env`.
    
 As soon as the SDK detects `CU_SHIELD_GRPC_URL`, it will automatically switch to the `SessionTokenBackend` handshake flow.
 
