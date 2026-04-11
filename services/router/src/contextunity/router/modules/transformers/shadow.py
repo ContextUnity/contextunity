@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.router.modules.ingestion.rag.config import get_assets_paths, load_config
 from contextunity.router.modules.ingestion.rag.core import get_all_plugins
 from contextunity.router.modules.ingestion.rag.core.utils import parallel_map, resolve_workers
@@ -18,7 +18,7 @@ from contextunity.router.modules.ingestion.rag.stages.store import (
 
 from contextunity.router.core import BaseTransformer, Config, ContextUnit
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def build_shadow_records(

@@ -19,10 +19,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.tools import BaseTool
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class SecureTool(BaseTool):

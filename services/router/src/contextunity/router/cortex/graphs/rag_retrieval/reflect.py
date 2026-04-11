@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk import BrainClient
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -19,7 +19,7 @@ from contextunity.router.core import get_core_config
 from contextunity.router.core.memory import MemoryManager
 from contextunity.router.cortex import AgentState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _extract_tool_calls(state: AgentState) -> list[dict[str, Any]]:

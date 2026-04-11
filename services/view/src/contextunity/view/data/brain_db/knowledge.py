@@ -2,12 +2,12 @@
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .helpers import _format_row, get_db_cursor
 from .schemas import KnowledgeNode, KnowledgeStats
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def get_knowledge_stats(tenant_id: str | None = None) -> KnowledgeStats:

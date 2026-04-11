@@ -3,12 +3,12 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 if TYPE_CHECKING:
     from contextunity.core.security.protocols import AuthBackend
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _REGISTRATION_TIMEOUT = 15
 _TOKEN_TTL_REGISTER = 300
@@ -21,7 +21,7 @@ def _do_register(
     backend: AuthBackend | None,
 ) -> tuple[str, str]:
     """Send RegisterManifest gRPC to Router."""
-    from contextunity.core import ContextUnit, context_unit_pb2, router_pb2_grpc
+    from contextunity.core import ContextUnit, contextunit_pb2, router_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
     from contextunity.core.sdk.models import SecurityScopes
     from contextunity.core.token_utils import create_grpc_metadata_with_token
@@ -44,7 +44,7 @@ def _do_register(
             provenance=[f"{project_id}:register_manifest"],
             security=SecurityScopes(write=[f"tools:register:{project_id}"]),
         )
-        pb = unit.to_protobuf(context_unit_pb2)
+        pb = unit.to_protobuf(contextunit_pb2)
         response = stub.RegisterManifest(pb, metadata=metadata, wait_for_ready=True, timeout=_REGISTRATION_TIMEOUT)
 
         result = dict(response.payload)
@@ -78,7 +78,7 @@ def _put_secrets_to_shield(
     backend: AuthBackend | None,
 ) -> list[str]:
     """Send API keys to Shield via PutSecret gRPC."""
-    from contextunity.core import ContextUnit, context_unit_pb2, shield_pb2_grpc
+    from contextunity.core import ContextUnit, contextunit_pb2, shield_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
     from contextunity.core.sdk.models import SecurityScopes
     from contextunity.core.token_utils import create_grpc_metadata_with_token
@@ -115,7 +115,7 @@ def _put_secrets_to_shield(
                     security=SecurityScopes(write=["secrets:write"]),
                 )
                 stub.PutSecret(
-                    unit.to_protobuf(context_unit_pb2),
+                    unit.to_protobuf(contextunit_pb2),
                     metadata=metadata,
                     timeout=5,
                 )
@@ -138,7 +138,7 @@ def _register_schedules(
     backend: AuthBackend | None,
 ) -> int:
     """Sync project schedules to cu.worker."""
-    from contextunity.core import ContextUnit, context_unit_pb2, worker_pb2_grpc
+    from contextunity.core import ContextUnit, contextunit_pb2, worker_pb2_grpc
     from contextunity.core.config import get_core_config
     from contextunity.core.discovery import resolve_service_endpoint
     from contextunity.core.grpc_utils import create_channel_sync
@@ -179,7 +179,7 @@ def _register_schedules(
             security=SecurityScopes(write=["worker:execute"]),
         )
         response = stub.RegisterSchedules(
-            unit.to_protobuf(context_unit_pb2),
+            unit.to_protobuf(contextunit_pb2),
             metadata=metadata,
             timeout=10,
         )

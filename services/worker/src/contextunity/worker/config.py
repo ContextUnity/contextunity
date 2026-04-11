@@ -7,7 +7,7 @@ All service code must use get_config(); do not use os.getenv for worker settings
 
 from typing import Optional
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from pydantic import ConfigDict, Field
 from pydantic_settings import BaseSettings
 
@@ -86,7 +86,7 @@ def _resolve_endpoints(cfg: WorkerConfig) -> None:
 
     from contextunity.core.discovery import resolve_service_endpoint
 
-    logger = get_context_unit_logger(__name__)
+    logger = get_contextunit_logger(__name__)
 
     cfg.brain_endpoint = resolve_service_endpoint(
         "brain",

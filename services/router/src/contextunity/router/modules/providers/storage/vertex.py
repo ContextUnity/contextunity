@@ -11,12 +11,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import ContextToken, ContextUnit, get_context_unit_logger
+from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
 
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # Shared utilities are now in vertex_search.py to avoid circular imports

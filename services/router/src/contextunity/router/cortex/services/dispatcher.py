@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from contextunity.core import ContextToken, get_context_unit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 
 from contextunity.router.core import get_core_config
 from contextunity.router.cortex.graphs.dispatcher_agent import compile_dispatcher_graph
@@ -15,7 +15,7 @@ from contextunity.router.modules.observability import (
     trace_context,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Try to import checkpointing (optional — requires Redis)
 try:

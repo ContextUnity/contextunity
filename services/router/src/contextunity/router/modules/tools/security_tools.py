@@ -22,13 +22,13 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
 
 from contextunity.router.modules.tools import register_tool
 from contextunity.router.modules.tools.schemas import DataToolResult
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # ── RPC client (lazy init) ────────────────────────────────────────
 
@@ -58,7 +58,7 @@ def _get_grpc_stub():
 
 def _grpc_call(rpc_name: str, payload: dict) -> dict:
     """Make a gRPC call to ShieldService and return response payload."""
-    from contextunity.core import ContextUnit, context_unit_pb2
+    from contextunity.core import ContextUnit, contextunit_pb2
 
     from contextunity.router.service.shield_client import _shield_metadata
 
@@ -70,7 +70,7 @@ def _grpc_call(rpc_name: str, payload: dict) -> dict:
         payload=payload,
         provenance=[f"router:security_tool:{rpc_name.lower()}"],
     )
-    req = unit.to_protobuf(context_unit_pb2)
+    req = unit.to_protobuf(contextunit_pb2)
 
     metadata = _shield_metadata()
 

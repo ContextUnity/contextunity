@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import hashlib
 
-from ..logging import get_context_unit_logger
+from ..logging import get_contextunit_logger
 from ..signing import HmacBackend
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def compute_prompt_version(prompt_text: str) -> str:

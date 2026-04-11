@@ -1,11 +1,11 @@
 """Agent discovery layer."""
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .helpers import get_db_cursor
 from .schemas import AgentRow
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def discover_agents_from_traces() -> list[AgentRow]:

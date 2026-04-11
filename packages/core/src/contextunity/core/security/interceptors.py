@@ -14,11 +14,11 @@ if TYPE_CHECKING:
     from contextunity.core.signing import AuthBackend
 
 import grpc
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 from ..tokens import ContextToken
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # Method prefixes that bypass permission checks

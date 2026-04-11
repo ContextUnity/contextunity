@@ -25,12 +25,12 @@ import re
 import time
 from typing import Any, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.modules.tools.schemas import DataToolResult
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ── Configuration ────────────────────────────────────────────────────

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from contextunity.core import ContextToken, WorkerClient, get_context_unit_logger
+from contextunity.core import ContextToken, WorkerClient, get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Global client instances
 _worker_client: Optional[WorkerClient] = None

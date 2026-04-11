@@ -48,7 +48,7 @@ The ingestion pipeline in `cu/brain/ingestion/rag/` handles:
 Brain also supports a specialised news engine:
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, contextunit_pb2
 
 # Store news fact
 unit = ContextUnit(payload={
@@ -58,7 +58,7 @@ unit = ContextUnit(payload={
     "category": "technology",
     "source_url": "https://...",
 })
-stub.UpsertNewsItem(unit.to_protobuf(context_unit_pb2))
+stub.UpsertNewsItem(unit.to_protobuf(contextunit_pb2))
 
 # Retrieve news (streaming)
 unit = ContextUnit(payload={
@@ -66,7 +66,7 @@ unit = ContextUnit(payload={
     "category": "technology",
     "limit": 10,
 })
-for item_pb in stub.GetNewsItems(unit.to_protobuf(context_unit_pb2)):
+for item_pb in stub.GetNewsItems(unit.to_protobuf(contextunit_pb2)):
     item = ContextUnit.from_protobuf(item_pb)
     print(item.payload)
 ```

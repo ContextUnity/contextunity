@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from psycopg_pool import AsyncConnectionPool
 
 from contextunity.brain.core import get_core_config
@@ -16,7 +16,7 @@ from contextunity.brain.storage.postgres import GraphEdge, GraphNode, PostgresKn
 from ..config import get_assets_paths
 from ..settings import RagIngestionConfig
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def load_postgres_kg(*, config: RagIngestionConfig) -> dict[str, str]:

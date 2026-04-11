@@ -1,12 +1,12 @@
 """Trace detail view."""
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from django.conf import settings
 from django.shortcuts import render
 
 from contextunity.view.data import brain_db
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def trace_detail(request, trace_id):

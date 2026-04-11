@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...context_unit import ContextUnit
-from .base import BrainClientBase, get_context_unit_pb2, logger
+from ...contextunit import ContextUnit
+from .base import BrainClientBase, get_contextunit_pb2, logger
 
 if TYPE_CHECKING:
     from typing import List
@@ -58,7 +58,7 @@ class CommerceMixin:
                 provenance=provenance,
             )
 
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             products = []
@@ -130,7 +130,7 @@ class CommerceMixin:
                 provenance=provenance,
             )
 
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             response_pb = await self._commerce_stub.UpdateEnrichment(req, metadata=metadata)
@@ -223,7 +223,7 @@ class CommerceMixin:
                 provenance=["sdk:brain_client:upsert_dealer_product"],
             )
 
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             response_pb = await self._commerce_stub.UpsertDealerProduct(req, metadata=metadata)
@@ -334,7 +334,7 @@ class CommerceMixin:
                 **kwargs,
             )
 
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()
             response_pb = await self._stub.MatchDuckDB(req, metadata=metadata)

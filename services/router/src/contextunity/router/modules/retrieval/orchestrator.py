@@ -10,7 +10,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 
 from contextunity.router.core import (
     ContextToken,
@@ -81,7 +81,7 @@ class RetrievalOrchestrator:
                 # pylint/ruff: ignore nosec - message is controlled.
                 # type: ignore[reportGeneralTypeIssues]
 
-                get_context_unit_logger(__name__).warning("Provider '%s' failed: %s", key, r)
+                get_contextunit_logger(__name__).warning("Provider '%s' failed: %s", key, r)
                 continue
             if isinstance(r, list):
                 merged.extend([x for x in r if isinstance(x, ContextUnit)])

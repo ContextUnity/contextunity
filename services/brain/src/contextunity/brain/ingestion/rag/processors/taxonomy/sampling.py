@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core.types import StructData, StructDataValue
 
@@ -16,7 +16,7 @@ from .common import (
     windowed_snippets,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def collect_clean_text_samples_from_dir(

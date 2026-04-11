@@ -1,4 +1,4 @@
-# cu.core
+# ContextUnity Core
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
@@ -47,7 +47,7 @@ cu.core is designed for:
 ```
 cu.core/
 ├── sdk/                # ContextUnit, BrainClient, WorkerClient
-│   ├── context_unit.py # ContextUnit model and serialization
+│   ├── contextunit.py # ContextUnit model and serialization
 │   ├── models.py       # SecurityScopes, UnitMetrics
 │   ├── brain/          # BrainClient (async gRPC SDK)
 │   └── worker_client.py
@@ -59,14 +59,14 @@ cu.core/
 ├── permissions.py      # Permission registry, access tiers, tool policies
 │
 ├── config.py           # SharedConfig, SharedSecurityConfig
-├── logging.py          # setup_logging, get_context_unit_logger, safe_log_value
+├── logging.py          # setup_logging, get_contextunit_logger, safe_log_value
 ├── exceptions.py       # Unified exception hierarchy
 ├── discovery.py        # Service discovery utilities
 ├── grpc_utils.py       # Channel creation, TLS helpers
 ├── interfaces.py       # IRead, IWrite abstract interfaces
 │
 ├── *_pb2.py            # Generated: gRPC stubs (brain, router, worker,
-└── *_pb2_grpc.py       #   commerce, admin, shield, zero, context_unit)
+└── *_pb2_grpc.py       #   commerce, admin, shield, zero, contextunit)
 ```
 
 ## Quick Start
@@ -108,13 +108,13 @@ if token.can_read(unit.security):
 ### Centralized Logging
 
 ```python
-from contextunity.core import setup_logging, get_context_unit_logger, SharedConfig
+from contextunity.core import setup_logging, get_contextunit_logger, SharedConfig
 
 config = SharedConfig(service_name="my-service")
 setup_logging(config=config)
 
-logger = get_context_unit_logger(__name__)
-logger.info("Processing request", unit=context_unit)  # trace_id auto-included
+logger = get_contextunit_logger(__name__)
+logger.info("Processing request", unit=contextunit)  # trace_id auto-included
 ```
 
 ### gRPC Client

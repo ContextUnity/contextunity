@@ -1,10 +1,10 @@
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import get_core_config
 from contextunity.router.core.memory import MemoryManager
 from contextunity.router.cortex import AgentState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def fetch_memory(state: AgentState) -> dict:

@@ -30,7 +30,7 @@ External projects connect to the Router which acts purely as a "Cognition Provid
 ### Client-Side Implementation
 
 ```python
-from contextunity.core import ContextUnit, create_channel_sync, context_unit_pb2
+from contextunity.core import ContextUnit, create_channel_sync, contextunit_pb2
 from contextunity.core import router_pb2_grpc
 
 async def tool_executor():
@@ -46,7 +46,7 @@ async def tool_executor():
             response = ContextUnit(
                 payload={"result": result, "tool_call_id": message.payload["tool_call_id"]},
             )
-            yield response.to_protobuf(context_unit_pb2)
+            yield response.to_protobuf(contextunit_pb2)
 ```
 
 ## Tool Registration

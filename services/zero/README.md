@@ -135,7 +135,7 @@ ContextZero runs as a gRPC service (port `50053`). Projects call it via `zero.pr
 ### Anonymize (with project-specific rules)
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from contextunity.core import ContextUnit, contextunit_pb2, zero_pb2_grpc
 from contextunity.core.grpc_utils import create_channel_sync
 
 channel = create_channel_sync("localhost:50053")
@@ -152,7 +152,7 @@ unit = ContextUnit(
         ],
     },
 )
-resp = stub.Anonymize(unit.to_protobuf(context_unit_pb2))
+resp = stub.Anonymize(unit.to_protobuf(contextunit_pb2))
 result = ContextUnit.from_protobuf(resp)
 # result.payload["anonymized_prompt"] → "Пацієнт PER_d283, тел. PHN_f362"
 # result.payload["session_id"] → "my-session-123"
@@ -164,12 +164,12 @@ result = ContextUnit.from_protobuf(resp)
 ```python
 # Restore PII in LLM response
 unit = ContextUnit(payload={"text": "PER_d283 виписаний", "session_id": "my-session-123"})
-resp = stub.Deanonymize(unit.to_protobuf(context_unit_pb2))
+resp = stub.Deanonymize(unit.to_protobuf(contextunit_pb2))
 # result.payload["restored_text"] → "Іванов Іван виписаний"
 
 # Wipe session keys from RAM
 unit = ContextUnit(payload={"session_id": "my-session-123"})
-stub.DestroySession(unit.to_protobuf(context_unit_pb2))
+stub.DestroySession(unit.to_protobuf(contextunit_pb2))
 ```
 
 ### Default Entity Rules

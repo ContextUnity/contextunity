@@ -33,7 +33,7 @@ Every service that touches the data **extends the provenance** — never replace
 Always use the Pydantic wrapper, never raw Protobuf constructors:
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, contextunit_pb2
 
 # ✅ Correct — Pydantic model with type safety
 unit = ContextUnit(
@@ -42,7 +42,7 @@ unit = ContextUnit(
 )
 
 # Serialize for gRPC transport
-proto = unit.to_protobuf(context_unit_pb2)
+proto = unit.to_protobuf(contextunit_pb2)
 
 # Deserialize from gRPC response
 unit = ContextUnit.from_protobuf(response_proto)
@@ -51,7 +51,7 @@ unit = ContextUnit.from_protobuf(response_proto)
 :::danger[Never use raw Protobuf]
 ```python
 # ❌ Forbidden — bypasses validation, fails CI conformance checks
-unit = context_unit_pb2.ContextUnit()
+unit = contextunit_pb2.ContextUnit()
 unit.payload.update({"status": "success"})
 ```
 :::
@@ -102,7 +102,7 @@ except Exception as e:
 
 As of February 2026, all services enforce **100% ContextUnit conformance**. The `test_architecture_conformance.py` scanner in integration tests checks:
 
-- No raw `context_unit_pb2.ContextUnit()` constructors
+- No raw `contextunit_pb2.ContextUnit()` constructors
 - Every `ContextUnit()` has a `provenance` argument
 - All mutated responses extend (not replace) provenance
 - Error responses carry structured `payload`

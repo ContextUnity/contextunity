@@ -6,12 +6,12 @@ from typing import Optional
 
 import grpc
 
-from ..logging import get_context_unit_logger
+from ..logging import get_contextunit_logger
 from ..signing import AuthBackend
 from ..tokens import ContextToken
 from .serialization import parse_token_string, verify_token_string
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # gRPC metadata keys
 GRPC_AUTH_HEADER = "authorization"

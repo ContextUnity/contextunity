@@ -1,6 +1,6 @@
 # Brain Storage Provider
 
-The Brain provider delegates retrieval and storage operations to the `cu.brain` service. It is the primary way `cu.router` interacts with indexed knowledge.
+The Brain provider delegates retrieval and storage operations to the `ContextBrain` service. It is the primary way `ContextRouter` interacts with indexed knowledge.
 
 ## Configuration
 
@@ -14,19 +14,19 @@ The provider supports two modes of operation, controlled by environment variable
 
 ### Local Mode (`local`)
 
-In this mode, `cu.router` imports `cu.brain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
+In this mode, `ContextRouter` imports `ContextBrain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
 
 **Requirements**:
--   `cu.brain` must be installed in the same environment.
+-   `ContextBrain` must be installed in the same environment.
 -   Database credentials must be provided directly to the Router process.
 
 ### gRPC Mode (`grpc`)
 
-In this mode, `cu.router` acts as a client and sends requests to a standalone `cu.brain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
+In this mode, `ContextRouter` acts as a client and sends requests to a standalone `ContextBrain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
 
 **Requirements**:
--   `cu.brain` service must be running and accessible at the specified endpoint.
--   Protos must be compiled in `cu.core`.
+-   `ContextBrain` service must be running and accessible at the specified endpoint.
+-   Protos must be compiled in `ContextCore`.
 
 ## Usage
 

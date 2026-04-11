@@ -13,7 +13,7 @@ from contextunity.router.modules.retrieval.rag.formatting.citations import forma
 from .events import AguiEventDict
 
 
-def context_unit_to_agui_event(unit: ContextUnit) -> AguiEventDict:
+def contextunit_to_agui_event(unit: ContextUnit) -> AguiEventDict:
     """Convert ContextUnit into a generic AG-UI event payload."""
 
     payload = unit.payload or {}
@@ -31,4 +31,4 @@ def context_unit_to_agui_event(unit: ContextUnit) -> AguiEventDict:
     }
 
 
-__all__ = ["context_unit_to_agui_event"]
+__all__ = ["contextunit_to_agui_event"]

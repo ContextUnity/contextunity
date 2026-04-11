@@ -16,7 +16,7 @@ import grpc
 from contextunity.core import (
     ContextToken,
     ContextUnit,
-    context_unit_pb2,
+    contextunit_pb2,
 )
 from contextunity.core.exceptions import ContextUnityError
 
@@ -213,7 +213,7 @@ def make_response(
         payload=payload,
         trace_id=trace_id,
     )
-    return unit.to_protobuf(context_unit_pb2)
+    return unit.to_protobuf(contextunit_pb2)
 
 
 __all__ = ["parse_unit", "make_response"]

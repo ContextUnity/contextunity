@@ -4,12 +4,12 @@ Code generation orchestrator for parsing Pipeline models into code.
 
 from typing import Dict
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from jinja2 import DictLoader, Environment
 
 from .parser import Pipeline, Stage
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Basic Jinja templates for code generation
 TEMPLATES = {
@@ -107,7 +107,7 @@ import logging
 from typing import Any
 from temporalio import activity
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 {% for source in activity_sources %}
 {{ source }}

@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import inspect
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.tools import BaseTool, tool
 
 from contextunity.router.modules.tools.secure import SecureTool
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Global tool registry — ALL values are SecureTool instances
 _tool_registry: dict[str, SecureTool] = {}

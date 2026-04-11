@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import joblib
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 try:
     from contextunity.brain.ingestion.rag.graph.serialization import load_graph_secure
@@ -22,7 +22,7 @@ except ImportError:
         return joblib.load(file_path)
 
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class GraphService:

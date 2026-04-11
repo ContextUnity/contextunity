@@ -14,11 +14,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 from . import api as _bootstrap_api
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _BOOTSTRAP_LOCK = threading.Lock()
 _BOOTSTRAPPED = False

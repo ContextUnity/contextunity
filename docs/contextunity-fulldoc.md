@@ -2996,7 +2996,7 @@ result = await executor.execute_subagent(
         tenant_id="myproject",
     ),
     config={"language": "python"},
-    unit=context_unit,  # For security validation
+    unit=contextunit,  # For security validation
 )
 ```
 
@@ -3311,7 +3311,7 @@ Projects pass additional rules in the Anonymize `entity_rules` payload field.
 Rules are merged with `DEFAULT_MASKING_CONFIG` when creating a new session:
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2, zero_pb2_grpc
+from contextunity.core import ContextUnit, contextunit_pb2, zero_pb2_grpc
 from contextunity.core.grpc_utils import create_channel_sync
 
 channel = create_channel_sync("localhost:50053")
@@ -3327,7 +3327,7 @@ unit = ContextUnit(
         ],
     },
 )
-resp = stub.Anonymize(unit.to_protobuf(context_unit_pb2))
+resp = stub.Anonymize(unit.to_protobuf(contextunit_pb2))
 # anonymized → "Паспорт PSP_12ef, ЄДРПОУ EDR_9522"
 ```
 

@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import logging
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from psycopg_pool import AsyncConnectionPool
 
 from ..models import KnowledgeStoreInterface
 from ..schema import build_column_backfill_sql, build_extension_sql, build_rls_sql, build_schema_sql
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # psycopg.pool emits WARNING per pool-worker on every connection issue;
 # one error-level message is enough — suppress repetitive warnings.
-get_context_unit_logger("psycopg.pool").setLevel(logging.ERROR)
+get_contextunit_logger("psycopg.pool").setLevel(logging.ERROR)
 
 
 class PostgresStoreBase(KnowledgeStoreInterface):

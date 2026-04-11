@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from contextunity.core import get_context_unit_logger, load_shared_config_from_env, setup_logging
+from contextunity.core import get_contextunit_logger, load_shared_config_from_env, setup_logging
 from rich.console import Console
 from rich.traceback import install as install_rich_traceback
 
@@ -19,7 +19,7 @@ from contextunity.router.cli.registry import iter_commands
 from contextunity.router.core import Config, set_core_config
 from contextunity.router.core.registry import scan
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Rich console for CLI error output
 console = Console(stderr=True)
@@ -74,7 +74,7 @@ def cli(
         "httpcore",
         "urllib3",
     ]:
-        get_context_unit_logger(logger_name).setLevel(logging.WARNING)
+        get_contextunit_logger(logger_name).setLevel(logging.WARNING)
 
     # Load layered config
     cfg_obj = Config.load(str(config_path) if config_path else None)

@@ -11,13 +11,13 @@ Tools:
 
 from __future__ import annotations
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
 
 from contextunity.router.modules.tools import register_tool
 from contextunity.router.modules.tools.schemas import DataToolResult
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _get_default_bucket() -> str:

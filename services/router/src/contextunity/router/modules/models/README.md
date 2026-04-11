@@ -73,13 +73,13 @@ model = model_registry.get_llm_with_fallback(
 | Provider | Key Pattern | Modalities | Notes |
 |----------|-------------|------------|-------|
 | **Vertex AI** | `vertex/*` | Text + Image + Audio + Video | Default, requires GCP credentials. Gemini 1.5/2.5 models are multimodal. |
-| **OpenAI** | `openai/*` | Text + Image + Audio (ASR) | Requires `cu.router[models-openai]` + `OPENAI_API_KEY`. ASR via Whisper. |
-| **Anthropic** | `anthropic/*` | Text + Image | Requires `cu.router[models-anthropic]` + `ANTHROPIC_API_KEY`. Claude supports images natively. |
-| **OpenRouter** | `openrouter/*` | Text + Image | Requires `cu.router[models-openai]` + `OPENROUTER_API_KEY`. Model-dependent capabilities. |
-| **Groq** | `groq/*` | Text + Image + Audio (ASR) | Requires `cu.router[models-openai]` + `GROQ_API_KEY`. Ultra-fast Whisper ASR. |
-| **RunPod** | `runpod/*` | Text + Image | Requires `cu.router[models-openai]`. OpenAI-compatible chat; custom workers can do more. |
-| **HF Hub (Remote)** | `hf-hub/*` | Text + Image + Audio (task-dependent) | Requires `cu.router[models-hf-hub]`. Depends on task: ASR, VQA, image-to-text. |
-| **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `cu.router[models-openai]`. Vision models support images. |
+| **OpenAI** | `openai/*` | Text + Image + Audio (ASR) | Requires `ContextRouter[models-openai]` + `OPENAI_API_KEY`. ASR via Whisper. |
+| **Anthropic** | `anthropic/*` | Text + Image | Requires `ContextRouter[models-anthropic]` + `ANTHROPIC_API_KEY`. Claude supports images natively. |
+| **OpenRouter** | `openrouter/*` | Text + Image | Requires `ContextRouter[models-openai]` + `OPENROUTER_API_KEY`. Model-dependent capabilities. |
+| **Groq** | `groq/*` | Text + Image + Audio (ASR) | Requires `ContextRouter[models-openai]` + `GROQ_API_KEY`. Ultra-fast Whisper ASR. |
+| **RunPod** | `runpod/*` | Text + Image | Requires `ContextRouter[models-openai]`. OpenAI-compatible chat; custom workers can do more. |
+| **HF Hub (Remote)** | `hf-hub/*` | Text + Image + Audio (task-dependent) | Requires `ContextRouter[models-hf-hub]`. Depends on task: ASR, VQA, image-to-text. |
+| **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `ContextRouter[models-openai]`. Vision models support images. |
 | **HuggingFace Transformers** | `hf/*` | Task-dependent (Text/Image/Audio) | Local inference. Task controls modality: text-gen, ASR, image-classification. |
 | **RLM (Recursive)** | `rlm/*` | Text | Wraps any LLM with recursive REPL. For massive contexts (50k+ items). Requires `pip install rlm`. |
 
@@ -88,7 +88,7 @@ model = model_registry.get_llm_with_fallback(
 **WARNING:** HuggingFace local inference requires heavy dependencies:
 
 ```bash
-uv add cu.router[hf-transformers]
+uv add ContextRouter[hf-transformers]
 ```
 
 **Limitations:**

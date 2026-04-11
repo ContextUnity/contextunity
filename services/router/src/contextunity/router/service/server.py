@@ -6,7 +6,7 @@ import asyncio
 
 import grpc
 from contextunity.core import (
-    get_context_unit_logger,
+    get_contextunit_logger,
     load_shared_config_from_env,
     router_pb2_grpc,
     setup_logging,
@@ -14,7 +14,7 @@ from contextunity.core import (
 
 from .dispatcher_service import DispatcherService
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def serve():
@@ -31,7 +31,7 @@ async def serve():
     # Silence chatty third-party loggers
     import logging as _logging
 
-    get_context_unit_logger("httpx").setLevel(_logging.WARNING)
+    get_contextunit_logger("httpx").setLevel(_logging.WARNING)
 
     # Build interceptor list: security + domain permission checks
     from .interceptors import RouterPermissionInterceptor

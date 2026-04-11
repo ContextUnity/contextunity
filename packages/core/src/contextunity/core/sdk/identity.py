@@ -28,9 +28,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from contextunity.core.tokens import ContextToken
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _lock = threading.Lock()
 _project_id: str = ""

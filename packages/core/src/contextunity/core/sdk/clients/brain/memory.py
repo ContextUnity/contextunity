@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...context_unit import ContextUnit
-from .base import BrainClientBase, get_context_unit_pb2, logger
+from ...contextunit import ContextUnit
+from .base import BrainClientBase, get_contextunit_pb2, logger
 
 if TYPE_CHECKING:
     pass
@@ -59,7 +59,7 @@ class MemoryMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             response_pb = await self._stub.AddEpisode(req, metadata=grpc_metadata)
@@ -123,7 +123,7 @@ class MemoryMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             episodes = []
@@ -199,7 +199,7 @@ class MemoryMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             await self._stub.UpsertFact(req, metadata=grpc_metadata)
@@ -256,7 +256,7 @@ class MemoryMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             facts = {}
@@ -316,7 +316,7 @@ class MemoryMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             response_pb = await self._stub.RetentionCleanup(req, metadata=grpc_metadata)
@@ -383,7 +383,7 @@ class MemoryMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             grpc_metadata = self._get_metadata()
             response_pb = await self._stub.GetEpisodeStats(req, metadata=grpc_metadata)

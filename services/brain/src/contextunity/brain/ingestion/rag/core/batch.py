@@ -31,7 +31,7 @@ This module provides reusable helpers for batch LLM calls during ingestion:
 **Example Usage**:
 
 ```python
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.brain.ingestion.rag.core.batch import batch_validate, filter_by_indices
 
 def build_prompt(batch: list[tuple[int, str]]) -> str:
@@ -54,13 +54,13 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 
 from ..utils.llm import llm_generate
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 T = TypeVar("T")
 R = TypeVar("R")

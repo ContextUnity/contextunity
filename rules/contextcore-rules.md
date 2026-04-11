@@ -35,12 +35,12 @@ await client.upsert_news_item(tenant_id="abc", url="...", headline="...")
 ### Direct gRPC (Only when SDK doesn't support)
 ```python
 # ⚠️ ONLY if SDK lacks the method - then add it to SDK!
-from contextunity.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextunity.core import ContextUnit, brain_pb2_grpc, contextunit_pb2
 
 unit = ContextUnit(
     payload={"tenant_id": "abc", "custom_field": "value"},
 )
-response_pb = await stub.CustomMethod(unit.to_protobuf(context_unit_pb2))
+response_pb = await stub.CustomMethod(unit.to_protobuf(contextunit_pb2))
 ```
 
 ### Adding New gRPC Methods

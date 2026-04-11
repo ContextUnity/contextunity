@@ -8,14 +8,14 @@ import grpc
 # without gRPC contracts (Secure by Default).
 from contextunity.core import (
     ContextUnit,
-    context_unit_pb2,
-    get_context_unit_logger,
+    contextunit_pb2,
+    get_contextunit_logger,
     worker_pb2_grpc,
 )
 
 from .config import get_config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def parse_unit(request) -> ContextUnit:
@@ -157,8 +157,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 trace_id=unit.trace_id,
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
         except Exception as e:
@@ -172,8 +172,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetTaskStatus(self, request, context):
@@ -216,8 +216,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 trace_id=unit.trace_id,
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
         except Exception as e:
@@ -231,8 +231,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def RegisterSchedules(self, request, context):
@@ -277,8 +277,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 trace_id=unit.trace_id,
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
         except Exception as e:
@@ -292,8 +292,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def ExecuteCode(self, request, context):
@@ -344,8 +344,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 trace_id=unit.trace_id,
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
         except Exception as e:
@@ -359,8 +359,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 },
                 trace_id=unit.trace_id if "unit" in locals() else uuid4(),
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
 

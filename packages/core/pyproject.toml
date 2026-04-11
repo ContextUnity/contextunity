@@ -26,12 +26,12 @@ dependencies = [
 ]
 
 [project.scripts]
-contextcore = "contextunity.core.cli.main:app"
+contextunity-core = "contextunity.core.cli.main:app"
 
 [project.urls]
-Homepage = "https://contextcore.dev"
-Documentation = "https://contextcore.dev"
-Repository = "https://github.com/ContextUnity/contextcore"
+Homepage = "https://contextunity.dev"
+Documentation = "https://contextunity.dev"
+Repository = "https://github.com/ContextUnity/contextunity-core"
 Issues = "https://github.com/ContextUnity/cu/core/issues"
 
 [project.optional-dependencies]

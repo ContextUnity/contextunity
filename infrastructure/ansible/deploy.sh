@@ -6,15 +6,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# ── Vault ────────────────────────────────────────────────
-VAULT_SCRIPT="$(mktemp)"
-cat > "$VAULT_SCRIPT" <<'VEOF'
-#!/usr/bin/env bash
-gopass -o contextunity/deploy/stage
-VEOF
-chmod +x "$VAULT_SCRIPT"
-trap 'rm -f "$VAULT_SCRIPT"' EXIT
-VAULT_ARGS=(--vault-password-file="$VAULT_SCRIPT")
+
+VAULT_ARGS=(--ask-vault-pass)
 
 # ── Hosts ────────────────────────────────────────────────
 ALL_APP_HOSTS="cu-brain,cu-router,cu-zero,cu-shield,cu-view,cu-worker"

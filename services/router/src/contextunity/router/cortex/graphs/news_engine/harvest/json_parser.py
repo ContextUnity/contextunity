@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 import re
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def extract_json_array(text: str) -> list[dict]:

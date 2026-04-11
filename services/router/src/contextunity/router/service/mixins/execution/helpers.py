@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from contextunity.core import ContextToken, get_context_unit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 
 from contextunity.router.core.registry import graph_registry
 from contextunity.router.modules.observability import (
@@ -15,7 +15,7 @@ from contextunity.router.modules.observability import (
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.service.payloads import ExecuteAgentPayload
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _resolve_tenant_id(token) -> str:

@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 
@@ -33,7 +33,7 @@ from ..utils.records import (
     generate_id,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def extract_youtube_id_from_filename(filename: str) -> tuple[str | None, str]:

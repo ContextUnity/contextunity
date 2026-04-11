@@ -4,11 +4,11 @@ This package contains the shared agent “cortex” used by both the web UI and 
 
 The cortex is implemented as a LangGraph `StateGraph`:
 
-- **Graph wiring**: `cu.router/cortex/graphs/brain.py` (central router) and `cu.router/cortex/graphs/rag_retrieval.py` (RAG retrieval graph)
-- **Nodes (graph steps)**: `cu.router/cortex/nodes/`
-- **Runners (host entrypoints)**: `cu.router/cortex/runners/` (stream/invoke helpers)
-- **State schema**: `cu.router/cortex/state.py`
-- **Generic prompts (cortex-owned)**: `cu.router/cortex/prompting/`
+- **Graph wiring**: `ContextRouter/cortex/graphs/brain.py` (central router) and `ContextRouter/cortex/graphs/rag_retrieval.py` (RAG retrieval graph)
+- **Nodes (graph steps)**: `ContextRouter/cortex/nodes/`
+- **Runners (host entrypoints)**: `ContextRouter/cortex/runners/` (stream/invoke helpers)
+- **State schema**: `ContextRouter/cortex/state.py`
+- **Generic prompts (cortex-owned)**: `ContextRouter/cortex/prompting/`
 
 ## Ingestion graphs (dynamic recipes)
 

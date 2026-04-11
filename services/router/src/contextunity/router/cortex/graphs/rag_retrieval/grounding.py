@@ -6,7 +6,7 @@ and generation, calling the LLM directly with grounding enabled.
 
 from __future__ import annotations
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
 
 from contextunity.router.cortex import AgentState
@@ -15,7 +15,7 @@ from contextunity.router.cortex.prompting import RAG_SYSTEM_PROMPT
 from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.modules.providers.storage.vertex_grounding import generate_with_grounding
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def generate_with_native_grounding(state: AgentState) -> dict[str, object]:

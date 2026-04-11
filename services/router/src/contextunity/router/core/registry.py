@@ -14,7 +14,7 @@ import importlib.util
 from pathlib import Path
 from typing import Any, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 # ---- Graph Registry -------------------------------------------------
 
@@ -279,7 +279,7 @@ agent_registry: Registry = Registry(name="agents", builtin_map=BUILTIN_AGENTS)
 
 # ---- Plugin scanning -------------------------------------------------------
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def scan(plugin_dir: Path) -> list[Any]:

@@ -8,14 +8,14 @@ from __future__ import annotations
 import hashlib
 import json
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.tools import tool
 
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.providers.redis import RedisProvider
 from contextunity.router.modules.tools.schemas import DataToolResult
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Singleton Redis provider instance
 _redis_provider: RedisProvider | None = None

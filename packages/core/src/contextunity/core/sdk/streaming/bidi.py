@@ -20,12 +20,12 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 if TYPE_CHECKING:
     from contextunity.core.security.protocols import AuthBackend
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # ── Constants ──
 RECONNECT_DELAY_MIN = 5
@@ -204,7 +204,7 @@ def _run_stream(
 
         def request_generator():
             nonlocal heartbeat_count
-            from contextunity.core import ContextUnit, context_unit_pb2
+            from contextunity.core import ContextUnit, contextunit_pb2
 
             # Send 'ready' announcement
             ready_unit = ContextUnit(
@@ -216,7 +216,7 @@ def _run_stream(
                 },
                 provenance=[f"{project_id}:stream_executor:ready"],
             )
-            yield ready_unit.to_protobuf(context_unit_pb2)
+            yield ready_unit.to_protobuf(contextunit_pb2)
             logger.info(
                 "Ready (session #%d) | tools=%s, waiting for requests...",
                 session,
@@ -236,7 +236,7 @@ def _run_stream(
                         payload={"action": "heartbeat"},
                         provenance=[f"{project_id}:stream_executor:heartbeat"],
                     )
-                    yield hb.to_protobuf(context_unit_pb2)
+                    yield hb.to_protobuf(contextunit_pb2)
                     logger.debug("Heartbeat #%d (session #%d)", heartbeat_count, session)
 
         responses = stub.ToolExecutorStream(
@@ -292,7 +292,7 @@ def _handle_execute(
     session: int,
 ) -> None:
     """Route tool execute request to the project-provided handler."""
-    from contextunity.core import ContextUnit, context_unit_pb2
+    from contextunity.core import ContextUnit, contextunit_pb2
 
     request_id = payload.get("request_id", "")
     tool_name = payload.get("tool", "")
@@ -350,7 +350,7 @@ def _handle_execute(
         payload=result,
         provenance=[f"{project_id}:stream_executor:result"],
     )
-    response_queue.put(resp_unit.to_protobuf(context_unit_pb2))
+    response_queue.put(resp_unit.to_protobuf(contextunit_pb2))
 
 
 __all__ = [

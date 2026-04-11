@@ -5,15 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 
 import grpc
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.authz import authorize, get_auth_context
 from contextunity.core.config import get_core_config
 from contextunity.core.permissions import Permissions
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 # Fail-closed: admin service MUST NOT start without gRPC contracts.
 # Run compile_protos.sh in cu.core to generate.
-from contextunity.core import admin_pb2_grpc, context_unit_pb2  # noqa: E402
+from contextunity.core import admin_pb2_grpc, contextunit_pb2  # noqa: E402
 
 from ..data.brain_client import BrainDataClient  # noqa: E402
 from ..models import Agent  # noqa: E402
@@ -130,8 +130,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 },
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             else:
                 # Fallback: return as bytes if protobuf not available
                 return response_unit.to_protobuf()
@@ -144,8 +144,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": type(e).__name__,
                 },
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetTraceDetails(self, request, context):
@@ -225,8 +225,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 },
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
         except Exception as e:
@@ -237,8 +237,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": type(e).__name__,
                 },
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetAgentConfig(self, request, context):
@@ -283,8 +283,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 },
             )
 
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
         except Agent.DoesNotExist:
@@ -294,8 +294,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": "NotFoundError",
                 },
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
         except Exception as e:
             logger.error(f"GetAgentConfig failed: {e}", exc_info=True)
@@ -305,8 +305,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": type(e).__name__,
                 },
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetServiceHealth(self, request, context):
@@ -322,16 +322,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "timestamp": datetime.now().isoformat(),
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Exception as e:
             logger.error(f"GetServiceHealth failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetMemoryStats(self, request, context):
@@ -399,16 +399,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "timestamp": datetime.now().isoformat(),
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Exception as e:
             logger.error(f"GetMemoryStats failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def SearchTraces(self, request, context):
@@ -443,16 +443,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     },
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Exception as e:
             logger.error(f"SearchTraces failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetAgentActivity(self, request, context):
@@ -479,16 +479,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "hours": hours,
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Exception as e:
             logger.error(f"GetAgentActivity failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def UpdateAgentPermissions(self, request, context):
@@ -513,8 +513,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "permissions": permissions,
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
@@ -523,16 +523,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": "NotFoundError",
                 },
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
         except Exception as e:
             logger.error(f"UpdateAgentPermissions failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def UpdateAgentTools(self, request, context):
@@ -560,8 +560,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "denied_tools": agent.denied_tools,
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Agent.DoesNotExist:
             error_unit = ContextUnit(
@@ -570,16 +570,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "error_type": "NotFoundError",
                 },
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
         except Exception as e:
             logger.error(f"UpdateAgentTools failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def BrowseMemory(self, request, context):
@@ -636,16 +636,16 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     },
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Exception as e:
             logger.error(f"BrowseMemory failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
     async def GetTraceLangfuse(self, request, context):
@@ -686,14 +686,14 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                     "langfuse_host": langfuse_host,
                 },
             )
-            if context_unit_pb2:
-                return response_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
         except Exception as e:
             logger.error(f"GetTraceLangfuse failed: {e}", exc_info=True)
             error_unit = ContextUnit(
                 payload={"error": str(e), "error_type": type(e).__name__},
             )
-            if context_unit_pb2:
-                return error_unit.to_protobuf(context_unit_pb2)
+            if contextunit_pb2:
+                return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()

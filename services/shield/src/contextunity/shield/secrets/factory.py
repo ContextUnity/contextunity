@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.shield.secrets.backend import SecretBackend
 from contextunity.shield.secrets.env_store import EnvSecretStore
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def create_secret_backend(backend_type: str = "env", **kwargs) -> SecretBackend:

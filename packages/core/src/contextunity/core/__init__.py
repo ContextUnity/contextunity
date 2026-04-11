@@ -1,10 +1,10 @@
 # Proto modules (gRPC)
 # 1. Well-known types MUST load first (protobuf 5+ requires explicit dep loading)
-# 2. context_unit_pb2 next (all other protos depend on it)
+# 2. contextunit_pb2 next (all other protos depend on it)
 # 3. Service protos last
 from google.protobuf import struct_pb2 as _struct_pb2  # isort:skip  # noqa: F401
 from google.protobuf import timestamp_pb2 as _timestamp_pb2  # isort:skip  # noqa: F401
-from . import context_unit_pb2  # isort:skip  # noqa: F401
+from . import contextunit_pb2  # isort:skip  # noqa: F401
 from . import (  # isort:skip
     admin_pb2,
     admin_pb2_grpc,
@@ -28,7 +28,7 @@ from .config import (
 )
 
 # Proto enums re-exported for convenience
-from .context_unit_pb2 import Modality
+from .contextunit_pb2 import Modality
 from .discovery import (
     ServiceInfo,
     deregister_service,
@@ -74,7 +74,7 @@ from .grpc_utils import (
 from .logging import (
     ContextUnitFormatter,
     ContextUnitLoggerAdapter,
-    get_context_unit_logger,
+    get_contextunit_logger,
     redact_secrets,
     safe_log_value,
     safe_preview,
@@ -141,7 +141,7 @@ from .tokens import ContextToken, TokenBuilder, get_brain_service_token, mint_se
 __all__ = [
     # Logging
     "setup_logging",
-    "get_context_unit_logger",
+    "get_contextunit_logger",
     "safe_preview",
     "redact_secrets",
     "safe_log_value",
@@ -235,7 +235,7 @@ __all__ = [
     "check_permission",
     "ServicePermissionInterceptor",
     # Proto modules (gRPC) — all 8 services
-    "context_unit_pb2",
+    "contextunit_pb2",
     "admin_pb2",
     "admin_pb2_grpc",
     "brain_pb2",

@@ -1,4 +1,4 @@
-# cu.router — Full Documentation
+# ContextRouter — Full Documentation
 
 **The Reasoning Engine of ContextUnity**
 

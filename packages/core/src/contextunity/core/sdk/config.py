@@ -33,10 +33,10 @@ if TYPE_CHECKING:
     from contextunity.core.manifest.models import ContextUnityProject
     from contextunity.core.signing import AuthBackend
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # Service → (canonical_env_var, default_url)

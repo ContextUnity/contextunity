@@ -1,4 +1,4 @@
-# cu.core Documentation
+# ContextUnity Core Documentation
 
 Official documentation site for **cu.core** - The Source of Truth for ContextUnity Ecosystem.
 Live at [cu.core.dev](https://cu.core.dev).

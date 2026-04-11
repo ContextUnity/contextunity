@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def sanitize_for_struct(obj: object) -> object:

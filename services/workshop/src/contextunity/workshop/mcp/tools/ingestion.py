@@ -11,12 +11,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 from fastmcp import FastMCP
 
 from contextunity.workshop.config import config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # ── Known documentation sources ────────────────────────────────
 SERVICES = {

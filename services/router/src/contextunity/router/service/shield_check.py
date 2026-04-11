@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _shield_url: str | None = None
 _shield_url_resolved = False
@@ -85,7 +85,7 @@ async def check_user_input(
         return ShieldCheckResult()
 
     try:
-        from contextunity.core import context_unit_pb2, shield_pb2_grpc
+        from contextunity.core import contextunit_pb2, shield_pb2_grpc
         from contextunity.core.sdk import ContextUnit
 
         from contextunity.router.service.shield_client import _shield_metadata
@@ -94,7 +94,7 @@ async def check_user_input(
             payload={"text": user_input},
             provenance=[f"router:shield_check:{tenant}"],
         )
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
 
         channel = _get_shield_channel(shield_url)
         stub = shield_pb2_grpc.ShieldServiceStub(channel)

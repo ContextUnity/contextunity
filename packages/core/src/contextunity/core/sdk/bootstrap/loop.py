@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 from .client import _do_register, _put_secrets_to_shield
 
@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
     from contextunity.core.security.protocols import AuthBackend
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _bootstrap_loop(

@@ -22,10 +22,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.shield.schemas import AuditEventDict
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class AuditEventType(str, Enum):
@@ -101,7 +101,7 @@ class AuditTrail:
         enabled: bool = True,
     ) -> None:
         self._enabled = enabled
-        self._logger = get_context_unit_logger(logger_name)
+        self._logger = get_contextunit_logger(logger_name)
         self._log_path = Path(log_path) if log_path else None
 
         if self._log_path:

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, StateGraph
 
 from contextunity.router.cortex.graphs.config_resolution import get_node_attr, make_shield_path
@@ -27,7 +27,7 @@ from contextunity.router.cortex.graphs.sql_analytics.nodes import (
 from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextunity.router.modules.tools import discover_all_tools
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def build_sql_analytics_graph(config: dict) -> Any:

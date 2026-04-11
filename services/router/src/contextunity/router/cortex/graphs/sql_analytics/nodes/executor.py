@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.tools import BaseTool
 
 from contextunity.router.cortex.graphs.sql_analytics.helpers import (
@@ -15,7 +15,7 @@ from contextunity.router.cortex.graphs.sql_analytics.helpers import (
 from contextunity.router.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
 from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def make_execute_node(*, sql_tool: BaseTool | None, tool_names: list[str]):

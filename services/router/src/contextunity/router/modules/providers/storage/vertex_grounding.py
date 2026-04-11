@@ -22,13 +22,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
 
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.retrieval.rag.settings import get_effective_data_store_id
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def generate_with_grounding(

@@ -348,7 +348,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
             if metadata.security_level == ToolSecurityLevel.ADMIN:
                 # Require admin scopes
                 if not check_security_scopes(
-                    state.get("context_unit"),
+                    state.get("contextunit"),
                     required_read=["admin:*"],
                 ):
                     blocked_calls.append({
@@ -360,7 +360,7 @@ async def security_guard_node(state: DispatcherState) -> dict[str, Any]:
             # Check required scopes
             if metadata.requires_scopes:
                 if not check_security_scopes(
-                    state.get("context_unit"),
+                    state.get("contextunit"),
                     required_read=metadata.requires_scopes,
                 ):
                     blocked_calls.append({
@@ -501,14 +501,14 @@ tracer = trace.get_tracer(__name__)
 def tool_execution_span(
     tool_name: str,
     input_data: dict[str, Any],
-    context_unit: ContextUnit | None = None,
+    contextunit: ContextUnit | None = None,
 ) -> Generator[dict[str, Any], None, None]:
     """Create OpenTelemetry span for tool execution audit.
 
     Follows same pattern as `retrieval_span` from observability module.
 
     Usage:
-        with tool_execution_span("tool_name", input_data, context_unit) as span_ctx:
+        with tool_execution_span("tool_name", input_data, contextunit) as span_ctx:
             result = await tool.ainvoke(input_data)
             span_ctx["output"] = result
             span_ctx["success"] = True
@@ -527,9 +527,9 @@ def tool_execution_span(
         }
     ) as span:
         # Add trace context from ContextUnit
-        if context_unit:
-            span.set_attribute("trace_id", str(context_unit.trace_id))
-            tenant_id = context_unit.payload.get("tenant_id")
+        if contextunit:
+            span.set_attribute("trace_id", str(contextunit.trace_id))
+            tenant_id = contextunit.payload.get("tenant_id")
             if tenant_id:
                 span.set_attribute("tenant_id", tenant_id)
 

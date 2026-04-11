@@ -5,7 +5,7 @@ Composed of modular handler mixins for different domains.
 
 from __future__ import annotations
 
-from contextunity.core import brain_pb2_grpc, get_context_unit_logger
+from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 
 from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresKnowledgeStore
@@ -18,7 +18,7 @@ from .handlers import (
     TraceHandlersMixin,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class BrainService(

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import get_core_config
 from contextunity.router.service.payloads import GraphConfig, ToolConfig
 from contextunity.router.service.tool_factory import create_tool_from_config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Redis key prefix for persisted registrations
 _REDIS_PREFIX = "router:registrations"

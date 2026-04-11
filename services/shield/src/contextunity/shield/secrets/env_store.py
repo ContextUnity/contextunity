@@ -11,10 +11,10 @@ from __future__ import annotations
 import os
 from datetime import datetime, timedelta, timezone
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.shield.secrets.models import SecretMeta, SecretValue
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class EnvSecretStore:

@@ -1,4 +1,4 @@
-# cu.view — Full Documentation
+# ContextView — Full Documentation
 
 **Observability Dashboard for ContextUnity** — admin UI, agent management, trace inspection, memory browsing, and Langfuse cross-referencing.
 

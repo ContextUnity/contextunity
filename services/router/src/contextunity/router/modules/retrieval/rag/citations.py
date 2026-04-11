@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .models import Citation, RetrievedDoc
 from .settings import get_rag_retrieval_settings
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 CitationBuilder = Callable[[RetrievedDoc], Citation | None]

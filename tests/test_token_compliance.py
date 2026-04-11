@@ -7,7 +7,7 @@ introducing unauthenticated gRPC calls.
 Checks:
   1. Every BrainClient() instantiation includes `token=` parameter
   2. Every WorkerClient() instantiation includes `token=` parameter
-  3. No raw grpc.insecure_channel() outside of contextcore/grpc_utils.py
+  3. No raw grpc.insecure_channel() outside of contextunity.core/grpc_utils.py
   4. Every service with a gRPC server has a PermissionInterceptor
   5. Every PermissionInterceptor maps all RPCs defined in its proto
 

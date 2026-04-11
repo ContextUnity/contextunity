@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.router.modules.ingestion.rag.config import get_assets_paths, load_config
 from contextunity.router.modules.ingestion.rag.core.utils import resolve_workers
 from contextunity.router.modules.ingestion.rag.graph.builder import GraphBuilder
@@ -14,7 +14,7 @@ from contextunity.router.modules.ingestion.rag.stages.store import read_raw_data
 
 from contextunity.router.core import BaseTransformer, Config, ContextUnit
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def build_graph_from_clean_text(

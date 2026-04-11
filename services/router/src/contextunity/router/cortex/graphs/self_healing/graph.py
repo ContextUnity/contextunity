@@ -14,7 +14,7 @@ from typing import Any, Dict, Literal
 
 from contextunity.analytics.error_detector import ErrorDetector
 from contextunity.api.admin_client import AdminClient
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.healing.service_healer import ServiceHealer
 from langgraph.graph import END, StateGraph
 
@@ -23,7 +23,7 @@ from contextunity.router.modules.tools import discover_all_tools
 
 from .state import SelfHealingState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Initialize clients
 admin_client = AdminClient(

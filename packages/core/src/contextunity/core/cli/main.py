@@ -6,59 +6,54 @@ Unified CLI for administrative, security, and validation tasks.
 import sys
 
 import typer
-from contextunity.core.cli.admin import cmd_sync_policy
 
-# Import logic from existing command scripts
-from contextunity.core.cli.mint import cmd_hmac, cmd_redis, cmd_rotate, cmd_rotate_redis_key, cmd_shield
+# Import cleaned logic from existing command scripts
+from contextunity.core.cli.mint import mint_hmac as _mint_hmac
+from contextunity.core.cli.mint import mint_redis as _mint_redis
+from contextunity.core.cli.mint import mint_rotate as _mint_rotate
+from contextunity.core.cli.mint import mint_rotate_redis_key as _mint_rotate_redis_key
+from contextunity.core.cli.mint import mint_shield as _mint_shield
 from contextunity.core.cli.validate import main as validate_main
 from rich.console import Console
 
 app = typer.Typer(
-    name="contextcore",
-    help="ContextUnity Core CLI — The Kernel of ContextUnity",
+    name="contextunity-core",
+    help="ContextUnity Ecosystem CLI",
+    no_args_is_help=True,
     add_completion=False,
 )
 
 console = Console()
 
 
-class SimpleArgs:
-    pass
-
-
 @app.command("hmac")
 def mint_hmac():
     """Generate a new CU_PROJECT_SECRET for project integration."""
-    sys.exit(cmd_hmac(SimpleArgs()))
+    _mint_hmac()
 
 
 @app.command("shield")
 def mint_shield():
     """Generate a new SHIELD_MASTER_KEY for cu.shield Enterprise."""
-    sys.exit(cmd_shield(SimpleArgs()))
+    _mint_shield()
 
 
 @app.command("redis")
 def mint_redis():
     """Generate a new REDIS_SECRET_KEY to encrypt project tokens in Redis."""
-    sys.exit(cmd_redis(SimpleArgs()))
+    _mint_redis()
 
 
 @app.command("rotate")
-def mint_rotate(project_id: str, redis_url: str = ""):
+def mint_rotate(project_id: str, redis_url: str = typer.Option("", help="Redis connection URL")):
     """Rotate the active key for a project in Redis (admin operation)."""
-    args = SimpleArgs()
-    args.project_id = project_id
-    args.redis_url = redis_url
-    sys.exit(cmd_rotate(args))
+    _mint_rotate(project_id, redis_url)
 
 
 @app.command("rotate-redis-key")
-def mint_rotate_redis_key(redis_url: str = ""):
+def mint_rotate_redis_key(redis_url: str = typer.Option("", help="Redis connection URL")):
     """Re-encrypt the Redis DB with a new REDIS_SECRET_KEY."""
-    args = SimpleArgs()
-    args.redis_url = redis_url
-    sys.exit(cmd_rotate_redis_key(args))
+    _mint_rotate_redis_key(redis_url)
 
 
 @app.command("validate")
@@ -69,13 +64,11 @@ def validate_manifest(manifest_path: str):
     sys.exit(validate_main())
 
 
-@app.command("sync-policy")
-def sync_policy(manifest_path: str):
-    """Sync project policy via gRPC."""
-    args = SimpleArgs()
-    args.manifest_path = manifest_path
-    cmd_sync_policy(args)
+def main(argv: list[str] | None = None) -> None:
+    if argv is not None:
+        sys.argv = [sys.argv[0]] + argv
+    app()
 
 
 if __name__ == "__main__":
-    app()
+    main()

@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 
@@ -29,7 +29,7 @@ from .taxonomy.sampling import (
     collect_clean_text_samples_from_dir,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _META_TERM_RE = re.compile(
     r"\b(public domain|original text|author'?s|preface|foreword|appendix|"

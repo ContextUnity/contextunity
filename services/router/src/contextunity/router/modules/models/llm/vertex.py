@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import AsyncIterator
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.tokens import ContextToken
 from langchain_core.messages import SystemMessage
 
@@ -27,7 +27,7 @@ from ..types import (
     VideoPart,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 @model_registry.register_llm("vertex", "gemini-2.5-flash-lite")

@@ -31,7 +31,7 @@ The monorepo uses a three-tier taxonomy based on **how** a component is used:
 - **Build/test**: From repo root, `uv sync` then `uv run pytest tests/` or `uv run --package cu.router pytest`
 - **Run services**: `./infrastructure/scripts/start_contextunity_services.sh services` (Brain, Router, Worker). Set `PROJECTS_ROOT` if projects live in another repo (e.g. cu-projects).
 - **PyPI**: Build and publish per-service via `uv build` in each `services/<name>/`; see `infrastructure/` for deploy/publish scripts.
-- **Minting Security Keys**: Use `mise run mint-hmac` (for `CU_PROJECT_SECRET`), `mise run mint-shield` (for `SHIELD_MASTER_KEY`), and `mise run mint-redis` (for `REDIS_SECRET_KEY`). (These wrap `python -m cu.core.cli.mint <type>`).
+- **Minting Security Keys**: Use `mise run mint-hmac` (for `CU_PROJECT_SECRET`), `mise run mint-shield` (for `SHIELD_MASTER_KEY`), and `mise run mint-redis` (for `REDIS_SECRET_KEY`). (These wrap `python -m contextunity.core.cli.mint <type>`).
 
 ## Agent governance
 

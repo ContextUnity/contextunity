@@ -35,6 +35,11 @@ Documentation = "https://contextworker.dev"
 Repository = "https://github.com/ContextUnity/contextworker"
 Issues = "https://github.com/ContextUnity/cu/worker/issues"
 
+[project.optional-dependencies]
+redis = [
+    "redis>=5.0.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -14,7 +14,7 @@ import importlib
 import json
 from typing import NotRequired, TypedDict
 
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.core import Config
@@ -24,7 +24,7 @@ from contextunity.router.modules.models.types import ModelRequest, TextPart
 
 from .base import Transformer
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Standard NER entity types
 STANDARD_ENTITY_TYPES = {

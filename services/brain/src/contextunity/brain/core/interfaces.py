@@ -15,7 +15,7 @@ from typing import (
     runtime_checkable,
 )
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 if TYPE_CHECKING:
     from contextunity.brain.core.tokens import ContextToken
@@ -27,7 +27,7 @@ else:
     ContextToken = Any  # type: ignore[misc,assignment]
     AgentState = Any  # type: ignore[misc,assignment]
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class BaseAgent(ABC):

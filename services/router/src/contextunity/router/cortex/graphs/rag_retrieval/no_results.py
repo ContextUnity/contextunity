@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
 
 from contextunity.router.cortex import AgentState
@@ -17,7 +17,7 @@ from contextunity.router.modules.observability.langfuse import retrieval_span
 from ...llm import get_no_results_response
 from ...utils.json import strip_json_fence
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _strip_leading_translation_json(text: str) -> str:

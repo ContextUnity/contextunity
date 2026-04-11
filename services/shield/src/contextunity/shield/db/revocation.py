@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import time
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .core import ShieldDBCore
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class ShieldDBRevocationMixin(ShieldDBCore):

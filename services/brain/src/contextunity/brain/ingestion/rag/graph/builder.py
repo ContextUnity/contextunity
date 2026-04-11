@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import networkx as nx
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 
@@ -33,7 +33,7 @@ from .utils import (
     normalize_article,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Default allowed relation labels (can be overridden by ontology)
 DEFAULT_ALLOWED_LABELS = {

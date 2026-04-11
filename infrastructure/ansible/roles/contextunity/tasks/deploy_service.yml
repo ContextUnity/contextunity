@@ -3,8 +3,8 @@
 # Called from main.yml with loop_var: svc
 #
 # Directory layout on remote:
-#   /opt/contextcore/           # shared kernel (synced by main.yml)
-#   /opt/context<svc>/              # service code directly here
+#   /opt/contextunity/core/           # shared kernel (synced by main.yml)
+#   /opt/contextunity/<svc>/              # service code directly here
 #   ├── pyproject.toml
 #   ├── src/contextunity/<svc>/
 #   └── .venv/                      # created by uv pip install
@@ -20,7 +20,7 @@
     state: absent
   tags: [sync]
 
-# -- Sync service code directly to /opt/context<svc>/ --
+# -- Sync service code directly to /opt/contextunity/<svc>/ --
 - name: "{{ svc }} - Sync service code"
   synchronize:
     src: "{{ role_path }}/../../../../services/{{ svc }}/"
@@ -41,13 +41,13 @@
   tags: [sync]
 
 # -- Patch workspace references -> path references --
-# Services reference contextcore as { workspace = true } which only works
-# inside the monorepo. Replace with path reference to /opt/contextcore.
+# Services reference contextunity.core as { workspace = true } which only works
+# inside the monorepo. Replace with path reference to /opt/contextunity/core.
 - name: "{{ svc }} - Patch contextunity.core workspace -> path"
   replace:
     path: "{{ svc_install_dir }}/pyproject.toml"
     regexp: '"?contextunity-core"?\s*=\s*\{\s*workspace\s*=\s*true\s*\}'
-    replace: 'contextunity-core = { path = "/opt/contextcore" }'
+    replace: 'contextunity-core = { path = "/opt/contextunity/core" }'
   tags: [sync]
 
 # Remove workspace source entries for packages NOT deployed locally
@@ -98,7 +98,7 @@
     {{ uv_bin }} pip install
     --reinstall
     --python {{ svc_install_dir }}/.venv/bin/python
-    /opt/contextcore
+    /opt/contextunity/core
     "{{ svc_install_dir }}{% if cu_service_extras is defined and svc in cu_service_extras %}[{{ cu_service_extras[svc] | join(',') }}]{% endif %}"
   become_user: contextunity
   register: pip_result

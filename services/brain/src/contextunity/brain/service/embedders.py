@@ -11,12 +11,12 @@ import json
 import logging
 from typing import Optional
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Silence noisy httpx logger (logs every OpenAI API call at INFO level)
-get_context_unit_logger("httpx").setLevel(logging.WARNING)
+get_contextunit_logger("httpx").setLevel(logging.WARNING)
 
 
 # ─── Embedding Cache ─────────────────────────────────────────────────────────

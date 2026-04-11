@@ -29,7 +29,7 @@ Stored as ltree paths: `Electronics.Smartphones.Apple`
 ### Upserting Taxonomy
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, contextunit_pb2
 
 unit = ContextUnit(payload={
     "tenant_id": "my_project",
@@ -42,7 +42,7 @@ unit = ContextUnit(payload={
         },
     ],
 })
-stub.UpsertTaxonomy(unit.to_protobuf(context_unit_pb2))
+stub.UpsertTaxonomy(unit.to_protobuf(contextunit_pb2))
 ```
 
 ### Querying Taxonomy
@@ -53,7 +53,7 @@ unit = ContextUnit(payload={
     "domain": "products",
 })
 
-for entry_pb in stub.GetTaxonomy(unit.to_protobuf(context_unit_pb2)):
+for entry_pb in stub.GetTaxonomy(unit.to_protobuf(contextunit_pb2)):
     entry = ContextUnit.from_protobuf(entry_pb)
     print(entry.payload)
 ```
@@ -70,7 +70,7 @@ unit = ContextUnit(payload={
     "relation_type": "CAUSES",
     "metadata": {"confidence": 0.92},
 })
-stub.CreateKGRelation(unit.to_protobuf(context_unit_pb2))
+stub.CreateKGRelation(unit.to_protobuf(contextunit_pb2))
 ```
 
 Relations are used during RAG retrieval to inject background facts into the generation prompt (see [Cortex Pipeline](/router/cortex/)).

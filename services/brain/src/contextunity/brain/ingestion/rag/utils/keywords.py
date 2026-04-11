@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Default relative to package root (packages/cu.brain/)
 DEFAULT_KEYWORDS_PATH = Path("assets/taxonomy.json")

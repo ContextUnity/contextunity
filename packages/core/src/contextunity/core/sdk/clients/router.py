@@ -9,30 +9,30 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.sdk.identity import get_tenant_id
 
-from ..context_unit import ContextUnit
+from ..contextunit import ContextUnit
 
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Proto imports (lazy, may not be available)
-context_unit_pb2 = None
+contextunit_pb2 = None
 router_pb2_grpc = None
 
 
 def _ensure_protos():
     """Lazy load proto modules."""
-    global context_unit_pb2, router_pb2_grpc
-    if context_unit_pb2 is None:
+    global contextunit_pb2, router_pb2_grpc
+    if contextunit_pb2 is None:
         try:
-            from contextunity.core import context_unit_pb2 as cu_pb2
+            from contextunity.core import contextunit_pb2 as cu_pb2
             from contextunity.core import router_pb2_grpc as router_grpc
 
-            context_unit_pb2 = cu_pb2
+            contextunit_pb2 = cu_pb2
             router_pb2_grpc = router_grpc
         except ImportError:
             raise ImportError("Router gRPC protos not available")
@@ -159,7 +159,7 @@ class RouterClient:
             provenance=["sdk:router_client:execute_tool"],
         )
 
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
         metadata = self._get_metadata()
         response_pb = await self._stub.ExecuteAgent(req, metadata=metadata)
         response = ContextUnit.from_protobuf(response_pb)
@@ -204,7 +204,7 @@ class RouterClient:
             provenance=["sdk:router_client:execute_agent"],
         )
 
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
         grpc_metadata = self._get_metadata(metadata)
         response_pb = await self._stub.ExecuteAgent(req, metadata=grpc_metadata)
         response = ContextUnit.from_protobuf(response_pb)
@@ -242,7 +242,7 @@ class RouterClient:
             provenance=["sdk:router_client:stream_agent"],
         )
 
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
 
@@ -353,7 +353,7 @@ class SyncRouterClient:
             provenance=["sdk:sync_router_client:execute_agent"],
         )
 
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
         response_pb = self._stub.ExecuteAgent(req, metadata=grpc_metadata, timeout=120)
@@ -393,7 +393,7 @@ class SyncRouterClient:
             provenance=["sdk:sync_router_client:stream_agent"],
         )
 
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
 

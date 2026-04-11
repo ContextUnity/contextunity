@@ -12,7 +12,7 @@ from __future__ import annotations
 from .bootstrap import bootstrap_django, bootstrap_standalone, register_and_start
 from .clients import RouterClient, WorkerClient
 from .clients.brain import BrainClient
-from .context_unit import ContextUnit
+from .contextunit import ContextUnit
 from .models import CotStep, SearchResult, SecurityScopes, UnitMetrics
 from .streaming import FederatedToolCallContext
 from .tools import ToolRegistry, federated_tool

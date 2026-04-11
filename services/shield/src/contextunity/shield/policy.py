@@ -23,10 +23,10 @@ import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.tokens import ContextToken
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # =========================================

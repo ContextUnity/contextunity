@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Sequence
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import BaseMessage, SystemMessage
 
 from .models import RetrievedDoc
@@ -20,7 +20,7 @@ from .prompting import (
     RAG_SYSTEM_PROMPT,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def build_rag_prompt(

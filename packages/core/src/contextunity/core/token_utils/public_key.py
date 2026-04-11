@@ -13,9 +13,9 @@ def fetch_project_public_key_sync(
     """Synchronously fetch a project's public key from Shield."""
     from google.protobuf.json_format import MessageToDict
 
-    from .. import context_unit_pb2, shield_pb2_grpc
+    from .. import contextunit_pb2, shield_pb2_grpc
     from ..grpc_utils import create_channel_sync
-    from ..sdk.context_unit import ContextUnit as PydanticUnit
+    from ..sdk.contextunit import ContextUnit as PydanticUnit
 
     channel = create_channel_sync(shield_url)
     try:
@@ -23,7 +23,7 @@ def fetch_project_public_key_sync(
         req = PydanticUnit(
             payload={"project_id": project_id},
             provenance=[provenance],
-        ).to_protobuf(context_unit_pb2)
+        ).to_protobuf(contextunit_pb2)
         response = stub.GetProjectPublicKey(req, timeout=10.0)
         response_dict = MessageToDict(response.payload)
         public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")
@@ -45,9 +45,9 @@ async def fetch_project_public_key_async(
     """Asynchronously fetch a project's public key from Shield."""
     from google.protobuf.json_format import MessageToDict
 
-    from .. import context_unit_pb2, shield_pb2_grpc
+    from .. import contextunit_pb2, shield_pb2_grpc
     from ..grpc_utils import create_channel
-    from ..sdk.context_unit import ContextUnit as PydanticUnit
+    from ..sdk.contextunit import ContextUnit as PydanticUnit
 
     channel = create_channel(shield_url)
     try:
@@ -55,7 +55,7 @@ async def fetch_project_public_key_async(
         req = PydanticUnit(
             payload={"project_id": project_id},
             provenance=[provenance],
-        ).to_protobuf(context_unit_pb2)
+        ).to_protobuf(contextunit_pb2)
         response = await stub.GetProjectPublicKey(req, timeout=10.0)
         response_dict = MessageToDict(response.payload)
         public_key_b64 = response_dict.get("publicKeyB64") or response_dict.get("public_key_b64", "")

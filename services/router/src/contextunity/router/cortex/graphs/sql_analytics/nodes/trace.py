@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import time
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import HumanMessage
 
 from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextunity.router.modules.tools import get_tool
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def make_reflect_node():

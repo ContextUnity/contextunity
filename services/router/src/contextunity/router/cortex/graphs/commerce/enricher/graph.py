@@ -11,12 +11,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, START, StateGraph
 
 from .state import ProductEnricherState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def build_enricher_graph(config: dict) -> Any:

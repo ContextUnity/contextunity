@@ -4,13 +4,13 @@ import time
 import uuid
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .bidi import BiDiClient
 from .matcher import RLMBulkMatcher
 from .utils import slim_products
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def rlm_bulk_match_node(state: dict[str, Any]) -> dict[str, Any]:

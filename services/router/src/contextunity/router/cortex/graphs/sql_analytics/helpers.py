@@ -6,13 +6,13 @@ import json
 import re
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Verbose graph-level logging — lazy to avoid import-time config access
 _dbg_cache: bool | None = None

@@ -1,11 +1,11 @@
 """Trace search view."""
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from django.shortcuts import render
 
 from contextunity.view.data import brain_db
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def traces_search(request):

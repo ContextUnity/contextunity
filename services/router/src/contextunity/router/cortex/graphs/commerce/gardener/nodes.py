@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import time
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .bidi import GardenerBiDi
 from .normalizer import merge_results, run_deterministic_pass, run_llm_pass
 from .state import GardenerState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ── Node 1: fetch_and_prepare ──

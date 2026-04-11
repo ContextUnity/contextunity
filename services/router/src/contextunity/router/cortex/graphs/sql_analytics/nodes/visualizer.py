@@ -19,7 +19,7 @@ import asyncio
 import json
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
@@ -38,7 +38,7 @@ from contextunity.router.cortex.graphs.sql_analytics.schemas import SqlAnalytics
 from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextunity.router.modules.models import model_registry
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ── Heuristics ──────────────────────────────────────────────────────

@@ -1,20 +1,20 @@
-# cu.router Plugin Examples
+# ContextRouter Plugin Examples
 
-This directory contains examples of how to extend cu.router with custom plugins without modifying the core codebase.
+This directory contains examples of how to extend ContextRouter with custom plugins without modifying the core codebase.
 
 ## How Plugin Scanning Works
 
-cu.router automatically scans directories listed in your `settings.toml` configuration:
+ContextRouter automatically scans directories listed in your `settings.toml` configuration:
 
 ```toml
 [plugins]
 paths = [
-    "~/my-cu.router-plugins",
+    "~/my-ContextRouter-plugins",
     "./examples/plugins"
 ]
 ```
 
-When cu.router starts, it imports all `.py` files from these directories, allowing you to register custom components.
+When ContextRouter starts, it imports all `.py` files from these directories, allowing you to register custom components.
 
 ## Plugin Types
 
@@ -73,7 +73,7 @@ class MyStorageProvider:
 
 1. Create your plugin files in a directory
 2. Add the directory path to `settings.toml` under `[plugins].paths`
-3. Restart cu.router - plugins will be loaded automatically
+3. Restart ContextRouter - plugins will be loaded automatically
 
 ## Example Plugin Files
 

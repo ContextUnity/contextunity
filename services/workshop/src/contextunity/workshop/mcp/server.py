@@ -16,10 +16,10 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 from fastmcp import FastMCP
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def monitor_brain_loop() -> None:
@@ -31,7 +31,7 @@ async def monitor_brain_loop() -> None:
     from contextunity.workshop.config import config
 
     # Silence noisy fastmcp internals (docket task runner)
-    get_context_unit_logger("docket").setLevel(logging.WARNING)
+    get_contextunit_logger("docket").setLevel(logging.WARNING)
 
     brain_url = config.context_brain_url
     logger.info("Brain monitor started (target: %s)", brain_url)

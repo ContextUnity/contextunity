@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import AsyncIterator, Sequence
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from contextunity.router.core import TokenBuilder, UserCtx, get_core_config
@@ -38,7 +38,7 @@ from contextunity.router.modules.retrieval.rag import (
 )
 from contextunity.router.modules.retrieval.rag.types import RuntimeRagSettings
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _trace_input_from_messages(messages: Sequence[BaseMessage]) -> dict[str, object]:

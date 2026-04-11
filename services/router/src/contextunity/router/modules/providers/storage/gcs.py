@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import ContextToken, ContextUnit, get_context_unit_logger
+from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
 
 from contextunity.router.core.interfaces import BaseProvider, IRead, IWrite
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class GCSProvider(BaseProvider, IRead, IWrite):

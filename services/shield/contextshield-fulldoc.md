@@ -1,4 +1,4 @@
-# cu.shield — Full Documentation
+# ContextShield — Full Documentation
 
 **AI Firewall and Security Layer for ContextUnity (Pro)**
 

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from contextunity.api.admin_client import AdminClient
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.healing.code_fixer import CodeFixer
 from contextunity.healing.service_healer import ServiceHealer
 from langchain_core.tools import tool
 
 from contextunity.router.modules.tools import register_tool as _register_tool
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 admin_client = AdminClient(
     endpoint="unity.contextunity.ts.net:50056",

@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 # Try to import and activate pymupdf_layout BEFORE importing pymupdf4llm
 # This suppresses the warning and improves PDF parsing quality
@@ -57,7 +57,7 @@ from ..core.utils import (
 from ..settings import RagIngestionConfig
 from ..utils.records import generate_id
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # NOTE: pymupdf4llm does NOT reliably emit <page: N> markers. In practice it emits
 # separators like: "--- end of page=12 ---". Some parts of the pipeline still

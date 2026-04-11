@@ -10,9 +10,9 @@ from __future__ import annotations
 from temporalio import activity, workflow
 
 with workflow.unsafe.imports_passed_through():
-    from contextunity.core import context_unit_pb2, get_context_unit_logger
+    from contextunity.core import contextunit_pb2, get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 @activity.defn
@@ -59,8 +59,8 @@ class AgenticWorkflow:
         self,
         agent_id: str,
         instructions: str,
-        input_unit: context_unit_pb2.ContextUnit,
-    ) -> context_unit_pb2.ContextUnit:
+        input_unit: contextunit_pb2.ContextUnit,
+    ) -> contextunit_pb2.ContextUnit:
         """Execute an agent loop via cu.router.
 
         Schedules a Temporal activity that makes the gRPC call to Router,
@@ -74,5 +74,5 @@ class AgenticWorkflow:
         # Deserialize response bytes via conformant SDK method
         from contextunity.core import ContextUnit
 
-        pydantic_unit = ContextUnit.from_protobuf_bytes(result_bytes, context_unit_pb2)
-        return pydantic_unit.to_protobuf(context_unit_pb2)
+        pydantic_unit = ContextUnit.from_protobuf_bytes(result_bytes, contextunit_pb2)
+        return pydantic_unit.to_protobuf(contextunit_pb2)

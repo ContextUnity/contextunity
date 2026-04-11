@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import logging
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import get_bool_env
 
-logger = get_context_unit_logger("contextunity.router")
+logger = get_contextunit_logger("contextunity.router")
 
 
 def safe_preview(val: object, limit: int = 240) -> str:

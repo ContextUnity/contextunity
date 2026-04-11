@@ -1,12 +1,12 @@
 from concurrent import futures
 
 import grpc
-from contextunity.core import get_context_unit_logger, load_shared_config_from_env, setup_logging, shield_pb2_grpc
+from contextunity.core import get_contextunit_logger, load_shared_config_from_env, setup_logging, shield_pb2_grpc
 from contextunity.shield.config import load_shield_config
 from contextunity.shield.service.interceptors import ShieldPermissionInterceptor
 from contextunity.shield.service.shield_service import ShieldService
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def serve(port: int = 50054, max_workers: int = 10):

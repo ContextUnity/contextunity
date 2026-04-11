@@ -1,6 +1,6 @@
-# cu.router Examples
+# ContextRouter Examples
 
-This directory contains examples demonstrating various cu.router features and integrations.
+This directory contains examples demonstrating various ContextRouter features and integrations.
 
 ## Available Examples
 
@@ -32,12 +32,12 @@ python examples/04_custom_graph_tracing.py
 Make sure to:
 1. Copy `settings.toml.example` to your working directory as `settings.toml`
 2. Configure your API keys and settings
-3. Install cu.router: `pip install -e .`
+3. Install ContextRouter: `pip install -e .`
 
 ## Example Categories
 
 ### 🔧 **Core Usage**
-Basic cu.router functionality, streaming, error handling.
+Basic ContextRouter functionality, streaming, error handling.
 
 ### 🔌 **Extensions**
 Custom connectors, plugins, and integrations.

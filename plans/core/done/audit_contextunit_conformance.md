@@ -9,7 +9,7 @@
 ## Correct Pattern
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, contextunit_pb2
 
 # ✅ Construct via Pydantic
 unit = ContextUnit(
@@ -18,7 +18,7 @@ unit = ContextUnit(
 )
 
 # ✅ Serialize for gRPC
-pb = unit.to_protobuf(context_unit_pb2)
+pb = unit.to_protobuf(contextunit_pb2)
 
 # ✅ Parse gRPC response
 unit = ContextUnit.from_protobuf(response)
@@ -28,7 +28,7 @@ unit = ContextUnit.from_protobuf(response)
 
 ```python
 # ❌ Raw protobuf constructor
-pb = context_unit_pb2.ContextUnit(payload=...)
+pb = contextunit_pb2.ContextUnit(payload=...)
 
 # ❌ Direct protobuf mutation
 unit.payload.update({...})

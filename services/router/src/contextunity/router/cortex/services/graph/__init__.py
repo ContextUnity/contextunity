@@ -17,14 +17,14 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import get_core_config, get_env
 
 from .local import GraphService
 from .postgres import PostgresGraphService
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Module-level singleton instance and lock
 _graph_service: "GraphService | None" = None

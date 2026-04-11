@@ -29,11 +29,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import get_core_config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Confidence threshold for fallback to agentic mode
 CONFIDENCE_THRESHOLD = 0.8

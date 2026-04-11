@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, START, StateGraph
 
 from .nodes import (
@@ -26,7 +26,7 @@ from .nodes import (
 )
 from .state import ChatState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def create_chat_subgraph():

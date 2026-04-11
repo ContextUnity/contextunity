@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import List
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.state import AgentState
@@ -13,7 +13,7 @@ from contextunity.router.cortex.state import AgentState
 from .models import RetrievedDoc
 from .settings import RagRetrievalSettings
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def deduplicate_docs(docs: List[RetrievedDoc]) -> List[RetrievedDoc]:

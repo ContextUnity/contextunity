@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from ..settings import RagIngestionConfig
 from ..upload_providers import UploadResult, get_provider
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def deploy_jsonl_files(

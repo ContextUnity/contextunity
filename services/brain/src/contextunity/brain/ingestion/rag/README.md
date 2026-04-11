@@ -39,7 +39,7 @@ flowchart TD
 
 ## CLI
 
-All commands are under `cu.brain ingest ...`.
+All commands are under `ContextBrain ingest ...`.
 
 - `preprocess`: Raw → CleanText
 - `persona`: CleanText → `persona.txt` (optional; controlled by `[persona].enabled`)
@@ -203,4 +203,4 @@ The RAG ingestion engine (`modules/ingestion/rag/`) contains:
 - Knowledge graph construction
 - Shadow record enrichment
 
-All data flows through `ContextUnit` (from `cu.core`) for provenance tracking and security.
+All data flows through `ContextUnit` (from `ContextCore`) for provenance tracking and security.

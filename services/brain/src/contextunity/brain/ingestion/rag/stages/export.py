@@ -7,7 +7,7 @@ import json
 import time
 from datetime import datetime
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core.types import StructData
 
@@ -17,7 +17,7 @@ from ..core.utils import parallel_map, resolve_workers
 from ..settings import RagIngestionConfig
 from .store import read_shadow_records_jsonl
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def export_jsonl_per_type(

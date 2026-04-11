@@ -4,14 +4,14 @@ Writer node implementations.
 
 from __future__ import annotations
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from contextunity.router.cortex.graphs.config_resolution import get_node_manifest_config
 
 from .state import WriterState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def make_generate_descriptions():

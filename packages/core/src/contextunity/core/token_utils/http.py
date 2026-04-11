@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Optional
 
-from ..logging import get_context_unit_logger
+from ..logging import get_contextunit_logger
 from ..signing import AuthBackend
 from ..tokens import ContextToken
 from .public_key import fetch_project_public_key_sync
 from .serialization import parse_token_string, serialize_token, verify_token_string
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # HTTP header keys
 HTTP_AUTH_HEADER = "HTTP_AUTHORIZATION"

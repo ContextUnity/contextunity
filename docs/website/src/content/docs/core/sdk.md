@@ -91,14 +91,14 @@ Never use `os.environ.get()` directly. Use `load_shared_config_from_env()` or ex
 
 ## Logging
 
-All ContextUnity services must use structured, unified logging. The `get_context_unit_logger` ensures logs are formatted correctly for DataDog or ELK stacks.
+All ContextUnity services must use structured, unified logging. The `get_contextunit_logger` ensures logs are formatted correctly for DataDog or ELK stacks.
 
 More importantly, it forces the use of `safe_log_value()` to prevent accidental leakage of API Keys, LLM Provider tokens, or PII into the observability stack.
 
 ```python
-from contextunity.core.logging import get_context_unit_logger, safe_log_value
+from contextunity.core.logging import get_contextunit_logger, safe_log_value
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Safe logging of sensitive values
 logger.info("API Key: %s", safe_log_value(api_key))

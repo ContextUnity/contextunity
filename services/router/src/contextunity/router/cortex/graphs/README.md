@@ -3,8 +3,8 @@
 This directory contains **graph definitions** (topology and wiring).
 
 Business logic lives in:
-- `cu.router/cortex/steps/` (pure-ish step functions)
-- `cu.router/modules/` (capabilities: providers/connectors/transformers)
+- `ContextRouter/cortex/steps/` (pure-ish step functions)
+- `ContextRouter/modules/` (capabilities: providers/connectors/transformers)
 
 ## Structure
 

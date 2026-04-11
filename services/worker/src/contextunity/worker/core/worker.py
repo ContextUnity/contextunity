@@ -9,13 +9,13 @@ from __future__ import annotations
 import asyncio
 from typing import List, Optional
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from temporalio.client import Client
 from temporalio.worker import Worker
 
 from .registry import get_registry
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def get_temporal_client(host: str = None) -> Client:

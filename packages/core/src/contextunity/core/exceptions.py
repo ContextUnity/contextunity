@@ -24,7 +24,7 @@ import asyncio
 import functools
 from typing import Any, Callable, TypeVar, cast
 
-from .logging import get_context_unit_logger
+from .logging import get_contextunit_logger
 
 __all__ = [
     # Base hierarchy
@@ -52,7 +52,7 @@ __all__ = [
     "grpc_stream_error_handler",
 ]
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ---- Exception Hierarchy ----------------------------------------------------

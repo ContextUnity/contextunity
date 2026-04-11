@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import Config, get_core_config
 from contextunity.router.modules.models import model_registry
@@ -19,7 +19,7 @@ from .prompts import build_matching_prompt
 from .stages import run_exact_match_stage, run_normalized_match_stage
 from .types import BulkMatchResult
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class RLMBulkMatcher:

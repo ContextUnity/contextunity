@@ -14,13 +14,13 @@ These rules came from real implementation errors. Follow them strictly.
 
 ```python
 # ✅ CORRECT: Use ContextUnit for all gRPC calls
-from contextunity.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextunity.core import ContextUnit, brain_pb2_grpc, contextunit_pb2
 
 unit = ContextUnit(
     payload={"tenant_id": "abc", "query_text": "search terms", "limit": 10},
     provenance=["my_service:search"],
 )
-response_pb = await stub.Search(unit.to_protobuf(context_unit_pb2))
+response_pb = await stub.Search(unit.to_protobuf(contextunit_pb2))
 result = ContextUnit.from_protobuf(response_pb)
 
 # ❌ WRONG: Using domain-specific proto messages (DEPRECATED)

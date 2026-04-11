@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex import AgentState
 from contextunity.router.modules.observability import retrieval_span
@@ -12,7 +12,7 @@ from contextunity.router.modules.observability import retrieval_span
 from ...utils.json import strip_json_fence
 from ...utils.pipeline import pipeline_log
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _build_suggestions_context(state: AgentState, *, max_docs: int = 12) -> str:

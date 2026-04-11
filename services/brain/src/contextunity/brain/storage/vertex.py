@@ -12,11 +12,11 @@ from __future__ import annotations
 from typing import Any
 
 from contextunity.brain.core.tokens import ContextToken
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 
 from contextunity.brain.core.interfaces import BaseProvider, IRead, IWrite
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # Shared utilities are now in vertex_search.py to avoid circular imports

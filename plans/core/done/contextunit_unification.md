@@ -41,7 +41,7 @@ Eliminate domain-specific protobuf messages (`SearchRequest`, `NewsPost`, etc.) 
 
 ### Phase 1: ContextCore (Foundation) ✅ DONE
 
-- [x] `cu/core/protos/context_unit.proto` — restored
+- [x] `cu/core/protos/contextunit.proto` — restored
 - [x] `cu/core/protos/brain.proto` — simplified to ContextUnit only
 - [x] `cu/core/protos/commerce.proto` — simplified to ContextUnit only
 - [x] `cu/core/protos/worker.proto` — restored with ContextUnit
@@ -91,7 +91,7 @@ Worker was already using ContextUnit for StartWorkflow. No changes needed.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `cu/core/protos/context_unit.proto` | ✅ Created | Universal data contract |
+| `cu/core/protos/contextunit.proto` | ✅ Created | Universal data contract |
 | `cu/core/protos/brain.proto` | ✅ Updated | ContextUnit-only RPC |
 | `cu/core/protos/commerce.proto` | ✅ Updated | ContextUnit-only RPC |
 | `cu/core/protos/worker.proto` | ✅ Created | ContextUnit-only RPC |

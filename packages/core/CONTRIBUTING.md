@@ -57,7 +57,7 @@ cu.core is a **shared kernel** — changes here affect all services. Follow thes
        new_field: str | None = None
    ```
 
-2. **Update `context_unit.proto`** (if gRPC-serialized):
+2. **Update `contextunit.proto`** (if gRPC-serialized):
    ```protobuf
    message ContextUnit {
        // ... existing ...

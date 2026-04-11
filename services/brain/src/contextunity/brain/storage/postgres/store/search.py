@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable, List
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from psycopg import errors as pg_errors
 from psycopg import sql
@@ -13,7 +13,7 @@ from psycopg.rows import dict_row
 from ..models import GraphNode, SearchResult, TaxonomyPath
 from .helpers import vec
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class SearchMixin:

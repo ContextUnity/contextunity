@@ -7,29 +7,29 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
-from ..context_unit import ContextUnit
+from ..contextunit import ContextUnit
 
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Proto imports (lazy, may not be available)
-context_unit_pb2 = None
+contextunit_pb2 = None
 worker_pb2_grpc = None
 
 
 def _ensure_protos():
     """Lazy load proto modules."""
-    global context_unit_pb2, worker_pb2_grpc
-    if context_unit_pb2 is None:
+    global contextunit_pb2, worker_pb2_grpc
+    if contextunit_pb2 is None:
         try:
-            from contextunity.core import context_unit_pb2 as cu_pb2
+            from contextunity.core import contextunit_pb2 as cu_pb2
             from contextunity.core import worker_pb2_grpc as worker_grpc
 
-            context_unit_pb2 = cu_pb2
+            contextunit_pb2 = cu_pb2
             worker_pb2_grpc = worker_grpc
         except ImportError:
             raise ImportError("Worker gRPC protos not available")
@@ -120,7 +120,7 @@ class WorkerClient:
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:start_workflow"]
 
         if self.mode == "grpc":
-            req = unit.to_protobuf(context_unit_pb2)
+            req = unit.to_protobuf(contextunit_pb2)
             metadata = self._get_metadata()  # Include token in metadata
             response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
             return ContextUnit.from_protobuf(response_pb)
@@ -151,7 +151,7 @@ class WorkerClient:
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
 
         if self.mode == "grpc":
-            req = unit.to_protobuf(context_unit_pb2)
+            req = unit.to_protobuf(contextunit_pb2)
             metadata = self._get_metadata()
             response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
             return ContextUnit.from_protobuf(response_pb)
@@ -188,7 +188,7 @@ class WorkerClient:
         )
 
         if self.mode == "grpc":
-            req = unit.to_protobuf(context_unit_pb2)
+            req = unit.to_protobuf(contextunit_pb2)
             metadata = self._get_metadata()  # Include token in metadata
             response_pb = await self._stub.GetTaskStatus(req, metadata=metadata)
             return ContextUnit.from_protobuf(response_pb)

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from contextunity.brain.retrieval.rag.settings import resolve_data_store_id
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import get_core_config, get_env
 
@@ -16,7 +16,7 @@ from .base import (
     UploadResult,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class GCloudUploadProvider(UploadProvider):

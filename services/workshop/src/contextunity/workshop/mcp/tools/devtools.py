@@ -10,12 +10,12 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from fastmcp import FastMCP
 
 from contextunity.workshop.config import config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Known services in the monorepo
 KNOWN_SERVICES = [

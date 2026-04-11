@@ -26,10 +26,10 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.shield.config import load_shield_config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class ComplianceStandard(str, Enum):

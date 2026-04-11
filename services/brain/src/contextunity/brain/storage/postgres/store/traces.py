@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Any, List
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 from .helpers import Json, execute, fetch_all
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class TracesMixin:

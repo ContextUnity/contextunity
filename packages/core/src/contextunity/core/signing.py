@@ -29,9 +29,9 @@ if TYPE_CHECKING:
     from .tokens import ContextToken
 
 from .exceptions import ConfigurationError, SecurityError
-from .logging import get_context_unit_logger
+from .logging import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # =========================================
@@ -335,14 +335,14 @@ def _request_session_token(project_id: str, shield_url: str, hmac_backend: HmacB
 
         from google.protobuf.json_format import MessageToDict
 
-        from . import context_unit_pb2
-        from .sdk.context_unit import ContextUnit as PydanticUnit
+        from . import contextunit_pb2
+        from .sdk.contextunit import ContextUnit as PydanticUnit
 
         unit = PydanticUnit(
             payload={"project_id": project_id},
             provenance=["core:issue_session_token"],
         )
-        req = unit.to_protobuf(context_unit_pb2)
+        req = unit.to_protobuf(contextunit_pb2)
 
         resp = stub.IssueSessionToken(req, metadata=metadata, timeout=10.0)
         resp_dict = MessageToDict(resp.payload)

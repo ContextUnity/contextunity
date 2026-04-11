@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -179,7 +179,7 @@ class Config(BaseModel):
                 config.paths_cache = paths
                 config.loaded_from.append(toml_path)
             except Exception as e:
-                logger = get_context_unit_logger(__name__)
+                logger = get_contextunit_logger(__name__)
                 logger.warning("Failed to load TOML config from %s: %s", toml_path, e)
 
         # Override with environment variables
@@ -201,7 +201,7 @@ class Config(BaseModel):
         """
         from contextunity.core.discovery import resolve_service_endpoint
 
-        logger = get_context_unit_logger(__name__)
+        logger = get_contextunit_logger(__name__)
 
         self.brain.grpc_endpoint = resolve_service_endpoint(
             "brain",

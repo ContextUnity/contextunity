@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from contextunity.core import ContextUnit, SecurityScopes, context_unit_pb2
+from contextunity.core import ContextUnit, SecurityScopes, contextunit_pb2
 
 
 def parse_unit(request) -> ContextUnit:
@@ -41,7 +41,7 @@ def make_response(
         kwargs["security"] = security
 
     unit = ContextUnit(**kwargs)
-    return unit.to_protobuf(context_unit_pb2)
+    return unit.to_protobuf(contextunit_pb2)
 
 
 def router_error_response_factory(request: Any, context: Any, error: Exception) -> bytes:

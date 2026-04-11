@@ -5,13 +5,13 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, Optional
 
-from contextunity.core import ContextToken, ContextUnit, get_context_unit_logger
+from contextunity.core import ContextToken, ContextUnit, get_contextunit_logger
 
 from contextunity.router.modules.grpc import get_worker_client
 
 from .prompt_generator import SubAgentPromptGenerator
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class IsolationContext:

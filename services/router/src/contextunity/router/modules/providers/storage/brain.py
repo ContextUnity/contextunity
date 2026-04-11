@@ -15,14 +15,14 @@ from contextunity.core import (
     ContextToken,
     ContextUnit,
     brain_pb2_grpc,
-    context_unit_pb2,
-    get_context_unit_logger,
+    contextunit_pb2,
+    get_contextunit_logger,
 )
 
 from contextunity.router.core.config import get_core_config
 from contextunity.router.core.interfaces import BaseProvider, IRead
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class BrainProvider(BaseProvider, IRead):
@@ -80,7 +80,7 @@ class BrainProvider(BaseProvider, IRead):
         units = []
         if self.mode == "local":
             # Direct library call
-            req = unit.to_protobuf(context_unit_pb2)
+            req = unit.to_protobuf(contextunit_pb2)
             async for response in self.service.Search(req, context=None):
                 result = ContextUnit.from_protobuf(response)
                 units.append(result)
@@ -89,7 +89,7 @@ class BrainProvider(BaseProvider, IRead):
         else:
             # gRPC remote call
             try:
-                req = unit.to_protobuf(context_unit_pb2)
+                req = unit.to_protobuf(contextunit_pb2)
                 stream = self._stub.Search(req)
                 async for response in stream:
                     result = ContextUnit.from_protobuf(response)
@@ -122,13 +122,13 @@ class BrainProvider(BaseProvider, IRead):
         )
 
         if self.mode == "local":
-            req = unit.to_protobuf(context_unit_pb2)
+            req = unit.to_protobuf(contextunit_pb2)
             response = await self.service.Upsert(req, context=None)
             result = ContextUnit.from_protobuf(response)
             return result.payload.get("id", "")
         else:
             try:
-                req = unit.to_protobuf(context_unit_pb2)
+                req = unit.to_protobuf(contextunit_pb2)
                 response = await self._stub.Upsert(req)
                 result = ContextUnit.from_protobuf(response)
                 return result.payload.get("id", "")

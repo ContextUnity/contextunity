@@ -1,4 +1,4 @@
-# cu.core — Full Documentation
+# ContextUnity Core — Full Documentation
 
 **The Kernel of ContextUnity** — shared type system, gRPC contracts, ContextUnit protocol, security infrastructure, and service discovery for the entire service mesh.
 
@@ -39,7 +39,7 @@ src/cu.core/
 │   ├── config.py            ← ProjectBootstrapConfig (validated env config)
 │   ├── bootstrap.py         ← bootstrap_standalone(), bootstrap_django()
 │   ├── stream.py            ← BiDi ToolExecutorStream transport
-│   ├── context_unit.py      ← ContextUnit (Pydantic model)
+│   ├── contextunit.py      ← ContextUnit (Pydantic model)
 │   ├── models.py            ← SecurityScopes, UnitMetrics, CotStep, SearchResult
 │   ├── router_client.py     ← RouterClient (gRPC)
 │   ├── smart_client.py      ← Auto-discovery clients (Brain, Worker)
@@ -55,7 +55,7 @@ src/cu.core/
 ├── tokens.py                ← ContextToken, TokenBuilder
 ├── permissions.py           ← Permissions registry, ToolPolicy, access helpers
 ├── config.py                ← SharedConfig, SharedSecurityConfig, LogLevel
-├── logging.py               ← setup_logging, get_context_unit_logger, safe_preview
+├── logging.py               ← setup_logging, get_contextunit_logger, safe_preview
 ├── interfaces.py            ← BaseTransformer, Transformer (ABC)
 │
 ├── authz/                   ← Unified Authorization Engine
@@ -78,7 +78,7 @@ src/cu.core/
 ├── admin_pb2.py             ← Generated: AdminService
 ├── shield_pb2.py            ← Generated: ShieldService
 ├── zero_pb2.py              ← Generated: ZeroService
-└── context_unit_pb2.py      ← Generated: ContextUnit proto
+└── contextunit_pb2.py      ← Generated: ContextUnit proto
 
 protos/
 ├── brain.proto              ← Knowledge Store API (17 RPCs)
@@ -88,7 +88,7 @@ protos/
 ├── admin.proto              ← AdminService API
 ├── shield.proto             ← ShieldService API
 ├── zero.proto               ← ZeroService API
-└── context_unit.proto       ← Base ContextUnit definition
+└── contextunit.proto       ← Base ContextUnit definition
 ```
 
 ### Package Boundaries
@@ -581,17 +581,17 @@ Security is always on — no toggle needed. Backend is auto-detected from enviro
 Structured logging with automatic secret redaction.
 
 ```python
-from contextunity.core import setup_logging, get_context_unit_logger, load_shared_config_from_env
+from contextunity.core import setup_logging, get_contextunit_logger, load_shared_config_from_env
 
 # Setup at application start
 config = load_shared_config_from_env()
 setup_logging(config=config, service_name="myservice")
 
 # Get logger with ContextUnit support (trace_id propagation)
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Log with unit (trace_id auto-included)
-logger.info("Processing request", unit=context_unit)
+logger.info("Processing request", unit=contextunit)
 
 # Safe logging of sensitive data
 from contextunity.core import safe_log_value
@@ -658,7 +658,7 @@ uv run pytest --cov=cu.core --cov-report=html
 | `sdk/config.py` | ~220 | ProjectBootstrapConfig — validated env config |
 | `sdk/bootstrap.py` | ~460 | `bootstrap_standalone()` / `bootstrap_django()` entry points |
 | `sdk/stream.py` | ~320 | BiDi ToolExecutorStream transport |
-| `sdk/context_unit.py` | ~200 | ContextUnit Pydantic model |
+| `sdk/contextunit.py` | ~200 | ContextUnit Pydantic model |
 | `sdk/models.py` | ~60 | SecurityScopes, UnitMetrics, CotStep, SearchResult |
 | `sdk/router_client.py` | ~180 | RouterClient (execute_tool, execute_agent) |
 | `sdk/smart_client.py` | ~120 | BrainClient, WorkerClient (auto-discovery) |

@@ -6,8 +6,8 @@ ansible_python_interpreter: /usr/bin/python3
 uv_bin: /usr/local/bin/uv
 
 # -- Per-service install directories --
-# Used in templates: /opt/context{{ svc }}
-cu_install_prefix: /opt/context
+# Used in templates: /opt/contextunity/{{ svc }}
+cu_install_prefix: /opt/contextunity/
 
 # -- Service ports --
 service_ports:
@@ -57,6 +57,8 @@ cu_service_extras:
   shield:
     - telemetry
     - redis
+  worker:
+    - redis
   zero:
     - redis
 
@@ -83,7 +85,7 @@ cu_service_config:
     env_template: worker.env.j2
     stop_timeout: 30
     extra_units:
-      - name: contextworker-temporal
+      - name: contextunity-worker-temporal
 
   view:
     description: "ContextView -- Admin Dashboard (Django)"

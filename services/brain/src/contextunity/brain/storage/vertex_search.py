@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import time
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ProviderError
 
 from contextunity.brain.core import get_core_config
@@ -22,7 +22,7 @@ from contextunity.brain.core.types import coerce_struct_data
 # from contextunity.brain.modules.observability.langfuse import retrieval_span
 # from contextunity.brain.modules.retrieval.rag.settings import get_effective_data_store_id
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _async_clients: dict[str, object] = {}
 

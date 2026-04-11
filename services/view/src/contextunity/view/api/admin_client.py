@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from contextunity.core import ContextUnit, admin_pb2_grpc, get_context_unit_logger
+from contextunity.core import ContextUnit, admin_pb2_grpc, get_contextunit_logger
 from contextunity.core.grpc_utils import create_channel
 from contextunity.core.token_utils import create_grpc_metadata_with_token
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class AdminClient:

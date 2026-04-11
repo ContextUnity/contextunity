@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import ContextToken
 from contextunity.router.cortex.state import AgentState
@@ -19,7 +19,7 @@ from .settings import RagRetrievalSettings
 if TYPE_CHECKING:
     pass
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class RetrievalMixin:

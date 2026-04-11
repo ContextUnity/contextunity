@@ -31,10 +31,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.zero.middleware import PrivacyMiddleware
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 __all__ = ["BulkRunner", "BulkReport", "PromptCase", "PromptResult"]
 

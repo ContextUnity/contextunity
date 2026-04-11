@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 
-from contextunity.core import get_context_unit_logger, router_pb2_grpc
+from contextunity.core import get_contextunit_logger, router_pb2_grpc
 
 from contextunity.router.service.mixins import (
     ExecutionMixin,
@@ -25,7 +25,7 @@ from contextunity.router.service.mixins import (
     StreamMixin,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class DispatcherService(

@@ -6,9 +6,9 @@ Endpoints are resolved once at first call (Django settings → Redis → default
 
 from typing import Optional
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 _brain_endpoint: Optional[str] = None
 

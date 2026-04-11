@@ -12,7 +12,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.zero.masking.encryption import (
     EncryptionBackend,
     EphemeralAES256Backend,
@@ -20,7 +20,7 @@ from contextunity.zero.masking.encryption import (
 )
 from contextunity.zero.masking.tokens import TokenGenerator
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Token regex for safe unmask scanning
 TOKEN_PATTERN = r"[A-Z]{2,5}_[a-f0-9]{4,12}"  # nosec B105 — regex pattern, not a password

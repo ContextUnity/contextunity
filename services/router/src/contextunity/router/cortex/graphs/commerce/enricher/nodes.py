@@ -11,14 +11,14 @@ import time
 import uuid
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex.graphs.config_resolution import get_node_manifest_config
 
 from .bidi import EnricherBiDi
 from .state import ProductEnricherState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 

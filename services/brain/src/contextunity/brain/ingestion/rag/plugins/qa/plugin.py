@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 if TYPE_CHECKING:
     from .transformer import QATransformer
@@ -40,7 +40,7 @@ from ...core.utils import (
 from ...settings import RagIngestionConfig
 from ...utils.llm import llm_generate
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Minimum words for a speaker turn to be considered a standalone segment
 # Shorter turns (like "Right", "Yeah") are merged with the previous segment

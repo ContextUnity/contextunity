@@ -4,28 +4,28 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Proto imports (lazy, may not be available)
-context_unit_pb2 = None
+contextunit_pb2 = None
 brain_pb2_grpc = None
 commerce_pb2_grpc = None
 
 
 def _ensure_protos():
     """Lazy load proto modules."""
-    global context_unit_pb2, brain_pb2_grpc, commerce_pb2_grpc
-    if context_unit_pb2 is None:
+    global contextunit_pb2, brain_pb2_grpc, commerce_pb2_grpc
+    if contextunit_pb2 is None:
         try:
             from .... import brain_pb2_grpc as brain_grpc
-            from .... import context_unit_pb2 as cu_pb2
+            from .... import contextunit_pb2 as cu_pb2
 
-            context_unit_pb2 = cu_pb2
+            contextunit_pb2 = cu_pb2
             brain_pb2_grpc = brain_grpc
 
             try:
@@ -38,10 +38,10 @@ def _ensure_protos():
             raise ImportError("Brain gRPC protos not available")
 
 
-def get_context_unit_pb2():
-    """Get context_unit_pb2 module."""
+def get_contextunit_pb2():
+    """Get contextunit_pb2 module."""
     _ensure_protos()
-    return context_unit_pb2
+    return contextunit_pb2
 
 
 class BrainClientBase:
@@ -122,4 +122,4 @@ class BrainClientBase:
             await self.channel.close()
 
 
-__all__ = ["BrainClientBase", "get_context_unit_pb2", "logger"]
+__all__ = ["BrainClientBase", "get_contextunit_pb2", "logger"]

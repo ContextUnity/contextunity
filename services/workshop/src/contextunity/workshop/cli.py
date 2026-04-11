@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import typer
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from rich.console import Console
 
 from contextunity.workshop.compiler.codegen import generate_code
@@ -19,7 +19,7 @@ app = typer.Typer(
     add_completion=False,
 )
 console = Console()
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def setup_logging(level: str = "INFO"):

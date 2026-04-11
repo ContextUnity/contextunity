@@ -7,7 +7,7 @@ import asyncio
 import grpc
 from contextunity.core import (
     brain_pb2_grpc,
-    get_context_unit_logger,
+    get_contextunit_logger,
     load_shared_config_from_env,
     setup_logging,
 )
@@ -20,7 +20,7 @@ if HAS_COMMERCE:
 
     from .commerce_service import CommerceService
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def serve():

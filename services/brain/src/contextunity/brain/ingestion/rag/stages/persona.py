@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 
@@ -17,7 +17,7 @@ from ..processors.style import (
 from ..settings import RagIngestionConfig
 from .store import read_raw_data_jsonl
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def build_persona(*, config: RagIngestionConfig, core_cfg: Config) -> Path | None:

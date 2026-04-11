@@ -4,7 +4,7 @@ Harvest subgraph steps - fetch news using Perplexity with LLM fallback.
 
 from __future__ import annotations
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, START, StateGraph
 
 from contextunity.router.core import get_core_config
@@ -16,7 +16,7 @@ from ..state import NewsEngineState
 from .json_parser import extract_json_array
 from .prompts import DEFAULT_HARVESTER_PROMPT
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def harvest_perplexity_node(state: NewsEngineState) -> NewsEngineState:

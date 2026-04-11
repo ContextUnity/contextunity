@@ -1,14 +1,14 @@
-# cu.router GCP Infrastructure (Pulumi)
+# ContextRouter GCP Infrastructure (Pulumi)
 
-Infrastructure as code for cu.router deployments on Google Cloud Platform using Pulumi.
+Infrastructure as code for ContextRouter deployments on Google Cloud Platform using Pulumi.
 
 ## Overview
 
-This package provides a complete, production-ready Pulumi setup for deploying cu.router to GCP. **This example includes both API and Frontend service configurations**, demonstrating a full-stack deployment pattern.
+This package provides a complete, production-ready Pulumi setup for deploying ContextRouter to GCP. **This example includes both API and Frontend service configurations**, demonstrating a full-stack deployment pattern.
 
 ### What's Included
 
-- **API Service**: Cloud Run service for the cu.router API backend
+- **API Service**: Cloud Run service for the ContextRouter API backend
   - Vertex AI integration for RAG and LLM operations
   - Firestore database for session and user data
   - Secret Manager integration for runtime secrets
@@ -65,7 +65,7 @@ Use Workload Identity Federation instead of service account keys. See the [CI/CD
 
 ```bash
 pulumi stack init dev
-pulumi config set cu.router-gcloud:project_id YOUR_PROJECT_ID
+pulumi config set ContextRouter-gcloud:project_id YOUR_PROJECT_ID
 # ... set other required config values
 ```
 
@@ -93,12 +93,12 @@ pulumi up --stack dev --yes
 - `region`: GCP Region (default: `us-central1`)
 - `rag_gcs_bucket`: GCS bucket for RAG documents (default: `{project_id}-rag-data`)
 - `firestore_database_name`: Firestore database name (default: `{project_id}`)
-- `artifact_registry_repo`: Artifact Registry repo name (default: `cu.router-repo`)
+- `artifact_registry_repo`: Artifact Registry repo name (default: `ContextRouter-repo`)
 - `deployment_target`: Deploy `"all"`, `"api"`, or `"frontend"` (default: `"all"`)
-- `api_service_name`: Cloud Run API service name (default: `cu.router-api`)
-- `frontend_service_name`: Cloud Run Frontend service name (default: `cu.router-frontend`)
-- `api_sa_id`: API service account ID (default: `cu.router-api-sa`)
-- `frontend_sa_id`: Frontend service account ID (default: `cu.router-front-sa`)
+- `api_service_name`: Cloud Run API service name (default: `ContextRouter-api`)
+- `frontend_service_name`: Cloud Run Frontend service name (default: `ContextRouter-frontend`)
+- `api_sa_id`: API service account ID (default: `ContextRouter-api-sa`)
+- `frontend_sa_id`: Frontend service account ID (default: `ContextRouter-front-sa`)
 
 ### API Service Configuration
 
@@ -126,19 +126,19 @@ The Frontend service includes:
 This infrastructure follows security-by-design principles with separate service accounts for each component:
 
 - **Deployer SA** (`pulumi-deployer`): Infrastructure deployment only
-- **API Runtime SA** (`cu.router-api-sa`): API service runtime with access to:
+- **API Runtime SA** (`ContextRouter-api-sa`): API service runtime with access to:
   - Vertex AI (RAG and LLM operations)
   - Firestore (session and user data)
   - GCS buckets (RAG document storage)
   - Secret Manager secrets (Langfuse, Telegram, CSE, Session, Sentry)
-- **Frontend Runtime SA** (`cu.router-front-sa`): Frontend service runtime with:
+- **Frontend Runtime SA** (`ContextRouter-front-sa`): Frontend service runtime with:
   - Cloud Run invoker permission on API service
   - Secret Manager access (Sentry only)
   - No direct access to Vertex AI, Firestore, or other backend services
 - **Secret-level IAM**: Secrets are granted at the secret level, not project-wide
 - **No long-lived keys**: Prefer Workload Identity Federation for CI/CD
 
-See `../../cu.router-plan/pro/cicd-service-account-separation.md` for detailed documentation.
+See `../../ContextRouter-plan/pro/cicd-service-account-separation.md` for detailed documentation.
 
 ## CI/CD Setup
 

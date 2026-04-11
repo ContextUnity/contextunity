@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import List, Protocol
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from contextunity.router.cortex import AgentState
@@ -19,7 +19,7 @@ from ...llm import build_rag_prompt
 from ...utils.pipeline import pipeline_log
 from .no_results import no_results_response
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:

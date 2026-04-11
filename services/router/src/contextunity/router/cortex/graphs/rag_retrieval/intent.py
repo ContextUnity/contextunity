@@ -9,7 +9,7 @@ import json
 import re
 import time
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.state import AgentState, get_last_user_query
@@ -22,7 +22,7 @@ from ...utils.taxonomy_loader import (
     get_taxonomy_top_level_categories,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _build_taxonomy_context() -> str:

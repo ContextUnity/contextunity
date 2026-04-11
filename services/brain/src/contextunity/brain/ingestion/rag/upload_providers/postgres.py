@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 from typing import Any, Iterable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from psycopg_pool import AsyncConnectionPool
 
 from contextunity.brain.core import get_core_config
@@ -18,7 +18,7 @@ from contextunity.brain.core.types import coerce_struct_data
 # from contextunity.brain.modules.models import model_registry
 from .base import UploadProvider, UploadResult
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class PostgresUploadProvider(UploadProvider):

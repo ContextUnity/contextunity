@@ -390,7 +390,7 @@ class TestGrpcProtosFromCore:
                     rel = filepath.relative_to(MONOREPO_ROOT)
                     violations.append((str(rel), line_num, stripped))
                 elif re.search(
-                    r"import\s+(?:brain|commerce|worker|router|context_unit)_pb2",
+                    r"import\s+(?:brain|commerce|worker|router|contextunit)_pb2",
                     stripped,
                 ):
                     if "contextunity.core" not in stripped:

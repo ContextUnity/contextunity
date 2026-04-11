@@ -12,7 +12,7 @@ import logging
 import time
 from typing import AsyncIterator
 
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 
 from contextunity.router.core import (
     BaseConnector,
@@ -22,10 +22,10 @@ from contextunity.router.core import (
 from contextunity.router.modules.observability import retrieval_span
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Suppress googleapiclient.discovery_cache warnings about oauth2client
-get_context_unit_logger("googleapiclient.discovery_cache").setLevel(logging.ERROR)
+get_contextunit_logger("googleapiclient.discovery_cache").setLevel(logging.ERROR)
 
 
 def _safe_preview(val: object, limit: int = 240) -> str:

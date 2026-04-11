@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core.types import StructData, StructDataValue
 
 from ..core import RawData, ShadowRecord
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def write_raw_data_jsonl(items: list[RawData], path: Path, *, overwrite: bool = True) -> int:

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Literal
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex import AgentState
 
 from ...utils.pipeline import pipeline_log
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def should_retrieve(state: AgentState) -> Literal["retrieve", "skip_retrieve"]:

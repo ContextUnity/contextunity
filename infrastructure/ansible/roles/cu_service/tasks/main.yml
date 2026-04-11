@@ -12,8 +12,9 @@
 #       description: "ContextBrain -- Knowledge Storage & RAG"
 #       exec: "python -m contextbrain"
 #       port: "{{ service_ports.brain }}"
-#       proto: grpc         # grpc | http
 #       env_template: brain.env.j2
+
+
 
 - name: Deploy services
   include_tasks: deploy_one.yml

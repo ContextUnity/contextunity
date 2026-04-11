@@ -21,12 +21,12 @@ RestartSec=5s
 
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/tmp /var/log/contextunity {{ svc_install_dir }} /opt/contextcore
+ReadWritePaths=/tmp /var/log/contextunity {{ svc_install_dir }} /opt/contextunity/core
 PrivateTmp=true
 
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=context{{ svc }}
+SyslogIdentifier=contextunity-{{ svc }}
 
 [Install]
 WantedBy=multi-user.target

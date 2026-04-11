@@ -11,14 +11,14 @@ from typing import Any, Dict, Literal
 
 from contextunity.analytics.analytics_agent import AnalyticsAgent
 from contextunity.api.admin_client import AdminClient
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, StateGraph
 
 from contextunity.router.core.registry import register_graph
 
 from .state import AnalyticsState
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Initialize clients
 admin_client = AdminClient(

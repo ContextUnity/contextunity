@@ -4,7 +4,7 @@ import functools
 import inspect
 from typing import Any, Callable, TypeVar
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.tokens import TokenBuilder
 
 from contextunity.router.cortex.runtime_context import (
@@ -13,7 +13,7 @@ from contextunity.router.cortex.runtime_context import (
     set_current_access_token,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 StateT = TypeVar("StateT")
 ReturnT = TypeVar("ReturnT")

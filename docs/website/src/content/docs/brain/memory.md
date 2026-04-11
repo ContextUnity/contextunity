@@ -16,7 +16,7 @@ Long-term knowledge stored as vector embeddings. This is the main knowledge stor
 Conversation history. Each turn is stored as an episode linked to a session:
 
 ```python
-from contextunity.core import ContextUnit, context_unit_pb2
+from contextunity.core import ContextUnit, contextunit_pb2
 
 # Add a conversation turn
 unit = ContextUnit(payload={
@@ -25,7 +25,7 @@ unit = ContextUnit(payload={
     "role": "user",
     "content": "What is RAG?",
 })
-stub.AddEpisode(unit.to_protobuf(context_unit_pb2))
+stub.AddEpisode(unit.to_protobuf(contextunit_pb2))
 
 unit = ContextUnit(payload={
     "tenant_id": "my_project",
@@ -33,7 +33,7 @@ unit = ContextUnit(payload={
     "role": "assistant",
     "content": "RAG stands for Retrieval-Augmented Generation...",
 })
-stub.AddEpisode(unit.to_protobuf(context_unit_pb2))
+stub.AddEpisode(unit.to_protobuf(contextunit_pb2))
 ```
 
 Episodic memory is scoped by `session_id` and `tenant_id`, enabling agents to recall previous conversation context.
@@ -50,7 +50,7 @@ unit = ContextUnit(payload={
     "key": "language",
     "value": "Ukrainian",
 })
-stub.UpsertFact(unit.to_protobuf(context_unit_pb2))
+stub.UpsertFact(unit.to_protobuf(contextunit_pb2))
 ```
 
 Entity facts persist across sessions and are automatically injected into agent context when relevant.

@@ -68,10 +68,10 @@ Now accepts `parent_unit` parameter to inherit and extend provenance chain.
 
 ## Anti-Patterns (avoid these)
 
-1. **Raw `context_unit_pb2.ContextUnit()`** — Never construct responses directly with pb2.
+1. **Raw `contextunit_pb2.ContextUnit()`** — Never construct responses directly with pb2.
    Always go through Pydantic `ContextUnit`, then `.to_protobuf()`.
 
-2. **Empty ContextUnit for errors** — `return context_unit_pb2.ContextUnit()` loses all context.
+2. **Empty ContextUnit for errors** — `return contextunit_pb2.ContextUnit()` loses all context.
    Always populate payload with error info + provenance label.
 
 3. **Mutable provenance** — `unit.provenance.append(...)` mutates caller's object.

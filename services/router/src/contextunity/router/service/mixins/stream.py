@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import secrets
 
-from contextunity.core import ContextUnit, context_unit_pb2, get_context_unit_logger
+from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger
 from google.protobuf.json_format import MessageToDict
 
 from contextunity.router.service.stream_executors import get_stream_executor_manager
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class StreamMixin:
@@ -47,7 +47,7 @@ class StreamMixin:
                         payload={"action": "keepalive"},
                         provenance=["router:stream_keepalive"],
                     )
-                    yield unit.to_protobuf(context_unit_pb2)
+                    yield unit.to_protobuf(contextunit_pb2)
                     continue
 
                 # Check if reader signalled shutdown
@@ -63,7 +63,7 @@ class StreamMixin:
                     payload=message,
                     provenance=["router:stream_executor"],
                 )
-                yield unit.to_protobuf(context_unit_pb2)
+                yield unit.to_protobuf(contextunit_pb2)
 
         except asyncio.CancelledError:
             logger.info(

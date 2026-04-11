@@ -1,4 +1,4 @@
-# cu.brain — Full Documentation
+# ContextBrain — Full Documentation
 
 **The Smart Memory of ContextUnity**
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, AsyncIterator
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 try:
     from asyncio import anext  # Python 3.10+
@@ -45,7 +45,7 @@ from .types import ModelSelectionStrategy
 if TYPE_CHECKING:
     from .main import ModelRegistry
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class FallbackModel(BaseModel):

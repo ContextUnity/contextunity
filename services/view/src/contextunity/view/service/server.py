@@ -6,13 +6,13 @@ import asyncio
 import os
 
 import grpc
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from django.conf import settings
 
 from .admin_service import AdminService
 from .interceptors import ViewPermissionInterceptor
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def serve():

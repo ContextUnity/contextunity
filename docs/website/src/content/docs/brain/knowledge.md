@@ -27,7 +27,7 @@ class PostgresKnowledgeStore(
 ## Upserting Knowledge
 
 ```python
-from contextunity.core import ContextUnit, brain_pb2_grpc, context_unit_pb2
+from contextunity.core import ContextUnit, brain_pb2_grpc, contextunit_pb2
 
 stub = brain_pb2_grpc.BrainServiceStub(channel)
 
@@ -41,7 +41,7 @@ unit = ContextUnit(
     },
     provenance=["client:upsert"],
 )
-response_pb = stub.Upsert(unit.to_protobuf(context_unit_pb2))
+response_pb = stub.Upsert(unit.to_protobuf(contextunit_pb2))
 ```
 
 ## Querying
@@ -58,7 +58,7 @@ unit = ContextUnit(
 )
 
 # QueryMemory returns a stream of ContextUnit
-for result_pb in stub.QueryMemory(unit.to_protobuf(context_unit_pb2)):
+for result_pb in stub.QueryMemory(unit.to_protobuf(contextunit_pb2)):
     result = ContextUnit.from_protobuf(result_pb)
     print(result.payload)
 ```

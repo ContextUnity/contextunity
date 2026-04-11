@@ -223,7 +223,7 @@ class ContextUnitLoggerAdapter(logging.LoggerAdapter):
     """Logger adapter that automatically adds trace_id and unit_id to log records.
 
     Usage:
-        logger = get_context_unit_logger(__name__)
+        logger = get_contextunit_logger(__name__)
         logger.info("Processing unit", unit=my_unit)
     """
 
@@ -335,7 +335,7 @@ def setup_logging(
         logging.getLogger(service_name).setLevel(log_level)
 
 
-def get_context_unit_logger(
+def get_contextunit_logger(
     name: Optional[str] = None,
     trace_id: Optional[UUID | str] = None,
     unit_id: Optional[UUID | str] = None,
@@ -355,8 +355,8 @@ def get_context_unit_logger(
         ContextUnitLoggerAdapter instance
 
     Example:
-        logger = get_context_unit_logger(__name__)
-        logger.info("Processing request", unit=context_unit)
+        logger = get_contextunit_logger(__name__)
+        logger.info("Processing request", unit=contextunit)
     """
     if name is None:
         logger = logging.getLogger()
@@ -372,5 +372,5 @@ __all__ = [
     "ContextUnitFormatter",
     "ContextUnitLoggerAdapter",
     "setup_logging",
-    "get_context_unit_logger",
+    "get_contextunit_logger",
 ]

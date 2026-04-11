@@ -24,7 +24,7 @@ Comprehensive audit of all 8 ContextUnity services:
 
 **Root Cause**: `compile_protos.sh` generated to `generated/` but never copied to root for backward compatibility.
 
-**Fix**: Updated `compile_protos.sh` to copy brain, commerce, context_unit, router, worker stubs from `generated/` to root after compilation. Ran `compile_protos.sh` to sync.
+**Fix**: Updated `compile_protos.sh` to copy brain, commerce, contextunit, router, worker stubs from `generated/` to root after compilation. Ran `compile_protos.sh` to sync.
 
 ### 🟡 Warning: shield_pb2 and zero_pb2 Not in Root
 

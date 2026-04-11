@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any, Callable
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 from .loop import _bootstrap_loop
 from .manifest import _auto_resolve_prompt_refs, _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from contextunity.core.sdk.config import ProjectBootstrapConfig
     from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def register_and_start(

@@ -161,13 +161,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
-from contextunity.core.sdk.context_unit import ContextUnit
+from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.contextunit import ContextUnit
 from contextunity.router.cortex.runners.dispatcher import invoke_dispatcher
 
 from .models import OpenFangRequest, OpenFangResponse
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def handle_invoke(request: OpenFangRequest) -> OpenFangResponse:
@@ -267,14 +267,14 @@ from __future__ import annotations
 
 import os
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
 from .bridge import handle_invoke
 from .models import OpenFangError, OpenFangRequest
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 app = FastAPI(
     title="OpenFang Bridge",
@@ -339,10 +339,10 @@ from __future__ import annotations
 
 import asyncio
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.router.core.plugins import PluginContext
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def on_load(ctx: PluginContext) -> None:
@@ -460,7 +460,7 @@ def test_request_validation():
 # tests/test_bridge.py
 async def test_contextunit_provenance():
     """Verify ContextUnit is created with correct provenance."""
-    from contextunity.core.sdk.context_unit import ContextUnit
+    from contextunity.core.sdk.contextunit import ContextUnit
 
     unit = ContextUnit(
         payload={"message": "test"},

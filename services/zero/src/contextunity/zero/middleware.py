@@ -12,14 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.zero.anonymizer import AnonymizationResult, Anonymizer
 from contextunity.zero.config import ZeroConfig, get_config
 from contextunity.zero.masking import MappingStore, MaskingConfig
 from contextunity.zero.persona import Persona, PersonaEngine
 from contextunity.zero.schemas import ZeroStats
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 __all__ = ["PrivacyMiddleware", "PrivacyContext"]
 

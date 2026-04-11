@@ -20,9 +20,9 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any, Generator
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Try to import OpenTelemetry, gracefully degrade if not available
 try:

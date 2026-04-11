@@ -6,13 +6,13 @@ Execution statistics come from brain.agent_traces directly.
 
 import json
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from django.shortcuts import get_object_or_404, render
 
 from contextunity.view.data import brain_db
 from contextunity.view.models import Agent
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def agents_list(request):

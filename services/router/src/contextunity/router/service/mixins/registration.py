@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import secrets
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.tool_factory import create_tool_from_config
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Module-level store for inline API keys (no-Shield fallback).
 # Populated by RegisterManifest when bundle includes inline secrets.

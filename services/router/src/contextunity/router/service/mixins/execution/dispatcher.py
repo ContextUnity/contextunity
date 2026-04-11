@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.router.cortex.runners.dispatcher import invoke_dispatcher, stream_dispatcher
 from contextunity.router.cortex.runtime_context import (
@@ -21,7 +21,7 @@ from contextunity.router.service.shield_check import check_user_input
 
 from .helpers import _resolve_tenant_id
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class DispatcherExecutionMixin:

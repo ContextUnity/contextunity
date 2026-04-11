@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 
@@ -29,7 +29,7 @@ from ..settings import RagIngestionConfig
 from ..utils.llm import llm_generate
 from .store import write_raw_data_jsonl
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _resolve_preprocess_model(core_cfg: Config) -> str:

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Any, AsyncIterator, Sequence
 
-from contextunity.core import ContextToken, get_context_unit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def invoke_dispatcher(

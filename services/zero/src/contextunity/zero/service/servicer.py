@@ -10,12 +10,12 @@ import uuid
 from typing import Any
 
 import grpc
-from contextunity.core import ContextUnit, context_unit_pb2, get_context_unit_logger, zero_pb2_grpc
+from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger, zero_pb2_grpc
 from contextunity.zero.config import ZeroConfig, get_config
 from contextunity.zero.masking import DEFAULT_MASKING_CONFIG
 from contextunity.zero.proxy import DeanonymizeRequest, ProxyRequest, ProxyService
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
@@ -50,7 +50,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
     def _build_response(
         payload: dict[str, Any],
         parent_unit: ContextUnit | None = None,
-    ) -> context_unit_pb2.ContextUnit:
+    ) -> contextunit_pb2.ContextUnit:
         """Build a ContextUnit response."""
         from contextunity.core import ContextUnit
 
@@ -62,13 +62,13 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             payload=payload,
             **({"trace_id": trace_id} if trace_id else {}),
         )
-        return unit.to_protobuf(context_unit_pb2)
+        return unit.to_protobuf(contextunit_pb2)
 
     @staticmethod
     def _build_error(
         error: str,
         parent_unit: ContextUnit | None = None,
-    ) -> context_unit_pb2.ContextUnit:
+    ) -> contextunit_pb2.ContextUnit:
         """Build an error ContextUnit response."""
         from contextunity.core import ContextUnit
 
@@ -80,7 +80,7 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
             payload={"error": error, "error_type": "ZeroServiceError"},
             **({"trace_id": trace_id} if trace_id else {}),
         )
-        return unit.to_protobuf(context_unit_pb2)
+        return unit.to_protobuf(contextunit_pb2)
 
     # ── RPCs ─────────────────────────────────────────────────────────────
 

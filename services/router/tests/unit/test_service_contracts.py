@@ -32,11 +32,11 @@ import pytest
 class TestProtoCompilationAll:
     """Every proto in cu.core/protos/ must compile and expose correct stubs."""
 
-    def test_context_unit_proto(self):
-        """context_unit.proto: ContextUnit message with all fields."""
-        from contextunity.core import context_unit_pb2
+    def test_contextunit_proto(self):
+        """contextunit.proto: ContextUnit message with all fields."""
+        from contextunity.core import contextunit_pb2
 
-        unit = context_unit_pb2.ContextUnit(unit_id="test-1")
+        unit = contextunit_pb2.ContextUnit(unit_id="test-1")
         assert unit.unit_id == "test-1"
         assert hasattr(unit, "payload")
         assert hasattr(unit, "trace_id")
@@ -147,12 +147,12 @@ class TestProtoCompilationAll:
 
     def test_modality_enum(self):
         """Modality enum must have TEXT, AUDIO, SPATIAL, IMAGE."""
-        from contextunity.core import context_unit_pb2
+        from contextunity.core import contextunit_pb2
 
-        assert context_unit_pb2.TEXT == 0
-        assert context_unit_pb2.AUDIO == 1
-        assert context_unit_pb2.SPATIAL == 2
-        assert context_unit_pb2.IMAGE == 3
+        assert contextunit_pb2.TEXT == 0
+        assert contextunit_pb2.AUDIO == 1
+        assert contextunit_pb2.SPATIAL == 2
+        assert contextunit_pb2.IMAGE == 3
 
 
 # ============================================================================
@@ -165,7 +165,7 @@ class TestContextUnitProtobufRoundtrip:
 
     def test_basic_roundtrip(self):
         """Create Pydantic → Protobuf → Pydantic and verify all fields."""
-        from contextunity.core import context_unit_pb2
+        from contextunity.core import contextunit_pb2
         from contextunity.core.sdk import ContextUnit, SecurityScopes
 
         original = ContextUnit(
@@ -174,7 +174,7 @@ class TestContextUnitProtobufRoundtrip:
         )
 
         # To protobuf
-        pb = original.to_protobuf(context_unit_pb2)
+        pb = original.to_protobuf(contextunit_pb2)
         assert pb.unit_id == str(original.unit_id)
         assert pb.payload["tenant_id"] == "tenant_a"
         assert list(pb.security.read) == ["sql:select"]
@@ -190,17 +190,17 @@ class TestContextUnitProtobufRoundtrip:
 
     def test_empty_payload_roundtrip(self):
         """Empty payload should roundtrip cleanly."""
-        from contextunity.core import context_unit_pb2
+        from contextunity.core import contextunit_pb2
         from contextunity.core.sdk import ContextUnit
 
         original = ContextUnit()
-        pb = original.to_protobuf(context_unit_pb2)
+        pb = original.to_protobuf(contextunit_pb2)
         restored = ContextUnit.from_protobuf(pb)
         assert restored.payload == {}
 
     def test_nested_payload_roundtrip(self):
         """Nested dicts in payload should roundtrip via Struct."""
-        from contextunity.core import context_unit_pb2
+        from contextunity.core import contextunit_pb2
         from contextunity.core.sdk import ContextUnit
 
         original = ContextUnit(
@@ -209,14 +209,14 @@ class TestContextUnitProtobufRoundtrip:
                 "tags": ["a", "b", "c"],
             }
         )
-        pb = original.to_protobuf(context_unit_pb2)
+        pb = original.to_protobuf(contextunit_pb2)
         restored = ContextUnit.from_protobuf(pb)
         assert restored.payload["metadata"]["source"] == "test"
         assert restored.payload["tags"] == ["a", "b", "c"]
 
     def test_chain_of_thought_roundtrip(self):
         """CotStep chain should survive protobuf roundtrip."""
-        from contextunity.core import context_unit_pb2
+        from contextunity.core import contextunit_pb2
         from contextunity.core.sdk import ContextUnit
         from contextunity.core.sdk.models import CotStep
 
@@ -226,7 +226,7 @@ class TestContextUnitProtobufRoundtrip:
                 CotStep(agent="executor", action="sql_query", status="pending"),
             ]
         )
-        pb = original.to_protobuf(context_unit_pb2)
+        pb = original.to_protobuf(contextunit_pb2)
         restored = ContextUnit.from_protobuf(pb)
         assert len(restored.chain_of_thought) == 2
         assert restored.chain_of_thought[0].agent == "planner"
@@ -234,14 +234,14 @@ class TestContextUnitProtobufRoundtrip:
 
     def test_metrics_roundtrip(self):
         """UnitMetrics should survive protobuf roundtrip."""
-        from contextunity.core import context_unit_pb2
+        from contextunity.core import contextunit_pb2
         from contextunity.core.sdk import ContextUnit
         from contextunity.core.sdk.models import UnitMetrics
 
         original = ContextUnit(
             metrics=UnitMetrics(latency_ms=42, cost_usd=0.005, tokens_used=150, cost_limit_usd=1.0)
         )
-        pb = original.to_protobuf(context_unit_pb2)
+        pb = original.to_protobuf(contextunit_pb2)
         restored = ContextUnit.from_protobuf(pb)
         assert restored.metrics.latency_ms == 42
         assert restored.metrics.cost_usd == pytest.approx(0.005)
@@ -945,11 +945,11 @@ class TestExportConsistency:
 class TestCrossServiceTypeConsistency:
     """Verify shared types are the same across services."""
 
-    def test_context_unit_is_same_class(self):
+    def test_contextunit_is_same_class(self):
         """ContextUnit imported from contextunity.core.sdk must be the same class."""
         from contextunity.core import ContextUnit as CU1
         from contextunity.core.sdk import ContextUnit as CU2
-        from contextunity.core.sdk.context_unit import ContextUnit as CU3
+        from contextunity.core.sdk.contextunit import ContextUnit as CU3
 
         assert CU1 is CU2
         assert CU2 is CU3

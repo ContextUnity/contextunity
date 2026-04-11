@@ -6,11 +6,11 @@ import base64
 import json
 from typing import Optional
 
-from ..logging import get_context_unit_logger
+from ..logging import get_contextunit_logger
 from ..signing import AuthBackend
 from ..tokens import ContextToken
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def serialize_token(

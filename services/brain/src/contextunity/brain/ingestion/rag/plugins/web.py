@@ -10,7 +10,7 @@ from typing import Any, Callable
 from urllib.parse import urldefrag, urljoin, urlparse
 from urllib.request import Request, urlopen
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from contextunity.brain.core import Config
 from contextunity.brain.core.types import StructData
@@ -34,7 +34,7 @@ from ..settings import RagIngestionConfig
 from ..utils.llm import llm_generate
 from ..utils.records import generate_id
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _normalize_text(s: str) -> str:

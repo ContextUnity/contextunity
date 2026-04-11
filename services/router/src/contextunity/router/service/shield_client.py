@@ -19,9 +19,9 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Default Shield endpoint — overridden by core config or env
 _DEFAULT_SHIELD_URL = "localhost:50054"
@@ -90,7 +90,7 @@ def shield_put_secret(
     tags: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Store a secret in Shield.  Returns response dict or raises."""
-    from contextunity.core import ContextUnit, context_unit_pb2
+    from contextunity.core import ContextUnit, contextunit_pb2
     from contextunity.core.sdk.models import SecurityScopes
     from google.protobuf.json_format import MessageToDict
 
@@ -107,7 +107,7 @@ def shield_put_secret(
         provenance=["contextunity.router:shield_client:put_secret"],
         security=SecurityScopes(write=["secrets:write"]),
     )
-    pb = unit.to_protobuf(context_unit_pb2)
+    pb = unit.to_protobuf(contextunit_pb2)
 
     metadata = _shield_metadata()
 
@@ -129,7 +129,7 @@ def shield_get_secret(
     shield_url: str | None = None,
 ) -> str | None:
     """Fetch a secret value from Shield.  Returns value or None."""
-    from contextunity.core import ContextUnit, context_unit_pb2
+    from contextunity.core import ContextUnit, contextunit_pb2
     from contextunity.core.sdk.models import SecurityScopes
     from google.protobuf.json_format import MessageToDict
 
@@ -140,7 +140,7 @@ def shield_get_secret(
         provenance=["contextunity.router:shield_client:get_secret"],
         security=SecurityScopes(read=["secrets:read"]),
     )
-    pb = unit.to_protobuf(context_unit_pb2)
+    pb = unit.to_protobuf(contextunit_pb2)
 
     metadata = _shield_metadata()
 

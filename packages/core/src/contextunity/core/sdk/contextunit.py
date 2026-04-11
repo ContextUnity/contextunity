@@ -63,7 +63,7 @@ class ContextUnit(BaseModel):
         unit = ContextUnit(
             payload={"tenant_id": "abc", "query_text": "climate solutions"},
         )
-        response_pb = await stub.Search(unit.to_protobuf(context_unit_pb2))
+        response_pb = await stub.Search(unit.to_protobuf(contextunit_pb2))
         result = ContextUnit.from_protobuf(response_pb)
     """
 
@@ -196,7 +196,7 @@ class ContextUnit(BaseModel):
 
         Args:
             data: Serialized protobuf bytes
-            pb_module: The context_unit_pb2 module
+            pb_module: The contextunit_pb2 module
         """
         pb = pb_module.ContextUnit()
         pb.ParseFromString(data)

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, AsyncIterator, Sequence
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
     BaseCheckpointSaver,
@@ -28,7 +28,7 @@ from langgraph.checkpoint.base import (
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.providers.redis import RedisProvider
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class RedisCheckpointSaver(BaseCheckpointSaver):

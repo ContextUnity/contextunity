@@ -7,12 +7,12 @@ the security guard node.
 
 from __future__ import annotations
 
-from contextunity.core.logging import get_context_unit_logger
+from contextunity.core.logging import get_contextunit_logger
 
 from .constants import Permissions
 from .policy import ToolPolicy, ToolRisk, ToolScope
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def has_tool_access(permissions: tuple[str, ...] | list[str], tool_name: str) -> bool:

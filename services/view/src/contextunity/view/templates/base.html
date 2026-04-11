@@ -32,6 +32,7 @@
                     class="cu-nav-link {% if request.resolver_match.url_name|eq:'index' %}active{% endif %}">
                     📊 Overview
                 </a>
+
                 <a href="{% url 'dashboard:agents_list' %}"
                     class="cu-nav-link {% if 'agent' in request.resolver_match.url_name %}active{% endif %}">
                     🤖 Agents

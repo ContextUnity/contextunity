@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import time
 
-from contextunity.core import context_unit_pb2, get_context_unit_logger, shield_pb2_grpc
+from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
 from contextunity.core.authz.context import get_auth_context
 from contextunity.shield.config import ShieldConfig
 from contextunity.shield.firewall import Shield
 from contextunity.shield.secrets.factory import create_secret_backend
 from contextunity.shield.service.handlers.secrets import SecretsHandler
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
-ContextUnit = context_unit_pb2.ContextUnit
+ContextUnit = contextunit_pb2.ContextUnit
 
 
 def _validate_tenant_access(context, tenant_id: str) -> None:

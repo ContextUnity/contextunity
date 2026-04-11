@@ -1,4 +1,4 @@
-# cu.commerce service-agnostic roadmap
+# ContextCommerce service-agnostic roadmap
 
 ## scope
 

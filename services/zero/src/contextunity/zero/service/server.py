@@ -6,11 +6,11 @@ Instantiates and runs the ZeroServicer inside a gRPC async server.
 from __future__ import annotations
 
 import grpc
-from contextunity.core import get_context_unit_logger, zero_pb2_grpc
+from contextunity.core import get_contextunit_logger, zero_pb2_grpc
 from contextunity.zero.config import ZeroConfig, get_config
 from contextunity.zero.service.servicer import ZeroServicer
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def serve(

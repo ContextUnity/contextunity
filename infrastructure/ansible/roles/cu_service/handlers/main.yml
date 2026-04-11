@@ -2,39 +2,43 @@
 # Dynamic restart handlers for all services.
 # Service names match the pattern: restart <svc_name>
 
+- name: daemon_reload_legacy
+  systemd:
+    daemon_reload: true
+
 - name: restart brain
   systemd:
-    name: contextbrain
+    name: contextunity-brain
     state: restarted
     daemon_reload: true
 
 - name: restart router
   systemd:
-    name: contextrouter
+    name: contextunity-router
     state: restarted
     daemon_reload: true
 
 - name: restart worker
   systemd:
-    name: contextworker
+    name: contextunity-worker
     state: restarted
     daemon_reload: true
 
 - name: restart view
   systemd:
-    name: contextview
+    name: contextunity-view
     state: restarted
     daemon_reload: true
 
 - name: restart zero
   systemd:
-    name: contextzero
+    name: contextunity-zero
     state: restarted
     daemon_reload: true
 
 - name: restart shield
   systemd:
-    name: contextshield
+    name: contextunity-shield
     state: restarted
     daemon_reload: true
 

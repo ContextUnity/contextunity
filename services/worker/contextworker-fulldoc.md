@@ -1,4 +1,4 @@
-# cu.worker — Full Documentation
+# ContextWorker — Full Documentation
 
 **The Hands of ContextUnity** — Temporal-based durable workflow execution, gRPC service, sub-agent sandbox, and scheduled task infrastructure.
 
@@ -171,7 +171,7 @@ result = await executor.execute_subagent(
         tenant_id="myproject",
     ),
     config={"language": "python"},
-    unit=context_unit,  # For security validation
+    unit=contextunit,  # For security validation
 )
 ```
 

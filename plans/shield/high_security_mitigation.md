@@ -1,4 +1,4 @@
-# cu.shield Security Mitigation Strategy
+# ContextShield Security Mitigation Strategy
 
 > **Status**: IN PROGRESS
 > **Updated**: 2026-04-02

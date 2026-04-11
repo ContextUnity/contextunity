@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from langgraph.graph import END, StateGraph
 
 from contextunity.router.core import get_core_config
@@ -24,7 +24,7 @@ from ..state import NewsEngineState
 from .heuristics import heuristic_plan
 from .prompts import DEFAULT_SHOWRUNNER_PROMPT
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 async def analyze_node(state: NewsEngineState) -> Dict[str, Any]:

@@ -1,9 +1,9 @@
 from typing import Any, Dict, List
 
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, Field
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class GraphNode(BaseModel):

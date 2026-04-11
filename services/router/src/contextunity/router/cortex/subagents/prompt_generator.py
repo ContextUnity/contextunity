@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from contextunity.core import BrainClient, ContextUnit, get_context_unit_logger
+from contextunity.core import BrainClient, ContextUnit, get_contextunit_logger
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class SubAgentPromptGenerator:

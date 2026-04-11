@@ -1,11 +1,11 @@
 """Analytics and dashboard summary layer."""
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from .helpers import get_db_cursor
 from .schemas import DbAnalyticsDict
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def get_analytics_summary() -> DbAnalyticsDict:
@@ -48,8 +48,8 @@ def get_analytics_summary() -> DbAnalyticsDict:
             cur.execute(
                 """
                 SELECT
-                    COALESCE(SUM((token_usage->>'input_tokens')::int), 0),
-                    COALESCE(SUM((token_usage->>'output_tokens')::int), 0)
+                    COALESCE(SUM((token_usage->>'input_tokens')::numeric::int), 0),
+                    COALESCE(SUM((token_usage->>'output_tokens')::numeric::int), 0)
                 FROM brain.agent_traces
                 """
             )
@@ -61,8 +61,8 @@ def get_analytics_summary() -> DbAnalyticsDict:
             cur.execute(
                 """
                 SELECT
-                    COALESCE(SUM((token_usage->>'input_tokens')::int), 0),
-                    COALESCE(SUM((token_usage->>'output_tokens')::int), 0)
+                    COALESCE(SUM((token_usage->>'input_tokens')::numeric::int), 0),
+                    COALESCE(SUM((token_usage->>'output_tokens')::numeric::int), 0)
                 FROM brain.agent_traces
                 WHERE created_at > now() - interval '1 day'
                 """

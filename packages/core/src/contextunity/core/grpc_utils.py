@@ -21,7 +21,7 @@ from pathlib import Path
 import grpc
 import grpc.aio
 
-from .logging import get_context_unit_logger
+from .logging import get_contextunit_logger
 
 __all__ = [
     "create_channel",
@@ -32,7 +32,7 @@ __all__ = [
     "tls_enabled",
 ]
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ---------------------------------------------------------------------------

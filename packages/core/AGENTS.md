@@ -1,4 +1,4 @@
-# cu.core — Agent instructions
+# ContextUnity Core — Agent instructions
 
 Kernel layer: shared types (`ContextUnit`, `ContextToken`), unified gRPC contracts (Protobufs), token verification primitives, cryptography interfaces, and service SDKs.
 
@@ -10,7 +10,7 @@ Kernel layer: shared types (`ContextUnit`, `ContextToken`), unified gRPC contrac
 - **Tests**: run `uv run --package cu.core pytest` from the monorepo root.
 
 ## Architecture Context (Current Code State)
-- **ContextUnit Protocol (`context_unit.proto`, `sdk/context_unit.py`)**: The primary payload envelope. Defines `payload`, `metadata`, `provenance`, and `security` structures.
+- **ContextUnit Protocol (`contextunit.proto`, `sdk/contextunit.py`)**: The primary payload envelope. Defines `payload`, `metadata`, `provenance`, and `security` structures.
 - **ContextToken (`tokens.py`, `token_utils.py`)**: The ABAC identity model. Includes deterministic serialization and parsing functions.
 - **Signing Interfaces (`signing.py`)**: Abstract layers (`SigningBackend`, `HmacBackend`, `Ed25519Backend`, `KmsBackend`) standardizing token minting and cryptographic signatures across the mesh.
 - **Service SDKs (`sdk/`)**: Client stubs connecting to Router, Worker, Commerce, Voice, Zero, etc. Uses the `grpc_utils.py` interceptors automatically passing the Active token.
@@ -19,7 +19,7 @@ Kernel layer: shared types (`ContextUnit`, `ContextToken`), unified gRPC contrac
 
 ## Documentation Strategy
 When modifying or extending this service, update documentation strictly across these boundaries:
-1. **Technical Specifications**: `core/cu.core-fulldoc.md`. Update this when adding fields to `context_unit.proto`, modifying token parsers, or adding new Exception codes.
+1. **Technical Specifications**: `core/cu.core-fulldoc.md`. Update this when adding fields to `contextunit.proto`, modifying token parsers, or adding new Exception codes.
 2. **Public Website**: `docs/website/src/content/docs/core/`. Keep conceptual diagrams on the Token Protocol or Security Model here.
 3. **Plans & Architecture**: `plans/core/`.
 

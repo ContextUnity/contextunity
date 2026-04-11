@@ -1,4 +1,4 @@
-# cu.zero Security Mitigation Overlay
+# ContextZero Security Mitigation Overlay
 
 > **Status**: IN PROGRESS
 > **Priority**: CRITICAL

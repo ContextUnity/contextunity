@@ -36,13 +36,13 @@ class FakeGrpcContext:
 
 
 def _make_unit(payload: dict):
-    from contextunity.core import ContextUnit, context_unit_pb2
+    from contextunity.core import ContextUnit, contextunit_pb2
 
     unit = ContextUnit(
         payload=payload,
         provenance=["test:privacy_security"],
     )
-    return unit.to_protobuf(context_unit_pb2)
+    return unit.to_protobuf(contextunit_pb2)
 
 
 def _read_payload(unit_pb) -> dict:

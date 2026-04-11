@@ -7,7 +7,7 @@ import time
 
 from contextunity.brain.transformers.keyphrases import KeyphraseTransformer
 from contextunity.brain.transformers.ner import NERTransformer
-from contextunity.core import ContextUnit, get_context_unit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 
 from contextunity.brain.core import Config
 from contextunity.brain.ingestion.rag.config import get_assets_paths
@@ -18,7 +18,7 @@ from contextunity.brain.ingestion.rag.stages.store import (
     write_raw_data_jsonl,
 )
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _merge_keywords(existing: object, new: object) -> list[str]:

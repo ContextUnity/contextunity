@@ -139,7 +139,7 @@ unit = ContextUnit(
 1. **Type Safety**: Use Pydantic for runtime entities, TypedDict for JSON contracts
 2. **No direct `os.environ`**: Use config from environment via `SharedConfig`
 3. **Immutability**: Storage methods should not mutate input objects
-4. **Logging**: Use `get_context_unit_logger(__name__)` from contextunity.core
+4. **Logging**: Use `get_contextunit_logger(__name__)` from contextunity.core
 
 ## Error Conventions
 

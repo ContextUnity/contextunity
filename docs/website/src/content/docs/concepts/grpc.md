@@ -9,7 +9,7 @@ All ContextUnity services communicate via **gRPC** — a high-performance RPC fr
 
 ```
 cu/core/protos/
-├── context_unit.proto   # ContextUnit message (shared by all)
+├── contextunit.proto   # ContextUnit message (shared by all)
 ├── brain.proto          # BrainService RPCs
 ├── router.proto         # RouterService RPCs
 ├── worker.proto         # WorkerService RPCs

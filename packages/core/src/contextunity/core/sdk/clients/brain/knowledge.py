@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...context_unit import ContextUnit
+from ...contextunit import ContextUnit
 from ...models import SearchResult
-from .base import BrainClientBase, get_context_unit_pb2, logger
+from .base import BrainClientBase, get_contextunit_pb2, logger
 
 if TYPE_CHECKING:
     from typing import List
@@ -52,7 +52,7 @@ class KnowledgeMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             results = []
@@ -156,7 +156,7 @@ class KnowledgeMixin:
         unit = ContextUnit(**unit_kwargs)
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             response_pb = await self._stub.Upsert(req, metadata=metadata)
@@ -251,7 +251,7 @@ class KnowledgeMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()  # Include token in metadata
             response_pb = await self._stub.CreateKGRelation(req, metadata=metadata)
@@ -344,7 +344,7 @@ class KnowledgeMixin:
         )
 
         if self.mode == "grpc":
-            pb2 = get_context_unit_pb2()
+            pb2 = get_contextunit_pb2()
             req = unit.to_protobuf(pb2)
             metadata = self._get_metadata()
             response_pb = await self._stub.GraphSearch(req, metadata=metadata)

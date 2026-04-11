@@ -1,4 +1,4 @@
-# cu.core Testing Strategy
+# ContextUnity Core Testing Strategy
 
 ## Overview
 Comprehensive testing strategy for cu.core to ensure reliability, performance, and correctness of the core ContextUnity protocol implementation.
@@ -30,7 +30,7 @@ Comprehensive testing strategy for cu.core to ensure reliability, performance, a
 
 **Example Integration Test:**
 ```python
-def test_full_context_unit_lifecycle():
+def test_full_contextunit_lifecycle():
     """Test complete ContextUnit workflow."""
     # 1. Create unit with token
     builder = TokenBuilder()
@@ -50,7 +50,7 @@ def test_full_context_unit_lifecycle():
     builder.verify_unit_access(token, unit, operation="read")
 
     # 4. Serialize to protobuf
-    unit_pb = unit.to_protobuf(context_unit_pb2)
+    unit_pb = unit.to_protobuf(contextunit_pb2)
 
     # 5. Deserialize back
     restored = ContextUnit.from_protobuf(unit_pb)

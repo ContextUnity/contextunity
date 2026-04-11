@@ -7,12 +7,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from psycopg_pool import ConnectionPool
 
 from .local import GraphService
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 class PostgresGraphService(GraphService):

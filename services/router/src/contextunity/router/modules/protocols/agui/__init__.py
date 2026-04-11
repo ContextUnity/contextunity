@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from .context_unit_mapper import (
-    context_unit_to_agui_event,
+from .contextunit_mapper import (
+    contextunit_to_agui_event,
 )
 from .events import (
     ToolCallArgs,
@@ -15,7 +15,7 @@ from .mapper import AguiMapper
 
 __all__ = [
     "AguiMapper",
-    "context_unit_to_agui_event",
+    "contextunit_to_agui_event",
     "ToolCallStart",
     "ToolCallArgs",
     "ToolCallEnd",

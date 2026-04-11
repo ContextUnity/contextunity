@@ -2,13 +2,13 @@
 
 from typing import Any
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from contextunity.core.config import get_core_config
 
 from .helpers import _estimate_cost, _format_row, _hours_to_interval, get_db_cursor
 from .schemas import TraceRow, TraceStats
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def get_traces(

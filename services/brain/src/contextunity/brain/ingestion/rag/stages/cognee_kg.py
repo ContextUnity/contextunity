@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 
 from ...tools.cognee import CogneeGraphBuilder
 from ..config import get_assets_paths
@@ -14,7 +14,7 @@ from ..core.utils import parallel_map, resolve_workers
 from ..settings import RagIngestionConfig
 from ..stages.store import read_raw_data_jsonl
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def extract_cognee_kg(
