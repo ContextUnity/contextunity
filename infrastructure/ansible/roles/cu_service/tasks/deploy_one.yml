@@ -16,29 +16,6 @@
   when: grpc_tls_enabled | default(false) | bool
   tags: [tls]
 
-# -- Key Rotation (Optional) --
-- name: "{{ svc }} - Rotate Shield Master Key"
-  shell: |
-    set -a && source {{ cu_install_prefix }}shield/.env && set +a
-    {{ svc_install_dir }}/.venv/bin/contextshield rotate-master-key
-  args:
-    chdir: "{{ svc_install_dir }}"
-  environment:
-    NEW_KEY: "{{ shield_master_key | default('') }}"
-  become_user: contextunity
-  when: svc == "shield" and cu_rotate_shield_key | default(false) | bool
-  tags: [rotate_keys]
-
-- name: "{{ svc }} - Rotate Redis Secret Key"
-  command: >
-    {{ svc_install_dir }}/.venv/bin/python -m contextunity.core.cli.mint rotate-redis-key
-  args:
-    chdir: "{{ svc_install_dir }}"
-  environment:
-    NEW_KEY: "{{ redis_secret_key | default('') }}"
-  become_user: contextunity
-  when: svc == "router" and cu_rotate_redis_key | default(false) | bool
-  tags: [rotate_keys]
 
 # -- Environment file --
 - name: "{{ svc }} - Deploy environment file"
@@ -54,7 +31,7 @@
 - name: "{{ svc }} - Deploy systemd unit"
   template:
     src: service.j2
-    dest: "/etc/systemd/system/context{{ svc }}.service"
+    dest: "/etc/systemd/system/contextunity-{{ svc }}.service"
     mode: "0644"
   notify: "restart {{ svc }}"
 
@@ -88,7 +65,7 @@
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
   systemd:
-    name: "context{{ svc }}"
+    name: "contextunity-{{ svc }}"
     state: started
     enabled: true
     daemon_reload: true
@@ -112,5 +89,5 @@
 
 - name: "{{ svc }} - Port check warning"
   debug:
-    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u context{{ svc }}"
+    msg: "WARNING: {{ svc }} not listening on port {{ svc_cfg.port }} -- check journalctl -u contextunity-{{ svc }}"
   when: port_check is failed

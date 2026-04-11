@@ -1,12 +1,21 @@
 ---
-# contextunity role -- deploy services to isolated /opt/context<svc>/ directories
-# Contextcore is synced once to /opt/contextcore/ (shared by all services on host)
+# contextunity role -- deploy services to isolated /opt/contextunity/<svc>/ directories
+# Contextcore is synced once to /opt/contextunity/core/ (shared by all services on host)
+
+- name: Ensure /opt/contextunity base directory exists
+  file:
+    path: /opt/contextunity
+    state: directory
+    owner: contextunity
+    group: contextunity
+    mode: "0755"
+  tags: [sync]
 
 # -- Sync contextunity-core (once per host) --
-- name: Sync contextunity-core to /opt/contextcore
+- name: Sync contextunity-core to /opt/contextunity/core
   synchronize:
     src: "{{ role_path }}/../../../../packages/core/"
-    dest: /opt/contextcore/
+    dest: /opt/contextunity/core/
     delete: true
     checksum: true
     rsync_opts:
@@ -20,7 +29,7 @@
 
 - name: Set contextunity-core ownership
   file:
-    path: /opt/contextcore
+    path: /opt/contextunity/core
     owner: contextunity
     group: contextunity
     recurse: true
