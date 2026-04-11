@@ -47,7 +47,7 @@ redis.hset("cu:services:grpc", "brain", "cu-brain:50051")
 redis.hset("cu:services:http", "view", "cu-view:8300")
 ```
 
-The core SDK (`cu.core.sdk.service_locator`) dynamically queries Redis on cache misses to route RPC calls to the correct internal Tailscale hostname or fallback IP.
+The core SDK (`contextunity.core.sdk.service_locator`) dynamically queries Redis on cache misses to route RPC calls to the correct internal Tailscale hostname or fallback IP.
 
 **Benefit**: Leverages existing infrastructure, eliminates massive config files, and works natively with the Python SDKs. 
 
@@ -61,7 +61,7 @@ The core SDK (`cu.core.sdk.service_locator`) dynamically queries Redis on cache 
 | Name Resolution | Tailscale MagicDNS (`cu-service_name`) |
 | Service Catalog & Porting | Redis Hash (`cu:services:*`) |
 | Access Control (Network) | Tailscale ACLs |
-| Access Control (App) | ContextUnit Protocol (Tokens) & cu.shield |
+| Access Control (App) | ContextUnit Protocol (Tokens) & contextunity.shield |
 
 ## Deprecated Alternatives
 
@@ -72,4 +72,4 @@ The core SDK (`cu.core.sdk.service_locator`) dynamically queries Redis on cache 
 ## Next Steps
 
 1. Completely eliminate `CU_BRAIN_GRPC_URL`, `CU_SHIELD_GRPC_HOST`, etc. from Ansible `.env.j2` templates.
-2. Standardize all `cu.core` SDK outbound calls to resolve hosts purely via the Redis locator backed by Tailscale DNS names.
+2. Standardize all `contextunity.core` SDK outbound calls to resolve hosts purely via the Redis locator backed by Tailscale DNS names.

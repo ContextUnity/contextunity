@@ -2,7 +2,7 @@
 
 ## objective
 
-Close the runtime integration gap for `cu.shield` and `cu.zero` in:
+Close the runtime integration gap for `contextunity.shield` and `cu.zero` in:
 
 - Router dispatcher graph (`services/router/.../dispatcher_agent`)
 - external project agent graphs

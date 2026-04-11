@@ -23,7 +23,7 @@ Store taxonomy, ontology, and knowledge graph in GCS bucket with Cloud Run GCS F
 - `apps/api/Dockerfile` - Remove asset COPY, set mount path
 - `packages/martinelli-gcloud/` - Add GCS bucket, IAM for service account
 - `docker-compose.yml` - Local dev mount simulation
-- `packages/cu.router/src/cu.router/ingestion/upload_providers/` - Add GCS asset upload
+- `packages/contextunity.router/src/contextunity.router/ingestion/upload_providers/` - Add GCS asset upload
 
 ## Implementation Steps
 

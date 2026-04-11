@@ -3,11 +3,11 @@ title: Agent Orchestration
 description: LangGraph-based agent definition and LLM provider routing.
 ---
 
-cu.router uses [LangGraph](https://github.com/langchain-ai/langgraph) for agent orchestration. Each agent is a state machine that processes requests through a series of nodes with conditional routing.
+contextunity.router uses [LangGraph](https://github.com/langchain-ai/langgraph) for agent orchestration. Each agent is a state machine that processes requests through a series of nodes with conditional routing.
 
 ## Model Registry & Fallbacks
 
-cu.router never hardcodes LLM provider clients (like `openai.ChatCompletion`). Instead, all AI generation is routed through a unified **Model Registry**.
+contextunity.router never hardcodes LLM provider clients (like `openai.ChatCompletion`). Instead, all AI generation is routed through a unified **Model Registry**.
 
 This registry ensures high availability. If the primary model (e.g., `openai/gpt-5-mini`) experiences a rate limit or a 500 error from the provider, the registry automatically retries against the configured `fallback_keys` (e.g., Anthropic or Vertex) without failing the user request.
 
@@ -47,12 +47,12 @@ response = await model.generate(request)
 
 ## Agent Graphs (State Machines)
 
-To handle complex, multi-step workflows (like verifying news, parsing catalogs, or resolving medical anomalies), cu.router represents processes as Directed Acyclic Graphs (DAGs).
+To handle complex, multi-step workflows (like verifying news, parsing catalogs, or resolving medical anomalies), contextunity.router represents processes as Directed Acyclic Graphs (DAGs).
 
 These Agent graphs are defined in `cortex/graphs/` using LangGraph's `StateGraph`. This allows agents to:
 1. Have a defined, immutable state at each step.
 2. Route conditionally (e.g., if a tool fails, route back to the LLM to fix the arguments).
-3. Produce deterministic execution traces for the [cu.view](../concepts/glossary/#cu.view) dashboard.
+3. Produce deterministic execution traces for the [contextunity.view](../concepts/glossary/#contextunity.view) dashboard.
 
 ![router-agents](../../../assets/diagrams/router-agents.svg)
 
@@ -70,7 +70,7 @@ These Agent graphs are defined in `cortex/graphs/` using LangGraph's `StateGraph
 
 ## Plugin Architecture & Manifest Assembly
 
-Because cu.router acts as the central brain for multiple distinct projects, it does not contain hardcoded project-specific pipelines. Instead, Graph Architecture is **manifest-driven** and assembled dynamically when a project connects.
+Because contextunity.router acts as the central brain for multiple distinct projects, it does not contain hardcoded project-specific pipelines. Instead, Graph Architecture is **manifest-driven** and assembled dynamically when a project connects.
 
 Projects register their graphs in two ways using `contextunity.project.yaml`:
 
@@ -87,7 +87,7 @@ router:
 ```
 
 ### 2. Custom Dynamic Assembly
-Used when a project needs a unique topology (like Pink Pony). If `template` isn't provided, or is explicitly set to `custom` (without quotes), cu.router dynamically compiles a StateGraph from the declarative `nodes` and `edges`.
+Used when a project needs a unique topology (like Pink Pony). If `template` isn't provided, or is explicitly set to `custom` (without quotes), contextunity.router dynamically compiles a StateGraph from the declarative `nodes` and `edges`.
 
 ```yaml
 router:
@@ -110,12 +110,12 @@ router:
           "call_tool": "store_outputs"
           "finish": "__end__"
 ```
-cu.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
+contextunity.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
 
 
 ## Declarative YAML Plugins
 
-To extend cu.router with custom capabilities beyond the core bundle (such as specialized graphs, custom tools, or third-party connectors), the architecture uses a declarative YAML-based plugin system (`plugins.yaml`).
+To extend contextunity.router with custom capabilities beyond the core bundle (such as specialized graphs, custom tools, or third-party connectors), the architecture uses a declarative YAML-based plugin system (`plugins.yaml`).
 
 ```yaml
 # Example plugins.yaml

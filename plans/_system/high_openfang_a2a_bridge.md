@@ -552,7 +552,7 @@ def test_invoke_endpoint(mock_dispatcher):
 
 ## dependencies
 
-The plugin requires `fastapi` and `uvicorn` at runtime. These should be added as optional dependencies in `cu.router`'s `pyproject.toml`:
+The plugin requires `fastapi` and `uvicorn` at runtime. These should be added as optional dependencies in `contextunity.router`'s `pyproject.toml`:
 
 ```toml
 [project.optional-dependencies]

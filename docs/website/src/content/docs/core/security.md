@@ -16,22 +16,22 @@ Used when deploying independent projects without the centralized Enterprise Shie
 - **Flow:** The project's ContextUnity SDK hashes its manifest against `CU_PROJECT_SECRET` to mint an ephemeral registration token. The Router verifies this using its own `CU_PROJECT_SECRET` mapping from Redis. 
 
 ### 2. Enterprise Mode (Shield Session Tokens)
-Used in large, multi-tenant deployments managed by cu.shield.
+Used in large, multi-tenant deployments managed by contextunity.shield.
 - **Config:** `CU_SHIELD_GRPC_URL` is set.
 - **Backend:** `SessionTokenBackend` (Ed25519).
-- **Flow:** Projects establish a zero-trust binding to Shield. A project's tools and permissions are registered **out-of-band** by an Infrastructure Operator using the Admin CLI (`uv run python -m cu.core.cli.admin sync-policy manifest.yaml`). At runtime, Shield issues a **short-lived Session Token** signed with its private Ed25519 node key. All services verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
+- **Flow:** Projects establish a zero-trust binding to Shield. A project's tools and permissions are registered **out-of-band** by an Infrastructure Operator using the Admin CLI (`uv run python -m contextunity.core.cli.admin sync-policy manifest.yaml`). At runtime, Shield issues a **short-lived Session Token** signed with its private Ed25519 node key. All services verify the token instantly using Shield's public key, without database lookups. Permissions are strictly controlled by the Shield Policy Engine, not self-declared by the project.
 
 There is no `UnsignedBackend` or `SECURITY_ENFORCEMENT` toggle. **Security is always enforced.**
 
 ## Universal Capability Stripping (Manifest-Driven ABAC)
 
-ContextUnity implements zero-trust execution boundaries at the node level via **Universal Capability Stripping**. When a LangGraph node or tool is executed by cu.router:
+ContextUnity implements zero-trust execution boundaries at the node level via **Universal Capability Stripping**. When a LangGraph node or tool is executed by contextunity.router:
 
 1. **Manifest Parsing:** The router reads the node's declarative `contextunity.project.yaml` definition.
 2. **Scope Derivation:** It calculates the absolute minimum permissions needed (e.g., `shield:secrets:read:<tenant>/api_keys/MY_MODEL_KEY`, `zero:anonymize`, `tool:my_tool`).
 3. **Token Attenuation:** The router invokes `TokenBuilder().attenuate()` right before calling the node's function, stripping all other privileges from the in-memory ContextToken and appending the node's name (`>node:model_executor`) to the cryptographically signed `provenance` chain.
 
-This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via cu.shield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
+This guarantees that even if an execution node is compromised via prompt injection, it **cannot read other project secrets via contextunity.shield** or execute unauthorized tools, enforcing a true Least-Privilege Architecture inside the router.
 
 ### Derived Permissions
 
@@ -41,7 +41,7 @@ If a project's `contextunity.project.yaml` declares that it uses a specific LLM 
 
 ### Server-side: SecurityGuard + ServicePermissionInterceptor
 
-Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `cu.router.service.interceptors` or `cu.brain.service.interceptors` for examples.
+Each service constructs its own `ServicePermissionInterceptor` with a service-specific `RPC_PERMISSION_MAP`. See `contextunity.router.service.interceptors` or `contextunity.brain.service.interceptors` for examples.
 
 ```python
 import grpc
@@ -105,13 +105,13 @@ When `REDIS_SECRET_KEY` is configured:
 1. The **Router** (during registration) uses **Encrypt-then-MAC** (HMAC counter-mode keystream + SHA256 MAC) to encrypt HMAC strings before saving them. 
 2. **All other services** (Brain, Worker, etc.) use this exact same `REDIS_SECRET_KEY` to decrypt the HMAC secret when they intercept an incoming gRPC request, allowing them to verify the token signature.
 
-> **Note on Enterprise Shield mode**: For projects using cu.shield, the Router asks Shield for the `public_key` (Ed25519) and stores it in Redis in plaintext JSON. Because these are public keys, the `_decrypt` function safely bypasses them. However, `REDIS_SECRET_KEY` must still be configured identically across the entire service cluster so that the platform can simultaneously support both Enterprise and HMAC projects in a Hybrid mode. For local development, set `REDIS_SECRET_KEY=false`.
+> **Note on Enterprise Shield mode**: For projects using contextunity.shield, the Router asks Shield for the `public_key` (Ed25519) and stores it in Redis in plaintext JSON. Because these are public keys, the `_decrypt` function safely bypasses them. However, `REDIS_SECRET_KEY` must still be configured identically across the entire service cluster so that the platform can simultaneously support both Enterprise and HMAC projects in a Hybrid mode. For local development, set `REDIS_SECRET_KEY=false`.
 
 ## Migrating from Open-Source (HMAC) to Enterprise (Shield)
 
-To upgrade a project to the cu.shield zero-trust architecture:
+To upgrade a project to the contextunity.shield zero-trust architecture:
 
-1. Deploy the cu.shield service and point `CU_SHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
+1. Deploy the contextunity.shield service and point `CU_SHIELD_GRPC_URL` in the Router/Brain/Worker templates to it.
 2. Create the project in Shield. This generates the Ed25519 keypair and an admin token:
    ```bash
    contextshield project-create my-project \

@@ -107,7 +107,7 @@ When `rediss://` is provided, the underlying `redis-py` asynchronously establish
 
 ### What if Redis is not installed? (Fail-Open for Dev)
 
-ContextUnity is explicitly designed for a painless local development experience. The `redis` Python package is an *optional* dependency in `cu.core`, and a running Redis server is not mandatory for the system to boot.
+ContextUnity is explicitly designed for a painless local development experience. The `redis` Python package is an *optional* dependency in `contextunity.core`, and a running Redis server is not mandatory for the system to boot.
 
 If ContextCore attempts to register a project or verify an owner, and `redis` is missing (or fails to connect), the system **degrades gracefully**:
 

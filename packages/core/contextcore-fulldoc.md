@@ -6,7 +6,7 @@
 
 ## Overview
 
-cu.core is the "source of truth" for the entire ecosystem. Every service depends on it for:
+contextunity.core is the "source of truth" for the entire ecosystem. Every service depends on it for:
 - **ContextUnit** — Atomic data exchange format with provenance
 - **ContextToken** — Capability-based security tokens
 - **gRPC Contracts** — Proto definitions for all 8 services (via ContextUnit envelope)
@@ -28,7 +28,7 @@ cu.core is the "source of truth" for the entire ecosystem. Every service depends
 ## Architecture
 
 ```
-src/cu.core/
+src/contextunity.core/
 ├── manifest/                ← Declarative Layer (project manifest)
 │   ├── models.py            ← ContextUnityProject Pydantic schema
 │   ├── generators.py        ← ArtifactGenerator (manifest → service bundles)
@@ -151,8 +151,8 @@ All gRPC services use ContextUnit as the envelope:
 
 ```protobuf
 // Every RPC uses ContextUnit as input and output
-rpc Search(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-rpc Upsert(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+rpc Search(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+rpc Upsert(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 ```
 
 The `payload` dict carries operation-specific data. This unifies the protocol across all services.
@@ -205,7 +205,7 @@ if token.can_read(unit.security):
 
 Permissions follow the canonical pattern: `{domain}:{action}`
 
-Defined in `cu.core.permissions.Permissions`:
+Defined in `contextunity.core.permissions.Permissions`:
 
 | Constant | Value | Description |
 |----------|-------|-------------|
@@ -356,7 +356,7 @@ Content-addressable versioning and HMAC tamper-proofing for LLM prompts.
 4. `ArtifactGenerator` passes them through to the bundle config → Router receives them
 5. `SecureNode` verifies the signature at runtime before LLM invocation
 6. On mismatch → `TamperDetectedError` (→ `grpc.StatusCode.ABORTED`)
-7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for cu.view observability
+7. `prompt_version` is injected into provenance as `prompt:{llm_name}:{hash}` for contextunity.view observability
 
 ```python
 from contextunity.core.sdk.prompt_integrity import (
@@ -370,21 +370,21 @@ Signing is automatic when `CU_PROJECT_SECRET` is set. No configuration needed.
 
 ### Security Utilities (`cli/mint.py`)
 
-cu.core provides a built-in CLI for generating Master Keys and project secrets. Because `cu.core` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
+contextunity.core provides a built-in CLI for generating Master Keys and project secrets. Because `contextunity.core` is a Python package installed in every service and client project, this CLI is available **anywhere** the SDK is present (in any deployed container or virtual environment):
 
 ```bash
 # Generate a new CU_PROJECT_SECRET
-python -m cu.core.cli.mint hmac
+python -m contextunity.core.cli.mint hmac
 
 # Generate a new SHIELD_MASTER_KEY
-python -m cu.core.cli.mint shield
+python -m contextunity.core.cli.mint shield
 
 # Generate a new REDIS_SECRET_KEY
-python -m cu.core.cli.mint redis
+python -m contextunity.core.cli.mint redis
 
 # Mint a developer token for a specific tenant
 CU_PROJECT_SECRET="your-secret-here" \
-python -m cu.core.cli.mint token \
+python -m contextunity.core.cli.mint token \
   --project-id "contextmed" \
   --tenant "contextmed" \
   --permissions "tools:register,tools:execute" \
@@ -395,18 +395,18 @@ Produces a `CU_ROUTER_TOKEN` that can be loaded into client environments.
 
 ### Administrative Commands (`cli/admin.py`)
 
-`cu.core` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
+`contextunity.core` includes administrative tools for out-of-band operations that require high-privilege infrastructure secrets. The primary use case is securely registering project graphs and capabilities without sending raw secrets over SSH or exposing the Shield SQLite database directly.
 
 #### Project Policy Sync
-Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `cu.shield` (which persists the definitions into its authoritative database):
+Allows infrastructure managers to push `contextunity.project.yaml` over a secure gRPC connection to `contextunity.shield` (which persists the definitions into its authoritative database):
 
 ```bash
 SHIELD_MASTER_KEY="your_vaulted_master_key" \
 CU_SHIELD_GRPC_URL="grpc://<shield_ip>:50054" \
-uv run python -m cu.core.cli.admin sync-policy /path/to/contextunity.project.yaml
+uv run python -m contextunity.core.cli.admin sync-policy /path/to/contextunity.project.yaml
 ```
 
-*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. cu.shield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
+*Note: This command generates a short-lived "system" token signed by the `SHIELD_MASTER_KEY` and transmits it via `Authorization: Bearer`. contextunity.shield validates the system key and updates the project permissions. This ensures `cu-projects` or CI runners do not need permanent access to Shield's internal database.*
 
 ---
 
@@ -458,34 +458,34 @@ All exceptions carry a `code` field for machine-readable error identification.
 
 ## gRPC Contracts
 
-All proto definitions use `cu.core.ContextUnit` as the universal envelope type.
+All proto definitions use `contextunity.core.ContextUnit` as the universal envelope type.
 
 ### brain.proto (17 RPCs)
 
 ```protobuf
 service BrainService {
     // Knowledge
-    rpc Search(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-    rpc GraphSearch(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc CreateKGRelation(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc Upsert(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc Search(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc GraphSearch(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc CreateKGRelation(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc Upsert(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     // Memory
-    rpc QueryMemory(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-    rpc AddEpisode(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetRecentEpisodes(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-    rpc UpsertFact(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetUserFacts(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc QueryMemory(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc AddEpisode(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetRecentEpisodes(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc UpsertFact(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetUserFacts(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
     // News
-    rpc UpsertNewsItem(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetNewsItems(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-    rpc UpsertNewsPost(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc CheckNewsPostExists(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc UpsertNewsItem(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetNewsItems(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc UpsertNewsPost(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc CheckNewsPostExists(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     // Traces
-    rpc LogTrace(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetTraces(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc LogTrace(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetTraces(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
     // Taxonomy
-    rpc UpsertTaxonomy(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetTaxonomy(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc UpsertTaxonomy(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetTaxonomy(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
 }
 ```
 
@@ -493,14 +493,14 @@ service BrainService {
 
 ```protobuf
 service CommerceService {
-    rpc GetProduct(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc UpdateProduct(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetProducts(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-    rpc UpsertDealerProduct(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc UpdateEnrichment(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc TriggerHarvest(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetPendingVerifications(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
-    rpc SubmitVerification(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc GetProduct(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc UpdateProduct(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetProducts(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc UpsertDealerProduct(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc UpdateEnrichment(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc TriggerHarvest(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetPendingVerifications(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc SubmitVerification(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 }
 ```
 
@@ -508,15 +508,15 @@ service CommerceService {
 
 ```protobuf
 service WorkerService {
-    rpc StartWorkflow(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc GetTaskStatus(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc ExecuteCode(cu.core.ContextUnit) returns (cu.core.ContextUnit);
+    rpc StartWorkflow(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetTaskStatus(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc ExecuteCode(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 }
 ```
 
 ### Additional Protos
 
-- **admin.proto** — AdminService for cu.view (agent management, traces, memory, health)
+- **admin.proto** — AdminService for contextunity.view (agent management, traces, memory, health)
 - **router.proto** — RouterService (dispatch, invoke graph, plugin management)
 - **shield.proto** — ShieldService (firewall check, validate token)
 - **zero.proto** — ZeroService (anonymize, deanonymize, session management)
@@ -623,11 +623,11 @@ class MyTransformer(Transformer):
 
 ```bash
 # Using uv (recommended)
-uv add cu.core
+uv add contextunity.core
 
 # Development
-git clone https://github.com/ContextUnity/cu.core.git
-cd cu.core && uv sync --dev
+git clone https://github.com/ContextUnity/contextunity.core.git
+cd contextunity.core && uv sync --dev
 ```
 
 ---
@@ -638,7 +638,7 @@ cd cu.core && uv sync --dev
 
 ```bash
 uv run pytest
-uv run pytest --cov=cu.core --cov-report=html
+uv run pytest --cov=contextunity.core --cov-report=html
 ```
 
 ### Compiling Protos
@@ -680,8 +680,8 @@ uv run pytest --cov=cu.core --cov-report=html
 
 ## Links
 
-- **Documentation**: https://cu.core.dev
-- **Repository**: https://github.com/ContextUnity/cu.core
+- **Documentation**: https://contextunity.core.dev
+- **Repository**: https://github.com/ContextUnity/contextunity.core
 
 ---
 

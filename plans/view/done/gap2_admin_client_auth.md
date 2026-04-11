@@ -1,8 +1,8 @@
-# GAP-2: cu.view — Admin Client without Authentication
+# GAP-2: contextunity.view — Admin Client without Authentication
 
 **Status:** ✅ CLOSED (2026-02-20)
 **Priority:** High
-**Service:** cu.view
+**Service:** contextunity.view
 
 ## Problem
 

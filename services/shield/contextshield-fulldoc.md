@@ -2,13 +2,13 @@
 
 **AI Firewall and Security Layer for ContextUnity (Pro)**
 
-cu.shield provides declarative security: prompt injection detection, policy-based authorization, compliance auditing, token management, and delegation chains.
+contextunity.shield provides declarative security: prompt injection detection, policy-based authorization, compliance auditing, token management, and delegation chains.
 
 ---
 
 ## Overview
 
-cu.shield is the security perimeter of ContextUnity. It enforces:
+contextunity.shield is the security perimeter of ContextUnity. It enforces:
 
 - **AI Firewall** — Prompt injection / jailbreak / PII leak detection
 - **Policy Engine** — Declarative ABAC with ContextToken integration
@@ -31,10 +31,10 @@ cu.shield is the security perimeter of ContextUnity. It enforces:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                           cu.shield                                  │
+│                           contextunity.shield                                  │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
-│  src/cu.shield/                                                      │
+│  src/contextunity.shield/                                                      │
 │  ├── __init__.py          ← Public API exports                           │
 │  ├── __main__.py          ← CLI: keygen|mint|verify|rotate|status        │
 │  │                                                                       │
@@ -62,7 +62,7 @@ cu.shield is the security perimeter of ContextUnity. It enforces:
 │  └── masking/             ← PII masking (re-export from contextunity.zero)     │
 │      └── ...              ← Deprecated — use cu.zero.masking         │
 │                                                                          │
-│  protos/ (in cu.core)                                                │
+│  protos/ (in contextunity.core)                                                │
 │  └── shield.proto         ← 8 RPCs: Scan, EvaluatePolicy,               │
 │                              CheckCompliance, RecordAudit,               │
 │                              MintToken, VerifyToken, RevokeToken,        │
@@ -277,7 +277,7 @@ contextshield project-policy my-project \
 
 ### As LangChain Tools (Dispatcher Agent)
 
-Tools are auto-registered when `cu.shield` is installed:
+Tools are auto-registered when `contextunity.shield` is installed:
 
 - `shield_scan` — Scan for injection / jailbreak / PII
 - `check_policy` — Authorization against policy engine (uses ContextToken)
@@ -288,23 +288,23 @@ Dual-mode: local package OR gRPC (set `CU_SHIELD_GRPC_URL`).
 
 ### As Inline Firewall via gRPC (Router Integration)
 
-cu.router invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
+contextunity.router invokes Shield natively via gRPC (`Scan` RPC) before any LangGraph agent executes.
 This allows the Router to enforce security without loading validators into its local memory.
 
 ```python
-# cu.router/service/shield_check.py
+# contextunity.router/service/shield_check.py
 # The caller's end-user token is propagated directly to Shield (SPOT pattern)
 resp = await stub.Scan(req, metadata=_shield_metadata())
 
 # Shield allows 'router:execute' tokens to be scanned
-# because of the 'shield:check' inheritance mapped in cu.core
+# because of the 'shield:check' inheritance mapped in contextunity.core
 ```
 
 ---
 
 ## ContextToken Integration
 
-cu.shield's PolicyEngine works directly with ContextToken from contextunity.core:
+contextunity.shield's PolicyEngine works directly with ContextToken from contextunity.core:
 
 ```
 ContextToken
@@ -345,7 +345,7 @@ LoadCredentialEncrypted=shield_master_key:/etc/credstore.encrypted/shield_shield
 LoadCredentialEncrypted=shield_encryption_key:/etc/credstore.encrypted/shield_shield_encryption_key
 ```
 
-The config loader uses `_read_credential()` from `cu.core`, which checks `CREDENTIALS_DIRECTORY` (set by systemd) first, then falls back to environment variables. **No code changes are needed** — services that read via `SharedSecurityConfig` or `_read_credential()` automatically benefit.
+The config loader uses `_read_credential()` from `contextunity.core`, which checks `CREDENTIALS_DIRECTORY` (set by systemd) first, then falls back to environment variables. **No code changes are needed** — services that read via `SharedSecurityConfig` or `_read_credential()` automatically benefit.
 
 This is **optional** — `.env` files remain the default for development and basic deployments.
 
@@ -362,7 +362,7 @@ uv run pytest services/shield/tests/ -v
 ## Dependencies
 
 Core:
-- `cu.core` — ContextToken, ContextUnit
+- `contextunity.core` — ContextToken, ContextUnit
 - `cryptography` — Ed25519 signing
 
 Optional:

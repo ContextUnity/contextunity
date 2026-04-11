@@ -7,7 +7,7 @@ Kernel layer: shared types (`ContextUnit`, `ContextToken`), unified gRPC contrac
 ## Navigation & Entry
 - **Workspace**: `packages/core/`
 - **Proto definitions**: `packages/core/protos/`. After modifying `.proto` files, run `./compile_protos.sh`. DO NOT hand-edit `_pb2.py` files.
-- **Tests**: run `uv run --package cu.core pytest` from the monorepo root.
+- **Tests**: run `uv run --package contextunity.core pytest` from the monorepo root.
 
 ## Architecture Context (Current Code State)
 - **ContextUnit Protocol (`contextunit.proto`, `sdk/contextunit.py`)**: The primary payload envelope. Defines `payload`, `metadata`, `provenance`, and `security` structures.
@@ -19,17 +19,17 @@ Kernel layer: shared types (`ContextUnit`, `ContextToken`), unified gRPC contrac
 
 ## Documentation Strategy
 When modifying or extending this service, update documentation strictly across these boundaries:
-1. **Technical Specifications**: `core/cu.core-fulldoc.md`. Update this when adding fields to `contextunit.proto`, modifying token parsers, or adding new Exception codes.
+1. **Technical Specifications**: `core/contextunity.core-fulldoc.md`. Update this when adding fields to `contextunit.proto`, modifying token parsers, or adding new Exception codes.
 2. **Public Website**: `docs/website/src/content/docs/core/`. Keep conceptual diagrams on the Token Protocol or Security Model here.
 3. **Plans & Architecture**: `plans/core/`.
 
-## Rules specific to cu.core
-- **WARNING**: Do NOT add unnecessary external dependencies. cu.core MUST remain lightweight (mainly `grpcio`, `protobuf`, `pydantic`). If functionality requires heavy dependencies (e.g., specific KMS clients), use lazy imports or module boundaries.
+## Rules specific to contextunity.core
+- **WARNING**: Do NOT add unnecessary external dependencies. contextunity.core MUST remain lightweight (mainly `grpcio`, `protobuf`, `pydantic`). If functionality requires heavy dependencies (e.g., specific KMS clients), use lazy imports or module boundaries.
 - Protocol Buffer fields MUST be appended; never delete or renumber an existing `.proto` field to maintain backward compatibility across old deployments.
-- Refer strictly to the rules inside `cu.core-rules.md` in `rules/`.
+- Refer strictly to the rules inside `contextunity.core-rules.md` in `rules/`.
 
 
 ## AI Agent Rules (`rules/`)
 ContextUnity uses strict AI assistant rules. You **MUST** review and adhere to the following rule files before modifying this service:
 - `rules/global-rules.md` (General ContextUnity architecture and boundaries)
-- `rules/cu.core-rules.md` (Specific constraints for the **cu.core** domain)
+- `rules/contextunity.core-rules.md` (Specific constraints for the **contextunity.core** domain)

@@ -10,7 +10,7 @@ description: Environment variables and settings for ContextWorker.
 | `WORKER_PORT` | `50053` | gRPC server port |
 | `TEMPORAL_HOST` | `localhost:7233` | Temporal server address |
 | `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
-| `TEMPORAL_TASK_QUEUE` | `cu.worker` | Temporal task queue name |
+| `TEMPORAL_TASK_QUEUE` | `contextunity.worker` | Temporal task queue name |
 | `BRAIN_HOST` | `localhost:50051` | ContextBrain gRPC address |
 | `ROUTER_HOST` | `localhost:50052` | ContextRouter gRPC address |
 

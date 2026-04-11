@@ -13,9 +13,9 @@ Replace the shell-based `start_contextunity_services.sh` with a Python-native CL
 ```
 contextunity up
   └── starts in-process:
-      ├── Brain   (cu.brain gRPC server on :50051)
-      ├── Router  (cu.router gRPC server on :50050)
-      └── Worker  (cu.worker gRPC server on :50052)
+      ├── Brain   (contextunity.brain gRPC server on :50051)
+      ├── Router  (contextunity.router gRPC server on :50050)
+      └── Worker  (contextunity.worker gRPC server on :50052)
 ```
 
 All services share a single Python process. No separate terminals needed.

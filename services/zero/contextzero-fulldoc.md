@@ -57,7 +57,7 @@ cu.zero sits between your application and any LLM provider, ensuring personal da
 │      ├── __init__.py      ← ZeroServicer + serve() entrypoint            │
 │      └── interceptors.py  ← gRPC interceptors                            │
 │                                                                          │
-│  protos/ (in cu.core)                                                │
+│  protos/ (in contextunity.core)                                                │
 │  └── zero.proto           ← 6 RPCs: Anonymize, Deanonymize, ScanPII,    │
 │                              ProcessPrompt, DestroySession, GetStats     │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -255,7 +255,7 @@ Core (lightweight):
 Optional:
 - `cryptography` — AES-256 encryption
 - `langgraph` — Privacy pipeline graph
-- `grpcio`, `cu.core` — gRPC service
+- `grpcio`, `contextunity.core` — gRPC service
 
 ---
 

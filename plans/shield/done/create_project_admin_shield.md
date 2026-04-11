@@ -4,7 +4,7 @@
 > **Status**: ✅ COMPLETE  
 > **Created**: 2026-04-11  
 > **Completed**: 2026-04-11  
-> **Scope**: cu.shield (primary), cu.core (config helper)
+> **Scope**: contextunity.shield (primary), contextunity.core (config helper)
 
 ---
 

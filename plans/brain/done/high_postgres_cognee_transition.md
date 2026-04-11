@@ -23,7 +23,7 @@ Pro add-ons are covered in:
 ## Guiding principles (non-negotiable)
 
 1. **Shared-brain separation**:
-   - `cu.router` remains transport-agnostic and does not import from `apps/*`.
+   - `contextunity.router` remains transport-agnostic and does not import from `apps/*`.
    - `apps/api` owns concrete Postgres pools, tenancy/RLS wiring, and session storage.
 2. **Contracts stay stable**:
    - Do not change SSE event shapes or frontend citation schema.

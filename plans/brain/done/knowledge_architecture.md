@@ -48,7 +48,7 @@ Ingestion has moved from Router to Brain. It follows a staged ETL approach:
 ## 4. Migration Status
 
 *   [x] **Schema**: Postgres tables created (`0001_postgres_knowledge_store.py`).
-*   [x] **Ingestion Code**: Moved to `cu.brain`.
+*   [x] **Ingestion Code**: Moved to `contextunity.brain`.
 *   [x] **Vector Search**: `pgvector` enabled and indexed.
 *   [ ] **API Layer**: gRPC services for Router/Worker to access data (partially prototyped).
 

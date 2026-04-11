@@ -1,9 +1,9 @@
 ---
 title: Configuration
-description: SharedConfig reference and environment variables for cu.core.
+description: SharedConfig reference and environment variables for contextunity.core.
 ---
 
-cu.core uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables via `load_shared_config_from_env()`.
+contextunity.core uses Pydantic `BaseModel` as the configuration contract. Values are loaded from environment variables via `load_shared_config_from_env()`.
 
 ## SharedConfig
 
@@ -32,7 +32,7 @@ Security is **always on** — no toggle needed. The signing backend is auto-dete
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m cu.core.cli.mint hmac` |
+| `CU_PROJECT_SECRET` | — | HMAC secret for Open Source mode. Generate with `python -m contextunity.core.cli.mint hmac` |
 | `CU_SHIELD_GRPC_URL` | — | Shield gRPC endpoint for Enterprise mode (alternative to `CU_PROJECT_SECRET`) |
 | `REDIS_SECRET_KEY` | `false` | Encryption key for Redis-stored secrets. Set `false` to disable |
 
@@ -59,9 +59,9 @@ class SharedConfig(BaseModel):
 
 :::note[Service-Specific Configuration]
 `SharedConfig` contains only **common** settings. Service-specific variables like `BRAIN_DATABASE_URL`, `ROUTER_PORT`, and `TEMPORAL_HOST` are defined in each service's own configuration module:
-- Brain → `cu.brain/config.py`
-- Router → `cu.router/core/config/`
-- Worker → `cu.worker/config.py`
+- Brain → `contextunity.brain/config.py`
+- Router → `contextunity.router/core/config/`
+- Worker → `contextunity.worker/config.py`
 :::
 
 ### Adding New Config Options

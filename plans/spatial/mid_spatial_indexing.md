@@ -5,8 +5,8 @@ Current Knowledge Graph is 2D/Relational. To support VR/AR immersion, nodes need
 
 ## Goals
 - Implement a Force-Directed Graph algorithm in `contextspatial`.
-- Store relative positions in `cu.brain`.
-- Sync updates via WebSockets to `cu.view`.
+- Store relative positions in `contextunity.brain`.
+- Sync updates via WebSockets to `contextunity.view`.
 
 ## Tasks
 - [ ] Select library for spatial calculations (NetworkX or custom Python script).

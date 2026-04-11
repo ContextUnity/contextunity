@@ -2,13 +2,13 @@
 
 **The Smart Memory of ContextUnity**
 
-cu.brain is the semantic knowledge store. It provides vector search, knowledge graph traversal, taxonomy management, and entity resolution. All services rely on Brain for persistent, queryable intelligence.
+contextunity.brain is the semantic knowledge store. It provides vector search, knowledge graph traversal, taxonomy management, and entity resolution. All services rely on Brain for persistent, queryable intelligence.
 
 ---
 
 ## Overview
 
-cu.brain acts as the centralized memory for the ContextUnity ecosystem. It stores knowledge as vectors and graphs, enabling semantic search, entity relationships, and taxonomy hierarchies.
+contextunity.brain acts as the centralized memory for the ContextUnity ecosystem. It stores knowledge as vectors and graphs, enabling semantic search, entity relationships, and taxonomy hierarchies.
 
 ### Key Responsibilities
 
@@ -26,7 +26,7 @@ cu.brain acts as the centralized memory for the ContextUnity ecosystem. It store
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│                              cu.brain                                   │
+│                              contextunity.brain                                   │
 ├────────────────────────────────────────────────────────────────────────────┤
 │                                                                            │
 │  service/                        storage/postgres/                         │
@@ -151,7 +151,7 @@ CREATE INDEX ON taxonomy_nodes USING GIST (path);
 
 ## gRPC Interface
 
-Defined in `cu.core/protos/brain.proto`:
+Defined in `contextunity.core/protos/brain.proto`:
 
 ### Service Definition
 
@@ -281,7 +281,7 @@ interceptors = [
 ### Handler-Level Authorization
 
 Handlers use `validate_token_for_read/write()` which delegates to
-the canonical `authorize()` engine from `cu.core.authz`:
+the canonical `authorize()` engine from `contextunity.core.authz`:
 
 ```python
 from contextunity.brain.service.helpers import validate_token_for_read
@@ -462,7 +462,7 @@ NLP libraries are optional:
 
 ```bash
 # Install NLP support
-uv pip install cu.brain[nlp]
+uv pip install contextunity.brain[nlp]
 
 # Download spaCy model
 uv run python -m spacy download en_core_web_sm
@@ -543,7 +543,7 @@ config = get_core_config()
 uv run python scripts/init_db.py
 
 # Run gRPC server
-uv run python -m cu.brain
+uv run python -m contextunity.brain
 
 # Run migrations
 uv run alembic upgrade head
@@ -568,7 +568,7 @@ CMD ["python", "-m", "contextunity.brain"]
 mise run db_shell
 
 # Run ingestion
-uv run python -m cu.brain.ingest --source file://docs/
+uv run python -m contextunity.brain.ingest --source file://docs/
 
 # Test search
 uv run python -c "from contextunity.brain import search; print(search('query'))"
@@ -586,7 +586,7 @@ uv run pytest
 uv run pytest -m integration
 
 # Coverage
-uv run pytest --cov=cu.brain
+uv run pytest --cov=contextunity.brain
 ```
 
 ---
@@ -617,13 +617,13 @@ uv run pytest --cov=cu.brain
 | `payloads.py` | Pydantic validation models |
 | `core/config/main.py` | Configuration management (`redis_url`, embeddings, etc.) |
 | `core/config/security.py` | Security policies (permissions) |
-| `core/tokens.py` | Legacy AccessManager (delegating to cu.core.authz) |
+| `core/tokens.py` | Legacy AccessManager (delegating to contextunity.core.authz) |
 
 ---
 
 ## Integration Points
 
-### With cu.router
+### With contextunity.router
 
 ```python
 # Router uses BrainProvider
@@ -632,7 +632,7 @@ brain = BrainProvider(config)
 results = await brain.search(query)
 ```
 
-### With cu.commerce
+### With contextunity.commerce
 
 ```python
 # Commerce syncs taxonomy
@@ -667,9 +667,9 @@ from contextunity.commerce.management.commands import taxonomy_sync
 
 ## Links
 
-- **Documentation**: https://cu.brain.dev
-- **Repository**: https://github.com/ContextUnity/cu.brain
-- **Schema Reference**: https://cu.brain.dev/reference/schema/
+- **Documentation**: https://contextunity.brain.dev
+- **Repository**: https://github.com/ContextUnity/contextunity.brain
+- **Schema Reference**: https://contextunity.brain.dev/reference/schema/
 
 ---
 
@@ -678,7 +678,7 @@ from contextunity.commerce.management.commands import taxonomy_sync
 
 ---
 
-## Component Docs: services/brain/src/cu.brain/ingestion/rag/README.md
+## Component Docs: services/brain/src/contextunity.brain/ingestion/rag/README.md
 
 # RAG Ingestion Pipeline
 
@@ -721,7 +721,7 @@ flowchart TD
 
 ## CLI
 
-All commands are under `cu.brain ingest ...`.
+All commands are under `contextunity.brain ingest ...`.
 
 - `preprocess`: Raw → CleanText
 - `persona`: CleanText → `persona.txt` (optional; controlled by `[persona].enabled`)
@@ -874,7 +874,7 @@ The RAG ingestion engine (`modules/ingestion/rag/`) contains:
 - Knowledge graph construction
 - Shadow record enrichment
 
-All data flows through `ContextUnit` (from `cu.core`) for provenance tracking and security.
+All data flows through `ContextUnit` (from `contextunity.core`) for provenance tracking and security.
 
 
 

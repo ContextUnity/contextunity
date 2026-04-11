@@ -16,10 +16,10 @@ Document records gaps and parity status between `cu` and `contextunity` after mi
 
 ## Critical Gaps (P0)
 
-### 1. cu.router REST API – allowed_tools / denied_tools
+### 1. contextunity.router REST API – allowed_tools / denied_tools
 
-- **Source (cu):** `cu.router/src/cu.router/api/dispatcher.py` – `DispatcherRequest` has `allowed_tools`, `denied_tools`; both passed to `invoke_dispatcher` and `stream_dispatcher`.
-- **Target (contextunity):** `services/router/src/cu.router/api/dispatcher.py` – fields and pass-through missing.
+- **Source (cu):** `contextunity.router/src/contextunity.router/api/dispatcher.py` – `DispatcherRequest` has `allowed_tools`, `denied_tools`; both passed to `invoke_dispatcher` and `stream_dispatcher`.
+- **Target (contextunity):** `services/router/src/contextunity.router/api/dispatcher.py` – fields and pass-through missing.
 - **Action:** Add fields to `DispatcherRequest` and pass to `invoke_dispatcher`/`stream_dispatcher`.
 - **Reference:** `docs/router/src/content/docs/guides/security.md` (section “Dispatcher REST API: allowed_tools / denied_tools”).
 
@@ -27,14 +27,14 @@ Document records gaps and parity status between `cu` and `contextunity` after mi
 
 ### 2. Scripts – service and project paths
 
-- **Current:** `start_contextunity_services.sh`, `project_start_template.sh` use `$CU_ROOT/cu.brain`, `$CU_ROOT/cu.router`, `$CU_ROOT/projects/$PROJECT`.
+- **Current:** `start_contextunity_services.sh`, `project_start_template.sh` use `$CU_ROOT/contextunity.brain`, `$CU_ROOT/contextunity.router`, `$CU_ROOT/projects/$PROJECT`.
 - **Target:** Use `$REPO_ROOT/services/brain`, etc.; project dir configurable (e.g. `$PROJECTS_ROOT` or env).
 - **Action:** After moving to `infrastructure/`, update all `cd` and path references.
 
 ### 3. tests markdown
 
 - **Current:** Test reports and fix docs were consolidated; Dispatcher REST API security is documented in `docs/router/` security guide.
-- **Action:** Keep service-specific details in `services/router/cu.router-fulldoc.md` and `docs/router/`.
+- **Action:** Keep service-specific details in `services/router/contextunity.router-fulldoc.md` and `docs/router/`.
 
 ## Medium / Low
 
@@ -43,7 +43,7 @@ Document records gaps and parity status between `cu` and `contextunity` after mi
 
 ## Resolved (after fixes)
 
-- **Router REST API** — `allowed_tools`/`denied_tools` added to `DispatcherRequest` and passed to invoke/stream in `services/router/src/cu.router/api/dispatcher.py`.
+- **Router REST API** — `allowed_tools`/`denied_tools` added to `DispatcherRequest` and passed to invoke/stream in `services/router/src/contextunity.router/api/dispatcher.py`.
 - **Scripts paths** — `infrastructure/scripts/` use `$CU_ROOT/services/<name>` and `PROJECTS_ROOT` for project dir.
 - **Deploy + scripts** — Merged into `infrastructure/deploy` and `infrastructure/scripts`; old `deploy/` and `scripts/` removed.
 - **tests markdown** — Dispatcher REST API security documented in `docs/router/` security guide; legacy test reports removed; integration tests in `tests/integration/`.

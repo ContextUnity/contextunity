@@ -62,8 +62,8 @@ The Dispatcher Agent is an **always-active universal agent** that automatically 
 | Python API | `cortex/runners/dispatcher.py` | ✅ Done |
 | REST API | `api/dispatcher.py` | ✅ Done |
 | gRPC Service | `service/dispatcher_service.py` | ✅ Done |
-| Proto Definitions | `cu.core/protos/router.proto` | ✅ Done |
-| Documentation | `services/router/cu.router-fulldoc.md` | ✅ Done |
+| Proto Definitions | `contextunity.core/protos/router.proto` | ✅ Done |
+| Documentation | `services/router/contextunity.router-fulldoc.md` | ✅ Done |
 
 ### 🔄 In Progress
 
@@ -117,9 +117,9 @@ class DispatcherState(TypedDict):
 
 **Discovery Sources**:
 1. **Registered Tools**: Via `register_tool()` function
-2. **Connector Modules**: From `cu.router.modules.connectors`
-3. **Commerce Modules**: From `cu.router.cortex.graphs.commerce`
-4. **News Engine**: Language tool from `cu.router.cortex.graphs.news_engine`
+2. **Connector Modules**: From `contextunity.router.modules.connectors`
+3. **Commerce Modules**: From `contextunity.router.cortex.graphs.commerce`
+4. **News Engine**: Language tool from `contextunity.router.cortex.graphs.news_engine`
 
 **API**:
 ```python
@@ -193,8 +193,8 @@ result = await invoke_dispatcher(
 **Proto Definition**:
 ```protobuf
 service RouterService {
-    rpc ExecuteDispatcher(cu.core.ContextUnit) returns (cu.core.ContextUnit);
-    rpc StreamDispatcher(cu.core.ContextUnit) returns (stream cu.core.ContextUnit);
+    rpc ExecuteDispatcher(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc StreamDispatcher(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
 }
 ```
 
@@ -338,19 +338,19 @@ ROUTER_PORT=50050 mise run grpc
 
 ## Integration Points
 
-### With cu.brain
+### With contextunity.brain
 
 - Uses Brain for search and memory operations
 - Tool calls can trigger Brain gRPC methods
 - Provenance tracking includes Brain operations
 
-### With cu.worker
+### With contextunity.worker
 
 - Can trigger workflows via WorkerService
 - Background task execution
 - Long-running operations
 
-### With cu.commerce
+### With contextunity.commerce
 
 - Access to product tools
 - Taxonomy operations
@@ -403,23 +403,23 @@ ROUTER_PORT=50050 mise run grpc
 
 ### Internal
 
-- `cu.router.cortex.graphs.dispatcher_agent`: Graph definition
-- `cu.router.modules.tools`: Tool discovery
-- `cu.router.cortex.services.dispatcher`: Service singleton
-- `cu.router.cortex.runners.dispatcher`: Python API
-- `cu.router.service.dispatcher_service`: gRPC service
+- `contextunity.router.cortex.graphs.dispatcher_agent`: Graph definition
+- `contextunity.router.modules.tools`: Tool discovery
+- `contextunity.router.cortex.services.dispatcher`: Service singleton
+- `contextunity.router.cortex.runners.dispatcher`: Python API
+- `contextunity.router.service.dispatcher_service`: gRPC service
 
 ### External
 
-- `cu.core`: ContextUnit, SecurityScopes, protos
+- `contextunity.core`: ContextUnit, SecurityScopes, protos
 - `langgraph`: Graph orchestration
 - `langchain-core`: Tool definitions, messages
 - `grpc`: gRPC server/client
 
 ## Documentation
 
-- **Service Reference**: `services/router/cu.router-fulldoc.md`
-- **API/Runtime Security Notes**: `services/router/cu.router-fulldoc.md`
+- **Service Reference**: `services/router/contextunity.router-fulldoc.md`
+- **API/Runtime Security Notes**: `services/router/contextunity.router-fulldoc.md`
 - **Examples**: `examples/dispatcher_agent.py`, `examples/dispatcher_grpc_client.py`
 
 ## Success Criteria

@@ -3,7 +3,7 @@
 > **Priority**: 🟡 HIGH  
 > **Status**: 📋 PLANNED (Phase 1 complete)  
 > **Created**: 2026-04-11  
-> **Scope**: All services (cu.core, cu.shield, cu.router, cu.worker, cu.view)  
+> **Scope**: All services (contextunity.core, contextunity.shield, contextunity.router, contextunity.worker, contextunity.view)  
 > **Extracted from**: `plans/shield/done/create_project_admin_shield.md` (Part 2)
 
 ---
@@ -23,7 +23,7 @@ ContextUnity services currently store **all** configuration in flat `.env` files
 ┌─────────────────────────────────────────────┐
 │  Tier 1: systemd-creds (encrypted on disk)  │
 │  Only actual secrets. Read via              │
-│  _read_credential() from cu.core.           │
+│  _read_credential() from contextunity.core.           │
 │                                             │
 │  • SHIELD_MASTER_KEY                        │
 │  • SHIELD_ENCRYPTION_KEY                    │
@@ -37,7 +37,7 @@ ContextUnity services currently store **all** configuration in flat `.env` files
 ┌─────────────────────────────────────────────┐
 │  Tier 2: /etc/contextunity/<svc>.yml        │
 │  Structured config. Loaded by               │
-│  _read_service_config() from cu.core.       │
+│  _read_service_config() from contextunity.core.       │
 │                                             │
 │  • gRPC endpoints and ports                 │
 │  • Service URLs (Brain, Router, Worker)     │
@@ -347,7 +347,7 @@ Deploy task:
 > YAML config is additive. `.env` continues to work unchanged. YAML values take priority when present.
 
 1. **Phase 1** (now): `.env` remains primary. `_read_service_config()` returns `{}`. No behavior change.
-2. **Phase 2**: Add `_read_service_config()` to `cu.core.config`. Services gain YAML reading with env fallback.
+2. **Phase 2**: Add `_read_service_config()` to `contextunity.core.config`. Services gain YAML reading with env fallback.
 3. **Phase 3**: Create Ansible templates for each service. Deploy YAML alongside `.env`.
 4. **Phase 4**: Remove non-secret values from `.env.j2` templates. YAML becomes canonical for config.
 5. **Phase 5**: `.env` files contain only developer overrides and local dev defaults.

@@ -2,14 +2,14 @@
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/cu.core)
-[![Docs](https://img.shields.io/badge/docs-cu.core.dev-green.svg)](https://cu.core.dev)
+[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/contextunity.core)
+[![Docs](https://img.shields.io/badge/docs-contextunity.core.dev-green.svg)](https://contextunity.core.dev)
 
-> ⚠️ **Early Version**: This is an early version of cu.core. Documentation is actively being developed, and the API may change.
+> ⚠️ **Early Version**: This is an early version of contextunity.core. Documentation is actively being developed, and the API may change.
 
-## What is cu.core?
+## What is contextunity.core?
 
-cu.core is the **Kernel** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It provides:
+contextunity.core is the **Kernel** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It provides:
 
 - **ContextUnit** — atomic data exchange format with provenance tracking
 - **ContextToken** — capability-based security tokens for authorization
@@ -17,11 +17,11 @@ cu.core is the **Kernel** of the [ContextUnity](https://github.com/ContextUnity)
 - **Shared Configuration** — unified settings with Pydantic validation
 - **Centralized Logging** — structured logging with automatic secret redaction
 
-All `context*` services depend on cu.core for shared types and contracts.
+All `context*` services depend on contextunity.core for shared types and contracts.
 
 ## What is it for?
 
-cu.core is designed for:
+contextunity.core is designed for:
 
 - **Type safety** — Pydantic models ensure data integrity across services
 - **Traceability** — ContextUnit provenance tracks data journey
@@ -30,7 +30,7 @@ cu.core is designed for:
 
 ### Core principle:
 
-> **Zero business logic.** cu.core is purely infrastructure.
+> **Zero business logic.** contextunity.core is purely infrastructure.
 
 ## Key Features
 
@@ -45,7 +45,7 @@ cu.core is designed for:
 ## Architecture
 
 ```
-cu.core/
+contextunity.core/
 ├── sdk/                # ContextUnit, BrainClient, WorkerClient
 │   ├── contextunit.py # ContextUnit model and serialization
 │   ├── models.py       # SecurityScopes, UnitMetrics
@@ -134,10 +134,10 @@ results = await client.search(
 ## Installation
 
 ```bash
-pip install cu.core
+pip install contextunity.core
 
 # Using uv (recommended):
-uv add cu.core
+uv add contextunity.core
 ```
 
 ## Configuration
@@ -165,8 +165,8 @@ export OTEL_ENDPOINT=http://localhost:4317
 ### Setup
 
 ```bash
-git clone https://github.com/ContextUnity/cu.core.git
-cd cu.core
+git clone https://github.com/ContextUnity/contextunity.core.git
+cd contextunity.core
 uv sync --dev
 ```
 
@@ -184,18 +184,18 @@ uv run pytest tests/ -v
 
 ## Documentation
 
-- [Full Documentation](https://cu.core.dev) — complete guides and API reference
-- [Technical Reference](./cu.core-fulldoc.md) — architecture deep-dive
+- [Full Documentation](https://contextunity.core.dev) — complete guides and API reference
+- [Technical Reference](./contextunity.core-fulldoc.md) — architecture deep-dive
 - [Proto Definitions](./protos/) — gRPC contract definitions
 
 ## Testing & docs
 
 - [Integration tests](../tests/integration/README.md) — cross-service tests (token/trace propagation, etc.)
-- Doc site: [cu.core.dev](https://cu.core.dev)
+- Doc site: [contextunity.core.dev](https://contextunity.core.dev)
 
 ## Security
 
-cu.core provides the security primitives used by all ContextUnity services.
+contextunity.core provides the security primitives used by all ContextUnity services.
 See [Security Architecture](../../docs/security_architecture.md) for the full model.
 
 ### ContextToken
@@ -243,16 +243,16 @@ All functions degrade gracefully when Redis is unavailable.
 
 ## ContextUnity Ecosystem
 
-cu.core is the kernel of the [ContextUnity](https://contextunity.dev) service mesh:
+contextunity.core is the kernel of the [ContextUnity](https://contextunity.dev) service mesh:
 
 | Service | Role | Documentation |
 |---|---|---|
-| **cu.core** | Shared kernel — types, protocols, contracts | *you are here* |
-| [cu.brain](https://cu.brain.dev) | Semantic memory — knowledge & vector storage | [cu.brain.dev](https://cu.brain.dev) |
-| [cu.router](https://cu.router.dev) | Agent orchestration — LangGraph + plugins | [cu.router.dev](https://cu.router.dev) |
-| [cu.worker](https://cu.worker.dev) | Durable workflows — Temporal infrastructure | [cu.worker.dev](https://cu.worker.dev) |
+| **contextunity.core** | Shared kernel — types, protocols, contracts | *you are here* |
+| [contextunity.brain](https://contextunity.brain.dev) | Semantic memory — knowledge & vector storage | [contextunity.brain.dev](https://contextunity.brain.dev) |
+| [contextunity.router](https://contextunity.router.dev) | Agent orchestration — LangGraph + plugins | [contextunity.router.dev](https://contextunity.router.dev) |
+| [contextunity.worker](https://contextunity.worker.dev) | Durable workflows — Temporal infrastructure | [contextunity.worker.dev](https://contextunity.worker.dev) |
 | cu.zero | Privacy proxy — PII anonymization | — |
-| cu.view | Observability dashboard — admin UI, MCP | — |
+| contextunity.view | Observability dashboard — admin UI, MCP | — |
 
 ## License
 

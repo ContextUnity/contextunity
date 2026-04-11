@@ -1,11 +1,11 @@
-# Contributing to cu.core
+# Contributing to contextunity.core
 
-Thanks for contributing to **cu.core** — the kernel of ContextUnity.
+Thanks for contributing to **contextunity.core** — the kernel of ContextUnity.
 
 ## Development Setup
 
 ```bash
-cd cu.core
+cd contextunity.core
 uv sync --dev
 ```
 
@@ -46,7 +46,7 @@ uv run pytest tests/ -v
 
 ## Golden Path: Adding New Functionality
 
-cu.core is a **shared kernel** — changes here affect all services. Follow these paths carefully.
+contextunity.core is a **shared kernel** — changes here affect all services. Follow these paths carefully.
 
 ### Adding a New ContextUnit Field
 
@@ -149,7 +149,7 @@ cu.core is a **shared kernel** — changes here affect all services. Follow thes
 
 ## Common Pitfalls
 
-1. **Forgot `__all__`** — new exports won't be importable from `cu.core`
+1. **Forgot `__all__`** — new exports won't be importable from `contextunity.core`
 2. **Changed proto field numbers** —breaks all downstream gRPC clients
 3. **Non-optional new fields** — breaks deserialization of old data
 4. **Direct `os.environ`** — use `SharedConfig` with env validation

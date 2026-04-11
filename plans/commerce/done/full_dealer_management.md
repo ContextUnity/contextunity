@@ -1,6 +1,6 @@
 # Implementation Plan: Full Dealer Management Interface
 
-This plan outlines the creation of a professional Dealer Management page in cu.commerce. The goal is to move from static file-based configurations to dynamic, visual management of suppliers, fetchers, and transformers.
+This plan outlines the creation of a professional Dealer Management page in contextunity.commerce. The goal is to move from static file-based configurations to dynamic, visual management of suppliers, fetchers, and transformers.
 
 ## 1. Professional Dealer Configuration Interface
 - **Visual Mapping Editor**: A drag-and-drop or dropdown-based interface to map source fields (from XML/CSV/XLSX) to system fields (SKU, Name, Price, Stock, Category).

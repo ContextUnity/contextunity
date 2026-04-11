@@ -6,7 +6,7 @@ description: LLM-powered product description generation, taxonomy classification
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="Enterprise Service">
-  Enrichment is part of [cu.commerce](/commerce/), a commercial service requiring a license.
+  Enrichment is part of [contextunity.commerce](/commerce/), a commercial service requiring a license.
 </Aside>
 
 **Enrichment** uses LLM to generate and enhance product content — descriptions, attributes, and wiki information. It complements [Gardener](/commerce/gardener/) (normalization) and [Matcher](/commerce/matcher/) (product linking) in the Commerce AI pipeline.
@@ -46,7 +46,7 @@ graphs:
 
 ## Description Generation
 
-Generate product descriptions via cu.router's LLM pipeline:
+Generate product descriptions via contextunity.router's LLM pipeline:
 
 ```python
 # Via MCP tool
@@ -84,7 +84,7 @@ To generate translations after the canonical description exists:
 
 ## Taxonomy Classification
 
-Taxonomy sync pushes the site's category tree to cu.brain for knowledge graph operations:
+Taxonomy sync pushes the site's category tree to contextunity.brain for knowledge graph operations:
 
 ```bash
 # Sync category taxonomy to Brain
@@ -166,7 +166,7 @@ Commerce connects to the Router using auto-discovery via Redis, while the actual
 
 ```bash
 # Commerce .env
-REDIS_URL=redis://localhost:6379          # Enables auto-discovery of cu.router
+REDIS_URL=redis://localhost:6379          # Enables auto-discovery of contextunity.router
 REDIS_SECRET_KEY=...                      # Required if Redis encryption is enabled
 # CU_ROUTER_GRPC_URL=localhost:50050  # Optional: hardcode router endpoint (bypasses discovery)
 ```

@@ -265,7 +265,7 @@ system_token = builder.mint_root(
 - [ ] Agent permissions → cached in Router (Redis or in-memory, 5min TTL)
 - [ ] `mint_root()` in chat.py reads agent's max permissions, intersects with request
 - [ ] Admin MCP tool: `update_agent_permissions(agent_id, profile="rag_full")`
-- [x] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `cu.view` docs (Dismissed)
+- [x] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `contextunity.view` docs (Dismissed)
 - [x] **📝 Update docs site**: Admin permissions management page (Dismissed)
 
 ---

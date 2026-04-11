@@ -142,7 +142,7 @@ Security is **always on** — the backend is auto-detected from environment:
 
 | Backend | Use Case | Configuration |
 |---------|----------|---------------|
-| **SessionTokenBackend** | Enterprise (via cu.shield) | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` |
+| **SessionTokenBackend** | Enterprise (via contextunity.shield) | `services.shield.enabled` in manifest + `CU_SHIELD_GRPC_URL` |
 | **HmacBackend** | Open Source, per-project | Shield disabled + `CU_PROJECT_SECRET` |
 
 :::note

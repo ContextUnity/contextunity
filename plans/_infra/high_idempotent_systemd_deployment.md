@@ -29,11 +29,11 @@ Previously we attempted to build complex parameterized abstract arrays (`service
 ### Routing Services (Router, Brain)
 These maintain consistent standard `systemd` units.
 
-### The Execution Node (cu.worker)
-**cu.worker** is deployed strictly as an intentionally primitive process.
+### The Execution Node (contextunity.worker)
+**contextunity.worker** is deployed strictly as an intentionally primitive process.
 Because the worker is just a remote Temporal client, the infrastructure intentionally avoids over-engineered parameterized systems.
-- Utilizes a single generic `cu.worker.service` file template.
-- Execution payload: `WorkingDirectory=/opt/contextunity/services/worker` and `ExecStart=uv run python -m cu.worker`.
+- Utilizes a single generic `contextunity.worker.service` file template.
+- Execution payload: `WorkingDirectory=/opt/contextunity/services/worker` and `ExecStart=uv run python -m contextunity.worker`.
 - Complex multi-purpose nodes simply define different standard Temporal Task Queues within their individual `.env.services` declaration rather than managing custom daemon template matrices.
 
 ---

@@ -1,11 +1,11 @@
-# Contributing to cu.worker
+# Contributing to contextunity.worker
 
-Thanks for contributing to **cu.worker** — the execution layer of ContextUnity.
+Thanks for contributing to **contextunity.worker** — the execution layer of ContextUnity.
 
 ## Development Setup
 
 ```bash
-cd cu.worker
+cd contextunity.worker
 uv sync --dev
 ```
 
@@ -47,7 +47,7 @@ uv run pytest tests/ -v
 ## Architecture Overview
 
 ```
-src/cu.worker/
+src/contextunity.worker/
 ├── __main__.py       # CLI entry point
 ├── config.py         # Pydantic settings (WorkerConfig)
 ├── registry.py       # Agent registry (@register decorator)
@@ -75,7 +75,7 @@ Agents are long-running background processes that poll for work.
 
 ### Step 1: Create Agent Module
 
-Create `src/cu.worker/agents/myagent.py`:
+Create `src/contextunity.worker/agents/myagent.py`:
 
 ```python
 """MyAgent - Background polling agent."""
@@ -138,7 +138,7 @@ class MyAgent(BaseAgent):
 
 ### Step 2: Register in Registry
 
-Update `src/cu.worker/registry.py`:
+Update `src/contextunity.worker/registry.py`:
 
 ```python
 def _load_agents():
@@ -154,7 +154,7 @@ def _load_agents():
 
 ```bash
 # Run specific agent
-python -m cu.worker --agents myagent
+python -m contextunity.worker --agents myagent
 
 # Verify registration
 python -c "from contextunity.worker.registry import list_agents; print(list_agents())"
@@ -168,7 +168,7 @@ Workflows are durable processes that survive restarts.
 
 ### Step 1: Create Workflow Module
 
-Create `src/cu.worker/workflows/myworkflow.py`:
+Create `src/contextunity.worker/workflows/myworkflow.py`:
 
 ```python
 """MyWorkflow - Durable business process."""
@@ -250,7 +250,7 @@ class MyWorkflow:
 
 ### Step 2: Register in WorkerService
 
-Update `src/cu.worker/service.py`:
+Update `src/contextunity.worker/service.py`:
 
 ```python
 elif workflow_type == "myworkflow":
@@ -269,7 +269,7 @@ elif workflow_type == "myworkflow":
 
 ### Step 3: Add Schedule (Optional)
 
-Update `src/cu.worker/schedules.py`:
+Update `src/contextunity.worker/schedules.py`:
 
 ```python
 DEFAULT_SCHEDULES = [
@@ -294,7 +294,7 @@ Schedules run workflows on a cron basis.
 
 ### Step 1: Define Schedule Config
 
-Update `src/cu.worker/schedules.py`:
+Update `src/contextunity.worker/schedules.py`:
 
 ```python
 DEFAULT_SCHEDULES = [
@@ -315,7 +315,7 @@ DEFAULT_SCHEDULES = [
 
 ```bash
 # Create default schedules for tenant
-python -m cu.worker.schedules create --tenant-id myproject
+python -m contextunity.worker.schedules create --tenant-id myproject
 
 # Or create individually
 python -c "
@@ -337,13 +337,13 @@ asyncio.run(create_schedule(None, config, 'myproject'))
 
 ```bash
 # List all schedules
-python -m cu.worker.schedules list
+python -m contextunity.worker.schedules list
 
 # Pause schedule
-python -m cu.worker.schedules pause my-schedule
+python -m contextunity.worker.schedules pause my-schedule
 
 # Trigger immediately
-python -m cu.worker.schedules trigger my-schedule
+python -m contextunity.worker.schedules trigger my-schedule
 ```
 
 ---
@@ -352,14 +352,14 @@ python -m cu.worker.schedules trigger my-schedule
 
 ### ⚠️ Worker Is Infrastructure Only
 
-**cu.worker MUST NOT contain business logic:**
+**contextunity.worker MUST NOT contain business logic:**
 
 - ✅ **Worker does**: Temporal execution, scheduling, agent lifecycle, gRPC service
 - ❌ **Worker does NOT**: Product transformation, taxonomy rules, pricing
 
 **Business logic belongs in domain services:**
-- Harvesting logic → `cu.commerce`
-- Enrichment logic → `cu.router`
+- Harvesting logic → `contextunity.commerce`
+- Enrichment logic → `contextunity.router`
 
 ### ContextUnit Protocol
 

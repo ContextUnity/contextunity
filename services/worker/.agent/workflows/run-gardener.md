@@ -2,7 +2,7 @@
 
 ## objective
 
-Execute a generic Gardener enrichment workflow through cu.worker runtime.
+Execute a generic Gardener enrichment workflow through contextunity.worker runtime.
 
 ## checklist
 

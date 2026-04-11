@@ -45,7 +45,7 @@ For each repository:
 3. **Copy shared files** — `LICENSE.md`, root `.github/` templates
 4. **Copy contextcore protos** — `services/cu/core/protos/` → `protos/` (for Brain, Router, Worker)
 5. **Strip monorepo-specific files** — remove `uv.lock`, `.venv/`, workspace refs
-6. **Rewrite pyproject.toml** — remove `[tool.uv.sources]` workspace references, pin `cu.core` to PyPI version
+6. **Rewrite pyproject.toml** — remove `[tool.uv.sources]` workspace references, pin `contextunity.core` to PyPI version
 7. **Commit & push** — force-push to `upstream-sync` branch on GitHub
 8. **Create PR** — automated PR from `upstream-sync` → `main`
 

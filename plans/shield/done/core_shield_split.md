@@ -56,7 +56,7 @@ Split security into two tiers:
 contextcore discovers shield backends at runtime via entry points:
 
 ```python
-# cu.core/signing.py — stays in core
+# contextunity.core/signing.py — stays in core
 def get_signing_backend(config: SharedSecurityConfig) -> SigningBackend | None:
     """Get signing backend. Returns None if security disabled."""
     if not config.enabled:

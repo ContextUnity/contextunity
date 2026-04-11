@@ -1,11 +1,11 @@
-# Contributing to cu.router
+# Contributing to contextunity.router
 
-Thanks for contributing to **cu.router**.
+Thanks for contributing to **contextunity.router**.
 
 ## Development Setup
 
 ```bash
-cd cu.router
+cd contextunity.router
 uv sync --dev
 ```
 
@@ -55,7 +55,7 @@ uv run pytest tests/ -v
 ## Architecture Overview
 
 ```
-src/cu.router/
+src/contextunity.router/
 ├── core/                    # Kernel: Config, Registry, ContextToken
 ├── cortex/                  # LangGraph agents and orchestration
 │   ├── graphs/              # Agent graphs (dispatcher, rag, commerce, news)
@@ -77,7 +77,7 @@ src/cu.router/
 
 ### Step 1: Create the Provider Module
 
-Create `src/cu.router/modules/models/llm/newprovider.py`:
+Create `src/contextunity.router/modules/models/llm/newprovider.py`:
 
 ```python
 """NewProvider LLM provider."""
@@ -308,7 +308,7 @@ GRAPHS = {
 ## Golden Path: Connecting External Graphs
 
 You can connect graphs from **external packages** without storing code inside Router. This is useful for:
-- Domain-specific agents in separate repositories (cu.commerce, cu.worker)
+- Domain-specific agents in separate repositories (contextunity.commerce, contextunity.worker)
 - Client-specific customizations
 - Keeping Router as a thin orchestration layer
 
@@ -433,7 +433,7 @@ from .mytool import mytool
 
 ## ContextUnit Protocol
 
-All data flowing through cu.router MUST use the ContextUnit protocol from `cu.core`:
+All data flowing through contextunity.router MUST use the ContextUnit protocol from `contextunity.core`:
 
 ```python
 from contextunity.core import ContextUnit, ContextToken

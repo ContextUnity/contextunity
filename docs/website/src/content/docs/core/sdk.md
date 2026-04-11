@@ -1,6 +1,6 @@
 ---
 title: Core SDK Reference
-description: Python API reference for cu.core's public modules.
+description: Python API reference for contextunity.core's public modules.
 ---
 
 ## ContextUnit
@@ -68,7 +68,7 @@ builder.verify(token, required_permission="brain:read")
 
 ## SharedConfig
 
-To prevent "hidden" environmental variables spread across the codebase, cu.core enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup.
+To prevent "hidden" environmental variables spread across the codebase, contextunity.core enforces centralized configuration via Pydantic. By using `SharedConfig`, all loaded environment variables are strictly typed and validated at startup.
 
 If a required variable is missing or malformed, the application fails fast during boot rather than crashing later in production.
 

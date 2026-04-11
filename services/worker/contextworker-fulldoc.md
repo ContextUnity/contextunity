@@ -6,7 +6,7 @@
 
 ## Overview
 
-cu.worker is the **"Hands"** of the ecosystem:
+contextunity.worker is the **"Hands"** of the ecosystem:
 - Provides gRPC service for workflow triggers and task status
 - Manages Temporal workers via modular registry pattern
 - Runs sub-agent tasks in logically isolated environments (**strict sandboxing is planned**, currently logical only)
@@ -16,8 +16,8 @@ cu.worker is the **"Hands"** of the ecosystem:
 ### Architecture Philosophy
 
 Worker contains **infrastructure only**. Business logic lives in:
-- **cu.commerce** — Registers harvester workflows and activities
-- **cu.router** — Executes AI agents (Gardener, Matcher)
+- **contextunity.commerce** — Registers harvester workflows and activities
+- **contextunity.router** — Executes AI agents (Gardener, Matcher)
 
 Modules register themselves via the `WorkerRegistry` and are discovered at startup.
 
@@ -26,7 +26,7 @@ Modules register themselves via the `WorkerRegistry` and are discovered at start
 ## Architecture
 
 ```
-src/cu.worker/
+src/contextunity.worker/
 ├── __main__.py          ← CLI: gRPC service (default) or --temporal worker
 ├── config.py            ← WorkerConfig (Pydantic settings)
 ├── service.py           ← gRPC WorkerService (StartWorkflow, GetTaskStatus, ExecuteCode)
@@ -58,7 +58,7 @@ Worker runs in two modes:
 ### 1. gRPC Service (default)
 
 ```bash
-python -m cu.worker
+python -m contextunity.worker
 ```
 
 Starts the gRPC `WorkerService` that handles:
@@ -70,10 +70,10 @@ Starts the gRPC `WorkerService` that handles:
 
 ```bash
 # All discovered modules
-python -m cu.worker --temporal
+python -m contextunity.worker --temporal
 
 # Specific modules only
-python -m cu.worker --temporal --modules harvest gardener
+python -m contextunity.worker --temporal --modules harvest gardener
 ```
 
 Starts Temporal workers for registered modules (workflows + activities).
@@ -202,20 +202,20 @@ SubAgentExecutor validates ContextToken before execution:
 
 ```bash
 # Create default schedules for tenant
-python -m cu.worker.schedules create --tenant-id myproject
+python -m contextunity.worker.schedules create --tenant-id myproject
 
 # List all schedules
-python -m cu.worker.schedules list
+python -m contextunity.worker.schedules list
 
 # Pause/unpause schedule
-python -m cu.worker.schedules pause gardener-every-5min-myproject
-python -m cu.worker.schedules unpause gardener-every-5min-myproject
+python -m contextunity.worker.schedules pause gardener-every-5min-myproject
+python -m contextunity.worker.schedules unpause gardener-every-5min-myproject
 
 # Trigger immediately
-python -m cu.worker.schedules trigger harvest-camping-trade
+python -m contextunity.worker.schedules trigger harvest-camping-trade
 
 # Delete schedule
-python -m cu.worker.schedules delete my-schedule-id
+python -m contextunity.worker.schedules delete my-schedule-id
 ```
 
 ### Programmatic API
@@ -268,10 +268,10 @@ config = WorkerConfig()
 
 | Service | Role | How Worker Uses It |
 |---------|------|-------------------|
-| **cu.core** | Shared types, gRPC protos | worker.proto, ContextUnit, ContextToken |
-| **cu.router** | AI orchestration | Calls Gardener/Matcher graphs |
-| **cu.commerce** | E-commerce platform | Registers harvest workflows as modules |
-| **cu.brain** | Knowledge storage | Sub-agent step recording, taxonomy lookups |
+| **contextunity.core** | Shared types, gRPC protos | worker.proto, ContextUnit, ContextToken |
+| **contextunity.router** | AI orchestration | Calls Gardener/Matcher graphs |
+| **contextunity.commerce** | E-commerce platform | Registers harvest workflows as modules |
+| **contextunity.brain** | Knowledge storage | Sub-agent step recording, taxonomy lookups |
 
 ### Communication Flow
 
@@ -289,13 +289,13 @@ Router → gRPC → Worker → Temporal → Activities → Commerce/Brain
 
 ```bash
 # gRPC service (default)
-python -m cu.worker
+python -m contextunity.worker
 
 # Temporal worker
-python -m cu.worker --temporal
+python -m contextunity.worker --temporal
 
 # Custom host
-python -m cu.worker --temporal --temporal-host temporal.example.com:7233
+python -m contextunity.worker --temporal --temporal-host temporal.example.com:7233
 ```
 
 ### Production (Docker)
@@ -303,15 +303,15 @@ python -m cu.worker --temporal --temporal-host temporal.example.com:7233
 ```yaml
 services:
   worker-grpc:
-    image: cu.worker:latest
-    command: python -m cu.worker
+    image: contextunity.worker:latest
+    command: python -m contextunity.worker
     environment:
       - TEMPORAL_HOST=temporal:7233
       - BRAIN_ENDPOINT=brain:50051
 
   worker-temporal:
-    image: cu.worker:latest
-    command: python -m cu.worker --temporal
+    image: contextunity.worker:latest
+    command: python -m contextunity.worker --temporal
     environment:
       - TEMPORAL_HOST=temporal:7233
     deploy:
@@ -339,8 +339,8 @@ services:
 
 ## Links
 
-- **Documentation**: https://cu.worker.dev
-- **Repository**: https://github.com/ContextUnity/cu.worker
+- **Documentation**: https://contextunity.worker.dev
+- **Repository**: https://github.com/ContextUnity/contextunity.worker
 - **Temporal Docs**: https://docs.temporal.io/
 
 ---

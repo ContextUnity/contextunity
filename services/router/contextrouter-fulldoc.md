@@ -2,13 +2,13 @@
 
 **The Reasoning Engine of ContextUnity**
 
-cu.router is the AI Gateway and Agent Orchestration layer. It hosts LangGraph-based agents, manages LLM provider routing with automatic fallback, and coordinates multi-step reasoning workflows using the ContextUnit protocol.
+contextunity.router is the AI Gateway and Agent Orchestration layer. It hosts LangGraph-based agents, manages LLM provider routing with automatic fallback, and coordinates multi-step reasoning workflows using the ContextUnit protocol.
 
 ---
 
 ## Overview
 
-cu.router sits at the center of the ContextUnity ecosystem, receiving requests from various protocols (Telegram, Web, API) and orchestrating responses through AI agents. It delegates memory operations to cu.brain and business logic to cu.commerce.
+contextunity.router sits at the center of the ContextUnity ecosystem, receiving requests from various protocols (Telegram, Web, API) and orchestrating responses through AI agents. It delegates memory operations to contextunity.brain and business logic to contextunity.commerce.
 
 ### Key Responsibilities
 
@@ -20,7 +20,7 @@ cu.router sits at the center of the ContextUnity ecosystem, receiving requests f
 
 ### ContextUnit Protocol
 
-All data flowing through cu.router uses the ContextUnit protocol from contextunity.core:
+All data flowing through contextunity.router uses the ContextUnit protocol from contextunity.core:
 
 ```python
 from contextunity.core import ContextUnit, ContextToken
@@ -40,7 +40,7 @@ unit.provenance.append("step:generation")
 ## Architecture
 
 ```
-src/cu.router/
+src/contextunity.router/
 ├── modules/                             ← Capability modules
 │   ├── models/
 │   │   ├── registry.py                  ← LLM provider registry, BUILTIN_LLMS
@@ -143,18 +143,18 @@ All modules follow the 400-Line Code Scale standard:
 
 ## Integration with ContextUnity
 
-cu.router is the orchestration hub that connects all ContextUnity services:
+contextunity.router is the orchestration hub that connects all ContextUnity services:
 
 | Service | Role | How Router Uses It |
 |---------|------|-------------------|
-| **cu.core** | Shared types, ContextUnit, gRPC contracts | Types, tokens, protos |
-| **cu.brain** | Knowledge storage and RAG | Search, memory, taxonomy via gRPC |
-| **cu.worker** | Background task execution | Triggers workflows via Temporal |
-| **cu.commerce** | E-commerce platform | Products, enrichment, matching |
+| **contextunity.core** | Shared types, ContextUnit, gRPC contracts | Types, tokens, protos |
+| **contextunity.brain** | Knowledge storage and RAG | Search, memory, taxonomy via gRPC |
+| **contextunity.worker** | Background task execution | Triggers workflows via Temporal |
+| **contextunity.commerce** | E-commerce platform | Products, enrichment, matching |
 
 ### BrainProvider
 
-All memory operations delegate to cu.brain:
+All memory operations delegate to contextunity.brain:
 
 ```python
 from contextunity.router.modules.providers.storage import BrainProvider
@@ -299,8 +299,8 @@ Supplier-to-catalog product linking with RLM support for massive datasets.
 - Output: Matched pairs with confidence scores
 
 **RLM Model Selection**: The matcher uses a project-scoped model configured at registration time
-in the `contextunity.project.yaml` manifest via `model_secret_ref`. The cu.core SDK automatically
-resolves the secret from the project's environment and syncs it to cu.shield during bootstrap.
+in the `contextunity.project.yaml` manifest via `model_secret_ref`. The contextunity.core SDK automatically
+resolves the secret from the project's environment and syncs it to contextunity.shield during bootstrap.
 Router resolves the key at runtime via `shield_get_secret()`. If Shield is unavailable,
 the secret is passed inline within the execution bundle.
 
@@ -501,7 +501,7 @@ Projects sync their keys to Shield during `RegisterTools`. Router never stores k
 
 ## Plugin Architecture
 
-cu.router supports a manifest-based plugin system for extending functionality without modifying core code.
+contextunity.router supports a manifest-based plugin system for extending functionality without modifying core code.
 
 ### Plugin Structure
 
@@ -522,7 +522,7 @@ version: 1.0.0
 description: Custom enrichment tools for product data
 author: Acme Corp
 requires:
-  cu.router: ">=0.9.0"
+  contextunity.router: ">=0.9.0"
 capabilities:
   - tools
   - graphs
@@ -586,13 +586,13 @@ See `CONTRIBUTING.md` for complete Golden Paths:
 
 ```bash
 # Run as API server
-cu.router serve --host 0.0.0.0 --port 8000
+contextunity.router serve --host 0.0.0.0 --port 8000
 
 # Run specific agent
-cu.router run gardener --input products.json
+contextunity.router run gardener --input products.json
 
 # Check configuration
-cu.router config show
+contextunity.router config show
 ```
 
 ---
@@ -608,7 +608,7 @@ uv run pytest -m unit
 uv run pytest -m integration
 
 # With coverage
-uv run pytest --cov=cu.router
+uv run pytest --cov=contextunity.router
 ```
 
 ---
@@ -642,7 +642,7 @@ uv run pytest --cov=cu.router
 | `core/plugins.py` | Plugin manifest, context, loading |
 | `core/config/main.py` | Configuration management |
 | `core/config/security.py` | Security policies, default permissions |
-| `core/agent_config_cache.py` | Agent permission cache (TTL, cu.view) |
+| `core/agent_config_cache.py` | Agent permission cache (TTL, contextunity.view) |
 | `cortex/runners/chat.py` | RAG entry points (invoke/stream) |
 | `service/stream_executors.py` | StreamExecutorManager — bidi stream routing |
 | `service/tool_factory.py` | Dynamic tool creation (stream-only) |
@@ -684,7 +684,7 @@ profile = await cache.get_agent_permissions("my-agent", default_permissions=(...
 
 ### Permission Profiles (from contextunity.core)
 
-Predefined profiles in `cu.core.permissions.PROJECT_PROFILES`:
+Predefined profiles in `contextunity.core.permissions.PROJECT_PROFILES`:
 
 | Profile | Permissions |
 |---------|-------------|
@@ -702,7 +702,7 @@ Graph permissions are **manifest-driven**: each project gets `graph:{template}` 
 
 - REST and gRPC dispatcher surfaces must expose equivalent security controls.
 - Tool-level allow/deny lists are enforced by a graph-level guard prior to tool execution.
-- The `security_guard_node` uses `has_tool_access()` from `cu.core.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
+- The `security_guard_node` uses `has_tool_access()` from `contextunity.core.permissions` for token-based enforcement, falling back to `allowed_tools`/`denied_tools` state lists.
 - `extract_tool_names(token.permissions)` pre-populates `allowed_tools` from the token at state initialization.
 - `check_tool_scope()` classifies tool risk: `SAFE` → auto-execute, `CONFIRM` → HITL interrupt, `DENY` → block.
 - HITL mechanism: when a `ToolRisk.CONFIRM` tool is invoked, `securityц_guard_node` pauses the graph via `langgraph.types.interrupt()` and waits for human approval (`hitl_approved`).
@@ -711,13 +711,13 @@ Graph permissions are **manifest-driven**: each project gets `graph:{template}` 
 
 ### AI Firewall (Shield) Inline Checks (Enterprise / Pro)
 
-Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **cu.shield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
+Before the Router executes any LangGraph (Agent or Dispatcher), the user's input is sent to the **contextunity.shield microservice (Enterprise/Pro version)** via a gRPC `Scan` call (`shield_check.py`). 
 This allows the ecosystem to securely scan for Prompt Injection, Jailbreaks, and PII without loading validators into the Router memory space. 
 *Note: In the Open Source version (when `CU_SHIELD_GRPC_URL` is unset), the Router fails-open and skips these enterprise firewall checks completely.*
 
 **SPOT Authentication**: The Router implements the **Token as Single Point of Truth (SPOT)** pattern when calling Shield. Instead of making the gRPC `Scan` call under a generic "Router" service token, the Router **propagates the end-user's token** as `authorization: Bearer <token_string>` directly to Shield structure context (`_shield_metadata()`). 
 
-**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `cu.core.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
+**Permission Inheritance**: Because Shield strictly enforces authorization via interceptors (`RPC_PERMISSION_MAP["Scan"] = Permissions.SHIELD_CHECK`), end users need the `shield:check` permission to be scanned. This is handled automatically through `contextunity.core.permissions.inheritance` — any token possessing `router:execute` implicitly inherits `shield:check`, allowing self-service security scanning without friction.
 
 ### Token as Single Point of Truth (SPOT)
 
@@ -785,9 +785,9 @@ This eliminates token-payload conflicts and prevents privilege escalation via pa
 
 ## Links
 
-- **Documentation**: https://cu.router.dev
-- **Repository**: https://github.com/ContextUnity/cu.router
-- **API Reference**: https://cu.router.dev/reference/
+- **Documentation**: https://contextunity.router.dev
+- **Repository**: https://github.com/ContextUnity/contextunity.router
+- **API Reference**: https://contextunity.router.dev/reference/
 
 ---
 
@@ -796,7 +796,7 @@ This eliminates token-payload conflicts and prevents privilege escalation via pa
 
 ---
 
-## Component Docs: services/router/src/cu.router/cortex/README.md
+## Component Docs: services/router/src/contextunity.router/cortex/README.md
 
 # Brain (LangGraph) pipeline
 
@@ -804,11 +804,11 @@ This package contains the shared agent “cortex” used by both the web UI and 
 
 The cortex is implemented as a LangGraph `StateGraph`:
 
-- **Graph wiring**: `cu.router/cortex/graphs/brain.py` (central router) and `cu.router/cortex/graphs/rag_retrieval.py` (RAG retrieval graph)
-- **Nodes (graph steps)**: `cu.router/cortex/nodes/`
-- **Runners (host entrypoints)**: `cu.router/cortex/runners/` (stream/invoke helpers)
-- **State schema**: `cu.router/cortex/state.py`
-- **Generic prompts (cortex-owned)**: `cu.router/cortex/prompting/`
+- **Graph wiring**: `contextunity.router/cortex/graphs/brain.py` (central router) and `contextunity.router/cortex/graphs/rag_retrieval.py` (RAG retrieval graph)
+- **Nodes (graph steps)**: `contextunity.router/cortex/nodes/`
+- **Runners (host entrypoints)**: `contextunity.router/cortex/runners/` (stream/invoke helpers)
+- **State schema**: `contextunity.router/cortex/state.py`
+- **Generic prompts (cortex-owned)**: `contextunity.router/cortex/prompting/`
 
 ## Ingestion graphs (dynamic recipes)
 
@@ -987,15 +987,15 @@ This is logged even when `DEBUG_WEB_SEARCH=0`.
 
 ---
 
-## Component Docs: services/router/src/cu.router/cortex/graphs/README.md
+## Component Docs: services/router/src/contextunity.router/cortex/graphs/README.md
 
 # Cortex Graphs
 
 This directory contains **graph definitions** (topology and wiring).
 
 Business logic lives in:
-- `cu.router/cortex/steps/` (pure-ish step functions)
-- `cu.router/modules/` (capabilities: providers/connectors/transformers)
+- `contextunity.router/cortex/steps/` (pure-ish step functions)
+- `contextunity.router/modules/` (capabilities: providers/connectors/transformers)
 
 ## Structure
 
@@ -1097,7 +1097,7 @@ router.graph = "my_custom"
 
 ---
 
-## Component Docs: services/router/src/cu.router/modules/models/README.md
+## Component Docs: services/router/src/contextunity.router/modules/models/README.md
 
 # Models (Multimodal LLMs + Embeddings)
 
@@ -1176,13 +1176,13 @@ model = model_registry.get_llm_with_fallback(
 | Provider | Key Pattern | Modalities | Notes |
 |----------|-------------|------------|-------|
 | **Vertex AI** | `vertex/*` | Text + Image + Audio + Video | Default, requires GCP credentials. Gemini 1.5/2.5 models are multimodal. |
-| **OpenAI** | `openai/*` | Text + Image + Audio (ASR) | Requires `cu.router[models-openai]` + `OPENAI_API_KEY`. ASR via Whisper. |
-| **Anthropic** | `anthropic/*` | Text + Image | Requires `cu.router[models-anthropic]` + `ANTHROPIC_API_KEY`. Claude supports images natively. |
-| **OpenRouter** | `openrouter/*` | Text + Image | Requires `cu.router[models-openai]` + `OPENROUTER_API_KEY`. Model-dependent capabilities. |
-| **Groq** | `groq/*` | Text + Image + Audio (ASR) | Requires `cu.router[models-openai]` + `GROQ_API_KEY`. Ultra-fast Whisper ASR. |
-| **RunPod** | `runpod/*` | Text + Image | Requires `cu.router[models-openai]`. OpenAI-compatible chat; custom workers can do more. |
-| **HF Hub (Remote)** | `hf-hub/*` | Text + Image + Audio (task-dependent) | Requires `cu.router[models-hf-hub]`. Depends on task: ASR, VQA, image-to-text. |
-| **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `cu.router[models-openai]`. Vision models support images. |
+| **OpenAI** | `openai/*` | Text + Image + Audio (ASR) | Requires `contextunity.router[models-openai]` + `OPENAI_API_KEY`. ASR via Whisper. |
+| **Anthropic** | `anthropic/*` | Text + Image | Requires `contextunity.router[models-anthropic]` + `ANTHROPIC_API_KEY`. Claude supports images natively. |
+| **OpenRouter** | `openrouter/*` | Text + Image | Requires `contextunity.router[models-openai]` + `OPENROUTER_API_KEY`. Model-dependent capabilities. |
+| **Groq** | `groq/*` | Text + Image + Audio (ASR) | Requires `contextunity.router[models-openai]` + `GROQ_API_KEY`. Ultra-fast Whisper ASR. |
+| **RunPod** | `runpod/*` | Text + Image | Requires `contextunity.router[models-openai]`. OpenAI-compatible chat; custom workers can do more. |
+| **HF Hub (Remote)** | `hf-hub/*` | Text + Image + Audio (task-dependent) | Requires `contextunity.router[models-hf-hub]`. Depends on task: ASR, VQA, image-to-text. |
+| **Local (vLLM/Ollama)** | `local/*`, `local-vllm/*` | Text + Image | Requires `contextunity.router[models-openai]`. Vision models support images. |
 | **HuggingFace Transformers** | `hf/*` | Task-dependent (Text/Image/Audio) | Local inference. Task controls modality: text-gen, ASR, image-classification. |
 | **RLM (Recursive)** | `rlm/*` | Text | Wraps any LLM with recursive REPL. For massive contexts (50k+ items). Requires `pip install rlm`. |
 
@@ -1191,7 +1191,7 @@ model = model_registry.get_llm_with_fallback(
 **WARNING:** HuggingFace local inference requires heavy dependencies:
 
 ```bash
-uv add cu.router[hf-transformers]
+uv add contextunity.router[hf-transformers]
 ```
 
 **Limitations:**
@@ -1361,11 +1361,11 @@ Use the test utilities in `tests/unit/` for:
 
 ---
 
-## Component Docs: services/router/src/cu.router/modules/providers/storage/README.md
+## Component Docs: services/router/src/contextunity.router/modules/providers/storage/README.md
 
 # Brain Storage Provider
 
-The Brain provider delegates retrieval and storage operations to the `cu.brain` service. It is the primary way `cu.router` interacts with indexed knowledge.
+The Brain provider delegates retrieval and storage operations to the `contextunity.brain` service. It is the primary way `contextunity.router` interacts with indexed knowledge.
 
 ## Configuration
 
@@ -1379,19 +1379,19 @@ The provider supports two modes of operation, controlled by environment variable
 
 ### Local Mode (`local`)
 
-In this mode, `cu.router` imports `cu.brain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
+In this mode, `contextunity.router` imports `contextunity.brain` as a library and runs the `BrainService` logic within its own process. This is ideal for monolithic deployments or local development where you want to avoid network overhead.
 
 **Requirements**:
--   `cu.brain` must be installed in the same environment.
+-   `contextunity.brain` must be installed in the same environment.
 -   Database credentials must be provided directly to the Router process.
 
 ### gRPC Mode (`grpc`)
 
-In this mode, `cu.router` acts as a client and sends requests to a standalone `cu.brain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
+In this mode, `contextunity.router` acts as a client and sends requests to a standalone `contextunity.brain` service via gRPC. This is ideal for microservices architectures and allows scaling Brain independently from Router.
 
 **Requirements**:
--   `cu.brain` service must be running and accessible at the specified endpoint.
--   Protos must be compiled in `cu.core`.
+-   `contextunity.brain` service must be running and accessible at the specified endpoint.
+-   Protos must be compiled in `contextunity.core`.
 
 ## Usage
 

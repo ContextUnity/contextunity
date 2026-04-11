@@ -2,7 +2,7 @@
 
 ## scope
 
-This roadmap defines reusable `cu.commerce` capabilities that apply across projects.
+This roadmap defines reusable `contextunity.commerce` capabilities that apply across projects.
 
 ## phase 1: core data model
 

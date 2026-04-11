@@ -6,13 +6,13 @@ Canonical mapping from `cu` (and related repos) to `contextunity` and `cu-projec
 
 | cu (root) | contextunity |
 |-----------|--------------|
-| `cu.core/` | `services/core/` |
-| `cu.brain/` | `services/brain/` |
-| `cu.router/` | `services/router/` |
-| `cu.worker/` | `services/worker/` |
-| `cu.commerce/` | `packages/commerce/` |
-| `cu.view/` | `services/view/` |
-| `cu.shield/` | `services/shield/` |
+| `contextunity.core/` | `services/core/` |
+| `contextunity.brain/` | `services/brain/` |
+| `contextunity.router/` | `services/router/` |
+| `contextunity.worker/` | `services/worker/` |
+| `contextunity.commerce/` | `packages/commerce/` |
+| `contextunity.view/` | `services/view/` |
+| `contextunity.shield/` | `services/shield/` |
 | `cu.spatial/` | `services/spatial/` |
 | `cu.workshop/` | `services/workshop/` |
 | `cu.zero/` | `services/zero/` (stub in cu) |

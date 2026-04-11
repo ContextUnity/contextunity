@@ -92,7 +92,7 @@ src/
 
 ## Agent Model
 
-Agent configurations stored in cu.view's Django DB:
+Agent configurations stored in contextunity.view's Django DB:
 
 ```python
 class Agent(models.Model):
@@ -195,7 +195,7 @@ uv run python -m contextunity.mcp.server --sse --port 8101
 Django-based web interface at `http://localhost:8000/dashboard/`:
 
 - **Homepage** — Overview with key metrics
-- **Traces** — Browse and search agent execution traces. Features a recently overhauled UI for hierarchical tracing (nested steps), precise tracking of LLM usage and execution costs (integrating cu.router's AutoTracer output), KPI panels, memory usage, and Langfuse links
+- **Traces** — Browse and search agent execution traces. Features a recently overhauled UI for hierarchical tracing (nested steps), precise tracking of LLM usage and execution costs (integrating contextunity.router's AutoTracer output), KPI panels, memory usage, and Langfuse links
 - **Agents** — View and manage agent configurations, permissions, tool policies
 - **Memory** — Browse episodic and entity memory across tenants
 - **Events** — System event log with detail views

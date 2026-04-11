@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Encapsulated Security Context** for `cu.router` RAG package. Decouples host authentication (JWT/OAuth) from internal agent authorization (ContextToken).
+**Encapsulated Security Context** for `contextunity.router` RAG package. Decouples host authentication (JWT/OAuth) from internal agent authorization (ContextToken).
 
 **Architecture**:
 - **Host Layer**: Standard authentication (BFF, Cookies, JWT, OAuth)
@@ -16,12 +16,12 @@
 ## Architecture Flow
 
 ```
-User → Host (authenticate) → cu.router (mint token) → Orchestrator (attenuate) → Agent (verify policy)
+User → Host (authenticate) → contextunity.router (mint token) → Orchestrator (attenuate) → Agent (verify policy)
 ```
 
 **Sequence**:
 1. Host authenticates user, extracts context `{user_id, role, permissions}`
-2. Host calls `cu.router.process(query, user_ctx=context)`
+2. Host calls `contextunity.router.process(query, user_ctx=context)`
 3. Entry point mints root ContextToken (signed with private key)
 4. Orchestrator attenuates token for sub-agents (restricts permissions, adds TTL)
 5. Agents verify token policies and ContextUnit.security scopes before executing tools
@@ -34,7 +34,7 @@ User → Host (authenticate) → cu.router (mint token) → Orchestrator (attenu
 ### Host Application (`apps/api`)
 - Authenticate user (JWT/OAuth/Sessions)
 - Extract user context from authenticated session
-- Pass `user_ctx` dict to cu.router
+- Pass `user_ctx` dict to contextunity.router
 - Provide a signing capability for Biscuit root tokens (see **Key Management** below)
 
 ### Contextrouter Package
@@ -52,15 +52,15 @@ User → Host (authenticate) → cu.router (mint token) → Orchestrator (attenu
 
 **Dependencies**:
 ```toml
-# packages/cu.router/pyproject.toml
+# packages/contextunity.router/pyproject.toml
 dependencies = [
     "biscuit-auth>=0.5.0",  # Python Biscuit (Rust bindings)
 ]
 ```
 
 **Key Components**:
-- `cu.router/security/token_builder.py` - High-level Python API (abstracts Datalog)
-- `cu.router/security/policies.py` - Datalog policy definitions
+- `contextunity.router/security/token_builder.py` - High-level Python API (abstracts Datalog)
+- `contextunity.router/security/policies.py` - Datalog policy definitions
 - Update `invoke_agent()` and `stream_agent()` to mint tokens
 - Update orchestrator to attenuate tokens for agents
 
@@ -86,10 +86,10 @@ token = root_token.restrict(
 )
 
 # Zero-config for development
-rag = cu.router()  # Auto-generates ephemeral key
+rag = contextunity.router()  # Auto-generates ephemeral key
 
 # Production
-rag = cu.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
+rag = contextunity.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
 ```
 
 ### Phase 2: Developer Experience
@@ -98,7 +98,7 @@ rag = cu.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
 - Fluent interface: `token.restrict()`, `token.allow_operation()`, `token.set_ttl()`
 - Type hints and validation
 - Translates to Datalog internally
-- File: `cu.router/security/token_builder.py`
+- File: `contextunity.router/security/token_builder.py`
 
 **Zero-Config Mode**:
 - Auto-generate Ed25519 key if `private_key=None`
@@ -138,7 +138,7 @@ rag = cu.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
 **Host Application Changes** (`apps/api`):
 1. Implement JWT authentication (replace `X-Username` header)
 2. Extract user context: `{id, role, permissions, tenant_id}`
-3. Pass context to cu.router: `invoke_agent(..., user_ctx=context)`
+3. Pass context to contextunity.router: `invoke_agent(..., user_ctx=context)`
 4. Provide private key during initialization
 
 **Integration Recipes**:
@@ -193,7 +193,7 @@ rag = cu.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
 
 **Phase 2**: Context Passing
 - Extract user context from JWT
-- Pass `user_ctx` to cu.router
+- Pass `user_ctx` to contextunity.router
 - Maintain backward compatibility
 
 **Phase 3**: Biscuit Integration
@@ -219,8 +219,8 @@ rag = cu.router(private_key=os.getenv("CU_ROUTER_PRIVATE_KEY"))
 
 **Core Infrastructure**:
 - [ ] Add `biscuit-auth` dependency
-- [ ] Create `cu.router/security/token_builder.py` (high-level API)
-- [ ] Create `cu.router/security/policies.py` (Datalog definitions)
+- [ ] Create `contextunity.router/security/token_builder.py` (high-level API)
+- [ ] Create `contextunity.router/security/policies.py` (Datalog definitions)
 - [ ] Update `invoke_agent()` to mint root token
 - [ ] Update `stream_agent()` to mint root token
 - [ ] Update orchestrator to attenuate tokens

@@ -241,7 +241,7 @@ LoadCredentialEncrypted=shield_master_key:/etc/credstore.encrypted/shield_shield
 LoadCredentialEncrypted=shield_encryption_key:/etc/credstore.encrypted/shield_shield_encryption_key
 ```
 
-Config loading uses `_read_credential()` from `cu.core` — checks `CREDENTIALS_DIRECTORY` first, falls back to `.env`. No code changes needed.
+Config loading uses `_read_credential()` from `contextunity.core` — checks `CREDENTIALS_DIRECTORY` first, falls back to `.env`. No code changes needed.
 
 ## Testing
 

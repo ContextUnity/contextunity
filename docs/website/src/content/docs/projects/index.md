@@ -9,7 +9,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (you
 
 - **Projects** live outside the monorepo (e.g. `~/Projects/cu-projects/`)
 - **Integration** is via `contextunity.project.yaml` manifest + gRPC
-- **Never** import service internals (`cu.router`, `cu.brain`) — use the SDK
+- **Never** import service internals (`contextunity.router`, `contextunity.brain`) — use the SDK
 
 ## Quick Start
 
@@ -70,7 +70,7 @@ bootstrap_standalone()
 ```bash
 REDIS_URL=redis://localhost:6379/0
 REDIS_SECRET_KEY=your-encryption-key
-CU_PROJECT_SECRET=<generate with: python -m cu.core.cli.mint hmac>
+CU_PROJECT_SECRET=<generate with: python -m contextunity.core.cli.mint hmac>
 # Optional override for gRPC endpoints
 # CU_ROUTER_GRPC_URL=localhost:50050
 ```
@@ -85,6 +85,6 @@ See [Security Integration](/core/security/) for details.
 
 ## Full Reference
 
-- **Manifest schema** — `packages/core/src/cu.core/manifest/models.py`
-- **Golden example** — `packages/core/src/cu.core/manifest/examples/`
+- **Manifest schema** — `packages/core/src/contextunity.core/manifest/models.py`
+- **Golden example** — `packages/core/src/contextunity.core/manifest/examples/`
 - **Root docs** — `docs/projects.md` (in repo) — full integration guide

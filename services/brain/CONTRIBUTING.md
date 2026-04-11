@@ -1,11 +1,11 @@
-# Contributing to cu.brain
+# Contributing to contextunity.brain
 
-Thanks for contributing to **cu.brain** — the Knowledge Storage and RAG Service of the [ContextUnity](https://github.com/ContextUnity) ecosystem.
+Thanks for contributing to **contextunity.brain** — the Knowledge Storage and RAG Service of the [ContextUnity](https://github.com/ContextUnity) ecosystem.
 
 ## Development Setup
 
 ```bash
-cd cu.brain
+cd contextunity.brain
 uv sync --dev
 
 # If you work on ingestion code:
@@ -36,10 +36,10 @@ uv run pytest -q
 
 ## Architecture Overview
 
-cu.brain is a **gRPC service** for knowledge storage and retrieval. Key components:
+contextunity.brain is a **gRPC service** for knowledge storage and retrieval. Key components:
 
 ```
-src/cu.brain/
+src/contextunity.brain/
 ├── service/           # Modular gRPC service
 │   ├── brain_service.py  # Main service class (mixins)
 │   ├── server.py         # Server entry point
@@ -70,25 +70,25 @@ src/cu.brain/
 
 ### 2. Adding a New gRPC Method
 
-⚠️ **gRPC methods are defined in cu.core**. Follow this order:
+⚠️ **gRPC methods are defined in contextunity.core**. Follow this order:
 
-1. **Update proto** in [cu.core](https://github.com/ContextUnity/cu.core):
+1. **Update proto** in [contextunity.core](https://github.com/ContextUnity/contextunity.core):
    - Edit `protos/brain.proto`
    - Add request/response messages
    - Add method to `BrainService`
 
 2. **Regenerate stubs**:
    ```bash
-   cd cu.core
+   cd contextunity.core
    uv run python scripts/gen_protos.py
    ```
 
-3. **Bump cu.core version** and commit
+3. **Bump contextunity.core version** and commit
 
-4. **Update cu.brain dependency**:
+4. **Update contextunity.brain dependency**:
    ```bash
-   cd cu.brain
-   uv sync  # pulls new cu.core
+   cd contextunity.brain
+   uv sync  # pulls new contextunity.core
    ```
 
 5. **Implement the method** in `service.py`:
@@ -118,7 +118,7 @@ src/cu.brain/
 
 ## ContextUnit Protocol
 
-All data passing through cu.brain uses `ContextUnit` from [cu.core](https://github.com/ContextUnity/cu.core):
+All data passing through contextunity.brain uses `ContextUnit` from [contextunity.core](https://github.com/ContextUnity/contextunity.core):
 
 - **Provenance tracking**: Always append to `unit.provenance` when transforming data
 - **Security scopes**: Use `ContextToken` for authorization
@@ -173,5 +173,5 @@ unit = ContextUnit(
 
 ## Questions?
 
-- Check [cu.brain.dev](https://cu.brain.dev) for documentation
-- Open an issue on [GitHub](https://github.com/ContextUnity/cu.brain)
+- Check [contextunity.brain.dev](https://contextunity.brain.dev) for documentation
+- Open an issue on [GitHub](https://github.com/ContextUnity/contextunity.brain)
