@@ -63,8 +63,10 @@ def traces_search(request):
         t["tokens_detail"] = f"{inp:,} in / {out:,} out" if total and (inp or out) else ""
 
         # Cost estimation
-        est = brain_db.estimate_trace_cost(t)
-        t["cost_usd"] = f"{est:.6f}" if est > 0 else ""
+        cost = float(tu.get("total_cost") or 0.0)
+        if cost <= 0:
+            cost = brain_db.estimate_trace_cost(t)
+        t["cost_usd"] = f"{cost:.6f}"
 
         t["model_key"] = model_key
         t["platform"] = meta.get("platform", "")

@@ -131,6 +131,27 @@ def get_analytics_summary() -> DbAnalyticsDict:
             )
             traces_with_security_events = cur.fetchone()[0]
 
+            # Total cost
+            cur.execute(
+                """
+                SELECT
+                    COALESCE(SUM((token_usage->>'total_cost')::numeric), 0)
+                FROM brain.agent_traces
+                """
+            )
+            total_cost = float(cur.fetchone()[0])
+
+            # Cost in last 24h
+            cur.execute(
+                """
+                SELECT
+                    COALESCE(SUM((token_usage->>'total_cost')::numeric), 0)
+                FROM brain.agent_traces
+                WHERE created_at > now() - interval '1 day'
+                """
+            )
+            cost_24h_total = float(cur.fetchone()[0])
+
             return {
                 "total_traces": total_traces,
                 "traces_24h": traces_24h,
@@ -148,6 +169,8 @@ def get_analytics_summary() -> DbAnalyticsDict:
                 "tool_usage": tool_usage,
                 "traces_per_hour": traces_per_hour,
                 "security_event_count": traces_with_security_events,
+                "total_cost": total_cost,
+                "cost_24h_total": cost_24h_total,
             }
     except Exception as e:
         logger.warning("Failed to get analytics summary: %s", e)
@@ -168,4 +191,6 @@ def get_analytics_summary() -> DbAnalyticsDict:
             "tool_usage": {},
             "traces_per_hour": [],
             "security_event_count": 0,
+            "total_cost": 0.0,
+            "cost_24h_total": 0.0,
         }

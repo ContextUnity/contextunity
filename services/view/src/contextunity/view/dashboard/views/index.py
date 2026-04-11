@@ -5,13 +5,13 @@ Reads data directly from Brain's PostgreSQL schema.
 
 import json
 
-from contextunity.core import get_context_unit_logger
+from contextunity.core import get_contextunit_logger
 from django.shortcuts import render
 
 from contextunity.view.data import brain_db
 from contextunity.view.models import Agent
 
-logger = get_context_unit_logger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def index(request):
@@ -38,7 +38,20 @@ def index(request):
             active_agents = Agent.objects.filter(status="active").count()
             logger.info("Auto-synced %d agents from Brain traces", synced)
 
-    services = {}
+    from contextunity.core.discovery import discover_services, get_registered_projects
+
+    services_state = {}
+    expected_services = ["brain", "router", "worker", "shield", "zero"]
+    for svc in expected_services:
+        try:
+            services_state[svc] = discover_services(svc)
+        except Exception:
+            services_state[svc] = []
+
+    try:
+        registered_projects = get_registered_projects()
+    except Exception:
+        registered_projects = []
 
     # Per-agent trace breakdown
     agent_trace_breakdown = trace_stats.get("by_agent", {})
@@ -61,13 +74,16 @@ def index(request):
         "p95_timing_ms": analytics.get("p95_timing_ms", 0),
         "total_tokens": analytics.get("total_tokens", 0),
         "tokens_24h_total": analytics.get("tokens_24h_total", 0),
+        "total_cost": f"{analytics.get('total_cost', 0):.4f}",
+        "cost_24h_total": f"{analytics.get('cost_24h_total', 0):.4f}",
         "unique_sessions": analytics.get("unique_sessions", 0),
         "unique_users": analytics.get("unique_users", 0),
         "tool_usage": analytics.get("tool_usage", {}),
         "traces_per_hour_json": traces_per_hour_json,
         "security_event_count": analytics.get("security_event_count", 0),
         # Breakdowns
-        "services": services,
+        "services_state": services_state,
+        "registered_projects": registered_projects,
         "trace_by_agent": agent_trace_breakdown,
         "trace_by_graph": trace_stats.get("by_graph", {}),
         "knowledge_by_kind": knowledge_stats.get("by_kind", {}),

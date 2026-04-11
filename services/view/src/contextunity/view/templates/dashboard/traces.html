@@ -84,7 +84,6 @@
                 <th>Agent</th>
                 <th>Graph</th>
                 <th>Env</th>
-                <th>Model</th>
                 <th style="text-align:right">Tools</th>
                 <th style="text-align:right">Tokens</th>
                 <th style="text-align:right">Cost</th>
@@ -110,13 +109,6 @@
                     <span style="color:var(--cm-muted)">—</span>
                     {% endif %}
                 </td>
-                <td>
-                    {% if trace.model_key %}
-                    <span class="cu-badge cu-badge-cyan" style="font-size:0.68rem">{{trace.model_key}}</span>
-                    {% else %}
-                    <span style="color:var(--cm-muted)">—</span>
-                    {% endif %}
-                </td>
                 <td style="text-align:right">
                     {% if trace.tool_count %}
                     <span class="cu-badge cu-badge-slate" title="{{trace.tool_summary}}">{{trace.tool_count}}</span>
@@ -135,7 +127,7 @@
                     {% if trace.cost_usd %}
                     <span style="color:var(--cm-success)">${{trace.cost_usd}}</span>
                     {% else %}
-                    <span style="color:var(--cm-muted)">—</span>
+                    <span style="color:var(--cm-muted)">$0.000000</span>
                     {% endif %}
                 </td>
                 <td style="text-align:right">
