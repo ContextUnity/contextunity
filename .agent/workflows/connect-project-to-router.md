@@ -1,10 +1,10 @@
 ---
-description: How to connect a new or existing project to cu.router (Consumer or Provider mode)
+description: How to connect a new or existing project to ContextRouter (Consumer or Provider mode)
 ---
 
-# Connect Project to cu.router
+# Connect Project to ContextRouter
 
-This workflow describes how to connect a Python project to **cu.router**, the central orchestration engine of ContextUnity. Based on the modern 2026 manifest-driven architecture.
+This workflow describes how to connect a Python project to **ContextRouter**, the central orchestration engine of ContextUnity. Based on the modern 2026 manifest-driven architecture.
 
 ## Modes of Integration
 
@@ -14,25 +14,25 @@ This workflow describes how to connect a Python project to **cu.router**, the ce
 ## Prerequisites
 
 ```bash
-uv add cu.core grpcio protobuf
+uv add contextunity.core grpcio protobuf
 ```
 
 For AI/chat extras (optional, brings in the full SDK transport):
 ```bash
-uv add cu.core --optional ai
+uv add contextunity.core --optional ai
 ```
 
 ## 1. Architecture & Flow
 
 ```
 ┌──────────────────┐     gRPC RegisterManifest   ┌──────────────────┐
-│  Your Project    │───────────────────────────→ │ cu.router     │ (AI dispatch)
+│  Your Project    │───────────────────────────→ │ ContextRouter    │ (AI dispatch)
 │  (Django / CLI)  │                             │ - graph execution │
 │                  │     BiDi ToolExecutorStream │ - tool routing    │
-│ cu.core SDK  │←──────────────────────────→ │                   │
-│                  │                             │ cu.brain      │ (traces)
-│ One call:        │                             │ cu.shield     │ (secrets)
-│ register_and_start()                           │ cu.zero       │ (PII)
+│ ContextCore SDK  │←──────────────────────────→ │                   │
+│                  │                             │ ContextBrain      │ (traces)
+│ One call:        │                             │ ContextShield     │ (secrets)
+│ register_and_start()                           │ ContextZero       │ (PII)
 └──────────────────┘                             └──────────────────┘
 ```
 
@@ -158,6 +158,107 @@ def analyze_data(user_query: str):
             payload={"messages": [{"role": "user", "content": user_query}]}
         )
         return result.payload["messages"][-1]["content"]
+```
+
+## 6. Project Type Architectures
+
+### Type A: Django Web App (like CONTEXTMED)
+
+```
+cu-projects/my_project/
+├── contextunity.project.yaml   # ← Source of truth for integration
+├── src/
+│   ├── my_project/             # Django project package
+│   ├── chat/                   # AI chat app
+│   │   ├── apps.py             # register_and_start() here (AppConfig.ready)
+│   │   ├── views.py            # Dispatch endpoint
+│   │   └── tools.py            # @federated_tool definitions
+│   └── manage.py
+├── pyproject.toml
+└── example.env
+```
+
+### Type B: Standalone Agent (CLI / Temporal worker)
+
+```
+cu-projects/my_agent/
+├── contextunity.project.yaml
+├── src/my_agent/
+│   ├── __init__.py
+│   ├── __main__.py           # bootstrap_standalone() in main()
+│   └── tools.py              # @federated_tool definitions
+├── pyproject.toml
+└── example.env
+```
+
+## 7. Configuration & Packages
+
+### pyproject.toml
+```toml
+[project]
+name = "my_project"
+dependencies = [
+    # your dependencies
+]
+
+[project.optional-dependencies]
+ai = [
+    "contextunity.core",    # ContextUnity kernel — gRPC stubs + SDK
+]
+
+[tool.uv.sources]
+# Local monorepo linking for development
+contextunity.core = { path = "../../contextunity/packages/core", editable = true }
+```
+
+### example.env
+```bash
+# ── ContextUnity SDK Config ──────────────────────────────────────
+CU_PROJECT_SECRET=your_32_byte_base64_secret_here
+CU_ROUTER_GRPC_URL=localhost:50050
+CU_SHIELD_GRPC_URL=localhost:50054
+CU_BRAIN_GRPC_URL=localhost:50051
+
+# ── LLM API Keys (resolved from env → Shield or inline) ─────────
+# These env var names must match model_secret_ref in the manifest
+MY_PLANNER_KEY=sk-...
+```
+
+## What register_and_start() Does
+
+1. Accepts `ProjectBootstrapConfig` (validated env config).
+2. Validates service URLs: if manifest says `shield: enabled: true` → `shield_url` required
+3. Reads `contextunity.project.yaml`
+4. Resolves `prompt_ref` automatically by parsing module paths (e.g. `src/chat/prompts.py::PLANNER`)
+5. Resolves `model_secret_ref` via `config.resolve_secrets(manifest)` — validated, not raw os.getenv
+6. Compiles bundle via `ArtifactGenerator` (manifest → flat dict, no env access)
+7. Routes secrets:
+   - **Shield ON**: syncs to Shield via gRPC **before** registration. Fails → CRITICAL, abort.
+   - **Shield OFF**: inline in bundle + WARNING
+8. Sends compiled bundle to Router via `RegisterManifest` gRPC
+9. Opens BiDi `ToolExecutorStream` in background daemon thread
+10. Identifies `@federated_tool` decorators and routes incoming gRPC calls to them natively.
+
+```
+                    ┌─────────────────────────┐
+                    │ contextunity.project.yaml│
+                    │   model_secret_ref:      │
+                    │     MY_PLANNER_KEY       │
+                    └────────────┬─────────────┘
+                                 │
+              ProjectBootstrapConfig.resolve_secrets()
+              reads os.environ["MY_PLANNER_KEY"] → "sk-..."
+                                 │
+                    ┌────────────┴─────────────┐
+                    │                          │
+            Shield ON (prod)           Shield OFF (dev)
+                    │                          │
+          _put_secrets_to_shield()     bundle["secrets"] = {...}
+          gRPC PutSecret to Shield     WARNING in logs
+          bundle has NO secrets        Router stores in memory
+                    │                          │
+           If fails → CRITICAL         ──────────────────────
+           abort bootstrap
 ```
 
 ## Review Checklist for Success

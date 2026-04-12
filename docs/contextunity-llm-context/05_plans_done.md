@@ -3738,7 +3738,7 @@ Canonical mapping from `cu` (and related repos) to `contextunity` and `cu-projec
 
 | cu (root) | contextunity |
 |-----------|--------------|
-| `contextunity.core/` | `services/core/` |
+| `contextunity.core/` | `packages/core/` |
 | `contextunity.brain/` | `services/brain/` |
 | `contextunity.router/` | `services/router/` |
 | `contextunity.worker/` | `services/worker/` |
@@ -4174,7 +4174,7 @@ GRPC_CLIENT_KEY=/etc/contextunity/certs/router/client.key
 
 ## 1. The Problem: "Forgotten Generated Code"
 
-All `.proto` schema definitions live in `services/core/protos/`. When a developer changes these schemas (for example, adding a new field to `BrainService`), they must run the `build_protos.py` script. This script converts the `.proto` files into Python code (`_pb2.py` and `_pb2_grpc.py`).
+All `.proto` schema definitions live in `packages/core/protos/`. When a developer changes these schemas (for example, adding a new field to `BrainService`), they must run the `build_protos.py` script. This script converts the `.proto` files into Python code (`_pb2.py` and `_pb2_grpc.py`).
 
 **The issue:** Standard human error. A developer changes a `.proto` file, commits the change, but *forgets* to run the build script. This creates a situation where the GitHub repository contains the new `.proto` file, but the old, outdated `_pb2.py` Python files. When deployed, the system crashes because the Python code doesn't match the new schema.
 
@@ -11748,7 +11748,7 @@ Every file below must be updated to reflect the new security model.
 
 #### 9.1 Service fulldocs (3 files)
 
-**`services/core/ContextCore-fulldoc.md`:**
+**`packages/core/ContextCore-fulldoc.md`:**
 - L62: `signing.py` description → remove `UnsignedBackend`, add `SessionTokenBackend`
 - L300: backends list → remove `UnsignedBackend`, add session token model
 - L303: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
@@ -11809,7 +11809,7 @@ dichotomy as the core architectural paradigm.
 
 #### 9.3 Service READMEs (2 files)
 
-**`services/core/README.md`:**
+**`packages/core/README.md`:**
 - L57: `signing.py` → update description (remove UnsignedBackend)
 
 **`services/brain/README.md`:**
@@ -14847,9 +14847,9 @@ Below is the technical description of migration phase contents, complexity estim
 
 ### Completion Log
 
-- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `services/core`.
-- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/core`.
-- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
+- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `packages/core`.
+- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `packages/core`.
+- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `packages/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
 - **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
 
 **Highest-risk remaining items:** 
@@ -14937,7 +14937,7 @@ Key files:
 - [packages/commerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/apps.py)
 - [packages/commerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/packages/commerce/src/harvester/registry.py)
 - [packages/commerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/views/products/attributes.py)
-- [services/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/services/core/src/ContextCore/sdk/router_client.py)
+- [packages/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/packages/core/src/ContextCore/sdk/router_client.py)
 
 ## Phase 4: Migrate Existing Projects In A Safe Order
 

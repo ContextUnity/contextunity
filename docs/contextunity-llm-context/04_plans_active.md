@@ -834,6 +834,73 @@ os.environ["EMBEDDER_TYPE"] = "local" # Sentinel for SentenceTransformers invoca
 
 
 # ==========================================================================
+# FILE: docs/plans/cli/mid_sqlite_vec_local_dev.md
+# ==========================================================================
+
+# Local Vector Storage with SQLite-Vec & Postgres Export
+
+A feature implementation plan to add local development vector storage using `sqlite-vec` (replacing the need to always run PostgreSQL + pgvector locally) and a CLI utility to seamlessly export local knowledge bases to a production PostgreSQL database.
+
+## Objective
+1. Make the ContextUnity local developer experience frictionless by enabling vector search natively through SQLite.
+2. Abstract the Brain service's vector logic so it can transparently switch between `pgvector` (production) and `sqlite-vec` (local dev).
+3. Provide a robust Typer CLI tool (`cu brain export-vectors`) to migrate successfully embedded knowledge graphs and vectors from a local developer's machine to the staging/production PostgreSQL cluster.
+
+---
+
+## Architectural Context
+Currently, `ContextBrain` requires PostgreSQL with the `pgvector` extension. To improve the local developer experience, we need to allow falling back to `sqlite-vec` when a development connection string (`sqlite:///`) is provided. This task abstracts `PostgresVectorStore` into a base interface and implements `SqliteVecStore`. 
+
+The `sqlite-vec` library provides a C-extension for SQLite that is highly compatible with the cosine-distance querying we do in Postgres.
+
+---
+
+## Proposed Changes
+
+### Phase 1: Vector Store Abstraction
+Currently, the ContextBrain assumes a PostgreSQL connection string.
+1. **[MODIFY] `services/brain/src/contextunity/brain/config.py`**:
+   - Update database validation to allow `sqlite:///` connection strings without throwing setup errors.
+   - Introduce `VECTOR_BACKEND` config flag (auto-detected from the DSN).
+2. **[NEW] `services/brain/src/contextunity/brain/storage/base.py`**:
+   - Extract a `BaseVectorStore` interface defining the generic methods (`add_embeddings`, `similarity_search`).
+3. **[NEW] `services/brain/src/contextunity/brain/storage/sqlite_vec.py`**:
+   - Implement `SqliteVecStore` utilizing the `sqlite-vec` Python library. It must support the exact same hybrid search/distance metric contracts as `pgvector`.
+4. **[MODIFY] `services/brain/pyproject.toml`**:
+   - Add `sqlite-vec` as a core dependency for the brain service.
+
+### Phase 2: Typer CLI Enhancements (`contextunity.brain.cli`)
+1. **[MODIFY] `services/brain/src/contextunity/brain/cli/server.py` (start command)**:
+   - Handle the case where `POSTGRES_URL` is omitted and automatically spin up the `sqlite-vec` engine into `brain.sqlite3`.
+   - On startup, log clearly: `[Brain] Running in Local Development mode (SQLite-Vec)`.
+
+### Phase 3: Export Utility (`cu brain export-vectors`)
+1. **[NEW] `services/brain/src/contextunity/brain/cli/export.py`**:
+   - Create a new Typer command: `cu brain export-vectors`.
+   - **Arguments**: 
+     - `--target` (DSN to the production Postgres database, required).
+     - `--tenant-id` (Optional, to export a specific tenant's knowledge).
+2. **Execution Flow**:
+   - **Extract**: Connect to the local `sqlite.db` using `sqlite-vec` and fetch all embeddings, metadata payloads, and taxonomy mappings.
+   - **Transform**: Map the SQLite schema into the SQLAlchemy/pgvector models expected by production.
+   - **Load (Batch)**: Use chunked inserts (`bulk_save_objects` or `execute_values`) into the target Postgres database.
+
+---
+
+## Verification Plan
+
+### Automated Tests
+1. **Distance Metric Alignment**: 
+   - A unit test matching `SqliteVecStore` output against `PostgresVectorStore` on an identical dummy dataset. The top-K returned results must match, with the cosine distance score identical up to floating-point tolerance.
+2. **Export Logic**:
+   - A unit test for the `export-vectors` command logic mapping data properly to a mocked SQLAlchemy postgres session.
+
+### Manual Verification
+1. Run `cu brain start` with an empty `.env` and verify the RAG pipeline stores vectors locally in `brain.sqlite3`.
+2. Run `cu brain export-vectors --target postgresql://...` and verify the remote database correctly inserts the embeddings without duplication errors.
+
+
+# ==========================================================================
 # FILE: docs/plans/cli/unified_cli.md
 # ==========================================================================
 
@@ -1978,6 +2045,113 @@ TimeoutStopSec=30
 | File | Title | Status |
 |------|-------|--------|
 | `plans/workshop/high_pipeline_factory_and_compiler.md` | ContextWorkshop: Pipeline Factory & Meta-Compiler | 📋 Planning |
+
+
+# ==========================================================================
+# FILE: docs/plans/router/high_drop_langchain.md
+# ==========================================================================
+
+## Task: Dropping LangChain-Core (Native SDK Migration)
+Date: 2026-04-12
+Status: 📋 Planning
+Complexity: Critical
+Blast Radius: High (ContextRouter, Agents, Tools)
+Scope: ContextRouter
+
+### Context & Architecture
+This task executes the phased removal of the `langchain-core` ecosystem and its provider packages (`langchain-anthropic`, `langchain-google-vertexai`, `langchain-community`), while **RETAINING** `langgraph` as the execution and state machine engine.
+
+By implementing native LLM SDK interactions we gain direct access to latest features (Prompt Caching in Anthropic, Structured Outputs in OpenAI) without waiting for LangChain. We also achieve clean tracebacks and reduce transitive runtime "magic". Generation of `tool_calls` and parsing of streams will now be handled by our Fully Controlled Native Middleware layer, unifying Pydantic states and standard Python functions.
+
+### Pre-flight Checks
+- [ ] Read `services/router/AGENTS.md`
+- [ ] Check `.agent/lessons.md` for LangGraph/LangChain quirks
+- [ ] Identify affected test suites in `services/router/tests/`
+- [ ] Assess structural regression risk across active agent graphs
+
+### Execution Steps (Bite-Sized TDD)
+
+#### Phase 1: Unification of Pydantic Schemas
+**Files:**
+- Create: `services/router/src/contextunity/router/cortex/messages.py`
+- Modify: `services/router/src/contextunity/router/cortex/state.py`
+
+- [ ] **Step 1: Write failing tests for native message schemas**
+  ```python
+  # services/router/tests/cortex/test_messages.py
+  # test standardizing to CustomAIMessage and CustomHumanMessage without langchain_core imports
+  ```
+- [ ] **Step 2: Run test to verify it fails**
+  Run: `uv run --package contextunity-router pytest services/router/tests/cortex/test_messages.py -v`
+- [ ] **Step 3: Implement custom Pydantic schemas**
+  ```python
+  # Implement CustomHumanMessage, CustomAIMessage, CustomToolMessage inheriting strictly from pydantic.BaseModel
+  ```
+- [ ] **Step 4: Rewrite state reducers**
+  ```python
+  # Replace LangChain's 'add_messages' in state.py with native list appending/replacing logic
+  ```
+- [ ] **Step 5: Run linters and tests to verify**
+  Run: `uv run ruff check services/router/src/`
+  Run: `uv run --package contextunity-router pytest services/router/tests/cortex/test_messages.py -v`
+
+#### Phase 2: Native Clients Implementation (LLM Wrappers)
+**Files:**
+- Modify: `services/router/src/contextunity/router/modules/models/llm/anthropic.py`
+- Modify: `services/router/src/contextunity/router/modules/models/llm/openai.py`
+
+- [ ] **Step 6: Implement native Anthropic SDK without langchain**
+  ```python
+  # Remove bind_tools and ChatAnthropic import. Use raw `anthropic` SDK client.
+  ```
+- [ ] **Step 7: Provide message converter**
+  ```python
+  # Write adapter mapping CustomHumanMessage -> [{"role": "user", "content": "..."}]
+  ```
+- [ ] **Step 8: Run tests for models**
+  Run: `uv run --package contextunity-router pytest services/router/tests/models/ -v`
+
+#### Phase 3: Tool Binding & Execution Pipeline
+**Files:**
+- Modify: `services/router/src/contextunity/router/service/tool_factory.py`
+- Modify: `services/router/src/contextunity/router/cortex/nodes/execution.py`
+
+- [ ] **Step 9: Abstract Tool JSON Schema Generator**
+  ```python
+  # Convert standard python callables or Federated tools to OpenAPI valid JSON schema dicts
+  ```
+- [ ] **Step 10: Implement direct ExecutionNode (Replace ToolNode)**
+  ```python
+  # langgraph.prebuilt.ToolNode expects langchain messages. We write an alternative dict-mapping executor.
+  ```
+
+#### Phase 4: Event Streaming Unification
+**Files:**
+- Modify: `services/router/src/contextunity/router/cortex/events.py`
+
+- [ ] **Step 11: Normalizing stream events**
+  ```python
+  # Standardize TextDeltaEvent and ToolCallDeltaEvent emitted by native SDKs to map perfectly to current AGUI expectations, dropping langchain's astream_events structure.
+  ```
+
+#### Phase 5: Dependency Cleanup
+- [ ] **Step 12: Remove packages**
+  Run: `uv remove --package contextunity-router langchain-core langchain-anthropic langchain-google-vertexai langchain-community`
+- [ ] **Step 13: Final monorepo verification**
+  Run: `uv run pytest tests/`
+
+### Risks & Mitigations
+| Risk | Probability | Impact | Mitigation |
+|------|------------|--------|------------|
+| Loss of ToolNode compatibility | High | Critical | Develop a custom, lightweight `ExecutionNode` for dispatching native tool calls. |
+| Streaming format regressions | Medium | High | Replicate the exact event stream payloads currently expected by the frontend UI. Add UI integration tests. |
+| Malformed Tool JSON outputs | Low | Medium | Embed strict `json_repair` within our SDK wrappers to guarantee valid dict injection to the graph. |
+
+### Completion Criteria
+- [ ] All tests pass without any `langchain` references
+- [ ] Linting clean
+- [ ] Docker image size is visibly reduced
+- [ ] User acknowledged summary
 
 
 # ==========================================================================
