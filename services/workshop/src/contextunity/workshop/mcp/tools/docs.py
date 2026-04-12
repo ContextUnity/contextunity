@@ -96,7 +96,7 @@ def register(mcp: FastMCP) -> None:
 
         Args:
             source_path: Relative path from monorepo root
-                         (e.g. "services/brain/cu.brain-fulldoc.md")
+                         (e.g. "services/brain/contextunity.brain-fulldoc.md")
 
         Returns:
             Dict with source_path, chunk_count, chunks (ordered by section).

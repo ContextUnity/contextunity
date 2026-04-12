@@ -1,4 +1,4 @@
-"""Centralized typed dicts describing the read models out of cu.brain."""
+"""Centralized typed dicts describing the read models out of contextunity.brain."""
 
 from __future__ import annotations
 

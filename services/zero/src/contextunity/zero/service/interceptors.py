@@ -1,9 +1,9 @@
-"""gRPC interceptor for cu.zero permission enforcement.
+"""gRPC interceptor for contextunity.zero permission enforcement.
 
 Maps each Zero RPC method to the exact permission required
 and validates the ContextToken carries that permission.
 
-Delegates to ``cu.core.security.ServicePermissionInterceptor``
+Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Zero only owns the RPC_PERMISSION_MAP.
 """
 

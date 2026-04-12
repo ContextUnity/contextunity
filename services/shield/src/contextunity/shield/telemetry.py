@@ -1,4 +1,4 @@
-"""OpenTelemetry integration for cu.shield.
+"""OpenTelemetry integration for contextunity.shield.
 
 Instruments Shield operations (firewall checks, token operations,
 policy decisions) as OTEL spans with security-specific attributes.

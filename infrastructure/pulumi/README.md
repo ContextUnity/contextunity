@@ -93,7 +93,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/site.yml
 | `data` | PostgreSQL + pgvector, Redis, Temporal | Dedicated data container |
 | `services` | Brain, Router, Worker, View | ContextUnity services |
 | `all` | Everything on one container | Dev or small production |
-| `view` | cu.view dashboard only | Separate monitoring |
+| `view` | contextunity.view dashboard only | Separate monitoring |
 
 ## Stack Outputs
 

@@ -12,7 +12,7 @@ from contextunity.core.permissions import Permissions
 
 logger = get_contextunit_logger(__name__)
 # Fail-closed: admin service MUST NOT start without gRPC contracts.
-# Run compile_protos.sh in cu.core to generate.
+# Run compile_protos.sh in contextunity.core to generate.
 from contextunity.core import admin_pb2_grpc, contextunit_pb2  # noqa: E402
 
 from ..data.brain_client import BrainDataClient  # noqa: E402
@@ -92,7 +92,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             service_filter = unit.payload.get("service")
             tenant_id = unit.payload.get("tenant_id")
 
-            # Get agents from local DB (cu.view)
+            # Get agents from local DB (contextunity.view)
             query = Agent.objects.all()
             if service_filter:
                 query = query.filter(service=service_filter)

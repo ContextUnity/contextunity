@@ -115,7 +115,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 # ── Database ──────────────────────────────────────────────────────
-# cu.view shares Brain's PostgreSQL database (read-only for observability).
+# contextunity.view shares Brain's PostgreSQL database (read-only for observability).
 # Priority: BRAIN_DATABASE_URL → DATABASE_URL → SQLite fallback.
 
 _db_url = env("BRAIN_DATABASE_URL", default="") or env("DATABASE_URL")
@@ -264,7 +264,7 @@ def _discover_or_fallback(
     if raw:
         return _parse_static_configs(raw)
 
-    # 2. Redis auto-discovery via cu.core
+    # 2. Redis auto-discovery via contextunity.core
     try:
         from contextunity.core import discover_endpoints
 

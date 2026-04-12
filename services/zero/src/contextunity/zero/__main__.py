@@ -1,7 +1,7 @@
-"""Run cu.zero as a standalone gRPC server.
+"""Run contextunity.zero as a standalone gRPC server.
 
 Usage:
-    python -m cu.zero serve --port 50053
+    python -m contextunity.zero serve --port 50053
 """
 
 from __future__ import annotations

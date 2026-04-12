@@ -10,7 +10,7 @@ from contextunity.view.models import Agent
 
 # ── Known ecosystem agents ────────────────────────────────────────
 AGENTS = [
-    # cu.router agents
+    # contextunity.router agents
     {
         "agent_id": "router:dispatcher",
         "agent_name": "Dispatcher",
@@ -31,7 +31,7 @@ AGENTS = [
         "allowed_tools": ["*"],
         "config": {"graph": "rag_retrieval", "mode": "agent", "reflect": True},
     },
-    # cu.brain agents
+    # contextunity.brain agents
     {
         "agent_id": "brain:knowledge_handler",
         "agent_name": "Knowledge Handler",
@@ -62,7 +62,7 @@ AGENTS = [
         "allowed_tools": [],
         "config": {"layers": ["episodic", "entity", "knowledge"]},
     },
-    # cu.worker agents
+    # contextunity.worker agents
     {
         "agent_id": "worker:temporal_orchestrator",
         "agent_name": "Temporal Orchestrator",
@@ -73,7 +73,7 @@ AGENTS = [
         "allowed_tools": [],
         "config": {},
     },
-    # cu.zero (Privacy)
+    # contextunity.zero (Privacy)
     {
         "agent_id": "zero:privacy_analyzer",
         "agent_name": "Privacy Analyzer",

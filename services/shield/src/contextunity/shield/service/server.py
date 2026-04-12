@@ -10,11 +10,11 @@ logger = get_contextunit_logger(__name__)
 
 
 async def serve(port: int = 50054, max_workers: int = 10):
-    """Start the cu.shield gRPC server."""
+    """Start the contextunity.shield gRPC server."""
     # Load configuration
     config = load_shield_config()
 
-    # Configure logging (cu.core standard)
+    # Configure logging (contextunity.core standard)
     shared_config = load_shared_config_from_env()
     setup_logging(config=shared_config, service_name="contextunity.shield")
 

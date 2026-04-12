@@ -37,7 +37,7 @@ class ServicesResources:
             project=config.project_id,
             location=config.region,
             repository_id=config.artifact_registry_repo,
-            description="Docker repository for cu.router",
+            description="Docker repository for contextunity.router",
             format="DOCKER",
         )
 

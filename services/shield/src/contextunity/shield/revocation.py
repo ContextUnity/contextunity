@@ -3,8 +3,8 @@
 Uses Redis SET for O(1) lookup. Revoked tokens are automatically cleaned up
 after their TTL expires (they'd naturally expire anyway).
 
-This module lives in cu.shield (Pro) because it requires Redis.
-cu.core provides the `revocation_id` field on ContextToken.
+This module lives in contextunity.shield (Pro) because it requires Redis.
+contextunity.core provides the `revocation_id` field on ContextToken.
 
 Usage:
     store = RevocationStore(redis_url="redis://localhost:6379/0")

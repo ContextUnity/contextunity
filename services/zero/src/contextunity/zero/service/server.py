@@ -18,7 +18,7 @@ async def serve(
     config: ZeroConfig | None = None,
     max_workers: int = 10,
 ) -> None:
-    """Start the cu.zero gRPC server.
+    """Start the contextunity.zero gRPC server.
 
     Args:
         port: Port to listen on (default: 50053).

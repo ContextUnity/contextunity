@@ -1,1 +1,1 @@
-"""Data access layer for cu.view."""
+"""Data access layer for contextunity.view."""

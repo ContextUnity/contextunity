@@ -1,6 +1,6 @@
 """Enterprise compliance — security posture validation.
 
-Validates that cu.shield is properly configured for enterprise
+Validates that contextunity.shield is properly configured for enterprise
 compliance requirements. Runs automated checks and produces a report.
 
 Supported standards:
@@ -103,7 +103,7 @@ class ComplianceReport:
 class ComplianceChecker:
     """Automated compliance posture checker.
 
-    Verifies that cu.shield configuration meets the requirements
+    Verifies that contextunity.shield configuration meets the requirements
     of specified compliance standards.
 
     Args:
@@ -186,7 +186,7 @@ class ComplianceChecker:
                 standard=ComplianceStandard.GDPR,
                 description="PII masking/anonymization available",
                 severity=self._check_module_available("contextunity.zero.masking"),
-                remediation="Install cu.zero for PII masking",
+                remediation="Install contextunity.zero for PII masking",
             )
         )
 

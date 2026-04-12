@@ -1,4 +1,4 @@
-"""Centralized schemas and type definitions for cu.zero."""
+"""Centralized schemas and type definitions for contextunity.zero."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any, NotRequired, TypedDict
 
 
 class ZeroState(TypedDict):
-    """State for the cu.zero privacy pipeline graph."""
+    """State for the contextunity.zero privacy pipeline graph."""
 
     # Identity
     session_id: str
@@ -39,7 +39,7 @@ class ZeroState(TypedDict):
 
 
 class ZeroStateUpdate(TypedDict, total=False):
-    """Partial State update for cu.zero graph nodes."""
+    """Partial State update for contextunity.zero graph nodes."""
 
     session_id: str
     tenant_id: str

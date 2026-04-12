@@ -1,12 +1,12 @@
 """contextunity.zero Proxy Service — standalone privacy proxy.
 
-cu.zero runs as an independent service that intercepts LLM calls,
+contextunity.zero runs as an independent service that intercepts LLM calls,
 strips PII, injects personas, and restores PII in responses.
 
 Deployment modes:
 1. HTTP proxy (default) — intercepts REST calls to LLM providers
-2. gRPC sidecar — sits next to cu.router as an interceptor
-3. Library mode — imported directly by cu.router
+2. gRPC sidecar — sits next to contextunity.router as an interceptor
+3. Library mode — imported directly by contextunity.router
 
 This module implements the HTTP proxy mode using a lightweight ASGI server.
 """

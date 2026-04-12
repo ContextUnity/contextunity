@@ -1,4 +1,4 @@
-"""Tests for cu.zero gRPC service."""
+"""Tests for contextunity.zero gRPC service."""
 
 import pytest
 from contextunity.core import contextunit_pb2

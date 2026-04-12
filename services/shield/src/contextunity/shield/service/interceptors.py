@@ -1,9 +1,9 @@
-"""gRPC interceptor for cu.shield permission enforcement.
+"""gRPC interceptor for contextunity.shield permission enforcement.
 
 Maps each Shield RPC method to the required permission and validates
 the ContextToken carries that permission + tenant access.
 
-Delegates to ``cu.core.security.ServicePermissionInterceptor``
+Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Shield only owns the RPC_PERMISSION_MAP.
 """
 

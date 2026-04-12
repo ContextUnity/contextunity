@@ -1,4 +1,4 @@
-"""Default PII entity rules for cu.zero.
+"""Default PII entity rules for contextunity.zero.
 
 Business-agnostic patterns that cover common PII types.
 Projects can override these by passing a custom MaskingConfig

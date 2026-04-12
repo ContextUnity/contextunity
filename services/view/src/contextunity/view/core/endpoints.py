@@ -1,4 +1,4 @@
-"""Centralized service endpoint resolution for cu.view.
+"""Centralized service endpoint resolution for contextunity.view.
 
 All service code must use get_brain_endpoint() instead of settings/os.getenv.
 Endpoints are resolved once at first call (Django settings → Redis → default).

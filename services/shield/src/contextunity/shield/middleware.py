@@ -34,7 +34,7 @@ class MiddlewareConfig:
 
     Attributes:
         shield_enabled: Master toggle for Shield checks.
-        zero_enabled: Master toggle for cu.zero PII masking.
+        zero_enabled: Master toggle for contextunity.zero PII masking.
         pii_detection: Enable PII detection validator.
         rag_validation: Enable RAG context validation.
         fail_open: If True, allow on Shield errors (dev mode).
@@ -68,7 +68,7 @@ class MiddlewareResult:
 
 
 class ShieldMiddleware:
-    """Pre-LLM guard layer for cu.router.
+    """Pre-LLM guard layer for contextunity.router.
 
     Checks:
     1. Prompt injection / jailbreak detection

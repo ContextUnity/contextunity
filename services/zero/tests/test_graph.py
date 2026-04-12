@@ -1,4 +1,4 @@
-"""Tests for cu.zero LangGraph privacy pipeline."""
+"""Tests for contextunity.zero LangGraph privacy pipeline."""
 
 import pytest
 from contextunity.zero.graph import ZeroState, build_zero_graph, compile_zero_graph

@@ -1,6 +1,6 @@
 """Direct Brain DB reader — reads from Brain's ``brain`` schema.
 
-cu.view and Brain share the same PostgreSQL database.
+contextunity.view and Brain share the same PostgreSQL database.
 Django uses ``public`` schema, Brain uses ``brain`` schema.
 This module reads Brain data via Django's DB connection with raw SQL.
 

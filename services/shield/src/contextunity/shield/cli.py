@@ -1,4 +1,4 @@
-"""contextshield — CLI for cu.shield security management.
+"""contextshield — CLI for contextunity.shield security management.
 
 Key generation, token minting, revocation and key rotation operations.
 
@@ -59,7 +59,7 @@ def _get_shield_db():
     from contextunity.shield.db import ShieldDB
 
     config = load_shield_config()
-    db_path = config.shield_db_path or "/opt/cu.shield/data/shield.db"
+    db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
     master_key = config.shield_master_key
 
     if not master_key:
@@ -342,7 +342,7 @@ def rotate_master_key():
 
 @app.command("serve")
 def serve(port: int = typer.Option(50054, help="Port to bind the gRPC service")):
-    """Start the cu.shield gRPC service"""
+    """Start the contextunity.shield gRPC service"""
     import asyncio
 
     from contextunity.shield.service.server import serve as grpc_serve

@@ -1,6 +1,6 @@
 """View Service → Admin token factory.
 
-Provides a single-source ContextToken for all cu.view calls to the
+Provides a single-source ContextToken for all contextunity.view calls to the
 Admin gRPC API (Brain, Worker, etc.). Every AdminClient should use this token.
 
 Usage::
@@ -25,7 +25,7 @@ _PERMISSIONS = (
 
 
 def get_view_admin_token():
-    """Return a cached ContextToken for cu.view → Admin/Brain calls.
+    """Return a cached ContextToken for contextunity.view → Admin/Brain calls.
 
     Grants the minimal set of permissions needed by the View service:
     - brain:read       — read traces, agents, facts for dashboard rendering

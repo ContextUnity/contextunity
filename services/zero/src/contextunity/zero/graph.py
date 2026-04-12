@@ -1,7 +1,7 @@
 """contextunity.zero Privacy Graph — LangGraph subgraph for the privacy pipeline.
 
 This graph can be:
-1. Used as a standalone subgraph in cu.router
+1. Used as a standalone subgraph in contextunity.router
 2. Invoked as a tool by the dispatcher agent
 3. Registered in graph_registry for direct access
 
@@ -136,7 +136,7 @@ async def forward_node(state: ZeroState) -> ZeroStateUpdate:
     """Forward anonymized prompt to LLM (placeholder — actual LLM call is external).
 
     In production, this node either:
-    - Calls the LLM directly (if cu.zero runs as a standalone proxy)
+    - Calls the LLM directly (if contextunity.zero runs as a standalone proxy)
     - Returns the anonymized prompt for the caller to handle (subgraph mode)
     """
     if state.get("error"):
@@ -288,7 +288,7 @@ def _ensure_service():
 
 
 def build_zero_graph() -> StateGraph:
-    """Build the cu.zero privacy pipeline graph.
+    """Build the contextunity.zero privacy pipeline graph.
 
     Graph flow:
         session_init → anonymize → leak_check →
@@ -348,7 +348,7 @@ def build_zero_graph() -> StateGraph:
 
 
 def compile_zero_graph():
-    """Compile and return the cu.zero graph."""
+    """Compile and return the contextunity.zero graph."""
     return build_zero_graph().compile()
 
 

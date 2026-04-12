@@ -22,7 +22,7 @@ def rotate_master_key_db() -> None:
     from contextunity.shield.db import ShieldDB
 
     config = load_shield_config()
-    db_path = config.shield_db_path or "/opt/cu.shield/data/shield.db"
+    db_path = config.shield_db_path or "/opt/contextunity.shield/data/shield.db"
 
     current_env_key = os.getenv("SHIELD_MASTER_KEY", config.shield_master_key)  # nosec
     prompt_text = (

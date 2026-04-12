@@ -1,4 +1,4 @@
-"""Shared schemas for cu.workshop tools."""
+"""Shared schemas for contextunity.workshop tools."""
 
 from typing import Any, NotRequired, TypedDict
 

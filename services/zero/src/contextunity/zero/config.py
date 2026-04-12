@@ -13,7 +13,7 @@ __all__ = ["ZeroConfig", "get_config"]
 
 
 class ZeroConfig(BaseSettings):
-    """Top-level cu.zero configuration.
+    """Top-level contextunity.zero configuration.
 
     Attributes:
         enabled: Global on/off switch for the privacy proxy.
@@ -28,7 +28,7 @@ class ZeroConfig(BaseSettings):
 
     model_config = {"env_prefix": "CU_ZERO_"}
 
-    enabled: bool = Field(default=False, description="Enable cu.zero privacy proxy")
+    enabled: bool = Field(default=False, description="Enable contextunity.zero privacy proxy")
     log_level: str = Field(default="INFO")
     anonymize_outbound: bool = Field(default=True, description="Mask PII before LLM calls")
     restore_inbound: bool = Field(default=True, description="Unmask PII in LLM responses")

@@ -104,7 +104,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         from contextunity.shield.db import ShieldDB
         from contextunity.shield.service.handlers.pki import PKIHandler
 
-        db_path = getattr(config, "shield_db_path", "") or "/opt/cu.shield/data/shield.db"
+        db_path = getattr(config, "shield_db_path", "") or "/opt/contextunity.shield/data/shield.db"
         master_key = getattr(config, "shield_master_key", "")
         self._shield_db = ShieldDB(db_path, master_key=master_key)
         self._pki = PKIHandler(self._shield_db, make_response)

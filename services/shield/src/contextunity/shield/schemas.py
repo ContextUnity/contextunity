@@ -1,4 +1,4 @@
-"""Centralized schemas for cu.shield telemetry and audit."""
+"""Centralized schemas for contextunity.shield telemetry and audit."""
 
 from typing import Any, NotRequired, TypedDict
 

@@ -1,4 +1,4 @@
-"""Shared fixtures for cu.zero tests.
+"""Shared fixtures for contextunity.zero tests.
 
 Provides EphemeralAES256Backend as the default encryption backend
 so that MappingStore never falls back to PlaintextBackend in tests.

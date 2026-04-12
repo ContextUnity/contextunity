@@ -1,6 +1,6 @@
 """Shield — unified AI firewall.
 
-The main entry point for cu.shield security checks.
+The main entry point for contextunity.shield security checks.
 Orchestrates multiple validators and returns a single decision.
 
 Usage:

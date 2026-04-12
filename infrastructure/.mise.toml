@@ -22,7 +22,7 @@ description = "Start services + infrastructure for a project (default: traverse)
 run = "./scripts/start_contextunity_services.sh all ${1:-traverse}"
 
 [tasks.view]
-description = "Start cu.view dashboard"
+description = "Start contextunity.view dashboard"
 run = "./scripts/start_contextunity_services.sh view"
 
 [tasks.status]
@@ -30,7 +30,7 @@ description = "Check status of all services"
 run = "./scripts/start_contextunity_services.sh status"
 
 [tasks."all:view"]
-description = "Start everything including cu.view dashboard"
+description = "Start everything including contextunity.view dashboard"
 run = "START_VIEW=1 ./scripts/start_contextunity_services.sh all ${1:-traverse}"
 
 # =============================================================================

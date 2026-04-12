@@ -5,7 +5,7 @@ Wraps the ProxyService for actual privacy operations.
 
 Usage:
     # Standalone server
-    python -m cu.zero --port 50053
+    python -m contextunity.zero --port 50053
 
     # As sidecar (imported)
     from contextunity.zero.service import serve

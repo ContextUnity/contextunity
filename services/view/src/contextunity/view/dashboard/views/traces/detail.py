@@ -66,7 +66,7 @@ def trace_detail(request, trace_id):
         trace["denied_tools_list"] = meta.get("denied_tools", [])
         trace["langfuse_enabled"] = meta.get("langfuse_enabled", True)
 
-        # cu.zero / Shield status from security_flags
+        # contextunity.zero / Shield status from security_flags
         sf = trace.get("security_flags") or {}
         trace["shield_enabled"] = bool(sf.get("shield_enabled", False))
 

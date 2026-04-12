@@ -1,4 +1,4 @@
-"""contextunity.zero Middleware — integration layer for cu.router.
+"""contextunity.zero Middleware — integration layer for contextunity.router.
 
 Provides the privacy proxy contract:
     request → anonymize → [persona inject] → LLM → deanonymize → response

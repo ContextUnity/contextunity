@@ -1,9 +1,9 @@
-"""gRPC interceptor for cu.view admin permission enforcement.
+"""gRPC interceptor for contextunity.view admin permission enforcement.
 
 Maps each Admin RPC method to the exact permission required
 and validates the ContextToken carries that permission.
 
-Delegates to ``cu.core.security.ServicePermissionInterceptor``
+Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. View only owns the RPC_PERMISSION_MAP.
 """
 

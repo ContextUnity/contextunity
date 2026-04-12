@@ -7,7 +7,7 @@ from contextunity.core import ContextToken
 
 
 class TestEd25519Signing:
-    """Tests for Ed25519 signing backend (cu.shield)."""
+    """Tests for Ed25519 signing backend (contextunity.shield)."""
 
     @pytest.fixture
     def keypair(self, tmp_path):
