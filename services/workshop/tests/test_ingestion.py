@@ -109,8 +109,8 @@ Some content here.
 
 
 class TestDiscoverDocs:
-    def test_discovers_fulldocs(self):
-        """Should find at least some fulldocs in the real monorepo."""
+    def test_discovers_agents_md(self):
+        """Should find at least some AGENTS.md in the real monorepo."""
         docs = _discover_docs()
         # We know there are 8 services with fulldocs
         assert len(docs) >= 7, f"Expected >=7 docs, got {len(docs)}: {docs}"
@@ -123,7 +123,7 @@ class TestDiscoverDocs:
         docs = _discover_docs("contextunity.core")
         assert len(docs) == 1
         assert docs[0]["service"] == "contextunity.core"
-        assert "fulldoc.md" in docs[0]["rel_path"]
+        assert "AGENTS.md" in docs[0]["rel_path"]
 
     def test_nonexistent_service(self):
         docs = _discover_docs("nonexistent")

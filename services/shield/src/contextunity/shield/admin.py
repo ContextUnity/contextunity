@@ -111,6 +111,7 @@ class AdminClient:
     def manage_policy(self, project_id: str, action: str, permissions: list[str] | None = None) -> dict:
         import grpc
         from contextunity.core import contextunit_pb2, contextunit_pb2_grpc
+        from contextunity.core.grpc_utils import create_channel_sync
         from google.protobuf.struct_pb2 import Struct
 
         payload = {"project_id": project_id, "action": action}
@@ -125,10 +126,7 @@ class AdminClient:
             payload=payload_struct,
         )
 
-        # For localhost, insecure or local_channel_credentials depending on if TLS is enabled
-        # Usually internal CLI runs with insecure_channel unless explicitly configured.
-        # But we don't assume localhost always. So let's try insecure channel for typical dev/internal
-        channel = grpc.insecure_channel(self.grpc_url)
+        channel = create_channel_sync(self.grpc_url)
         try:
             stub = contextunit_pb2_grpc.ShieldPKIStub(channel)
             metadata = (("authorization", f"Bearer {self.admin_token}"),)

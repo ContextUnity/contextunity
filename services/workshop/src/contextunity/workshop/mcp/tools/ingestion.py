@@ -20,14 +20,14 @@ logger = get_contextunit_logger(__name__)
 
 # ── Known documentation sources ────────────────────────────────
 SERVICES = {
-    "contextunity.core": ("packages/core", "contextcore-fulldoc.md"),
-    "contextunity.brain": ("services/brain", "contextbrain-fulldoc.md"),
-    "contextunity.commerce": ("extensions/commerce", "contextcommerce-fulldoc.md"),
-    "contextunity.router": ("services/router", "contextrouter-fulldoc.md"),
-    "contextunity.view": ("services/view", "contextview-fulldoc.md"),
-    "contextunity.worker": ("services/worker", "contextworker-fulldoc.md"),
-    "contextunity.shield": ("services/shield", "contextshield-fulldoc.md"),
-    "contextunity.zero": ("services/zero", "contextzero-fulldoc.md"),
+    "contextunity.core": ("packages/core", "AGENTS.md"),
+    "contextunity.brain": ("services/brain", "AGENTS.md"),
+    "contextunity.commerce": ("extensions/commerce", "AGENTS.md"),
+    "contextunity.router": ("services/router", "AGENTS.md"),
+    "contextunity.view": ("services/view", "AGENTS.md"),
+    "contextunity.worker": ("services/worker", "AGENTS.md"),
+    "contextunity.shield": ("services/shield", "AGENTS.md"),
+    "contextunity.zero": ("services/zero", "AGENTS.md"),
 }
 
 SOURCE_TYPE = "documentation"
@@ -59,7 +59,7 @@ def _deterministic_chunk_id(source_path: str, chunk_index: int) -> str:
 def _discover_docs(
     service_filter: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Find all fulldoc files on disk.
+    """Find all AGENTS.md files on disk.
 
     Returns list of dicts with keys: service, path, rel_path.
     """
@@ -199,7 +199,7 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """Smart scan & re-index changed documentation.
 
-        Scans fulldoc files, compares SHA-256 hashes with previously
+        Scans AGENTS.md files, compares SHA-256 hashes with previously
         indexed versions, and only re-indexes changed files.
 
         Args:
@@ -261,7 +261,7 @@ def register(mcp: FastMCP) -> None:
                     metadata = {
                         "_doc_id": chunk_id,
                         "service": svc,
-                        "doc_type": "fulldoc",
+                        "doc_type": "agents_md",
                         "section": chunk["section"],
                         "source_path": rel_path,
                         "file_hash": file_hash,
@@ -436,7 +436,7 @@ async def _get_all_indexed(
     try:
         results = await brain.search(
             tenant_id=config.brain_tenant,
-            query_text="documentation fulldoc",
+            query_text="documentation",
             limit=500,
             source_types=[SOURCE_TYPE],
         )

@@ -219,7 +219,7 @@ def create_sql_tools(config: SQLToolConfig) -> list:
     """
     from langchain_core.tools import ToolException, tool
 
-    @tool(handle_tool_error=True)
+    @tool
     def validate_sql_tool(sql: str) -> dict:
         """Validate a SQL query for safety. Returns {valid, sql} or {valid, error}."""
         res = validate_sql(sql, config=config)
@@ -227,7 +227,7 @@ def create_sql_tools(config: SQLToolConfig) -> list:
             raise ToolException(res.get("error", "Validation failed"))
         return res
 
-    @tool(handle_tool_error=True)
+    @tool
     def execute_sql_tool(sql: str) -> dict:
         """Execute a validated read-only SQL query against the database.
         Returns {columns, rows, row_count, elapsed_ms} or {error}.
@@ -236,6 +236,12 @@ def create_sql_tools(config: SQLToolConfig) -> list:
         if "error" in res:
             raise ToolException(res["error"])
         return res
+
+    # @tool decorator doesn't accept handle_tool_error kwarg —
+    # set it on the instances so ToolException is returned as text
+    # to the LLM agent instead of crashing the graph.
+    validate_sql_tool.handle_tool_error = True
+    execute_sql_tool.handle_tool_error = True
 
     return [validate_sql_tool, execute_sql_tool]
 
