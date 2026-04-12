@@ -30,8 +30,8 @@ ContextZero sits between your application and external LLM providers, ensuring p
 ## Quick Start
 
 ```python
-from cu.zero import PrivacyMiddleware, ZeroConfig
-from cu.zero.masking import MaskingConfig, EntityRule
+from contextunity.zero import PrivacyMiddleware, ZeroConfig
+from contextunity.zero.masking import MaskingConfig, EntityRule
 
 # Define PII detection rules
 masking_config = MaskingConfig(
@@ -101,3 +101,33 @@ rules:
 ```
 
 Consumer projects can extend or override these rules via `MaskingConfig`.
+
+## Router Integration
+
+Zero integrates with contextunity.router in two ways:
+
+### As LangChain Tools (Dispatcher Agent)
+Tools are auto-registered when `contextunity.zero` is installed:
+- `anonymize_text` — Mask PII before LLM calls
+- `deanonymize_text` — Restore PII in responses
+- `check_pii` — Audit scan without modification
+- `apply_persona` — Inject persona instructions
+- `destroy_privacy_session` — Wipe encryption keys
+
+Dual-mode: local package OR gRPC (set `CU_ZERO_GRPC_HOST`).
+
+### As LangGraph Subgraph
+Registered as `privacy_proxy` builtin graph in Router dispatcher:
+
+```python
+from contextunity.zero.graph import build_zero_graph
+graph_registry.register("privacy_proxy", build_zero_graph, builtin=True)
+```
+
+## Security Model
+
+- **Ephemeral AES-256** — keys live only in RAM
+- **Session-scoped** — each session has isolated key material
+- **PostMaskScanner** — verifies no PII leaks post-anonymization
+- **destroy_session()** — irreversibly wipes encryption keys
+- **Fail secure** — if anonymization fails, the request is blocked

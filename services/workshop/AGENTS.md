@@ -6,7 +6,6 @@ Developer Experience (DX) Platform: project scaffolding, Base UI, CI/CD pipeline
 - **Status**: Transitioning to Dynamic Push architecture scoping (DX + Scaffolding).
 - **Docs**:
   - plans: `plans/unity/` (deployment and CI/CD plans live here)
-  - service reference: `services/workshop/contextworkshop-fulldoc.md` (create when implementation starts)
 - **Trackers**:
   - plans: `plans/readme.md`
   - doc sync: `plans/documentation_alignment_matrix.md`

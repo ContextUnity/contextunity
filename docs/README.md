@@ -7,7 +7,6 @@
 | **Unified docs site** | `docs/website/` — Astro Starlight, deploy to contextunity.com |
 | **Root markdown** | `docs/*.md` — architecture, deployment, projects, DOCS_INDEX |
 | **Plans** | `plans/` — implementation plans; `plans/readme.md` for overview |
-| **Service fulldocs** | `services/<name>/<name>-fulldoc.md` — canonical service reference |
 | **Quick index** | `docs/DOCS_INDEX.md` — find docs by topic |
 
 ## Canonical Status Tracking

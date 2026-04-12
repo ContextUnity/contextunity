@@ -13,6 +13,12 @@ Use this skill to manage Temporal workflows, schedules, and the agent registry.
 services/worker/src/cu.worker/
 ├── __main__.py          # CLI: gRPC service (default) or --temporal worker
 ├── config.py            # WorkerConfig (Pydantic settings)
+
+## ⚠️ CRITICAL Constraints: Worker Is Infrastructure Only
+**ContextWorker MUST NOT contain business logic:**
+- ✅ **Worker does**: Temporal execution, scheduling, agent lifecycle, gRPC service
+- ❌ **Worker does NOT**: Product transformation, taxonomy rules, enrichment logic
+Business logic belongs in domain projects (e.g. projects/traverse) or services. Worker only **orchestrates** these workflows natively using Temporal execution.
 ├── service.py           # gRPC WorkerService (StartWorkflow, GetTaskStatus, ExecuteCode)
 ├── schedules.py         # Temporal schedule management (create/list/pause/delete)
 │

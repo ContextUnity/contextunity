@@ -25,20 +25,28 @@ ContextCore is the **kernel** of the ContextUnity ecosystem. It contains zero bu
 ## Architecture
 
 ```
-cu/core/
+contextunity/core/
 ├── sdk/                    # ContextUnit, BrainClient, WorkerClient
-│   └── context_unit.py     # ContextUnit model and serialization
-├── security/               # Token signing backends
-├── permissions/            # Permission definitions
+│   ├── bootstrap/          # Project bootstrap (standalone, Django)
+│   ├── clients/            # BrainClient, RouterClient, WorkerClient
+│   ├── streaming/          # BiDi streaming (bidi, heartbeat)
+│   ├── contextunit.py      # ContextUnit model and serialization
+│   ├── identity.py         # get_project_id(), get_tenant_id()
+│   └── tools.py            # @federated_tool decorator
+├── authz/                  # Unified authorization engine
+├── security/               # Token signing backends, interceptors
+├── permissions/            # Permission definitions, inheritance, validation
+├── token_utils/            # Token serialization, gRPC/HTTP extraction
+├── manifest/               # Project manifest models and generators
 ├── tokens.py               # ContextToken, TokenBuilder
-├── config.py               # SharedConfig, LogLevel
+├── signing.py              # SigningBackend, HmacBackend, SessionTokenBackend
+├── ed25519.py              # Ed25519Backend
+├── config.py               # SharedConfig, SharedSecurityConfig
 ├── logging.py              # Structured logging with secret redaction
 ├── interfaces.py           # IRead, IWrite abstract interfaces
-├── discovery.py            # Service discovery
+├── discovery.py            # Redis-based service registration
 ├── grpc_utils.py           # gRPC channel helpers
-├── exceptions.py           # Shared exception types
-├── signing.py              # Ed25519 signing utilities
-├── token_utils.py          # Token serialization helpers
+├── exceptions.py           # ContextUnityError hierarchy, ErrorRegistry
 ├── *_pb2.py                # Generated gRPC stubs (DO NOT EDIT)
 └── *_pb2_grpc.py           # Generated gRPC stubs (DO NOT EDIT)
 ```
@@ -46,7 +54,7 @@ cu/core/
 ## Installation
 
 ```bash
-pip install contextcore
+pip install contextunity-core
 ```
 
 **Dependencies** (kept intentionally minimal):
@@ -60,9 +68,7 @@ pip install contextcore
 
 ## Links
 
-- [ContextUnit Protocol](/concepts/contextunit/) — the universal data envelope
-- [ContextToken Security](/concepts/contexttoken/) — authorization and permissions
-- [gRPC Contracts](/concepts/grpc/) — proto definitions and service stubs
+- [gRPC Contracts](/core/grpc-contracts/) — proto definitions and envelope pattern
 - [SDK Reference](/core/sdk/) — Python API reference
 - [BrainClient SDK](/core/brain-client/) — high-level Python client for Brain
 - [Permissions](/core/permissions/) — RBAC, tool policies, namespace profiles

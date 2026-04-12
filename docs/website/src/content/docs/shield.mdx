@@ -88,7 +88,7 @@ Shield manages per-project Ed25519 keypairs and HMAC secrets. Admin tokens provi
 ```bash
 # Generates Ed25519 keypair + admin token
 contextshield project-create my-project \
-  --permissions "brain:read,brain:write"
+  --services "brain,router"
 
 # Output:
 #   project_id:   my-project
@@ -107,7 +107,7 @@ With an admin token, operators manage their project remotely via gRPC — no SSH
 # Update permissions
 contextshield project-policy my-project \
   --admin-token "shield-admin:my-project:Abc123..." \
-  --permissions "brain:read,brain:write,router:execute"
+  --set "brain:read,brain:write,router:execute"
 
 # View policy
 contextshield project-policy my-project \
@@ -163,22 +163,38 @@ contextshield admin-delete my-project
 
 ### Systemd Credentials (Production)
 
-Critical secrets can be provisioned via `systemd-creds` for production hardening. The config loader checks `CREDENTIALS_DIRECTORY` first, then falls back to `.env`. See [Systemd Deployment](/docs/infra/systemd/) for details.
+Critical secrets can be provisioned via `systemd-creds` for production hardening. The config loader checks `CREDENTIALS_DIRECTORY` first, then falls back to `.env`. See [Systemd Deployment](/infra/systemd/) for details.
+
+## Router Integration
+
+Shield integrates with contextunity.router in two ways:
+
+### As LangChain Tools (Dispatcher Agent)
+Tools are auto-registered when `contextunity.shield` is installed:
+- `shield_scan` — Scan for injection / jailbreak / PII
+- `check_policy` — Authorization against policy engine
+- `check_compliance` — Posture audit
+- `audit_event` — Log security events
+
+Dual-mode: local package OR gRPC (set `CU_SHIELD_GRPC_URL`).
+
+### As Inline Firewall (gRPC)
+Router invokes Shield natively via `Scan` RPC before any LangGraph agent executes. The end-user's `ContextToken` is propagated directly to Shield (SPOT pattern). `router:execute` inherits `shield:check` via permission inheritance in `contextunity.core`.
 
 ## CLI Reference
 
 ```bash
 # Project management
-contextshield project-create <id> [--permissions <perms>]
+contextshield project-create <id> [--services <svc,svc,...>]
 contextshield project-list
-contextshield key-rotate <id>
+contextshield project-rotate <id>
 
 # Admin tokens
 contextshield admin-create <id>
 contextshield admin-delete <id>
 
 # Policy management
-contextshield project-policy <id> --permissions <perms>          # local
+contextshield project-policy <id> --set <perms>              # local
 contextshield project-policy <id> --admin-token <token> ...      # remote
 
 # Diagnostics

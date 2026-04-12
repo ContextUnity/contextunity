@@ -1,27 +1,32 @@
 ---
 title: ContextSpatial
-description: Voice-AI and WebRTC telephony — planned service.
+description: Outer-world interaction layer — voice, geospatial, vision, and AR/VR capabilities (planned).
 ---
 
 :::note[Roadmap]
-ContextSpatial is in the architectural design phase and not yet available for use.
+ContextSpatial is in the architectural design phase. All features below are **planned** — none are implemented yet.
 :::
 
-ContextSpatial will expand the ContextUnity agent pipeline into the **voice domain**, providing real-time audio interactions through WebRTC and native voice LLM APIs.
+ContextSpatial will extend the ContextUnity ecosystem into the **physical world** — bridging AI agents with voice, location, vision, and augmented reality.
 
-## Planned Features
+## Planned Capabilities
 
-### LiveKit Telephony
-Use [LiveKit](https://livekit.io/) as a Session Forwarding Unit (SFU) to stream browser/mobile microphone audio directly to active agent sessions without polling overhead.
+### Voice & Telephony
+- **LiveKit SFU** — Real-time audio streaming via WebRTC
+- **Native Voice LLMs** — Direct binding to OpenAI Realtime API and Gemini Live Bidi-streams, bypassing the traditional STT → LLM → TTS stack
+- **Semantic Interrupts** — Voice agents maintain active conversational state with ContextRouter, firing tool operations mid-conversation
 
-### Native Voice LLMs
-Direct binding to OpenAI Realtime API and Gemini Live Bidi-streams — bypassing the traditional STT → LLM → TTS stack for significantly lower latency.
+### Geospatial Intelligence
+- **PostGIS Spatial Indexing** — Proximity search, geofencing, and polygon operations
+- **Location-Aware Search** — Geographic dimensions added to Brain semantic search
+- **Map Enrichment** — Geocoding, reverse geocoding, and POI resolution
 
-### Semantic Interrupts
-Voice agents maintain active conversational state with ContextRouter. During a voice session, the agent can fire tool operations — looking up memory from ContextBrain or executing database queries — mid-conversation.
+### Vision & Recognition
+- **Visual Search** — Image-based product and entity recognition
+- **Document Processing** — OCR and document understanding pipelines
 
-### Google ADK Bidi-streaming
-Native support for Gemini Live API with multimodal data ingestion over WebSocket.
+### AR/VR
+- **Spatial Computing** — Augmented reality overlays powered by ContextBrain knowledge
 
 ## Architecture Concept
 

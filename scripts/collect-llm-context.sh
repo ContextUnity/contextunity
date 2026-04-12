@@ -36,7 +36,7 @@ compile_files() {
 }
 
 # 1. Documentation
-mapfile -t docs_files < <(find docs -path docs/website -prune -o -path docs/contextunity-llm-context -prune -o -name '*.md' -type f -print | sort || true)
+mapfile -t docs_files < <(find docs -path docs/website -prune -o -path docs/contextunity-llm-context -prune -o -path docs/plans -prune -o -name '*.md' -type f -print | sort || true)
 compile_files "01_docs.md" "${docs_files[@]}"
 
 # 2. Website Docs
@@ -53,7 +53,7 @@ for rs in "${rules_skills[@]}"; do
     rules_skills_agents+=("$rs")
 done
 
-mapfile -t service_agents < <(find services -maxdepth 2 -name 'AGENTS.md' -type f 2>/dev/null | sort || true)
+mapfile -t service_agents < <(find packages extensions services -maxdepth 2 -name 'AGENTS.md' -type f 2>/dev/null | sort || true)
 for sa in "${service_agents[@]}"; do
     if [[ -n "$sa" ]]; then
         rules_skills_agents+=("$sa")
@@ -63,11 +63,11 @@ done
 compile_files "03_rules_skills_agents.md" "${rules_skills_agents[@]}"
 
 # 4. Active Plans (not in done)
-mapfile -t active_plans < <(find plans -name '*.md' -type f -not -path "*/done/*" 2>/dev/null | sort || true)
+mapfile -t active_plans < <(find docs/plans -name '*.md' -type f -not -path "*/done/*" 2>/dev/null | sort || true)
 compile_files "04_plans_active.md" "${active_plans[@]}"
 
 # 5. Done Plans
-mapfile -t done_plans < <(find plans -name '*.md' -type f -path "*/done/*" 2>/dev/null | sort || true)
+mapfile -t done_plans < <(find docs/plans -name '*.md' -type f -path "*/done/*" 2>/dev/null | sort || true)
 compile_files "05_plans_done.md" "${done_plans[@]}"
 
 echo "✓ Context successfully assembled in ${OUTPUT_DIR}/"

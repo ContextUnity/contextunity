@@ -226,3 +226,78 @@ BRAIN_GRPC_HOST="localhost:50051"
 
 Router RPCs defined in `services/core/protos/router.proto`.
 Key methods: ExecuteDispatcher, StreamDispatcher, InvokeAgent, QueryMemory.
+
+## Reasoning Models (gpt-5, o1, o3) Constraints
+Reasoning models require special handling in routing architectures:
+```python
+is_reasoning_model = any(x in model_name.lower() for x in ["gpt-5", "o1-", "o3-"])
+
+if is_reasoning_model:
+    # Use max_completion_tokens (includes reasoning)
+    # Temperature must be 1 (cannot customize)
+    bind_kwargs = {"max_completion_tokens": 8000}
+else:
+    bind_kwargs = {"max_tokens": 2000, "temperature": 0.7}
+```
+
+## Error Handling for Fallback
+Providers MUST convert SDK errors to proper types so fallback orchestrator handles them correctly:
+```python
+from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+
+try:
+    response = await sdk.generate(...)
+except SdkError as e:
+    error_str = str(e).lower()
+    if "quota" in error_str or "billing" in error_str:
+        raise ModelQuotaExhaustedError(str(e), provider_info=provider_info)
+    if "rate" in error_str or "too many requests" in error_str:
+        raise ModelRateLimitError(str(e), provider_info=provider_info)
+    raise
+```
+
+## Agent Wrapper Contract
+- **Return type**: Node functions MUST return `dict` (partial state update).
+- **Async steps**: If calling an async step, you MUST `await` it. Returning a coroutine object will crash LangGraph synchronization.
+
+## Golden Path: Adding a New LLM Provider
+1. **Create module**: `modules/models/llm/newprovider.py`
+   - Implement `BaseModel` with `generate()` and `stream()` methods
+   - Convert SDK errors to `ModelQuotaExhaustedError`/`ModelRateLimitError`
+   - Use `@model_registry.register_llm("newprovider", "*")` decorator
+2. **⚠️ CRITICAL: Add to BUILTIN_LLMS** in `modules/models/registry.py`:
+   ```python
+   BUILTIN_LLMS: dict[str, str] = {
+       "newprovider/*": "contextrouter.modules.models.llm.newprovider.NewProviderLLM",
+   }
+   ```
+   **Without this, the provider won't be found at runtime!**
+3. **Add config**: Create settings in `core/config/sections/`
+4. **Disable SDK retries**: Set `max_retries=0` in SDK — FallbackModel handles it natively.
+5. **Add tests**: `tests/unit/test_newprovider_llm.py`
+
+## LLM JSON Parsing Constraint
+LLM responses often contain markdown around JSON. Always strip it robustly before parsing:
+```python
+import re
+import json
+
+text = llm_response.text
+
+# Try to find JSON array or object
+match = re.search(r'\[\s*\{', text)
+if match:
+    start = match.start()
+    depth = 0
+    for i, char in enumerate(text[start:]):
+        if char == '[': depth += 1
+        elif char == ']': depth -= 1
+        if depth == 0:
+            json_str = text[start:start+i+1]
+            break
+
+    try:
+        data = json.loads(json_str)
+    except json.JSONDecodeError:
+        data = fallback_method()
+```

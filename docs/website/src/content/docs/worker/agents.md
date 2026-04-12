@@ -1,69 +1,65 @@
 ---
-title: Agent System
-description: Sub-agent execution framework with isolation and Brain recording.
+title: Execution Engines & Jobs
+description: Pluggable execution backends (Temporal, Huey) and built-in job orchestration.
 ---
 
-ContextWorker's sub-agent system provides logically isolated execution environments for agent-generated tasks.
+ContextWorker uses pluggable execution engines and a job orchestration layer to run background tasks.
 
-## Architecture
+## Execution Engines
 
-![worker-agents](../../../assets/diagrams/worker-agents.svg)
+Worker supports multiple execution backends via the `engines/` package:
 
-## Components
-
-### SubAgentExecutor
-The orchestrator that coordinates execution, isolation, and recording:
+### TemporalEngine
+Production-grade durable workflows using [Temporal.io](https://temporal.io/):
 
 ```python
-from contextunity.worker.subagents.executor import SubAgentExecutor
+from contextunity.worker.engines.temporal_engine import TemporalEngine
 
-executor = SubAgentExecutor(config)
-result = await executor.execute(
-    task="Generate product description",
-    context={"product": product_data},
-    agent_type="compute",
-)
+engine = TemporalEngine(config)
+await engine.start()
 ```
 
-### IsolationManager
-Provides logical isolation contexts for sub-agent tasks (strict Docker sandboxing is planned):
+Temporal workflows survive process restarts, network failures, and server crashes with automatic state persistence and retry.
+
+### HueyEngine
+Lightweight task queue using [Huey](https://huey.readthedocs.io/) for simpler deployments:
 
 ```python
-from contextunity.worker.subagents.isolation import IsolationManager
+from contextunity.worker.engines.huey_engine import HueyEngine
 
-manager = IsolationManager()
-async with manager.create_context() as ctx:
-    # Execute within isolated context
-    result = await ctx.run(code, timeout=30)
+engine = HueyEngine(config)
+await engine.start()
 ```
 
-### BrainIntegration
-Records each execution step to ContextBrain for observability:
+Both engines implement the `BaseEngine` protocol from `engines/base.py`. The engine is selected via configuration.
+
+## Built-in Jobs
+
+Worker includes several built-in job types in `jobs/`:
+
+| Module | Purpose |
+|--------|---------|
+| `orchestrator.py` | Job orchestration and coordination |
+| `retention.py` | Data retention policies and cleanup |
+| `scrum_master.py` | Automated task management and scheduling |
+
+## Module Registry
+
+Domain-specific plugins register their workflows and activities via the `WorkerRegistry`:
 
 ```python
-from contextunity.worker.subagents.brain_integration import BrainIntegration
+from contextunity.worker.core.registry import WorkerRegistry, ModuleConfig
 
-brain = BrainIntegration(brain_client)
-await brain.record_step(
-    session_id="exec_123",
-    step="code_execution",
-    result=result,
-)
+registry = WorkerRegistry()
+registry.register(ModuleConfig(
+    name="harvest",
+    workflows=[HarvestWorkflow],
+    activities=[fetch_products, transform_data],
+))
 ```
 
-### LocalComputeAgent
-Executes Python code in a sandboxed environment:
-
-```python
-from contextunity.worker.subagents.local_compute import LocalComputeAgent
-
-agent = LocalComputeAgent()
-result = await agent.execute(
-    code="import math; result = math.factorial(10)",
-    timeout=30,
-)
-```
+Modules are discovered at startup and can be filtered via `--modules` flag.
 
 :::note
-Docker-based sandboxing (network-disabled `python:3.13-slim` containers) is on the roadmap. Currently, isolation is logical only.
+Sub-agent execution (SubAgentExecutor, IsolationManager) lives in **contextunity.router** (`cortex/subagents/`), not in Worker. Worker provides the infrastructure for running workflows; Router orchestrates AI agent logic.
 :::

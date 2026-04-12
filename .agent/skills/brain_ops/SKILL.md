@@ -97,3 +97,20 @@ BRAIN_GRPC_PORT=50051
 BRAIN_EMBEDDER="vertex-ai"
 BRAIN_VECTOR_DIMENSION=768
 ```
+
+## Constraints & Architecture Laws
+
+- **Multi-Tenant Isolation**: Data must be strictly partitioned by `tenant_id`. No cross-tenant bleeding.
+- **Vector Dimensions**: `PGVECTOR_DIM` MUST match embedder model (1536 for OpenAI, 768 for local).
+- **Latency**: Vector retrieval must stay < 1s, Reranking < 500ms.
+- **Persistence**: All writes must be idempotent.
+- **Modular Schema Architecture**: Use `build_schema_sql(vector_dim=1536, include_commerce=True, include_news_engine=True)` depending on project needs.
+- **No Local DBs**: Projects should NEVER have their own knowledge databases. They must stream updates to Brain via SDK.
+
+## Gaining Capabilities (Adding New Methods)
+When extending Brain's gRPC capabilities, follow this golden path:
+1. Add the method to `brain.proto`: `rpc NewMethod(ContextUnit) returns (ContextUnit);`
+2. Run `uv run python scripts/build_protos.py`.
+3. Create the strictly-typed Pydantic payload models in `payloads.py`.
+4. Implement the logic in `service/handlers/`, properly validating the generic `ContextUnit` wrapping.
+5. Add the user-facing SDK proxy method to `ContextCore`'s `BrainClient`.

@@ -1,43 +1,40 @@
 # ContextUnity
 
-> Modular AI ecosystem for building autonomous digital entities with memory, agency, and integration into physical/digital spaces.
+> Modular AI ecosystem for building autonomous digital entities with memory, agency, and robust security isolation.
 
 ## Architecture
 
 ```
 contextunity/
+├── packages/               # Foundational libraries (pip-installable)
+│   └── core/               # The Kernel — shared types, ContextUnit protocol, tokens
+├── extensions/             # Domain-specific modules
+│   ├── commerce/           # E-Commerce PIM, harvester pipelines, matching
+│   └── django-grid/        # AG Grid extensions for Django
 ├── services/               # Core services (uv workspace members)
-│   ├── cu/core/        # The Kernel — shared types, gRPC contracts, tokens
-│   ├── cu/brain/       # Knowledge — vector store, graph, memory
-│   ├── cu/router/      # Reasoning — AI gateway, agent orchestrator, RAG
-│   ├── cu/commerce/    # Domain — PIM, commerce agents
-│   ├── cu/worker/      # Action — Temporal job runner
-│   ├── cu/shield/      # Security — firewall, PII masking
-│   ├── cu/zero/        # Privacy — anonymization, personas
-│   ├── cu/view/        # Frontend — real-time AI interface
-│   ├── contextspatial/     # Immersive — VR/AR, spatial data
-│   └── cu/workshop/    # IDE — visual agent builder
-├── docs/                   # Doc sites (Astro) + ecosystem .md; landing: docs/unity/; service ref: services/*/*-fulldoc.md
-├── plans/                  # All implementation plans (by theme); see plans/readme.md
-├── tests/                  # Integration tests
-├── infrastructure/         # Deploy, Docker, run scripts (replaces deploy/ + scripts/)
-├── rules/                  # Shared linting/quality rules
+│   ├── brain/              # Knowledge — vector store, taxonomy, entity memory
+│   ├── router/             # Reasoning — AI gateway, agent orchestrator, RAG
+│   ├── worker/             # Action — Temporal/Huey job runner
+│   ├── shield/             # Security — AI Firewall, policy engine, PII masking
+│   ├── zero/               # Privacy — anonymization, dynamic personas
+│   ├── view/               # Frontend — observability dashboard, Langfuse tracing
+│   ├── spatial/            # Outer-world interactions (Voice, Geo, VR) [Planned]
+│   └── workshop/           # DevOps and deployment pipelines [Planned]
+├── docs/                   # Canonical documentation (Astro framework)
+│   └── plans/              # Implementation plans (single source of truth)
+├── tests/                  # Monorepo integration tests
+├── infrastructure/         # Deployment (Ansible) and environment configurations
 └── pyproject.toml          # uv workspace root
 ```
 
 ## Quick Start
+Built on `uv` workspaces.
 
 ```bash
-# Install all services
+# Install all dependencies across the monorepo
 uv sync
 
-# Install specific service
-uv sync --package contextunity-router
-
-# Run tests for specific packages
-uv run --package contextunity-brain pytest
-
-# Run a service
+# Install standard dependencies and start a service
 uv run --package contextunity-router contextrouter serve
 ```
 
@@ -45,33 +42,31 @@ uv run --package contextunity-router contextrouter serve
 
 ContextUnity enforces Zero-Trust per-project token isolation and **Manifest-Driven Capability Stripping** (ABAC). At runtime, `ContextRouter` dynamically attenuates token permissions for every LangGraph node execution based strictly on project manifest requirements.
 
-Keys are minted via the `contextunity.core.cli.mint` module, which is available in any environment where ContextUnity or its SDK is installed!
+Keys are minted via the `contextunity.core` CLI:
 
 ```bash
 # Generate Open-Source Project HMAC Secret 
-python -m contextunity.core.cli.mint hmac
+mise run mint-hmac
 
 # Generate Enterprise Shield Master Key (SQLite encryption)
-python -m contextunity.core.cli.mint shield
+mise run mint-shield
 
 # Generate Redis Encryption Key (for Router/Brain/Worker)
-python -m contextunity.core.cli.mint redis
+mise run mint-redis
 ```
-*(If you are working inside the monorepo, you can use `mise run mint-hmac`, `mise run mint-shield`, `mise run mint-redis` shortcuts).*
 
-## Services are Agnostic
+## Service Philosophy 
 
-All business logic lives in **project repositories**, not here.
-Services provide infrastructure, protocols, and AI capabilities.
+**All business logic lives in project repositories.**
+Services provide infrastructure, protocols, and raw AI capabilities.
 
-### Projects (separate repositories)
-- Project repositories live under `cu-projects/` and integrate through service APIs.
-- Keep all project-specific business logic, taxonomy content, and deployment behavior in project repos only.
+### Projects (`cu-projects/`)
+Project repositories (external to this monorepo) integrate with the ContextUnity core through isolated manifests. Keep all deployment behavior, project-specific business logic, and custom taxonomy content in the client repositories.
 
-## Communication Protocol
+## Execution & Communication
 
-All services communicate via **gRPC** using the **ContextUnit** protocol.
-Proto definitions: `services/cu/core/protos/`
+All services communicate strictly via **gRPC** using the **ContextUnit** protocol.
+Compiled Protobuf contracts are maintained in `packages/core/src/contextunity/core/protos/`.
 
 ## License
 

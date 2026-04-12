@@ -13,17 +13,17 @@ Worker runs in two distinct processes:
 
 ### 1. gRPC Service (default)
 ```bash
-python -m contextworker
+python -m contextunity.worker
 ```
 Starts the gRPC `WorkerService` for receiving workflow triggers from other services.
 
 ### 2. Temporal Worker
 ```bash
 # All discovered modules
-python -m contextworker --temporal
+python -m contextunity.worker --temporal
 
 # Specific modules only
-python -m contextworker --temporal --modules harvest gardener
+python -m contextunity.worker --temporal --modules harvest gardener
 ```
 Starts Temporal workers that execute registered workflows and activities.
 

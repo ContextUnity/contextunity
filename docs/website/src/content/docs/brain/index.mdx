@@ -25,7 +25,7 @@ ContextBrain is the **"Memory"** of the ContextUnity ecosystem. It stores and re
 ## Architecture
 
 ```
-src/cu/brain/
+src/contextunity/brain/
 ├── service/                       # gRPC service (modular)
 │   ├── server.py                  # Server setup
 │   ├── brain_service.py           # Main service class
@@ -110,5 +110,7 @@ for result_pb in stub.QueryMemory(unit.to_protobuf(context_unit_pb2)):
 - [Memory System](/brain/memory/) — episodic and entity memory
 - [Taxonomy & Ontology](/brain/taxonomy/) — hierarchical classification
 - [RAG Pipeline](/brain/rag/) — retrieval-augmented generation
+- [NLP Enrichment](/brain/nlp/) — NER, topic extraction, embedding cache
+- [Security & Authorization](/brain/security/) — permissions, RLS, and tenant isolation
 - [Configuration](/brain/configuration/) — environment variables
 - [GitHub Repository](https://github.com/ContextUnity/contextbrain)

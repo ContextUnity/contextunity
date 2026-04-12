@@ -44,7 +44,7 @@ After changing embedder, run `uv run alembic upgrade head`.
 
 ```bash
 # Start gRPC server
-uv run python -m contextbrain
+uv run python -m contextunity.brain
 ```
 
 ## Database Roles

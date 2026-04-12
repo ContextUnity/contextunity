@@ -15,21 +15,10 @@
 - **Map enrichment** — geocoding, reverse geocoding, and POI resolution
 - **GeoJSON support** — native ContextUnit extension for spatial data
 
-## Installation
+## Further Reading
 
-```bash
-uv add contextunity-spatial
-```
-
-## Ecosystem
-
-| Service | Role |
-|---|---|
-| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts |
-| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage |
-| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins |
-| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure |
-| **ContextSpatial** | Geospatial intelligence ← *you are here* |
+- **Roadmap**: [Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
+- **Agent Boundaries**: [AGENTS.md](AGENTS.md)
 
 ## License
 

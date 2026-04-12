@@ -25,7 +25,7 @@ ContextRouter is the **"Mind"** of the ContextUnity ecosystem. It receives reque
 ## Architecture
 
 ```
-src/cu/router/
+src/contextunity/router/
 ├── modules/                      # Capability modules
 │   ├── models/                   # LLM providers (13 backends)
 │   │   ├── registry.py           # Model registry with fallback
@@ -78,7 +78,9 @@ src/cu/router/
 ## Links
 
 - [Agent Orchestration](/router/agents/) — LangGraph graphs and Cortex pipeline
+- [Model Registry & Providers](/router/models/) — LLM providers, fallback, multimodal
 - [Dispatcher & Security](/router/dispatcher/) — gRPC service and token validation
+- [Security & Token Architecture](/router/security/) — SPOT pattern, SecureNode, Shield
 - [Cortex Pipeline](/router/cortex/) — RAG retrieval, intent detection, generation
 - [Tool System](/router/tools/) — Tool registration and bi-directional streams
 - [Configuration](/router/configuration/) — Environment variables and settings

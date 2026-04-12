@@ -1,80 +1,76 @@
 # ContextView
 
-**Observability Dashboard for ContextUnity** — admin UI, memory inspection, agent traces, and Langfuse cross-referencing.
-
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![Django](https://img.shields.io/badge/framework-Django-green.svg)](https://www.djangoproject.com/)
-[![GitHub](https://img.shields.io/badge/GitHub-ContextUnity-black.svg)](https://github.com/ContextUnity/ContextView)
+[![License](https://img.shields.io/badge/license-Commercial-red.svg)](LICENSE.md)
 
-> Part of the [ContextUnity](https://contextunity.dev) service mesh.
+ContextView is the **Observability Dashboard** for the [ContextUnity](https://github.com/ContextUnity) ecosystem — admin UI, agent management, trace inspection, memory browsing, and MCP server for AI-driven admin.
 
-## Overview
+> **Enterprise Service** — requires a commercial license.
 
-ContextView provides operator-facing tooling for the ContextUnity ecosystem:
+---
 
-- **Agent Management** — CRUD for agent configurations, permissions, tool policies
-- **Trace Observability** — search/browse agent traces, Langfuse cross-referencing
-- **Memory Browsing** — inspect episodic and entity memory across tenants
-- **Service Health** — aggregated health checks, connectivity tests
-- **MCP Server** — FastMCP-based tool server for AI-driven admin
+## What it does
 
-## Architecture
+- **Dashboard UI** — Django templates for traces, memory, agents, events
+- **Agent Management** — CRUD for agent configs, permissions, tool policies
+- **Trace Observability** — search/browse traces with Langfuse cross-referencing
+- **Memory Browser** — inspect episodic and entity memory across tenants
+- **gRPC AdminService** — 20 RPCs for programmatic admin access
+- **MCP Server** — 7 FastMCP tools for AI-driven queries
+- **Self-Healing** — error detection and automated service recovery
 
-```
-src/contextunity/
-├── service/
-│   ├── admin_service.py   ← gRPC AdminService (14 RPCs)
-│   └── server.py          ← gRPC server setup
-├── api/
-│   └── admin_client.py    ← AdminClient SDK (gRPC)
-├── mcp/
-│   └── server.py          ← FastMCP tools (20+ tools)
-├── data/
-│   └── brain_client.py    ← BrainDataClient (read from Brain)
-├── models.py              ← Agent model (Django ORM)
-├── monitoring/            ← Health check aggregation
-├── analytics/             ← System analytics
-└── healing/               ← Self-healing logic
-```
+---
 
 ## Quick Start
 
 ```bash
-# Install
-uv add contextunity-view
+# Install dependencies
+uv sync --group dev
 
-# Run MCP server (stdio mode for Cursor/Claude Desktop)
-uv run python -m contextunity.mcp.server
+# Run migrations
+uv run python manage.py migrate
 
-# Run MCP server (SSE mode for web clients)
-uv run python -m contextunity.mcp.server --sse --port 8101
+# Start dashboard (port 8300)
+uv run python manage.py runserver 0.0.0.0:8300
+
+# Run tests
+uv run --package contextunity-view pytest
 ```
+
+### MCP Server
+
+```bash
+# stdio mode (for Cursor/Claude Desktop)
+uv run python -m contextunity.view.mcp.server
+
+# SSE mode (for web clients)
+uv run python -m contextunity.view.mcp.server --sse --port 8101
+```
+
+---
 
 ## Configuration
 
 ```bash
+# Django
+export DJANGO_SETTINGS_MODULE="config.settings"
+
 # Brain connection
 export CU_BRAIN_GRPC_URL="localhost:50051"
 
-# Langfuse (for trace cross-referencing)
+# Langfuse (trace cross-referencing)
 export LANGFUSE_HOST="https://cloud.langfuse.com"
 export LANGFUSE_PROJECT_ID="my-project"
 ```
 
-## Documentation
+---
 
-- [Technical Reference](./contextview-fulldoc.md) — architecture deep-dive
+## Further Reading
 
-## ContextUnity Ecosystem
-
-| Service | Role | Documentation |
-|---|---|---|
-| [ContextCore](https://contextcore.dev) | Shared kernel — types, protocols, contracts | [contextcore.dev](https://contextcore.dev) |
-| [ContextBrain](https://contextbrain.dev) | Semantic memory — knowledge & vector storage | [contextbrain.dev](https://contextbrain.dev) |
-| [ContextRouter](https://contextrouter.dev) | Agent orchestration — LangGraph + plugins | [contextrouter.dev](https://contextrouter.dev) |
-| [ContextWorker](https://contextworker.dev) | Durable workflows — Temporal infrastructure | [contextworker.dev](https://contextworker.dev) |
-| **ContextView** | Observability — admin UI, traces, MCP | *you are here* |
+- **Full Documentation**: [ContextView on Astro Site](../../docs/website/src/content/docs/view.mdx)
+- **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License
 
-This project is licensed under the terms specified in [LICENSE.md](LICENSE.md).
+This project is licensed under a commercial license. See [LICENSE.md](LICENSE.md).

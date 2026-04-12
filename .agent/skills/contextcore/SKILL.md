@@ -162,8 +162,63 @@ class BrainService:
 - **ContextShield**: Signing backends (Ed25519, KMS), policy conditions. `ShieldBlockedError → SecurityError`.
 - **ContextZero**: Privacy pipeline gRPC stubs. `PIILeakageError → SecurityError`.
 
+## Tracing & Observability
+- **Observability First**: Traces derived from `ContextToken.provenance` and `chain_of_thought`
+- **Trace Propagation**: Propagate `trace_id` across all service boundaries
+- **Telemetry**: OpenTelemetry (OTEL) compatible formats
+
+## Configuration Enums Constraints (`use_enum_values=True`)
+Because `SharedConfig` uses `use_enum_values = True`, accessing Enum-typed fields (like `log_level`) will **always return a raw `str`**, not an Enum instance.
+```python
+# ❌ FORBIDDEN: Will raise AttributeError ("str has no attribute value")
+self.log_level = shared_config.log_level.value
+
+# ✅ REQUIRED: Direct assignment
+self.log_level = shared_config.log_level
+```
+
+## Native LLM SDKs (MANDATORY)
+**Never use `langchain-openai` (or similar heavy wrappers) inside LLM provider implementations.**
+Service providers MUST use the native `openai` / `langfuse.openai` SDK directly to avoid dependency conflicts, simplify Pydantic V2 upgrades, and maintain zero-overhead HTTP communication.
+- ALWAYS use `_openai_compat.build_native_openai_messages(request)` to parse `ContextUnit`.
+
 ## Constraints
 - **No business logic** - only types and contracts.
 - **Backward compatibility** - strictly maintained.
 - **Performance** - serialization must be extremely fast (<1ms).
 - **Dependencies** - `grpcio`, `protobuf`, `pydantic` ONLY. No `pre-commit` or dev tools in runtime deps.
+
+## Core Service Architecture Pattern
+Every ContextUnity project MUST follow this integration pattern:
+```
+┌─────────────────────────────────────────┐
+│           YOUR PROJECT                  │
+│  (Temporal Worker + UI/Bot)             │
+└─────────────────────────────────────────┘
+              │           │
+              ▼           ▼
+┌──────────────────┐  ┌──────────────────┐
+│  CONTEXT ROUTER  │  │    TEMPORAL      │
+│  (LLM Logic)     │  │  (Orchestration) │
+│  - Graphs        │  │  - Schedules     │
+│  - Agents        │  │  - History       │
+└──────────────────┘  └──────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────────┐
+│           CONTEXT BRAIN                 │
+│  (Data Storage)                         │
+│  - PostgreSQL + pgvector                │
+│  - Modular schema per project           │
+└─────────────────────────────────────────┘
+```
+1. **Router** = All LLM/AI logic (graphs, agents, prompts)
+2. **Brain** = All data storage (vectors, facts, posts)
+3. **Temporal** = All workflow orchestration (not manual scheduling)
+4. **Your Project** = Activities, UI, and project-specific config
+
+## Proto Import Fixes
+When running `grpc_tools.protoc`, you MUST fix the generated relative imports in python files:
+```bash
+sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/cu.core/*_pb2_grpc.py
+```
