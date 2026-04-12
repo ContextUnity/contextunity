@@ -11,14 +11,14 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Context**: Modifying proto fields broke downstream services
 - **Root Cause**: Proto serialization depends on field numbers
 - **Rule**: NEVER remove or renumber proto fields. Add new fields as `optional`
-- **Affected**: `services/core/protos/`
+- **Affected**: `packages/core/protos/`
 
 ### [SYNTAX] gRPC generated imports need relative fix
 - **Date**: 2026-01-29
 - **Context**: Generated `_pb2_grpc.py` had absolute imports that failed in package context
 - **Root Cause**: `grpc_tools.protoc` generates absolute imports by default
-- **Rule**: Run `sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/cu.core/*_pb2_grpc.py` after `compile_protos.sh`
-- **Affected**: `services/core/src/cu.core/*_pb2_grpc.py`
+- **Rule**: Run `sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/contextunity.core/*_pb2_grpc.py` after `compile_protos.sh`
+- **Affected**: `packages/core/src/contextunity.core/*_pb2_grpc.py`
 
 ### [LOGIC] Temporal Schedule ≠ Worker
 - **Date**: 2026-01-28
@@ -69,3 +69,10 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: Django's template tag regex does NOT use `re.DOTALL` — a `{% %}` tag split across lines is treated as literal text, not a tag
 - **Rule**: NEVER split `{% %}` or `{{ }}` across lines. Every template tag must start and end on the SAME line. This applies to ALL Django projects, not just Tailwind ones.
 - **Affected**: ALL Django templates (`*.html`)
+
+### [PROCESS] Stateless LLM Agent Capabilities Limit
+- **Date**: 2026-04-12
+- **Context**: Claimed "I will remember to run the planning skill next time" after failing to apply the Bite-Sized TDD format to an architectural task.
+- **Root Cause**: LLM agents are inherently stateless across conversational boundaries. Making promises about future execution logic ("I will check this next time") is an algorithmic hallucination unless the behavior is rigidly anchored in persistent memory streams.
+- **Rule**: Never promise to "remember" organic context. If a localized skill (`.agent/skills/.../SKILL.md`) imposes strict execution rules, the only way to adhere to it is to explicitly add it to the Pre-flight/Discovery checklist of `.agent/todo.md` or dynamically query it during workflow initialization. Evidence before assertions.
+- **Affected**: Agent Orchestration & Planning 
