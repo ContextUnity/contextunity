@@ -2066,6 +2066,74 @@ ContextWorkshop is the visual development environment, control plane, and real-t
 
 
 # ==========================================================================
+# FILE: .agent/skills/create_contextunity_plan/SKILL.md
+# ==========================================================================
+
+---
+name: create_contextunity_plan
+description: "MANDATORY: Use for complex tasks. Defines the strict boundaries for storing plans in docs/plans/ and enforces embedding actionable, detail-rich ToDo checklists directly into the plan rather than in external trackers."
+---
+
+# Structured Planning & Execution
+
+## Overview
+This skill defines the mandatory lifecycle for multi-step tasks, refactoring, or cross-service integrations. All planning must be transparent, detail-rich, and contain the execution ToDo checklist directly inside the Master Plan document.
+**No external `.agent/todo.md` files are allowed.**
+
+## When to Activate
+1. You identify a task requiring 3+ steps spanning multiple components.
+2. The user explicitly requests a plan.
+3. You are refactoring structural architecture (e.g. gRPC payloads).
+
+## 1. Directory Structure Boundaries (Where to save plans)
+Plans are saved strictly inside the `docs/plans/` directory taxonomy. Under no circumstances should plans be saved in `.agent/` or `services/`.
+- `docs/plans/_infra/` (Deployment, Git Hooks, GitHub Actions, DB init)
+- `docs/plans/_system/` (Cross-cutting concerns, Monorepo rules, Agent capabilities)
+- `docs/plans/<service_name>/` (e.g. `core`, `router`, `brain`, `commerce`, `view`)
+- **Archiving**: Once completed, the plan MUST be moved into the `done/` folder inside its respective directory (e.g. `docs/plans/router/done/high_mcp_integration.md`).
+- **Naming**: `[priority]_[action_or_domain].md` (e.g., `high_add_vector_retrieval.md`).
+
+## 2. Generate Master Plan (The Contract)
+Write the Master Plan into the correct path. The plan MUST contain explicit context, dependencies, and an actionable execution checklist.
+
+**Mandatory Plan Blueprint:**
+```markdown
+# [Feature Name]
+**Initiative**: [Scope / Directory]
+**Priority**: [High/Med/Low]
+**Status**: 📋 Planning
+
+## 1. Context & Goal
+- What are we building or modifying? Example: "Migrate the database to PostgreSQL 16."
+- **Rationale & Impact (MANDATORY)**: WHY are we doing this? Describe the specific value, performance gains, stability improvements, or technical debt removal. Do not just state *what*, explain *why*.
+
+## 2. Boundaries & Invariants
+- Which files are affected? What existing contracts (e.g., tokens, protocols) must not be broken?
+
+## 3. Execution Steps (Embedded ToDo)
+Write the actionable checklist directly here. Include precise commands and code snippets where possible. Ensure you detail *why* each step is performed. Use checkboxes `[ ]`. Update them to `[x]` as you progress.
+- [ ] **Phase 1: Configure Environment** (Modifying `config.toml` because it standardizes connection pools).
+- [ ] **Phase 2: Database Migration** (Running `alembic upgrade head`).
+
+## 4. User Review Required
+> [!IMPORTANT]
+> Summarize any high-risk changes or boundary crossings here. Ask the user for explicit approval on this plan.
+```
+
+## 3. Present & Wait
+Show the plan path and summary to the user.
+**Stop and explicitly ask for approval.** Do not write application code until the user approves the plan.
+
+## 4. Execute
+Follow the embedded checklist in your plan file. Check off the boxes `[x]` step-by-step. Use TDD strictly. Run verifications. 
+
+## 5. Close
+Upon completion:
+1. Ensure all `[x]` are logged in the plan.
+2. Provide a Walkthrough summary to the user.
+3. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
+
+# ==========================================================================
 # FILE: .agent/skills/django_template_debug/SKILL.md
 # ==========================================================================
 
@@ -2973,106 +3041,6 @@ Core services (contextrouter, contextbrain, contextworker, etc.) MUST be generic
 - i18n: no locale lock-in
 - Clean separation of concerns
 
-
-# ==========================================================================
-# FILE: .agent/skills/structured_planning/SKILL.md
-# ==========================================================================
-
----
-name: Structured Planning
-description: "MANDATORY: Use when user requests a plan or a task has 3+ steps. Generates plans in docs/plans/ and manages execution via .agent/todo.md. Do NOT use the built-in Planning Mode — use THIS skill instead."
----
-
-# Planning & Execution Orchestrator
-
-## Overview
-This skill defines the mandatory lifecycle for handling multi-step tasks, refactoring, architecture changes, or cross-service integrations. It ensures that every change is thoroughly planned, verified via TDD, executed sequentially, and safely closed.
-
-Assume the executing agent needs exact commands, explicit file paths, and zero placeholders. DRY. YAGNI. Frequent commits.
-
-## When to Activate (Trigger Conditions)
-Activate this skill AUTOMATICALLY when:
-1. **Explicit User Request:** The user explicitly asks to "create a plan", "plan this out", or "write an implementation plan".
-2. **Multi-Step Complexity:** The request requires 3+ sequential steps with dependencies.
-3. **Cross-Boundary Impact:** The task touches multiple services or requires `contextcore/protos/` modifications.
-4. **Refactoring/Architecture:** The task involves migrating, refactoring, or fundamentally changing how a component works.
-
----
-
-## Planning Procedure
-
-### Step 1: Analyze Scope (Discovery)
-Gather information and map out boundaries:
-1. **Affected files/services:** Which services are touched?
-2. **ContextUnity Invariants:** Check `services/<name>/AGENTS.md` for service-specific context. For cross-service tasks, plan `.proto` changes FIRST.
-3. **Historical Context:** Check `.agent/lessons.md` for related learnings.
-4. **400-Line Code Scale:** If modifying a file pushes it over 400 lines, include a refactoring step to split it.
-
-### Step 2: Generate Master Plan
-Create the canonical implementation plan document. 
-**Save Location Rules:**
-- Service-specific plans: `plans/<service>/<priority>_<feature_name>.md` (e.g., `plans/router/high_mcp_integration.md`).
-- Infrastructure / System / Cross-cutting plans: `plans/unity/<priority>_<feature_name>.md`.
-*(Note: Never save plans under `services/` or `docs/`)*.
-
-**Plan Header Format:**
-```markdown
-# [Feature Name]
-**Status** : 📋 Planning
-**Created** : YYYY-MM-DD
-**Priority** : [HIGH/MEDIUM/LOW]
-**Scope** : [Service Name or Cross-cutting]
-
-**Goal:** [One sentence describing what this builds]
-**Architecture:** [2-3 sentences about approach, referencing ContextUnit/SharedConfig where applicable]
----
-```
-
-### Step 3: Populate Execution Tracker
-Overwrite `.agent/todo.md` with the actionable, bite-sized TDD steps derived from the Master Plan. **Every step must contain actual code, exact `uv run` commands, and expected outputs. NO PLACEHOLDERS.**
-
-```markdown
-## Task: <Descriptive Title>
-Date: YYYY-MM-DD
-Status: 📋 Planning | 🔄 In Progress | ✅ Complete
-Blast Radius: Low (1 service) | Medium (2-3) | High (4+)
-
-### Pre-flight Checks
-- [ ] Read relevant `services/<name>/AGENTS.md`
-- [ ] Assess regression risk
-
-### Execution Steps
-#### Phase 1: [Component Name]
-**Files:** Create/Modify `services/<service>/src/...`
-
-- [ ] **Step 1: Write the failing test** (include EXACT code)
-- [ ] **Step 2: Run test to verify it fails** (`uv run --package <service> pytest...`)
-- [ ] **Step 3: Write minimal implementation** (include EXACT code)
-- [ ] **Step 4: Run linters and tests to verify** (`uv run ruff check...`)
-- [ ] **Step 5: Commit** (`git commit -m "feat(<service>): ..."`)
-```
-
-### Step 4: Present Plan & Request Approval
-Show the Master Plan to the user. State:
-1. Summary of what will happen.
-2. Risk assessment & Blast radius.
-3. Location of the saved Master Plan.
-4. **"Please approve this plan so I can begin execution."**
-
-### Step 5: Execute (Strict Verification)
-Work through `.agent/todo.md` step by step:
-1. **Never claim success without evidence:** You must run the exact `uv run pytest` and `uv run ruff` commands and read the output before checking off a step.
-2. Update checkboxes in `.agent/todo.md`.
-3. After each major phase, provide a brief status update.
-4. If a step fails, diagnose, adjust the plan in `.agent/todo.md`, and re-verify.
-
-### Step 6: Close & Retrospect
-When all steps are done:
-1. Mark the task as `✅ Complete` in `.agent/todo.md`.
-2. Move the Master Plan to the `plans/<domain>/done/` directory.
-3. Provide a concise completion summary to the user.
-4. Move any discovered technical debt to `.agent/backlog.md`.
-5. Record new systemic learnings in `.agent/lessons.md`.
 
 # ==========================================================================
 # FILE: .agent/skills/systematic_debugging/SKILL.md

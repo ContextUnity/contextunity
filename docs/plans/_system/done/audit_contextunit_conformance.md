@@ -1,6 +1,6 @@
 # ContextUnit Conformance Audit
 
-> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to CONTEXTMED-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/unity/_in_progress`.
+> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to CONTEXTMED-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/_system/_in_progress`.
 
 
 > Generated: 2026-02-16

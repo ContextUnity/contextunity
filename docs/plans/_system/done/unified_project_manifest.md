@@ -2778,15 +2778,15 @@ The immediate working task sequence is as follows:
 
 ## Conflicting Plans Folded Into Unity Track
 
-To stop older integration directions from competing with the canonical manifest, the following active plans are now intentionally grouped under `plans/unity/_in_progress` as reconciliation inputs:
+To stop older integration directions from competing with the canonical manifest, the following active plans are now intentionally grouped under `plans/_system/_in_progress` as reconciliation inputs:
 
-- `plans/unity/_in_progress/high_deployment_orchestration.md`
-- `plans/unity/_in_progress/high_federated_tool_execution.md`
-- `plans/unity/_in_progress/high_idempotent_deploy_lxc_vps.md`
-- `plans/unity/_in_progress/high_plugin_architecture.md`
-- `plans/unity/_in_progress/cli_backends_integration.md`
+- `plans/_system/_in_progress/high_deployment_orchestration.md`
+- `plans/_system/_in_progress/high_federated_tool_execution.md`
+- `plans/_system/_in_progress/high_idempotent_deploy_lxc_vps.md`
+- `plans/_system/_in_progress/high_plugin_architecture.md`
+- `plans/_system/_in_progress/cli_backends_integration.md`
 - `plans/router/high_runtime_dispatcher_and_sandboxes.md` should join this group next
-- `plans/unity/service-mesh-plan.md` should join this group next
+- `plans/_system/service-mesh-plan.md` should join this group next
 
 `done` plans that still describe startup registration, handwritten project bootstrap, or project-specific integration flows remain as historical context only and must not be treated as the target onboarding contract.
 
@@ -2794,7 +2794,7 @@ The following plans can remain in place, but must be treated as manifest-depende
 
 - `plans/workshop/high_pipeline_factory_and_compiler.md`
 - `plans/view/high_autonomous_control_panel.md`
-- `plans/unity/high_contextdocs_mcp_server.md`
+- `plans/_system/high_contextdocs_mcp_server.md`
 - `plans/shield/mid_grpc_tls_implementation.md`
 
 ## Sequential Migration Strategy & Execution Plan
@@ -2918,7 +2918,7 @@ Separately in this phase, you must record:
 Reference sources:
 
 - [plans/workshop/high_pipeline_factory_and_compiler.md](/home/oleksii/Projects/contextunity/plans/workshop/high_pipeline_factory_and_compiler.md)
-- [plans/unity/_in_progress/high_plugin_architecture.md](/home/oleksii/Projects/contextunity/plans/unity/_in_progress/high_plugin_architecture.md)
+- [plans/_system/_in_progress/high_plugin_architecture.md](/home/oleksii/Projects/contextunity/plans/_system/_in_progress/high_plugin_architecture.md)
 - [docs/projects.md](/home/oleksii/Projects/contextunity/docs/projects.md)
 
 ## Phase 2: Normalize Router Extension Story
@@ -2990,7 +2990,7 @@ Reference files:
 
 ### 4.2 `traverse` Second
 
-> **MOVED:** The detailed migration overlay and extraction steps for Traverse have been moved to a dedicated active plan: `plans/unity/high_project_migration_overlay.md`. This was done to separate the static canonical architecture described in this document from the actively evolving migration tasks.
+> **MOVED:** The detailed migration overlay and extraction steps for Traverse have been moved to a dedicated active plan: `plans/_system/high_project_migration_overlay.md`. This was done to separate the static canonical architecture described in this document from the actively evolving migration tasks.
 
 ### 4.3 `pinkpony` Third
 
@@ -3013,7 +3013,7 @@ Reference files:
 
 ### 4.4 `tagrai` Fourth
 
-> **MOVED:** The specific migration strategy and architectural decoupling requirements for Tagrai have been moved to `plans/unity/high_project_migration_overlay.md`.
+> **MOVED:** The specific migration strategy and architectural decoupling requirements for Tagrai have been moved to `plans/_system/high_project_migration_overlay.md`.
 
 ## Deliverables This Plan Should Produce
 

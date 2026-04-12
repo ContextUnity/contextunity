@@ -1884,6 +1884,56 @@ In highly segmented LXC/VPS environments where this pristine root-only security 
 
 
 # ==========================================================================
+# FILE: docs/plans/_infra/mid_git_culture.md
+# ==========================================================================
+
+# Git History Review & Interaction Culture
+
+**Initiative**: Infrastructure & Operations (`_infra`)
+**Priority**: Mid  
+**Status**: 📋 Planning  
+
+## 1. Context & Goal
+The ContextUnity `main` branch has accumulated unstructured history (the "broken windows" effect). Commits often bundle unrelated changes, lack semantic meaning, or are collapsed into monolithic squashes. Given the strict architectural boundaries of ContextUnity (`ContextRouter`, `ContextBrain`, `ContextCore`), a messy Git history makes tracing bugs across gRPC boundaries and reverting failed platform updates unnecessarily risky.
+
+**Rationale & Impact (MANDATORY)**: WHY are we doing this?
+- **Impact**: This drastically reduces cognitive load when investigating systemic bugs (`git bisect` becomes actually useful). Reverts become safe, surgical operations rather than "pray it doesn't break dependencies" gambles.
+- **Rationale**: Setting automated tooling (`commitlint`) and teaching AI Agents a strict checklist eliminates human/agent error, forcing compliance with architecture over speed. This pays off immediately in technical debt reduction.
+
+## 2. Boundaries & Invariants
+- Modifies `.pre-commit-config.yaml` affecting all developers.
+- Modifies `AGENTS.md` to enforce behavior on LLMs.
+- Introduces new `.agent/skills/git_hygiene/SKILL.md` that must align with the global rule of "NEVER COMMIT WITHOUT APPROVAL".
+
+## 3. The New Culture: Core Principles
+### 1. Enforce Semantic Commits (Conventional Commits)
+Every commit must declare its intent and domain.
+**Format**: `<type>(<scope>): <description>`
+
+### 2. Atomic Commits
+One commit = one logical change. Do not bundle a CI path fix with a domain logic update.
+
+### 3. Boundary Traceability
+Changes to `packages/core` (ContextUnit protocols, gRPC schemas) must NEVER be in the same commit as a downstream refactoring in `services/router` or `projects/`. This guarantees that platform evolution is isolated from consumer adaptation.
+
+## 4. Execution Steps (Embedded ToDo)
+- [ ] **Phase 1: Pre-commit Enforcement**
+  - *Action*: Add `commitlint` (or equivalent) to `.pre-commit-config.yaml`. Provide a basic config allowing standard semantic types (`feat`, `fix`, `docs`, `chore`, `ci`).
+  - *Rationale*: Automated gating prevents any poorly named commits from entering the local git graph, completely shutting down the "I'll just squash it later" antipattern.
+- [ ] **Phase 2: Agent Protocol Updates**
+  - *Action*: Update `AGENTS.md` and create `.agent/skills/git_hygiene/SKILL.md`.
+  - *Rationale*: AI Agents write a significant portion of ContextUnity code. If they natively understand atomic grouping (e.g., separating doc updates from core patches), the PR review process accelerates massively.
+- [ ] **Phase 3: Repository Settings & Audit**
+  - *Action*: Ensure repository rules enforce linear history. Instruct the user to audit the last 50 commits for retrospective learning.
+  - *Rationale*: Ensures the server rejects anything that bypassed local hooks.
+
+## 5. User Review Required
+> [!IMPORTANT]
+> Summarize any high-risk changes or boundary crossings here.
+> Please review this plan, particularly the scope of `.pre-commit-config.yaml` changes. Shall we enforce strict conventional commits locally right now?
+
+
+# ==========================================================================
 # FILE: docs/plans/_infra/mid_graceful_shutdown_systemd.md
 # ==========================================================================
 
@@ -1957,94 +2007,6 @@ TimeoutStopSec=30
 ```
 
 *Note: Docker-compose and Kubernetes YAMLs have been fully decommissioned from this plan in favor of pure systemd service stability.*
-
-
-# ==========================================================================
-# FILE: docs/plans/readme.md
-# ==========================================================================
-
-# ContextUnity Plans — Active Inventory
-
-> **Updated**: 2026-02-27
-> Automatically aggregated plan inventory.
-
----
-
-## Summary by Domain
-
-### Brain (2 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/brain/duckdb_analytical_engine.md` | DuckDB Analytical Engine (In-Memory OLAP) | 📋 Planning |
-| `plans/brain/high_adaptive_agent_memory.md` | Adaptive Agent Memory (Core Memory, Distillation, Auto-Extract) | 📋 Planning |
-
-### Commerce (1 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/commerce/lexicon-content-generation.md` | Lexicon: AI Content Generation for Products |  Implemented (Phase 1) |
-
-### Root (1 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/SECURITY_MITIGATION_MASTER_PLAN.md` | Security Risk Mitigation — Master Plan (Defense in Depth) | 🟡 In Progress — layers 1–3 implemented, layers 4–6 planned |
-
-### Router (3 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/router/high_rag_settings_evaluation_framework.md` | RAG Settings Evaluation Framework (Config Sweeps + LLM Judging) | Unknown |
-| `plans/router/high_runtime_dispatcher_and_sandboxes.md` | Runtime: Always-On Dispatcher & Ephemeral Sandboxes | 📋 Planning |
-| `plans/router/rest-gateway-project-persistence.md` | REST Gateway + Redis Persistence for External Projects | Draft |
-
-### Shield (3 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/shield/high_rust_pyo3_performance_core.md` | Rust/PyO3 Performance Core for ContextShield | PLANNED |
-| `plans/shield/high_secrets_vault_and_encryption.md` | Secrets Vault & Encryption Engine for ContextShield | PLANNED |
-| `plans/shield/mid_grpc_tls_implementation.md` | gRPC TLS Implementation Plan | PLAN |
-| *(inline)* | Prompt Integrity — HMAC tamper-proofing & content-addressable versioning | ✅ Implemented (contextcore, contextrouter, contextview) |
-
-### Spatial (4 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/spatial/concept_geospatial_intelligence.md` | ContextSpatial: Geospatial Intelligence Service | 📋 Planning (Conceptual) |
-| `plans/spatial/high_google_voice_personal_assistant.md` | Google Voice Engine + Personal RAG Assistant (Postgres KG) | Unknown |
-| `plans/spatial/high_voice_ai_livekit_telephony.md` | Voice-AI: LiveKit Telephony & Session Envelope | 📋 Planning |
-| `plans/spatial/mid_spatial_indexing.md` | Plan: Spatial Indexing & 3D Mapping | Unknown |
-
-### Unity (12 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/unity/_in_progress/cli_backends_integration.md` | CLI Backends Integration Plan | Conflicts with manifest-first integration; being reconciled |
-| `plans/unity/_in_progress/high_deployment_orchestration.md` | Deployment Orchestration & Auto-Registration | Conflicts with manifest-first integration; being reconciled |
-| `plans/unity/_in_progress/high_federated_tool_execution.md` | Federated Tool Execution (BiDi Binding) | Conflicts with manifest-first integration; being reconciled |
-| `plans/unity/_in_progress/high_idempotent_deploy_lxc_vps.md` | Idempotent Deployment: LXC / VPS (Ansible + Pulumi) | Conflicts with manifest-first integration; being reconciled |
-| `plans/unity/_in_progress/high_plugin_architecture.md` | Plugin Architecture | Conflicts with manifest-first integration; being reconciled |
-| `plans/unity/high_contextdocs_mcp_server.md` | Workshop MCP — Documentation & DevTools | 📋 Planning |
-| `plans/unity/high_enterprise_analytics_platform.md` | Enterprise Analytics Platform | Unknown |
-| `plans/unity/high_platform_security_and_licensing.md` | Platform Security, Licensing & Commercial Protection | 📋 Planning |
-| `plans/unity/high_postgres_production_hardening.md` | PostgreSQL Production Hardening & Disaster Recovery |  PLANNED |
-| `plans/unity/high_public_upstream_sync.md` | Auto-Deploy Plan: Public Upstream Sync | Unknown |
-| `plans/unity/mid_health_checks_kubernetes.md` | Health Checks & Kubernetes Readiness | PLAN |
-| `plans/unity/service-mesh-plan.md` | ContextUnity Service Mesh Plan | Draft |
-
-### View (1 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/view/high_autonomous_control_panel.md` | ContextView: Autonomous Control Panel (Read-Write Dashboard) | 📋 Planning |
-
-### Workshop (1 active plans)
-
-| File | Title | Status |
-|------|-------|--------|
-| `plans/workshop/high_pipeline_factory_and_compiler.md` | ContextWorkshop: Pipeline Factory & Meta-Compiler | 📋 Planning |
 
 
 # ==========================================================================
@@ -5796,7 +5758,7 @@ def main():
 > Created: 2026-02-16
 > Updated: 2026-04-02
 > Status: Active Architecture
-> Location: `plans/unity/`
+> Location: `plans/_system/`
 
 ## Problem
 

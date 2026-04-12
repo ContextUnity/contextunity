@@ -157,5 +157,5 @@ pulumi destroy  # removes all LXC containers
 ## Related
 
 - `../ansible/` — Host configuration (Ansible playbooks)
-- `../../plans/unity/high_idempotent_deploy_lxc_vps.md` — Full deployment plan
-- `../../plans/unity/high_deployment_orchestration.md` — Orchestration architecture
+- `../../plans/_system/high_idempotent_deploy_lxc_vps.md` — Full deployment plan
+- `../../plans/_system/high_deployment_orchestration.md` — Orchestration architecture

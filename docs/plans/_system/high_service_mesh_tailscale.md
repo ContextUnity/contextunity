@@ -3,7 +3,7 @@
 > Created: 2026-02-16
 > Updated: 2026-04-02
 > Status: Active Architecture
-> Location: `plans/unity/`
+> Location: `plans/_system/`
 
 ## Problem
 
