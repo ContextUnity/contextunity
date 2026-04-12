@@ -32,3 +32,4 @@ src/contextunity/spatial/
 
 ## Further Reading
 - [Astro Docs: Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
+- [Spatial Operations Skill](../../.agent/skills/spatial_ops/SKILL.md)

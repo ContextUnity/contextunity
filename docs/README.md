@@ -4,29 +4,30 @@
 
 | What | Where |
 |------|--------|
-| **Unified docs site** | `docs/website/` — Astro Starlight, deploy to contextunity.com |
-| **Root markdown** | `docs/*.md` — architecture, deployment, projects, DOCS_INDEX |
-| **Plans** | `plans/` — implementation plans; `plans/readme.md` for overview |
-| **Quick index** | `docs/DOCS_INDEX.md` — find docs by topic |
+| **Unified docs site** | `docs/website/` — Astro Starlight, deploys to [contextunity.com](https://contextunity.com) |
+| **Root markdown** | `docs/*.md` — Architecture, deployment |
+| **Plans** | `docs/plans/` — Implementation plans |
 
 ## Canonical Status Tracking
 
-- Plans overview: `plans/readme.md`
 - Consolidated architecture docs:
   - `docs/architecture.md` — service mesh, protocols, design principles
   - `docs/deployment.md` — local startup, endpoints, infrastructure
-  - `docs/projects.md` — project integration, manifest-driven SDK, conventions
-  - `docs/website/` — unified docs site (Security, ContextToken, etc. under `core/`)
+  - `docs/website/` — unified docs site (Security, ContextToken, etc.)
 
 ## Documentation Sites
 
-### 🌐 Live Sites
+### 🌐 Live Site
 
-- **[contextcore.dev](https://contextcore.dev)** — The Kernel: Core types, protocols, and shared libraries
-- **[contextbrain.dev](https://contextbrain.dev)** — Smart Memory: Vector storage, RAG pipelines, and knowledge graphs
-- **[contextrouter.dev](https://contextrouter.dev)** — The Gateway: AI Gateway and agent orchestration framework
-- **[contextcommerce.dev](https://contextcommerce.dev)** — The Platform: Django-based e-commerce with AI agents
-- **[contextworker.dev](https://contextworker.dev)** — The Executor: Temporal-based workflow engine
+- **[contextunity.com](https://contextunity.com)** — The Unified Documentation Site for the entire ContextUnity ecosystem:
+  - **The Kernel (ContextCore)**: Core types, protocols, and shared libraries
+  - **The Memory Engine (ContextBrain)**: Vector storage, RAG pipelines, and knowledge graphs
+  - **The Cognitive Engine (ContextRouter)**: AI Gateway and agent orchestration framework
+  - **The Platform (ContextCommerce)**: Django-based e-commerce with AI agents
+  - **The Execution Engine (ContextWorker)**: Temporal-based workflow engine
+  - **The Enterprise Firewall (ContextShield)**: AI policy, permissions, and security
+  - **The Privacy Proxy (ContextZero)**: PII anonymization and routing
+  - **The Observability Dashboard (ContextView)**: Admin UI and MCP server
 
 ### 📦 Unified Docs Site
 
@@ -35,13 +36,18 @@ A single Astro Starlight site at `docs/website/` with content organized by topic
 ```
 docs/website/
 ├── src/content/docs/
-│   ├── core/       # Security, SDK, configuration, permissions
-│   ├── router/     # Agents, tools, dispatcher, cortex
-│   ├── brain/      # Knowledge, memory, RAG
-│   ├── commerce/   # Enrichment, matcher, gardener
-│   ├── worker/     # Workflows, schedules
-│   ├── projects/   # Project integration
-│   └── ...
+│   ├── concepts/   # Glossary, ContextUnit, ContextToken, gRPC Contracts
+│   ├── core/       # The Kernel: SDK, discovery, configuration, permissions
+│   ├── router/     # The Cognitive Engine: agents, dispatcher, bidi, cortex
+│   ├── brain/      # The Memory Engine: vector store, memory, taxonomy, RAG
+│   ├── worker/     # The Execution Engine: temporal workflows, schedules
+│   ├── extensions/ # Application Platforms (Commerce PIM, Gardener, Matcher)
+│   ├── infra/      # Infrastructure & Operations, Ansible, systemd
+│   ├── projects/   # Project integration and rules
+│   ├── roadmap/    # Future extensions (ContextSpatial, ContextWorkshop)
+│   ├── shield.mdx  # ContextShield (Enterprise Firewall)
+│   ├── zero.mdx    # ContextZero (Privacy & Anonymization)
+│   └── view.mdx    # ContextView (Observability Dashboard)
 ├── astro.config.mjs
 └── package.json
 ```

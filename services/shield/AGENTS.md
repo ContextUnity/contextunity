@@ -89,6 +89,10 @@ src/contextunity/shield/
 | `SyncProjectPolicy` | Admin-authenticated policy management |
 | `PutSecret` | Store project secret (API keys) |
 | `GetSecret` | Retrieve project secret |
+| `ListSecrets` | List stored secrets |
+| `RotateSecret` | Rotate a secret |
+| `Encrypt` | Encrypt data |
+| `Decrypt` | Decrypt data |
 
 ## Admin Token Architecture
 Admin tokens decouple project operations from `SHIELD_MASTER_KEY`:

@@ -168,3 +168,5 @@ Auto-detected during bootstrap — no configuration toggles:
 ## Further Reading
 - [Astro Docs: ContextCore](../../docs/website/src/content/docs/core/)
 - [Core Skill](../../.agent/skills/contextcore/SKILL.md)
+- [Namespace Vigilance Skill](../../.agent/skills/namespace_vigilance/SKILL.md)
+- [Service Contracts Skill](../../.agent/skills/service_contracts/SKILL.md)

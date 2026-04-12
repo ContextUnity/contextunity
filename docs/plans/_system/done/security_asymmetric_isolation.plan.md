@@ -692,7 +692,7 @@ Every file below must be updated to reflect the new security model.
 
 #### 9.1 Service fulldocs (3 files)
 
-**`services/core/ContextCore-fulldoc.md`:**
+**`packages/core/ContextCore-fulldoc.md`:**
 - L62: `signing.py` description → remove `UnsignedBackend`, add `SessionTokenBackend`
 - L300: backends list → remove `UnsignedBackend`, add session token model
 - L303: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
@@ -753,7 +753,7 @@ dichotomy as the core architectural paradigm.
 
 #### 9.3 Service READMEs (2 files)
 
-**`services/core/README.md`:**
+**`packages/core/README.md`:**
 - L57: `signing.py` → update description (remove UnsignedBackend)
 
 **`services/brain/README.md`:**

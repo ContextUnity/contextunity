@@ -1,20 +1,59 @@
-# ContextWorkshop — Agent instructions
+# ContextWorkshop — Agent Instructions
 
-Developer Experience (DX) Platform: project scaffolding, Base UI, CI/CD pipelines, token minting. 
+Developer Experience (DX) Platform: project scaffolding, MCP-based dev tools, documentation ingestion, CI/CD pipeline generation, and code compilation.
 
-- **Entry**: `services/workshop/` (CLI ContextWorkshop, deployment generation)
-- **Status**: Transitioning to Dynamic Push architecture scoping (DX + Scaffolding).
-- **Docs**:
-  - plans: `plans/unity/` (deployment and CI/CD plans live here)
-- **Trackers**:
-  - plans: `plans/readme.md`
-  - doc sync: `plans/documentation_alignment_matrix.md`
+**Status**: Active — MCP server and compiler implemented, deployment generation in progress.
 
-## Rules specific to ContextWorkshop
-- **CRITICAL**: Before writing code, you MUST read and follow `rules/contextworkshop-rules.md`.
+## Entry & Execution
+- **Workspace**: `services/workshop/`
+- **Run**: `uv run python -m contextunity.workshop`
+- **Tests**: `uv run --package contextunity-workshop pytest`
+- **Lint**: `uv run ruff check .`
 
+## Code Standards
+You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
-## AI Agent Rules (`rules/`)
-ContextUnity uses strict AI assistant rules. You **MUST** review and adhere to the following rule files before modifying this service:
-- `rules/global-rules.md` (General ContextUnity architecture and boundaries)
-- `rules/contextworkshop-rules.md` (Specific constraints for the **ContextWorkshop** domain)
+## Architecture
+
+```
+src/contextunity/workshop/
+├── __main__.py              # Entrypoint
+├── cli.py                   # CLI commands (Typer)
+├── config.py                # WorkshopConfig (Pydantic settings)
+│
+├── mcp/                     # MCP diagnostic & dev tools
+│   ├── server.py            # FastMCP server
+│   └── tools/
+│       ├── devtools.py      # Developer tooling
+│       ├── ingestion.py     # Documentation ingestion
+│       ├── docs.py          # Docs generation tools
+│       └── schemas.py       # Tool schemas
+│
+├── compiler/                # Code generation
+│   ├── parser.py            # Template/manifest parsing
+│   └── codegen.py           # Code generation engine
+│
+└── cicd/gcloud/             # CI/CD templates (GCloud)
+```
+
+## Strict Boundaries
+- **DX ONLY**: Workshop provides scaffolding, tooling, and templates. NO business logic.
+- **ContextUnit Protocol**: All gRPC communication uses `ContextUnit` envelope.
+- **Config-First**: Use `WorkshopConfig`. No direct `os.environ`.
+
+## Golden Paths
+
+### Adding an MCP Tool
+1. Create tool function in `mcp/tools/` with `@mcp.tool()` decorator
+2. Import and register in `mcp/server.py`
+3. Add tests in `tests/test_mcp.py`
+
+### Adding a CI/CD Template
+1. Create template in `cicd/<platform>/`
+2. Update compiler to reference new template
+3. Document in README.md
+
+## Further Reading
+- [Astro Docs: Workshop Roadmap](../../docs/website/src/content/docs/roadmap/workshop.md)
+- [Workshop Operations Skill](../../.agent/skills/workshop_ops/SKILL.md)
+- [Deploy Operations Skill](../../.agent/skills/deploy_ops/SKILL.md)

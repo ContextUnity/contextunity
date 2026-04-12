@@ -6,7 +6,7 @@ Canonical mapping from `cu` (and related repos) to `contextunity` and `cu-projec
 
 | cu (root) | contextunity |
 |-----------|--------------|
-| `contextunity.core/` | `services/core/` |
+| `contextunity.core/` | `packages/core/` |
 | `contextunity.brain/` | `services/brain/` |
 | `contextunity.router/` | `services/router/` |
 | `contextunity.worker/` | `services/worker/` |

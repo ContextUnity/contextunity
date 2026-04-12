@@ -572,3 +572,99 @@ nav[aria-label="Main"] a[aria-current="page"] {
     max-width: 52rem;
   }
 }
+
+
+/* ===== CONTACT SECTION ===== */
+
+.cu-contact-wrapper {
+  margin-top: 0.5rem;
+}
+
+/* The card container — matches site card system */
+.cu-contact-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--cu-radius-lg) !important;
+  border: 1px solid var(--sl-color-gray-5) !important;
+  padding: 2.5rem !important;
+  background: var(--sl-color-bg) !important;
+  transition: border-color 0.35s ease;
+}
+
+:root[data-theme='dark'] .cu-contact-card {
+  background: rgba(15, 15, 25, 0.6) !important;
+  backdrop-filter: blur(12px);
+  border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Gradient top accent — like site cards */
+.cu-contact-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--cu-gradient);
+}
+
+/* Header area */
+.cu-contact-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1.25rem;
+}
+
+.cu-contact-intro {
+  font-size: 1.05rem !important;
+  line-height: 1.6 !important;
+  color: var(--sl-color-gray-2) !important;
+  margin: 0 !important;
+  max-width: 50ch;
+  opacity: 0.85;
+}
+
+/* Email pill — the primary CTA */
+.cu-email-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.6rem !important;
+  padding: 0.7rem 1.5rem !important;
+  border-radius: 100px !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  border: 1.5px solid rgba(96, 165, 250, 0.2) !important;
+  color: var(--cu-blue-light) !important;
+  font-weight: 600 !important;
+  font-size: 1rem !important;
+  text-decoration: none !important;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  line-height: 1.4 !important;
+}
+
+.cu-email-pill svg {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.cu-email-pill:hover {
+  background: rgba(59, 130, 246, 0.15) !important;
+  border-color: var(--cu-blue) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 8px 24px var(--cu-blue-glow) !important;
+  color: white !important;
+}
+
+:root[data-theme='light'] .cu-email-pill {
+  color: var(--cu-blue-deep) !important;
+}
+
+@media (max-width: 600px) {
+  .cu-contact-card {
+    padding: 1.5rem !important;
+  }
+}
+
+
+

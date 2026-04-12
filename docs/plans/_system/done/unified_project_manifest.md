@@ -2873,9 +2873,9 @@ Below is the technical description of migration phase contents, complexity estim
 
 ### Completion Log
 
-- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `services/core`.
-- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `services/core`.
-- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `services/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
+- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `packages/core`.
+- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `packages/core`.
+- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `packages/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
 - **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
 
 **Highest-risk remaining items:** 
@@ -2963,7 +2963,7 @@ Key files:
 - [packages/commerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/apps.py)
 - [packages/commerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/packages/commerce/src/harvester/registry.py)
 - [packages/commerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/views/products/attributes.py)
-- [services/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/services/core/src/ContextCore/sdk/router_client.py)
+- [packages/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/packages/core/src/ContextCore/sdk/router_client.py)
 
 ## Phase 4: Migrate Existing Projects In A Safe Order
 

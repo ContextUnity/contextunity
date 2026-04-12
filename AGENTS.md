@@ -39,6 +39,9 @@ All extended architectural and technical documentation is maintained in the cano
 ### Agent Runtime (`.agent/`)
 **MANDATORY RULE**: Agents MUST actively use, consult, and continuously write to `.agent/backlog.md`, `.agent/lessons.md`, and `.agent/todo.md` throughout their execution cycle to preserve context across sessions.
 
+- **CRITICAL PLANNING OVERRIDE**: If the user asks you to "create a plan", "plan a task", or implies a multi-step execution, you MUST explicitly read `.agent/skills/planning/SKILL.md` before taking any action. Never skip this.
+- **CRITICAL LESSONS OVERRIDE**: You MUST ALWAYS read `.agent/lessons.md` manually at the start of any significant session. You will forget otherwise.
+
 - `skills/`: Standard Operational Procedures (how to do X). Use `view_file` to read `SKILL.md` when relevant.
 - `todo.md`: Active task plans (created per-task). Add future/roadmap tasks here.
 - `backlog.md`: Tech debt discovered during work. Fix structural debt, but log tangential debt.

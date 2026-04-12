@@ -37,7 +37,10 @@ src/contextunity/brain/
 │   │   └── taxonomy.py        # Categories (ltree)
 │   ├── news.py                # News post storage
 │   └── schema.py              # DDL definitions
+├── storage/duckdb_store.py    # In-memory analytical engine (OLAP, commerce verification)
+├── storage/graph/cognee.py    # Graph knowledge via Cognee
 ├── ingestion/rag/             # RAG pipeline & NLP processors
+├── journal.py                 # DuckDB-powered agent journal
 └── core/
     ├── config/                # BrainConfig (Pydantic settings)
     ├── exceptions.py          # ContextbrainError → ContextUnityError
