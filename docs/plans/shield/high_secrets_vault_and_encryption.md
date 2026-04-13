@@ -934,6 +934,8 @@ t=3   All traces re-encrypted
 | `tests/test_view_auth.py` | ~80 | Tenant isolation tests for View |
 | **Total Phase 6** | **~600** | |
 
+> **Cross-reference**: [Flat Memory Phase H](../brain/high_flat_memory_architecture.md) extends the same per-tenant encryption pattern to `agent_experiences.action_data`, `blackboard_records.content`, and `user_facts.fact_value`. The `RotateTenantKeyWorkflow` must re-encrypt these tables alongside `agent_traces`. See Flat Memory §6.2 for schema changes and §6.4 for key lifecycle integration.
+
 ---
 
 ## Phase 7 — Service Identity & Threat Mitigation (~2 days)

@@ -2646,1352 +2646,538 @@ This roadmap defines reusable `contextunity.commerce` capabilities that apply ac
 
 
 # ==========================================================================
-# FILE: docs/plans/core/done/access_control_architecture.md
+# FILE: docs/plans/_platform/done/access_authorization_unification.plan.md
 # ==========================================================================
 
-# Access Control Architecture — Unified Permission Model
-
-> **Status**: IN PROGRESS (Phase A ✅ DONE)
-> **Updated**: 2026-02-14
-> **Scope**: Core, Router, Brain, Shield, View
-> **Consolidates**:
->   - `../archive/high_contextrouter_rag_security.md` (original Biscuit/auth plan)
->   - `../router/secure_dispatcher_analysis.md` (tool-level permissions)
->   - `../shield/core_shield_split.md` (Core ↔ Shield split — DONE)
->   - `../router/trace_handling_architecture.md` Section 2 (token enforcement)
-
+---
+name: Unified Authorization & AccessManager
+overview: Unify permission checking, tenant/user/tool authorization, and ContextUnit access control in ContextUnity via one canonical `AuthorizationEngine`, manifest-driven policy compilation, coordinated migration for `contextmed`, `traverse`, `pinkpony`, `tagrai`, and a full docs sweep without forgotten tails.
+todos:
+  - id: audit-core-authz
+    content: Fix the code-verified current model of `ContextToken`, permission inheritance, service interceptors, AccessManager duplication, and tool authorization
+    status: done
+  - id: define-authz-target
+    content: Define the canonical target authorization model for all ContextUnity services
+    status: done
+  - id: manifest-authz-extension
+    content: Design manifest contract extensions for authz without noise and runtime semantics duplication
+    status: done
+  - id: service-file-matrix
+    content: Create a file-by-file backlog for contextcore, contextrouter, contextbrain, contextworker, contextshield, contextzero, contextview, contextcommerce
+    status: done
+  - id: docs-website-sweep
+    content: Compile a full list of docs / fulldoc / website updates for the new authorization model
+    status: done
+  - id: project-migration-authz
+    content: Document simultaneous migration of project manifests and authz runtime for contextmed, traverse, pinkpony, tagrai
+    status: done
+isProject: false
 ---
 
-## 0. Current State Summary
-
-### What WORKS ✅
-
-| Component | Where | Details |
-|-----------|-------|---------|
-| `ContextToken` dataclass | `cu/core/tokens.py` | `token_id`, `permissions`, `allowed_tenants`, `exp_unix`, `revocation_id`, **`user_id`**, **`agent_id`**, **`user_namespace`** |
-| `TokenBuilder` | `cu/core/tokens.py` | `mint_root()`, `attenuate()`, `verify()`, `verify_unit_access()` — all support identity fields |
-| `Permissions` registry | `cu/core/permissions.py` | 25+ constants, 3 builders (`.tool()`, `.graph()`, `.service()`), wildcards (`tool:*`, `graph:*`) |
-| **Tool Scope System** | `cu/core/permissions.py` | `ToolScope`, `ToolRisk`, `ToolPolicy`, `check_tool_scope()` — scoped intra-tool access control |
-| Permission inheritance | `cu/core/permissions.py` | `expand_permissions()`, `PERMISSION_INHERITANCE` tree |
-| Namespace profiles | `cu/core/permissions.py` | `NAMESPACE_PROFILES` (free/default/pro/admin/system) |
-| Scope-aware access checks | `cu/core/permissions.py` | `has_tool_access()`, `has_graph_access()`, `has_tool_scope_access()`, `extract_tool_names()` |
-| Token serialization | `cu/core/token_utils.py` | `user_id`, `agent_id`, `user_namespace` survive roundtrip, backward compatible |
-| `SecurityScopes` | `cu/core/sdk/models.py` | `read: list[str]`, `write: list[str]` on ContextUnit |
-| Tool allow/deny in Dispatcher | Router | `allowed_tools/denied_tools` in DispatcherState → `security_guard_node()` enforces |
-| `Agent.permissions` model | ContextView (Django) | JSONField `["router:execute", "brain:read"]` per agent |
-| Shield auto-activation | `cu/core/security.py` | `get_security_guard()` auto-detects contextshield |
-
-### What is BROKEN ❌
-
-| Problem | Details |
-|---------|---------|
-| **Agent permissions not read at runtime** | `chat.py` uses `SecurityPoliciesConfig` defaults, ignores ContextView Agent DB |
-| **Brain doesn't check permissions** | Brain accepts any gRPC call, doesn't verify token permissions on endpoints |
-| **No graph access control enforced** | Any token can invoke any graph — check not wired in |
-| **Tool scope not enforced at runtime** | `ToolPolicy` is defined but `security_guard_node()` doesn't call `check_tool_scope()` yet |
-| **No HITL mechanism** | `check_tool_scope()` returns `"confirm"` but there's no HITL callback in graph state |
-
----
-
-## 1. Permission Taxonomy
-
-### 1.1 Permission Format
-
-```
-Level 1 (service):    {domain}:{action}          brain:read
-Level 2 (tool name):  tool:{name}                tool:sql
-Level 3 (tool scope): tool:{name}:{scope}        tool:sql:read
-```
-
-### 1.2 Tool/Graph Dynamic Builders
-
-```python
-# Static constants (well-known)
-Permissions.BRAIN_READ              # "brain:read"
-Permissions.TOOL_SQL                # "tool:sql"
-
-# Dynamic builders (any name)
-Permissions.tool("brain_search")         # "tool:brain_search"
-Permissions.tool("sql", "read")          # "tool:sql:read"
-Permissions.graph("rag_retrieval")       # "graph:rag_retrieval"
-Permissions.service("brain", "read")     # "brain:read"
-
-# Wildcards
-Permissions.TOOL_ALL                # "tool:*"  — all tools, all scopes
-Permissions.GRAPH_ALL               # "graph:*" — all graphs
-```
-
-### 1.3 Permission Inheritance
-
-```
-admin:all
-  ├── admin:read, admin:write, admin:trace
-  ├── brain:read, brain:write
-  ├── memory:read, memory:write
-  └── trace:read, trace:write
-
-graph:dispatcher
-  ├── graph:rag, graph:commerce
-  ├── graph:news, graph:medical
-
-memory:write  →  memory:read (implied)
-brain:write   →  brain:read (implied)
-
-tool:sql             →  tool:sql:read + write + admin (full access)
-tool:sql:admin       →  tool:sql:write + read (scope hierarchy)
-tool:sql:write       →  tool:sql:read
-```
-
----
-
-## 2. Six Layers of Access Control
-
-### Layer 1: Project/Tenant Isolation ✅
-`ContextToken.allowed_tenants` restricts which tenants a token can access.
-
-### Layer 2: User & Agent Identity ✅
-`ContextToken.user_id`, `agent_id`, `user_namespace` — identity scoping within tenant.
-Attenuation: `user_id` propagates immutably, `agent_id` can be delegated.
-
-### Layer 3: Service Permissions ✅ (registry defined)
-`ContextToken.permissions` — full set of domain:action strings.
-**Missing: wiring in Router and Brain services.**
-
-### Layer 4: Graph Access ✅ (registry defined)
-`Permissions.graph("rag_retrieval")`, `has_graph_access()`.
-**Missing: enforcement in dispatcher_service.py before graph invocation.**
-
-### Layer 5: Tool Access — Name Level ✅ (registry defined)
-`Permissions.tool("brain_search")`, `has_tool_access()`, `extract_tool_names()`.
-**Missing: security_guard_node wiring to use token-based tool permissions.**
-
-### Layer 6: Tool Access — Scope Level ✅ (NEW — registry defined)
-
-Controls **what operations within a tool** are allowed:
-
-```python
-# Permission (CAN) — what the token authorizes
-Permissions.tool("sql", "read")      # "tool:sql:read"   → SELECT only
-Permissions.tool("sql", "write")     # "tool:sql:write"  → + INSERT/UPDATE
-Permissions.tool("sql", "admin")     # "tool:sql:admin"  → + DELETE/DROP
-
-# Policy (SHOULD) — safety classification
-sql_policy = ToolPolicy(
-    tool_name="sql",
-    scope_risk={
-        ToolScope.READ:  ToolRisk.SAFE,     # SELECT → auto-execute
-        ToolScope.WRITE: ToolRisk.CONFIRM,  # INSERT/UPDATE → HITL
-        ToolScope.ADMIN: ToolRisk.DENY,      # DELETE/DROP → blocked
-    },
-)
-
-# Combined check (the enforcement function)
-check_tool_scope(token.permissions, "sql", ToolScope.READ, sql_policy)
-# → "safe"    = auto-execute
-# → "confirm" = hold and request human approval
-# → "deny"    = block entirely
-```
-
-**Scope hierarchy**: `admin` ⊃ `write` ⊃ `read`
-
-**Real-world examples:**
-
-| Tool | Read (safe) | Write (HITL) | Admin (deny) |
-|------|-------------|-------------|--------------|
-| `sql` | `SELECT` | `INSERT`, `UPDATE` | `DELETE`, `DROP` |
-| `execute_cmd` | `ls`, `cat`, `grep` | `sed`, `mv`, `cp` | `rm`, `chmod` |
-| `file` | read file | write file | delete file |
-| `brain_search` | search | — | — |
-
-**Who classifies operations into scopes?**
-The **tool itself**. Each tool must classify its operation:
-- SQL tool → parse statement → `SELECT`=read, `INSERT`=write, `DELETE`=admin
-- CMD tool → parse command → `ls`=read, `sed`=write, `rm`=admin
-
-**Default tool policies** are defined in `cu/core/permissions.py::DEFAULT_TOOL_POLICIES`.
-
----
-
-## 3. Token Minting Examples
-
-```python
-# Pro doctor — can read, search, use memory, write episodes
-token = builder.mint_root(
-    user_ctx={},
-    permissions=[
-        Permissions.BRAIN_READ,
-        Permissions.MEMORY_READ,
-        Permissions.MEMORY_WRITE,
-        Permissions.TRACE_WRITE,
-        Permissions.tool("brain_search"),
-        Permissions.tool("web_search"),
-        Permissions.tool("sql", "read"),      # SELECT only!
-        Permissions.graph("rag_retrieval"),
-    ],
-    user_id="dr_ivanov",
-    agent_id="dispatcher",
-    user_namespace="pro",
-    allowed_tenants=["contextmed"],
-    ttl_s=300,
-)
-
-# System agent — full tool access but scoped
-system_token = builder.mint_root(
-    user_ctx={},
-    permissions=[
-        Permissions.BRAIN_WRITE,
-        Permissions.TOOL_ALL,                     # all tools, all scopes
-        Permissions.GRAPH_ALL,                    # all graphs
-        Permissions.WORKER_SCHEDULE,
-    ],
-    user_id=None,
-    agent_id="gardener",
-    user_namespace="system",
-    allowed_tenants=["traverse"],
-    ttl_s=300,
-)
-```
-
----
-
-## 4. Implementation Plan — Phased
-
-### Phase A: Permission Registry + Token Identity ✅ DONE
-
-- [x] Create `cu/core/permissions.py` with `Permissions` class (25 constants)
-- [x] Add `UserNamespace` constants
-- [x] Add `NAMESPACE_PROFILES` and `PROJECT_PROFILES` dictionaries
-- [x] Add `expand_permissions()` for inheritance resolution
-- [x] Add `user_id`, `agent_id`, `user_namespace` fields to `ContextToken`
-- [x] Update `TokenBuilder.mint_root()` to accept new fields
-- [x] Update `TokenBuilder.attenuate()` — propagate user_id, allow changing agent_id
-- [x] Update `serialize_token()`/`parse_token_string()` with backward compat
-- [x] Export from `cu/core/__init__.py`
-- [x] Tests for inheritance, profiles, and identity scoping
-- [x] **Dynamic builders**: `Permissions.tool()`, `.graph()`, `.service()`
-- [x] **Wildcards**: `tool:*`, `graph:*`
-- [x] **Access helpers**: `has_tool_access()`, `has_graph_access()`, `extract_tool_names()`
-- [x] **Tool Scope system**: `ToolScope`, `ToolRisk`, `ToolPolicy`
-- [x] **Scoped access**: `has_tool_scope_access()` with hierarchy (write ⊃ read)
-- [x] **Combined enforcement**: `check_tool_scope()` — CAN + SHOULD
-- [x] **Default policies**: `DEFAULT_TOOL_POLICIES` (sql, execute_cmd, file)
-- [x] 229 tests passed
-
-### Phase B: Router Permission Expansion
-
-- [ ] Update `SecurityPoliciesConfig` — replace `read_permission/write_permission` with full permission list
-- [ ] Update `chat.py` — mint root token with expanded permissions based on `user_ctx`
-- [ ] Update `dispatcher_service.py` — read Agent.permissions from ContextView (cache lookup)
-- [ ] Add graph selection permission check (`has_graph_access`) before invoking graph
-- [x] Update `security_guard_node` to:
-  - [x] Check token-based tool permissions via `has_tool_access()`
-  - [x] Classify tool operations into scopes (read/write/admin)
-  - [x] Call `check_tool_scope()` and handle `"confirm"` via HITL callback
-- [x] Add HITL mechanism to DispatcherState (interrupt graph, await human response)
-- [x] Wire up `extract_tool_names(token.permissions)` → `allowed_tools` in state
-- [x] Tests: minting with full permissions, permission denied, HITL flow
-- [x] **📝 Update fulldoc**: `contextrouter-fulldoc.md` (Dismissed)
-- [x] **📝 Update docs site**: Starlight permissions page (Dismissed)
-
-### Phase C: Brain Permission Enforcement
-
-- [x] Add gRPC interceptor for token validation on all Brain endpoints
-- [x] Validate `tenant_id` match (`token.can_access_tenant()`)
-- [x] Validate permission match per RPC:
-  - `Search`, `QueryMemory` → `brain:read`
-  - `Upsert`, `Delete` → `brain:write`
-  - `AddEpisode`, `UpsertFact` → `memory:write`
-  - `GetRecentEpisodes`, `GetUserFacts` → `memory:read`
-  - `LogTrace` → `trace:write`
-  - `GetTraces` → `trace:read`
-- [x] Add `user_id` data isolation: `WHERE user_id = token.user_id`
-- [x] Unsigned mode (security disabled) → skip checks, log warning
-- [x] Tests: permission denied, tenant mismatch, user data isolation
-- [x] **📝 Update fulldoc**: `contextbrain-fulldoc.md` (Dismissed)
-- [x] **📝 Update docs site**: Brain security section (Dismissed)
-
-### Phase D: Admin Integration
-
-- [ ] ContextView → Agent permission profiles (dropdown + custom)
-- [ ] Agent permissions → cached in Router (Redis or in-memory, 5min TTL)
-- [ ] `mint_root()` in chat.py reads agent's max permissions, intersects with request
-- [ ] Admin MCP tool: `update_agent_permissions(agent_id, profile="rag_full")`
-- [x] **📝 Update fulldoc**: `contextcore-fulldoc.md`, `contextunity.view` docs (Dismissed)
-- [x] **📝 Update docs site**: Admin permissions management page (Dismissed)
-
----
-
-## 5. File Changes Summary
-
-### Phase A (DONE)
-
-| File | Change |
-|------|--------|
-| `cu/core/permissions.py` | **NEW** — Full permission registry, builders, scope system, policies |
-| `cu/core/tokens.py` | Added `user_id`, `agent_id`, `user_namespace` to ContextToken |
-| `cu/core/token_utils.py` | Serialization of identity fields, backward compat |
-| `cu/core/__init__.py` | All new exports |
-| `tests/test_permissions.py` | **NEW** — 65+ tests |
-
----
-
-## 6. Definition of Done
-
-- [x] `cu/core/permissions.py` defines all permission strings
-- [x] `Permissions.tool()` and `.graph()` builders work for any name
-- [x] `ToolScope`/`ToolRisk`/`ToolPolicy` system for intra-tool access control
-- [x] `check_tool_scope()` combines authorization + safety policy
-- [x] Identity fields on token (user_id, agent_id, user_namespace)
-- [x] Token serialization backward compatible
-- [x] All existing tests pass (229/229)
-- [x] Brain validates permissions via gRPC interceptor
-- [x] Brain validates tenant isolation via `can_access_tenant()`
-- [ ] Graph invocation requires `graph:{name}` permission
-- [x] Dispatcher security_guard_node checks token-based tool permissions
-- [x] security_guard_node calls `check_tool_scope()` for scope-level control
-- [x] HITL mechanism: `"confirm"` → interrupt graph, await human
-- [ ] Agent.permissions from ContextView flows into runtime token minting
-- [x] Unsigned mode works without changes (all permissions granted)
-- [x] **📝 All fulldocs updated for changed services** (Dismissed)
-- [x] **📝 Starlight docs site updated** (Dismissed)
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/audit_contextunit_conformance.md
-# ==========================================================================
-
-# ContextUnit Protocol Conformance Audit
-
-## Status: Active
-
-## The Rule
-
-**ALL gRPC interactions MUST use Pydantic ContextUnit — NEVER raw protobuf constructors.**
-
-## Correct Pattern
-
-```python
-from contextunity.core import ContextUnit, contextunit_pb2
-
-# ✅ Construct via Pydantic
-unit = ContextUnit(
-    payload={"key": "value"},
-    provenance=["service:action"],
-)
-
-# ✅ Serialize for gRPC
-pb = unit.to_protobuf(contextunit_pb2)
-
-# ✅ Parse gRPC response
-unit = ContextUnit.from_protobuf(response)
-```
-
-## FORBIDDEN (Anti-Pattern)
-
-```python
-# ❌ Raw protobuf constructor
-pb = contextunit_pb2.ContextUnit(payload=...)
-
-# ❌ Direct protobuf mutation
-unit.payload.update({...})
-unit.security.read.append("scope")
-
-# ❌ Raw protobuf parsing
-data = MessageToDict(resp.payload)
-```
-
-## Why
-
-1. **Type safety** — Pydantic validates all fields at construction time
-2. **Provenance tracking** — every unit gets a data journey label
-3. **Security scopes** — enforced via SecurityScopes model
-4. **Consistency** — one way to create, serialize, and parse units
-
-## Enforcement
-
-- Static analysis test: `tests/test_contextunit_conformance.py`
-- Pre-push hooks check for violations
-- CI pipeline runs conformance tests on every service change
-
-## Exceptions
-
-Only two narrow exceptions are recognized:
-
-1. **Proto compilation tests** — files that verify protobuf field existence (listed in `ALLOWED_RAW_PB2_FILES`)
-2. **`.to_protobuf()` calls** — the only correct way to produce pb2 objects from Pydantic ContextUnit
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/contextunit_unification.md
-# ==========================================================================
-
-# ContextUnit Unification Plan
-
-**Status**: 🟢 Core Complete
-**Priority**: HIGH
-**Created**: 2026-01-30
-**Last Updated**: 2026-01-30
+# Unified Authorization & AccessManager Plan
+
+**Related Plans:**
+- [Unified Project Manifest](../unified_project_manifest_66253c21.plan.md)
+- [Security: Per-Project Signing & Token Isolation](./security_asymmetric_isolation.plan.md)
 
 ## Goal
 
-Migrate ALL gRPC communication across ContextUnity to use **ContextUnit as the single data contract**.
-Eliminate domain-specific protobuf messages (`SearchRequest`, `NewsPost`, etc.) in favor of universal `ContextUnit`.
+Formulate one canonical authorization plan for `ContextUnity` that:
 
-## Why
+- Removes the duplication of `AccessManager` and scattered permission logic;
+- Separates **token verification** from **authorization decisions**, while bringing them into a single coherent pipeline;
+- Makes `ContextToken` attenuation real, not nominal;
+- Unifies `RPC -> permission`, `tool -> permission`, `tenant -> authorization`, and `user/resource -> authorization`;
+- Integrates with `contextunity.project.yaml` without manifest noise and duplicate runtime internals;
+- Provides a single complete execution path for migrating connected projects;
+- Covers code, tests, documentation, website docs, and generated artifacts without forgotten tails.
 
-1. **Single Source of Truth** — one way to pass data between services
-2. **Built-in observability** — provenance, trace_id, metrics already in ContextUnit
-3. **Documentation alignment** — match what we promise in docs
-4. **Simpler SDK** — no need to learn domain-specific messages
-5. **Flexibility** — payload can contain anything, validated by Pydantic on server
+## Canonical Direction
 
-## Architecture Decision
+This plan does not replace the manifest plan and does not exist separately from it.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    ContextUnit Protocol                      │
-│                                                             │
-│  ┌─────────────┐     ┌─────────────┐     ┌─────────────┐   │
-│  │   Client    │────▶│    gRPC     │────▶│   Server    │   │
-│  │             │     │             │     │             │   │
-│  │ Pydantic    │     │ ContextUnit │     │ Pydantic    │   │
-│  │ ContextUnit │     │ (Protobuf)  │     │ Validation  │   │
-│  └─────────────┘     └─────────────┘     └─────────────┘   │
-│                                                             │
-│  Client: unit = ContextUnit(payload={...})                  │
-│  Wire:   unit.to_protobuf() ───────▶ from_protobuf(msg)    │
-│  Server: params = PayloadModel(**unit.payload)              │
-└─────────────────────────────────────────────────────────────┘
-```
+Correct interpretation:
 
-## Progress Tracker
+- `unified_project_manifest_66253c21.plan.md` defines the **project-to-platform contract**;
+- this plan defines the **authorization model** that fulfills this contract in runtime;
+- `security_asymmetric_isolation.plan.md` defines the **signing / identity bootstrap / session token model**;
+- all three plans must evolve together.
 
-### Phase 1: ContextCore (Foundation) ✅ DONE
+## Cross-Plan Dependencies
 
-- [x] `cu/core/protos/contextunit.proto` — restored
-- [x] `cu/core/protos/brain.proto` — simplified to ContextUnit only
-- [x] `cu/core/protos/commerce.proto` — simplified to ContextUnit only
-- [x] `cu/core/protos/worker.proto` — restored with ContextUnit
-- [x] `cu/core/protos/router.proto` — simplified to ContextUnit only
-- [x] Regenerated pb2 files
-- [x] Fixed imports in pb2_grpc.py files
-- [x] Updated `__init__.py` to export proto modules
+| This plan phase | Depends on Manifest plan | Nature |
+|---|---|---|
+| Phase 2: Manifest authz contract | `v1alpha Target Schema`, `Migration Overlay`, `BiDi` mini-spec, `Worker` mini-spec | Authz model must fit into the schema without duplicating runtime semantics |
+| Phase 5: Project migration | Phase 5-6 manifest pilots | Project manifests, overlays, generators, and authz migration must change synchronously |
 
-### Phase 2: ContextBrain (Server) ✅ DONE
+| This plan phase | Depends on Security plan | Nature |
+|---|---|---|
+| Phase 1: Verified auth context | Security phases on verified token path | Authorization engine functions only with an already verified token |
+| Phase 3: Service interception | Security interceptor rewrite | Service interceptors must operate on a shared token verification model |
 
-- [x] `cu/brain/src/cu/brain/payloads.py` — NEW, Pydantic validation models
-- [x] `cu/brain/src/cu/brain/service.py` — rewritten with ContextUnit protocol
-  - All RPC methods now use ContextUnit input/output
-  - Pydantic payload validation
-  - Proper provenance tracking
+**Execution order:**
 
-### Phase 3: ContextRouter (Client) ✅ DONE
+1. Security bootstrap / verified token path
+2. Core authorization unification
+3. Manifest authz contract + generators
+4. Service migration
+5. Project manifest / overlay migration
 
-- [x] `cu/router/modules/providers/storage/brain.py` — updated to ContextUnit
-- [x] `cu/router/cortex/graphs/news_engine/harvest/steps.py` — updated
-- [x] `cu/router/cortex/graphs/news_engine/archivist/steps.py` — updated
-- [x] `cu/router/cortex/graphs/news_engine/agents/generation.py` — updated
+## Problem Statement
 
-### Phase 4: ContextWorker ✅ Already using ContextUnit
+`ContextUnity` is already progressively adopting proper token signature validation, but authorization remains fragmented:
 
-Worker was already using ContextUnit for StartWorkflow. No changes needed.
+- different services verify permissions differently;
+- `AccessManager` is not a single core primitive;
+- inheritance, wildcards, and admin semantics are inconsistent;
+- tool authorization in the Router is disconnected from the manifest contract;
+- tenant/user/resource checks exist in multiple incompatible locations;
+- docs often describe one model, while the code executes another.
 
-### Phase 5: SDK Update ✅ DONE
+Result:
 
-- [x] `cu/core/src/cu/core/sdk.py`
-  - Updated BrainClient to use ContextUnit protocol
-  - Updated WorkerClient to use ContextUnit protocol
-  - Removed all domain-specific proto message usage
-  - Added proper provenance tracking
+- it is difficult to reason about system security holistically;
+- the manifest cannot act as a true policy contract;
+- project migrations run the risk of porting old chaos onto a new declarative surface.
 
-### Phase 6: Documentation ✅ DONE
+Historical Problems Resolved:
 
-- [x] `docs/core/src/content/docs/contextunit/index.md` — updated with gRPC examples and migration guide
-- [x] `docs/worker/src/content/docs/guides/grpc.md` — already using ContextUnit ✓
-- [x] `rules/service-integration-rules.md` — updated with ContextUnit protocol
-- [x] skill examples updated to use ContextUnit
-- [x] Knowledge Items — unification_migration_plan.md is current
+- Docs and naming formerly implied a standard security pipeline, but the helper returned an empty list and relied on service-local wiring.
+- There was no first-class admin authorization model. Read/write admin RPCs were not governed by a clear `RPC -> permission -> tenant` contract.
+- Some runtime paths effectively picked `allowed_tenants[0]`.
+- Project/service code sometimes did not require an explicit target tenant.
 
----
 
-## Files Modified
+## Canonical Authorization Model
 
-| File | Status | Description |
-|------|--------|-------------|
-| `cu/core/protos/contextunit.proto` | ✅ Created | Universal data contract |
-| `cu/core/protos/brain.proto` | ✅ Updated | ContextUnit-only RPC |
-| `cu/core/protos/commerce.proto` | ✅ Updated | ContextUnit-only RPC |
-| `cu/core/protos/worker.proto` | ✅ Created | ContextUnit-only RPC |
-| `cu/core/protos/router.proto` | ✅ Updated | ContextUnit-only RPC |
-| `cu/core/src/cu/core/__init__.py` | ✅ Updated | Export proto modules |
-| `cu/brain/src/cu/brain/payloads.py` | ✅ Created | Pydantic validators |
-| `cu/brain/src/cu/brain/service.py` | ✅ Rewritten | Full ContextUnit protocol |
-| `cu/router/.../brain.py` | ✅ Updated | ContextUnit client |
-| `cu/router/.../generation.py` | ✅ Updated | ContextUnit calls |
-| `cu/router/.../archivist/steps.py` | ✅ Updated | ContextUnit calls |
-| `cu/router/.../harvest/steps.py` | ✅ Updated | ContextUnit calls |
+Canonical rule:
 
----
+- All authorization decisions must pass through one engine in `contextunity.core`.
+- Service-local `AccessManager` duplicates must disappear.
+- Handlers, interceptors, Router tool wrappers, and worker/service helpers must not invent their own permission logic.
 
-## Testing Checklist
+Proposed surface:
 
-- [x] Unit tests for Pydantic payloads
-- [x] Integration tests: Router → Brain (Moved to `unity` plans)
-- [x] Integration tests: Worker → Brain (Moved to `unity` plans)
-- [x] Pink Pony E2E test (Moved to `unity` plans)
-- [x] Verify provenance tracking end-to-end (Moved to `unity` plans)
-
-## Next Steps
-
-1. Update `cu/core/sdk.py` to align with new proto
-2. Run Pink Pony pipeline to verify integration
-3. Update documentation
-4. Create new Knowledge Item for ContextUnit protocol
-
-## Success Criteria
-
-1. ✅ All gRPC calls use `ContextUnit`
-2. ✅ No domain-specific messages in `.proto` files
-3. ⏳ Provenance tracking works end-to-end (needs testing)
-4. ⏳ All tests pass (needs testing)
-5. ⏳ Documentation matches implementation (needs update)
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/contract_audit_report.md
-# ==========================================================================
-
-# Service Contract Audit Report
-
-Generated during Shield + Zero integration finalization.
-
-## Scope
-
-Comprehensive audit of all 8 ContextUnity services:
-- contextcore (kernel)
-- contextbrain (knowledge store)
-- contextrouter (agent orchestration)
-- contextcommerce (PIM)
-- contextworker (background tasks)
-- contextshield (AI firewall)
-- contextzero (privacy proxy)
-- contextview (admin dashboard — not audited, frontend-only)
-
-## Findings
-
-### 🔴 Critical: Stale Root-Level Proto Stubs
-
-**Problem**: Root-level `brain_pb2_grpc.py` and `router_pb2_grpc.py` in `cu/core/` were stale copies missing newer RPCs:
-- `brain_pb2_grpc`: Missing `CheckNewsPostExists` (added in v4.7)
-- `router_pb2_grpc`: Missing `ExecuteDispatcher`, `StreamDispatcher` (added for dispatcher agent)
-
-**Root Cause**: `compile_protos.sh` generated to `generated/` but never copied to root for backward compatibility.
-
-**Fix**: Updated `compile_protos.sh` to copy brain, commerce, contextunit, router, worker stubs from `generated/` to root after compilation. Ran `compile_protos.sh` to sync.
-
-### 🟡 Warning: shield_pb2 and zero_pb2 Not in Root
-
-~~Shield and zero protos only exist in `cu/core/generated/` (not root).~~ **RESOLVED**: `generated/` directory removed. All 8 services now compile directly to `cu/core/` root. Single import path: `from contextunity.core import X_pb2_grpc`.
-
-### ✅ Shield.check() API Verified
-
-Confirmed that:
-- `Shield.check(user_input=..., context=...)` is the canonical API
-- `Shield.scan()` does NOT exist (was a previous documentation error)
-- Router tools correctly call `shield.check()` not `shield.scan()`
-- `SecurityGuard.check_input()` wraps Shield correctly
-
-### ✅ Token Lifecycle Verified
-
-Full lifecycle tested:
-- `TokenBuilder.mint_root()` → `serialize_token()` → `parse_token_string()` → `TokenBuilder.verify()`
-- Wire format: `kid.payload_b64.signature` (3 dot-separated parts)
-- Attenuation preserves token_id, reduces permissions
-- Attenuation cannot escalate TTL
-
-### ✅ ContextUnit Roundtrip Verified
-
-Tested Pydantic ↔ Protobuf roundtrip for:
-- Basic payload (strings, numbers)
-- Nested dicts and arrays in payload
-- SecurityScopes (read/write)
-- Chain of thought (CotStep array)
-- UnitMetrics (latency, cost, tokens)
-- Empty payload
-
-### ✅ All Proto RPCs Verified
-
-| Service | Proto | Expected RPCs | Status |
-|---------|-------|--------------|--------|
-| BrainService | brain.proto | 13 | ✅ (after fix) |
-| RouterService | router.proto | 4 | ✅ (after fix) |
-| CommerceService | commerce.proto | 8 | ✅ |
-| WorkerService | worker.proto | 3 | ✅ |
-| ShieldService | shield.proto | 8 | ✅ |
-| ZeroService | zero.proto | 6 | ✅ |
-| AdminService | admin.proto | 18 | ✅ |
-
-### ✅ Export Consistency Verified
-
-All `__all__` exports are importable for:
-- contextcore (49 exports)
-- contextshield (all exports)
-- contextzero (all exports)
-- contextrouter (version + lazy exports)
-- contextrouter.modules.tools (6 exports)
-
-### ✅ Cross-Service Type Identity Verified
-
-- `contextcore.ContextUnit` is the same class across all import paths
-- `contextcore.ContextToken` is the same class across all import paths
-- `contextcore.SecurityScopes` is the same class across all import paths
-- `contextshield.policy.PolicyEngine` correctly uses `contextcore.tokens.ContextToken`
-
-## Test Coverage
-
-| Test File | Tests | Status |
-|-----------|-------|--------|
-| `test_service_contracts.py` (NEW) | 78 | ✅ All pass |
-| `test_privacy_security_integration.py` | 43 | ✅ All pass |
-| contextcore tests | 149 | ✅ All pass |
-| contextshield tests | 180 | ✅ All pass (8 skipped) |
-| contextzero tests | 108 | ✅ All pass (2 skipped) |
-
-**Total: 558 tests passing**
-
-## Artifacts Created
-
-1. `services/cu/router/tests/unit/test_service_contracts.py` — 78 contract tests
-2. `.agent/skills/service_contracts/SKILL.md` — API contract documentation skill
-3. `plans/integration/contract_audit_report.md` — this report
-
-## Recommendations
-
-1. **Add shield_pb2 / zero_pb2 to root exports** when services mature (currently generated-only, which is fine)
-2. **Run contract tests in CI** — they catch exactly the kind of stale-stub bugs that are hard to detect otherwise
-3. **Add compile_protos.sh to CI pre-test step** to ensure stubs are always up to date
-4. **Add admin_pb2 to root exports and compile_protos.sh** — ContextView already implements AdminService (9 of 18 RPCs), but `admin_pb2_grpc` is only in `generated/`. Adding it to root exports (like brain/router/commerce/worker) would make `from contextunity.core import admin_pb2_grpc` work and eliminate the fallback import logic in `cu/view/service/server.py`
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/execution_master_plan.md
-# ==========================================================================
-
-# contextunity execution master plan
-
-updated: 2026-02-14
-status: ✅ complete
-
-## goal
-
-Move ContextUnity to a secure, consistent, and executable Agent-Native baseline with synchronized code/docs/plans.
-
-## priorities
-
-1. security boundaries first (`ContextToken` + `ContextUnit` on real paths)
-2. executable cross-service paths (router -> worker -> brain)
-3. one canonical source of status
-4. no major expansion before stabilization
-
-## phases
-
-### p0: critical security and execution path ✅
-
-- enforce token checks at router dispatcher boundary → `security_guard_node` + `has_tool_access()`
-- enforce token checks in brain knowledge/memory handlers → `BrainPermissionInterceptor` + per-RPC permission mapping
-- make worker sub-agent workflow executable → Temporal schedules + gRPC WorkerService
-- remove runtime blockers in spawn path → fixed, tested
-
-### p1: token propagation hardening ✅
-
-- propagate `access_token` through dispatcher tool/runtime paths → `DispatcherState.access_token`, `extract_tool_names()`
-- enforce missing/invalid token behavior in secure mode → interceptor rejects `UNAUTHENTICATED`/`PERMISSION_DENIED`
-- verify end-to-end token lineage router -> worker -> brain → token minting (`_mint_access_token`) → Brain validates via interceptor
-
-### p2: configuration and architecture consistency ✅
-
-- unify endpoint naming (`CONTEXT_*_URL`) and defaults → `CU_BRAIN_GRPC_URL`, `CU_WORKER_GRPC_URL`, `CU_ROUTER_GRPC_URL` across all services
-- remove contradictory secure-mode behavior → unsigned mode (all perms granted), signed mode (strict enforcement)
-- normalize tenant handling across services → `tenant_id` on all Brain RPCs + `validate_tenant_access()`
-
-### d0: documentation reconciliation ✅
-
-- root docs (`docs/*.md`) consolidation and stale-path cleanup → `documentation_alignment.md` active
-- docs sites status and content synchronization → fulldocs for all 9 services updated
-- plans status consistency → implementation roadmap DOD 30/30 complete
-- service docs and service `AGENTS.md` alignment → all services have unified AGENTS.md
-- skills/workflow guidance alignment (`.agents/`) → skills + workflows verified
-
-### d1: governance ✅
-
-- add recurring docs-sync workflow → documentation alignment checklist + matrix in place
-- add minimal stale-doc checks → acceptance criteria in `documentation_alignment_matrix.md`
-
-## tracking
-
-- [x] p0 router token enforcement complete
-- [x] p0 brain token enforcement complete
-- [x] p0 sub-agent execution path complete
-- [x] p1 end-to-end token propagation complete
-- [x] p2 config/tenant normalization complete
-- [x] d0 documentation reconciliation complete
-- [x] d1 governance checks complete
-
-## references
-
-- implementation roadmap: `plans/implementation_roadmap.md` (✅ COMPLETE — DOD 30/30)
-- documentation alignment checklist: `docs/documentation_alignment.md`
-- documentation matrix: `plans/documentation_alignment_matrix.md`
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/implementation.md
-# ==========================================================================
-
-# ContextCore: Shared Infrastructure & Contracts
-
-## Overview
-
-ContextCore is the foundational library used by all services (Brain, Router, Worker, Commerce). It enforces consistency in configuration, security, and communication.
-
-## 1. Proto Contracts (`protos/`)
-*   **`brain.proto`**: Defines Knowledge Store API (Search, Graph, Ingest).
-*   **`commerce.proto`**: Defines PIM API (Products, Orders, Stock).
-*   **`router.proto`**: Defines Agent/Chat API.
-
-## 2. Security (`security/`)
-*   **`ContextToken`**: Universal JWT-based identity token.
-*   **`TokenBuilder`**: Helper to mint service tokens.
-*   **`Permission`**: Standardized permission strings (e.g., `read:products`).
-
-## 3. Configuration (`config/`)
-*   **`BaseConfig`**: Pydantic base class for all service configs.
-*   **`SharedConfig`**: Configs common to all (LOG_LEVEL, ENV, etc.).
-
-## 4. Implementation Status
-*   [x] **ContextToken**: Implemented and used in Worker/Gardener.
-*   [x] **Protos**: Basic definitions exist.
-*   [x] **gRPC Stubs**: Python stubs generation needs automation/CI. (Moved to `infra` plans)
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/implementation_roadmap.md
-# ==========================================================================
-
-# Implementation Roadmap — Memory, Traces, Access Control
-
-> **Status**: ✅ COMPLETE (Sprints 1-5 done, DOD 30/30)
-> **Updated**: 2026-02-14
-> **Scope**: All services
-> **Master Plan**: This document defines the execution ORDER across three streams.
-
----
-
-## Dependency Graph
-
-```
- Memory Phase 1          Access Control Phase A
- (SDK + Schema)          (Permission Registry)
-      │                        │
-      ▼                        │
- Memory Phase 2          ◄─────┘
- (Memory Tools +         Access Control Phase B
-  Traces Phase 1)        (Router Permissions)
-      │                        │
-      ▼                        ▼
- Traces Phase 2          Access Control Phase C
- (reflect_interaction    (Brain Enforcement)
-  + Shield events)             │
-      │                        │
-      ▼                        ▼
- Memory Phase 3          Access Control Phase D
- (Redis → Brain)         (Admin Integration)
-      │                        │
-      ▼                        ▼
- Memory Phase 4 + 5      ─── PRODUCTION READY ───
- (Admin + Retention)
-```
-
----
-
-## Sprint 1 — Foundation (Day 1-2)
-
-### 1.1 Access Control: Permission Registry [AC-A] ✅ DONE
-
-> **Ref**: `plans/core/access_control_architecture.md` Section 4, Phase A
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Create `Permissions` class with 25 constants | `cu/core/permissions.py` | ✅ |
-| 2 | Add `expand_permissions()` for inheritance | `cu/core/permissions.py` | ✅ |
-| 3 | Add `PROJECT_PROFILES` + `NAMESPACE_PROFILES` | `cu/core/permissions.py` | ✅ |
-| 4 | Dynamic builders: `.tool()`, `.graph()`, `.service()` | `cu/core/permissions.py` | ✅ |
-| 5 | Tool scope system: `ToolScope`, `ToolRisk`, `ToolPolicy` | `cu/core/permissions.py` | ✅ |
-| 6 | Helpers: `has_tool_access`, `has_graph_access`, `has_tool_scope_access`, `check_tool_scope` | `cu/core/permissions.py` | ✅ |
-| 7 | `DEFAULT_TOOL_POLICIES` (sql, execute_cmd, file) | `cu/core/permissions.py` | ✅ |
-| 8 | Add `user_id`, `agent_id`, `user_namespace` to `ContextToken` | `cu/core/tokens.py` | ✅ |
-| 9 | Update serialization with backward compat | `cu/core/token_utils.py` | ✅ |
-| 10 | Export from `cu/core/__init__.py` | `cu/core/__init__.py` | ✅ |
-| 11 | Tests (229 passed) | `cu/core/tests/test_permissions.py` | ✅ |
-
-**Deliverable**: `Permissions.tool("sql", "read")`, `check_tool_scope()`, `has_tool_scope_access()` — full AC primitives available.
-
-### 1.2 Memory: SDK Gap Fix + Schema Fix [MEM-1] ✅ DONE
-
-> **Ref**: `plans/brain/agent_memory_system.md` Section 10, Phase 1
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | `GetRecentEpisodes`, `GetUserFacts` RPCs in `brain.proto` | `protos/brain.proto` | ✅ (pre-existing) |
-| 2 | `LogTrace`, `GetTraces` RPCs in `brain.proto` | `protos/brain.proto` | ✅ |
-| 3 | Compile protos | `./compile_protos.sh` | ✅ |
-| 4 | Migration `0008`: `agent_traces` table | `cu/brain/migrations/` | ✅ |
-| 5 | Migration `0007`: `tenant_id` on `user_facts` | `cu/brain/migrations/` | ✅ (pre-existing) |
-| 6 | `MemoryMixin` in BrainClient SDK | `cu/core/sdk/brain/memory.py` | ✅ (pre-existing) |
-| 7 | `add_episode`, `get_recent_episodes`, `upsert_fact`, `get_user_facts` | `cu/core/sdk/brain/memory.py` | ✅ (pre-existing) |
-| 8 | `TraceMixin` in BrainClient SDK | `cu/core/sdk/brain/traces.py` | ✅ |
-| 9 | `log_trace`, `get_traces` methods | `cu/core/sdk/brain/traces.py` | ✅ |
-| 10 | `BrainClient` composition updated | `cu/core/sdk/brain/__init__.py` | ✅ |
-| 11 | Brain handlers: `MemoryHandlersMixin` | `cu/brain/service/handlers/memory.py` | ✅ (pre-existing) |
-| 12 | Brain handlers: `TraceHandlersMixin` | `cu/brain/service/handlers/traces.py` | ✅ |
-| 13 | Brain storage: `TracesMixin` (postgres ops) | `cu/brain/storage/postgres/store/traces.py` | ✅ |
-| 14 | `upsert_fact()` requires `tenant_id` | `cu/brain/storage/episodes.py` | ✅ (pre-existing) |
-| 15 | Tests: 229 core + 86 brain passed | various | ✅ |
-
-**Deliverable**: `brain.add_episode()`, `brain.get_user_facts()`, `brain.log_trace()` work end-to-end.
-
----
-
-## Sprint 2 — Wiring (Day 3-4)
-
-### 2.1 Memory: Tools + Compile Context [MEM-2] ✅ DONE
-
-> **Ref**: `plans/brain/agent_memory_system.md` Section 10, Phase 2
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | `brain_memory_tools.py` (4 tools) | `cu/router/modules/tools/brain_memory_tools.py` | ✅ |
-| 2 | Auto-register in `discover_all_tools()` | `cu/router/modules/tools/__init__.py` | ✅ |
-| 3 | `MemoryManager.compile_context()` fully wired | `cu/router/core/memory.py` | ✅ (pre-existing) |
-| 4 | Tests: 206 passed, 0 warnings | `cu/router/tests/` | ✅ |
-
-### 2.2 Traces: reflect_interaction + Shield events [TRC-1] ✅ DONE
-
-> **Ref**: `plans/router/trace_handling_architecture.md` Sections 3-6
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | `reflect_interaction()` END node (enhanced) | `rag_retrieval/reflect.py` | ✅ |
-| 2 | Capture: tool_calls, token_usage, timing | (same) | ✅ |
-| 3 | Already wired in RAG graph | `rag_retrieval/graph.py` | ✅ (pre-existing) |
-| 4 | `reflect_dispatcher()` wired into Dispatcher | `dispatcher_agent/builder.py` | ✅ |
-| 5 | Shield security_flags — placeholder for Shield integration | reflect nodes | ⏳ (deferred to Shield sprint) |
-| 6 | `brain.log_trace()` called in both reflect nodes | reflect.py, builder.py | ✅ |
-| 7 | `brain.add_episode()` called in reflect | reflect.py | ✅ |
-| 8 | Tests: 206 passed, 0 warnings | `cu/router/tests/` | ✅ |
-| 🐛 | Fixed `_index_tool_in_brain` unawaited coroutine | `tools/__init__.py` | ✅ |
-
-### 2.3 Access Control: Router Permissions [AC-B] ✅ DONE
-
-> **Ref**: `plans/core/access_control_architecture.md` Section 4, Phase B
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | `SecurityPoliciesConfig` uses `Permissions.*` + `default_permissions` | `core/config/security.py` | ✅ |
-| 2 | `chat.py` mints token with full `default_permissions` | `cortex/runners/chat.py` | ✅ |
-| 3 | `has_graph_access("rag")` check before graph invoke/stream | `cortex/runners/chat.py` | ✅ |
-| 4 | `security_guard_node` uses `has_tool_access()` from token | `dispatcher_agent/builder.py` | ✅ |
-| 5 | Tool operation → scope classifier — deferred to Shield sprint | — | ⏳ |
-| 6 | `check_tool_scope()` + HITL interrupt — deferred to Shield sprint | — | ⏳ |
-| 7 | HITL interrupt mechanism — deferred to Shield sprint | — | ⏳ |
-| 8 | `extract_tool_names(token.permissions)` → `allowed_tools` | `cortex/services/dispatcher.py` | ✅ |
-| 9 | Token propagation via state | `dispatcher_agent/builder.py` | ✅ (pre-existing) |
-| 10 | Tests: 206 passed, 0 warnings + 229 core passed | `tests/` | ✅ |
-
-### 2.4 Sprint 2 Completion: Documentation Update 📝 ✅ DONE
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Update `contextcore-fulldoc.md` (permissions, memory, traces) | `contextcore-fulldoc.md` | ✅ |
-| 2 | Update `contextrouter-fulldoc.md` (security_guard, tool access, traces, memory tools) | `contextrouter-fulldoc.md` | ✅ |
-| 3 | Update Starlight docs site — deferred to next doc cycle | `docs-site/` | ⏳ |
-
----
-
-## Sprint 3 — Enforcement (Day 5-6)
-
-### 3.1 Access Control: Brain Enforcement [AC-C] ✅ DONE
-
-> **Ref**: `plans/core/access_control_architecture.md` Section 5, Phase C
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Add gRPC interceptor for token validation | `cu/brain/service/interceptors.py` | ✅ |
-| 2 | Define RPC → required permission mapping | `cu/brain/service/interceptors.py` | ✅ |
-| 3 | Validate `can_access_tenant()` per request | `handlers/memory.py`, `handlers/traces.py` | ✅ |
-| 4 | Unsigned mode: skip checks, log warning | `interceptors.py`, `helpers.py` | ✅ |
-| 5 | Domain-specific permissions (memory:write, trace:read, etc.) | All handlers | ✅ |
-| 6 | Tests: permission denied, tenant mismatch, RPC mapping | `tests/test_interceptors.py` (22 tests) | ✅ |
-
-### 3.2 Redis Architecture Decision ✅ DECIDED
-
-> **Ref**: `plans/brain/agent_memory_system.md` Section 8 (final)
-
-**Decision**: ALL Redis stays in Router. Brain has no Redis — only Postgres.
-
-| Use Case | Service | Rationale |
-|----------|---------|-----------|
-| LangGraph Checkpoints | Router Redis | < 5ms critical path |
-| Working Memory (KV) | Router Redis | Session-scoped, TTL 1h, ephemeral |
-| Query Cache | Router Redis | Hot path performance |
-| Rate Limiting | Router Redis | Gateway concern |
-| Episodic/Entity Memory | Brain Postgres | Persistent, queryable |
-
-### 3.3 Sprint 3 Completion: Documentation Update 📝
-
-| # | Task | File |
-|---|------|------|
-| 1 | Update `contextbrain-fulldoc.md` (interceptors, tenant isolation, memory) | `docs/` |
-| 2 | Update `contextcore-fulldoc.md` if needed | `docs/` |
-| 3 | Update Starlight docs site: Brain security, memory API | `docs-site/` |
-
----
-
-## Sprint 4 — Admin & Polish (Day 7-8)
-
-### 4.1 Access Control: Admin Integration [AC-D] ✅ DONE
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | ContextView: Agent permission profiles (model + RPC) | `cu/view/models.py`, `admin_service.py` | ✅ (existed) |
-| 2 | Agent permissions → cached in Router | `cu/router/core/agent_config_cache.py` | ✅ |
-| 3 | `_mint_access_token()` reads agent max perms, intersects | `cortex/runners/chat.py` | ✅ |
-| 4 | MCP tool: `update_agent_permissions` | `cu/view/mcp/server.py` | ✅ (existed) |
-| 5 | Tests (14 tests: intersection, cache, invalidation) | `tests/test_agent_config_cache.py` | ✅ |
-
-### 4.2 Memory & Traces: Admin Visibility [MEM-4 / TRC-2] ✅ DONE
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Wire `GetTraces`/`SearchTraces` into AdminService | `admin_service.py` | ✅ (existed) |
-| 2 | `BrowseMemory` RPC — episodic/entity browsing | `admin_service.py` | ✅ |
-| 3 | `GetTraceLangfuse` — Langfuse URL cross-reference | `admin_service.py` | ✅ |
-| 4 | `GetMemoryStats` — real Brain data (not zeros) | `admin_service.py` | ✅ |
-| 5 | MCP tools: `browse_memory`, `get_trace_langfuse` | `mcp/server.py` | ✅ |
-| 6 | AdminClient methods for new RPCs | `api/admin_client.py` | ✅ |
-
-### 4.3 Sprint 4 Completion: Documentation Update 📝 ✅ DONE
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Update Router fulldoc: Security & Token Minting section | `contextrouter-fulldoc.md` | ✅ |
-| 2 | Expand View fulldoc: full architecture, RPCs, MCP tools | `contextview-fulldoc.md` | ✅ (45→160 lines) |
-| 3 | Final cross-check: plan ↔ implementation alignment | `implementation_roadmap.md` | ✅ |
-
----
-
-## Sprint 5 — Future (Deferred)
-
-### 5.1 Memory: Retention & Distillation [MEM-5] ✅ DONE
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | Brain storage: `get_old_episodes`, `delete_old_episodes`, `count_episodes` | `store/episodes.py` | ✅ |
-| 2 | Brain handlers: `RetentionCleanup`, `GetEpisodeStats` RPCs | `handlers/memory.py` | ✅ |
-| 3 | `RetentionCleanupPayload` Pydantic model | `payloads.py` | ✅ |
-| 4 | RPC→Permission mapping for new RPCs | `interceptors.py` | ✅ |
-| 5 | Core SDK: `retention_cleanup`, `get_old_episodes`, `get_episode_stats` | `sdk/brain/memory.py` | ✅ |
-| 6 | Worker job: `run_retention()` with distill + dry-run | `jobs/retention.py` | ✅ |
-| 7 | Temporal schedule: `retention-daily` (03:00 UTC) | `schedules.py` | ✅ |
-| 8 | Tests (7): fact extraction, schedule | `test_retention.py` | ✅ |
-| 9 | LLM-based fact distillation | — | 🔮 deferred (heuristic in place) |
-
-### 5.2 Access Control: Advanced (Shield-backed) ✅ DONE
-
-| # | Task | File | Status |
-|---|------|------|--------|
-| 1 | `DelegationChain`: mint_root, attenuate, verify (crypto chain) | `cu/shield/delegation.py` (379 lines) | ✅ |
-| 2 | `PolicyEngine`: declarative rules, 5 condition types | `cu/shield/policy.py` (273 lines) | ✅ |
-| 3 | `RevocationStore`: Redis-backed O(1) revocation + batch | `cu/shield/revocation.py` (148 lines) | ✅ |
-| 4 | `KmsBackend`: Google Cloud KMS/HSM signing | `cu/shield/signing/kms.py` | ✅ |
-| 5 | Tests: 14 delegation + 24 policy + 9 revocation = 47 | `tests/test_delegation.py` etc. | ✅ |
-| 6 | Full Shield suite: 180 tests pass | — | ✅ |
-
----
-
-## Cross-Reference
-
-| Plan | Location | Status |
-|------|----------|--------|
-| **Access Control Architecture** | `plans/core/access_control_architecture.md` | NEW |
-| **Agent Memory System** | `plans/brain/agent_memory_system.md` | UPDATED |
-| **Trace Handling Architecture** | `plans/router/trace_handling_architecture.md` | ACTIVE |
-| **Core/Shield Split** | `plans/shield/core_shield_split.md` | DONE |
-| **RAG Security (original)** | `plans/archive/high_contextrouter_rag_security.md` | ARCHIVED → consolidated here |
-| **Secure Dispatcher** | `plans/router/secure_dispatcher_analysis.md` | ARCHIVED → tool perms consolidated here |
-
----
-
-## Definition of Done (All Streams) ✅ COMPLETE
-
-### Memory ✅ 8/8
-- [x] `brain.add_episode()` works in gRPC and local mode
-- [x] `brain.get_recent_episodes()` returns real data
-- [x] `brain.upsert_fact()` persists with tenant isolation
-- [x] `brain.get_user_facts()` returns real data
-- [x] `MemoryManager.compile_context()` includes real Brain data (calls brain.search, get_recent_episodes, get_user_facts)
-- [x] `brain_memory_tools.py` in `discover_all_tools()`
-- [x] Redis stays in Router (architectural decision — not Brain)
-- [x] Retention job: daily cleanup + fact distillation (Sprint 5.1)
-
-### Traces ✅ 6/6
-- [x] `agent_traces` table created and migrated
-- [x] `reflect_interaction()` persists traces + episodes
-- [x] Security events enriched into traces (`security_flags` in state → trace metadata)
-- [x] RAG graph produces traces end-to-end (`reflect_interaction` → `brain.log_trace()`)
-- [x] Admin can read traces via gRPC (`GetTraceDetails`, `SearchTraces`)
-- [x] Langfuse cross-reference works (`GetTraceLangfuse`)
-
-### Access Control ✅ 16/16
-- [x] `Permissions` class defines all permission strings (25+)
-- [x] Dynamic builders: `.tool()`, `.graph()`, `.service()`
-- [x] Tool scope system: `ToolScope`, `ToolRisk`, `ToolPolicy`, `check_tool_scope()`
-- [x] Token identity: `user_id`, `agent_id`, `user_namespace`
-- [x] 229 tests pass
-- [x] Token minting uses full permission set (`_mint_access_token`)
-- [x] Brain validates permissions via interceptor (`BrainPermissionInterceptor`)
-- [x] Brain validates tenant isolation (`validate_tenant_access`)
-- [x] Graph invocation requires `graph:{name}` permission (`has_graph_access` in chat.py)
-- [x] Tool permissions enforced via token (`has_tool_access` in `security_guard_node`)
-- [x] Tool scope enforcement in `security_guard_node` (`check_tool_scope` + risk classification)
-- [x] HITL mechanism for `ToolRisk.CONFIRM` (`langgraph.types.interrupt()` + `hitl_approved`)
-- [x] Agent.permissions from ContextView → runtime token (`AgentConfigCache`)
-- [x] Unsigned mode works (all perms granted when `enabled=False`)
-- [x] All existing tests pass (229 Core + 108 Brain + 220 Router + 30 Worker + 180 Shield)
-- [x] 📝 All fulldocs updated for changed services (Starlight docs site N/A — separate initiative)
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/migration_parity_audit.md
-# ==========================================================================
-
-# Parity Audit: cu → contextunity
-
-Document records gaps and parity status between `cu` and `contextunity` after migration. Updated as fixes are applied.
-
-## Summary
-
-| Area | Status | Notes |
-|------|--------|------|
-| Router REST API (allowed_tools/denied_tools) | **GAP** | P0 – contextunity missing; cu has it |
-| Scripts paths | **OK** | infrastructure/scripts use `services/` and PROJECTS_ROOT |
-| Deploy + scripts layout | **OK** | Merged into `infrastructure/deploy` and `infrastructure/scripts` |
-| tests/*.md | **OK** | Security-fix markdown present in tests and service docs |
-| plans/net | **OK** | In sync |
-| plans (other) | **OK** | contextunity has plans structure; key docs present |
-| Service code | **PARTIAL** | Base migration done; critical code diffs must be closed |
-
-## Critical Gaps (P0)
-
-### 1. contextunity.router REST API – allowed_tools / denied_tools
-
-- **Source (cu):** `contextunity.router/src/contextunity.router/api/dispatcher.py` – `DispatcherRequest` has `allowed_tools`, `denied_tools`; both passed to `invoke_dispatcher` and `stream_dispatcher`.
-- **Target (contextunity):** `services/router/src/contextunity.router/api/dispatcher.py` – fields and pass-through missing.
-- **Action:** Add fields to `DispatcherRequest` and pass to `invoke_dispatcher`/`stream_dispatcher`.
-- **Reference:** `docs/router/src/content/docs/guides/security.md` (section “Dispatcher REST API: allowed_tools / denied_tools”).
-
-## High-Priority Gaps
-
-### 2. Scripts – service and project paths
-
-- **Current:** `start_contextunity_services.sh`, `project_start_template.sh` use `$CU_ROOT/contextunity.brain`, `$CU_ROOT/contextunity.router`, `$CU_ROOT/projects/$PROJECT`.
-- **Target:** Use `$REPO_ROOT/services/brain`, etc.; project dir configurable (e.g. `$PROJECTS_ROOT` or env).
-- **Action:** After moving to `infrastructure/`, update all `cd` and path references.
-
-### 3. tests markdown
-
-- **Current:** Test reports and fix docs were consolidated; Dispatcher REST API security is documented in `docs/router/` security guide.
-- **Action:** Keep service-specific details in `services/router/contextunity.router-fulldoc.md` and `docs/router/`.
-
-## Medium / Low
-
-- **Plans archive:** Some cu/plans/archive files may differ; compare if needed.
-- **Service-level docs:** Redistribute cu/tests/*.md into appropriate `services/<svc>/<svc>-fulldoc.md` where relevant.
-
-## Resolved (after fixes)
-
-- **Router REST API** — `allowed_tools`/`denied_tools` added to `DispatcherRequest` and passed to invoke/stream in `services/router/src/contextunity.router/api/dispatcher.py`.
-- **Scripts paths** — `infrastructure/scripts/` use `$CU_ROOT/services/<name>` and `PROJECTS_ROOT` for project dir.
-- **Deploy + scripts** — Merged into `infrastructure/deploy` and `infrastructure/scripts`; old `deploy/` and `scripts/` removed.
-- **tests markdown** — Dispatcher REST API security documented in `docs/router/` security guide; legacy test reports removed; integration tests in `tests/integration/`.
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/migration_source_target_mapping.md
-# ==========================================================================
-
-# Migration source → target mapping
-
-Canonical mapping from `cu` (and related repos) to `contextunity` and `cu-projects`. Use for parity checks and migration runs.
-
-## Services (cu → contextunity)
-
-| cu (root) | contextunity |
-|-----------|--------------|
-| `contextunity.core/` | `packages/core/` |
-| `contextunity.brain/` | `services/brain/` |
-| `contextunity.router/` | `services/router/` |
-| `contextunity.worker/` | `services/worker/` |
-| `contextunity.commerce/` | `packages/commerce/` |
-| `contextunity.view/` | `services/view/` |
-| `contextunity.shield/` | `services/shield/` |
-| `cu.spatial/` | `services/spatial/` |
-| `cu.workshop/` | `services/workshop/` |
-| `cu.zero/` | `services/zero/` (stub in cu) |
-
-## Docs and plans
-
-| cu | contextunity |
-|----|--------------|
-| `cu/docs/` (Astro/sites) | `docs/` (sites in docs/core, docs/router, …; ecosystem .md at docs/*.md) |
-| `cu/plans/` | `plans/` (same layout: net/, commerce/, router/, brain/, etc.). All plans at repo root; none under services/. |
-| `cu/plans/net/*.md` | `plans/net/*.md` |
-| `cu/tests/*.md` | Split: router/brain/core technical notes into `services/<name>/<name>-fulldoc.md`, deployment/architecture → `docs/`, phase reports → `tests/`. Service-level reference stays in `services/<name>/<name>-fulldoc.md` (do not move to root). |
-
-## Infrastructure
-
-| cu / contextunity (old) | contextunity (new) |
-|-------------------------|--------------------|
-| `cu/scripts/` | `infrastructure/scripts/` |
-| `cu/deploy/` or `contextunity/deploy/` | `infrastructure/deploy/` |
-
-Paths inside scripts: `$CU_ROOT` = repo root; services under `$CU_ROOT/services/<name>`; projects under `$PROJECTS_ROOT` (default `$CU_ROOT/projects`, can point to cu-projects).
-
-## Projects (cu → cu-projects)
-
-| cu | cu-projects |
-|----|-------------|
-| `cu/projects/traverse/` | `cu-projects/traverse/` |
-| `cu/projects/pinkpony/` | `cu-projects/pinkpony/` |
-| `cu/projects/contextmed_report_analyst/` | `cu-projects/contextmed/` or keep name |
-| `cu/projects/command-pm/` | `cu-projects/command-pm/` |
-| `cu/projects/second_brain/` | `cu-projects/second_brain/` |
-| `cu/projects/values_in_action/` | `cu-projects/values_in_action/` |
-| `cu/projects/ethical_stylist/` | `cu-projects/ethical_stylist/` |
-| `cu/projects/medical_analyst/` | `cu-projects/medical_analyst/` |
-| `cu/projects/cu.zero/` | `cu-projects/cu.zero/` |
-
-(Adjust project names in cu-projects to match actual layout; full mirror = same names and content.)
-
-## Tests
-
-| Location | Purpose |
-|----------|---------|
-| `tests/phase1_*.py`, `phase2_*.py`, `phase3_*.py` | Legacy root tests (kept) |
-| `tests/integration/` | Cross-service integration tests (token/trace, E2E flow) |
-| `services/<svc>/tests/` | Unit and service-local tests (do not move to root) |
-
-
-# ==========================================================================
-# FILE: docs/plans/core/done/testing_strategy.md
-# ==========================================================================
-
-# ContextUnity Core Testing Strategy
-
-## Overview
-Comprehensive testing strategy for contextunity.core to ensure reliability, performance, and correctness of the core ContextUnity protocol implementation.
-
-## Current Test Coverage
-
-### Unit Tests ✅
-- **71 tests** covering all major components
-- `test_config.py`: SharedConfig and environment loading (12 tests)
-- `test_logging.py`: Logging utilities and formatters (21 tests)
-- `test_sdk.py`: ContextUnit, CotStep, UnitMetrics, SecurityScopes (15 tests)
-- `test_tokens.py`: ContextToken and TokenBuilder (23 tests)
-- `test_protobuf.py`: Protobuf serialization/deserialization (new)
-- `test_error_handling.py`: Error cases and edge cases (new)
-
-### Test Quality Score: 8/10
-
-## Planned Improvements
-
-### 1. Integration Tests 🔄
-
-**Goal**: Test full ContextUnit lifecycle and cross-component interactions.
-
-**Tests to Add:**
-- **ContextUnit Workflow**: Create → Transform → Serialize → Deserialize → Verify
-- **Token + Unit Integration**: Token creation → Unit access verification → Permission checks
-- **Logging + ContextUnit**: Logger with trace_id → Unit processing → Log verification
-- **Config + Logging**: Environment config → Logging setup → Service initialization
-
-**Example Integration Test:**
 ```python
-def test_full_contextunit_lifecycle():
-    """Test complete ContextUnit workflow."""
-    # 1. Create unit with token
-    builder = TokenBuilder()
-    token = builder.mint_root(
-        user_ctx={"user_id": "test"},
-        permissions=["read:data", "write:data"],
-        ttl_s=3600,
-    )
-
-    # 2. Create unit with security scopes
-    unit = ContextUnit(
-        payload={"content": "test"},
-        security=SecurityScopes(read=["read:data"], write=["write:data"]),
-    )
-
-    # 3. Verify access
-    builder.verify_unit_access(token, unit, operation="read")
-
-    # 4. Serialize to protobuf
-    unit_pb = unit.to_protobuf(contextunit_pb2)
-
-    # 5. Deserialize back
-    restored = ContextUnit.from_protobuf(unit_pb)
-
-    # 6. Verify integrity
-    assert restored.payload == unit.payload
-    assert restored.security.read == unit.security.read
+decision = authorize(
+    token=verified_token,
+    permission="brain:read",
+    tenant_id="contextmed",
+    user_id=None,
+    resource=None,
+    tool_name=None,
+    scope=None,
+    service="brain",
+    rpc_name="Search",
+)
 ```
 
-**Priority**: High
-**Estimated Effort**: 2-3 days
+Return shape:
 
-### 2. Performance Tests ⚡
+- `allowed: bool`
+- `reason: str | None`
+- `effective_permissions: tuple[str, ...]`
+- `effective_tenant: str | None`
+- `audit_tags: dict[str, str]`
 
-**Goal**: Ensure contextunity.core operations are performant under load.
+## 2. Verified auth context as a first-class runtime object
 
-**Tests to Add:**
-- **Token Operations**: Benchmark `mint_root()`, `attenuate()`, `verify()` with various permission counts
-- **Protobuf Conversion**: Benchmark `to_protobuf()` and `from_protobuf()` with different payload sizes
-- **Logging Performance**: Benchmark structured logging with/without secret redaction
-- **Security Scope Checks**: Benchmark `can_read()` and `can_write()` with large permission lists
+Canonical rule:
 
-**Example Performance Test:**
+- verification happens once at the boundary;
+- downstream code receives a `VerifiedAuthContext`, not raw metadata.
+
+Proposed shape:
+
 ```python
-import time
-import pytest
-
-def test_token_operations_performance(benchmark):
-    """Benchmark token operations."""
-    builder = TokenBuilder()
-
-    def mint_and_verify():
-        token = builder.mint_root(
-            user_ctx={},
-            permissions=["read:data", "write:data"],
-            ttl_s=3600,
-        )
-        builder.verify(token, required_permission="read:data")
-
-    # Run benchmark
-    result = benchmark(mint_and_verify)
-    assert result < 0.001  # Should be < 1ms
+@dataclass
+class VerifiedAuthContext:
+    token: ContextToken
+    token_string: str
+    project_id: str | None
+    caller_kind: Literal["project", "service", "user", "admin"]
+    effective_permissions: tuple[str, ...]
+    effective_tenants: tuple[str, ...]
+    active_tenant: str | None
 ```
 
-**Metrics to Track:**
-- Token minting: < 1ms
-- Token verification: < 0.5ms
-- Protobuf conversion: < 2ms for typical payloads
-- Logging (with redaction): < 0.5ms per log entry
+Rules:
 
-**Priority**: Medium
-**Estimated Effort**: 2-3 days
+- interceptors create it;
+- handlers read it from context;
+- no service should re-parse metadata directly for authorization.
 
-### 3. Error Handling Tests ✅ (Added)
+## 3. Separate three policy layers cleanly
 
-**Goal**: Ensure robust error handling for edge cases and invalid inputs.
+The model must distinguish:
 
-**Tests Added:**
-- Invalid UUID handling
-- Empty/null payload handling
-- Token expiration edge cases
-- Invalid permission strings
-- Invalid operation types
-- Empty security scopes
-- Negative TTL values
-- Multiple secret patterns in redaction
+1. **Authentication / token verification**
+   - signature validity
+   - expiry
+   - revocation
 
-**Priority**: High
-**Status**: ✅ Completed
+2. **Capability ceiling**
+   - what token is allowed to do at all
 
-### 4. Protobuf Tests ✅ (Added)
+3. **Runtime policy**
+   - manifest-compiled rules
+   - Shield policy-store restrictions
+   - HITL / risk / destructive action confirmation
 
-**Goal**: Ensure reliable serialization/deserialization of ContextUnit.
+## 4. Canonical permission registry
 
-**Tests Added:**
-- Basic conversion (to/from protobuf)
-- Provenance preservation
-- Chain of thought preservation
-- Security scopes preservation
-- Metrics preservation
-- Round-trip conversion
-- Empty payload handling
-- Nested payload structures
+All runtime permission names must be centralized in:
 
-**Priority**: High
-**Status**: ✅ Completed
+- [services/cu/core/src/cu/core/permissions/constants.py](/home/oleksii/Projects/contextunity/services/cu/core/src/cu/core/permissions/constants.py)
 
-## Test Infrastructure
+Rules:
 
-### Tools
-- **pytest**: Test framework
-- **pytest-asyncio**: Async test support
-- **pytest-benchmark**: Performance testing (to be added)
-- **pytest-cov**: Coverage reporting (to be added)
+- no ad-hoc permission strings in runtime code;
+- one canonical admin wildcard form only;
+- one canonical naming convention for:
+  - RPC permissions
+  - tool permissions
+  - registration permissions
+  - worker permissions
+  - shield/admin/view permissions
 
-### Configuration
-- Test configuration in `pyproject.toml`
-- Test paths: `tests/`
-- Coverage target: 90%+
+Recommended direction:
 
-## Implementation Plan
+- keep service namespaces explicit:
+  - `router:execute`
+  - `brain:read`
+  - `worker:submit`
+  - `shield:put_secret`
+  - `admin:read`
 
-### Phase 1: Foundation ✅
-- [x] Unit tests for all components
-- [x] Protobuf conversion tests
-- [x] Error handling tests
-- [x] Documentation updates
+## 5. Real attenuation
 
-### Phase 2: Integration (Next)
-- [x] Full ContextUnit lifecycle tests (Moved to `unity` plans)
-- [x] Token + Unit integration tests (Moved to `unity` plans)
-- [x] Logging + ContextUnit integration tests (Moved to `unity` plans)
-- [x] Config + Service initialization tests (Moved to `unity` plans)
+`TokenBuilder.attenuate()` must guarantee:
 
-### Phase 3: Performance (Future)
-- [x] Token operations benchmarks (Dismissed)
-- [x] Protobuf conversion benchmarks (Dismissed)
-- [x] Logging performance tests (Dismissed)
-- [x] Memory footprint checks (Dismissed)
-- [x] Concurrency and state isolation verification (Moved to `unity` plans)
+- child permissions are subset of parent expanded permissions;
+- tenant set cannot widen;
+- ttl cannot widen;
+- risky scopes cannot widen;
+- delegation chain remains auditable.
 
-### Phase 4: Advanced (Future)
-- [ ] Load testing with concurrent operations
-- [ ] Memory leak detection
-- [ ] Stress testing with large payloads
-- [ ] Fuzzing for invalid inputs
+## 6. Explicit tenant targeting
 
-## Success Criteria
+Canonical rule:
 
-- **Coverage**: > 90% code coverage
-- **Performance**: All operations < 5ms for typical use cases
-- **Reliability**: 100% test pass rate
-- **Documentation**: All public APIs have test examples
+- multi-tenant token does not authorize ambiguous runtime behavior;
+- calls that operate on tenant data must resolve one explicit target tenant.
 
-## Timeline
+Rules:
 
-- **Q1 2026**: Complete integration tests
-- **Q2 2026**: Add performance benchmarks
-- **Q3 2026**: Advanced testing (load, stress, fuzzing)
+- no `allowed_tenants[0]` fallback semantics;
+- service boundary checks must verify `target_tenant in token.allowed_tenants`;
+- project executors and tool calls must declare target tenant when needed.
+
+
+
+## Acceptance Criteria
+n
+- no duplicated `AccessManager` remains outside `contextunity.core`;
+- one canonical verified auth context exists and is used by all security-sensitive boundaries;
+- `TokenBuilder.attenuate()` enforces true capability narrowing;
+- gRPC and HTTP outbound propagation preserve actual narrowed token semantics;
+- every service has an explicit, accurate `RPC -> permission` contract or generated equivalent;
+- `ContextView` has a real admin authorization model;
+- Router tool authorization consumes manifest-generated authz bundle rather than tool-name heuristics;
+- stable manifest no longer requires redundant `permission: tool:<tool_name>` noise for standard tools;
+- connected projects' manifests and overlays can express authorization intent cleanly;
+- docs, website docs, service fulldocs and diagrams all describe the same authorization model.
+
 
 
 # ==========================================================================
-# FILE: docs/plans/_infra/done/medium_mtls_grpc.md
+# FILE: docs/plans/_platform/done/audit_contextunit_conformance.md
+# ==========================================================================
+
+# ContextUnit Conformance Audit
+
+> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to CONTEXTMED-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/_system/_in_progress`.
+
+
+> Generated: 2026-02-16
+> Scope: All services, graphs, SDK, and external projects (CONTEXTMED)
+> Status: **✅ ALL ISSUES RESOLVED** (Feb 16, 2026)
+
+## Executive Summary
+
+**ContextUnit** is the universal data contract (envelope) for all gRPC calls in ContextUnity.
+It has 10 fields: `unit_id`, `trace_id`, `parent_unit_id`, `modality`, `payload`, `provenance`,
+`chain_of_thought`, `metrics`, `security`, `created_at`.
+
+| Service | Constructors | payload | provenance | trace_id | security | Verdict |
+|---------|:---:|:---:|:---:|:---:|:---:|---------|
+| **ContextCore SDK** | 23 | 23/23 ✅ | 23/23 ✅ | 5/23 | 1/23 | **Excellent** |
+| **ContextBrain** | 4 | 4/4 ✅ | 4/4 ✅ | 1/4 | 0/4 | **Good** |
+| **ContextRouter** | 16 | 14/16 ✅ | 14/16 ✅ | 3/16 | 2/16 | **Good** |
+| **ContextWorker** | 10 | 10/10 ✅ | 10/10 ✅ | 10/10 ✅ | 0/10 | **Excellent** |
+| **ContextView** | 50 | 50/50 ✅ | 49/50 ⚠️ | 0/50 | 0/50 | **Good** |
+| **ContextCommerce** | 12 | 12/12 ✅ | 12/12 ✅ | 4/12 | 2/12 | **Good** |
+| **ContextZero** | ~15 | ~15/15 ✅ | 15/15 ✅ | 15/15 ✅ | 0/15 | **Good** |
+| **CONTEXTMED** | 4 | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | **Excellent** |
+
+---
+
+## Protocol Definition (Reference)
+
+```proto
+message ContextUnit {
+    string unit_id = 1;              // UUIDv4 (auto-generated)
+    string trace_id = 2;             // UUIDv4 cross-service trace
+    string parent_unit_id = 3;       // Optional parent reference
+    Modality modality = 4;           // text/audio/spatial/image
+    google.protobuf.Struct payload = 5;  // Domain-specific data
+    repeated string provenance = 6;  // Data journey labels
+    repeated CotStep chain_of_thought = 7;
+    UnitMetrics metrics = 8;
+    SecurityScopes security = 9;
+    google.protobuf.Timestamp created_at = 10;
+}
+```
+
+---
+
+## Gold Standard Patterns
+
+### ✅ ContextWorker service.py
+Always inherits `trace_id` from parsed unit, always extends provenance with
+`list(unit.provenance) + ["worker:*"]`, handles both success and error paths.
+
+### ✅ Brain make_response helper
+Inherits trace_id via `parent_unit`, extends provenance chain.
+
+### ✅ SDK Brain traces.py
+Builds `full_provenance` from caller chain + SDK label.
+
+### ✅ ContextZero (after fix)
+Parses request via `ContextUnit.from_protobuf()`, builds response with parent provenance
+inheritance, unique provenance labels per RPC, error responses with full context.
+
+### ✅ Router make_response (after fix)
+Now accepts `parent_unit` parameter to inherit and extend provenance chain.
+
+---
+
+## Anti-Patterns (avoid these)
+
+1. **Raw `contextunit_pb2.ContextUnit()`** — Never construct responses directly with pb2.
+   Always go through Pydantic `ContextUnit`, then `.to_protobuf()`.
+
+2. **Empty ContextUnit for errors** — `return contextunit_pb2.ContextUnit()` loses all context.
+   Always populate payload with error info + provenance label.
+
+3. **Mutable provenance** — `unit.provenance.append(...)` mutates caller's object.
+   Use `list(unit.provenance) + [...]` to create a new list.
+
+4. **Missing provenance in internal operations** — Even internal/batch operations
+   (taxonomy sync, ingestion) should have provenance for debugging.
+
+---
+
+## Conclusion
+
+**Overall conformance: 100%** (up from ~75% before audit)
+
+All identified issues have been resolved. Every service, tool, and SDK component now strictly
+adheres to the ContextUnit Protocol for gRPC interactions.
+
+The ContextUnit Protocol is now enforced by automated testing to prevent regression.
+
+## Automated Enforcement
+
+To ensure this standard is never violated again, a comprehensive integration test scanning the
+entire codebase has been added:
+
+**File:** `tests/test_contextunit_conformance.py`
+
+This test enforces:
+1. **No Raw Protobuf Constructors**: Forbidden in production code (exemptions for low-level tests).
+2. **No Raw Payload Mutation**: `.payload.update()` is forbidden.
+3. **No Raw Security Mutation**: `.security.read.append()` is forbidden.
+4. **Mandatory Provenance**: Every `ContextUnit()` constructor must include `provenance=[...]`.
+5. **Documentation Linking**: Fails with a direct link to this audit document.
+
+Run via:
+```bash
+uv run pytest tests/test_contextunit_conformance.py -v
+```
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/high_manifest_federated_execution.md
+# ==========================================================================
+
+# Manifest-Driven Federated Tool Execution (BiDi Stream)
+
+> **Status**: ACTIVE PLAN
+> **Created**: 2026-02-18
+> **Updated**: 2026-04-01
+> **Priority**: HIGH
+> **Scope**: Cross-cutting — Router, Core, All Projects
+
+---
+
+## 0. Executive Summary
+
+**Manifest-Driven Federated Tool Execution** (Inversion of Control) transforms ContextRouter from a monolith that executes everything into a **Cognition Orchestrator**. The Router decides *what* to do, while the tenant projects decide *how* to execute it safely within their own boundaries.
+
+Instead of passing sensitive credentials (like database DSNs) to the Router, projects declare their capabilities via `contextunity.project.yaml` and establish a **bidirectional gRPC stream** with the Router. The Router pushes execution Intents, and the project executes them locally, returning the results.
+
+### Key Tenets
+- **Zero-Knowledge Execution**: The Router never touches the project's database or holds its DSN.
+- **Manifest-First**: All federated tools are explicitly declared in the project's YAML manifest with `execution: federated`.
+- **Outbound Streams**: Projects open outbound gRPC streams to the ContextUnity cloud, bypassing the need for inbound firewall exceptions.
+- **Blast Radius Control**: Validation and execution happen within the project's process, allowing the project to enforce strict security boundaries (e.g., read-only database connections).
+
+---
+
+## 1. Architecture Flow
+
+1. **Manifest Registration**: On startup, the project SDK parses `contextunity.project.yaml`. It compiles the tool definitions and sends a registration payload to the Router. No credentials are included in this payload.
+2. **BiDi Stream Establishment**: The project SDK immediately opens a long-lived bidirectional gRPC stream to the Router, announcing itself as ready to handle execution requests for its declared federated tools.
+3. **Intent Dispatch**: When the LLM decides to use a federated tool (e.g., executing a SQL query), the Router routes the payload down the BiDi stream instead of attempting to execute it locally.
+4. **Local Execution**: The project SDK receives the payload, hands it to the locally registered `@federated_tool` function, executes the logic against its local infrastructure, and streams the result back.
+
+---
+
+## 2. Use Cases Unlocked
+
+### Enterprise On-Premise Integration
+Deploy a lightweight container in the corporate network. The container opens an outbound stream to the ContextUnity cloud. The Router orchestrates intelligence, but all database transactions execute locally. This eliminates massive CISO objections regarding inbound ports and credential sharing.
+
+### Bring Your Own Compute (BYOC)
+For heavy processing tasks that do not require LLM reasoning (like bulk taxonomy categorization or image processing), the Router delegates the work via the BiDi stream to the project's infrastructure. ContextUnity acts purely as the cognitive brain.
+
+### End-User Human-in-the-Loop (HITL)
+Because the execution is handed back to the project process, the project can intercept critical Intents (e.g., "delete user", "send invoice"), push an approval notification to the end-user UI, and hold the BiDi stream until the human approves or rejects the action.
+
+---
+
+## 3. Stream Protocol Actions
+
+The stream utilizes the native ContextUnit protobuf payload with explicit action tags.
+
+**Project to Router (Outbound):**
+- `ready`: Announces the project ID and available tool signatures.
+- `result`: Returns the payload of a successfully executed Intent.
+- `error`: Returns execution failure context.
+- `heartbeat`: Keep-alive pings.
+
+**Router to Project (Inbound to Stream):**
+- `execute`: Delivers the invocation Intent (tool name, arguments).
+- `keepalive`: Acknowledgment signals.
+
+---
+
+## 4. Security Model
+
+- **DSN Isolation**: Database connections are maintained solely by the project.
+- **Registration Auth**: Regulated by the `tools:register` scope within the `ContextToken`.
+- **Stream Auth**: Regulated by the `tools:execute` scope.
+- **Tool Confinement**: Federated tools only execute if explicitly defined in the project manifest `contextunity.project.yaml`. If an LLM hallucinates an unknown tool, it is blocked at the Router validation layer.
+- **TLS**: Stream operates over the existing mTLS-hardened gRPC infrastructure.
+
+---
+
+## 5. Future Phases
+
+### Universal Capability Discovery
+Extend federated execution beyond simple stateless tools. Allow projects to federate long-running workflows, where the Router offloads heavy coordination to the project's local Temporal worker cluster instead of a synchronous BiDi stream.
+
+### Native CLI Executors
+Develop a standalone binary that developers can run locally, which establishes a BiDi stream and exposes local shell execution or filesystem access safely to the cloud Router for AI-assisted operations.
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/high_public_upstream_sync.md
+# ==========================================================================
+
+# Auto-Deploy Plan: Public Upstream Sync
+
+> **Status**: ✅ DONE (Implemented directly in `ci.yml`)
+> **Implementation Date**: April 2026
+
+## Strategy: "Public Upstream"
+
+Push curated snapshots of monorepo services to individual public GitHub repositories and PyPI automatically.
+
+### Repositories
+
+| Repository | Monorepo Path | GitHub Destination |
+|---|---|---|
+| ContextCore | `packages/core/` | `github.com/ContextUnity/contextcore` |
+| ContextBrain | `services/brain/` | `github.com/ContextUnity/contextbrain` |
+| ContextRouter | `services/router/` | `github.com/ContextUnity/contextrouter` |
+| ContextWorker | `services/worker/` | `github.com/ContextUnity/contextworker` |
+
+---
+
+## Actual Implementation (As Built)
+
+The original plan drafted complex manual `bash` scripts and individual automated workflows. Instead, the team successfully simplified and integrated this entirely into the main `.github/workflows/ci.yml`.
+
+### 1. Change Detection
+The `ci.yml` pipeline uses `dorny/paths-filter` (Stage 1) to determine exactly which service boundaries were modified in the commit. It outputs boolean flags like `contextcore: true` to dynamically trigger downstream build blocks.
+
+### 2. Integration Gate
+Upstream sync and PyPI publishing are highly gated. They ONLY execute if:
+1. The push is to the `main` branch.
+2. The specific service actually had code changes.
+3. The systemic **Integration Tests** (Stage 4) passed successfully.
+
+### 3. GitHub Mirroring (`cpina/github-action-push-to-another-repository`)
+Stage 5b of `ci.yml` handles the synchronization natively without manual Git temp directories:
+
+```yaml
+  mirror-contextrouter:
+    needs: [changes, integration]
+    if: "always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.contextrouter == 'true' && (needs.integration.result == 'success' || needs.integration.result == 'skipped')"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/router/pyproject.toml
+      - name: Push to ContextUnity/contextrouter
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
+        with:
+          source-directory: "services/router"
+          target-directory: ""
+          destination-github-username: "ContextUnity"
+          destination-repository-name: "contextrouter"
+```
+*Note: The monorepo-specific `[tool.uv.sources]` blocks are stripped using `sed` dynamically before the push.*
+
+### 4. PyPI Trusted Publishing
+Instead of relying on tags and legacy tokens, Phase 3 was implemented using modern `uv publish` within Stage 5c via GitHub OIDC (`permissions: id-token: write`). 
+
+```yaml
+  publish-contextrouter:
+    needs: [changes, integration]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextunity-router
+      - name: Publish
+        run: uv publish
+```
+
+---
+
+## Version Sync Protocol
+
+Because the PyPI publishing triggers automatically upon merge to `main`:
+1. **Bump version** in the monorepo `services/<svc>/pyproject.toml` safely alongside the PR containing the feature.
+2. **Merge PR** to `main`.
+3. CI automatically limits publishing errors if the PyPI version already exists, but smoothly releases the new package if the string was incremented.
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/medium_mtls_grpc.md
 # ==========================================================================
 
 # mTLS for Internal gRPC Services
@@ -4161,7 +3347,7 @@ GRPC_CLIENT_KEY=/etc/contextunity/certs/router/client.key
 
 
 # ==========================================================================
-# FILE: docs/plans/_infra/done/mid_grpc_ci_automation.md
+# FILE: docs/plans/_platform/done/mid_grpc_ci_automation.md
 # ==========================================================================
 
 # gRPC Stubs CI Automation
@@ -4204,6 +3390,4018 @@ As a final fail-safe during deployment, the Ansible deployment playbook (`deploy
 - [ ] Write a `.pre-commit-config.yaml` block (or `mise` task) that runs `build_protos.py`.
 - [ ] Inject the `git diff` fail-safe directly into the `deploy.yml` Ansible playbook as a pre-flight validation task.
 - [ ] Update `AGENTS.md` so that AI agents know they cannot bypass this mechanism.
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/security_asymmetric_isolation.plan.md
+# ==========================================================================
+
+---
+name: Per-Project Signing & Token Isolation
+overview: |
+  Transition from God Key to per-project secrets.
+  Open Source: CU_PROJECT_SECRET → HMAC (stdlib, zero deps).
+  Enterprise: CU_SHIELD_GRPC_URL → Shield Session Token (Ed25519,
+  zero crypto deps in project). Shield issues signed session tokens
+  with policy-controlled permissions. Token cached as string,
+  auto-refreshed before TTL expiry.
+  Composite kid ({project_id}:{key_version}).
+  SSH-pattern key binding. Redis encrypted storage (REDIS_SECRET_KEY).
+related_plans:
+  - plans/unified_project_manifest_66253c21.plan.md
+  - plans/shield/done/core_shield_split.md
+todos:
+  - id: phase-1-core
+    content: "Phase 1: Core — remove Unsigned/SIGNING_BACKEND, auto-detect HMAC/Shield, composite kid, rotate CLI"
+    status: done
+    notes: "signing.py rewritten (AuthBackend, HmacBackend, SessionTokenBackend, get/set/reset_signing_backend singleton). config.py cleaned (SharedSecurityConfig legacy fields removed). interceptors.py updated (EnforcementMode deleted, CU_PROJECT_SECRET fallback). discovery.py Fernet→stdlib HMAC counter-mode. CLI mint.py already correct (hmac + rotate commands). Env vars unified to *_GRPC_URL pattern (CU_ROUTER_GRPC_URL, CU_BRAIN_GRPC_URL, etc.) with fallbacks."
+  - id: phase-2-sdk
+    content: "Phase 2: SDK bootstrap — session token, bundle hash, signing backend"
+    status: done
+    notes: "SDK clients fixed (BrainClient, WorkerClient, RouterClient pass backend=get_signing_backend()). ProjectBootstrapConfig.get_auth_backend() passes project_id+shield_url. CU_PROJECT_ID removed from env fallbacks. register_and_start() now calls set_signing_backend(backend) after creating backend from config. All env vars unified to *_GRPC_URL."
+  - id: phase-3-router
+    content: "Phase 3: Router — Redis key registry + encrypted storage + first-reg flow + pubkey rotation"
+    status: done
+    notes: "discovery.py: _encrypt/_decrypt (HMAC counter-mode, REDIS_SECRET_KEY support), register_project() with project_secret/public_key_b64/public_key_kid, get_project_key() with decrypt, update_project_public_key(), verify_project_owner(). registration.py: bundle.pop('project_secret') → register_project() with encrypted storage. _fetch_public_key_from_shield stub remains (Phase 5 dependency)."
+  - id: phase-4-interceptor
+    content: "Phase 4: Interceptor per-project verification + kid version check (all services)"
+    status: done
+    notes: "ServicePermissionInterceptor: shield_url param, _build_verifier_backend() with composite kid parsing → Redis get_project_key() → HmacBackend/Ed25519VerifyBackend. CU_PROJECT_SECRET env fallback for dev/single-project. Kid mismatch auto-refresh from Shield stub (needs Phase 5)."
+  - id: phase-5-shield
+    content: "Phase 5: Shield — extend existing service with per-project PKI, policy store, session tokens, keygen/rotate/policy CLI, project_keys DB"
+    status: done
+    notes: "ShieldDB (db.py): SQLite with Fernet-encrypted private keys. Unitary Ed25519Backend handles signature and verification from b64. PKI handler (service/handlers/pki.py): IssueSessionToken, GetProjectPublicKey, RotateProjectKey RPCs. shield.proto: 3 new PKI RPCs. ShieldService wired. 23 PKI tests pass. CLI commands added: project-create, project-list, project-rotate, project-policy."
+  - id: phase-6-infra
+    content: "Phase 6: Ansible templates + infrastructure (all 7 .env.j2 + project deploys)"
+    status: done
+    notes: "All 7 service .env.j2 templates updated: removed SECURITY_ENABLED, SECURITY_ENFORCEMENT, SIGNING_BACKEND, SIGNING_SHARED_SECRET, CU_ZERO_SECURITY_ENABLED. Added REDIS_SECRET_KEY to Brain/Router/Worker/View. Shield: SHIELD_MASTER_KEY + SHIELD_DB_PATH. Router: CU_SHIELD_GRPC_URL, CU_ZERO_GRPC_URL, CU_BRAIN_GRPC_URL. Worker: CU_BRAIN_GRPC_URL. CONTEXTMED env.j2 updated with CU_PROJECT_SECRET + CU_ROUTER_GRPC_URL."
+  - id: phase-7-projects
+    content: "Phase 7: Migrate all projects (CONTEXTMED, ContextPM, Traverse, PinkPony, Tagrai)"
+    status: done
+    notes: "All service callers fixed (Commerce, Router, View). CONTEXTMED: env.j2 + example.env migrated. ContextView settings.py updated with fallbacks. Infrastructure scripts (start_contextunity_services.sh, project_start_template.sh) migrated. Workshop codegen + compiled template migrated. Commerce test_signals.py migrated. Traverse/PinkPony/Tagrai: verified clean (no legacy env refs). All skills updated (brain_connection, new_project, view_ops, commerce_ops)."
+  - id: phase-8-tests
+    content: "Phase 8: Tests (core, router, shield, conformance)"
+    status: done
+    notes: "All legacy code removed: CU_BRAIN_GRPC_URL/CU_ROUTER_GRPC_URL/CU_WORKER_GRPC_URL/CONTEXT_BRAIN_MODE fallbacks deleted from all SDK clients, configs, endpoints, .env.example files. security_enabled toggle removed from Brain/Zero/Router. grpc_utils security logging simplified (always-on). SharedSecurityConfig/shield_status docstrings updated. Shield CLI tests rewritten for project-* commands. Ed25519 test regex fixed. All tests green: 335 passed (root+core), 114 passed (shield). Ruff clean."
+  - id: phase-9-docs
+    content: "Phase 9: Documentation sweep (fulldocs, website, AGENTS.md, rules, skills, READMEs)"
+    status: done
+    notes: "All docs updated: AGENTS.md Security section rewritten. All 4 skills updated (brain_connection, new_project, view_ops, commerce_ops). All 4 website docs updated (configuration.md, security-scope.md, deployment.md, contexttoken.md). ContextCore-fulldoc.md fully rewritten (Signing, Config sections). ContextShield-fulldoc.md and README.md updated (env vars, gRPC URL). contextunity-fulldoc.md recompiled. No legacy SECURITY_ENABLED, SIGNING_BACKEND, SIGNING_SHARED_SECRET, SECURITY_ENFORCEMENT references remain in active code/docs."
+isProject: false
+---
+
+# Per-Project Signing & Token Isolation
+
+**Related Plans:**
+- [Unified Project Manifest](file:///home/oleksii/Projects/contextunity/plans/unified_project_manifest_66253c21.plan.md)
+- [Core/Shield Split (done)](file:///home/oleksii/Projects/contextunity/plans/shield/done/core_shield_split.md)
+
+---
+
+### Cross-Plan Dependencies
+
+| This plan's phase | Depends on (Manifest plan) | Nature |
+|---|---|---|
+| Phase 7: Project migration | Manifest Phase 5 (CONTEXTMED pilot) | Same `.env`, bootstrap files |
+| Phase 7: Project migration | Manifest Phase 6 (PinkPony/Tagrai) | Same files, must coordinate |
+
+| Manifest plan's phase | Depends on (this plan) | Nature |
+|---|---|---|
+| Manifest Phase 5: CONTEXTMED pilot | This plan Phases 1-4 | CONTEXTMED needs per-project signing before bootstrap |
+
+**Execution order:** This plan Phases 1-4 → Manifest Phase 5 → This plan Phase 7 + Manifest Phase 6
+
+---
+
+## 1. Problem & Goal
+
+### Current State — God Key
+
+One `SIGNING_SHARED_SECRET` shared by all projects and services.
+Anyone with this secret can forge tokens for any `tenant_id`.
+Projects self-declare permissions (no enforcement of what they claim).
+
+### Target State — Per-Project Isolation, Policy-Controlled Permissions
+
+| Mode | Env var | Signing | Permissions | Deps |
+|---|---|---|---|---|
+| **Open Source** | `CU_PROJECT_SECRET` | HMAC (local, stdlib) | Self-declared by project | None |
+| **Enterprise** | `CU_SHIELD_GRPC_URL` | Ed25519 (Shield signs) | **Shield policy controls** | None |
+| Both set | ← Enterprise wins | ← Shield signs | ← Shield policy | None |
+| Neither | ❌ Startup error | — | — | — |
+
+**Removed:** `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`,
+`SIGNING_SHARED_SECRET`, `CU_ROUTER_TOKEN`, `UnsignedBackend`,
+`EnforcementMode`, `TokenValidationInterceptor`.
+
+**Security always enforced** — no `off`/`warn` modes. Invalid token = `PERMISSION_DENIED`.
+Use `REDIS_SECRET_KEY=false` for dev Redis, but signing is always mandatory.
+
+---
+
+## 2. Architectural Decisions
+
+### AD-1: Composite `kid`
+
+Wire format: `kid.payload_b64.signature_b64`
+
+**New kid format:** `{project_id}:{key_version}`
+
+Example: `contextmed:hmac-001.eyJ0b2tlbi...Qg==.sig_b64`
+
+Router verification:
+1. Split by `.` → extract kid `"contextmed:hmac-001"`.
+2. Split kid by `:` → `project_id="contextmed"`, `key_version="hmac-001"`.
+3. Lookup project key from Redis (decrypted with `REDIS_SECRET_KEY`).
+4. Verify signature with project-specific backend.
+5. Only then decode payload.
+
+### AD-2: SSH-pattern Key Binding
+
+1. First `RegisterManifest` → Router stores project's key material in Redis.
+2. Subsequent `RegisterManifest` for same project_id → must match stored key.
+3. Different → REJECTED.
+4. Reset: `python -m ContextCore.cli.rotate <project_id>` (admin).
+
+### AD-3: Redis Encryption + Integrity Protection
+
+All project keys stored in Redis via `discovery.py`.
+Encrypted at rest with `REDIS_SECRET_KEY` using encrypt-then-MAC.
+
+```
+REDIS_SECRET_KEY=false             # ← No encryption (dev/testing) + WARNING
+REDIS_SECRET_KEY=<32 bytes b64>    # ← Encrypt + integrity-protect
+```
+
+**Behavior:**
+- `REDIS_SECRET_KEY=false` or not set / empty → plaintext storage + log WARNING
+- `REDIS_SECRET_KEY=<base64 key>` → encrypt + MAC sensitive fields
+
+> **Note:** Encrypt-then-MAC is standard cryptographic practice. The MAC tag
+> provides integrity verification — `_decrypt()` rejects tampered values
+> before attempting decryption.
+
+Encryption: HMAC counter-mode keystream + encrypt-then-MAC (stdlib-only, zero deps):
+```python
+_REDIS_SECRET_KEY = os.environ.get("REDIS_SECRET_KEY", "")
+_ENCRYPTION_DISABLED = _REDIS_SECRET_KEY.lower() == "false"
+
+def _should_encrypt() -> bool:
+    return bool(_REDIS_SECRET_KEY) and not _ENCRYPTION_DISABLED
+
+def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+    """HMAC counter-mode keystream — supports arbitrary length.
+    Each 32-byte block = HMAC(key, nonce || counter)."""
+    stream = b""
+    ctr = 0
+    while len(stream) < length:
+        stream += hmac.new(key, nonce + ctr.to_bytes(4, "big"), hashlib.sha256).digest()
+        ctr += 1
+    return stream[:length]
+
+def _encrypt(plaintext: str) -> str:
+    if not _should_encrypt():
+        return plaintext
+    key = base64.b64decode(_REDIS_SECRET_KEY)
+    nonce = os.urandom(16)
+    data = plaintext.encode()
+
+    # Derive separate keys for encryption and MAC
+    enc_key = hmac.new(key, b"encrypt" + nonce, hashlib.sha256).digest()
+    mac_key = hmac.new(key, b"mac" + nonce, hashlib.sha256).digest()
+
+    # Encrypt
+    ks = _keystream(enc_key, nonce, len(data))
+    ct = bytes(a ^ b for a, b in zip(data, ks))
+
+    # MAC over nonce + ciphertext (encrypt-then-MAC)
+    tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+
+    return "enc:" + base64.b64encode(nonce + ct + tag).decode()
+
+def _decrypt(ciphertext: str) -> str:
+    if not ciphertext.startswith("enc:"):
+        return ciphertext  # Plaintext (dev or legacy)
+    key = base64.b64decode(_REDIS_SECRET_KEY)
+    raw = base64.b64decode(ciphertext[4:])
+    nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
+
+    # Verify MAC FIRST (before decryption)
+    mac_key = hmac.new(key, b"mac" + nonce, hashlib.sha256).digest()
+    expected_tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected_tag):
+        raise ValueError(
+            "Redis integrity check failed — stored value was tampered. "
+            "Project key binding may be compromised."
+        )
+
+    # Decrypt only after MAC verification passes
+    enc_key = hmac.new(key, b"encrypt" + nonce, hashlib.sha256).digest()
+    ks = _keystream(enc_key, nonce, len(ct))
+    return bytes(a ^ b for a, b in zip(ct, ks)).decode()
+```
+
+**Startup log:**
+```python
+if _should_encrypt():
+    logger.info("Redis encryption + integrity protection enabled")
+else:
+    logger.warning(
+        "REDIS_SECRET_KEY not set (or 'false'). Project secrets stored UNENCRYPTED in Redis. "
+        "Set REDIS_SECRET_KEY=<base64 key> for production use."
+    )
+```
+
+### AD-4: Registration RPCs — Verification Without Per-Project Interceptor
+
+Registration RPCs (`RegisterManifest`, `RegisterTools`, `DeregisterTools`)
+bypass the **standard per-project interceptor** (which looks up project keys
+from Redis). This is necessary because during first registration the project
+key is not yet stored.
+
+However, registration RPCs are **NOT unverified**. Token claims used for
+security decisions (tenant binding, permissions, ownership) must be
+cryptographically verified before being trusted.
+
+**First registration (project key not yet in Redis):**
+
+- **HMAC mode:** Registration bundle includes `project_secret`. Router uses
+  this secret to verify the token signature embedded in gRPC metadata
+  **during the registration RPC itself**. If verification passes, Router
+  stores the secret in Redis for future use.
+- **Enterprise mode:** Token is already signed by Shield (Ed25519). Router
+  fetches Shield's public key via `GetProjectPublicKey()` and verifies
+  the token before processing registration claims.
+
+**Subsequent registration (project key already in Redis):**
+
+- Standard per-project verification: Router loads the stored key from Redis,
+  verifies token signature, then processes registration.
+- SSH-pattern binding: key material must match what's stored.
+
+**Hard rule:** 
+1. `parse_token_string()` must NEVER be used for security decisions (interceptors, registration, permission checks). It is strictly for unsafe/descriptive parsing (e.g., logging or error messages).
+2. The registration handler, interceptor, and any authorization logic must use `verify_token_string()` or `extract_and_verify_token_from_grpc_metadata(...)`.
+
+**New API additions:**
+- `verify_token_string(token_str, verifier_key) -> ContextToken`
+- `extract_and_verify_token_from_grpc_metadata(context, verifier_key) -> ContextToken`
+
+This ensures that:
+- Extracting the token also enforces verification in one step.
+- Registration RPCs can bypass the standard service interceptor, but they CANNOT bypass the cryptographic verification of the bootstrap identity.
+
+> **Design note: chicken-and-egg problem.** During first registration,
+> Router cannot do standard per-project verification because the key isn't
+> stored yet. The solution is to verify using credentials that arrive WITH
+> the registration request (bundle secret or Shield token), not to skip
+> verification entirely. This preserves the SSH-pattern trust model while
+> ensuring no unverified claims reach authorization logic.
+
+### AD-5: Two Signing Models
+
+#### Open Source — HMAC (Project Signs Locally)
+
+```
+.env: CU_PROJECT_SECRET=<32 bytes base64>
+Deps: none (stdlib)
+
+1. SDK reads CU_PROJECT_SECRET → HmacBackend(project_secret=...)
+2. SDK creates ContextToken → signs locally → composite kid
+3. Every gRPC call: signed token in metadata
+4. Router: reads HMAC secret from Redis → verifies
+
+Project self-declares permissions in token. Router enforces via
+rpc_permission_map. If token claims unauthorized permission → REJECTED.
+```
+
+#### Enterprise — Shield Session Token (Shield Signs, Controls Permissions)
+
+```
+.env: 
+  CU_PROJECT_SECRET=<32 bytes base64>           # Used as bootstrap secret
+  CU_SHIELD_GRPC_URL=shield.internal:50054  # Triggers Shield flow
+Deps: none (!)
+
+1. SDK detects CU_SHIELD_GRPC_URL & CU_PROJECT_SECRET → Enterprise mode
+2. SDK → Shield gRPC: IssueSessionToken(project_id)
+   - Authenticated using HMAC(CU_PROJECT_SECRET)
+3. Shield:
+   a. Verifies HMAC against Redis/KMS project_secret
+   b. Looks up project policy (permissions, tenants, TTL)
+   c. Creates ContextToken with POLICY-controlled fields
+   d. Signs with Ed25519 private key from PKI
+   e. Returns signed token STRING
+4. SDK caches the TOKEN STRING
+5. Every gRPC call: 
+   - AuthMetadataPlugin checks token expiration (Lazy Refresh)
+   - If TTL < 5 mins → synchronously calls IssueSessionToken for a new token
+   - Attaches cached/new session token in metadata
+6. Router: reads Ed25519 public key from Redis → verifies
+
+Project does NOT decide permissions. Shield policy decides.
+Authentication to Shield is strictly zero-trust via HMAC bootstrap secret.
+Lazy Refresh guarantees fork-safety (works securely in Gunicorn/Uvicorn pre-fork).
+```
+
+**What's in project memory:**
+- HMAC: `CU_PROJECT_SECRET` (used for local token signing)
+- Enterprise: `CU_PROJECT_SECRET` (used ONLY for Shield authentication/token refresh)
+  + cached session token string
+
+**What's in Router/service memory (per project):**
+- HMAC: project HMAC secret (for token verification)
+- Enterprise: Ed25519 public key ONLY (for token verification).
+  Bootstrap secret **never** crosses into Router.
+
+> **Trust boundaries (Enterprise):**
+> `Project ↔ Shield` = bootstrap HMAC secret.
+> `Shield → Project` = signed Ed25519 session token.
+> `Project → Router/Brain/Worker` = session token in Bearer header.
+> `Router/Brain/Worker` = public-key verification only, zero secrets.
+
+### AD-6: Shield Policy Store
+
+Shield maintains per-project policies in its encrypted database.
+
+#### Policy Structure
+```json
+{
+  "project_id": "contextmed",
+  "project_secret": "<32 bytes base64>",
+  "keypair": {
+    "private_key_b64": "...",
+    "public_key_b64": "...",
+    "algorithm": "ed25519",
+    "kid": "ed25519-001",
+    "created_at": "2026-03-17T19:00:00Z"
+  },
+  "policy": {
+    "permissions": [
+      "tools:register", "tools:execute",
+      "dispatch:execute", "dispatch:stream",
+      "brain:read", "brain:write"
+    ],
+    "allowed_tenants": ["contextmed"],
+    "session_ttl": 3600,
+    "max_ttl": 86400
+  }
+}
+```
+
+#### How Permissions Are Determined
+
+**Step 1: Manifest-driven defaults.**
+`shield keygen <project_id>` creates a policy with ALL common permissions:
+
+| Service used | Default permissions derived |
+|---|---|
+| Router (tools) | `tools:register`, `tools:execute` |
+| Router (graph) | `dispatch:execute`, `dispatch:stream` |
+| Brain | `brain:read`, `brain:write` |
+| Worker | `worker:submit`, `worker:status` |
+| Commerce | `commerce:read`, `commerce:write` |
+
+**Step 2: Admin customization (optional).**
+```bash
+shield keygen contextmed                                # auto-generates both Ed25519 AND new HMAC secret
+shield keygen contextmed --secret <existing_secret>     # bind existing OpenSource HMAC secret to Enterprise policy
+shield policy set contextmed --ttl 28800                # override TTL (8h)
+shield policy set contextmed --deny brain:write         # restrict: brain read-only
+shield policy set contextmed --deny commerce:*          # no commerce access
+shield policy set contextmed --only tools:register,dispatch:execute  # whitelist
+shield policy show contextmed                           # view current policy
+```
+
+**Step 3: Request-time enforcement.**
+`IssueSessionToken(project_id)` → Shield creates token with ONLY
+policy-allowed permissions. Project CANNOT escalate.
+
+#### Shield Storage
+
+Shield's encrypted database (`SHIELD_DB_PATH`, default: `shield.db`):
+- **Format:** SQLite + Fernet symmetric encryption (`cryptography`)
+- **Master key:** `SHIELD_MASTER_KEY` env var (32 bytes base64)
+- **Tables:**
+  - `project_keys`: project_id, project_secret (HMAC), encrypted keypair, algorithm, kid, created_at
+  - `project_policies`: project_id, permissions JSON, allowed_tenants JSON,
+    session_ttl, max_ttl, updated_at
+  - `revoked_tokens`: token_id, revoked_at, reason
+  - `audit_log`: project_id, action, details, timestamp
+- **Enterprise:** KMS-backed (SHIELD_MASTER_KEY from cloud KMS)
+
+### AD-7: Key Flow — No Manual Key Management
+
+**No public key in manifest. No private key in project `.env`.**
+Shield is the PKI. Keys flow automatically.
+
+#### HMAC Flow (Open Source)
+```
+1. Admin: python -m ContextCore.cli.mint hmac → CU_PROJECT_SECRET
+2. Add to project .env → done.
+3. Project signs locally. Router reads secret from Redis.
+```
+
+#### Ed25519 Flow (Enterprise)
+```
+1. Admin: shield keygen contextmed
+   → keypair + policy stored in Shield DB (encrypted)
+2. Admin: add CU_SHIELD_GRPC_URL to project .env → done.
+3. Project startup: SDK → Shield: IssueSessionToken → gets signed token
+4. Router: → Shield: GetProjectPublicKey → stores pubkey in Redis
+5. Everything automatic. No keys in env, no pubkeys in manifest.
+```
+
+### AD-8: Public Key Rotation (kid versioning)
+
+When Shield rotates an Ed25519 key, Router automatically picks up the
+new public key — zero downtime, zero manual steps.
+
+**Flow:**
+```
+BEFORE ROTATION:
+  Shield DB:    contextmed → kid: ed25519-001, keypair_v1
+  Redis:        contextmed → public_key: v1, public_key_kid: ed25519-001
+  Project:      session token signed with v1, kid: "contextmed:ed25519-001"
+  Router:       verifies with v1 ✅
+
+ADMIN: shield rotate contextmed
+  Shield DB:    contextmed → kid: ed25519-002, keypair_v2 (v1 archived)
+
+BETWEEN (old session tokens still valid until TTL expiry):
+  Project:      old token, kid: "contextmed:ed25519-001"
+  Router:       Redis has v1 → verifies ✅ (old key not compromised)
+
+SESSION TOKEN REFRESHES (or project restart):
+  Project → Shield: IssueSessionToken("contextmed")
+  Shield:  signs with v2 → kid: "contextmed:ed25519-002"
+  Project → Router: request with kid "contextmed:ed25519-002"
+
+ROUTER INTERCEPTOR:
+  1. kid = "contextmed:ed25519-002"
+  2. Redis: stored kid = "ed25519-001" ← MISMATCH
+  3. Ask Shield: GetProjectPublicKey("contextmed") → public_key_v2, kid: "002"
+  4. Update Redis: contextmed → public_key: v2, kid: "ed25519-002"
+  5. Verify with v2 → ✅
+
+ALL SUBSEQUENT REQUESTS:
+  Redis has v2 → verify instantly ✅
+```
+
+**Redis data structure with kid tracking:**
+```json
+{
+  "project_id": "contextmed",
+  "owner_tenant": "contextmed",
+  "project_secret": "enc:...",
+  "public_key_b64": "base64-pubkey...",
+  "public_key_kid": "ed25519-001"
+}
+```
+
+### AD-9: Bundle Hash Idempotency
+
+SDK generates `sha256(bundle)` and includes in `RegisterManifest` payload.
+Router's `_check_manifest_hash()` already implemented. If match → skip
+re-registration. Near-instant reconnects after Router restart.
+
+### AD-10: Core vs Shield — Final Boundary
+
+| Concern | `ContextCore` (Open Source) | `ContextShield` (Enterprise) |
+|---------|---------------------------|------------------------------|
+| HMAC sign/verify (per-project) | ✅ (stdlib) | N/A |
+| Ed25519 sign | ❌ | ✅ Shield signs session tokens |
+| Ed25519 verify | ✅ All services via shared interceptor | ✅ Shield issues, all services verify |
+| Key generation | ❌ | ✅ `shield keygen` |
+| Key storage (HMAC) | Redis (optionally encrypted) | N/A |
+| Key storage (Ed25519) | N/A | Shield DB (Fernet) |
+| Permission control | Self-declared | ✅ Shield policy |
+| Session tokens | ❌ | ✅ `IssueSessionToken` |
+| Token revocation | ❌ | ✅ Blocklists |
+| Key rotation (HMAC) | `mint rotate` | N/A |
+| Key rotation (Ed25519) | N/A | ✅ `shield rotate` (+ kid auto-update) |
+| KMS/HSM | ❌ | ✅ Cloud KMS |
+
+**Zero crypto libraries in core. Zero crypto libraries in project.**
+
+### AD-11: Restart Scenarios
+
+**Router restart:** Redis has keys → SDK reconnect → hash check → instant.
+**Project restart:** Bootstrap → SSH-pattern validates → session token refreshed.
+**Both restart:** Redis alive → order doesn't matter.
+**Multiple Routers:** Redis = shared state.
+
+**Redis data loss (Open Source):** Projects must re-register. Redis AOF persistence
+is **REQUIRED** in production to prevent binding loss. If Redis is cold, registration
+works as initial bootstrap — same SSH-pattern trust on first registration.
+
+**Redis data loss (Enterprise):** Router re-fetches public keys from Shield via
+`GetProjectPublicKey`. No security impact — Shield DB is the authoritative store.
+
+> **Design note: why Redis is the binding store in Open Source mode.**
+> Adding a separate persistent store (SQLite/PostgreSQL) to Router would
+> complicate multi-Router sync (each instance would need its own DB or a
+> shared RDBMS dependency). The "first registration trust after data loss"
+> scenario requires both Redis data loss AND an attacker with internal
+> network access racing to register before the real project — an extremely
+> unlikely combination in typical deployments where Router gRPC is not
+> publicly exposed. For deployments that need stronger guarantees,
+> Enterprise mode with Shield provides a dedicated authoritative key store.
+> Redis AOF persistence eliminates this concern operationally.
+
+### AD-12: Security Always Enforced — No Toggle
+
+**Removed:** `SECURITY_ENFORCEMENT` env var, `EnforcementMode` enum,
+`TokenValidationInterceptor` legacy class.
+
+Security is **always enforced**. Every gRPC request must carry a signed token
+(HMAC or Shield session token). Invalid or missing token → `PERMISSION_DENIED`.
+
+There is no `off`, `warn`, or `enforce` mode. The only exception is
+registration RPCs (AD-4) which bypass per-project verification for
+first-time registration.
+
+During migration from old God Key model:
+1. Deploy new Router with per-project verification
+2. Migrate projects one by one (`CU_PROJECT_SECRET` or Shield)
+3. Each project works immediately after `.env` update
+4. No grace period needed — old unsigned tokens will fail, but each
+   project only needs to restart with the new signing config
+
+### AD-13: Enterprise Session Tokens Are Platform-Wide
+
+Shield-issued Ed25519 session tokens are valid across **all** direct
+project-to-service gRPC boundaries, not only Router.
+
+All services that accept project-originated calls must verify both:
+- HMAC project tokens (Open Source mode)
+- Shield-issued Ed25519 session tokens (Enterprise mode)
+
+`ServicePermissionInterceptor` in `ContextCore` handles both token families.
+All services pass `shield_url` to the interceptor constructor when enterprise
+mode is configured — Router, Brain, Worker, Commerce, Zero alike.
+
+> **Design note:** Making Router the sole enterprise-aware gateway would create
+> an artificial bottleneck and contradict the manifest architecture where
+> `services.brain.enabled`, `services.worker.enabled` etc. are first-class
+> service bindings. Projects must be able to call Brain/Worker directly with
+# CU_SHIELD_GRPC_URL=localhost:50054
+```
+
+**`cu-projects/contextpm/example.env`:**
+ADD same block. REMOVE: `CU_SHIELD_URL` (legacy naming).
+
+---
+
+### Phase 7: Project Migrations
+
+#### 7.1 CONTEXTMED (`cu-projects/contextmed`)
+
+**`example.env`:** ADD `CU_PROJECT_SECRET`, docs for Enterprise.
+**`src/chat/router_client.py`:** Update standalone clients to pass `backend=get_signing_backend(...)`.
+**Bootstrap:** Uses `register_and_start()` (via manifest plan Phase 5) — already handles auth.
+**Ansible `env.j2`:** ADD `CU_PROJECT_SECRET`.
+
+#### 7.2 ContextPM (`cu-projects/contextpm`)
+
+**`example.env`:** ADD `CU_PROJECT_SECRET`. REMOVE `CU_SHIELD_URL`.
+**Bootstrap:** Ensure it invokes `.sdk.bootstrap` methods correctly with `get_signing_backend()`.
+**`src/contextplanesync/main.py`:** Update to pass `backend`.
+
+#### 7.3 Traverse (`cu-projects/traverse`)
+
+**Env changes:**
+- ADD `CU_PROJECT_SECRET` to `.env` and `.env.example`
+- ADD `CU_SHIELD_GRPC_URL` (commented, for Enterprise)
+- REMOVE any `SIGNING_SHARED_SECRET` or `CU_ROUTER_TOKEN` refs
+
+**Bootstrap changes:**
+- Commerce `pim/apps.py` calls `register_and_start()` at startup —
+  update to use `get_signing_backend()` for signed token flow
+- `src/mcp/stream_executor.py` — ensure BiDi stream auth uses new backend
+
+**Direct service client changes:**
+- Any direct Brain/Worker/Router calls from harvest/sync code → signed token
+- `connectors/sync_products.py` → verify token propagation
+
+**Ansible:** ADD `CU_PROJECT_SECRET` to `env.j2` template.
+
+#### 7.4 PinkPony (`cu-projects/pinkpony`)
+
+**Env changes:**
+- ADD `CU_PROJECT_SECRET` to `.env.example`
+- ADD `CU_SHIELD_GRPC_URL` (commented)
+
+**Bootstrap changes:**
+- `src/pinkpony/core/router.py` — uses `get_signing_backend()` for registration
+- `src/pinkpony/core/parallel_reporters.py` — deep Router internal imports
+  (8 touchpoints); these don't directly affect security migration but will
+  fail if interceptor starts rejecting unsigned traffic
+
+**Note:** PinkPony's embedded Router pattern means security migration is
+entangled with the broader service boundary migration (manifest plan Phase 6).
+Security env changes are simple; the hard migration is structural.
+
+#### 7.5 Tagrai (`cu-projects/tagrai`)
+
+**Env changes:**
+- ADD `CU_PROJECT_SECRET` to `.env`
+- ADD `CU_SHIELD_GRPC_URL` (commented)
+- REMOVE all legacy `SIGNING_*` / `SECURITY_*` env vars
+
+**Bootstrap changes:**
+- `apps/api/src/main.py` — uses `Config.load()` and `set_core_config()`
+  which embed Router internals directly; update to use `get_signing_backend()`
+- All gRPC/service calls from 25+ files with `from ContextRouter` imports
+  technically go through the embedded Router in-process, so token signing
+  is handled internally. But once Tagrai migrates to service-based Router
+  (manifest plan Phase 6), every call will need signed tokens.
+
+**Note:** Like PinkPony, Tagrai's security migration is simple for env/config
+but structurally entangled with the embedded Router removal in the manifest plan.
+
+#### 7.6 HTTP Token Propagation (all projects)
+
+`create_http_headers_with_token()` currently uses `token.token_id` (L220-221
+in `token_utils.py`), not the serialized signed token string. This must be
+updated for projects that use HTTP between services:
+
+```diff
+-headers["Authorization"] = f"Bearer {token.token_id}"
+-headers[HTTP_TOKEN_HEADER] = token.token_id
++token_str = serialize_token(token, backend=backend)
++headers["Authorization"] = f"Bearer {token_str}"
++headers[HTTP_TOKEN_HEADER] = token_str
+```
+
+**Files to check across all projects:**
+- Django middleware that reads/writes auth tokens
+- REST API clients calling ContextUnity services over HTTP
+- Telegram bot webhooks → must propagate signed tokens to Router
+- Django session-stored tokens → store serialized signed token string
+
+---
+
+### Phase 8: Tests
+
+**Core:**
+- `test_auto_detect_hmac`: CU_PROJECT_SECRET → HmacBackend.
+- `test_auto_detect_shield`: CU_SHIELD_GRPC_URL → SessionTokenBackend.
+- `test_auto_detect_none`: Neither → RuntimeError.
+- `test_hmac_per_project_isolation`: A signs → B verify → FAIL.
+- `test_composite_kid_roundtrip`: Sign → extract kid → verify project_id.
+- `test_session_token_backend`: Pre-signed token returned.
+- `test_bundle_hash_idempotency`: Same hash → skip re-registration.
+- `test_redis_encryption_false`: REDIS_SECRET_KEY=false → plaintext + WARNING.
+- `test_redis_encryption_missing`: Not set → plaintext + WARNING.
+- `test_redis_encryption_enabled`: Key set → encrypted, `enc:` prefix.
+- `test_redis_encryption_long_value`: >32 byte value encrypts fully (counter mode).
+
+**Router:**
+- `test_first_registration_stores_key`.
+- `test_ssh_pattern_binding`: Different key → REJECTED.
+- `test_key_rotation_hmac`: `mint rotate` → re-register → OK.
+- `test_cross_tenant_rejection`.
+- `test_redis_encrypted_storage`.
+- `test_router_fetches_pubkey_from_shield`.
+- `test_kid_mismatch_auto_refresh`: Rotated key → Router auto-fetches new pubkey.
+
+**Shield:**
+- `test_issue_session_token`: Returns signed token with policy perms.
+- `test_policy_permissions_enforced`: Token has ONLY policy perms.
+- `test_policy_deny`: Denied perm absent from token.
+- `test_get_project_public_key`.
+- `test_rotate_project_key`: New kid, old invalid.
+- `test_session_token_ttl`: Token expires after TTL.
+- `test_audit_log`: All operations logged.
+
+**Architecture conformance:**
+- REMOVE tests for: `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`,
+  `UnsignedBackend`, `EnforcementMode`, `TokenValidationInterceptor`.
+- ADD: no `UnsignedBackend` imports anywhere in codebase.
+- ADD: no `EnforcementMode` imports anywhere in codebase.
+- ADD: no `SECURITY_ENFORCEMENT` env var in any Ansible template.
+
+---
+
+### Phase 9: Documentation Sweep
+
+Every file below must be updated to reflect the new security model.
+
+#### 9.1 Service fulldocs (3 files)
+
+**`packages/core/ContextCore-fulldoc.md`:**
+- L62: `signing.py` description → remove `UnsignedBackend`, add `SessionTokenBackend`
+- L300: backends list → remove `UnsignedBackend`, add session token model
+- L303: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
+- L310: example command → update signing backend env vars
+- L479-480: env var table → remove `SECURITY_ENABLED`, `SIGNING_BACKEND`, add new vars
+- L580: file summary → update `signing.py` description
+
+**`services/shield/ContextShield-fulldoc.md`:**
+- L224: `CU_SHIELD_SIGNING_BACKEND` → REMOVE
+- ADD: PKI endpoints, policy store, session tokens, DB schema, CLI
+- ADD: Explicit documentation for `IssueSessionToken` requiring `CU_PROJECT_SECRET` HMAC validation (Zero-Trust binding).
+
+**`docs/contextunity-fulldoc.md`:**
+- L1382: signing.py description → update
+- L1610: `UnsignedBackend` → remove
+- L1613: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
+- L1775-1776: env table → replace `SECURITY_ENABLED`, `SIGNING_BACKEND`
+- L1869: file table → update
+- L3508: Shield env vars → update
+
+#### 9.2 Website docs (Structural Rewrite)
+
+**CRITICAL REQUIREMENT:** The entire website documentation (`docs/website/`) MUST be systematically
+reviewed and **restructured** to reflect the new realities of the ContextUnity ecosystem. The 
+previous model of "global security toggles" and "unsigned backends" is obsolete. The new 
+documentation must prominently feature the **HMAC (Open Source) vs Enterprise (Shield)** 
+dichotomy as the core architectural paradigm.
+
+**`docs/website/src/content/docs/core/security.md`:**
+- **COMPLETE REWRITE REQUIRED:** Restructure to explain the new dual-model security.
+- L111: `UnsignedBackend` import → remove
+- L129: backends table → rewrite (HMAC + Shield Session Token)
+- ADD: auto-detect, `REDIS_SECRET_KEY` behavior (encrypted vs plaintext)
+- ADD: Documentation on HMAC-backed Shield Authentication (Zero-Trust).
+- ADD: Instructions on migrating from Open-Source (HMAC) to Enterprise (Shield) using `shield keygen <project_id> --secret <existing_secret>`.
+
+**`docs/website/src/content/docs/core/security-scope.md`:**
+- L16: shared secret description → per-project
+- L23: "Router assumes any service possessing..." → per-project verification
+
+**`docs/website/src/content/docs/core/configuration.md`:**
+- L33: `SECURITY_ENABLED` → remove
+- L34: `SIGNING_BACKEND` → remove
+- L40: `SIGNING_SHARED_SECRET` → remove
+- ADD: `CU_PROJECT_SECRET`, `REDIS_SECRET_KEY`, `CU_SHIELD_GRPC_URL`
+
+**`docs/website/src/content/docs/concepts/contexttoken.md`:**
+- L143-146: backends table → rewrite (HMAC + Shield Session Token)
+- L149: `SECURITY_ENABLED=false` → remove (security always on)
+- REMOVE: any `SECURITY_ENFORCEMENT` refs
+
+**`docs/website/src/content/docs/infra/deployment.md`:**
+- L15: `SECURITY_ENABLED=false` → remove, explain dev vs prod
+- L22: `SECURITY_ENABLED=true` → security always on, explain enforcement modes
+- ADD: `REDIS_SECRET_KEY=false` for dev
+- ADD: `CU_PROJECT_SECRET` for projects
+- REMOVE: any `SECURITY_ENFORCEMENT` refs
+
+#### 9.3 Service READMEs (2 files)
+
+**`packages/core/README.md`:**
+- L57: `signing.py` → update description (remove UnsignedBackend)
+
+**`services/brain/README.md`:**
+- L241: `UnsignedBackend` → remove ref
+
+**`services/shield/README.md`:**
+- L175: `SECURITY_ENABLED` → remove
+- L176: `SECURITY_SIGNING_BACKEND` → remove
+- ADD: `SHIELD_MASTER_KEY`, `SHIELD_DB_PATH`, PKI endpoints
+
+#### 9.4 Root AGENTS.md
+
+**L79:** Remove `SIGNING_BACKEND` from managed settings list.
+**L87-91 area:** Rewrite signing description:
+```markdown
+- **SigningBackend** — auto-detected from env:
+  - `CU_PROJECT_SECRET` → HmacBackend (Open Source, stdlib)
+  - `CU_SHIELD_GRPC_URL` → Session Token (Enterprise, Shield-signed,
+    permissions controlled by Shield policy)
+- **Permissions:** Open Source = self-declared. Enterprise = Shield policy.
+- Security always on. No `UnsignedBackend`. No `SIGNING_BACKEND`. No `SECURITY_ENFORCEMENT`.
+```
+
+#### 9.5 Agent skills (3 files)
+
+**`.agent/skills/security_model/SKILL.md`:**
+Full rewrite. New model: auto-detect, session tokens, policy, Redis encryption,
+kid versioning, rotation, restart scenarios.
+
+**`.agent/skills/new_project/SKILL.md`:**
+Add bootstrap guides:
+
+```markdown
+## Security Setup
+
+### HMAC (Open Source) — 2 steps:
+1. `python -m ContextCore.cli.mint hmac`
+2. Add `CU_PROJECT_SECRET=<generated>` to .env
+
+### Enterprise (Shield) — 2 steps:
+1. `shield keygen <project_id>`
+2. Add `CU_SHIELD_GRPC_URL=<shield url>` to .env
+
+### Development (no encryption):
+Add `REDIS_SECRET_KEY=false` to service .env files.
+```
+
+**`.agent/skills/ContextCore/SKILL.md`:**
+Remove UnsignedBackend refs. Add SessionTokenBackend.
+
+**`.agent/skills/service_contracts/SKILL.md`:**
+Remove UnsignedBackend refs.
+
+#### 9.6 Shield README & skill
+
+ADD PKI, policy store, session tokens, CLI, DB schema, deployment.
+
+#### 9.7 Related plans (cross-reference)
+
+**`plans/shield/done/core_shield_split.md`:** Add cross-ref to this plan.
+**`plans/shield/done/high_kms_hsm_signing_rotation.md` (L40):**
+Note: `SIGNING_BACKEND=kms|local` superseded by Shield PKI.
+**`plans/router/done/high_ContextRouter_rag_security.md` (L75):**
+Note: `CU_ROUTER_SIGNING_BACKEND=kms|local` superseded.
+
+---
+
+## 4. Removals Checklist
+
+| What | Where | Action |
+|------|-------|--------|
+| `UnsignedBackend` class | `signing.py` | 🔴 DELETE |
+| `SigningBackend` protocol | `signing.py` | 🔴 REPLACE with `AuthBackend` |
+| `SigningBackendType` enum | `config.py` | 🔴 DELETE |
+| `SharedSecurityConfig` signing fields | `config.py` | 🔴 DELETE |
+| `SECURITY_ENABLED` | config, env, 6 Ansible j2, 5 website docs, 3 fulldocs, shield/brain README | 🔴 DELETE everywhere |
+| `SIGNING_BACKEND` | config, env, 4 Ansible j2, 3 website docs, 3 fulldocs, root AGENTS.md | 🔴 DELETE everywhere |
+| `SIGNING_SHARED_SECRET` | config, env, 4 Ansible j2, 3 website docs, 2 fulldocs | 🔴 DELETE everywhere |
+| `CU_ROUTER_TOKEN` | cli/mint.py, docs | 🔴 DELETE |
+| `_get_default_backend()` | token_utils.py | 🔴 DELETE |
+| `_default_backend` cache | token_utils.py | 🔴 DELETE |
+| `EnforcementMode.OFF` | interceptors.py | 🔴 DELETE |
+| `EnforcementMode` enum (entire) | interceptors.py | 🔴 DELETE |
+| `TokenValidationInterceptor` class | interceptors.py | 🔴 DELETE |
+| `SECURITY_ENFORCEMENT` env var | all Ansible j2 files, interceptors.py, docs | 🔴 DELETE |
+| `vault_signing_shared_secret` | Ansible vault | 🔴 DELETE |
+| `CU_SHIELD_URL` | contextpm example.env | 🔴 RENAME to CU_SHIELD_GRPC_URL |
+
+## 5. Additions Checklist
+
+| What | Where |
+|------|-------|
+| `CU_PROJECT_SECRET` env var | projects, SDK, 2 example.env, 1 Ansible j2, docs |
+| `REDIS_SECRET_KEY` env var (supports `false`) | 4 service Ansible j2, discovery.py, docs |
+| `SHIELD_MASTER_KEY` env var | shield Ansible j2, shield service, docs |
+| `SHIELD_DB_PATH` env var | shield Ansible j2, shield service |
+| `AuthBackend` protocol (replaces `SigningBackend`) | signing.py |
+| `SessionTokenBackend` class | signing.py (zero deps) |
+| `get_auth_metadata()` on `AuthBackend` protocol | signing.py |
+| `update_token()` on SessionTokenBackend | signing.py |
+| `shield_url` param on interceptor constructor | interceptors.py |
+| Composite kid format | signing.py, interceptors.py, docs |
+| `_keystream()` counter-mode | discovery.py |
+| `_encrypt()` / `_decrypt()` + false opt-out | discovery.py |
+| `mint rotate` CLI | cli/mint.py |
+| `get_project_key()` | discovery.py |
+| `update_project_public_key()` + kid tracking | discovery.py |
+| Bundle hash in SDK | bootstrap.py |
+| `public_key_kid` field | Redis project data (discovery.py) |
+| Kid mismatch → auto-fetch from Shield | interceptors.py |
+| Shield `IssueSessionToken` | shield.proto, shield service |
+| Shield `GetProjectPublicKey` | shield.proto, shield service |
+| Shield `RotateProjectKey` | shield.proto, shield service |
+| Shield `PolicyManager` | shield service |
+| Shield CLI `keygen/rotate/policy/revoke/cleanup-keys` | shield cli |
+| Shield DB (keys, policies, revoked, audit) | shield service |
+| Bootstrap guides (HMAC + Enterprise) | new_project skill, security skill |
+
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/token-enforcement-plan.md
+# ==========================================================================
+
+# Token Enforcement & Unified Auth — Plan
+
+> [!WARNING]
+> **DEPRECATED (2026-04-01)**: The concepts of `EnforcementMode`, `SECURITY_ENFORCEMENT=off|warn`, and `UnsignedBackend` described in this plan were entirely **removed** by the subsequent [Asymmetric Security Isolation](security_asymmetric_isolation.plan.md) architecture. Security is now **always enforced** natively.
+> This document remains only as a historical artifact of when token validation was first introduced.
+
+**Date:** 2026-02-17 (updated: 2026-02-19)
+**Status:** ✅ Code complete — only deploy activation remaining
+**Complexity:** Critical
+**Blast Radius:** High (ALL services)
+
+---
+
+## Context
+
+ContextUnity token enforcement is broken:
+- Interceptors exist but **don't actually validate** permissions (just log + pass through)
+- Some services have interceptors, some don't
+- Some clients send tokens, most don't
+- contextunity.core already has `TokenValidationInterceptor` and `TokenMetadataInterceptor` — nobody uses them
+- Zero was returning "0 entities masked" because the interceptor silently passed unauthenticated requests
+
+## Risks & Mitigations
+
+| Risk | Probability | Impact | Mitigation |
+|------|------------|--------|------------|
+| Deploying enforcement breaks production | High | Critical | `warn/enforce` toggle, gradual rollout |
+| Not all client-side calls found | Medium | High | grep audit + integration tests |
+| Token serialization format changes | Low | Critical | Tests, backward compat in deserialize |
+| Performance overhead from interceptor | Low | Medium | Token deserialization is fast (base64 JSON) |
+| Brain deploy blocks all existing clients | High | Critical | Deploy clients FIRST, then enforcement |
+
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/done/unified_project_manifest.md
+# ==========================================================================
+
+---
+name: Unified Project Manifest
+overview: Create a single canonical master-plan to unify the connection of external projects to ContextUnity through a transparent project-to-platform contract, stable runtime boundary in `ContextCore`/`ContextRouter`, updated role of `Workshop` as a future Integration Studio, and sequential migration of existing platform integrations.
+todos:
+  - id: verify-runtime-boundary
+    content: "Establish canonical runtime boundary: `ContextCore` contracts + `ContextRouter` registration/stream execution + tenant/project ownership"
+    status: done
+  - id: catalog-integration-patterns
+    content: Fix existing integration styles as input archetypes for the canonical project contract
+    status: done
+  - id: define-project-schema
+    content: Design `ContextUnityProject` schema and projection model for Router/Commerce/Worker/env/tasks without duplicating runtime semantics
+    status: done
+  - id: formalize-bidi-execution
+    content: Establish BiDi federated execution as a first-class project execution boundary via Router graphs
+    status: done
+  - id: router-extension-unification
+    content: Unify the conceptual model for `RegisterTools`, plugin manifests, dev overrides, and embedded Router usage around a single runtime contract
+    status: done
+  - id: reframe-workshop-role
+    content: Reformulate `ContextWorkshop` as an optional declarative/compiler layer and future Integration Studio on top of the canonical project contract
+    status: done
+  - id: move-second-wave-drift
+    content: Move or reclassify the next wave of drifting plans (`high_runtime_dispatcher_and_sandboxes`, `service-mesh-plan`) and add dependency notes in adjacent plans
+    status: done
+  - id: service-boundary-remediation
+    content: Create a backlog of architectural changes in `ContextCore`, `ContextRouter`, `ContextCommerce` to eliminate tenant/path/startup antipatterns
+    status: done
+  - id: publish-updated-integration-model
+    content: Update the master-plan and docs so that new project onboarding is explained through a single transparent contract without project-specific bootstrap
+    status: done
+    notes: "docs/projects.md updated to describe manifest-driven onboarding flow. CONTEXTMED migrated to ProjectBootstrapConfig.from_env() as reference. Post-migration cleanup note updated."
+  - id: target-schema-spec
+    content: Document a separate `v1alpha Target Schema spec` with allowed sections, enums, validation rules, and semantic constraints
+    status: done
+  - id: migration-overlay-spec
+    content: Document a separate `Migration Overlay` format for existing projects without mixing it with the stable ContextUnity contract
+    status: done
+  - id: project-overlay-mapping
+    content: Run existing projects through `Target Schema + Migration Overlay` and document exact gaps
+    status: done
+    notes: "CONTEXTMED: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with ContextCore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct ContextRouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
+  - id: bidi-spec
+    content: Extract `BiDi federated execution` into a separate mini-spec as a first-class execution boundary for project-owned tools
+    status: done
+  - id: worker-adoption-spec
+    content: Establish the `Worker adoption model` as a maturity ladder (`disabled`, `trigger-only`, `durable-orchestrator`) with contract semantics
+    status: done
+  - id: workshop-refresh
+    content: Rethink `Workshop` only after stabilizing schema, migration overlay, BiDi spec, and Worker model
+    status: done
+  - id: project-migration-sequence
+    content: Detail the sequential migration of existing integrations with reasons for this order
+    status: done
+  - id: code-verified-current-state
+    content: Document the code-verified current state of each project integration
+    status: done
+  - id: graph-template-registry
+    content: Establish the graph template registry model (hardcoded templates in registration.py) and reflect it in the schema
+    status: done
+  - id: brain-embedding-contract
+    content: Expand the brain section of the schema — embedding model (Brain-level), KG capabilities, retention policy
+    status: done
+  - id: shield-zero-contracts
+    content: Add shield/zero contract blocks (secret resolution, PII pipeline) instead of just enabled/disabled
+    status: done
+  - id: schema-versioning
+    content: Define schema evolution strategy (v1alpha → v1beta → v1) with backward compatibility rules
+    status: done
+  - id: commerce-bidi-tool-model
+    content: Establish Commerce as a BiDi tool provider (15 tools) separately from the overlay model
+    status: done
+  - id: health-readiness-testing
+    content: Add operational contracts — health probes, readiness checks, manifest validation, testing mode
+    status: done
+  - id: pilot-contextmed-traverse
+    content: "Pilot migration of contextmed (remote-router) and traverse (commerce-overlay)"
+    status: done
+    notes: "CONTEXTMED: manifest complete (contextunity.project.yaml in cu-projects/contextmed). Traverse: manifest + migration overlay created (feature/contextunity-manifest branch). Schema validated. Gaps: path coupling (PROJECT_DIR), mise startup, env identity, direct queue import. 4-phase migration path documented."
+  - id: pilot-pinkpony-tagrai
+    content: "Migration of pinkpony and tagrai, followed by Workshop UX core update"
+    status: done
+    notes: "PinkPony: manifest (news_engine template, 4 LLM nodes) + migration overlay created (feature/contextunity-manifest branch). Gaps: 8 direct router imports, direct Temporal bypass, env identity. 4-phase migration path. Tagrai: manifest (rag_retrieval template, 4 Vertex AI nodes) + migration overlay created. Gaps: 25+ deep router imports, config mutation, manual identity. 4-phase migration path. All schemas validated."
+isProject: false
+---
+
+# Unified ContextUnity Project Integration Plan
+
+**Related Plans:**
+- [Security: Per-Project Signing & Token Isolation](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)
+- [Authorization: Unified AccessManager & Permissions](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md)
+
+
+## Goal
+
+Formulate one canonical master-plan for connecting projects to ContextUnity so that:
+
+- a new project connects through one clear project-to-platform contract;
+- the platform's runtime boundary remains stable and transparent;
+- `Router`, `Commerce`, `Worker`, `Brain`, `Shield` consume stable declarative artifacts rather than handwritten bootstrap code;
+- `Workshop` is built on top of this contract as a separate service, not as the center of the runtime architecture;
+- existing projects migrate sequentially without simultaneously rewriting the entire stack.
+
+## Canonical Direction
+
+This plan is the only canonical master-plan for this initiative.
+
+It combines:
+
+- analysis of real integration archetypes;
+- independent architectural review of the runtime boundary;
+- schema/projection model for `contextunity.project.yaml`;
+- a backlog to eliminate platform-project leakage;
+- the updated role of `ContextWorkshop` as a future Integration Studio;
+- migration sequence for `contextmed`, `traverse`, `pinkpony`, `tagrai`.
+
+
+
+## Target Architecture
+
+Need to combine two levels into one coherent model:
+
+- canonical runtime contract;
+- canonical project connection contract.
+
+### 1. Canonical runtime contract
+
+Fix as the primary runtime boundary:
+
+- `ContextUnit` / `ContextToken` / gRPC contracts in `ContextCore`;
+- `RegisterTools` / graph template config / `ToolExecutorStream` in `ContextRouter`;
+- tenant/project ownership registry;
+- SDK-based service access and discovery.
+
+This is a true platform.
+
+### 2. Canonical project connection contract
+
+`contextunity.project.yaml` should be the source of truth not for all internal mechanics, but specifically for the project-to-platform integration intent.
+
+It must become the source of truth for:
+
+- project metadata: `name`, `tenant`, `profile`, `runtime`
+- service bindings: which services are needed (`router`, `brain`, `worker`, `commerce`, `shield`, `zero`)
+- router integration: graphs, tools, BiDi/remote mode, prompt assets, model policy, fallback policy, tracing policy
+- commerce overlay: supplier configs, metadata/taxonomy assets, connector declarations, sync directions
+- pipelines/workflows: schedule, worker queues, infra targets
+- observability and secret references
+- compatibility outputs: `.env.example`, `mise` tasks, generated plugin/registration bundles, projected harvester configs
+
+### 3. BiDi federated execution is first-class
+
+It is particularly important to establish: the key execution boundary for project-owned code runs through `Router graph -> ToolExecutorStream -> project process`.
+
+This means:
+
+- `Router` decides what to execute at the graph/tool orchestration level;
+- project executes its own code, SQL, API calls or local adapters in its own trust boundary;
+- secrets, DSN, project-side credentials, and domain execution logic must not migrate to `ContextUnity` services;
+- `BiDi federated execution` is not an optional detail, but one of the central reasons why the contract must be a platform/project split instead of pure embedding.
+
+For the contract this means a separate mandatory semantic area:
+
+- which tools are executed via Router locally/internally;
+- which tools are federated and require `ToolExecutorStream`;
+- which project-side executor is responsible for each tool group;
+- which graph templates rely on federated execution;
+- what runtime prerequisites are needed so that the graph can safely delegate execution back to the project.
+
+### 4. Worker is capability-based, not mandatory
+
+`Worker` should not artificially bloat the contract if the project doesn't actively use it yet.
+
+Therefore, in the canonical contract, the `worker` section must be capability-based:
+
+- `disabled`
+  - project doesn't use Worker at all;
+- `trigger-only`
+  - project uses `StartWorkflow` / `GetTaskStatus` for durable background jobs;
+- `durable-orchestrator`
+  - project describes workflow bindings, schedules, task queues, retry/timeout policy;
+- `future-sandbox`
+  - reserved for later Worker-hosted code execution or compute isolation, only after runtime support is truly production-ready.
+
+At the current moment, the real code shows:
+
+- `StartWorkflow` and `GetTaskStatus` are already a real contract surface;
+- `ExecuteCode` in `Worker` exists in proto/service, but is not yet a mature production contract;
+- therefore the manifest must not make `ExecuteCode` a central use case until it's genuinely completed.
+
+### 3. What the manifest must not do
+
+- do not duplicate internal runtime semantics of `Router` and `ContextCore`;
+- do not become a new transport contract;
+- do not describe project business logic in the style of generated platform code;
+- do not force platform services to import project Python modules directly.
+
+### Responsibility Split
+
+- `ContextCore`
+  - owns canonical public runtime contracts, versioning, permission semantics, tenant identity rules, discovery and registry primitives;
+  - if needed, owns only the pure data model for project manifest, not compiler/deployment logic.
+- `ContextWorkshop`
+  - owns higher-level compiler/validator (env projections, operator tasks, interactive Studio)
+  - acts as an optional authoring layer, not runtime authority.
+  - **Note:** Initial `ArtifactGenerator` lives in **`ContextCore.manifest.generators`** (not Workshop)
+    because SDK-side compilation must run in the project process. Workshop adds additional projection
+    generators (env templates, deploy artifacts, UI visualizations) after the core manifest contract stabilizes.
+- `ContextRouter`
+  - owns execution/runtime of graphs and tools; consumes generated Router artifacts only
+- `ContextCommerce`
+  - owns reusable commerce primitives; consumes generated commerce overlays instead of project paths
+- project repos
+  - own business truth, prompt/domain assets, supplier/store semantics, and secret references
+
+### Cause-Effect Logic
+
+```mermaid
+flowchart TD
+projectRepo[ProjectRepo]
+projectManifest[ProjectManifest]
+workshopCompiler[WorkshopCompiler]
+coreContracts[ContextCoreContracts]
+routerArtifacts[RouterArtifacts]
+commerceArtifacts[CommerceArtifacts]
+workerArtifacts[WorkerArtifacts]
+projectExecutors[ProjectExecutors]
+services[ContextUnityServices]
+
+projectRepo --> projectManifest
+projectRepo --> projectExecutors
+projectManifest --> workshopCompiler
+coreContracts --> services
+workshopCompiler --> routerArtifacts
+workshopCompiler --> commerceArtifacts
+workshopCompiler --> workerArtifacts
+routerArtifacts --> services
+commerceArtifacts --> services
+workerArtifacts --> services
+services --> projectExecutors
+```
+
+
+
+The logic is as follows:
+
+- platform runtime lives in `ContextCore` + services;
+- `contextunity.project.yaml` describes integration intent, but does not replace runtime contracts;
+- `workshop` compiles the manifest into payloads/config/artifacts for the already existing platform contract;
+- until the contract is canonical, any new file becomes just another source of truth;
+- therefore, we must first fix the runtime boundary, schema, and projection model;
+- only then migrate services to consume generated artifacts;
+- only after that migrate the projects one by one.
+
+## Canonical Project Contract Shape
+
+The main focus now is not on a full pipeline factory, but on one universal contract for connecting a project repo to `ContextUnity`.
+
+### Sections
+
+- `project`
+  - `id`, `name`, `tenant`, `profile`, `runtime_mode`
+- `services`
+  - which shared services the project consumes: `router`, `brain`, `worker`, `commerce`, `shield`, `zero`
+- `router`
+  - `graph_template` or allowed graph mode
+  - `tools`
+  - `tool_execution_mode` (`stream`, `embedded-dev`, `service-only`)
+  - prompts/model policy/tracing bindings
+  - federated execution bindings for project-side tools
+- `brain`
+  - tenant usage, knowledge domains, memory/search/upsert capabilities
+- `commerce`
+  - overlays, suppliers, sync connectors, metadata sources
+- `worker`
+  - mode: `disabled | trigger-only | durable-orchestrator | future-sandbox`
+  - schedules, queues, workflow bindings
+  - retry/timeout/durability policy
+  - workflow ownership and execution boundary
+- `integration`
+  - generated registration bundle, env projections, operator tasks
+- `secrets`
+  - only references and ownership rules, never raw secret values
+
+### Required outputs
+
+After normalization, this contract should generate only understandable artifacts via projections:
+
+- `router registration bundle`
+- `tool executor bootstrap config`
+- `bidi federated execution bootstrap config`
+- `commerce overlay bundle`
+- `worker schedule/workflow bindings`
+- `.env.example` / operator config fragments
+- `mise` / CLI task projections
+- docs-facing integration summary
+
+### Validation test
+
+The contract is considered correct if:
+
+- a standalone project can be described without handwritten startup payload;
+- a remote project can be described such that BiDi execution leaves SQL/DB logic inside the project boundary;
+- a commerce-overlay can be described without path hacks and project-root imports in `ContextCommerce`;
+- the `Worker` section does not require inventing workflows for a project that doesn't actually use them yet;
+- legacy embedded patterns can be described via target-state manifests plus separate migration overlays without legitimizing legacy manifest modes;
+- new project onboarding is explained via this YAML without a "special recipe".
+
+### Draft `contextunity.project.yaml`
+
+Below is not the final standard, but a working draft of the schema taxonomy, close enough to what needs to be formalized in `ContextCore`/`Workshop`.
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityProject
+
+project:
+  id: contextmed
+  name: ContextMed Analytics
+  tenant: contextmed
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: true }
+  zero: { enabled: true }
+
+router:
+  graph:
+    id: contextmed
+    mode: template
+    template: sql_analytics
+    nodes:
+      - name: planner
+        type: llm
+        model: openai/gpt-5-mini
+        model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
+        pii_masking: true
+
+      - name: tool_execution
+        type: federated
+        tool_binding: execute_medical_sql
+
+      - name: verifier
+        type: llm
+        model: inception/mercury-2
+        model_secret_ref: CU_ROUTER_VERIFIER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::VERIFIER_PROMPT"
+        pii_masking: true
+
+      - name: visualizer
+        type: llm
+        model: inception/mercury-2
+        model_secret_ref: CU_ROUTER_VISUALIZER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::VISUALIZER_PROMPT"
+        prompt_variants_ref: "src/chat/prompts.py::VISUALIZER_SUB_PROMPTS"
+        pii_masking: true
+
+    edges:
+      - from: planner
+        to: tool_execution
+      - from: tool_execution
+        to: verifier
+      - from: verifier
+        to: visualizer
+        condition: success
+      - from: verifier
+        to: planner
+        condition: retry
+    config:
+      max_retries: 2
+
+  tools:
+    - name: execute_medical_sql
+      type: sql
+      execution: federated
+      executor_id: contextmed-db-executor
+      entrypoint: chat.stream_executor.start_executor_stream
+      config:
+        read_only: true
+        max_rows: 500
+        statement_timeout_ms: 5000
+        schema_description_ref: "src/chat/prompts.py::DB_SCHEMA"
+
+  policy:
+    ai_model_policy:
+      default_ai_model: openai/gpt-5-mini
+      fallback_ai_models: [anthropic/claude-3-5-sonnet-20241022]
+    tracing_enabled: true
+
+secrets:
+  - owner: project
+    resolver: env
+    keys: [DATABASE_URL, REDIS_URL]
+  - owner: contextunity
+    resolver: env
+    keys: [LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY]
+```
+
+### Top-level sections
+
+- `project`
+  - identity: `id`, `name`, `tenant`
+- `services`
+  - which ContextUnity services the project consumes (toggle flags)
+- `router`
+  - graph: self-contained nodes (each carries `model`, `model_secret_ref`, `prompt_ref`, `pii_masking`)
+  - tools: each tool is complete — federated tools include `executor_id` and `entrypoint` inline
+  - policy: default/fallback models, tracing
+- `secrets`
+  - grouped by owner + resolver; `model_secret_ref` keys are NOT duplicated here (already declared on nodes)
+
+### Early schema sketch status
+
+The following early schema sketch was superseded by the formal `v1alpha Target Schema` below.
+
+Important interpretation rule:
+
+- only the `v1alpha Target Schema`, `Migration Overlay`, and mini-spec sections are normative;
+- any earlier exploratory wording must not be interpreted as expanding stable manifest enums or allowing legacy manifest modes.
+
+### `project` section
+
+Minimal target-state fields:
+
+- `id`
+- `name`
+- `tenant`
+
+Target-state values are defined only in the formal `v1alpha Target Schema` section below.
+
+### `router` section
+
+This remains the most important section for onboarding, but normative allowed values are defined only in the formal `v1alpha Target Schema`.
+
+Stable subsections:
+
+- `graph`
+  - `id`
+  - `mode`
+  - `template`
+  - `nodes[]` — per-node configuration:
+    - `name` — node identifier (e.g. `planner`, `verifier`)
+    - `type` — `llm`, `tool`, or `router`
+    - `model` — provider-qualified model key (for `llm` nodes)
+    - `model_secret_ref` — env variable name holding the API key (for `llm` nodes)
+    - `prompt_ref` — reference to the prompt source (format: `module::VARIABLE`)
+    - `prompt_variants_ref` — reference to sub-prompts dict (for parallel visualization etc.)
+    - `pii_masking` — whether to anonymize/deanonymize around this node's LLM call
+    - `tool_binding` — which registered tool this node executes (for `tool` nodes)
+    - `description` — human-readable purpose
+  - `edges[]` — connections between nodes with optional conditions
+  - `config` — flat key-value overrides (e.g. `max_retries`)
+- `tools[]`
+  - `name`, `type`, `execution`
+  - `executor_id` + `entrypoint` — for federated tools (merged, no separate `federated_execution` section)
+  - `config` (including `schema_description_ref` for lazy resolution)
+- `policy`
+  - ai model policy (default/fallback models), tracing toggle
+
+### Formal Block: `Model Selection Policy`
+
+Model selection is part of the project contract and must be normalized in the plan.
+
+Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time, `ArtifactGenerator` (which lives in `ContextCore.manifest.generators`, not Router) resolves `model_secret_ref` values from the **project's** `os.environ`. The SDK bootstrap then handles secret delivery based on Shield availability.
+
+Required naming rule:
+
+- all `model` identifiers must be provider-qualified canonical Router keys
+- valid examples:
+  - `openai/gpt-5-mini`
+  - `vertex/gemini-2.5-flash`
+  - `inception/mercury-2`
+
+This is not optional style guidance. It matches Router runtime behavior:
+
+- unqualified model names must not be treated as valid target schema values
+- the target schema should use `model`, not raw provider-less aliases
+
+Suggested shape for per-node model + prompt configuration:
+
+```yaml
+router:
+  graph:
+    nodes:
+      - name: planner
+        type: llm
+        model: openai/gpt-5-mini
+        model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
+        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
+        pii_masking: true
+  policy:
+    ai_model_policy:
+      default_ai_model: openai/gpt-5-mini
+      fallback_ai_models:
+        - anthropic/claude-3-5-sonnet-20241022
+```
+
+Field set for `AiModelPolicy`:
+
+- `default_ai_model`
+- `fallback_ai_models`
+
+Meaning:
+
+- `default_ai_model`
+  - fallback model for nodes that don't specify their own `model`
+- `fallback_ai_models`
+  - ordered retry chain when the primary model fails
+
+Normalization rule:
+
+- `node_overrides` and `ai_model_secret_refs` are permanently removed.
+- `role_bindings` are permanently removed — replaced by per-node `model` declarations.
+- `prompts_ref` on `policy` is deprecated — prompts belong on each LLM node via `prompt_ref`.
+- PII masking is configured per-node, not as a global `zero.pii_pipeline` toggle.
+
+### `ai_model` vs secret naming
+
+Target schema terminology should be:
+
+- `model`
+  - canonical provider-qualified Router model identifier (e.g., `openai/gpt-5-mini`)
+- `model_secret_ref`
+  - env variable name that holds the API key for this model (e.g., `CU_ROUTER_PLANNER_MODEL_KEY`)
+
+Avoid using `_key` in the `model` field itself, because `_key` is too easily confused with API key naming.
+
+### How API keys flow
+
+1. Project's `.env` contains the API keys (sourced from `gopass`, GitHub Secrets, or similar).
+2. At bootstrap, `ArtifactGenerator` (in `ContextCore.manifest.generators`) resolves each node's `model_secret_ref` from the project's `os.environ`, mapping provider → secret value.
+3. SDK bootstrap extracts resolved secrets from the bundle.
+4. **Shield available (production):** SDK calls `PutSecret` to Shield directly: `{tenant}/api_keys/{provider}` = value. Bundle sent to Router WITHOUT secrets.
+5. **Shield unavailable (dev/staging):** SDK includes secrets inline in the bundle. Router stores them per-tenant in memory (`_project_secrets`). At LLM call time, `create_llm(tenant_id=...)` falls back to `_project_secrets` when Shield lookup fails.
+6. **Single-tenant (Router owns keys):** Router uses its own env (`config.openai.api_key`). `model_secret_ref` not needed.
+7. The manifest YAML stores only references (`model_secret_ref`), never raw API key values.
+
+> **Future change:** When Shield proxy for LLM API keys is fully operational,
+> `model_secret_ref` resolution may shift from `os.environ` to Shield `PutSecret` /
+> `GetSecret` calls exclusively. The manifest field stays the same — only the
+> SDK resolution backend changes. See [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md) AD-10.
+
+Key architectural principle: `ArtifactGenerator` runs **project-side** (in the project's process via `ContextCore` SDK), not Router-side. This ensures:
+- Secrets are resolved from the correct `os.environ` (project's, not Router's)
+- Project can send secrets directly to Shield without Router as intermediary
+- Router receives ready-to-apply bundles — no manifest compilation needed
+
+### `router.tools` — federated execution
+
+Federated execution is declared **inline on each tool**, not in a separate section.
+
+When a tool has `execution: federated`, it must also specify:
+
+- `executor_id` — identifier for stream multiplexing
+- `entrypoint` — Python callable or class path in the project
+
+Example:
+
+```yaml
+tools:
+  - name: "execute_medical_sql"
+    type: "sql"
+    execution: "federated"
+    executor_id: "contextmed-db-executor"
+    entrypoint: "chat.tools.MedicalSQLTool"
+    config:
+      read_only: true
+      max_rows: 500
+```
+
+Rules:
+
+- if `execution: federated`, then `executor_id` is required (validated by model)
+- secret-bearing tools should default to `federated`, not `router-local`
+- DSN and credentials stay in the project process — Router sends requests via BiDi stream
+
+### SDK Bootstrap (`ContextCore.sdk.bootstrap`)
+
+`register_and_start()` is the canonical project integration point.
+One call handles manifest compilation, Router registration, secret sync,
+and BiDi stream executor:
+
+```python
+from ContextCore.sdk.bootstrap import register_and_start
+
+register_and_start(
+    manifest_path="contextunity.project.yaml",
+    router_url=settings.CU_ROUTER_URL,
+    project_id=settings.CU_PROJECT_ID,
+    prompt_map={
+        "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
+    },
+    tool_handler=my_tool_handler,
+)
+```
+
+Internally this performs: manifest validation → bundle compilation →
+secret sync (Shield or inline) → `RegisterManifest` gRPC → BiDi
+stream executor in background daemon thread → reconnection with
+exponential backoff. All transparent to the project.
+
+> **Antipattern: `AppConfig.ready()` side effects.** `register_and_start()`
+> must be called **explicitly** — in a management command, explicit startup
+> hook, or dedicated entrypoint — not hidden inside Django's `AppConfig.ready()`.
+> Hiding control plane in `ready()` means Django won't start if Router is
+> unavailable, and makes it impossible to restart the app without re-registering.
+
+### Federated Tool Execution (`tool_handler` pattern)
+
+The SDK is **pure transport** — it does NOT contain tool implementations.
+Projects provide a `tool_handler` callback to `register_and_start()`:
+
+```python
+# In your project's apps.py or startup code:
+from ContextCore.sdk import FederatedToolCallContext
+
+
+def my_tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
+    """Handle tool execution requests from Router."""
+    if tool_name == "execute_medical_sql":
+        assert auth_context.caller_tenant
+        return tools.execute_safe_query(args["sql"])
+    raise ValueError(f"Unknown tool: {tool_name}")
+
+register_and_start(
+    ...,
+    tool_handler=my_tool_handler,
+)
+```
+
+The project owns all tool execution logic:
+- SQL validation (SELECT/WITH only, forbidden patterns)
+- Database connection (Django `connection`, psycopg, etc.)
+- Result formatting and limits
+- Domain-specific guards
+
+Note: `FederatedTool` and `FederatedSQLTool` classes have been removed from the SDK.
+The `tool_handler` callback pattern is simpler and keeps tool logic in the project.
+
+### `worker` section
+
+This section must scale from “unused” to “durable orchestration” without forcing fake complexity.
+
+Minimal shape:
+
+```yaml
+worker:
+  mode: trigger-only
+  workflows:
+    - workflow_type: harvest
+      task_queue: harvester-tasks
+      trigger: manual
+  schedules: []
+```
+
+Proposed `mode` values:
+
+- `disabled`
+- `trigger-only`
+- `durable-orchestrator`
+- `future-sandbox`
+
+Field semantics:
+
+- `disabled`
+  - no Worker coupling in the project contract
+- `trigger-only`
+  - project can call `StartWorkflow` / `GetTaskStatus`
+- `durable-orchestrator`
+  - project declares queues, workflows, schedules, retry/timeout rules
+- `future-sandbox`
+  - reserved for later `ExecuteCode`-style mature usage; not canonical yet
+
+Suggested fields:
+
+- `mode`
+- `workflows[]`
+  - `workflow_type`
+  - `task_queue`
+  - `input_contract_ref`
+  - `ownership`
+- `schedules[]`
+  - `id`
+  - `workflow_type`
+  - `cron`
+  - `timezone`
+- `execution_policy`
+  - `retries`
+  - `timeouts`
+  - `idempotency`
+
+### `commerce` section
+
+Only present for projects like `traverse`.
+
+Suggested fields:
+
+- `overlay_mode`
+- `suppliers_ref`
+- `connectors[]`
+- `taxonomy_ref`
+- `sync_flows[]`
+- `admin_extensions`
+
+Important rule:
+
+- `commerce` must describe overlays and adapters, not raw project root paths or import hacks
+
+### `integration` section
+
+This section bridges manifest intent to generated artifacts.
+
+Suggested fields:
+
+- `registration.mode`
+- `registration.output`
+- `env.output`
+- `tasks.output`
+- `docs.output`
+- `compatibility`
+  - `legacy_bootstrap`
+  - `manual_steps_required`
+
+### Archetype mapping
+
+This block should be read as a target-state summary.
+
+Important rule:
+
+- target-state archetypes belong to the stable manifest;
+- current embedded/host integration shapes for existing projects belong only to migration overlays.
+
+#### Remote Router archetypes
+
+- target `archetype: remote-router`
+- `router.tools[*].execution = federated`
+- `router.policy.ai_model_policy.role_bindings` defined
+- `worker.mode = disabled`
+
+#### Commerce Overlay archetypes
+
+- target `archetype: commerce-overlay`
+- `router` present for matcher/gardener flows
+- `commerce` heavy config for vendors/suppliers
+- `worker.mode = trigger-only` or `durable-orchestrator` depending on adopted background jobs
+
+#### Embedded Router targets (Transitioning to Remote)
+
+- target `archetype: remote-router`
+- target `runtime_mode: service-integrated`
+- migration overlay captures the current embedded-router legacy state
+- target state removes direct in-process Router coupling from the production contract
+
+### Schema design rules
+
+- all secrets are references, never values
+- runtime semantics must be referenced, not duplicated
+- every optional service section must be omittable
+- every generated artifact must be derivable from one manifest
+- legacy modes must be explicit and time-bounded, not hidden defaults
+- all `ai_model` values must be provider-qualified Router identifiers
+- model identifiers and API key references must use different names and semantics
+
+## Target Schema vs Migration Overlay
+
+To avoid mixing the static platform contract with temporary migration context, the model must be split into two levels.
+
+### 1. Target Schema
+
+This is what must be established in `ContextUnity` as a canonical contract.
+
+It describes:
+
+- how a new project connects to the platform;
+- which service sections are officially supported;
+- which fields are considered normal for production;
+- which generated artifacts are canonical outputs.
+
+The target schema must not contain project-specific historical debt.
+
+### 2. Migration Overlay
+
+This is needed only for migrating existing projects from `as-is` to `target-state`.
+
+It describes:
+
+- legacy integration shape;
+- compatibility flags;
+- manual migration steps;
+- temporary bridge modes.
+
+The Migration overlay is not part of the long-term `ContextUnity` runtime contract.
+Its place:
+
+- in this master-plan;
+- in the migration docs for specific projects;
+- in the future, possibly in the `Workshop migration mode`, but not in the canonical production schema.
+
+### Consequence for schema design
+
+Thus:
+
+- `ContextUnity` locks in the `Target Schema`;
+- migration metadata exists separately as a `Migration Overlay`;
+- legacy values must not become normal enum values in the stable schema version.
+
+## Normative Target-State Contract
+
+Everything below up to the `Migration Overlay` section is the normative target-state contract for the stable `ContextUnity` integration model.
+
+## `v1alpha Target Schema` Spec
+
+This section is the first compact stable schema artifact for `ContextUnity`.
+Its purpose: to provide one coherent form of `contextunity.project.yaml` that can be further formalized in code, validators, and generators.
+
+### Purpose
+
+`v1alpha Target Schema` describes:
+
+- how a project connects to `ContextUnity`;
+- which service sections are officially supported;
+- versioning strategy (`v1alpha` allows breaking changes, `v1beta` - additive only, `v1` - stable contract);
+- how graph/tools/federated execution/model policy are specified;
+- how `Worker` is described without artificial complication;
+- which generated artifacts are canonical outputs.
+
+### Non-goals
+
+This schema does NOT describe:
+
+- migration-only historical debt;
+- raw secret values;
+- internal Router runtime implementation details;
+- project business logic implementation;
+- project-local filesystem paths as part of the platform API.
+
+### Top-level object
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityProject
+
+project: {}
+services: {}
+router: {}
+brain: {}
+shield: {}
+zero: {}
+worker: {}
+commerce: {}
+observability: {}
+integration: {}
+secrets: {}
+```
+
+### Required top-level fields
+
+- `apiVersion`
+- `kind`
+- `project`
+- `services`
+- `integration`
+- `secrets`
+
+### Allowed top-level sections
+
+- `project`
+- `services`
+- `router`
+- `brain`
+- `shield`
+- `zero`
+- `worker`
+- `commerce`
+- `observability`
+- `integration`
+- `secrets`
+
+### `project`
+
+Required:
+
+- `id`
+- `name`
+- `tenant`
+- `archetype`
+- `runtime_mode`
+
+Optional:
+
+- `ownership`
+
+Allowed values:
+
+- `archetype`
+  - `remote-router`
+  - `commerce-overlay`
+- `runtime_mode`
+  - `service-integrated`
+
+Notes:
+
+- legacy archetypes and bridge modes are intentionally excluded from stable `v1alpha` target schema;
+- they belong to `Migration Overlay`, not to the production contract.
+
+### `services`
+
+Required:
+
+- presence map for:
+  - `router`
+  - `brain`
+  - `worker`
+  - `commerce`
+  - `shield`
+  - `zero`
+
+Per-service minimal shape:
+
+```yaml
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  worker: { enabled: false }
+  commerce: { enabled: false }
+  shield: { enabled: true }
+  zero: { enabled: false }
+```
+
+### `router`
+
+Required when `services.router.enabled = true`:
+
+- `graph`
+- `tools`
+- `policy`
+
+#### `router.graph`
+
+Required:
+
+- `id`
+- `mode`
+
+Allowed values:
+
+- `mode`
+  - `template`
+
+Optional:
+
+- `template` (must match an allowed registry value, e.g., `sql_analytics`, `gardener`, `dispatcher`, `rag_retrieval`, `news_engine`, `tagrai_assistant`)
+- `config_ref`
+
+Rule:
+
+- `legacy-embedded` is not part of stable `v1alpha`; it belongs to `Migration Overlay`.
+
+#### `router.tools[]`
+
+Per-item required:
+
+- `name`
+- `type`
+- `execution`
+
+Optional:
+
+- `description`
+- `config_ref`
+- `group` (e.g. `commerce-matcher` for bulk tool definitions)
+- `source` (e.g. `commerce`)
+- `authz`
+  - `scope`
+  - `tenant_binding`
+  - `risk`
+  - `permission_override`
+
+Allowed values:
+
+- `execution`
+  - `federated`
+  - `router-local`
+  - `worker-trigger`
+
+Rule:
+
+- Commerce BiDi tools (like `fetch_vendor_data`, `bulk_link_products`) must be explicitly declared as federated or router-local tool groups in the manifest, rather than implicitly loaded.
+- Standard tool permissions should be derived from tool identity and execution semantics; the stable manifest should not require redundant `permission: tool:<tool_name>` noise unless an explicit non-standard override is needed.
+- Detailed authorization modeling for tools is defined in the [Authorization Plan](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md).
+
+#### `router.federated_execution`
+
+Required when any tool uses `execution: federated`.
+
+Required:
+
+- `enabled`
+- `stream.required`
+- `stream.bootstrap`
+- `executors[]`
+
+Per-executor required:
+
+- `executor_id`
+- `tool_names`
+- `runtime`
+- `location`
+- `entrypoint`
+
+Rules:
+
+- each federated tool must map to exactly one executor;
+- `executor.location` must be `project`;
+- federated execution is the canonical execution boundary for project-owned code invoked through Router graphs.
+
+#### `router.policy`
+
+Required:
+
+- `allowed_tools`
+- `ai_model_policy_ref` or inline `ai_model_policy`
+- `prompts_ref`
+
+Optional:
+
+- `tracing_enabled`
+
+Rule:
+
+- `ai_model_policy_ref` and inline `ai_model_policy` are mutually exclusive.
+
+### `Model Selection Policy`
+
+Allowed shape:
+
+```yaml
+router:
+  policy:
+    ai_model_policy:
+      default_ai_model: openai/gpt-5-mini
+      fallback_ai_models:
+        - openai/gpt-5-mini
+        - vertex/gemini-2.5-flash
+      role_bindings:
+        planner: openai/gpt-5-mini
+        verifier: openai/gpt-5-mini
+        matcher: inception/mercury-2
+      node_overrides: {}
+      ai_model_secret_refs:
+        openai: tenant/api_keys/openai
+```
+
+Required:
+
+- `default_ai_model`
+
+Optional:
+
+- `fallback_ai_models`
+- `role_bindings`
+- `node_overrides`
+- `ai_model_secret_refs`
+
+Rules:
+
+- all `ai_model` identifiers must be provider-qualified Router identifiers;
+- examples:
+  - `openai/gpt-5-mini`
+  - `vertex/gemini-2.5-flash`
+  - `inception/mercury-2`
+- provider-less names are invalid in stable schema;
+- `role_bindings` is the preferred normalized surface for per-task/per-role model selection;
+- `node_overrides` is an advanced escape hatch only.
+
+### `brain`
+
+Required when `services.brain.enabled = true`:
+
+- `tenant_scope`
+- `capabilities`
+
+Optional:
+
+- `knowledge_domains`
+- `embedding.model` (default: `all-MiniLM-L6-v2`)
+- `storage_policy.retention_days`
+
+### `shield`
+
+Required when `services.shield.enabled = true`:
+
+- `secret_resolution`
+- `compliance_mode` (e.g., `standard`, `strict`)
+
+**Session Token Model (see [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)):**
+When Shield is enabled, the project receives **session tokens** from Shield at startup.
+Shield remains the authoritative signer and policy enforcer in Shield mode.
+The manifest may still declare authorization intent and generated authz bundles,
+but runtime permissions must be intersected with Shield policy rather than override it.
+The project caches only the signed token string (no private keys in memory).
+
+Security signing env vars (`CU_PROJECT_SECRET` or `CU_SHIELD_GRPC_URL`)
+are NOT part of the manifest — they live in `.env` exclusively.
+Security is **always enforced** — no toggle, no `SECURITY_ENFORCEMENT` env var.
+See security plan for full HMAC / Ed25519 session token flow.
+
+### `zero`
+
+Required when `services.zero.enabled = true`:
+
+- `pii_pipeline`
+- `anonymization_ref`
+
+### `worker`
+
+Required when `services.worker.enabled = true`:
+
+- `mode`
+
+Allowed values:
+
+- `disabled`
+- `trigger-only`
+- `durable-orchestrator`
+
+#### `worker.mode = disabled`
+
+- no additional Worker fields required
+
+#### `worker.mode = trigger-only`
+
+Required:
+
+- `workflows[]`
+
+Per-workflow required:
+
+- `workflow_type`
+- `task_queue`
+- `trigger`
+
+#### `worker.mode = durable-orchestrator`
+
+Required:
+
+- `workflows[]`
+- `execution_policy`
+
+Optional:
+
+- `schedules[]`
+
+Per-workflow required:
+
+- `workflow_type`
+- `task_queue`
+- `ownership`
+
+Per-schedule required:
+
+- `id`
+- `workflow_type`
+- `cron`
+- `timezone`
+
+Rule:
+
+- `future-sandbox` is not part of stable `v1alpha`; it stays roadmap-only until Worker code execution becomes a real production contract.
+
+### `commerce`
+
+Required when `services.commerce.enabled = true`:
+
+- `overlay_mode`
+
+Optional:
+
+- `suppliers_ref`
+- `connectors`
+- `taxonomy_ref`
+- `sync_flows`
+- `admin_extensions`
+
+Rule:
+
+- `commerce` describes overlays and adapters, not raw project-root paths or platform-side imports into project code.
+
+### `observability`
+
+Required:
+
+- `health_probe`
+- `readiness_check_mode` (e.g., `stream`, `poll`)
+
+Optional:
+
+- `expected_tools`
+
+### `integration`
+
+Required:
+
+- `registration`
+- `env`
+
+Optional:
+
+- `tasks`
+- `docs`
+- `testing` (`mock_mode`, `validation_command`)
+
+Required nested fields:
+
+- `registration.mode`
+- `registration.output`
+- `env.output`
+
+### `secrets`
+
+Required:
+
+- `refs`
+
+Per-ref required:
+
+- `name`
+- `owner`
+- `resolver`
+
+Rules:
+
+- raw secret values are forbidden;
+- env/deploy secret stores are acceptable as bootstrap transport;
+- runtime resolution should happen through `Shield` or another declared resolver;
+- model credentials should be described through refs, not inline values.
+
+### Core validation rules
+
+- every manifest must be derivable into canonical generated artifacts;
+- every optional service section must be omittable;
+- runtime semantics must be referenced, not duplicated;
+- tenant identity must remain explicit and never rely on hidden defaults;
+- no platform-side project import hooks may appear in schema values;
+- no stable schema enum may encode legacy migration states.
+
+### Canonical outputs
+
+`v1alpha Target Schema` must support generation of:
+
+- `router registration bundle`
+- `bidi federated execution bootstrap config`
+- `commerce overlay bundle`
+- `worker schedule/workflow bindings`
+- `.env.example` / operator config fragments
+- `mise` / CLI task projections
+- docs-facing integration summary
+
+## Migration-Only Contract
+
+Everything below until the `BiDi Federated Execution` section describes only migration semantics for existing projects and does not extend the stable manifest contract.
+
+## `Migration Overlay` Spec
+
+`Migration Overlay` is a separate artifact that describes how an existing project moves from current integration reality to the stable `v1alpha Target Schema`.
+
+It exists to prevent legacy coupling from leaking into the stable platform contract.
+
+### Purpose
+
+`Migration Overlay` describes:
+
+- current integration style and technical debt;
+- exact deltas between `as_is` and `target_state`;
+- temporary bridge mechanisms allowed only during migration;
+- sequencing, blockers, and generated migration tasks.
+
+### Non-goals
+
+`Migration Overlay` must not:
+
+- redefine runtime semantics already covered by target schema;
+- become the default onboarding contract for new projects;
+- introduce new stable enums into `ContextUnity`;
+- store business logic or secret values.
+
+### Relation to target schema
+
+Rules:
+
+- every overlay must reference exactly one target manifest;
+- a project may have an overlay only while migrating;
+- a new project should start from `Target Schema` directly and need no overlay;
+- when migration is complete, overlay should be deletable without changing the stable manifest.
+
+### Artifact shape
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityMigrationOverlay
+
+target_ref: contextunity.project.yaml
+
+project:
+  id: contextmed
+
+as_is:
+  integration_style: startup-registration
+  runtime_mode: service-integrated
+  graph_embedding: external-template
+  tool_execution: bidi-federated
+
+# ✅ MIGRATED (March 2026)
+# All legacy bridges resolved:
+#   - startup_registration → SDK bootstrap (register_and_start + ProjectBootstrapConfig.from_env())
+#   - env_model_overrides → manifest nodes (model, model_secret_ref, prompt_ref)
+#   - direct_project_bootstrap → manifest-driven (project.id from manifest, not settings)
+#   - CU_TENANT_ID eliminated globally → get_tenant_id() from SDK identity singleton
+#   - CU_ROUTER_URL → CU_ROUTER_GRPC_URL (canonical)
+# This overlay can now be deleted — CONTEXTMED is fully manifest-driven.
+
+legacy_bridges: {}
+
+gaps: []
+
+migration_path:
+  phases:
+    - id: phase-1
+      goal: replace startup registration with generated registration bundle
+      changes:
+        - migrate to ProjectBootstrapConfig.from_env()
+        - remove 11 legacy model/fallback settings from settings.py
+        - fix project_id bug in bootstrap.py (dict vs string)
+      done_when:
+        - no startup-time Router registration remains
+        - all ai_model settings come from manifest
+
+acceptance:
+  done_when:
+    - no startup-time Router registration remains
+    - all ai_model settings come from generated policy artifacts
+```
+
+### Required top-level fields
+
+- `apiVersion`
+- `kind`
+- `target_ref`
+- `project`
+- `as_is`
+- `gaps`
+- `migration_path`
+- `acceptance`
+
+### Allowed top-level sections
+
+- `target_ref`
+- `project`
+- `as_is`
+- `legacy_bridges`
+- `gaps`
+- `migration_path`
+- `acceptance`
+- `notes`
+
+### `project`
+
+Required:
+
+- `id`
+
+Optional:
+
+- `name`
+- `owner`
+
+Rule:
+
+- `project.id` must match the target manifest project id.
+
+### `as_is`
+
+Required:
+
+- `integration_style`
+- `runtime_mode`
+
+Optional:
+
+- `graph_embedding`
+- `tool_execution`
+- `worker_usage`
+- `commerce_usage`
+- `secret_bootstrap`
+- `model_config_style`
+
+Allowed values:
+
+- `integration_style`
+  - `startup-registration`
+  - `embedded-router`
+  - `service-import`
+  - `commerce-overlay`
+- `runtime_mode`
+  - `service-integrated`
+  - `embedded-legacy`
+  - `migration-bridge`
+- `graph_embedding`
+  - `external-template`
+  - `embedded-graph-module`
+  - `package-import`
+- `tool_execution`
+  - `bidi-federated`
+  - `router-local`
+  - `mixed`
+- `worker_usage`
+  - `unused`
+  - `trigger-only`
+  - `partial-orchestrator`
+- `secret_bootstrap`
+  - `env-only`
+  - `env-to-shield`
+  - `mixed`
+- `model_config_style`
+  - `env-per-role`
+  - `env-per-node`
+  - `inline-code`
+  - `mixed`
+
+### `legacy_bridges`
+
+Optional booleans that explicitly document temporary migration allowances.
+
+Examples:
+
+- `startup_registration`
+- `env_model_overrides`
+- `project_local_import_hacks`
+- `embedded_router_runtime`
+- `manual_secret_sync`
+- `filesystem_path_injection`
+
+Rules:
+
+- every `true` legacy bridge must map to at least one gap item;
+- no legacy bridge may appear in the stable target schema.
+
+### `gaps[]`
+
+Per-item required:
+
+- `id`
+- `title`
+- `severity`
+- `owner`
+- `current_state`
+- `target_state`
+
+Optional:
+
+- `blocking`
+- `depends_on`
+- `evidence`
+
+Allowed values:
+
+- `severity`
+  - `high`
+  - `medium`
+  - `low`
+- `owner`
+  - `project`
+  - `contextunity`
+  - `shared`
+
+Rule:
+
+- gap statements should be cause-and-effect oriented, not generic refactor wishes.
+
+### `migration_path`
+
+Required:
+
+- `phases`
+
+Per-phase required:
+
+- `id`
+- `goal`
+- `changes`
+- `done_when`
+
+Optional:
+
+- `depends_on`
+- `risks`
+
+Rule:
+
+- phases should be ordered so that contract-stabilizing work happens before project rewrites that depend on it.
+
+### `acceptance`
+
+Required:
+
+- `done_when`
+
+Optional:
+
+- `verification`
+- `rollback_notes`
+
+Rule:
+
+- acceptance must be testable and observable from code/config/runtime behavior.
+
+### Overlay validation rules
+
+- overlay fields may describe legacy states, but may not redefine stable service contracts;
+- every legacy enum value must live only in the overlay, never in target schema;
+- every overlay gap should map either to platform remediation, project remediation, or both;
+- overlays should be project-specific and disposable;
+- overlay completion should monotonically reduce `legacy_bridges`.
+
+### Project archetype mapping
+
+#### Project A (Remote Router)
+
+- `as_is.integration_style: startup-registration`
+- `as_is.tool_execution: bidi-federated`
+- `as_is.model_config_style: env-per-node`
+- primary gaps:
+  - startup registration in app startup
+  - env-based node model overrides need normalization into `ai_model_policy`
+
+#### Project B (Commerce Overlay)
+
+- `as_is.integration_style: commerce-overlay`
+- `as_is.tool_execution: mixed`
+- `as_is.worker_usage: trigger-only`
+- `as_is.model_config_style: env-per-role`
+- primary gaps:
+  - commerce overlays and sync flows need stable manifest projections
+  - model/task settings need normalization into one Router policy surface
+
+#### Project C (Service Import)
+
+- `as_is.integration_style: service-import`
+- `as_is.graph_embedding: package-import`
+- primary gaps:
+  - direct imports from `ContextRouter` internals violate service boundary
+  - project must move to remote Router contract and generated registration artifacts
+
+#### Project D (Embedded Router)
+
+- `as_is.integration_style: embedded-router`
+- `as_is.runtime_mode: embedded-legacy`
+- `as_is.graph_embedding: embedded-graph-module`
+- primary gaps:
+  - rewrite onto the general remote contract is required
+  - embedded Router runtime must not survive into target-state architecture
+
+### Canonical overlay outputs
+
+`Migration Overlay` should support generation of:
+
+- per-project migration checklist
+- project/platform responsibility split
+- phased rollout order
+- architecture debt backlog
+- validation report showing remaining legacy bridges
+- docs-facing “as-is -> target-state” summary
+
+## Normative Runtime Boundaries
+
+Everything below until the `Reference Manifests` section is once again normative contract material, but at the level of specific runtime boundaries rather than migration metadata.
+
+## `BiDi Federated Execution` Mini-Spec
+
+`BiDi Federated Execution` is a first-class execution boundary where `Router` orchestrates graph flow, but project-owned runtimes execute project-owned tools over a bidirectional stream.
+
+This is not an implementation detail. It is the canonical contract for sensitive, project-local, or sovereign code execution that must remain outside `ContextUnity` service runtime.
+
+### Purpose
+
+This mini-spec defines:
+
+- which side owns orchestration vs execution;
+- how federated tools are declared in project contract;
+- how stream bootstrap and auth work at a contract level;
+- what guarantees must hold for routing, ownership, and observability.
+
+### Core principle
+
+`Router` decides **what** tool call should happen.
+
+The project executor decides **how** that tool is executed inside the project runtime.
+
+`ContextUnity` must not absorb project-local execution just to make onboarding simpler.
+
+### Ownership boundary
+
+`Router` owns:
+
+- graph orchestration;
+- tool selection and permission checks;
+- context/token propagation;
+- request/response protocol;
+- tracing correlation and execution records.
+
+Project runtime owns:
+
+- actual tool code;
+- local secret access;
+- local database/network access;
+- process/runtime lifecycle;
+- tool-side validation of project invariants.
+
+### When BiDi is required
+
+Federated execution should be the default when at least one of the following is true:
+
+- tool accesses project-local databases or filesystems;
+- tool needs project-held secrets that should not move into Router runtime;
+- tool behavior is tightly coupled to project application code;
+- compliance, PII, or sovereignty requires in-project execution;
+- the same graph contract should work across multiple projects with project-specific executors.
+
+### Contract surface in target schema
+
+The stable contract lives in `router.tools[]` plus `router.federated_execution`.
+
+Minimal shape:
+
+```yaml
+router:
+  tools:
+    - name: execute_medical_sql
+      type: sql
+      execution: federated
+
+  federated_execution:
+    enabled: true
+    stream:
+      required: true
+      bootstrap: generated
+      auth_mode: context_token
+    executors:
+      - executor_id: contextmed-sql
+        tool_names: [execute_medical_sql]
+        runtime: python
+        location: project
+        entrypoint: chat.router_executor:serve
+```
+
+### Required invariants
+
+- every tool with `execution: federated` must have `router.federated_execution.enabled: true`;
+- every federated tool must map to exactly one declared executor;
+- every declared federated executor must have `location: project`;
+- Router may orchestrate federated tools, but must not re-host their business logic;
+- project runtime may execute only tools explicitly granted by manifest/policy.
+
+### Stream contract
+
+At contract level, the stream must support:
+
+- executor connection/bootstrap;
+- tool invocation request from Router;
+- tool result or structured error response from project;
+- correlation ids for tracing;
+- context token propagation;
+- clean disconnect and retry semantics.
+
+### Bootstrap modes
+
+Allowed target-state bootstrap:
+
+- `generated`
+
+Meaning:
+
+- operator/deployment artifacts generated from manifest provide the executor bootstrap configuration;
+- project code should not hand-roll ad hoc bootstrap protocol per integration.
+
+Migration-only bootstrap variants belong in `Migration Overlay`, not in the stable schema.
+
+### Authentication and authorization
+
+Required target-state auth mode:
+
+- `context_token`
+
+Rules:
+
+- Router must propagate a valid `ContextToken`;
+- project executor must validate token and tool permissions before executing the call;
+- authorization must remain explicit and contract-driven, not inferred from network location;
+- tenant scope must be preserved across the full request path.
+- Detailed permission inheritance, AccessManager unification, manifest-driven authz generation, and tool authz derivation are defined in the [Authorization Plan](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md).
+
+### Error contract
+
+Federated execution must return structured outcomes:
+
+- `success`
+- `tool_error`
+- `auth_error`
+- `transport_error`
+- `timeout`
+
+Rules:
+
+- project-local failures must not be silently collapsed into generic graph failures;
+- Router should preserve enough error structure for tracing and operator diagnosis;
+- transport failure must be distinguishable from tool business failure.
+
+### Observability contract
+
+Required observability properties:
+
+- request correlation id shared between Router and executor;
+- tool invocation metadata recorded on Router side;
+- executor identity visible in traces/logs;
+- clear distinction between orchestration latency and project execution latency.
+
+### Lifecycle semantics
+
+BiDi execution is a live runtime capability, not a static registration blob.
+
+Contract expectations:
+
+- executor may reconnect without redefining the stable manifest;
+- temporary executor unavailability is an operational condition, not a schema change;
+- Router graph behavior should degrade predictably when a required federated executor is unavailable.
+
+### Relationship to `Worker`
+
+`BiDi Federated Execution` and `Worker` solve different problems.
+
+- BiDi is for synchronous or graph-coupled project-owned execution behind Router orchestration.
+- Worker is for durable, scheduled, long-running, or retry-managed workflows.
+
+Decision rule:
+
+- use `BiDi` when the graph needs a live project-owned tool call in-flow;
+- use `Worker` when execution must outlive the graph step, survive retries independently, or be scheduled/orchestrated durably;
+- use both when a Router graph triggers a project-local executor that then starts durable work through Worker under an explicit contract.
+
+### Relationship to migration overlays
+
+Overlay may describe:
+
+- current startup registration of federated tools;
+- current project bootstrap hacks;
+- current env-based executor wiring;
+- missing tracing/auth validation in existing integrations.
+
+Overlay must not redefine the stable BiDi contract itself.
+
+### Acceptance criteria for platform contract
+
+The BiDi contract is considered stable enough when:
+
+- `contextmed`-style SQL execution is representable without startup-time ad hoc registration logic;
+- `traverse`-style project-owned execution can be expressed without Router internal imports;
+- a new project can attach a federated executor by filling manifest fields and generated bootstrap artifacts;
+- project-local secrets and data stay project-side by default.
+
+### Canonical outputs
+
+This mini-spec should support generation of:
+
+- executor bootstrap config
+- Router-side registration projection
+- operator runbook for executor deployment
+- tracing/logging requirements
+- verification checklist for auth, routing, and fallback behavior
+
+## `Worker Adoption` Mini-Spec
+
+`Worker` is a capability-based contract, not a mandatory part of every `ContextUnity` integration.
+
+This mini-spec exists to prevent two opposite mistakes:
+
+- forcing every project to adopt Worker before it needs durable orchestration;
+- treating Worker as an unstructured future bucket for any code execution concern.
+
+### Purpose
+
+This mini-spec defines:
+
+- when a project should declare `Worker` at all;
+- what `disabled`, `trigger-only`, and `durable-orchestrator` mean;
+- which fields are required at each maturity level;
+- how `Worker` relates to `Router`, `BiDi`, and future sandbox execution.
+
+### Core principle
+
+`Worker` should enter the contract only when a project needs durable execution semantics.
+
+If a project only needs live in-graph execution of project-owned code, that is a `BiDi Federated Execution` concern, not a `Worker` concern.
+
+### Adoption ladder
+
+Stable `v1alpha` target modes:
+
+- `disabled`
+- `trigger-only`
+- `durable-orchestrator`
+
+Roadmap-only, not stable target mode:
+
+- `future-sandbox`
+
+### `disabled`
+
+Meaning:
+
+- project does not rely on Worker in its stable integration contract;
+- no workflow queues, schedules, or execution policies are required.
+
+Use when:
+
+- all needed execution happens synchronously or through project-local mechanisms;
+- the project is integrating only Router/Brain/Shield capabilities for now.
+
+Required shape:
+
+```yaml
+worker:
+  mode: disabled
+```
+
+### `trigger-only`
+
+Meaning:
+
+- project can start known workflows and inspect their status;
+- durable runtime exists, but the manifest surface remains intentionally small;
+- scheduling and advanced orchestration policy are minimal or externalized.
+
+Use when:
+
+- project needs background or async work, but not a broad workflow platform contract;
+- current adoption is mostly “start this known workflow” rather than “declare the full orchestration topology”.
+
+Required fields:
+
+- `mode`
+- `workflows[]`
+
+Per-workflow required:
+
+- `workflow_type`
+- `task_queue`
+- `trigger`
+
+Optional:
+
+- `input_contract_ref`
+- `ownership`
+
+Minimal shape:
+
+```yaml
+worker:
+  mode: trigger-only
+  workflows:
+    - workflow_type: harvest
+      task_queue: harvester-tasks
+      trigger: manual
+```
+
+### `durable-orchestrator`
+
+Meaning:
+
+- project explicitly declares durable workflow topology as part of its stable contract;
+- queues, ownership, schedules, and execution policy become first-class manifest concerns.
+
+Use when:
+
+- workflows outlive individual graph steps or user requests;
+- retry/idempotency/timeout semantics are contract-relevant;
+- scheduled or multi-stage orchestration is part of normal project operation.
+
+Required fields:
+
+- `mode`
+- `workflows[]`
+- `execution_policy`
+
+Optional:
+
+- `schedules[]`
+
+Per-workflow required:
+
+- `workflow_type`
+- `task_queue`
+- `ownership`
+
+Optional per-workflow:
+
+- `input_contract_ref`
+- `result_contract_ref`
+
+Per-schedule required:
+
+- `id`
+- `workflow_type`
+- `cron`
+- `timezone`
+
+Execution policy should cover:
+
+- `retries`
+- `timeouts`
+- `idempotency`
+
+### `future-sandbox`
+
+This is not a stable `v1alpha` contract value.
+
+It remains roadmap-only until `Worker` code execution becomes a real production contract with:
+
+- security model;
+- resource isolation model;
+- input/output contract;
+- tenancy and audit guarantees.
+
+Until then:
+
+- `future-sandbox` may appear in plans or overlays;
+- it must not appear in stable target manifests.
+
+### Ownership boundary
+
+`Worker` owns:
+
+- durable execution lifecycle;
+- retries, timeouts, and idempotent orchestration semantics;
+- scheduled or queued background work;
+- workflow/task state visibility.
+
+Project owns:
+
+- business workflow definitions and inputs;
+- worker-side activities executed in project or project-approved runtime;
+- domain invariants and result interpretation.
+
+`Router` owns:
+
+- graph decisions that may trigger Worker usage;
+- orchestration requests at graph level, not durable workflow internals.
+
+### Decision rules: `BiDi` vs `Worker`
+
+Use `BiDi` when:
+
+- the graph needs a live tool call during graph execution;
+- the result is needed immediately for the next graph step;
+- execution should stay in project runtime and not become durable background work.
+
+Use `Worker` when:
+
+- work should continue independently after the initiating graph/request;
+- retries/timeouts/idempotency are contract-significant;
+- scheduling, long-running execution, or queue ownership matters.
+
+Use both when:
+
+- Router invokes a project-local executor in-flow;
+- that executor or graph step explicitly starts durable work through Worker;
+- each boundary remains separately declared and observable.
+
+### Schema rules
+
+- if `services.worker.enabled = false`, `worker` section may be omitted;
+- if `services.worker.enabled = true`, `worker.mode` is required;
+- `disabled` must not require workflow declarations;
+- `trigger-only` must not require full schedule/policy topology;
+- `durable-orchestrator` should be the only stable mode that requires execution policy as a first-class field.
+
+### Migration guidance
+
+Overlay may describe:
+
+- current hidden Worker usage not yet declared in manifest;
+- implicit queues or task names hardcoded in project code;
+- partial adoption where workflows exist but contract semantics are unclear;
+- planned migration from ad hoc background jobs into formal Worker contract.
+
+Target schema should describe only the intended stable adoption level, not every historical intermediate state.
+
+### Acceptance criteria for platform contract
+
+The Worker contract is stable enough when:
+
+- a project can honestly declare `disabled` without looking incomplete;
+- `trigger-only` covers lightweight adoption without forcing orchestration over-modeling;
+- `durable-orchestrator` can express real workflow ownership, schedules, and execution policy;
+- Worker semantics are clearly separated from `BiDi` execution semantics.
+
+### Canonical outputs
+
+This mini-spec should support generation of:
+
+- workflow registration/binding artifacts
+- task queue and schedule projections
+- operator runbook for workflow deployment and monitoring
+- verification checklist for retries, timeouts, and idempotency
+- docs-facing summary of project Worker maturity
+
+## Target-State Examples
+
+Reference manifests below are target-state examples that validate stable schema coverage. They are not migration overlays and must not be read as approval of legacy manifest shapes.
+
+## Reference Manifests
+
+Below, 4 reference manifests are needed not as final production files, but as a test that the schema genuinely covers live integrations.
+
+### 1. Remote Router reference manifest
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityProject
+
+project:
+  id: project-a
+  name: Project A
+  tenant: project-a
+  archetype: remote-router
+  runtime_mode: service-integrated
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  worker: { enabled: false }
+  commerce: { enabled: false }
+  shield: { enabled: true }
+  zero: { enabled: true }
+
+router:
+  graph:
+    id: project-a
+    mode: template
+    template: sql_analytics
+    config_ref: router/sql_analytics.yaml
+
+  tools:
+    - name: execute_medical_sql
+      type: sql
+      execution: federated
+      config_ref: router/tools/execute_medical_sql.yaml
+
+  federated_execution:
+    enabled: true
+    stream:
+      required: true
+      bootstrap: generated
+      auth_mode: context_token
+    executors:
+      - executor_id: project-a-sql
+        tool_names: [execute_medical_sql]
+        runtime: python
+        location: project
+        entrypoint: src/chat/stream_executor.py
+
+  policy:
+    allowed_tools: [execute_medical_sql]
+    ai_model_policy_ref: router/ai_models.yaml
+    prompts_ref: router/prompts/
+    tracing_enabled: true
+
+brain:
+  tenant_scope: single
+  capabilities: [search, memory_write, trace_write]
+  knowledge_domains: [medical_reports]
+
+worker:
+  mode: disabled
+```
+
+What it verifies:
+
+- `RegisterTools` + graph template + BiDi SQL can be entirely described without handwritten bootstrap;
+- `Worker` can genuinely be absent without artificial sections;
+- project-side execution remains inside the project boundary.
+
+### 2. Commerce Overlay reference manifest
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityProject
+
+project:
+  id: project-b
+  name: Project B
+  tenant: project-b
+  archetype: commerce-overlay
+  runtime_mode: service-integrated
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  worker: { enabled: true }
+  commerce: { enabled: true }
+  shield: { enabled: true }
+  zero: { enabled: false }
+
+router:
+  graph:
+    id: project-b-gardener
+    mode: template
+    template: gardener
+    config_ref: router/gardener.yaml
+
+  tools:
+    - name: project_b_matcher
+      type: custom
+      execution: router-local
+      config_ref: router/tools/traverse_matcher.yaml
+
+commerce:
+  overlay_mode: generated
+  suppliers_ref: commerce/suppliers/
+  taxonomy_ref: commerce/taxonomy/
+  connectors:
+    - id: sync_products
+      runtime: project
+      entrypoint: connectors/sync_products.py
+    - id: push_admin
+      runtime: project
+      entrypoint: connectors/push_admin.py
+  sync_flows:
+    - id: product_sync
+      direction: commerce_to_project
+    - id: image_sync
+      direction: project_to_commerce
+
+worker:
+  mode: disabled
+  # NOTE: project-b does NOT use Worker/Temporal initially.
+  # trigger-only is an aspirational future state; current state is disabled.
+
+integration:
+  registration:
+    mode: generated_bundle
+  env:
+    output: build/.env.example
+  tasks:
+    output: build/mise.tasks.toml
+```
+
+What it verifies:
+
+- `commerce` can genuinely be described as an overlay/adapters model rather than via `PROJECT_DIR`/`sys.path`;
+- `Worker` for this archetype naturally begins with `trigger-only`, rather than requiring a complex orchestration schema right away;
+- project connectors remain in the project repo, but become manifest-addressable.
+
+### 3. Durable Orchestrator reference manifest
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityProject
+
+project:
+  id: project-c
+  name: Project C
+  tenant: project-c
+  archetype: remote-router
+  runtime_mode: service-integrated
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  worker: { enabled: true }
+  commerce: { enabled: false }
+  shield: { enabled: true }
+  zero: { enabled: false }
+
+router:
+  graph:
+    id: news-engine
+    mode: template
+    template: news_engine
+    config_ref: router/news_engine.yaml
+
+  policy:
+    ai_model_policy_ref: router/ai_models.yaml
+    prompts_ref: router/prompts/
+
+worker:
+  mode: durable-orchestrator
+  # NOTE: project-c uses ContextWorker gRPC service.
+  workflows:
+    - workflow_type: news_pipeline
+      task_queue: news-tasks
+      trigger: scheduled
+  schedules:
+    - id: news-refresh
+      workflow_type: news_pipeline
+      cron: "*/15 * * * *"
+      timezone: Europe/Kyiv
+```
+
+What it verifies:
+
+- `project-c` already makes sense as a `Worker`-heavy project;
+- even a project with historically embedded-origins must have a target-state manifest exclusively in canonical remote form.
+
+### 4. Simple Remote Assistant reference manifest
+
+```yaml
+apiVersion: contextunity/v1alpha1
+kind: ContextUnityProject
+
+project:
+  id: project-d
+  name: Project D
+  tenant: project-d
+  archetype: remote-router
+  runtime_mode: service-integrated
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  worker: { enabled: false }
+  commerce: { enabled: false }
+  shield: { enabled: true }
+  zero: { enabled: false }
+
+router:
+  graph:
+    id: project-d-assistant
+    mode: template
+    template: tagrai_assistant
+    config_ref: router/tagrai.yaml
+
+  policy:
+    ai_model_policy_ref: router/ai_models.yaml
+    prompts_ref: router/prompts/
+
+worker:
+  mode: disabled
+```
+
+What it verifies:
+
+- even for the oldest project, the manifest must describe only the target general contract;
+- there is no need to invent `Worker` usage where it does not actually exist.
+
+## What These Reference Manifests Prove
+
+If all 4 examples fit into a single schema, this means:
+
+- the contract is already broad enough to cover real projects;
+- the contract is already strict enough to separate canonical modes from legacy modes;
+- `BiDi federated execution` and `Worker` do not remain "add-ons", but become explicit parts of the model;
+- `Workshop` will visually assemble precisely these states in the future, rather than inventing new architecture on top of them.
+
+## Schema Checklist
+
+The checklist below is needed for quick manifest validation without reading the entire plan.
+
+### Scope of this checklist
+
+This checklist describes specifically the `Target Schema`.
+Migration exceptions must be treated as overlay rules, not as part of the permanent contract.
+
+### Always required
+
+- `apiVersion`
+- `kind`
+- `project.id`
+- `project.name`
+- `project.tenant`
+- `project.archetype`
+- `project.runtime_mode`
+- `services`
+- `integration`
+- `secrets`
+
+### Required for all target-state manifests
+
+- `services.router.enabled` when project integrates through Router
+- `router.graph`
+- `router.policy`
+- `integration.registration.mode`
+- `integration.env.output`
+
+### Required when Router is enabled
+
+- `router.graph.id`
+- `router.graph.mode`
+- `router.tools` or an explicit empty list
+- `router.policy`
+
+### Required when any tool uses federated execution
+
+- `router.federated_execution.enabled = true`
+- `router.federated_execution.stream.required`
+- `router.federated_execution.stream.bootstrap`
+- `router.federated_execution.executors[]`
+- for each federated tool:
+  - `name`
+  - `permission`
+  - `execution: federated`
+  - one mapped executor in `executors[]`
+
+### Required when Brain is enabled
+
+- `brain.tenant_scope`
+- `brain.capabilities`
+
+### Required when Commerce is enabled
+
+- `commerce.overlay_mode`
+- `commerce.connectors[]` or an explicit empty list
+- `commerce.sync_flows[]` or an explicit empty list
+
+### Required when Worker is enabled
+
+- `worker.mode`
+
+### Required when `worker.mode = trigger-only`
+
+- `worker.workflows[]`
+- for each workflow:
+  - `workflow_type`
+  - `task_queue`
+  - `trigger`
+
+### Required when `worker.mode = durable-orchestrator`
+
+- `worker.workflows[]`
+- `worker.schedules[]` or explicit empty list
+- `worker.execution_policy`
+- for each workflow:
+  - `workflow_type`
+  - `task_queue`
+  - `ownership`
+
+### Optional fields
+
+- `project.ownership`
+- `router.graph.config_ref`
+- `router.tools[].config_ref`
+- `brain.knowledge_domains`
+- `worker.schedules`
+- `worker.execution_policy`
+- `commerce.suppliers_ref`
+- `commerce.taxonomy_ref`
+- `integration.tasks.output`
+- `integration.docs.output`
+
+### Migration overlay only
+
+These should not be part of the stable target schema. They belong to migration overlays only.
+
+- legacy archetype markers
+- migration bridge markers
+- compatibility flags
+- manual migration step lists
+
+### Forbidden patterns
+
+- secret values in manifest
+- raw project root path as integration API
+- platform-side import paths into project code
+- implicit tenant defaults
+- hidden migration behavior inside the stable manifest
+- `Worker` sections invented for projects that do not use Worker
+
+## Formal Field Matrix
+
+This matrix is the compact rule set for implementation and validation.
+
+### Scope of the matrix
+
+The matrix below describes the stable target schema, not the temporary migration overlay.
+
+### `project`
+
+- required:
+  - `id`
+  - `name`
+  - `tenant`
+  - `archetype`
+  - `runtime_mode`
+- optional:
+  - `ownership`
+- migration-overlay only:
+  - legacy archetype aliases for current projects
+  - temporary bridge/runtime labels
+
+### `services`
+
+- required:
+  - service presence map for `router`, `brain`, `worker`, `commerce`, `shield`, `zero`
+- optional:
+  - per-service extra metadata later
+- legacy-only:
+  - none
+
+### `router`
+
+- required:
+  - `graph`
+  - `policy`
+  - `tools`
+- optional:
+  - `federated_execution`
+- migration-overlay only:
+  - legacy embedded graph modes used only to describe current debt
+
+### `brain`
+
+- required when enabled:
+  - `tenant_scope`
+  - `capabilities`
+- optional:
+  - `knowledge_domains`
+  - `embedding`
+  - `storage_policy`
+- legacy-only:
+  - none
+
+### `shield`
+
+- required when enabled:
+  - `secret_resolution`
+  - `compliance_mode`
+
+### `zero`
+
+- required when enabled:
+  - `pii_pipeline`
+  - `anonymization_ref`
+
+### `observability`
+
+- required:
+  - `health_probe`
+  - `readiness_check_mode`
+- optional:
+  - `expected_tools`
+
+### `worker`
+
+- required when enabled:
+  - `mode`
+- optional:
+  - `workflows`
+  - `schedules`
+  - `execution_policy`
+- migration-overlay only:
+  - none
+
+Additional rule:
+
+- `future-sandbox` is reserved roadmap vocabulary, not an active production target in the first stable schema.
+
+### `commerce`
+
+- required when enabled:
+  - `overlay_mode`
+- optional:
+  - `suppliers_ref`
+  - `connectors`
+  - `taxonomy_ref`
+  - `sync_flows`
+  - `admin_extensions`
+- migration-overlay only:
+  - none, but raw path coupling is forbidden
+
+### `integration`
+
+- required:
+  - `registration`
+  - `env`
+- optional:
+  - `tasks`
+  - `docs`
+- migration-overlay only:
+  - `compatibility`
+  - manual migration steps
+
+### `secrets`
+
+- required:
+  - `refs`
+- optional:
+  - grouping or policy metadata later
+- migration-overlay only:
+  - none
+
+## Migration Overlay Model
+
+Migration overlay is a separate descriptive layer for existing projects.
+
+Anything like `embedded-router-legacy`, `transport-host-legacy`, `embedded-legacy`, `migration-bridge`, `legacy_bootstrap`, or similar compatibility markers belongs here only and must not appear in the stable target-state manifest.
+
+Suggested shape:
+
+```yaml
+migration:
+  as_is:
+    archetype: transport-host-legacy
+    notes:
+      - direct Router package embedding
+      - host app passes env/config into Router internals
+  target:
+    archetype: remote-router
+    runtime_mode: service-integrated
+  bridge:
+    allowed_until: v1beta
+    compatibility_flags:
+      - legacy_bootstrap
+    manual_steps:
+      - replace direct embedding with generated bindings
+      - remove host-specific Router config pass-through
+```
+
+Rules:
+
+- overlay is optional and project-specific;
+- overlay is not part of the stable runtime schema;
+- overlay exists only while migrating current projects;
+- once a project reaches target-state, its overlay should disappear.
+
+## Project Migration Paths
+
+Below is not simply "what is", but a clear path `as-is -> target-state`.
+
+### `contextmed`
+
+`as-is`
+
+- the project registers tools and graph via startup/bootstrap code;
+- SQL is executed via BiDi stream in the project process;
+- the Worker is fundamentally not an important integration surface;
+- the contract is already close to canonical, but resides in handwritten code.
+
+`target-state`
+
+- `remote-router`
+- `service-integrated`
+- generated Router registration bundle
+- generated BiDi executor bootstrap config
+- explicit prompt/model/tracing bindings in manifest
+- `worker.mode = disabled`
+
+`migration path`
+
+1. Extract the current registration payload into manifest fields.
+2. Generate registration bundle instead of handwritten bootstrap payload.
+3. Generate BiDi stream bootstrap config for `execute_medical_sql`.
+4. Keep project-side SQL execution within the project process boundary.
+5. Remove startup-specific knowledge of Router from the Django app lifecycle.
+
+### `traverse`
+
+`as-is`
+
+- the project relies heavily on `ContextCommerce` due to env/path coupling;
+- project-specific connectors live in the project repo, but the platform expects them via path hacks;
+- Worker is used fragmentarily and not as the primary contract surface;
+- part of the flows are essentially background-oriented, but not formalized as a pure Worker contract.
+
+`target-state`
+
+- `commerce-overlay`
+- `service-integrated`
+- generated commerce overlay bundle
+- project connectors declared explicitly in manifest
+- `worker.mode = trigger-only` initially
+- optional later move to `durable-orchestrator`
+
+`migration path`
+
+1. Move project overlays, suppliers, and connectors into the `commerce` section.
+2. Replace `PROJECT_DIR` / `HARVESTER_CONFIG_DIR` / direct project imports with generated overlay artifacts.
+3. Describe background tasks as explicit Worker triggers, rather than hidden side effects.
+4. Normalize what is executed project-side and what goes through the Worker.
+5. Only after stabilization, translate a portion of the flows into `durable-orchestrator`, if truly needed.
+
+### `pinkpony`
+
+`as-is`
+
+- the project uses embedded Router style;
+- the Worker is logically more important than in `contextmed` or `tagrai`;
+- the integration boundary between project and Router is currently not purely service-based.
+
+`target-state`
+
+- `remote-router`
+- `service-integrated`
+- `worker.mode = durable-orchestrator`
+- Router usage via canonical service contract
+
+`migration path`
+
+1. Explicitly describe the current embedded state in the migration overlay, not in the stable manifest.
+2. Separate what is Worker-owned orchestration versus Router-owned reasoning/runtime.
+3. Finalize news workflows, queues, and schedules in `worker`.
+4. Transition Router coupling out of in-process mode into a generated integration contract.
+5. Complete the migration to `service-integrated` and remove embedded Router dependence from the production contract.
+
+### `tagrai`
+
+`as-is`
+
+- project acts as a transport host for embedded Router behavior;
+- host app settings leak into Router internals;
+- Worker is not a significant part of integration right now.
+
+`target-state`
+
+- `remote-router`
+- `service-integrated`
+- generated service bindings instead of direct config pass-through
+- `worker.mode = disabled`
+
+`migration path`
+
+1. Explicitly describe the legacy host pattern in the migration overlay.
+2. Establish host/router coupling as migration debt, not a feature.
+3. Generate Router-facing integration artifacts instead of env/TOML pass-through.
+4. Remove direct Router package embedding from the host app.
+5. Transition the project to the canonical platform contract without a separate tagrai-specific boot path.
+
+## How To Read “As-Is” And “How It Should Be”
+
+For each project, the model must be read like this:
+
+- `target-state manifest`
+  - canonical intended shape
+- `migration overlay`
+  - current integration shape, temporary bridges, discrete migration steps
+
+This is important so the stable manifest remains a pure deployment/runtime contract, and the migration logic exists separately and can disappear once the transition is complete.
+
+## Next Steps 1-6
+
+Below is an implementation-ready execution order for core coding and sequential migration of project integrations.
+
+### 1. Implement `ContextUnityProject` core schema
+
+Goal:
+
+- code `ContextUnityProject` as a typed schema model;
+- add validation rules for the stable target-state contract.
+
+Result:
+
+- schema model
+- manifest parser
+- validator
+- canonical examples that pass validation
+- rejection rules for migration-only fields inside stable manifest
+
+Important:
+
+- target-state only;
+- without legacy migration fields inside the stable schema.
+
+### 2. Implement `Migration Overlay` model
+
+Goal:
+
+- code a separate model/schema for migration overlays;
+- make legacy/project-specific migration semantics formally validated, but isolated from the stable manifest.
+
+Result:
+
+- overlay model
+- overlay validator
+- explicit references from overlay to target manifest
+- validation for `legacy_bridges`, `gaps`, `migration_path`, `acceptance`
+
+Important:
+
+- overlay optional;
+- overlay project-specific;
+- the overlay must disappear once the target-state is achieved.
+
+### 3. Implement projection layer for generated artifacts
+
+Goal:
+
+- transform validated manifest models into runtime-facing generated artifacts;
+- remove handwritten bootstrap payloads as the primary integration mechanism.
+
+Result:
+
+- `router registration bundle`
+- `bidi federated execution bootstrap config`
+- `commerce overlay bundle`
+- `worker schedule/workflow bindings`
+- `.env.example` / operator config fragments
+
+Important:
+
+- generator outputs must be derivable only from validated models;
+- generated artifacts must not reintroduce project-path coupling.
+
+### 4. Implement `Router extension unification`
+
+Goal:
+
+- unify `RegisterTools`, plugin manifests, dev overrides, and generated registration bundles into one implementation contract;
+- eliminate competition between multiple ways of connecting project integrations.
+
+Result:
+
+- one production integration path for external projects
+- compiled plugin/registration artifacts from manifest
+- clear dev-only override story
+- explicit mapping from manifest sections to Router runtime registration surfaces
+
+Important:
+
+- production path must be singular and explicit;
+- embedding/override paths must be marked dev-only or migration-only.
+
+### 5. Pilot migration: `contextmed` then `traverse`
+
+Goal:
+
+- verify in code that the schema + generators actually work on the two most important archetypes;
+- first seal the clean remote Router case, then the Commerce-heavy overlay case.
+
+Result:
+
+- `contextmed` target manifest + overlay + generated registration/BiDi artifacts
+- `traverse` target manifest + overlay + generated commerce/worker artifacts
+- concrete remediation backlog for platform leakage discovered during migration
+
+Important:
+
+- `contextmed` validates Router/BiDi path first;
+- `traverse` validates Commerce/Worker/project-overlay path second.
+
+### 6. Pilot migration: `pinkpony` then `tagrai`, then refresh `Workshop`
+
+Goal:
+
+- deal with the two hardest legacy migrations after stabilizing platform tooling;
+- only after this return to `Workshop` as a derived integration product.
+
+Result:
+
+- `pinkpony` target manifest + overlay + Worker-heavy migration path
+- `tagrai` target manifest + overlay + removal of embedded Router host coupling
+- `Workshop` as Integration Studio over already-working manifest/overlay/generator stack
+
+Important:
+
+- `Workshop` must stay downstream from runtime contract and generators;
+- no `Workshop` refresh before platform and project pilots are proven.
+
+## Recommended Immediate Order
+
+The immediate working task sequence is as follows:
+
+1. `ContextUnityProject` core schema
+2. `Migration Overlay` model
+3. artifact projections/generators
+4. Router extension unification
+5. `contextmed` -> `traverse`
+6. `pinkpony` -> `tagrai` -> `Workshop`
+
+## Conflicting Plans Folded Into Unity Track
+
+To stop older integration directions from competing with the canonical manifest, the following active plans are now intentionally grouped under `plans/_system/_in_progress` as reconciliation inputs:
+
+- `plans/_system/_in_progress/high_deployment_orchestration.md`
+- `plans/_system/_in_progress/high_federated_tool_execution.md`
+- `plans/_system/_in_progress/high_idempotent_deploy_lxc_vps.md`
+- `plans/_system/_in_progress/high_plugin_architecture.md`
+- `plans/_system/_in_progress/cli_backends_integration.md`
+- `plans/router/high_runtime_dispatcher_and_sandboxes.md` should join this group next
+- `plans/_system/service-mesh-plan.md` should join this group next
+
+`done` plans that still describe startup registration, handwritten project bootstrap, or project-specific integration flows remain as historical context only and must not be treated as the target onboarding contract.
+
+The following plans can remain in place, but must be treated as manifest-dependent, not canonical integration sources:
+
+- `plans/workshop/high_pipeline_factory_and_compiler.md`
+- `plans/view/high_autonomous_control_panel.md`
+- `plans/_system/high_contextdocs_mcp_server.md`
+- `plans/shield/mid_grpc_tls_implementation.md`
+
+## Sequential Migration Strategy & Execution Plan
+
+Below is the technical description of migration phase contents, complexity estimates, and the testing strategy.
+
+### Cross-Plan Dependencies
+
+| This plan's phase | Depends on (Security plan) | Nature |
+|---|---|---|
+| Phase 5: CONTEXTMED pilot | Security Phases 1-3 (core + SDK + Router) | CONTEXTMED needs `CU_PROJECT_SECRET` or session tokens before bootstrap works |
+| Phase 5: CONTEXTMED pilot | Security Phase 4 (interceptor) | Per-project verification must be in place for pilot |
+| Phase 6: PinkPony/Tagrai | Security Phase 7 (project migration) | Same `.env` and Ansible files touched |
+
+| This plan's phase | Depends on (Authorization plan) | Nature |
+|---|---|---|
+| Phase 1-4: Schema + generators + Router unification | Authorization Phases 1-3 | Manifest authz surface and generated bundles must match the canonical authorization engine |
+| Phase 5: CONTEXTMED pilot | Authorization Phase 4 | CONTEXTMED pilot must validate derived tool permissions, tenant binding and verified auth context |
+| Phase 6: PinkPony/Tagrai | Authorization Phase 5 | Project manifest/overlay migration must move together with authz migration and runtime cleanup |
+
+**Execution order:** Security Phases 1-4 + Authorization Phases 1-3 → This plan Phase 5 → Security Phase 7 + Authorization Phase 5 + This plan Phase 6
+
+### Fundamental Execution Rules
+
+1. **Test-Driven Schema Design:** Before writing service logic, `rejection tests` must be written that fail invalid manifests.
+2. **Double-Run Safety:** In the service switchover phase, generating new bundles must happen in parallel with the old registration mechanism. Destroying the old mechanism happens only after a green pipeline on CONTEXTMED.
+3. **Strict Sequencing:** Phase 6 (PinkPony and Tagrai) **CANNOT** begin until full closure of Phase 5 and reaching parity regarding ContextWorker (specifically gRPC schedules).
+
+### Critical Dependencies
+
+- **ContextWorker Parity** (Blocks Phase 6 — *PinkPony*): Before PinkPony migrates, the `ContextWorker` gRPC API must support creating schedules, retry-policies, and worker management.
+- **Commerce BiDi Tools Definition** (Blocks generators in Phase 3): The Commerce platform must be fully analyzed and described in the `group: commerce-matcher` format so the generator knows how to pass 15+ existing tools as `federated / router-local`.
+
+### Complexity & Testing Strategy per Phase
+
+**Status legend:**
+- ✅ Done = specified in the plan AND has code in the repository
+- Pending = not yet implemented (may be specified in the plan)
+
+| Phase | Complexity | Status | Tests |
+|---|---|---|---|
+| 1: Core Schema | M (Medium) | ✅ Done | Rejection tests for invalid manifests |
+| 2: Migration Overlay | S (Small) | ✅ Done | Schema isolation, reference coupling, coverage |
+| 3: Projection Layer | L (Large) | ✅ Done | Idempotency, snapshot testing, missing deps |
+| 4: Router Extension | L (Large) | ✅ Done | Dynamic push, hash-idempotency, tenant isolation |
+| 5: CONTEXTMED + Traverse | M (Medium) | Pending | E2E BiDi, commerce overlay verification |
+| 6: PinkPony + Tagrai | XL (Extra Large) | Pending | Boundary enforcement, worker parity, service integration |
+
+#### Phase 1 Testing: Rejection Tests (Negative)
+- Fail parsing if: missing required fields, unqualified model names, conflicting policy refs, invalid worker mode, legacy markers in stable manifest.
+- Positive: 4 reference manifests parse without warnings.
+
+#### Phase 2 Testing: Schema Isolation
+- `ContextUnityMigrationOverlay` doesn't interact with stable schema directly.
+- Overlay invalid if `target_ref` points to non-existent manifest.
+- Every `legacy_bridges` boolean must have a corresponding `gaps` item.
+
+#### Phase 3 Testing: Idempotency & Snapshots
+- Repeated generator runs produce identical output (no git diff).
+- Generator outputs on 4 reference manifests locked as snapshots.
+- Disabled `Worker` → no Temporal vars in `.env.example`.
+
+#### Phase 4 Testing: Dynamic Push & Security
+- `RegisterManifest` accepts valid JSON manifest and instanciates graphs/tools.
+- Hash-idempotency: same manifest twice → skip re-initialization.
+- Tenant isolation: reject if token tenant ≠ manifest tenant or Redis ownership mismatch.
+
+#### Phase 5 Testing: E2E Pilots
+- **CONTEXTMED:** SQL query from Chat UI works via generated BiDi bootstrap (not hardcoded `chat/apps.py`). Verify `executor_id: contextmed-sql` in Router logs.
+- **Traverse:** `sync_products.py` accesses commerce via generated overlay bundle (not `PROJECT_DIR`). Harvester finds taxonomy overlays.
+
+#### Phase 6 Testing: Migration & Boundary
+- **PinkPony:** grep-test: zero `from ContextRouter.modules.*` / `from temporalio` imports. Worker parity: gRPC `StartWorkflow` = direct client behavior.
+- **Tagrai:** app loads without env override injection into Router internals. Everything via generated registration bundle.
+- **Workshop UI:** import `contextunity.project.yaml` and visualize state.
+
+### Completion Log
+
+- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `packages/core`.
+- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `packages/core`.
+- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `packages/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
+- **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
+
+**Highest-risk remaining items:** 
+1. **Traverse commerce overlay:** CONTEXTMED pilot is low-risk (proven end-to-end). 
+   Traverse requires `generate_commerce_overlay_bundle()`. **Missing spec:** 
+   The generator must output `commerce_overlay.json` containing: 
+   `{"harvester_config_dir": "...", "taxonomy_overlays": [...], "brand_seed": [...]}`. 
+   Recommend: Write Traverse reference manifest and overlay spec BEFORE Phase 5.
+2. **Race condition on startup:** Concurrent `ContextRouter` instances may trigger
+   concurrent `PutSecret` calls to Shield. Shield's `project_secrets` table MUST 
+   have UPSERT semantics (`ON CONFLICT (project_id, provider) DO UPDATE`).
+
+---
+
+## Phase 1: Define The Canonical Contract
+
+Goal: Lock in the `ContextUnityProject` schema before any runtime migration.
+
+Process and describe in the plan/spec:
+
+- manifest fields for the 4 integration types that already exist in the code:
+  - remote Router project (`contextmed`)
+  - Commerce overlay project (`traverse`)
+  - embedded Router thin client (`pinkpony`)
+  - transport-only host with embedded Router package (`tagrai`)
+- projection targets:
+  - `router registration bundle`
+  - `bidi executor bootstrap bundle`
+  - `router plugin manifest` when needed
+  - `commerce overlay bundle`
+  - `worker schedule/workflow bundle`
+  - `env/example/task projections`
+
+Separately in this phase, you must record:
+
+- which graph/tool scenarios are `federated by design`;
+- how the manifest describes the project-side executor and stream lifecycle;
+- how the manifest describes `Worker` in cases of `unused`, `trigger-only`, `durable-orchestrator`.
+
+Reference sources:
+
+- [plans/workshop/high_pipeline_factory_and_compiler.md](/home/oleksii/Projects/contextunity/plans/workshop/high_pipeline_factory_and_compiler.md)
+- [plans/_system/_in_progress/high_plugin_architecture.md](/home/oleksii/Projects/contextunity/plans/_system/_in_progress/high_plugin_architecture.md)
+- [docs/projects.md](/home/oleksii/Projects/contextunity/docs/projects.md)
+
+## Phase 2: Normalize Router Extension Story
+
+Goal: Unify `plugin.yaml`, `RegisterTools`, `override_path` and direct embedding into a coherent model.
+
+Decision in the plan:
+
+- define a single production path for external project integration;
+- separate dev-only embedding/override mode from production runtime contracts;
+- align when `plugin.yaml` is generated vs when the registration bundle is generated;
+- shift the plugin loading model from "yet another connection path" to "compiled artifact of project manifest".
+
+A separate condition for this phase:
+
+- `BiDi federated execution` must be treated as the primary execution model for project-owned tools, not as an incidental transport detail.
+
+Key files:
+
+- [services/router/src/ContextRouter/core/plugins.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/core/plugins.py)
+- [services/router/src/ContextRouter/core/registry.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/core/registry.py)
+- [services/router/src/ContextRouter/cli/app.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/cli/app.py)
+
+## Phase 3: Remove Platform Leakage From Service Contracts
+
+Goal: Eliminate project defaults and path-based coupling from shared services.
+
+Need to separately elaborate in the plan:
+
+- tenant identity only from validated runtime context/token;
+- prohibition of project-specific defaults in shared services;
+- replacing env/path hooks with typed artifact loading;
+- moving registration/secrets sync out of startup side effects into an explicit integration lifecycle.
+
+Also:
+
+- remove implicit assumptions that project code executes inside `ContextUnity`;
+- establish that project-owned execution goes either through the BiDi executor or through an explicitly described Worker binding, but not via path imports into shared services.
+
+Key files:
+
+- [packages/commerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/apps.py)
+- [packages/commerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/packages/commerce/src/harvester/registry.py)
+- [packages/commerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/views/products/attributes.py)
+- [packages/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/packages/core/src/ContextCore/sdk/router_client.py)
+
+## Phase 4: Migrate Existing Projects In A Safe Order
+
+### 4.1 `contextmed` First
+
+Why first:
+
+- the cleanest remote integration contract;
+- one graph template, one BiDi SQL tool, understandable tenant/security model;
+- least commerce/path coupling.
+
+What the migration should yield:
+
+- a manifest that completely reproduces the current registration payload;
+- generated registration artifact instead of handwritten bootstrap;
+- formalized BiDi executor contract for `execute_medical_sql`;
+- formalized prompt/model/shield bindings.
+
+Reference files:
+
+- [src/chat/apps.py](/home/oleksii/Projects/cu-projects/contextmed/src/chat/apps.py)
+- [src/chat/router_client.py](/home/oleksii/Projects/cu-projects/contextmed/src/chat/router_client.py)
+- [docs/chat-architecture.md](/home/oleksii/Projects/cu-projects/contextmed/docs/chat-architecture.md)
+
+### 4.2 `traverse` Second
+
+> **MOVED:** The detailed migration overlay and extraction steps for Traverse have been moved to a dedicated active plan: `plans/_system/high_project_migration_overlay.md`. This was done to separate the static canonical architecture described in this document from the actively evolving migration tasks.
+
+### 4.3 `pinkpony` Third
+
+Why third:
+
+- this is the first major counter-example: the project declares service usage, but actually imports the Router graph directly;
+- it will help clearly delineate `embedded-brain dev mode` from `service-runtime mode`.
+
+What the migration should yield:
+
+- transitioning `pinkpony` to canonical service-based Router execution;
+- formalized Worker/Temporal integration contract.
+
+Reference files:
+
+- [README.md](/home/oleksii/Projects/cu-projects/pinkpony/README.md)
+- [.env.example](/home/oleksii/Projects/cu-projects/pinkpony/.env.example)
+- [src/pinkpony/core/router.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/core/router.py)
+- [src/pinkpony/config.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/config.py)
+
+### 4.4 `tagrai` Fourth
+
+> **MOVED:** The specific migration strategy and architectural decoupling requirements for Tagrai have been moved to `plans/_system/high_project_migration_overlay.md`.
+
+## Deliverables This Plan Should Produce
+
+- canonical `ContextUnityProject` schema and section taxonomy
+- documented runtime boundary between platform and projects
+- explicit `BiDi federated execution` contract model
+- explicit `Worker` coverage model for `disabled`, `trigger-only`, `durable-orchestrator`, `future-sandbox`
+- migration matrix for the 4 current projects
+- antipattern remediation backlog grouped by service
+- responsibility map per service
+- compatibility strategy: what remains legacy, what becomes generated, what becomes forbidden
+- phased roadmap: schema first, compiled artifacts second, project migrations third
+
+## Workshop As Future Service
+
+After unifying the project connection contract, `Workshop` can be safely returned to its original idea of a separate online service.
+
+### Updated concept
+
+`ContextWorkshop` must become an `Integration Studio` rather than a generator of new architecture:
+
+- visually configures the agent;
+- connects the project, API, data source, service capability;
+- validates compatibility against the platform contract;
+- outputs a clear `contextunity.project.yaml` and derived integration artifacts.
+
+### Service modes
+
+- `visual mode`
+  - UI builder for graph/tool/service configuration
+- `operator mode`
+  - review, validation, diff, migration assistance
+- `compiler mode`
+  - export YAML + generated bundles
+- `migration mode`
+  - intake existing project and reconstruct probable manifest from current code/config
+
+### Why this ordering matters
+
+If `Workshop` is built earlier, it will start inventing its own integration model.
+If the project contract is stabilized first, then `Workshop` will become a transparent UX layer on top of the already-canonical architecture.
+
+### Workshop should eventually consume
+
+- canonical schema from the project integration track;
+- service capability descriptors from `ContextUnity`;
+- federated execution descriptors for Router-to-project delegation;
+- Worker capability descriptors and maturity levels;
+- compatibility rules for legacy project archetypes;
+- migration helpers for `contextmed`, `traverse`, `pinkpony`, `tagrai`.
+
+### Workshop should eventually produce
+
+- validated YAML contract;
+- preview of generated Router/Commerce/Worker artifacts;
+- operator-facing checklist for required secrets/env/runtime prerequisites;
+- migration diff: `current project state -> target contract`.
+
+## Acceptance Criteria
+
+- one can explain the onboarding of a new project without referring to 5 different integration mechanisms;
+- the runtime boundary between `ContextUnity` and the project repo is described as clearly as the manifest itself;
+- tenant, tool registration, model policy, secrets, tasks, and service bindings are described in a single manifest without duplicating runtime semantics;
+- `BiDi federated execution` is described as a first-class contract, rather than an incidental implementation detail;
+- `Router`, `Commerce`, `Worker` no longer require project-specific hardcoded defaults;
+- `ContextUnity` remains a reusable platform, rather than a collection of project-specific boot paths;
+- `contextmed` and `traverse` are round-tripped through the manifest without losing their current behavior;
+- `Worker` can be connected gradually and explicitly, without the requirement of populating artificial workflow sections for every project;
+- `pinkpony` and `tagrai` have a clear migration path to a service-based runtime, while embedded-host/embedded-router remain merely migration debt, not a target contract;
+- `Workshop` helps standardize integration, but does not substitute runtime contracts.
+
+- `contextmed` and `traverse` workflows are abstracted away cleanly without handwritten references;
 
 
 # ==========================================================================
@@ -10601,4465 +13799,6 @@ This model tracks how security is enforced across Trust Boundaries and different
 - **Layer 6 (Master Key)**: Partial. Cryptographic generation of master keys using Fernet established. Future: Secrets Vault phase execution and true KMS integration.
 
 _This is an archived summary. All open actionable mitigations have been ported to individual Active plans across Worker, Shield, View, Zero, and Router._
-
-
-# ==========================================================================
-# FILE: docs/plans/_system/done/access_authorization_unification.plan.md
-# ==========================================================================
-
----
-name: Unified Authorization & AccessManager
-overview: Unify permission checking, tenant/user/tool authorization, and ContextUnit access control in ContextUnity via one canonical `AuthorizationEngine`, manifest-driven policy compilation, coordinated migration for `contextmed`, `traverse`, `pinkpony`, `tagrai`, and a full docs sweep without forgotten tails.
-todos:
-  - id: audit-core-authz
-    content: Fix the code-verified current model of `ContextToken`, permission inheritance, service interceptors, AccessManager duplication, and tool authorization
-    status: done
-  - id: define-authz-target
-    content: Define the canonical target authorization model for all ContextUnity services
-    status: done
-  - id: manifest-authz-extension
-    content: Design manifest contract extensions for authz without noise and runtime semantics duplication
-    status: done
-  - id: service-file-matrix
-    content: Create a file-by-file backlog for contextcore, contextrouter, contextbrain, contextworker, contextshield, contextzero, contextview, contextcommerce
-    status: done
-  - id: docs-website-sweep
-    content: Compile a full list of docs / fulldoc / website updates for the new authorization model
-    status: done
-  - id: project-migration-authz
-    content: Document simultaneous migration of project manifests and authz runtime for contextmed, traverse, pinkpony, tagrai
-    status: done
-isProject: false
----
-
-# Unified Authorization & AccessManager Plan
-
-**Related Plans:**
-- [Unified Project Manifest](../unified_project_manifest_66253c21.plan.md)
-- [Security: Per-Project Signing & Token Isolation](./security_asymmetric_isolation.plan.md)
-
-## Goal
-
-Formulate one canonical authorization plan for `ContextUnity` that:
-
-- Removes the duplication of `AccessManager` and scattered permission logic;
-- Separates **token verification** from **authorization decisions**, while bringing them into a single coherent pipeline;
-- Makes `ContextToken` attenuation real, not nominal;
-- Unifies `RPC -> permission`, `tool -> permission`, `tenant -> authorization`, and `user/resource -> authorization`;
-- Integrates with `contextunity.project.yaml` without manifest noise and duplicate runtime internals;
-- Provides a single complete execution path for migrating connected projects;
-- Covers code, tests, documentation, website docs, and generated artifacts without forgotten tails.
-
-## Canonical Direction
-
-This plan does not replace the manifest plan and does not exist separately from it.
-
-Correct interpretation:
-
-- `unified_project_manifest_66253c21.plan.md` defines the **project-to-platform contract**;
-- this plan defines the **authorization model** that fulfills this contract in runtime;
-- `security_asymmetric_isolation.plan.md` defines the **signing / identity bootstrap / session token model**;
-- all three plans must evolve together.
-
-## Cross-Plan Dependencies
-
-| This plan phase | Depends on Manifest plan | Nature |
-|---|---|---|
-| Phase 2: Manifest authz contract | `v1alpha Target Schema`, `Migration Overlay`, `BiDi` mini-spec, `Worker` mini-spec | Authz model must fit into the schema without duplicating runtime semantics |
-| Phase 5: Project migration | Phase 5-6 manifest pilots | Project manifests, overlays, generators, and authz migration must change synchronously |
-
-| This plan phase | Depends on Security plan | Nature |
-|---|---|---|
-| Phase 1: Verified auth context | Security phases on verified token path | Authorization engine functions only with an already verified token |
-| Phase 3: Service interception | Security interceptor rewrite | Service interceptors must operate on a shared token verification model |
-
-**Execution order:**
-
-1. Security bootstrap / verified token path
-2. Core authorization unification
-3. Manifest authz contract + generators
-4. Service migration
-5. Project manifest / overlay migration
-
-## Problem Statement
-
-`ContextUnity` is already progressively adopting proper token signature validation, but authorization remains fragmented:
-
-- different services verify permissions differently;
-- `AccessManager` is not a single core primitive;
-- inheritance, wildcards, and admin semantics are inconsistent;
-- tool authorization in the Router is disconnected from the manifest contract;
-- tenant/user/resource checks exist in multiple incompatible locations;
-- docs often describe one model, while the code executes another.
-
-Result:
-
-- it is difficult to reason about system security holistically;
-- the manifest cannot act as a true policy contract;
-- project migrations run the risk of porting old chaos onto a new declarative surface.
-
-Historical Problems Resolved:
-
-- Docs and naming formerly implied a standard security pipeline, but the helper returned an empty list and relied on service-local wiring.
-- There was no first-class admin authorization model. Read/write admin RPCs were not governed by a clear `RPC -> permission -> tenant` contract.
-- Some runtime paths effectively picked `allowed_tenants[0]`.
-- Project/service code sometimes did not require an explicit target tenant.
-
-
-## Canonical Authorization Model
-
-Canonical rule:
-
-- All authorization decisions must pass through one engine in `contextunity.core`.
-- Service-local `AccessManager` duplicates must disappear.
-- Handlers, interceptors, Router tool wrappers, and worker/service helpers must not invent their own permission logic.
-
-Proposed surface:
-
-```python
-decision = authorize(
-    token=verified_token,
-    permission="brain:read",
-    tenant_id="contextmed",
-    user_id=None,
-    resource=None,
-    tool_name=None,
-    scope=None,
-    service="brain",
-    rpc_name="Search",
-)
-```
-
-Return shape:
-
-- `allowed: bool`
-- `reason: str | None`
-- `effective_permissions: tuple[str, ...]`
-- `effective_tenant: str | None`
-- `audit_tags: dict[str, str]`
-
-## 2. Verified auth context as a first-class runtime object
-
-Canonical rule:
-
-- verification happens once at the boundary;
-- downstream code receives a `VerifiedAuthContext`, not raw metadata.
-
-Proposed shape:
-
-```python
-@dataclass
-class VerifiedAuthContext:
-    token: ContextToken
-    token_string: str
-    project_id: str | None
-    caller_kind: Literal["project", "service", "user", "admin"]
-    effective_permissions: tuple[str, ...]
-    effective_tenants: tuple[str, ...]
-    active_tenant: str | None
-```
-
-Rules:
-
-- interceptors create it;
-- handlers read it from context;
-- no service should re-parse metadata directly for authorization.
-
-## 3. Separate three policy layers cleanly
-
-The model must distinguish:
-
-1. **Authentication / token verification**
-   - signature validity
-   - expiry
-   - revocation
-
-2. **Capability ceiling**
-   - what token is allowed to do at all
-
-3. **Runtime policy**
-   - manifest-compiled rules
-   - Shield policy-store restrictions
-   - HITL / risk / destructive action confirmation
-
-## 4. Canonical permission registry
-
-All runtime permission names must be centralized in:
-
-- [services/cu/core/src/cu/core/permissions/constants.py](/home/oleksii/Projects/contextunity/services/cu/core/src/cu/core/permissions/constants.py)
-
-Rules:
-
-- no ad-hoc permission strings in runtime code;
-- one canonical admin wildcard form only;
-- one canonical naming convention for:
-  - RPC permissions
-  - tool permissions
-  - registration permissions
-  - worker permissions
-  - shield/admin/view permissions
-
-Recommended direction:
-
-- keep service namespaces explicit:
-  - `router:execute`
-  - `brain:read`
-  - `worker:submit`
-  - `shield:put_secret`
-  - `admin:read`
-
-## 5. Real attenuation
-
-`TokenBuilder.attenuate()` must guarantee:
-
-- child permissions are subset of parent expanded permissions;
-- tenant set cannot widen;
-- ttl cannot widen;
-- risky scopes cannot widen;
-- delegation chain remains auditable.
-
-## 6. Explicit tenant targeting
-
-Canonical rule:
-
-- multi-tenant token does not authorize ambiguous runtime behavior;
-- calls that operate on tenant data must resolve one explicit target tenant.
-
-Rules:
-
-- no `allowed_tenants[0]` fallback semantics;
-- service boundary checks must verify `target_tenant in token.allowed_tenants`;
-- project executors and tool calls must declare target tenant when needed.
-
-
-
-## Acceptance Criteria
-n
-- no duplicated `AccessManager` remains outside `contextunity.core`;
-- one canonical verified auth context exists and is used by all security-sensitive boundaries;
-- `TokenBuilder.attenuate()` enforces true capability narrowing;
-- gRPC and HTTP outbound propagation preserve actual narrowed token semantics;
-- every service has an explicit, accurate `RPC -> permission` contract or generated equivalent;
-- `ContextView` has a real admin authorization model;
-- Router tool authorization consumes manifest-generated authz bundle rather than tool-name heuristics;
-- stable manifest no longer requires redundant `permission: tool:<tool_name>` noise for standard tools;
-- connected projects' manifests and overlays can express authorization intent cleanly;
-- docs, website docs, service fulldocs and diagrams all describe the same authorization model.
-
-
-
-# ==========================================================================
-# FILE: docs/plans/_system/done/audit_contextunit_conformance.md
-# ==========================================================================
-
-# ContextUnit Conformance Audit
-
-> **Historical Note (2026-03-16)**: Keep this as protocol-conformance history. References to CONTEXTMED-style startup registration are no longer the target onboarding model; the canonical integration direction is now manifest-first via `plans/_system/_in_progress`.
-
-
-> Generated: 2026-02-16
-> Scope: All services, graphs, SDK, and external projects (CONTEXTMED)
-> Status: **✅ ALL ISSUES RESOLVED** (Feb 16, 2026)
-
-## Executive Summary
-
-**ContextUnit** is the universal data contract (envelope) for all gRPC calls in ContextUnity.
-It has 10 fields: `unit_id`, `trace_id`, `parent_unit_id`, `modality`, `payload`, `provenance`,
-`chain_of_thought`, `metrics`, `security`, `created_at`.
-
-| Service | Constructors | payload | provenance | trace_id | security | Verdict |
-|---------|:---:|:---:|:---:|:---:|:---:|---------|
-| **ContextCore SDK** | 23 | 23/23 ✅ | 23/23 ✅ | 5/23 | 1/23 | **Excellent** |
-| **ContextBrain** | 4 | 4/4 ✅ | 4/4 ✅ | 1/4 | 0/4 | **Good** |
-| **ContextRouter** | 16 | 14/16 ✅ | 14/16 ✅ | 3/16 | 2/16 | **Good** |
-| **ContextWorker** | 10 | 10/10 ✅ | 10/10 ✅ | 10/10 ✅ | 0/10 | **Excellent** |
-| **ContextView** | 50 | 50/50 ✅ | 49/50 ⚠️ | 0/50 | 0/50 | **Good** |
-| **ContextCommerce** | 12 | 12/12 ✅ | 12/12 ✅ | 4/12 | 2/12 | **Good** |
-| **ContextZero** | ~15 | ~15/15 ✅ | 15/15 ✅ | 15/15 ✅ | 0/15 | **Good** |
-| **CONTEXTMED** | 4 | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | 4/4 ✅ | **Excellent** |
-
----
-
-## Protocol Definition (Reference)
-
-```proto
-message ContextUnit {
-    string unit_id = 1;              // UUIDv4 (auto-generated)
-    string trace_id = 2;             // UUIDv4 cross-service trace
-    string parent_unit_id = 3;       // Optional parent reference
-    Modality modality = 4;           // text/audio/spatial/image
-    google.protobuf.Struct payload = 5;  // Domain-specific data
-    repeated string provenance = 6;  // Data journey labels
-    repeated CotStep chain_of_thought = 7;
-    UnitMetrics metrics = 8;
-    SecurityScopes security = 9;
-    google.protobuf.Timestamp created_at = 10;
-}
-```
-
----
-
-## Gold Standard Patterns
-
-### ✅ ContextWorker service.py
-Always inherits `trace_id` from parsed unit, always extends provenance with
-`list(unit.provenance) + ["worker:*"]`, handles both success and error paths.
-
-### ✅ Brain make_response helper
-Inherits trace_id via `parent_unit`, extends provenance chain.
-
-### ✅ SDK Brain traces.py
-Builds `full_provenance` from caller chain + SDK label.
-
-### ✅ ContextZero (after fix)
-Parses request via `ContextUnit.from_protobuf()`, builds response with parent provenance
-inheritance, unique provenance labels per RPC, error responses with full context.
-
-### ✅ Router make_response (after fix)
-Now accepts `parent_unit` parameter to inherit and extend provenance chain.
-
----
-
-## Anti-Patterns (avoid these)
-
-1. **Raw `contextunit_pb2.ContextUnit()`** — Never construct responses directly with pb2.
-   Always go through Pydantic `ContextUnit`, then `.to_protobuf()`.
-
-2. **Empty ContextUnit for errors** — `return contextunit_pb2.ContextUnit()` loses all context.
-   Always populate payload with error info + provenance label.
-
-3. **Mutable provenance** — `unit.provenance.append(...)` mutates caller's object.
-   Use `list(unit.provenance) + [...]` to create a new list.
-
-4. **Missing provenance in internal operations** — Even internal/batch operations
-   (taxonomy sync, ingestion) should have provenance for debugging.
-
----
-
-## Conclusion
-
-**Overall conformance: 100%** (up from ~75% before audit)
-
-All identified issues have been resolved. Every service, tool, and SDK component now strictly
-adheres to the ContextUnit Protocol for gRPC interactions.
-
-The ContextUnit Protocol is now enforced by automated testing to prevent regression.
-
-## Automated Enforcement
-
-To ensure this standard is never violated again, a comprehensive integration test scanning the
-entire codebase has been added:
-
-**File:** `tests/test_contextunit_conformance.py`
-
-This test enforces:
-1. **No Raw Protobuf Constructors**: Forbidden in production code (exemptions for low-level tests).
-2. **No Raw Payload Mutation**: `.payload.update()` is forbidden.
-3. **No Raw Security Mutation**: `.security.read.append()` is forbidden.
-4. **Mandatory Provenance**: Every `ContextUnit()` constructor must include `provenance=[...]`.
-5. **Documentation Linking**: Fails with a direct link to this audit document.
-
-Run via:
-```bash
-uv run pytest tests/test_contextunit_conformance.py -v
-```
-
-
-# ==========================================================================
-# FILE: docs/plans/_system/done/high_manifest_federated_execution.md
-# ==========================================================================
-
-# Manifest-Driven Federated Tool Execution (BiDi Stream)
-
-> **Status**: ACTIVE PLAN
-> **Created**: 2026-02-18
-> **Updated**: 2026-04-01
-> **Priority**: HIGH
-> **Scope**: Cross-cutting — Router, Core, All Projects
-
----
-
-## 0. Executive Summary
-
-**Manifest-Driven Federated Tool Execution** (Inversion of Control) transforms ContextRouter from a monolith that executes everything into a **Cognition Orchestrator**. The Router decides *what* to do, while the tenant projects decide *how* to execute it safely within their own boundaries.
-
-Instead of passing sensitive credentials (like database DSNs) to the Router, projects declare their capabilities via `contextunity.project.yaml` and establish a **bidirectional gRPC stream** with the Router. The Router pushes execution Intents, and the project executes them locally, returning the results.
-
-### Key Tenets
-- **Zero-Knowledge Execution**: The Router never touches the project's database or holds its DSN.
-- **Manifest-First**: All federated tools are explicitly declared in the project's YAML manifest with `execution: federated`.
-- **Outbound Streams**: Projects open outbound gRPC streams to the ContextUnity cloud, bypassing the need for inbound firewall exceptions.
-- **Blast Radius Control**: Validation and execution happen within the project's process, allowing the project to enforce strict security boundaries (e.g., read-only database connections).
-
----
-
-## 1. Architecture Flow
-
-1. **Manifest Registration**: On startup, the project SDK parses `contextunity.project.yaml`. It compiles the tool definitions and sends a registration payload to the Router. No credentials are included in this payload.
-2. **BiDi Stream Establishment**: The project SDK immediately opens a long-lived bidirectional gRPC stream to the Router, announcing itself as ready to handle execution requests for its declared federated tools.
-3. **Intent Dispatch**: When the LLM decides to use a federated tool (e.g., executing a SQL query), the Router routes the payload down the BiDi stream instead of attempting to execute it locally.
-4. **Local Execution**: The project SDK receives the payload, hands it to the locally registered `@federated_tool` function, executes the logic against its local infrastructure, and streams the result back.
-
----
-
-## 2. Use Cases Unlocked
-
-### Enterprise On-Premise Integration
-Deploy a lightweight container in the corporate network. The container opens an outbound stream to the ContextUnity cloud. The Router orchestrates intelligence, but all database transactions execute locally. This eliminates massive CISO objections regarding inbound ports and credential sharing.
-
-### Bring Your Own Compute (BYOC)
-For heavy processing tasks that do not require LLM reasoning (like bulk taxonomy categorization or image processing), the Router delegates the work via the BiDi stream to the project's infrastructure. ContextUnity acts purely as the cognitive brain.
-
-### End-User Human-in-the-Loop (HITL)
-Because the execution is handed back to the project process, the project can intercept critical Intents (e.g., "delete user", "send invoice"), push an approval notification to the end-user UI, and hold the BiDi stream until the human approves or rejects the action.
-
----
-
-## 3. Stream Protocol Actions
-
-The stream utilizes the native ContextUnit protobuf payload with explicit action tags.
-
-**Project to Router (Outbound):**
-- `ready`: Announces the project ID and available tool signatures.
-- `result`: Returns the payload of a successfully executed Intent.
-- `error`: Returns execution failure context.
-- `heartbeat`: Keep-alive pings.
-
-**Router to Project (Inbound to Stream):**
-- `execute`: Delivers the invocation Intent (tool name, arguments).
-- `keepalive`: Acknowledgment signals.
-
----
-
-## 4. Security Model
-
-- **DSN Isolation**: Database connections are maintained solely by the project.
-- **Registration Auth**: Regulated by the `tools:register` scope within the `ContextToken`.
-- **Stream Auth**: Regulated by the `tools:execute` scope.
-- **Tool Confinement**: Federated tools only execute if explicitly defined in the project manifest `contextunity.project.yaml`. If an LLM hallucinates an unknown tool, it is blocked at the Router validation layer.
-- **TLS**: Stream operates over the existing mTLS-hardened gRPC infrastructure.
-
----
-
-## 5. Future Phases
-
-### Universal Capability Discovery
-Extend federated execution beyond simple stateless tools. Allow projects to federate long-running workflows, where the Router offloads heavy coordination to the project's local Temporal worker cluster instead of a synchronous BiDi stream.
-
-### Native CLI Executors
-Develop a standalone binary that developers can run locally, which establishes a BiDi stream and exposes local shell execution or filesystem access safely to the cloud Router for AI-assisted operations.
-
-
-# ==========================================================================
-# FILE: docs/plans/_system/done/security_asymmetric_isolation.plan.md
-# ==========================================================================
-
----
-name: Per-Project Signing & Token Isolation
-overview: |
-  Transition from God Key to per-project secrets.
-  Open Source: CU_PROJECT_SECRET → HMAC (stdlib, zero deps).
-  Enterprise: CU_SHIELD_GRPC_URL → Shield Session Token (Ed25519,
-  zero crypto deps in project). Shield issues signed session tokens
-  with policy-controlled permissions. Token cached as string,
-  auto-refreshed before TTL expiry.
-  Composite kid ({project_id}:{key_version}).
-  SSH-pattern key binding. Redis encrypted storage (REDIS_SECRET_KEY).
-related_plans:
-  - plans/unified_project_manifest_66253c21.plan.md
-  - plans/shield/done/core_shield_split.md
-todos:
-  - id: phase-1-core
-    content: "Phase 1: Core — remove Unsigned/SIGNING_BACKEND, auto-detect HMAC/Shield, composite kid, rotate CLI"
-    status: done
-    notes: "signing.py rewritten (AuthBackend, HmacBackend, SessionTokenBackend, get/set/reset_signing_backend singleton). config.py cleaned (SharedSecurityConfig legacy fields removed). interceptors.py updated (EnforcementMode deleted, CU_PROJECT_SECRET fallback). discovery.py Fernet→stdlib HMAC counter-mode. CLI mint.py already correct (hmac + rotate commands). Env vars unified to *_GRPC_URL pattern (CU_ROUTER_GRPC_URL, CU_BRAIN_GRPC_URL, etc.) with fallbacks."
-  - id: phase-2-sdk
-    content: "Phase 2: SDK bootstrap — session token, bundle hash, signing backend"
-    status: done
-    notes: "SDK clients fixed (BrainClient, WorkerClient, RouterClient pass backend=get_signing_backend()). ProjectBootstrapConfig.get_auth_backend() passes project_id+shield_url. CU_PROJECT_ID removed from env fallbacks. register_and_start() now calls set_signing_backend(backend) after creating backend from config. All env vars unified to *_GRPC_URL."
-  - id: phase-3-router
-    content: "Phase 3: Router — Redis key registry + encrypted storage + first-reg flow + pubkey rotation"
-    status: done
-    notes: "discovery.py: _encrypt/_decrypt (HMAC counter-mode, REDIS_SECRET_KEY support), register_project() with project_secret/public_key_b64/public_key_kid, get_project_key() with decrypt, update_project_public_key(), verify_project_owner(). registration.py: bundle.pop('project_secret') → register_project() with encrypted storage. _fetch_public_key_from_shield stub remains (Phase 5 dependency)."
-  - id: phase-4-interceptor
-    content: "Phase 4: Interceptor per-project verification + kid version check (all services)"
-    status: done
-    notes: "ServicePermissionInterceptor: shield_url param, _build_verifier_backend() with composite kid parsing → Redis get_project_key() → HmacBackend/Ed25519VerifyBackend. CU_PROJECT_SECRET env fallback for dev/single-project. Kid mismatch auto-refresh from Shield stub (needs Phase 5)."
-  - id: phase-5-shield
-    content: "Phase 5: Shield — extend existing service with per-project PKI, policy store, session tokens, keygen/rotate/policy CLI, project_keys DB"
-    status: done
-    notes: "ShieldDB (db.py): SQLite with Fernet-encrypted private keys. Unitary Ed25519Backend handles signature and verification from b64. PKI handler (service/handlers/pki.py): IssueSessionToken, GetProjectPublicKey, RotateProjectKey RPCs. shield.proto: 3 new PKI RPCs. ShieldService wired. 23 PKI tests pass. CLI commands added: project-create, project-list, project-rotate, project-policy."
-  - id: phase-6-infra
-    content: "Phase 6: Ansible templates + infrastructure (all 7 .env.j2 + project deploys)"
-    status: done
-    notes: "All 7 service .env.j2 templates updated: removed SECURITY_ENABLED, SECURITY_ENFORCEMENT, SIGNING_BACKEND, SIGNING_SHARED_SECRET, CU_ZERO_SECURITY_ENABLED. Added REDIS_SECRET_KEY to Brain/Router/Worker/View. Shield: SHIELD_MASTER_KEY + SHIELD_DB_PATH. Router: CU_SHIELD_GRPC_URL, CU_ZERO_GRPC_URL, CU_BRAIN_GRPC_URL. Worker: CU_BRAIN_GRPC_URL. CONTEXTMED env.j2 updated with CU_PROJECT_SECRET + CU_ROUTER_GRPC_URL."
-  - id: phase-7-projects
-    content: "Phase 7: Migrate all projects (CONTEXTMED, ContextPM, Traverse, PinkPony, Tagrai)"
-    status: done
-    notes: "All service callers fixed (Commerce, Router, View). CONTEXTMED: env.j2 + example.env migrated. ContextView settings.py updated with fallbacks. Infrastructure scripts (start_contextunity_services.sh, project_start_template.sh) migrated. Workshop codegen + compiled template migrated. Commerce test_signals.py migrated. Traverse/PinkPony/Tagrai: verified clean (no legacy env refs). All skills updated (brain_connection, new_project, view_ops, commerce_ops)."
-  - id: phase-8-tests
-    content: "Phase 8: Tests (core, router, shield, conformance)"
-    status: done
-    notes: "All legacy code removed: CU_BRAIN_GRPC_URL/CU_ROUTER_GRPC_URL/CU_WORKER_GRPC_URL/CONTEXT_BRAIN_MODE fallbacks deleted from all SDK clients, configs, endpoints, .env.example files. security_enabled toggle removed from Brain/Zero/Router. grpc_utils security logging simplified (always-on). SharedSecurityConfig/shield_status docstrings updated. Shield CLI tests rewritten for project-* commands. Ed25519 test regex fixed. All tests green: 335 passed (root+core), 114 passed (shield). Ruff clean."
-  - id: phase-9-docs
-    content: "Phase 9: Documentation sweep (fulldocs, website, AGENTS.md, rules, skills, READMEs)"
-    status: done
-    notes: "All docs updated: AGENTS.md Security section rewritten. All 4 skills updated (brain_connection, new_project, view_ops, commerce_ops). All 4 website docs updated (configuration.md, security-scope.md, deployment.md, contexttoken.md). ContextCore-fulldoc.md fully rewritten (Signing, Config sections). ContextShield-fulldoc.md and README.md updated (env vars, gRPC URL). contextunity-fulldoc.md recompiled. No legacy SECURITY_ENABLED, SIGNING_BACKEND, SIGNING_SHARED_SECRET, SECURITY_ENFORCEMENT references remain in active code/docs."
-isProject: false
----
-
-# Per-Project Signing & Token Isolation
-
-**Related Plans:**
-- [Unified Project Manifest](file:///home/oleksii/Projects/contextunity/plans/unified_project_manifest_66253c21.plan.md)
-- [Core/Shield Split (done)](file:///home/oleksii/Projects/contextunity/plans/shield/done/core_shield_split.md)
-
----
-
-### Cross-Plan Dependencies
-
-| This plan's phase | Depends on (Manifest plan) | Nature |
-|---|---|---|
-| Phase 7: Project migration | Manifest Phase 5 (CONTEXTMED pilot) | Same `.env`, bootstrap files |
-| Phase 7: Project migration | Manifest Phase 6 (PinkPony/Tagrai) | Same files, must coordinate |
-
-| Manifest plan's phase | Depends on (this plan) | Nature |
-|---|---|---|
-| Manifest Phase 5: CONTEXTMED pilot | This plan Phases 1-4 | CONTEXTMED needs per-project signing before bootstrap |
-
-**Execution order:** This plan Phases 1-4 → Manifest Phase 5 → This plan Phase 7 + Manifest Phase 6
-
----
-
-## 1. Problem & Goal
-
-### Current State — God Key
-
-One `SIGNING_SHARED_SECRET` shared by all projects and services.
-Anyone with this secret can forge tokens for any `tenant_id`.
-Projects self-declare permissions (no enforcement of what they claim).
-
-### Target State — Per-Project Isolation, Policy-Controlled Permissions
-
-| Mode | Env var | Signing | Permissions | Deps |
-|---|---|---|---|---|
-| **Open Source** | `CU_PROJECT_SECRET` | HMAC (local, stdlib) | Self-declared by project | None |
-| **Enterprise** | `CU_SHIELD_GRPC_URL` | Ed25519 (Shield signs) | **Shield policy controls** | None |
-| Both set | ← Enterprise wins | ← Shield signs | ← Shield policy | None |
-| Neither | ❌ Startup error | — | — | — |
-
-**Removed:** `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`,
-`SIGNING_SHARED_SECRET`, `CU_ROUTER_TOKEN`, `UnsignedBackend`,
-`EnforcementMode`, `TokenValidationInterceptor`.
-
-**Security always enforced** — no `off`/`warn` modes. Invalid token = `PERMISSION_DENIED`.
-Use `REDIS_SECRET_KEY=false` for dev Redis, but signing is always mandatory.
-
----
-
-## 2. Architectural Decisions
-
-### AD-1: Composite `kid`
-
-Wire format: `kid.payload_b64.signature_b64`
-
-**New kid format:** `{project_id}:{key_version}`
-
-Example: `contextmed:hmac-001.eyJ0b2tlbi...Qg==.sig_b64`
-
-Router verification:
-1. Split by `.` → extract kid `"contextmed:hmac-001"`.
-2. Split kid by `:` → `project_id="contextmed"`, `key_version="hmac-001"`.
-3. Lookup project key from Redis (decrypted with `REDIS_SECRET_KEY`).
-4. Verify signature with project-specific backend.
-5. Only then decode payload.
-
-### AD-2: SSH-pattern Key Binding
-
-1. First `RegisterManifest` → Router stores project's key material in Redis.
-2. Subsequent `RegisterManifest` for same project_id → must match stored key.
-3. Different → REJECTED.
-4. Reset: `python -m ContextCore.cli.rotate <project_id>` (admin).
-
-### AD-3: Redis Encryption + Integrity Protection
-
-All project keys stored in Redis via `discovery.py`.
-Encrypted at rest with `REDIS_SECRET_KEY` using encrypt-then-MAC.
-
-```
-REDIS_SECRET_KEY=false             # ← No encryption (dev/testing) + WARNING
-REDIS_SECRET_KEY=<32 bytes b64>    # ← Encrypt + integrity-protect
-```
-
-**Behavior:**
-- `REDIS_SECRET_KEY=false` or not set / empty → plaintext storage + log WARNING
-- `REDIS_SECRET_KEY=<base64 key>` → encrypt + MAC sensitive fields
-
-> **Note:** Encrypt-then-MAC is standard cryptographic practice. The MAC tag
-> provides integrity verification — `_decrypt()` rejects tampered values
-> before attempting decryption.
-
-Encryption: HMAC counter-mode keystream + encrypt-then-MAC (stdlib-only, zero deps):
-```python
-_REDIS_SECRET_KEY = os.environ.get("REDIS_SECRET_KEY", "")
-_ENCRYPTION_DISABLED = _REDIS_SECRET_KEY.lower() == "false"
-
-def _should_encrypt() -> bool:
-    return bool(_REDIS_SECRET_KEY) and not _ENCRYPTION_DISABLED
-
-def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
-    """HMAC counter-mode keystream — supports arbitrary length.
-    Each 32-byte block = HMAC(key, nonce || counter)."""
-    stream = b""
-    ctr = 0
-    while len(stream) < length:
-        stream += hmac.new(key, nonce + ctr.to_bytes(4, "big"), hashlib.sha256).digest()
-        ctr += 1
-    return stream[:length]
-
-def _encrypt(plaintext: str) -> str:
-    if not _should_encrypt():
-        return plaintext
-    key = base64.b64decode(_REDIS_SECRET_KEY)
-    nonce = os.urandom(16)
-    data = plaintext.encode()
-
-    # Derive separate keys for encryption and MAC
-    enc_key = hmac.new(key, b"encrypt" + nonce, hashlib.sha256).digest()
-    mac_key = hmac.new(key, b"mac" + nonce, hashlib.sha256).digest()
-
-    # Encrypt
-    ks = _keystream(enc_key, nonce, len(data))
-    ct = bytes(a ^ b for a, b in zip(data, ks))
-
-    # MAC over nonce + ciphertext (encrypt-then-MAC)
-    tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
-
-    return "enc:" + base64.b64encode(nonce + ct + tag).decode()
-
-def _decrypt(ciphertext: str) -> str:
-    if not ciphertext.startswith("enc:"):
-        return ciphertext  # Plaintext (dev or legacy)
-    key = base64.b64decode(_REDIS_SECRET_KEY)
-    raw = base64.b64decode(ciphertext[4:])
-    nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
-
-    # Verify MAC FIRST (before decryption)
-    mac_key = hmac.new(key, b"mac" + nonce, hashlib.sha256).digest()
-    expected_tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
-    if not hmac.compare_digest(tag, expected_tag):
-        raise ValueError(
-            "Redis integrity check failed — stored value was tampered. "
-            "Project key binding may be compromised."
-        )
-
-    # Decrypt only after MAC verification passes
-    enc_key = hmac.new(key, b"encrypt" + nonce, hashlib.sha256).digest()
-    ks = _keystream(enc_key, nonce, len(ct))
-    return bytes(a ^ b for a, b in zip(ct, ks)).decode()
-```
-
-**Startup log:**
-```python
-if _should_encrypt():
-    logger.info("Redis encryption + integrity protection enabled")
-else:
-    logger.warning(
-        "REDIS_SECRET_KEY not set (or 'false'). Project secrets stored UNENCRYPTED in Redis. "
-        "Set REDIS_SECRET_KEY=<base64 key> for production use."
-    )
-```
-
-### AD-4: Registration RPCs — Verification Without Per-Project Interceptor
-
-Registration RPCs (`RegisterManifest`, `RegisterTools`, `DeregisterTools`)
-bypass the **standard per-project interceptor** (which looks up project keys
-from Redis). This is necessary because during first registration the project
-key is not yet stored.
-
-However, registration RPCs are **NOT unverified**. Token claims used for
-security decisions (tenant binding, permissions, ownership) must be
-cryptographically verified before being trusted.
-
-**First registration (project key not yet in Redis):**
-
-- **HMAC mode:** Registration bundle includes `project_secret`. Router uses
-  this secret to verify the token signature embedded in gRPC metadata
-  **during the registration RPC itself**. If verification passes, Router
-  stores the secret in Redis for future use.
-- **Enterprise mode:** Token is already signed by Shield (Ed25519). Router
-  fetches Shield's public key via `GetProjectPublicKey()` and verifies
-  the token before processing registration claims.
-
-**Subsequent registration (project key already in Redis):**
-
-- Standard per-project verification: Router loads the stored key from Redis,
-  verifies token signature, then processes registration.
-- SSH-pattern binding: key material must match what's stored.
-
-**Hard rule:** 
-1. `parse_token_string()` must NEVER be used for security decisions (interceptors, registration, permission checks). It is strictly for unsafe/descriptive parsing (e.g., logging or error messages).
-2. The registration handler, interceptor, and any authorization logic must use `verify_token_string()` or `extract_and_verify_token_from_grpc_metadata(...)`.
-
-**New API additions:**
-- `verify_token_string(token_str, verifier_key) -> ContextToken`
-- `extract_and_verify_token_from_grpc_metadata(context, verifier_key) -> ContextToken`
-
-This ensures that:
-- Extracting the token also enforces verification in one step.
-- Registration RPCs can bypass the standard service interceptor, but they CANNOT bypass the cryptographic verification of the bootstrap identity.
-
-> **Design note: chicken-and-egg problem.** During first registration,
-> Router cannot do standard per-project verification because the key isn't
-> stored yet. The solution is to verify using credentials that arrive WITH
-> the registration request (bundle secret or Shield token), not to skip
-> verification entirely. This preserves the SSH-pattern trust model while
-> ensuring no unverified claims reach authorization logic.
-
-### AD-5: Two Signing Models
-
-#### Open Source — HMAC (Project Signs Locally)
-
-```
-.env: CU_PROJECT_SECRET=<32 bytes base64>
-Deps: none (stdlib)
-
-1. SDK reads CU_PROJECT_SECRET → HmacBackend(project_secret=...)
-2. SDK creates ContextToken → signs locally → composite kid
-3. Every gRPC call: signed token in metadata
-4. Router: reads HMAC secret from Redis → verifies
-
-Project self-declares permissions in token. Router enforces via
-rpc_permission_map. If token claims unauthorized permission → REJECTED.
-```
-
-#### Enterprise — Shield Session Token (Shield Signs, Controls Permissions)
-
-```
-.env: 
-  CU_PROJECT_SECRET=<32 bytes base64>           # Used as bootstrap secret
-  CU_SHIELD_GRPC_URL=shield.internal:50054  # Triggers Shield flow
-Deps: none (!)
-
-1. SDK detects CU_SHIELD_GRPC_URL & CU_PROJECT_SECRET → Enterprise mode
-2. SDK → Shield gRPC: IssueSessionToken(project_id)
-   - Authenticated using HMAC(CU_PROJECT_SECRET)
-3. Shield:
-   a. Verifies HMAC against Redis/KMS project_secret
-   b. Looks up project policy (permissions, tenants, TTL)
-   c. Creates ContextToken with POLICY-controlled fields
-   d. Signs with Ed25519 private key from PKI
-   e. Returns signed token STRING
-4. SDK caches the TOKEN STRING
-5. Every gRPC call: 
-   - AuthMetadataPlugin checks token expiration (Lazy Refresh)
-   - If TTL < 5 mins → synchronously calls IssueSessionToken for a new token
-   - Attaches cached/new session token in metadata
-6. Router: reads Ed25519 public key from Redis → verifies
-
-Project does NOT decide permissions. Shield policy decides.
-Authentication to Shield is strictly zero-trust via HMAC bootstrap secret.
-Lazy Refresh guarantees fork-safety (works securely in Gunicorn/Uvicorn pre-fork).
-```
-
-**What's in project memory:**
-- HMAC: `CU_PROJECT_SECRET` (used for local token signing)
-- Enterprise: `CU_PROJECT_SECRET` (used ONLY for Shield authentication/token refresh)
-  + cached session token string
-
-**What's in Router/service memory (per project):**
-- HMAC: project HMAC secret (for token verification)
-- Enterprise: Ed25519 public key ONLY (for token verification).
-  Bootstrap secret **never** crosses into Router.
-
-> **Trust boundaries (Enterprise):**
-> `Project ↔ Shield` = bootstrap HMAC secret.
-> `Shield → Project` = signed Ed25519 session token.
-> `Project → Router/Brain/Worker` = session token in Bearer header.
-> `Router/Brain/Worker` = public-key verification only, zero secrets.
-
-### AD-6: Shield Policy Store
-
-Shield maintains per-project policies in its encrypted database.
-
-#### Policy Structure
-```json
-{
-  "project_id": "contextmed",
-  "project_secret": "<32 bytes base64>",
-  "keypair": {
-    "private_key_b64": "...",
-    "public_key_b64": "...",
-    "algorithm": "ed25519",
-    "kid": "ed25519-001",
-    "created_at": "2026-03-17T19:00:00Z"
-  },
-  "policy": {
-    "permissions": [
-      "tools:register", "tools:execute",
-      "dispatch:execute", "dispatch:stream",
-      "brain:read", "brain:write"
-    ],
-    "allowed_tenants": ["contextmed"],
-    "session_ttl": 3600,
-    "max_ttl": 86400
-  }
-}
-```
-
-#### How Permissions Are Determined
-
-**Step 1: Manifest-driven defaults.**
-`shield keygen <project_id>` creates a policy with ALL common permissions:
-
-| Service used | Default permissions derived |
-|---|---|
-| Router (tools) | `tools:register`, `tools:execute` |
-| Router (graph) | `dispatch:execute`, `dispatch:stream` |
-| Brain | `brain:read`, `brain:write` |
-| Worker | `worker:submit`, `worker:status` |
-| Commerce | `commerce:read`, `commerce:write` |
-
-**Step 2: Admin customization (optional).**
-```bash
-shield keygen contextmed                                # auto-generates both Ed25519 AND new HMAC secret
-shield keygen contextmed --secret <existing_secret>     # bind existing OpenSource HMAC secret to Enterprise policy
-shield policy set contextmed --ttl 28800                # override TTL (8h)
-shield policy set contextmed --deny brain:write         # restrict: brain read-only
-shield policy set contextmed --deny commerce:*          # no commerce access
-shield policy set contextmed --only tools:register,dispatch:execute  # whitelist
-shield policy show contextmed                           # view current policy
-```
-
-**Step 3: Request-time enforcement.**
-`IssueSessionToken(project_id)` → Shield creates token with ONLY
-policy-allowed permissions. Project CANNOT escalate.
-
-#### Shield Storage
-
-Shield's encrypted database (`SHIELD_DB_PATH`, default: `shield.db`):
-- **Format:** SQLite + Fernet symmetric encryption (`cryptography`)
-- **Master key:** `SHIELD_MASTER_KEY` env var (32 bytes base64)
-- **Tables:**
-  - `project_keys`: project_id, project_secret (HMAC), encrypted keypair, algorithm, kid, created_at
-  - `project_policies`: project_id, permissions JSON, allowed_tenants JSON,
-    session_ttl, max_ttl, updated_at
-  - `revoked_tokens`: token_id, revoked_at, reason
-  - `audit_log`: project_id, action, details, timestamp
-- **Enterprise:** KMS-backed (SHIELD_MASTER_KEY from cloud KMS)
-
-### AD-7: Key Flow — No Manual Key Management
-
-**No public key in manifest. No private key in project `.env`.**
-Shield is the PKI. Keys flow automatically.
-
-#### HMAC Flow (Open Source)
-```
-1. Admin: python -m ContextCore.cli.mint hmac → CU_PROJECT_SECRET
-2. Add to project .env → done.
-3. Project signs locally. Router reads secret from Redis.
-```
-
-#### Ed25519 Flow (Enterprise)
-```
-1. Admin: shield keygen contextmed
-   → keypair + policy stored in Shield DB (encrypted)
-2. Admin: add CU_SHIELD_GRPC_URL to project .env → done.
-3. Project startup: SDK → Shield: IssueSessionToken → gets signed token
-4. Router: → Shield: GetProjectPublicKey → stores pubkey in Redis
-5. Everything automatic. No keys in env, no pubkeys in manifest.
-```
-
-### AD-8: Public Key Rotation (kid versioning)
-
-When Shield rotates an Ed25519 key, Router automatically picks up the
-new public key — zero downtime, zero manual steps.
-
-**Flow:**
-```
-BEFORE ROTATION:
-  Shield DB:    contextmed → kid: ed25519-001, keypair_v1
-  Redis:        contextmed → public_key: v1, public_key_kid: ed25519-001
-  Project:      session token signed with v1, kid: "contextmed:ed25519-001"
-  Router:       verifies with v1 ✅
-
-ADMIN: shield rotate contextmed
-  Shield DB:    contextmed → kid: ed25519-002, keypair_v2 (v1 archived)
-
-BETWEEN (old session tokens still valid until TTL expiry):
-  Project:      old token, kid: "contextmed:ed25519-001"
-  Router:       Redis has v1 → verifies ✅ (old key not compromised)
-
-SESSION TOKEN REFRESHES (or project restart):
-  Project → Shield: IssueSessionToken("contextmed")
-  Shield:  signs with v2 → kid: "contextmed:ed25519-002"
-  Project → Router: request with kid "contextmed:ed25519-002"
-
-ROUTER INTERCEPTOR:
-  1. kid = "contextmed:ed25519-002"
-  2. Redis: stored kid = "ed25519-001" ← MISMATCH
-  3. Ask Shield: GetProjectPublicKey("contextmed") → public_key_v2, kid: "002"
-  4. Update Redis: contextmed → public_key: v2, kid: "ed25519-002"
-  5. Verify with v2 → ✅
-
-ALL SUBSEQUENT REQUESTS:
-  Redis has v2 → verify instantly ✅
-```
-
-**Redis data structure with kid tracking:**
-```json
-{
-  "project_id": "contextmed",
-  "owner_tenant": "contextmed",
-  "project_secret": "enc:...",
-  "public_key_b64": "base64-pubkey...",
-  "public_key_kid": "ed25519-001"
-}
-```
-
-### AD-9: Bundle Hash Idempotency
-
-SDK generates `sha256(bundle)` and includes in `RegisterManifest` payload.
-Router's `_check_manifest_hash()` already implemented. If match → skip
-re-registration. Near-instant reconnects after Router restart.
-
-### AD-10: Core vs Shield — Final Boundary
-
-| Concern | `ContextCore` (Open Source) | `ContextShield` (Enterprise) |
-|---------|---------------------------|------------------------------|
-| HMAC sign/verify (per-project) | ✅ (stdlib) | N/A |
-| Ed25519 sign | ❌ | ✅ Shield signs session tokens |
-| Ed25519 verify | ✅ All services via shared interceptor | ✅ Shield issues, all services verify |
-| Key generation | ❌ | ✅ `shield keygen` |
-| Key storage (HMAC) | Redis (optionally encrypted) | N/A |
-| Key storage (Ed25519) | N/A | Shield DB (Fernet) |
-| Permission control | Self-declared | ✅ Shield policy |
-| Session tokens | ❌ | ✅ `IssueSessionToken` |
-| Token revocation | ❌ | ✅ Blocklists |
-| Key rotation (HMAC) | `mint rotate` | N/A |
-| Key rotation (Ed25519) | N/A | ✅ `shield rotate` (+ kid auto-update) |
-| KMS/HSM | ❌ | ✅ Cloud KMS |
-
-**Zero crypto libraries in core. Zero crypto libraries in project.**
-
-### AD-11: Restart Scenarios
-
-**Router restart:** Redis has keys → SDK reconnect → hash check → instant.
-**Project restart:** Bootstrap → SSH-pattern validates → session token refreshed.
-**Both restart:** Redis alive → order doesn't matter.
-**Multiple Routers:** Redis = shared state.
-
-**Redis data loss (Open Source):** Projects must re-register. Redis AOF persistence
-is **REQUIRED** in production to prevent binding loss. If Redis is cold, registration
-works as initial bootstrap — same SSH-pattern trust on first registration.
-
-**Redis data loss (Enterprise):** Router re-fetches public keys from Shield via
-`GetProjectPublicKey`. No security impact — Shield DB is the authoritative store.
-
-> **Design note: why Redis is the binding store in Open Source mode.**
-> Adding a separate persistent store (SQLite/PostgreSQL) to Router would
-> complicate multi-Router sync (each instance would need its own DB or a
-> shared RDBMS dependency). The "first registration trust after data loss"
-> scenario requires both Redis data loss AND an attacker with internal
-> network access racing to register before the real project — an extremely
-> unlikely combination in typical deployments where Router gRPC is not
-> publicly exposed. For deployments that need stronger guarantees,
-> Enterprise mode with Shield provides a dedicated authoritative key store.
-> Redis AOF persistence eliminates this concern operationally.
-
-### AD-12: Security Always Enforced — No Toggle
-
-**Removed:** `SECURITY_ENFORCEMENT` env var, `EnforcementMode` enum,
-`TokenValidationInterceptor` legacy class.
-
-Security is **always enforced**. Every gRPC request must carry a signed token
-(HMAC or Shield session token). Invalid or missing token → `PERMISSION_DENIED`.
-
-There is no `off`, `warn`, or `enforce` mode. The only exception is
-registration RPCs (AD-4) which bypass per-project verification for
-first-time registration.
-
-During migration from old God Key model:
-1. Deploy new Router with per-project verification
-2. Migrate projects one by one (`CU_PROJECT_SECRET` or Shield)
-3. Each project works immediately after `.env` update
-4. No grace period needed — old unsigned tokens will fail, but each
-   project only needs to restart with the new signing config
-
-### AD-13: Enterprise Session Tokens Are Platform-Wide
-
-Shield-issued Ed25519 session tokens are valid across **all** direct
-project-to-service gRPC boundaries, not only Router.
-
-All services that accept project-originated calls must verify both:
-- HMAC project tokens (Open Source mode)
-- Shield-issued Ed25519 session tokens (Enterprise mode)
-
-`ServicePermissionInterceptor` in `ContextCore` handles both token families.
-All services pass `shield_url` to the interceptor constructor when enterprise
-mode is configured — Router, Brain, Worker, Commerce, Zero alike.
-
-> **Design note:** Making Router the sole enterprise-aware gateway would create
-> an artificial bottleneck and contradict the manifest architecture where
-> `services.brain.enabled`, `services.worker.enabled` etc. are first-class
-> service bindings. Projects must be able to call Brain/Worker directly with
-# CU_SHIELD_GRPC_URL=localhost:50054
-```
-
-**`cu-projects/contextpm/example.env`:**
-ADD same block. REMOVE: `CU_SHIELD_URL` (legacy naming).
-
----
-
-### Phase 7: Project Migrations
-
-#### 7.1 CONTEXTMED (`cu-projects/contextmed`)
-
-**`example.env`:** ADD `CU_PROJECT_SECRET`, docs for Enterprise.
-**`src/chat/router_client.py`:** Update standalone clients to pass `backend=get_signing_backend(...)`.
-**Bootstrap:** Uses `register_and_start()` (via manifest plan Phase 5) — already handles auth.
-**Ansible `env.j2`:** ADD `CU_PROJECT_SECRET`.
-
-#### 7.2 ContextPM (`cu-projects/contextpm`)
-
-**`example.env`:** ADD `CU_PROJECT_SECRET`. REMOVE `CU_SHIELD_URL`.
-**Bootstrap:** Ensure it invokes `.sdk.bootstrap` methods correctly with `get_signing_backend()`.
-**`src/contextplanesync/main.py`:** Update to pass `backend`.
-
-#### 7.3 Traverse (`cu-projects/traverse`)
-
-**Env changes:**
-- ADD `CU_PROJECT_SECRET` to `.env` and `.env.example`
-- ADD `CU_SHIELD_GRPC_URL` (commented, for Enterprise)
-- REMOVE any `SIGNING_SHARED_SECRET` or `CU_ROUTER_TOKEN` refs
-
-**Bootstrap changes:**
-- Commerce `pim/apps.py` calls `register_and_start()` at startup —
-  update to use `get_signing_backend()` for signed token flow
-- `src/mcp/stream_executor.py` — ensure BiDi stream auth uses new backend
-
-**Direct service client changes:**
-- Any direct Brain/Worker/Router calls from harvest/sync code → signed token
-- `connectors/sync_products.py` → verify token propagation
-
-**Ansible:** ADD `CU_PROJECT_SECRET` to `env.j2` template.
-
-#### 7.4 PinkPony (`cu-projects/pinkpony`)
-
-**Env changes:**
-- ADD `CU_PROJECT_SECRET` to `.env.example`
-- ADD `CU_SHIELD_GRPC_URL` (commented)
-
-**Bootstrap changes:**
-- `src/pinkpony/core/router.py` — uses `get_signing_backend()` for registration
-- `src/pinkpony/core/parallel_reporters.py` — deep Router internal imports
-  (8 touchpoints); these don't directly affect security migration but will
-  fail if interceptor starts rejecting unsigned traffic
-
-**Note:** PinkPony's embedded Router pattern means security migration is
-entangled with the broader service boundary migration (manifest plan Phase 6).
-Security env changes are simple; the hard migration is structural.
-
-#### 7.5 Tagrai (`cu-projects/tagrai`)
-
-**Env changes:**
-- ADD `CU_PROJECT_SECRET` to `.env`
-- ADD `CU_SHIELD_GRPC_URL` (commented)
-- REMOVE all legacy `SIGNING_*` / `SECURITY_*` env vars
-
-**Bootstrap changes:**
-- `apps/api/src/main.py` — uses `Config.load()` and `set_core_config()`
-  which embed Router internals directly; update to use `get_signing_backend()`
-- All gRPC/service calls from 25+ files with `from ContextRouter` imports
-  technically go through the embedded Router in-process, so token signing
-  is handled internally. But once Tagrai migrates to service-based Router
-  (manifest plan Phase 6), every call will need signed tokens.
-
-**Note:** Like PinkPony, Tagrai's security migration is simple for env/config
-but structurally entangled with the embedded Router removal in the manifest plan.
-
-#### 7.6 HTTP Token Propagation (all projects)
-
-`create_http_headers_with_token()` currently uses `token.token_id` (L220-221
-in `token_utils.py`), not the serialized signed token string. This must be
-updated for projects that use HTTP between services:
-
-```diff
--headers["Authorization"] = f"Bearer {token.token_id}"
--headers[HTTP_TOKEN_HEADER] = token.token_id
-+token_str = serialize_token(token, backend=backend)
-+headers["Authorization"] = f"Bearer {token_str}"
-+headers[HTTP_TOKEN_HEADER] = token_str
-```
-
-**Files to check across all projects:**
-- Django middleware that reads/writes auth tokens
-- REST API clients calling ContextUnity services over HTTP
-- Telegram bot webhooks → must propagate signed tokens to Router
-- Django session-stored tokens → store serialized signed token string
-
----
-
-### Phase 8: Tests
-
-**Core:**
-- `test_auto_detect_hmac`: CU_PROJECT_SECRET → HmacBackend.
-- `test_auto_detect_shield`: CU_SHIELD_GRPC_URL → SessionTokenBackend.
-- `test_auto_detect_none`: Neither → RuntimeError.
-- `test_hmac_per_project_isolation`: A signs → B verify → FAIL.
-- `test_composite_kid_roundtrip`: Sign → extract kid → verify project_id.
-- `test_session_token_backend`: Pre-signed token returned.
-- `test_bundle_hash_idempotency`: Same hash → skip re-registration.
-- `test_redis_encryption_false`: REDIS_SECRET_KEY=false → plaintext + WARNING.
-- `test_redis_encryption_missing`: Not set → plaintext + WARNING.
-- `test_redis_encryption_enabled`: Key set → encrypted, `enc:` prefix.
-- `test_redis_encryption_long_value`: >32 byte value encrypts fully (counter mode).
-
-**Router:**
-- `test_first_registration_stores_key`.
-- `test_ssh_pattern_binding`: Different key → REJECTED.
-- `test_key_rotation_hmac`: `mint rotate` → re-register → OK.
-- `test_cross_tenant_rejection`.
-- `test_redis_encrypted_storage`.
-- `test_router_fetches_pubkey_from_shield`.
-- `test_kid_mismatch_auto_refresh`: Rotated key → Router auto-fetches new pubkey.
-
-**Shield:**
-- `test_issue_session_token`: Returns signed token with policy perms.
-- `test_policy_permissions_enforced`: Token has ONLY policy perms.
-- `test_policy_deny`: Denied perm absent from token.
-- `test_get_project_public_key`.
-- `test_rotate_project_key`: New kid, old invalid.
-- `test_session_token_ttl`: Token expires after TTL.
-- `test_audit_log`: All operations logged.
-
-**Architecture conformance:**
-- REMOVE tests for: `SIGNING_BACKEND`, `SECURITY_ENABLED`, `SECURITY_ENFORCEMENT`,
-  `UnsignedBackend`, `EnforcementMode`, `TokenValidationInterceptor`.
-- ADD: no `UnsignedBackend` imports anywhere in codebase.
-- ADD: no `EnforcementMode` imports anywhere in codebase.
-- ADD: no `SECURITY_ENFORCEMENT` env var in any Ansible template.
-
----
-
-### Phase 9: Documentation Sweep
-
-Every file below must be updated to reflect the new security model.
-
-#### 9.1 Service fulldocs (3 files)
-
-**`packages/core/ContextCore-fulldoc.md`:**
-- L62: `signing.py` description → remove `UnsignedBackend`, add `SessionTokenBackend`
-- L300: backends list → remove `UnsignedBackend`, add session token model
-- L303: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
-- L310: example command → update signing backend env vars
-- L479-480: env var table → remove `SECURITY_ENABLED`, `SIGNING_BACKEND`, add new vars
-- L580: file summary → update `signing.py` description
-
-**`services/shield/ContextShield-fulldoc.md`:**
-- L224: `CU_SHIELD_SIGNING_BACKEND` → REMOVE
-- ADD: PKI endpoints, policy store, session tokens, DB schema, CLI
-- ADD: Explicit documentation for `IssueSessionToken` requiring `CU_PROJECT_SECRET` HMAC validation (Zero-Trust binding).
-
-**`docs/contextunity-fulldoc.md`:**
-- L1382: signing.py description → update
-- L1610: `UnsignedBackend` → remove
-- L1613: `SIGNING_BACKEND=hmac` → `CU_PROJECT_SECRET`
-- L1775-1776: env table → replace `SECURITY_ENABLED`, `SIGNING_BACKEND`
-- L1869: file table → update
-- L3508: Shield env vars → update
-
-#### 9.2 Website docs (Structural Rewrite)
-
-**CRITICAL REQUIREMENT:** The entire website documentation (`docs/website/`) MUST be systematically
-reviewed and **restructured** to reflect the new realities of the ContextUnity ecosystem. The 
-previous model of "global security toggles" and "unsigned backends" is obsolete. The new 
-documentation must prominently feature the **HMAC (Open Source) vs Enterprise (Shield)** 
-dichotomy as the core architectural paradigm.
-
-**`docs/website/src/content/docs/core/security.md`:**
-- **COMPLETE REWRITE REQUIRED:** Restructure to explain the new dual-model security.
-- L111: `UnsignedBackend` import → remove
-- L129: backends table → rewrite (HMAC + Shield Session Token)
-- ADD: auto-detect, `REDIS_SECRET_KEY` behavior (encrypted vs plaintext)
-- ADD: Documentation on HMAC-backed Shield Authentication (Zero-Trust).
-- ADD: Instructions on migrating from Open-Source (HMAC) to Enterprise (Shield) using `shield keygen <project_id> --secret <existing_secret>`.
-
-**`docs/website/src/content/docs/core/security-scope.md`:**
-- L16: shared secret description → per-project
-- L23: "Router assumes any service possessing..." → per-project verification
-
-**`docs/website/src/content/docs/core/configuration.md`:**
-- L33: `SECURITY_ENABLED` → remove
-- L34: `SIGNING_BACKEND` → remove
-- L40: `SIGNING_SHARED_SECRET` → remove
-- ADD: `CU_PROJECT_SECRET`, `REDIS_SECRET_KEY`, `CU_SHIELD_GRPC_URL`
-
-**`docs/website/src/content/docs/concepts/contexttoken.md`:**
-- L143-146: backends table → rewrite (HMAC + Shield Session Token)
-- L149: `SECURITY_ENABLED=false` → remove (security always on)
-- REMOVE: any `SECURITY_ENFORCEMENT` refs
-
-**`docs/website/src/content/docs/infra/deployment.md`:**
-- L15: `SECURITY_ENABLED=false` → remove, explain dev vs prod
-- L22: `SECURITY_ENABLED=true` → security always on, explain enforcement modes
-- ADD: `REDIS_SECRET_KEY=false` for dev
-- ADD: `CU_PROJECT_SECRET` for projects
-- REMOVE: any `SECURITY_ENFORCEMENT` refs
-
-#### 9.3 Service READMEs (2 files)
-
-**`packages/core/README.md`:**
-- L57: `signing.py` → update description (remove UnsignedBackend)
-
-**`services/brain/README.md`:**
-- L241: `UnsignedBackend` → remove ref
-
-**`services/shield/README.md`:**
-- L175: `SECURITY_ENABLED` → remove
-- L176: `SECURITY_SIGNING_BACKEND` → remove
-- ADD: `SHIELD_MASTER_KEY`, `SHIELD_DB_PATH`, PKI endpoints
-
-#### 9.4 Root AGENTS.md
-
-**L79:** Remove `SIGNING_BACKEND` from managed settings list.
-**L87-91 area:** Rewrite signing description:
-```markdown
-- **SigningBackend** — auto-detected from env:
-  - `CU_PROJECT_SECRET` → HmacBackend (Open Source, stdlib)
-  - `CU_SHIELD_GRPC_URL` → Session Token (Enterprise, Shield-signed,
-    permissions controlled by Shield policy)
-- **Permissions:** Open Source = self-declared. Enterprise = Shield policy.
-- Security always on. No `UnsignedBackend`. No `SIGNING_BACKEND`. No `SECURITY_ENFORCEMENT`.
-```
-
-#### 9.5 Agent skills (3 files)
-
-**`.agent/skills/security_model/SKILL.md`:**
-Full rewrite. New model: auto-detect, session tokens, policy, Redis encryption,
-kid versioning, rotation, restart scenarios.
-
-**`.agent/skills/new_project/SKILL.md`:**
-Add bootstrap guides:
-
-```markdown
-## Security Setup
-
-### HMAC (Open Source) — 2 steps:
-1. `python -m ContextCore.cli.mint hmac`
-2. Add `CU_PROJECT_SECRET=<generated>` to .env
-
-### Enterprise (Shield) — 2 steps:
-1. `shield keygen <project_id>`
-2. Add `CU_SHIELD_GRPC_URL=<shield url>` to .env
-
-### Development (no encryption):
-Add `REDIS_SECRET_KEY=false` to service .env files.
-```
-
-**`.agent/skills/ContextCore/SKILL.md`:**
-Remove UnsignedBackend refs. Add SessionTokenBackend.
-
-**`.agent/skills/service_contracts/SKILL.md`:**
-Remove UnsignedBackend refs.
-
-#### 9.6 Shield README & skill
-
-ADD PKI, policy store, session tokens, CLI, DB schema, deployment.
-
-#### 9.7 Related plans (cross-reference)
-
-**`plans/shield/done/core_shield_split.md`:** Add cross-ref to this plan.
-**`plans/shield/done/high_kms_hsm_signing_rotation.md` (L40):**
-Note: `SIGNING_BACKEND=kms|local` superseded by Shield PKI.
-**`plans/router/done/high_ContextRouter_rag_security.md` (L75):**
-Note: `CU_ROUTER_SIGNING_BACKEND=kms|local` superseded.
-
----
-
-## 4. Removals Checklist
-
-| What | Where | Action |
-|------|-------|--------|
-| `UnsignedBackend` class | `signing.py` | 🔴 DELETE |
-| `SigningBackend` protocol | `signing.py` | 🔴 REPLACE with `AuthBackend` |
-| `SigningBackendType` enum | `config.py` | 🔴 DELETE |
-| `SharedSecurityConfig` signing fields | `config.py` | 🔴 DELETE |
-| `SECURITY_ENABLED` | config, env, 6 Ansible j2, 5 website docs, 3 fulldocs, shield/brain README | 🔴 DELETE everywhere |
-| `SIGNING_BACKEND` | config, env, 4 Ansible j2, 3 website docs, 3 fulldocs, root AGENTS.md | 🔴 DELETE everywhere |
-| `SIGNING_SHARED_SECRET` | config, env, 4 Ansible j2, 3 website docs, 2 fulldocs | 🔴 DELETE everywhere |
-| `CU_ROUTER_TOKEN` | cli/mint.py, docs | 🔴 DELETE |
-| `_get_default_backend()` | token_utils.py | 🔴 DELETE |
-| `_default_backend` cache | token_utils.py | 🔴 DELETE |
-| `EnforcementMode.OFF` | interceptors.py | 🔴 DELETE |
-| `EnforcementMode` enum (entire) | interceptors.py | 🔴 DELETE |
-| `TokenValidationInterceptor` class | interceptors.py | 🔴 DELETE |
-| `SECURITY_ENFORCEMENT` env var | all Ansible j2 files, interceptors.py, docs | 🔴 DELETE |
-| `vault_signing_shared_secret` | Ansible vault | 🔴 DELETE |
-| `CU_SHIELD_URL` | contextpm example.env | 🔴 RENAME to CU_SHIELD_GRPC_URL |
-
-## 5. Additions Checklist
-
-| What | Where |
-|------|-------|
-| `CU_PROJECT_SECRET` env var | projects, SDK, 2 example.env, 1 Ansible j2, docs |
-| `REDIS_SECRET_KEY` env var (supports `false`) | 4 service Ansible j2, discovery.py, docs |
-| `SHIELD_MASTER_KEY` env var | shield Ansible j2, shield service, docs |
-| `SHIELD_DB_PATH` env var | shield Ansible j2, shield service |
-| `AuthBackend` protocol (replaces `SigningBackend`) | signing.py |
-| `SessionTokenBackend` class | signing.py (zero deps) |
-| `get_auth_metadata()` on `AuthBackend` protocol | signing.py |
-| `update_token()` on SessionTokenBackend | signing.py |
-| `shield_url` param on interceptor constructor | interceptors.py |
-| Composite kid format | signing.py, interceptors.py, docs |
-| `_keystream()` counter-mode | discovery.py |
-| `_encrypt()` / `_decrypt()` + false opt-out | discovery.py |
-| `mint rotate` CLI | cli/mint.py |
-| `get_project_key()` | discovery.py |
-| `update_project_public_key()` + kid tracking | discovery.py |
-| Bundle hash in SDK | bootstrap.py |
-| `public_key_kid` field | Redis project data (discovery.py) |
-| Kid mismatch → auto-fetch from Shield | interceptors.py |
-| Shield `IssueSessionToken` | shield.proto, shield service |
-| Shield `GetProjectPublicKey` | shield.proto, shield service |
-| Shield `RotateProjectKey` | shield.proto, shield service |
-| Shield `PolicyManager` | shield service |
-| Shield CLI `keygen/rotate/policy/revoke/cleanup-keys` | shield cli |
-| Shield DB (keys, policies, revoked, audit) | shield service |
-| Bootstrap guides (HMAC + Enterprise) | new_project skill, security skill |
-
-
-
-# ==========================================================================
-# FILE: docs/plans/_system/done/token-enforcement-plan.md
-# ==========================================================================
-
-# Token Enforcement & Unified Auth — Plan
-
-> [!WARNING]
-> **DEPRECATED (2026-04-01)**: The concepts of `EnforcementMode`, `SECURITY_ENFORCEMENT=off|warn`, and `UnsignedBackend` described in this plan were entirely **removed** by the subsequent [Asymmetric Security Isolation](security_asymmetric_isolation.plan.md) architecture. Security is now **always enforced** natively.
-> This document remains only as a historical artifact of when token validation was first introduced.
-
-**Date:** 2026-02-17 (updated: 2026-02-19)
-**Status:** ✅ Code complete — only deploy activation remaining
-**Complexity:** Critical
-**Blast Radius:** High (ALL services)
-
----
-
-## Context
-
-ContextUnity token enforcement is broken:
-- Interceptors exist but **don't actually validate** permissions (just log + pass through)
-- Some services have interceptors, some don't
-- Some clients send tokens, most don't
-- contextunity.core already has `TokenValidationInterceptor` and `TokenMetadataInterceptor` — nobody uses them
-- Zero was returning "0 entities masked" because the interceptor silently passed unauthenticated requests
-
-## Risks & Mitigations
-
-| Risk | Probability | Impact | Mitigation |
-|------|------------|--------|------------|
-| Deploying enforcement breaks production | High | Critical | `warn/enforce` toggle, gradual rollout |
-| Not all client-side calls found | Medium | High | grep audit + integration tests |
-| Token serialization format changes | Low | Critical | Tests, backward compat in deserialize |
-| Performance overhead from interceptor | Low | Medium | Token deserialization is fast (base64 JSON) |
-| Brain deploy blocks all existing clients | High | Critical | Deploy clients FIRST, then enforcement |
-
-
-
-# ==========================================================================
-# FILE: docs/plans/_system/done/unified_project_manifest.md
-# ==========================================================================
-
----
-name: Unified Project Manifest
-overview: Create a single canonical master-plan to unify the connection of external projects to ContextUnity through a transparent project-to-platform contract, stable runtime boundary in `ContextCore`/`ContextRouter`, updated role of `Workshop` as a future Integration Studio, and sequential migration of existing platform integrations.
-todos:
-  - id: verify-runtime-boundary
-    content: "Establish canonical runtime boundary: `ContextCore` contracts + `ContextRouter` registration/stream execution + tenant/project ownership"
-    status: done
-  - id: catalog-integration-patterns
-    content: Fix existing integration styles as input archetypes for the canonical project contract
-    status: done
-  - id: define-project-schema
-    content: Design `ContextUnityProject` schema and projection model for Router/Commerce/Worker/env/tasks without duplicating runtime semantics
-    status: done
-  - id: formalize-bidi-execution
-    content: Establish BiDi federated execution as a first-class project execution boundary via Router graphs
-    status: done
-  - id: router-extension-unification
-    content: Unify the conceptual model for `RegisterTools`, plugin manifests, dev overrides, and embedded Router usage around a single runtime contract
-    status: done
-  - id: reframe-workshop-role
-    content: Reformulate `ContextWorkshop` as an optional declarative/compiler layer and future Integration Studio on top of the canonical project contract
-    status: done
-  - id: move-second-wave-drift
-    content: Move or reclassify the next wave of drifting plans (`high_runtime_dispatcher_and_sandboxes`, `service-mesh-plan`) and add dependency notes in adjacent plans
-    status: done
-  - id: service-boundary-remediation
-    content: Create a backlog of architectural changes in `ContextCore`, `ContextRouter`, `ContextCommerce` to eliminate tenant/path/startup antipatterns
-    status: done
-  - id: publish-updated-integration-model
-    content: Update the master-plan and docs so that new project onboarding is explained through a single transparent contract without project-specific bootstrap
-    status: done
-    notes: "docs/projects.md updated to describe manifest-driven onboarding flow. CONTEXTMED migrated to ProjectBootstrapConfig.from_env() as reference. Post-migration cleanup note updated."
-  - id: target-schema-spec
-    content: Document a separate `v1alpha Target Schema spec` with allowed sections, enums, validation rules, and semantic constraints
-    status: done
-  - id: migration-overlay-spec
-    content: Document a separate `Migration Overlay` format for existing projects without mixing it with the stable ContextUnity contract
-    status: done
-  - id: project-overlay-mapping
-    content: Run existing projects through `Target Schema + Migration Overlay` and document exact gaps
-    status: done
-    notes: "CONTEXTMED: fully manifest-driven (March 2026). CU_TENANT_ID eliminated globally — replaced with ContextCore.sdk.identity.get_tenant_id() sourced from manifest project.tenant. ProjectBootstrapConfig.from_env() bootstrap, 11 legacy settings removed. Traverse: commerce-overlay archetype, path coupling + env-driven gaps identified (4 gaps). PinkPony: embedded-router with 8 direct ContextRouter imports + direct Temporal bypass (4 gaps). Tagrai: deep-embedded-router with 25+ internal imports (4 gaps). All overlays documented in plan."
-  - id: bidi-spec
-    content: Extract `BiDi federated execution` into a separate mini-spec as a first-class execution boundary for project-owned tools
-    status: done
-  - id: worker-adoption-spec
-    content: Establish the `Worker adoption model` as a maturity ladder (`disabled`, `trigger-only`, `durable-orchestrator`) with contract semantics
-    status: done
-  - id: workshop-refresh
-    content: Rethink `Workshop` only after stabilizing schema, migration overlay, BiDi spec, and Worker model
-    status: done
-  - id: project-migration-sequence
-    content: Detail the sequential migration of existing integrations with reasons for this order
-    status: done
-  - id: code-verified-current-state
-    content: Document the code-verified current state of each project integration
-    status: done
-  - id: graph-template-registry
-    content: Establish the graph template registry model (hardcoded templates in registration.py) and reflect it in the schema
-    status: done
-  - id: brain-embedding-contract
-    content: Expand the brain section of the schema — embedding model (Brain-level), KG capabilities, retention policy
-    status: done
-  - id: shield-zero-contracts
-    content: Add shield/zero contract blocks (secret resolution, PII pipeline) instead of just enabled/disabled
-    status: done
-  - id: schema-versioning
-    content: Define schema evolution strategy (v1alpha → v1beta → v1) with backward compatibility rules
-    status: done
-  - id: commerce-bidi-tool-model
-    content: Establish Commerce as a BiDi tool provider (15 tools) separately from the overlay model
-    status: done
-  - id: health-readiness-testing
-    content: Add operational contracts — health probes, readiness checks, manifest validation, testing mode
-    status: done
-  - id: pilot-contextmed-traverse
-    content: "Pilot migration of contextmed (remote-router) and traverse (commerce-overlay)"
-    status: done
-    notes: "CONTEXTMED: manifest complete (contextunity.project.yaml in cu-projects/contextmed). Traverse: manifest + migration overlay created (feature/contextunity-manifest branch). Schema validated. Gaps: path coupling (PROJECT_DIR), mise startup, env identity, direct queue import. 4-phase migration path documented."
-  - id: pilot-pinkpony-tagrai
-    content: "Migration of pinkpony and tagrai, followed by Workshop UX core update"
-    status: done
-    notes: "PinkPony: manifest (news_engine template, 4 LLM nodes) + migration overlay created (feature/contextunity-manifest branch). Gaps: 8 direct router imports, direct Temporal bypass, env identity. 4-phase migration path. Tagrai: manifest (rag_retrieval template, 4 Vertex AI nodes) + migration overlay created. Gaps: 25+ deep router imports, config mutation, manual identity. 4-phase migration path. All schemas validated."
-isProject: false
----
-
-# Unified ContextUnity Project Integration Plan
-
-**Related Plans:**
-- [Security: Per-Project Signing & Token Isolation](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)
-- [Authorization: Unified AccessManager & Permissions](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md)
-
-
-## Goal
-
-Formulate one canonical master-plan for connecting projects to ContextUnity so that:
-
-- a new project connects through one clear project-to-platform contract;
-- the platform's runtime boundary remains stable and transparent;
-- `Router`, `Commerce`, `Worker`, `Brain`, `Shield` consume stable declarative artifacts rather than handwritten bootstrap code;
-- `Workshop` is built on top of this contract as a separate service, not as the center of the runtime architecture;
-- existing projects migrate sequentially without simultaneously rewriting the entire stack.
-
-## Canonical Direction
-
-This plan is the only canonical master-plan for this initiative.
-
-It combines:
-
-- analysis of real integration archetypes;
-- independent architectural review of the runtime boundary;
-- schema/projection model for `contextunity.project.yaml`;
-- a backlog to eliminate platform-project leakage;
-- the updated role of `ContextWorkshop` as a future Integration Studio;
-- migration sequence for `contextmed`, `traverse`, `pinkpony`, `tagrai`.
-
-
-
-## Target Architecture
-
-Need to combine two levels into one coherent model:
-
-- canonical runtime contract;
-- canonical project connection contract.
-
-### 1. Canonical runtime contract
-
-Fix as the primary runtime boundary:
-
-- `ContextUnit` / `ContextToken` / gRPC contracts in `ContextCore`;
-- `RegisterTools` / graph template config / `ToolExecutorStream` in `ContextRouter`;
-- tenant/project ownership registry;
-- SDK-based service access and discovery.
-
-This is a true platform.
-
-### 2. Canonical project connection contract
-
-`contextunity.project.yaml` should be the source of truth not for all internal mechanics, but specifically for the project-to-platform integration intent.
-
-It must become the source of truth for:
-
-- project metadata: `name`, `tenant`, `profile`, `runtime`
-- service bindings: which services are needed (`router`, `brain`, `worker`, `commerce`, `shield`, `zero`)
-- router integration: graphs, tools, BiDi/remote mode, prompt assets, model policy, fallback policy, tracing policy
-- commerce overlay: supplier configs, metadata/taxonomy assets, connector declarations, sync directions
-- pipelines/workflows: schedule, worker queues, infra targets
-- observability and secret references
-- compatibility outputs: `.env.example`, `mise` tasks, generated plugin/registration bundles, projected harvester configs
-
-### 3. BiDi federated execution is first-class
-
-It is particularly important to establish: the key execution boundary for project-owned code runs through `Router graph -> ToolExecutorStream -> project process`.
-
-This means:
-
-- `Router` decides what to execute at the graph/tool orchestration level;
-- project executes its own code, SQL, API calls or local adapters in its own trust boundary;
-- secrets, DSN, project-side credentials, and domain execution logic must not migrate to `ContextUnity` services;
-- `BiDi federated execution` is not an optional detail, but one of the central reasons why the contract must be a platform/project split instead of pure embedding.
-
-For the contract this means a separate mandatory semantic area:
-
-- which tools are executed via Router locally/internally;
-- which tools are federated and require `ToolExecutorStream`;
-- which project-side executor is responsible for each tool group;
-- which graph templates rely on federated execution;
-- what runtime prerequisites are needed so that the graph can safely delegate execution back to the project.
-
-### 4. Worker is capability-based, not mandatory
-
-`Worker` should not artificially bloat the contract if the project doesn't actively use it yet.
-
-Therefore, in the canonical contract, the `worker` section must be capability-based:
-
-- `disabled`
-  - project doesn't use Worker at all;
-- `trigger-only`
-  - project uses `StartWorkflow` / `GetTaskStatus` for durable background jobs;
-- `durable-orchestrator`
-  - project describes workflow bindings, schedules, task queues, retry/timeout policy;
-- `future-sandbox`
-  - reserved for later Worker-hosted code execution or compute isolation, only after runtime support is truly production-ready.
-
-At the current moment, the real code shows:
-
-- `StartWorkflow` and `GetTaskStatus` are already a real contract surface;
-- `ExecuteCode` in `Worker` exists in proto/service, but is not yet a mature production contract;
-- therefore the manifest must not make `ExecuteCode` a central use case until it's genuinely completed.
-
-### 3. What the manifest must not do
-
-- do not duplicate internal runtime semantics of `Router` and `ContextCore`;
-- do not become a new transport contract;
-- do not describe project business logic in the style of generated platform code;
-- do not force platform services to import project Python modules directly.
-
-### Responsibility Split
-
-- `ContextCore`
-  - owns canonical public runtime contracts, versioning, permission semantics, tenant identity rules, discovery and registry primitives;
-  - if needed, owns only the pure data model for project manifest, not compiler/deployment logic.
-- `ContextWorkshop`
-  - owns higher-level compiler/validator (env projections, operator tasks, interactive Studio)
-  - acts as an optional authoring layer, not runtime authority.
-  - **Note:** Initial `ArtifactGenerator` lives in **`ContextCore.manifest.generators`** (not Workshop)
-    because SDK-side compilation must run in the project process. Workshop adds additional projection
-    generators (env templates, deploy artifacts, UI visualizations) after the core manifest contract stabilizes.
-- `ContextRouter`
-  - owns execution/runtime of graphs and tools; consumes generated Router artifacts only
-- `ContextCommerce`
-  - owns reusable commerce primitives; consumes generated commerce overlays instead of project paths
-- project repos
-  - own business truth, prompt/domain assets, supplier/store semantics, and secret references
-
-### Cause-Effect Logic
-
-```mermaid
-flowchart TD
-projectRepo[ProjectRepo]
-projectManifest[ProjectManifest]
-workshopCompiler[WorkshopCompiler]
-coreContracts[ContextCoreContracts]
-routerArtifacts[RouterArtifacts]
-commerceArtifacts[CommerceArtifacts]
-workerArtifacts[WorkerArtifacts]
-projectExecutors[ProjectExecutors]
-services[ContextUnityServices]
-
-projectRepo --> projectManifest
-projectRepo --> projectExecutors
-projectManifest --> workshopCompiler
-coreContracts --> services
-workshopCompiler --> routerArtifacts
-workshopCompiler --> commerceArtifacts
-workshopCompiler --> workerArtifacts
-routerArtifacts --> services
-commerceArtifacts --> services
-workerArtifacts --> services
-services --> projectExecutors
-```
-
-
-
-The logic is as follows:
-
-- platform runtime lives in `ContextCore` + services;
-- `contextunity.project.yaml` describes integration intent, but does not replace runtime contracts;
-- `workshop` compiles the manifest into payloads/config/artifacts for the already existing platform contract;
-- until the contract is canonical, any new file becomes just another source of truth;
-- therefore, we must first fix the runtime boundary, schema, and projection model;
-- only then migrate services to consume generated artifacts;
-- only after that migrate the projects one by one.
-
-## Canonical Project Contract Shape
-
-The main focus now is not on a full pipeline factory, but on one universal contract for connecting a project repo to `ContextUnity`.
-
-### Sections
-
-- `project`
-  - `id`, `name`, `tenant`, `profile`, `runtime_mode`
-- `services`
-  - which shared services the project consumes: `router`, `brain`, `worker`, `commerce`, `shield`, `zero`
-- `router`
-  - `graph_template` or allowed graph mode
-  - `tools`
-  - `tool_execution_mode` (`stream`, `embedded-dev`, `service-only`)
-  - prompts/model policy/tracing bindings
-  - federated execution bindings for project-side tools
-- `brain`
-  - tenant usage, knowledge domains, memory/search/upsert capabilities
-- `commerce`
-  - overlays, suppliers, sync connectors, metadata sources
-- `worker`
-  - mode: `disabled | trigger-only | durable-orchestrator | future-sandbox`
-  - schedules, queues, workflow bindings
-  - retry/timeout/durability policy
-  - workflow ownership and execution boundary
-- `integration`
-  - generated registration bundle, env projections, operator tasks
-- `secrets`
-  - only references and ownership rules, never raw secret values
-
-### Required outputs
-
-After normalization, this contract should generate only understandable artifacts via projections:
-
-- `router registration bundle`
-- `tool executor bootstrap config`
-- `bidi federated execution bootstrap config`
-- `commerce overlay bundle`
-- `worker schedule/workflow bindings`
-- `.env.example` / operator config fragments
-- `mise` / CLI task projections
-- docs-facing integration summary
-
-### Validation test
-
-The contract is considered correct if:
-
-- a standalone project can be described without handwritten startup payload;
-- a remote project can be described such that BiDi execution leaves SQL/DB logic inside the project boundary;
-- a commerce-overlay can be described without path hacks and project-root imports in `ContextCommerce`;
-- the `Worker` section does not require inventing workflows for a project that doesn't actually use them yet;
-- legacy embedded patterns can be described via target-state manifests plus separate migration overlays without legitimizing legacy manifest modes;
-- new project onboarding is explained via this YAML without a "special recipe".
-
-### Draft `contextunity.project.yaml`
-
-Below is not the final standard, but a working draft of the schema taxonomy, close enough to what needs to be formalized in `ContextCore`/`Workshop`.
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityProject
-
-project:
-  id: contextmed
-  name: ContextMed Analytics
-  tenant: contextmed
-
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  shield: { enabled: true }
-  zero: { enabled: true }
-
-router:
-  graph:
-    id: contextmed
-    mode: template
-    template: sql_analytics
-    nodes:
-      - name: planner
-        type: llm
-        model: openai/gpt-5-mini
-        model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
-        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
-        pii_masking: true
-
-      - name: tool_execution
-        type: tool
-        tool_binding: execute_medical_sql
-
-      - name: verifier
-        type: llm
-        model: inception/mercury-2
-        model_secret_ref: CU_ROUTER_VERIFIER_MODEL_KEY
-        prompt_ref: "src/chat/prompts.py::VERIFIER_PROMPT"
-        pii_masking: true
-
-      - name: visualizer
-        type: llm
-        model: inception/mercury-2
-        model_secret_ref: CU_ROUTER_VISUALIZER_MODEL_KEY
-        prompt_ref: "src/chat/prompts.py::VISUALIZER_PROMPT"
-        prompt_variants_ref: "src/chat/prompts.py::VISUALIZER_SUB_PROMPTS"
-        pii_masking: true
-
-    edges:
-      - from: planner
-        to: tool_execution
-      - from: tool_execution
-        to: verifier
-      - from: verifier
-        to: visualizer
-        condition: success
-      - from: verifier
-        to: planner
-        condition: retry
-    config:
-      max_retries: 2
-
-  tools:
-    - name: execute_medical_sql
-      type: sql
-      execution: federated
-      executor_id: contextmed-db-executor
-      entrypoint: chat.stream_executor.start_executor_stream
-      config:
-        read_only: true
-        max_rows: 500
-        statement_timeout_ms: 5000
-        schema_description_ref: "src/chat/prompts.py::DB_SCHEMA"
-
-  policy:
-    ai_model_policy:
-      default_ai_model: openai/gpt-5-mini
-      fallback_ai_models: [anthropic/claude-3-5-sonnet-20241022]
-    tracing_enabled: true
-
-secrets:
-  - owner: project
-    resolver: env
-    keys: [DATABASE_URL, REDIS_URL]
-  - owner: contextunity
-    resolver: env
-    keys: [LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY]
-```
-
-### Top-level sections
-
-- `project`
-  - identity: `id`, `name`, `tenant`
-- `services`
-  - which ContextUnity services the project consumes (toggle flags)
-- `router`
-  - graph: self-contained nodes (each carries `model`, `model_secret_ref`, `prompt_ref`, `pii_masking`)
-  - tools: each tool is complete — federated tools include `executor_id` and `entrypoint` inline
-  - policy: default/fallback models, tracing
-- `secrets`
-  - grouped by owner + resolver; `model_secret_ref` keys are NOT duplicated here (already declared on nodes)
-
-### Early schema sketch status
-
-The following early schema sketch was superseded by the formal `v1alpha Target Schema` below.
-
-Important interpretation rule:
-
-- only the `v1alpha Target Schema`, `Migration Overlay`, and mini-spec sections are normative;
-- any earlier exploratory wording must not be interpreted as expanding stable manifest enums or allowing legacy manifest modes.
-
-### `project` section
-
-Minimal target-state fields:
-
-- `id`
-- `name`
-- `tenant`
-
-Target-state values are defined only in the formal `v1alpha Target Schema` section below.
-
-### `router` section
-
-This remains the most important section for onboarding, but normative allowed values are defined only in the formal `v1alpha Target Schema`.
-
-Stable subsections:
-
-- `graph`
-  - `id`
-  - `mode`
-  - `template`
-  - `nodes[]` — per-node configuration:
-    - `name` — node identifier (e.g. `planner`, `verifier`)
-    - `type` — `llm`, `tool`, or `router`
-    - `model` — provider-qualified model key (for `llm` nodes)
-    - `model_secret_ref` — env variable name holding the API key (for `llm` nodes)
-    - `prompt_ref` — reference to the prompt source (format: `module::VARIABLE`)
-    - `prompt_variants_ref` — reference to sub-prompts dict (for parallel visualization etc.)
-    - `pii_masking` — whether to anonymize/deanonymize around this node's LLM call
-    - `tool_binding` — which registered tool this node executes (for `tool` nodes)
-    - `description` — human-readable purpose
-  - `edges[]` — connections between nodes with optional conditions
-  - `config` — flat key-value overrides (e.g. `max_retries`)
-- `tools[]`
-  - `name`, `type`, `execution`
-  - `executor_id` + `entrypoint` — for federated tools (merged, no separate `federated_execution` section)
-  - `config` (including `schema_description_ref` for lazy resolution)
-- `policy`
-  - ai model policy (default/fallback models), tracing toggle
-
-### Formal Block: `Model Selection Policy`
-
-Model selection is part of the project contract and must be normalized in the plan.
-
-Each LLM node specifies its own `model` and `model_secret_ref`. The project's `.env` holds the corresponding API keys. At manifest compilation time, `ArtifactGenerator` (which lives in `ContextCore.manifest.generators`, not Router) resolves `model_secret_ref` values from the **project's** `os.environ`. The SDK bootstrap then handles secret delivery based on Shield availability.
-
-Required naming rule:
-
-- all `model` identifiers must be provider-qualified canonical Router keys
-- valid examples:
-  - `openai/gpt-5-mini`
-  - `vertex/gemini-2.5-flash`
-  - `inception/mercury-2`
-
-This is not optional style guidance. It matches Router runtime behavior:
-
-- unqualified model names must not be treated as valid target schema values
-- the target schema should use `model`, not raw provider-less aliases
-
-Suggested shape for per-node model + prompt configuration:
-
-```yaml
-router:
-  graph:
-    nodes:
-      - name: planner
-        type: llm
-        model: openai/gpt-5-mini
-        model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
-        prompt_ref: "src/chat/prompts.py::PLANNER_PROMPT"
-        pii_masking: true
-  policy:
-    ai_model_policy:
-      default_ai_model: openai/gpt-5-mini
-      fallback_ai_models:
-        - anthropic/claude-3-5-sonnet-20241022
-```
-
-Field set for `AiModelPolicy`:
-
-- `default_ai_model`
-- `fallback_ai_models`
-
-Meaning:
-
-- `default_ai_model`
-  - fallback model for nodes that don't specify their own `model`
-- `fallback_ai_models`
-  - ordered retry chain when the primary model fails
-
-Normalization rule:
-
-- `node_overrides` and `ai_model_secret_refs` are permanently removed.
-- `role_bindings` are permanently removed — replaced by per-node `model` declarations.
-- `prompts_ref` on `policy` is deprecated — prompts belong on each LLM node via `prompt_ref`.
-- PII masking is configured per-node, not as a global `zero.pii_pipeline` toggle.
-
-### `ai_model` vs secret naming
-
-Target schema terminology should be:
-
-- `model`
-  - canonical provider-qualified Router model identifier (e.g., `openai/gpt-5-mini`)
-- `model_secret_ref`
-  - env variable name that holds the API key for this model (e.g., `CU_ROUTER_PLANNER_MODEL_KEY`)
-
-Avoid using `_key` in the `model` field itself, because `_key` is too easily confused with API key naming.
-
-### How API keys flow
-
-1. Project's `.env` contains the API keys (sourced from `gopass`, GitHub Secrets, or similar).
-2. At bootstrap, `ArtifactGenerator` (in `ContextCore.manifest.generators`) resolves each node's `model_secret_ref` from the project's `os.environ`, mapping provider → secret value.
-3. SDK bootstrap extracts resolved secrets from the bundle.
-4. **Shield available (production):** SDK calls `PutSecret` to Shield directly: `{tenant}/api_keys/{provider}` = value. Bundle sent to Router WITHOUT secrets.
-5. **Shield unavailable (dev/staging):** SDK includes secrets inline in the bundle. Router stores them per-tenant in memory (`_project_secrets`). At LLM call time, `create_llm(tenant_id=...)` falls back to `_project_secrets` when Shield lookup fails.
-6. **Single-tenant (Router owns keys):** Router uses its own env (`config.openai.api_key`). `model_secret_ref` not needed.
-7. The manifest YAML stores only references (`model_secret_ref`), never raw API key values.
-
-> **Future change:** When Shield proxy for LLM API keys is fully operational,
-> `model_secret_ref` resolution may shift from `os.environ` to Shield `PutSecret` /
-> `GetSecret` calls exclusively. The manifest field stays the same — only the
-> SDK resolution backend changes. See [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md) AD-10.
-
-Key architectural principle: `ArtifactGenerator` runs **project-side** (in the project's process via `ContextCore` SDK), not Router-side. This ensures:
-- Secrets are resolved from the correct `os.environ` (project's, not Router's)
-- Project can send secrets directly to Shield without Router as intermediary
-- Router receives ready-to-apply bundles — no manifest compilation needed
-
-### `router.tools` — federated execution
-
-Federated execution is declared **inline on each tool**, not in a separate section.
-
-When a tool has `execution: federated`, it must also specify:
-
-- `executor_id` — identifier for stream multiplexing
-- `entrypoint` — Python callable or class path in the project
-
-Example:
-
-```yaml
-tools:
-  - name: "execute_medical_sql"
-    type: "sql"
-    execution: "federated"
-    executor_id: "contextmed-db-executor"
-    entrypoint: "chat.tools.MedicalSQLTool"
-    config:
-      read_only: true
-      max_rows: 500
-```
-
-Rules:
-
-- if `execution: federated`, then `executor_id` is required (validated by model)
-- secret-bearing tools should default to `federated`, not `router-local`
-- DSN and credentials stay in the project process — Router sends requests via BiDi stream
-
-### SDK Bootstrap (`ContextCore.sdk.bootstrap`)
-
-`register_and_start()` is the canonical project integration point.
-One call handles manifest compilation, Router registration, secret sync,
-and BiDi stream executor:
-
-```python
-from ContextCore.sdk.bootstrap import register_and_start
-
-register_and_start(
-    manifest_path="contextunity.project.yaml",
-    router_url=settings.CU_ROUTER_URL,
-    project_id=settings.CU_PROJECT_ID,
-    prompt_map={
-        "src/chat/prompts.py::PLANNER_PROMPT": PLANNER_PROMPT,
-    },
-    tool_handler=my_tool_handler,
-)
-```
-
-Internally this performs: manifest validation → bundle compilation →
-secret sync (Shield or inline) → `RegisterManifest` gRPC → BiDi
-stream executor in background daemon thread → reconnection with
-exponential backoff. All transparent to the project.
-
-> **Antipattern: `AppConfig.ready()` side effects.** `register_and_start()`
-> must be called **explicitly** — in a management command, explicit startup
-> hook, or dedicated entrypoint — not hidden inside Django's `AppConfig.ready()`.
-> Hiding control plane in `ready()` means Django won't start if Router is
-> unavailable, and makes it impossible to restart the app without re-registering.
-
-### Federated Tool Execution (`tool_handler` pattern)
-
-The SDK is **pure transport** — it does NOT contain tool implementations.
-Projects provide a `tool_handler` callback to `register_and_start()`:
-
-```python
-# In your project's apps.py or startup code:
-from ContextCore.sdk import FederatedToolCallContext
-
-
-def my_tool_handler(tool_name: str, args: dict, auth_context: FederatedToolCallContext) -> dict:
-    """Handle tool execution requests from Router."""
-    if tool_name == "execute_medical_sql":
-        assert auth_context.caller_tenant
-        return tools.execute_safe_query(args["sql"])
-    raise ValueError(f"Unknown tool: {tool_name}")
-
-register_and_start(
-    ...,
-    tool_handler=my_tool_handler,
-)
-```
-
-The project owns all tool execution logic:
-- SQL validation (SELECT/WITH only, forbidden patterns)
-- Database connection (Django `connection`, psycopg, etc.)
-- Result formatting and limits
-- Domain-specific guards
-
-Note: `FederatedTool` and `FederatedSQLTool` classes have been removed from the SDK.
-The `tool_handler` callback pattern is simpler and keeps tool logic in the project.
-
-### `worker` section
-
-This section must scale from “unused” to “durable orchestration” without forcing fake complexity.
-
-Minimal shape:
-
-```yaml
-worker:
-  mode: trigger-only
-  workflows:
-    - workflow_type: harvest
-      task_queue: harvester-tasks
-      trigger: manual
-  schedules: []
-```
-
-Proposed `mode` values:
-
-- `disabled`
-- `trigger-only`
-- `durable-orchestrator`
-- `future-sandbox`
-
-Field semantics:
-
-- `disabled`
-  - no Worker coupling in the project contract
-- `trigger-only`
-  - project can call `StartWorkflow` / `GetTaskStatus`
-- `durable-orchestrator`
-  - project declares queues, workflows, schedules, retry/timeout rules
-- `future-sandbox`
-  - reserved for later `ExecuteCode`-style mature usage; not canonical yet
-
-Suggested fields:
-
-- `mode`
-- `workflows[]`
-  - `workflow_type`
-  - `task_queue`
-  - `input_contract_ref`
-  - `ownership`
-- `schedules[]`
-  - `id`
-  - `workflow_type`
-  - `cron`
-  - `timezone`
-- `execution_policy`
-  - `retries`
-  - `timeouts`
-  - `idempotency`
-
-### `commerce` section
-
-Only present for projects like `traverse`.
-
-Suggested fields:
-
-- `overlay_mode`
-- `suppliers_ref`
-- `connectors[]`
-- `taxonomy_ref`
-- `sync_flows[]`
-- `admin_extensions`
-
-Important rule:
-
-- `commerce` must describe overlays and adapters, not raw project root paths or import hacks
-
-### `integration` section
-
-This section bridges manifest intent to generated artifacts.
-
-Suggested fields:
-
-- `registration.mode`
-- `registration.output`
-- `env.output`
-- `tasks.output`
-- `docs.output`
-- `compatibility`
-  - `legacy_bootstrap`
-  - `manual_steps_required`
-
-### Archetype mapping
-
-This block should be read as a target-state summary.
-
-Important rule:
-
-- target-state archetypes belong to the stable manifest;
-- current embedded/host integration shapes for existing projects belong only to migration overlays.
-
-#### Remote Router archetypes
-
-- target `archetype: remote-router`
-- `router.tools[*].execution = federated`
-- `router.policy.ai_model_policy.role_bindings` defined
-- `worker.mode = disabled`
-
-#### Commerce Overlay archetypes
-
-- target `archetype: commerce-overlay`
-- `router` present for matcher/gardener flows
-- `commerce` heavy config for vendors/suppliers
-- `worker.mode = trigger-only` or `durable-orchestrator` depending on adopted background jobs
-
-#### Embedded Router targets (Transitioning to Remote)
-
-- target `archetype: remote-router`
-- target `runtime_mode: service-integrated`
-- migration overlay captures the current embedded-router legacy state
-- target state removes direct in-process Router coupling from the production contract
-
-### Schema design rules
-
-- all secrets are references, never values
-- runtime semantics must be referenced, not duplicated
-- every optional service section must be omittable
-- every generated artifact must be derivable from one manifest
-- legacy modes must be explicit and time-bounded, not hidden defaults
-- all `ai_model` values must be provider-qualified Router identifiers
-- model identifiers and API key references must use different names and semantics
-
-## Target Schema vs Migration Overlay
-
-To avoid mixing the static platform contract with temporary migration context, the model must be split into two levels.
-
-### 1. Target Schema
-
-This is what must be established in `ContextUnity` as a canonical contract.
-
-It describes:
-
-- how a new project connects to the platform;
-- which service sections are officially supported;
-- which fields are considered normal for production;
-- which generated artifacts are canonical outputs.
-
-The target schema must not contain project-specific historical debt.
-
-### 2. Migration Overlay
-
-This is needed only for migrating existing projects from `as-is` to `target-state`.
-
-It describes:
-
-- legacy integration shape;
-- compatibility flags;
-- manual migration steps;
-- temporary bridge modes.
-
-The Migration overlay is not part of the long-term `ContextUnity` runtime contract.
-Its place:
-
-- in this master-plan;
-- in the migration docs for specific projects;
-- in the future, possibly in the `Workshop migration mode`, but not in the canonical production schema.
-
-### Consequence for schema design
-
-Thus:
-
-- `ContextUnity` locks in the `Target Schema`;
-- migration metadata exists separately as a `Migration Overlay`;
-- legacy values must not become normal enum values in the stable schema version.
-
-## Normative Target-State Contract
-
-Everything below up to the `Migration Overlay` section is the normative target-state contract for the stable `ContextUnity` integration model.
-
-## `v1alpha Target Schema` Spec
-
-This section is the first compact stable schema artifact for `ContextUnity`.
-Its purpose: to provide one coherent form of `contextunity.project.yaml` that can be further formalized in code, validators, and generators.
-
-### Purpose
-
-`v1alpha Target Schema` describes:
-
-- how a project connects to `ContextUnity`;
-- which service sections are officially supported;
-- versioning strategy (`v1alpha` allows breaking changes, `v1beta` - additive only, `v1` - stable contract);
-- how graph/tools/federated execution/model policy are specified;
-- how `Worker` is described without artificial complication;
-- which generated artifacts are canonical outputs.
-
-### Non-goals
-
-This schema does NOT describe:
-
-- migration-only historical debt;
-- raw secret values;
-- internal Router runtime implementation details;
-- project business logic implementation;
-- project-local filesystem paths as part of the platform API.
-
-### Top-level object
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityProject
-
-project: {}
-services: {}
-router: {}
-brain: {}
-shield: {}
-zero: {}
-worker: {}
-commerce: {}
-observability: {}
-integration: {}
-secrets: {}
-```
-
-### Required top-level fields
-
-- `apiVersion`
-- `kind`
-- `project`
-- `services`
-- `integration`
-- `secrets`
-
-### Allowed top-level sections
-
-- `project`
-- `services`
-- `router`
-- `brain`
-- `shield`
-- `zero`
-- `worker`
-- `commerce`
-- `observability`
-- `integration`
-- `secrets`
-
-### `project`
-
-Required:
-
-- `id`
-- `name`
-- `tenant`
-- `archetype`
-- `runtime_mode`
-
-Optional:
-
-- `ownership`
-
-Allowed values:
-
-- `archetype`
-  - `remote-router`
-  - `commerce-overlay`
-- `runtime_mode`
-  - `service-integrated`
-
-Notes:
-
-- legacy archetypes and bridge modes are intentionally excluded from stable `v1alpha` target schema;
-- they belong to `Migration Overlay`, not to the production contract.
-
-### `services`
-
-Required:
-
-- presence map for:
-  - `router`
-  - `brain`
-  - `worker`
-  - `commerce`
-  - `shield`
-  - `zero`
-
-Per-service minimal shape:
-
-```yaml
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  worker: { enabled: false }
-  commerce: { enabled: false }
-  shield: { enabled: true }
-  zero: { enabled: false }
-```
-
-### `router`
-
-Required when `services.router.enabled = true`:
-
-- `graph`
-- `tools`
-- `policy`
-
-#### `router.graph`
-
-Required:
-
-- `id`
-- `mode`
-
-Allowed values:
-
-- `mode`
-  - `template`
-
-Optional:
-
-- `template` (must match an allowed registry value, e.g., `sql_analytics`, `gardener`, `dispatcher`, `rag_retrieval`, `news_engine`, `tagrai_assistant`)
-- `config_ref`
-
-Rule:
-
-- `legacy-embedded` is not part of stable `v1alpha`; it belongs to `Migration Overlay`.
-
-#### `router.tools[]`
-
-Per-item required:
-
-- `name`
-- `type`
-- `execution`
-
-Optional:
-
-- `description`
-- `config_ref`
-- `group` (e.g. `commerce-matcher` for bulk tool definitions)
-- `source` (e.g. `commerce`)
-- `authz`
-  - `scope`
-  - `tenant_binding`
-  - `risk`
-  - `permission_override`
-
-Allowed values:
-
-- `execution`
-  - `federated`
-  - `router-local`
-  - `worker-trigger`
-
-Rule:
-
-- Commerce BiDi tools (like `fetch_vendor_data`, `bulk_link_products`) must be explicitly declared as federated or router-local tool groups in the manifest, rather than implicitly loaded.
-- Standard tool permissions should be derived from tool identity and execution semantics; the stable manifest should not require redundant `permission: tool:<tool_name>` noise unless an explicit non-standard override is needed.
-- Detailed authorization modeling for tools is defined in the [Authorization Plan](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md).
-
-#### `router.federated_execution`
-
-Required when any tool uses `execution: federated`.
-
-Required:
-
-- `enabled`
-- `stream.required`
-- `stream.bootstrap`
-- `executors[]`
-
-Per-executor required:
-
-- `executor_id`
-- `tool_names`
-- `runtime`
-- `location`
-- `entrypoint`
-
-Rules:
-
-- each federated tool must map to exactly one executor;
-- `executor.location` must be `project`;
-- federated execution is the canonical execution boundary for project-owned code invoked through Router graphs.
-
-#### `router.policy`
-
-Required:
-
-- `allowed_tools`
-- `ai_model_policy_ref` or inline `ai_model_policy`
-- `prompts_ref`
-
-Optional:
-
-- `tracing_enabled`
-
-Rule:
-
-- `ai_model_policy_ref` and inline `ai_model_policy` are mutually exclusive.
-
-### `Model Selection Policy`
-
-Allowed shape:
-
-```yaml
-router:
-  policy:
-    ai_model_policy:
-      default_ai_model: openai/gpt-5-mini
-      fallback_ai_models:
-        - openai/gpt-5-mini
-        - vertex/gemini-2.5-flash
-      role_bindings:
-        planner: openai/gpt-5-mini
-        verifier: openai/gpt-5-mini
-        matcher: inception/mercury-2
-      node_overrides: {}
-      ai_model_secret_refs:
-        openai: tenant/api_keys/openai
-```
-
-Required:
-
-- `default_ai_model`
-
-Optional:
-
-- `fallback_ai_models`
-- `role_bindings`
-- `node_overrides`
-- `ai_model_secret_refs`
-
-Rules:
-
-- all `ai_model` identifiers must be provider-qualified Router identifiers;
-- examples:
-  - `openai/gpt-5-mini`
-  - `vertex/gemini-2.5-flash`
-  - `inception/mercury-2`
-- provider-less names are invalid in stable schema;
-- `role_bindings` is the preferred normalized surface for per-task/per-role model selection;
-- `node_overrides` is an advanced escape hatch only.
-
-### `brain`
-
-Required when `services.brain.enabled = true`:
-
-- `tenant_scope`
-- `capabilities`
-
-Optional:
-
-- `knowledge_domains`
-- `embedding.model` (default: `all-MiniLM-L6-v2`)
-- `storage_policy.retention_days`
-
-### `shield`
-
-Required when `services.shield.enabled = true`:
-
-- `secret_resolution`
-- `compliance_mode` (e.g., `standard`, `strict`)
-
-**Session Token Model (see [Security Plan](file:///home/oleksii/Projects/contextunity/plans/security_asymmetric_isolation.plan.md)):**
-When Shield is enabled, the project receives **session tokens** from Shield at startup.
-Shield remains the authoritative signer and policy enforcer in Shield mode.
-The manifest may still declare authorization intent and generated authz bundles,
-but runtime permissions must be intersected with Shield policy rather than override it.
-The project caches only the signed token string (no private keys in memory).
-
-Security signing env vars (`CU_PROJECT_SECRET` or `CU_SHIELD_GRPC_URL`)
-are NOT part of the manifest — they live in `.env` exclusively.
-Security is **always enforced** — no toggle, no `SECURITY_ENFORCEMENT` env var.
-See security plan for full HMAC / Ed25519 session token flow.
-
-### `zero`
-
-Required when `services.zero.enabled = true`:
-
-- `pii_pipeline`
-- `anonymization_ref`
-
-### `worker`
-
-Required when `services.worker.enabled = true`:
-
-- `mode`
-
-Allowed values:
-
-- `disabled`
-- `trigger-only`
-- `durable-orchestrator`
-
-#### `worker.mode = disabled`
-
-- no additional Worker fields required
-
-#### `worker.mode = trigger-only`
-
-Required:
-
-- `workflows[]`
-
-Per-workflow required:
-
-- `workflow_type`
-- `task_queue`
-- `trigger`
-
-#### `worker.mode = durable-orchestrator`
-
-Required:
-
-- `workflows[]`
-- `execution_policy`
-
-Optional:
-
-- `schedules[]`
-
-Per-workflow required:
-
-- `workflow_type`
-- `task_queue`
-- `ownership`
-
-Per-schedule required:
-
-- `id`
-- `workflow_type`
-- `cron`
-- `timezone`
-
-Rule:
-
-- `future-sandbox` is not part of stable `v1alpha`; it stays roadmap-only until Worker code execution becomes a real production contract.
-
-### `commerce`
-
-Required when `services.commerce.enabled = true`:
-
-- `overlay_mode`
-
-Optional:
-
-- `suppliers_ref`
-- `connectors`
-- `taxonomy_ref`
-- `sync_flows`
-- `admin_extensions`
-
-Rule:
-
-- `commerce` describes overlays and adapters, not raw project-root paths or platform-side imports into project code.
-
-### `observability`
-
-Required:
-
-- `health_probe`
-- `readiness_check_mode` (e.g., `stream`, `poll`)
-
-Optional:
-
-- `expected_tools`
-
-### `integration`
-
-Required:
-
-- `registration`
-- `env`
-
-Optional:
-
-- `tasks`
-- `docs`
-- `testing` (`mock_mode`, `validation_command`)
-
-Required nested fields:
-
-- `registration.mode`
-- `registration.output`
-- `env.output`
-
-### `secrets`
-
-Required:
-
-- `refs`
-
-Per-ref required:
-
-- `name`
-- `owner`
-- `resolver`
-
-Rules:
-
-- raw secret values are forbidden;
-- env/deploy secret stores are acceptable as bootstrap transport;
-- runtime resolution should happen through `Shield` or another declared resolver;
-- model credentials should be described through refs, not inline values.
-
-### Core validation rules
-
-- every manifest must be derivable into canonical generated artifacts;
-- every optional service section must be omittable;
-- runtime semantics must be referenced, not duplicated;
-- tenant identity must remain explicit and never rely on hidden defaults;
-- no platform-side project import hooks may appear in schema values;
-- no stable schema enum may encode legacy migration states.
-
-### Canonical outputs
-
-`v1alpha Target Schema` must support generation of:
-
-- `router registration bundle`
-- `bidi federated execution bootstrap config`
-- `commerce overlay bundle`
-- `worker schedule/workflow bindings`
-- `.env.example` / operator config fragments
-- `mise` / CLI task projections
-- docs-facing integration summary
-
-## Migration-Only Contract
-
-Everything below until the `BiDi Federated Execution` section describes only migration semantics for existing projects and does not extend the stable manifest contract.
-
-## `Migration Overlay` Spec
-
-`Migration Overlay` is a separate artifact that describes how an existing project moves from current integration reality to the stable `v1alpha Target Schema`.
-
-It exists to prevent legacy coupling from leaking into the stable platform contract.
-
-### Purpose
-
-`Migration Overlay` describes:
-
-- current integration style and technical debt;
-- exact deltas between `as_is` and `target_state`;
-- temporary bridge mechanisms allowed only during migration;
-- sequencing, blockers, and generated migration tasks.
-
-### Non-goals
-
-`Migration Overlay` must not:
-
-- redefine runtime semantics already covered by target schema;
-- become the default onboarding contract for new projects;
-- introduce new stable enums into `ContextUnity`;
-- store business logic or secret values.
-
-### Relation to target schema
-
-Rules:
-
-- every overlay must reference exactly one target manifest;
-- a project may have an overlay only while migrating;
-- a new project should start from `Target Schema` directly and need no overlay;
-- when migration is complete, overlay should be deletable without changing the stable manifest.
-
-### Artifact shape
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityMigrationOverlay
-
-target_ref: contextunity.project.yaml
-
-project:
-  id: contextmed
-
-as_is:
-  integration_style: startup-registration
-  runtime_mode: service-integrated
-  graph_embedding: external-template
-  tool_execution: bidi-federated
-
-# ✅ MIGRATED (March 2026)
-# All legacy bridges resolved:
-#   - startup_registration → SDK bootstrap (register_and_start + ProjectBootstrapConfig.from_env())
-#   - env_model_overrides → manifest nodes (model, model_secret_ref, prompt_ref)
-#   - direct_project_bootstrap → manifest-driven (project.id from manifest, not settings)
-#   - CU_TENANT_ID eliminated globally → get_tenant_id() from SDK identity singleton
-#   - CU_ROUTER_URL → CU_ROUTER_GRPC_URL (canonical)
-# This overlay can now be deleted — CONTEXTMED is fully manifest-driven.
-
-legacy_bridges: {}
-
-gaps: []
-
-migration_path:
-  phases:
-    - id: phase-1
-      goal: replace startup registration with generated registration bundle
-      changes:
-        - migrate to ProjectBootstrapConfig.from_env()
-        - remove 11 legacy model/fallback settings from settings.py
-        - fix project_id bug in bootstrap.py (dict vs string)
-      done_when:
-        - no startup-time Router registration remains
-        - all ai_model settings come from manifest
-
-acceptance:
-  done_when:
-    - no startup-time Router registration remains
-    - all ai_model settings come from generated policy artifacts
-```
-
-### Required top-level fields
-
-- `apiVersion`
-- `kind`
-- `target_ref`
-- `project`
-- `as_is`
-- `gaps`
-- `migration_path`
-- `acceptance`
-
-### Allowed top-level sections
-
-- `target_ref`
-- `project`
-- `as_is`
-- `legacy_bridges`
-- `gaps`
-- `migration_path`
-- `acceptance`
-- `notes`
-
-### `project`
-
-Required:
-
-- `id`
-
-Optional:
-
-- `name`
-- `owner`
-
-Rule:
-
-- `project.id` must match the target manifest project id.
-
-### `as_is`
-
-Required:
-
-- `integration_style`
-- `runtime_mode`
-
-Optional:
-
-- `graph_embedding`
-- `tool_execution`
-- `worker_usage`
-- `commerce_usage`
-- `secret_bootstrap`
-- `model_config_style`
-
-Allowed values:
-
-- `integration_style`
-  - `startup-registration`
-  - `embedded-router`
-  - `service-import`
-  - `commerce-overlay`
-- `runtime_mode`
-  - `service-integrated`
-  - `embedded-legacy`
-  - `migration-bridge`
-- `graph_embedding`
-  - `external-template`
-  - `embedded-graph-module`
-  - `package-import`
-- `tool_execution`
-  - `bidi-federated`
-  - `router-local`
-  - `mixed`
-- `worker_usage`
-  - `unused`
-  - `trigger-only`
-  - `partial-orchestrator`
-- `secret_bootstrap`
-  - `env-only`
-  - `env-to-shield`
-  - `mixed`
-- `model_config_style`
-  - `env-per-role`
-  - `env-per-node`
-  - `inline-code`
-  - `mixed`
-
-### `legacy_bridges`
-
-Optional booleans that explicitly document temporary migration allowances.
-
-Examples:
-
-- `startup_registration`
-- `env_model_overrides`
-- `project_local_import_hacks`
-- `embedded_router_runtime`
-- `manual_secret_sync`
-- `filesystem_path_injection`
-
-Rules:
-
-- every `true` legacy bridge must map to at least one gap item;
-- no legacy bridge may appear in the stable target schema.
-
-### `gaps[]`
-
-Per-item required:
-
-- `id`
-- `title`
-- `severity`
-- `owner`
-- `current_state`
-- `target_state`
-
-Optional:
-
-- `blocking`
-- `depends_on`
-- `evidence`
-
-Allowed values:
-
-- `severity`
-  - `high`
-  - `medium`
-  - `low`
-- `owner`
-  - `project`
-  - `contextunity`
-  - `shared`
-
-Rule:
-
-- gap statements should be cause-and-effect oriented, not generic refactor wishes.
-
-### `migration_path`
-
-Required:
-
-- `phases`
-
-Per-phase required:
-
-- `id`
-- `goal`
-- `changes`
-- `done_when`
-
-Optional:
-
-- `depends_on`
-- `risks`
-
-Rule:
-
-- phases should be ordered so that contract-stabilizing work happens before project rewrites that depend on it.
-
-### `acceptance`
-
-Required:
-
-- `done_when`
-
-Optional:
-
-- `verification`
-- `rollback_notes`
-
-Rule:
-
-- acceptance must be testable and observable from code/config/runtime behavior.
-
-### Overlay validation rules
-
-- overlay fields may describe legacy states, but may not redefine stable service contracts;
-- every legacy enum value must live only in the overlay, never in target schema;
-- every overlay gap should map either to platform remediation, project remediation, or both;
-- overlays should be project-specific and disposable;
-- overlay completion should monotonically reduce `legacy_bridges`.
-
-### Project archetype mapping
-
-#### Project A (Remote Router)
-
-- `as_is.integration_style: startup-registration`
-- `as_is.tool_execution: bidi-federated`
-- `as_is.model_config_style: env-per-node`
-- primary gaps:
-  - startup registration in app startup
-  - env-based node model overrides need normalization into `ai_model_policy`
-
-#### Project B (Commerce Overlay)
-
-- `as_is.integration_style: commerce-overlay`
-- `as_is.tool_execution: mixed`
-- `as_is.worker_usage: trigger-only`
-- `as_is.model_config_style: env-per-role`
-- primary gaps:
-  - commerce overlays and sync flows need stable manifest projections
-  - model/task settings need normalization into one Router policy surface
-
-#### Project C (Service Import)
-
-- `as_is.integration_style: service-import`
-- `as_is.graph_embedding: package-import`
-- primary gaps:
-  - direct imports from `ContextRouter` internals violate service boundary
-  - project must move to remote Router contract and generated registration artifacts
-
-#### Project D (Embedded Router)
-
-- `as_is.integration_style: embedded-router`
-- `as_is.runtime_mode: embedded-legacy`
-- `as_is.graph_embedding: embedded-graph-module`
-- primary gaps:
-  - rewrite onto the general remote contract is required
-  - embedded Router runtime must not survive into target-state architecture
-
-### Canonical overlay outputs
-
-`Migration Overlay` should support generation of:
-
-- per-project migration checklist
-- project/platform responsibility split
-- phased rollout order
-- architecture debt backlog
-- validation report showing remaining legacy bridges
-- docs-facing “as-is -> target-state” summary
-
-## Normative Runtime Boundaries
-
-Everything below until the `Reference Manifests` section is once again normative contract material, but at the level of specific runtime boundaries rather than migration metadata.
-
-## `BiDi Federated Execution` Mini-Spec
-
-`BiDi Federated Execution` is a first-class execution boundary where `Router` orchestrates graph flow, but project-owned runtimes execute project-owned tools over a bidirectional stream.
-
-This is not an implementation detail. It is the canonical contract for sensitive, project-local, or sovereign code execution that must remain outside `ContextUnity` service runtime.
-
-### Purpose
-
-This mini-spec defines:
-
-- which side owns orchestration vs execution;
-- how federated tools are declared in project contract;
-- how stream bootstrap and auth work at a contract level;
-- what guarantees must hold for routing, ownership, and observability.
-
-### Core principle
-
-`Router` decides **what** tool call should happen.
-
-The project executor decides **how** that tool is executed inside the project runtime.
-
-`ContextUnity` must not absorb project-local execution just to make onboarding simpler.
-
-### Ownership boundary
-
-`Router` owns:
-
-- graph orchestration;
-- tool selection and permission checks;
-- context/token propagation;
-- request/response protocol;
-- tracing correlation and execution records.
-
-Project runtime owns:
-
-- actual tool code;
-- local secret access;
-- local database/network access;
-- process/runtime lifecycle;
-- tool-side validation of project invariants.
-
-### When BiDi is required
-
-Federated execution should be the default when at least one of the following is true:
-
-- tool accesses project-local databases or filesystems;
-- tool needs project-held secrets that should not move into Router runtime;
-- tool behavior is tightly coupled to project application code;
-- compliance, PII, or sovereignty requires in-project execution;
-- the same graph contract should work across multiple projects with project-specific executors.
-
-### Contract surface in target schema
-
-The stable contract lives in `router.tools[]` plus `router.federated_execution`.
-
-Minimal shape:
-
-```yaml
-router:
-  tools:
-    - name: execute_medical_sql
-      type: sql
-      execution: federated
-
-  federated_execution:
-    enabled: true
-    stream:
-      required: true
-      bootstrap: generated
-      auth_mode: context_token
-    executors:
-      - executor_id: contextmed-sql
-        tool_names: [execute_medical_sql]
-        runtime: python
-        location: project
-        entrypoint: chat.router_executor:serve
-```
-
-### Required invariants
-
-- every tool with `execution: federated` must have `router.federated_execution.enabled: true`;
-- every federated tool must map to exactly one declared executor;
-- every declared federated executor must have `location: project`;
-- Router may orchestrate federated tools, but must not re-host their business logic;
-- project runtime may execute only tools explicitly granted by manifest/policy.
-
-### Stream contract
-
-At contract level, the stream must support:
-
-- executor connection/bootstrap;
-- tool invocation request from Router;
-- tool result or structured error response from project;
-- correlation ids for tracing;
-- context token propagation;
-- clean disconnect and retry semantics.
-
-### Bootstrap modes
-
-Allowed target-state bootstrap:
-
-- `generated`
-
-Meaning:
-
-- operator/deployment artifacts generated from manifest provide the executor bootstrap configuration;
-- project code should not hand-roll ad hoc bootstrap protocol per integration.
-
-Migration-only bootstrap variants belong in `Migration Overlay`, not in the stable schema.
-
-### Authentication and authorization
-
-Required target-state auth mode:
-
-- `context_token`
-
-Rules:
-
-- Router must propagate a valid `ContextToken`;
-- project executor must validate token and tool permissions before executing the call;
-- authorization must remain explicit and contract-driven, not inferred from network location;
-- tenant scope must be preserved across the full request path.
-- Detailed permission inheritance, AccessManager unification, manifest-driven authz generation, and tool authz derivation are defined in the [Authorization Plan](file:///home/oleksii/Projects/contextunity/plans/access_authorization_unification.plan.md).
-
-### Error contract
-
-Federated execution must return structured outcomes:
-
-- `success`
-- `tool_error`
-- `auth_error`
-- `transport_error`
-- `timeout`
-
-Rules:
-
-- project-local failures must not be silently collapsed into generic graph failures;
-- Router should preserve enough error structure for tracing and operator diagnosis;
-- transport failure must be distinguishable from tool business failure.
-
-### Observability contract
-
-Required observability properties:
-
-- request correlation id shared between Router and executor;
-- tool invocation metadata recorded on Router side;
-- executor identity visible in traces/logs;
-- clear distinction between orchestration latency and project execution latency.
-
-### Lifecycle semantics
-
-BiDi execution is a live runtime capability, not a static registration blob.
-
-Contract expectations:
-
-- executor may reconnect without redefining the stable manifest;
-- temporary executor unavailability is an operational condition, not a schema change;
-- Router graph behavior should degrade predictably when a required federated executor is unavailable.
-
-### Relationship to `Worker`
-
-`BiDi Federated Execution` and `Worker` solve different problems.
-
-- BiDi is for synchronous or graph-coupled project-owned execution behind Router orchestration.
-- Worker is for durable, scheduled, long-running, or retry-managed workflows.
-
-Decision rule:
-
-- use `BiDi` when the graph needs a live project-owned tool call in-flow;
-- use `Worker` when execution must outlive the graph step, survive retries independently, or be scheduled/orchestrated durably;
-- use both when a Router graph triggers a project-local executor that then starts durable work through Worker under an explicit contract.
-
-### Relationship to migration overlays
-
-Overlay may describe:
-
-- current startup registration of federated tools;
-- current project bootstrap hacks;
-- current env-based executor wiring;
-- missing tracing/auth validation in existing integrations.
-
-Overlay must not redefine the stable BiDi contract itself.
-
-### Acceptance criteria for platform contract
-
-The BiDi contract is considered stable enough when:
-
-- `contextmed`-style SQL execution is representable without startup-time ad hoc registration logic;
-- `traverse`-style project-owned execution can be expressed without Router internal imports;
-- a new project can attach a federated executor by filling manifest fields and generated bootstrap artifacts;
-- project-local secrets and data stay project-side by default.
-
-### Canonical outputs
-
-This mini-spec should support generation of:
-
-- executor bootstrap config
-- Router-side registration projection
-- operator runbook for executor deployment
-- tracing/logging requirements
-- verification checklist for auth, routing, and fallback behavior
-
-## `Worker Adoption` Mini-Spec
-
-`Worker` is a capability-based contract, not a mandatory part of every `ContextUnity` integration.
-
-This mini-spec exists to prevent two opposite mistakes:
-
-- forcing every project to adopt Worker before it needs durable orchestration;
-- treating Worker as an unstructured future bucket for any code execution concern.
-
-### Purpose
-
-This mini-spec defines:
-
-- when a project should declare `Worker` at all;
-- what `disabled`, `trigger-only`, and `durable-orchestrator` mean;
-- which fields are required at each maturity level;
-- how `Worker` relates to `Router`, `BiDi`, and future sandbox execution.
-
-### Core principle
-
-`Worker` should enter the contract only when a project needs durable execution semantics.
-
-If a project only needs live in-graph execution of project-owned code, that is a `BiDi Federated Execution` concern, not a `Worker` concern.
-
-### Adoption ladder
-
-Stable `v1alpha` target modes:
-
-- `disabled`
-- `trigger-only`
-- `durable-orchestrator`
-
-Roadmap-only, not stable target mode:
-
-- `future-sandbox`
-
-### `disabled`
-
-Meaning:
-
-- project does not rely on Worker in its stable integration contract;
-- no workflow queues, schedules, or execution policies are required.
-
-Use when:
-
-- all needed execution happens synchronously or through project-local mechanisms;
-- the project is integrating only Router/Brain/Shield capabilities for now.
-
-Required shape:
-
-```yaml
-worker:
-  mode: disabled
-```
-
-### `trigger-only`
-
-Meaning:
-
-- project can start known workflows and inspect their status;
-- durable runtime exists, but the manifest surface remains intentionally small;
-- scheduling and advanced orchestration policy are minimal or externalized.
-
-Use when:
-
-- project needs background or async work, but not a broad workflow platform contract;
-- current adoption is mostly “start this known workflow” rather than “declare the full orchestration topology”.
-
-Required fields:
-
-- `mode`
-- `workflows[]`
-
-Per-workflow required:
-
-- `workflow_type`
-- `task_queue`
-- `trigger`
-
-Optional:
-
-- `input_contract_ref`
-- `ownership`
-
-Minimal shape:
-
-```yaml
-worker:
-  mode: trigger-only
-  workflows:
-    - workflow_type: harvest
-      task_queue: harvester-tasks
-      trigger: manual
-```
-
-### `durable-orchestrator`
-
-Meaning:
-
-- project explicitly declares durable workflow topology as part of its stable contract;
-- queues, ownership, schedules, and execution policy become first-class manifest concerns.
-
-Use when:
-
-- workflows outlive individual graph steps or user requests;
-- retry/idempotency/timeout semantics are contract-relevant;
-- scheduled or multi-stage orchestration is part of normal project operation.
-
-Required fields:
-
-- `mode`
-- `workflows[]`
-- `execution_policy`
-
-Optional:
-
-- `schedules[]`
-
-Per-workflow required:
-
-- `workflow_type`
-- `task_queue`
-- `ownership`
-
-Optional per-workflow:
-
-- `input_contract_ref`
-- `result_contract_ref`
-
-Per-schedule required:
-
-- `id`
-- `workflow_type`
-- `cron`
-- `timezone`
-
-Execution policy should cover:
-
-- `retries`
-- `timeouts`
-- `idempotency`
-
-### `future-sandbox`
-
-This is not a stable `v1alpha` contract value.
-
-It remains roadmap-only until `Worker` code execution becomes a real production contract with:
-
-- security model;
-- resource isolation model;
-- input/output contract;
-- tenancy and audit guarantees.
-
-Until then:
-
-- `future-sandbox` may appear in plans or overlays;
-- it must not appear in stable target manifests.
-
-### Ownership boundary
-
-`Worker` owns:
-
-- durable execution lifecycle;
-- retries, timeouts, and idempotent orchestration semantics;
-- scheduled or queued background work;
-- workflow/task state visibility.
-
-Project owns:
-
-- business workflow definitions and inputs;
-- worker-side activities executed in project or project-approved runtime;
-- domain invariants and result interpretation.
-
-`Router` owns:
-
-- graph decisions that may trigger Worker usage;
-- orchestration requests at graph level, not durable workflow internals.
-
-### Decision rules: `BiDi` vs `Worker`
-
-Use `BiDi` when:
-
-- the graph needs a live tool call during graph execution;
-- the result is needed immediately for the next graph step;
-- execution should stay in project runtime and not become durable background work.
-
-Use `Worker` when:
-
-- work should continue independently after the initiating graph/request;
-- retries/timeouts/idempotency are contract-significant;
-- scheduling, long-running execution, or queue ownership matters.
-
-Use both when:
-
-- Router invokes a project-local executor in-flow;
-- that executor or graph step explicitly starts durable work through Worker;
-- each boundary remains separately declared and observable.
-
-### Schema rules
-
-- if `services.worker.enabled = false`, `worker` section may be omitted;
-- if `services.worker.enabled = true`, `worker.mode` is required;
-- `disabled` must not require workflow declarations;
-- `trigger-only` must not require full schedule/policy topology;
-- `durable-orchestrator` should be the only stable mode that requires execution policy as a first-class field.
-
-### Migration guidance
-
-Overlay may describe:
-
-- current hidden Worker usage not yet declared in manifest;
-- implicit queues or task names hardcoded in project code;
-- partial adoption where workflows exist but contract semantics are unclear;
-- planned migration from ad hoc background jobs into formal Worker contract.
-
-Target schema should describe only the intended stable adoption level, not every historical intermediate state.
-
-### Acceptance criteria for platform contract
-
-The Worker contract is stable enough when:
-
-- a project can honestly declare `disabled` without looking incomplete;
-- `trigger-only` covers lightweight adoption without forcing orchestration over-modeling;
-- `durable-orchestrator` can express real workflow ownership, schedules, and execution policy;
-- Worker semantics are clearly separated from `BiDi` execution semantics.
-
-### Canonical outputs
-
-This mini-spec should support generation of:
-
-- workflow registration/binding artifacts
-- task queue and schedule projections
-- operator runbook for workflow deployment and monitoring
-- verification checklist for retries, timeouts, and idempotency
-- docs-facing summary of project Worker maturity
-
-## Target-State Examples
-
-Reference manifests below are target-state examples that validate stable schema coverage. They are not migration overlays and must not be read as approval of legacy manifest shapes.
-
-## Reference Manifests
-
-Below, 4 reference manifests are needed not as final production files, but as a test that the schema genuinely covers live integrations.
-
-### 1. Remote Router reference manifest
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityProject
-
-project:
-  id: project-a
-  name: Project A
-  tenant: project-a
-  archetype: remote-router
-  runtime_mode: service-integrated
-
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  worker: { enabled: false }
-  commerce: { enabled: false }
-  shield: { enabled: true }
-  zero: { enabled: true }
-
-router:
-  graph:
-    id: project-a
-    mode: template
-    template: sql_analytics
-    config_ref: router/sql_analytics.yaml
-
-  tools:
-    - name: execute_medical_sql
-      type: sql
-      execution: federated
-      config_ref: router/tools/execute_medical_sql.yaml
-
-  federated_execution:
-    enabled: true
-    stream:
-      required: true
-      bootstrap: generated
-      auth_mode: context_token
-    executors:
-      - executor_id: project-a-sql
-        tool_names: [execute_medical_sql]
-        runtime: python
-        location: project
-        entrypoint: src/chat/stream_executor.py
-
-  policy:
-    allowed_tools: [execute_medical_sql]
-    ai_model_policy_ref: router/ai_models.yaml
-    prompts_ref: router/prompts/
-    tracing_enabled: true
-
-brain:
-  tenant_scope: single
-  capabilities: [search, memory_write, trace_write]
-  knowledge_domains: [medical_reports]
-
-worker:
-  mode: disabled
-```
-
-What it verifies:
-
-- `RegisterTools` + graph template + BiDi SQL can be entirely described without handwritten bootstrap;
-- `Worker` can genuinely be absent without artificial sections;
-- project-side execution remains inside the project boundary.
-
-### 2. Commerce Overlay reference manifest
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityProject
-
-project:
-  id: project-b
-  name: Project B
-  tenant: project-b
-  archetype: commerce-overlay
-  runtime_mode: service-integrated
-
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  worker: { enabled: true }
-  commerce: { enabled: true }
-  shield: { enabled: true }
-  zero: { enabled: false }
-
-router:
-  graph:
-    id: project-b-gardener
-    mode: template
-    template: gardener
-    config_ref: router/gardener.yaml
-
-  tools:
-    - name: project_b_matcher
-      type: custom
-      execution: router-local
-      config_ref: router/tools/traverse_matcher.yaml
-
-commerce:
-  overlay_mode: generated
-  suppliers_ref: commerce/suppliers/
-  taxonomy_ref: commerce/taxonomy/
-  connectors:
-    - id: sync_products
-      runtime: project
-      entrypoint: connectors/sync_products.py
-    - id: push_admin
-      runtime: project
-      entrypoint: connectors/push_admin.py
-  sync_flows:
-    - id: product_sync
-      direction: commerce_to_project
-    - id: image_sync
-      direction: project_to_commerce
-
-worker:
-  mode: disabled
-  # NOTE: project-b does NOT use Worker/Temporal initially.
-  # trigger-only is an aspirational future state; current state is disabled.
-
-integration:
-  registration:
-    mode: generated_bundle
-  env:
-    output: build/.env.example
-  tasks:
-    output: build/mise.tasks.toml
-```
-
-What it verifies:
-
-- `commerce` can genuinely be described as an overlay/adapters model rather than via `PROJECT_DIR`/`sys.path`;
-- `Worker` for this archetype naturally begins with `trigger-only`, rather than requiring a complex orchestration schema right away;
-- project connectors remain in the project repo, but become manifest-addressable.
-
-### 3. Durable Orchestrator reference manifest
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityProject
-
-project:
-  id: project-c
-  name: Project C
-  tenant: project-c
-  archetype: remote-router
-  runtime_mode: service-integrated
-
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  worker: { enabled: true }
-  commerce: { enabled: false }
-  shield: { enabled: true }
-  zero: { enabled: false }
-
-router:
-  graph:
-    id: news-engine
-    mode: template
-    template: news_engine
-    config_ref: router/news_engine.yaml
-
-  policy:
-    ai_model_policy_ref: router/ai_models.yaml
-    prompts_ref: router/prompts/
-
-worker:
-  mode: durable-orchestrator
-  # NOTE: project-c uses ContextWorker gRPC service.
-  workflows:
-    - workflow_type: news_pipeline
-      task_queue: news-tasks
-      trigger: scheduled
-  schedules:
-    - id: news-refresh
-      workflow_type: news_pipeline
-      cron: "*/15 * * * *"
-      timezone: Europe/Kyiv
-```
-
-What it verifies:
-
-- `project-c` already makes sense as a `Worker`-heavy project;
-- even a project with historically embedded-origins must have a target-state manifest exclusively in canonical remote form.
-
-### 4. Simple Remote Assistant reference manifest
-
-```yaml
-apiVersion: contextunity/v1alpha1
-kind: ContextUnityProject
-
-project:
-  id: project-d
-  name: Project D
-  tenant: project-d
-  archetype: remote-router
-  runtime_mode: service-integrated
-
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  worker: { enabled: false }
-  commerce: { enabled: false }
-  shield: { enabled: true }
-  zero: { enabled: false }
-
-router:
-  graph:
-    id: project-d-assistant
-    mode: template
-    template: tagrai_assistant
-    config_ref: router/tagrai.yaml
-
-  policy:
-    ai_model_policy_ref: router/ai_models.yaml
-    prompts_ref: router/prompts/
-
-worker:
-  mode: disabled
-```
-
-What it verifies:
-
-- even for the oldest project, the manifest must describe only the target general contract;
-- there is no need to invent `Worker` usage where it does not actually exist.
-
-## What These Reference Manifests Prove
-
-If all 4 examples fit into a single schema, this means:
-
-- the contract is already broad enough to cover real projects;
-- the contract is already strict enough to separate canonical modes from legacy modes;
-- `BiDi federated execution` and `Worker` do not remain "add-ons", but become explicit parts of the model;
-- `Workshop` will visually assemble precisely these states in the future, rather than inventing new architecture on top of them.
-
-## Schema Checklist
-
-The checklist below is needed for quick manifest validation without reading the entire plan.
-
-### Scope of this checklist
-
-This checklist describes specifically the `Target Schema`.
-Migration exceptions must be treated as overlay rules, not as part of the permanent contract.
-
-### Always required
-
-- `apiVersion`
-- `kind`
-- `project.id`
-- `project.name`
-- `project.tenant`
-- `project.archetype`
-- `project.runtime_mode`
-- `services`
-- `integration`
-- `secrets`
-
-### Required for all target-state manifests
-
-- `services.router.enabled` when project integrates through Router
-- `router.graph`
-- `router.policy`
-- `integration.registration.mode`
-- `integration.env.output`
-
-### Required when Router is enabled
-
-- `router.graph.id`
-- `router.graph.mode`
-- `router.tools` or an explicit empty list
-- `router.policy`
-
-### Required when any tool uses federated execution
-
-- `router.federated_execution.enabled = true`
-- `router.federated_execution.stream.required`
-- `router.federated_execution.stream.bootstrap`
-- `router.federated_execution.executors[]`
-- for each federated tool:
-  - `name`
-  - `permission`
-  - `execution: federated`
-  - one mapped executor in `executors[]`
-
-### Required when Brain is enabled
-
-- `brain.tenant_scope`
-- `brain.capabilities`
-
-### Required when Commerce is enabled
-
-- `commerce.overlay_mode`
-- `commerce.connectors[]` or an explicit empty list
-- `commerce.sync_flows[]` or an explicit empty list
-
-### Required when Worker is enabled
-
-- `worker.mode`
-
-### Required when `worker.mode = trigger-only`
-
-- `worker.workflows[]`
-- for each workflow:
-  - `workflow_type`
-  - `task_queue`
-  - `trigger`
-
-### Required when `worker.mode = durable-orchestrator`
-
-- `worker.workflows[]`
-- `worker.schedules[]` or explicit empty list
-- `worker.execution_policy`
-- for each workflow:
-  - `workflow_type`
-  - `task_queue`
-  - `ownership`
-
-### Optional fields
-
-- `project.ownership`
-- `router.graph.config_ref`
-- `router.tools[].config_ref`
-- `brain.knowledge_domains`
-- `worker.schedules`
-- `worker.execution_policy`
-- `commerce.suppliers_ref`
-- `commerce.taxonomy_ref`
-- `integration.tasks.output`
-- `integration.docs.output`
-
-### Migration overlay only
-
-These should not be part of the stable target schema. They belong to migration overlays only.
-
-- legacy archetype markers
-- migration bridge markers
-- compatibility flags
-- manual migration step lists
-
-### Forbidden patterns
-
-- secret values in manifest
-- raw project root path as integration API
-- platform-side import paths into project code
-- implicit tenant defaults
-- hidden migration behavior inside the stable manifest
-- `Worker` sections invented for projects that do not use Worker
-
-## Formal Field Matrix
-
-This matrix is the compact rule set for implementation and validation.
-
-### Scope of the matrix
-
-The matrix below describes the stable target schema, not the temporary migration overlay.
-
-### `project`
-
-- required:
-  - `id`
-  - `name`
-  - `tenant`
-  - `archetype`
-  - `runtime_mode`
-- optional:
-  - `ownership`
-- migration-overlay only:
-  - legacy archetype aliases for current projects
-  - temporary bridge/runtime labels
-
-### `services`
-
-- required:
-  - service presence map for `router`, `brain`, `worker`, `commerce`, `shield`, `zero`
-- optional:
-  - per-service extra metadata later
-- legacy-only:
-  - none
-
-### `router`
-
-- required:
-  - `graph`
-  - `policy`
-  - `tools`
-- optional:
-  - `federated_execution`
-- migration-overlay only:
-  - legacy embedded graph modes used only to describe current debt
-
-### `brain`
-
-- required when enabled:
-  - `tenant_scope`
-  - `capabilities`
-- optional:
-  - `knowledge_domains`
-  - `embedding`
-  - `storage_policy`
-- legacy-only:
-  - none
-
-### `shield`
-
-- required when enabled:
-  - `secret_resolution`
-  - `compliance_mode`
-
-### `zero`
-
-- required when enabled:
-  - `pii_pipeline`
-  - `anonymization_ref`
-
-### `observability`
-
-- required:
-  - `health_probe`
-  - `readiness_check_mode`
-- optional:
-  - `expected_tools`
-
-### `worker`
-
-- required when enabled:
-  - `mode`
-- optional:
-  - `workflows`
-  - `schedules`
-  - `execution_policy`
-- migration-overlay only:
-  - none
-
-Additional rule:
-
-- `future-sandbox` is reserved roadmap vocabulary, not an active production target in the first stable schema.
-
-### `commerce`
-
-- required when enabled:
-  - `overlay_mode`
-- optional:
-  - `suppliers_ref`
-  - `connectors`
-  - `taxonomy_ref`
-  - `sync_flows`
-  - `admin_extensions`
-- migration-overlay only:
-  - none, but raw path coupling is forbidden
-
-### `integration`
-
-- required:
-  - `registration`
-  - `env`
-- optional:
-  - `tasks`
-  - `docs`
-- migration-overlay only:
-  - `compatibility`
-  - manual migration steps
-
-### `secrets`
-
-- required:
-  - `refs`
-- optional:
-  - grouping or policy metadata later
-- migration-overlay only:
-  - none
-
-## Migration Overlay Model
-
-Migration overlay is a separate descriptive layer for existing projects.
-
-Anything like `embedded-router-legacy`, `transport-host-legacy`, `embedded-legacy`, `migration-bridge`, `legacy_bootstrap`, or similar compatibility markers belongs here only and must not appear in the stable target-state manifest.
-
-Suggested shape:
-
-```yaml
-migration:
-  as_is:
-    archetype: transport-host-legacy
-    notes:
-      - direct Router package embedding
-      - host app passes env/config into Router internals
-  target:
-    archetype: remote-router
-    runtime_mode: service-integrated
-  bridge:
-    allowed_until: v1beta
-    compatibility_flags:
-      - legacy_bootstrap
-    manual_steps:
-      - replace direct embedding with generated bindings
-      - remove host-specific Router config pass-through
-```
-
-Rules:
-
-- overlay is optional and project-specific;
-- overlay is not part of the stable runtime schema;
-- overlay exists only while migrating current projects;
-- once a project reaches target-state, its overlay should disappear.
-
-## Project Migration Paths
-
-Below is not simply "what is", but a clear path `as-is -> target-state`.
-
-### `contextmed`
-
-`as-is`
-
-- the project registers tools and graph via startup/bootstrap code;
-- SQL is executed via BiDi stream in the project process;
-- the Worker is fundamentally not an important integration surface;
-- the contract is already close to canonical, but resides in handwritten code.
-
-`target-state`
-
-- `remote-router`
-- `service-integrated`
-- generated Router registration bundle
-- generated BiDi executor bootstrap config
-- explicit prompt/model/tracing bindings in manifest
-- `worker.mode = disabled`
-
-`migration path`
-
-1. Extract the current registration payload into manifest fields.
-2. Generate registration bundle instead of handwritten bootstrap payload.
-3. Generate BiDi stream bootstrap config for `execute_medical_sql`.
-4. Keep project-side SQL execution within the project process boundary.
-5. Remove startup-specific knowledge of Router from the Django app lifecycle.
-
-### `traverse`
-
-`as-is`
-
-- the project relies heavily on `ContextCommerce` due to env/path coupling;
-- project-specific connectors live in the project repo, but the platform expects them via path hacks;
-- Worker is used fragmentarily and not as the primary contract surface;
-- part of the flows are essentially background-oriented, but not formalized as a pure Worker contract.
-
-`target-state`
-
-- `commerce-overlay`
-- `service-integrated`
-- generated commerce overlay bundle
-- project connectors declared explicitly in manifest
-- `worker.mode = trigger-only` initially
-- optional later move to `durable-orchestrator`
-
-`migration path`
-
-1. Move project overlays, suppliers, and connectors into the `commerce` section.
-2. Replace `PROJECT_DIR` / `HARVESTER_CONFIG_DIR` / direct project imports with generated overlay artifacts.
-3. Describe background tasks as explicit Worker triggers, rather than hidden side effects.
-4. Normalize what is executed project-side and what goes through the Worker.
-5. Only after stabilization, translate a portion of the flows into `durable-orchestrator`, if truly needed.
-
-### `pinkpony`
-
-`as-is`
-
-- the project uses embedded Router style;
-- the Worker is logically more important than in `contextmed` or `tagrai`;
-- the integration boundary between project and Router is currently not purely service-based.
-
-`target-state`
-
-- `remote-router`
-- `service-integrated`
-- `worker.mode = durable-orchestrator`
-- Router usage via canonical service contract
-
-`migration path`
-
-1. Explicitly describe the current embedded state in the migration overlay, not in the stable manifest.
-2. Separate what is Worker-owned orchestration versus Router-owned reasoning/runtime.
-3. Finalize news workflows, queues, and schedules in `worker`.
-4. Transition Router coupling out of in-process mode into a generated integration contract.
-5. Complete the migration to `service-integrated` and remove embedded Router dependence from the production contract.
-
-### `tagrai`
-
-`as-is`
-
-- project acts as a transport host for embedded Router behavior;
-- host app settings leak into Router internals;
-- Worker is not a significant part of integration right now.
-
-`target-state`
-
-- `remote-router`
-- `service-integrated`
-- generated service bindings instead of direct config pass-through
-- `worker.mode = disabled`
-
-`migration path`
-
-1. Explicitly describe the legacy host pattern in the migration overlay.
-2. Establish host/router coupling as migration debt, not a feature.
-3. Generate Router-facing integration artifacts instead of env/TOML pass-through.
-4. Remove direct Router package embedding from the host app.
-5. Transition the project to the canonical platform contract without a separate tagrai-specific boot path.
-
-## How To Read “As-Is” And “How It Should Be”
-
-For each project, the model must be read like this:
-
-- `target-state manifest`
-  - canonical intended shape
-- `migration overlay`
-  - current integration shape, temporary bridges, discrete migration steps
-
-This is important so the stable manifest remains a pure deployment/runtime contract, and the migration logic exists separately and can disappear once the transition is complete.
-
-## Next Steps 1-6
-
-Below is an implementation-ready execution order for core coding and sequential migration of project integrations.
-
-### 1. Implement `ContextUnityProject` core schema
-
-Goal:
-
-- code `ContextUnityProject` as a typed schema model;
-- add validation rules for the stable target-state contract.
-
-Result:
-
-- schema model
-- manifest parser
-- validator
-- canonical examples that pass validation
-- rejection rules for migration-only fields inside stable manifest
-
-Important:
-
-- target-state only;
-- without legacy migration fields inside the stable schema.
-
-### 2. Implement `Migration Overlay` model
-
-Goal:
-
-- code a separate model/schema for migration overlays;
-- make legacy/project-specific migration semantics formally validated, but isolated from the stable manifest.
-
-Result:
-
-- overlay model
-- overlay validator
-- explicit references from overlay to target manifest
-- validation for `legacy_bridges`, `gaps`, `migration_path`, `acceptance`
-
-Important:
-
-- overlay optional;
-- overlay project-specific;
-- the overlay must disappear once the target-state is achieved.
-
-### 3. Implement projection layer for generated artifacts
-
-Goal:
-
-- transform validated manifest models into runtime-facing generated artifacts;
-- remove handwritten bootstrap payloads as the primary integration mechanism.
-
-Result:
-
-- `router registration bundle`
-- `bidi federated execution bootstrap config`
-- `commerce overlay bundle`
-- `worker schedule/workflow bindings`
-- `.env.example` / operator config fragments
-
-Important:
-
-- generator outputs must be derivable only from validated models;
-- generated artifacts must not reintroduce project-path coupling.
-
-### 4. Implement `Router extension unification`
-
-Goal:
-
-- unify `RegisterTools`, plugin manifests, dev overrides, and generated registration bundles into one implementation contract;
-- eliminate competition between multiple ways of connecting project integrations.
-
-Result:
-
-- one production integration path for external projects
-- compiled plugin/registration artifacts from manifest
-- clear dev-only override story
-- explicit mapping from manifest sections to Router runtime registration surfaces
-
-Important:
-
-- production path must be singular and explicit;
-- embedding/override paths must be marked dev-only or migration-only.
-
-### 5. Pilot migration: `contextmed` then `traverse`
-
-Goal:
-
-- verify in code that the schema + generators actually work on the two most important archetypes;
-- first seal the clean remote Router case, then the Commerce-heavy overlay case.
-
-Result:
-
-- `contextmed` target manifest + overlay + generated registration/BiDi artifacts
-- `traverse` target manifest + overlay + generated commerce/worker artifacts
-- concrete remediation backlog for platform leakage discovered during migration
-
-Important:
-
-- `contextmed` validates Router/BiDi path first;
-- `traverse` validates Commerce/Worker/project-overlay path second.
-
-### 6. Pilot migration: `pinkpony` then `tagrai`, then refresh `Workshop`
-
-Goal:
-
-- deal with the two hardest legacy migrations after stabilizing platform tooling;
-- only after this return to `Workshop` as a derived integration product.
-
-Result:
-
-- `pinkpony` target manifest + overlay + Worker-heavy migration path
-- `tagrai` target manifest + overlay + removal of embedded Router host coupling
-- `Workshop` as Integration Studio over already-working manifest/overlay/generator stack
-
-Important:
-
-- `Workshop` must stay downstream from runtime contract and generators;
-- no `Workshop` refresh before platform and project pilots are proven.
-
-## Recommended Immediate Order
-
-The immediate working task sequence is as follows:
-
-1. `ContextUnityProject` core schema
-2. `Migration Overlay` model
-3. artifact projections/generators
-4. Router extension unification
-5. `contextmed` -> `traverse`
-6. `pinkpony` -> `tagrai` -> `Workshop`
-
-## Conflicting Plans Folded Into Unity Track
-
-To stop older integration directions from competing with the canonical manifest, the following active plans are now intentionally grouped under `plans/_system/_in_progress` as reconciliation inputs:
-
-- `plans/_system/_in_progress/high_deployment_orchestration.md`
-- `plans/_system/_in_progress/high_federated_tool_execution.md`
-- `plans/_system/_in_progress/high_idempotent_deploy_lxc_vps.md`
-- `plans/_system/_in_progress/high_plugin_architecture.md`
-- `plans/_system/_in_progress/cli_backends_integration.md`
-- `plans/router/high_runtime_dispatcher_and_sandboxes.md` should join this group next
-- `plans/_system/service-mesh-plan.md` should join this group next
-
-`done` plans that still describe startup registration, handwritten project bootstrap, or project-specific integration flows remain as historical context only and must not be treated as the target onboarding contract.
-
-The following plans can remain in place, but must be treated as manifest-dependent, not canonical integration sources:
-
-- `plans/workshop/high_pipeline_factory_and_compiler.md`
-- `plans/view/high_autonomous_control_panel.md`
-- `plans/_system/high_contextdocs_mcp_server.md`
-- `plans/shield/mid_grpc_tls_implementation.md`
-
-## Sequential Migration Strategy & Execution Plan
-
-Below is the technical description of migration phase contents, complexity estimates, and the testing strategy.
-
-### Cross-Plan Dependencies
-
-| This plan's phase | Depends on (Security plan) | Nature |
-|---|---|---|
-| Phase 5: CONTEXTMED pilot | Security Phases 1-3 (core + SDK + Router) | CONTEXTMED needs `CU_PROJECT_SECRET` or session tokens before bootstrap works |
-| Phase 5: CONTEXTMED pilot | Security Phase 4 (interceptor) | Per-project verification must be in place for pilot |
-| Phase 6: PinkPony/Tagrai | Security Phase 7 (project migration) | Same `.env` and Ansible files touched |
-
-| This plan's phase | Depends on (Authorization plan) | Nature |
-|---|---|---|
-| Phase 1-4: Schema + generators + Router unification | Authorization Phases 1-3 | Manifest authz surface and generated bundles must match the canonical authorization engine |
-| Phase 5: CONTEXTMED pilot | Authorization Phase 4 | CONTEXTMED pilot must validate derived tool permissions, tenant binding and verified auth context |
-| Phase 6: PinkPony/Tagrai | Authorization Phase 5 | Project manifest/overlay migration must move together with authz migration and runtime cleanup |
-
-**Execution order:** Security Phases 1-4 + Authorization Phases 1-3 → This plan Phase 5 → Security Phase 7 + Authorization Phase 5 + This plan Phase 6
-
-### Fundamental Execution Rules
-
-1. **Test-Driven Schema Design:** Before writing service logic, `rejection tests` must be written that fail invalid manifests.
-2. **Double-Run Safety:** In the service switchover phase, generating new bundles must happen in parallel with the old registration mechanism. Destroying the old mechanism happens only after a green pipeline on CONTEXTMED.
-3. **Strict Sequencing:** Phase 6 (PinkPony and Tagrai) **CANNOT** begin until full closure of Phase 5 and reaching parity regarding ContextWorker (specifically gRPC schedules).
-
-### Critical Dependencies
-
-- **ContextWorker Parity** (Blocks Phase 6 — *PinkPony*): Before PinkPony migrates, the `ContextWorker` gRPC API must support creating schedules, retry-policies, and worker management.
-- **Commerce BiDi Tools Definition** (Blocks generators in Phase 3): The Commerce platform must be fully analyzed and described in the `group: commerce-matcher` format so the generator knows how to pass 15+ existing tools as `federated / router-local`.
-
-### Complexity & Testing Strategy per Phase
-
-**Status legend:**
-- ✅ Done = specified in the plan AND has code in the repository
-- Pending = not yet implemented (may be specified in the plan)
-
-| Phase | Complexity | Status | Tests |
-|---|---|---|---|
-| 1: Core Schema | M (Medium) | ✅ Done | Rejection tests for invalid manifests |
-| 2: Migration Overlay | S (Small) | ✅ Done | Schema isolation, reference coupling, coverage |
-| 3: Projection Layer | L (Large) | ✅ Done | Idempotency, snapshot testing, missing deps |
-| 4: Router Extension | L (Large) | ✅ Done | Dynamic push, hash-idempotency, tenant isolation |
-| 5: CONTEXTMED + Traverse | M (Medium) | Pending | E2E BiDi, commerce overlay verification |
-| 6: PinkPony + Tagrai | XL (Extra Large) | Pending | Boundary enforcement, worker parity, service integration |
-
-#### Phase 1 Testing: Rejection Tests (Negative)
-- Fail parsing if: missing required fields, unqualified model names, conflicting policy refs, invalid worker mode, legacy markers in stable manifest.
-- Positive: 4 reference manifests parse without warnings.
-
-#### Phase 2 Testing: Schema Isolation
-- `ContextUnityMigrationOverlay` doesn't interact with stable schema directly.
-- Overlay invalid if `target_ref` points to non-existent manifest.
-- Every `legacy_bridges` boolean must have a corresponding `gaps` item.
-
-#### Phase 3 Testing: Idempotency & Snapshots
-- Repeated generator runs produce identical output (no git diff).
-- Generator outputs on 4 reference manifests locked as snapshots.
-- Disabled `Worker` → no Temporal vars in `.env.example`.
-
-#### Phase 4 Testing: Dynamic Push & Security
-- `RegisterManifest` accepts valid JSON manifest and instanciates graphs/tools.
-- Hash-idempotency: same manifest twice → skip re-initialization.
-- Tenant isolation: reject if token tenant ≠ manifest tenant or Redis ownership mismatch.
-
-#### Phase 5 Testing: E2E Pilots
-- **CONTEXTMED:** SQL query from Chat UI works via generated BiDi bootstrap (not hardcoded `chat/apps.py`). Verify `executor_id: contextmed-sql` in Router logs.
-- **Traverse:** `sync_products.py` accesses commerce via generated overlay bundle (not `PROJECT_DIR`). Harvester finds taxonomy overlays.
-
-#### Phase 6 Testing: Migration & Boundary
-- **PinkPony:** grep-test: zero `from ContextRouter.modules.*` / `from temporalio` imports. Worker parity: gRPC `StartWorkflow` = direct client behavior.
-- **Tagrai:** app loads without env override injection into Router internals. Everything via generated registration bundle.
-- **Workshop UI:** import `contextunity.project.yaml` and visualize state.
-
-### Completion Log
-
-- **Phase 1**: ✅ `ContextUnityProject` Pydantic models with exhaustive negative rejection tests integrated into `packages/core`.
-- **Phase 2**: ✅ `ContextUnityMigrationOverlay` model with dependency coverage checks (legacy bridges vs gaps vs blocking) integrated into `packages/core`.
-- **Phase 3**: ✅ Initial `ArtifactGenerator` implemented in `packages/core/src/ContextCore/manifest/generators.py`. Transforms `contextmed` test payload into Router Registration, BiDi Bootstrap, and Worker Bindings. Note: lives in Core (not Router/Workshop) because SDK-side compilation runs in project process.
-- **Phase 4**: ✅ Dynamic Push Architecture via `RegisterManifest` gRPC RPC. Manifest Idempotency (Hash Deduplication in Redis) and strict 3-Layer Tenant Isolation.
-
-**Highest-risk remaining items:** 
-1. **Traverse commerce overlay:** CONTEXTMED pilot is low-risk (proven end-to-end). 
-   Traverse requires `generate_commerce_overlay_bundle()`. **Missing spec:** 
-   The generator must output `commerce_overlay.json` containing: 
-   `{"harvester_config_dir": "...", "taxonomy_overlays": [...], "brand_seed": [...]}`. 
-   Recommend: Write Traverse reference manifest and overlay spec BEFORE Phase 5.
-2. **Race condition on startup:** Concurrent `ContextRouter` instances may trigger
-   concurrent `PutSecret` calls to Shield. Shield's `project_secrets` table MUST 
-   have UPSERT semantics (`ON CONFLICT (project_id, provider) DO UPDATE`).
-
----
-
-## Phase 1: Define The Canonical Contract
-
-Goal: Lock in the `ContextUnityProject` schema before any runtime migration.
-
-Process and describe in the plan/spec:
-
-- manifest fields for the 4 integration types that already exist in the code:
-  - remote Router project (`contextmed`)
-  - Commerce overlay project (`traverse`)
-  - embedded Router thin client (`pinkpony`)
-  - transport-only host with embedded Router package (`tagrai`)
-- projection targets:
-  - `router registration bundle`
-  - `bidi executor bootstrap bundle`
-  - `router plugin manifest` when needed
-  - `commerce overlay bundle`
-  - `worker schedule/workflow bundle`
-  - `env/example/task projections`
-
-Separately in this phase, you must record:
-
-- which graph/tool scenarios are `federated by design`;
-- how the manifest describes the project-side executor and stream lifecycle;
-- how the manifest describes `Worker` in cases of `unused`, `trigger-only`, `durable-orchestrator`.
-
-Reference sources:
-
-- [plans/workshop/high_pipeline_factory_and_compiler.md](/home/oleksii/Projects/contextunity/plans/workshop/high_pipeline_factory_and_compiler.md)
-- [plans/_system/_in_progress/high_plugin_architecture.md](/home/oleksii/Projects/contextunity/plans/_system/_in_progress/high_plugin_architecture.md)
-- [docs/projects.md](/home/oleksii/Projects/contextunity/docs/projects.md)
-
-## Phase 2: Normalize Router Extension Story
-
-Goal: Unify `plugin.yaml`, `RegisterTools`, `override_path` and direct embedding into a coherent model.
-
-Decision in the plan:
-
-- define a single production path for external project integration;
-- separate dev-only embedding/override mode from production runtime contracts;
-- align when `plugin.yaml` is generated vs when the registration bundle is generated;
-- shift the plugin loading model from "yet another connection path" to "compiled artifact of project manifest".
-
-A separate condition for this phase:
-
-- `BiDi federated execution` must be treated as the primary execution model for project-owned tools, not as an incidental transport detail.
-
-Key files:
-
-- [services/router/src/ContextRouter/core/plugins.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/core/plugins.py)
-- [services/router/src/ContextRouter/core/registry.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/core/registry.py)
-- [services/router/src/ContextRouter/cli/app.py](/home/oleksii/Projects/contextunity/services/router/src/ContextRouter/cli/app.py)
-
-## Phase 3: Remove Platform Leakage From Service Contracts
-
-Goal: Eliminate project defaults and path-based coupling from shared services.
-
-Need to separately elaborate in the plan:
-
-- tenant identity only from validated runtime context/token;
-- prohibition of project-specific defaults in shared services;
-- replacing env/path hooks with typed artifact loading;
-- moving registration/secrets sync out of startup side effects into an explicit integration lifecycle.
-
-Also:
-
-- remove implicit assumptions that project code executes inside `ContextUnity`;
-- establish that project-owned execution goes either through the BiDi executor or through an explicitly described Worker binding, but not via path imports into shared services.
-
-Key files:
-
-- [packages/commerce/src/pim/apps.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/apps.py)
-- [packages/commerce/src/harvester/registry.py](/home/oleksii/Projects/contextunity/packages/commerce/src/harvester/registry.py)
-- [packages/commerce/src/pim/views/products/attributes.py](/home/oleksii/Projects/contextunity/packages/commerce/src/pim/views/products/attributes.py)
-- [packages/core/src/ContextCore/sdk/router_client.py](/home/oleksii/Projects/contextunity/packages/core/src/ContextCore/sdk/router_client.py)
-
-## Phase 4: Migrate Existing Projects In A Safe Order
-
-### 4.1 `contextmed` First
-
-Why first:
-
-- the cleanest remote integration contract;
-- one graph template, one BiDi SQL tool, understandable tenant/security model;
-- least commerce/path coupling.
-
-What the migration should yield:
-
-- a manifest that completely reproduces the current registration payload;
-- generated registration artifact instead of handwritten bootstrap;
-- formalized BiDi executor contract for `execute_medical_sql`;
-- formalized prompt/model/shield bindings.
-
-Reference files:
-
-- [src/chat/apps.py](/home/oleksii/Projects/cu-projects/contextmed/src/chat/apps.py)
-- [src/chat/router_client.py](/home/oleksii/Projects/cu-projects/contextmed/src/chat/router_client.py)
-- [docs/chat-architecture.md](/home/oleksii/Projects/cu-projects/contextmed/docs/chat-architecture.md)
-
-### 4.2 `traverse` Second
-
-> **MOVED:** The detailed migration overlay and extraction steps for Traverse have been moved to a dedicated active plan: `plans/_system/high_project_migration_overlay.md`. This was done to separate the static canonical architecture described in this document from the actively evolving migration tasks.
-
-### 4.3 `pinkpony` Third
-
-Why third:
-
-- this is the first major counter-example: the project declares service usage, but actually imports the Router graph directly;
-- it will help clearly delineate `embedded-brain dev mode` from `service-runtime mode`.
-
-What the migration should yield:
-
-- transitioning `pinkpony` to canonical service-based Router execution;
-- formalized Worker/Temporal integration contract.
-
-Reference files:
-
-- [README.md](/home/oleksii/Projects/cu-projects/pinkpony/README.md)
-- [.env.example](/home/oleksii/Projects/cu-projects/pinkpony/.env.example)
-- [src/pinkpony/core/router.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/core/router.py)
-- [src/pinkpony/config.py](/home/oleksii/Projects/cu-projects/pinkpony/src/pinkpony/config.py)
-
-### 4.4 `tagrai` Fourth
-
-> **MOVED:** The specific migration strategy and architectural decoupling requirements for Tagrai have been moved to `plans/_system/high_project_migration_overlay.md`.
-
-## Deliverables This Plan Should Produce
-
-- canonical `ContextUnityProject` schema and section taxonomy
-- documented runtime boundary between platform and projects
-- explicit `BiDi federated execution` contract model
-- explicit `Worker` coverage model for `disabled`, `trigger-only`, `durable-orchestrator`, `future-sandbox`
-- migration matrix for the 4 current projects
-- antipattern remediation backlog grouped by service
-- responsibility map per service
-- compatibility strategy: what remains legacy, what becomes generated, what becomes forbidden
-- phased roadmap: schema first, compiled artifacts second, project migrations third
-
-## Workshop As Future Service
-
-After unifying the project connection contract, `Workshop` can be safely returned to its original idea of a separate online service.
-
-### Updated concept
-
-`ContextWorkshop` must become an `Integration Studio` rather than a generator of new architecture:
-
-- visually configures the agent;
-- connects the project, API, data source, service capability;
-- validates compatibility against the platform contract;
-- outputs a clear `contextunity.project.yaml` and derived integration artifacts.
-
-### Service modes
-
-- `visual mode`
-  - UI builder for graph/tool/service configuration
-- `operator mode`
-  - review, validation, diff, migration assistance
-- `compiler mode`
-  - export YAML + generated bundles
-- `migration mode`
-  - intake existing project and reconstruct probable manifest from current code/config
-
-### Why this ordering matters
-
-If `Workshop` is built earlier, it will start inventing its own integration model.
-If the project contract is stabilized first, then `Workshop` will become a transparent UX layer on top of the already-canonical architecture.
-
-### Workshop should eventually consume
-
-- canonical schema from the project integration track;
-- service capability descriptors from `ContextUnity`;
-- federated execution descriptors for Router-to-project delegation;
-- Worker capability descriptors and maturity levels;
-- compatibility rules for legacy project archetypes;
-- migration helpers for `contextmed`, `traverse`, `pinkpony`, `tagrai`.
-
-### Workshop should eventually produce
-
-- validated YAML contract;
-- preview of generated Router/Commerce/Worker artifacts;
-- operator-facing checklist for required secrets/env/runtime prerequisites;
-- migration diff: `current project state -> target contract`.
-
-## Acceptance Criteria
-
-- one can explain the onboarding of a new project without referring to 5 different integration mechanisms;
-- the runtime boundary between `ContextUnity` and the project repo is described as clearly as the manifest itself;
-- tenant, tool registration, model policy, secrets, tasks, and service bindings are described in a single manifest without duplicating runtime semantics;
-- `BiDi federated execution` is described as a first-class contract, rather than an incidental implementation detail;
-- `Router`, `Commerce`, `Worker` no longer require project-specific hardcoded defaults;
-- `ContextUnity` remains a reusable platform, rather than a collection of project-specific boot paths;
-- `contextmed` and `traverse` are round-tripped through the manifest without losing their current behavior;
-- `Worker` can be connected gradually and explicitly, without the requirement of populating artificial workflow sections for every project;
-- `pinkpony` and `tagrai` have a clear migration path to a service-based runtime, while embedded-host/embedded-router remain merely migration debt, not a target contract;
-- `Workshop` helps standardize integration, but does not substitute runtime contracts.
-
-- `contextmed` and `traverse` workflows are abstracted away cleanly without handwritten references;
 
 
 # ==========================================================================

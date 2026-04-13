@@ -1,10 +1,20 @@
 # 🧠 Adaptive Agent Memory — Brain Enhancement Plan
 
-> **Status**: 📋 Planning
+> **Status**: ⏩ Superseded by [Flat Memory Architecture](./high_flat_memory_architecture.md)
 > **Priority**: High
 > **Blast Radius**: Medium (Brain, Router, Worker)
 > **Origin**: Analysis of AI SDK memory engines (Letta, Mem0, Hindsight, Supermemory)
 > **Date**: 2026-02-27
+> **Superseded**: 2026-04-13
+
+> [!IMPORTANT]
+> **This plan is superseded.** All four phases are absorbed into [Flat Memory Architecture](./high_flat_memory_architecture.md):
+> - Phase 1 (Core Memory Injection) → Flat Memory Phase C.1–C.2 (compiler-level auto-inject)
+> - Phase 2 (LLM Distillation) → Flat Memory Phase D.2 (Temporal workflow activity)
+> - Phase 3 (Auto-Extract) → Flat Memory Phase C.3–C.5 (platform node + PII check)
+> - Phase 4 (Observability) → Flat Memory Phase G (expanded with Experience Browser + reward signal loop)
+>
+> **This file is retained as implementation reference** — Python code examples below remain valid for implementing the corresponding Flat Memory phases.
 
 ---
 

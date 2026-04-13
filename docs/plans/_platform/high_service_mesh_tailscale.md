@@ -3,7 +3,7 @@
 > Created: 2026-02-16
 > Updated: 2026-04-02
 > Status: Active Architecture
-> Location: `plans/_system/`
+> Location: `plans/_platform/`
 
 ## Problem
 

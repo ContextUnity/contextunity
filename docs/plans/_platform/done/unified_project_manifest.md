@@ -339,7 +339,7 @@ router:
         pii_masking: true
 
       - name: tool_execution
-        type: tool
+        type: federated
         tool_binding: execute_medical_sql
 
       - name: verifier
