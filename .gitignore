@@ -40,9 +40,6 @@ Thumbs.db
 .python-version
 uv.lock
 
-# mise
-.mise.toml
-
 # Misc
 *.log
 *.bak
