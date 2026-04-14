@@ -20,6 +20,8 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "StreamAgent": Permissions.ROUTER_EXECUTE,
     "ExecuteDispatcher": Permissions.ROUTER_EXECUTE,
     "StreamDispatcher": Permissions.ROUTER_EXECUTE,
+    # Node Execution (Worker → Router callback)
+    "ExecuteNode": Permissions.ROUTER_EXECUTE_NODE,
     # Tool Registration (project ↔ router binding)
     "RegisterManifest": Permissions.TOOLS_REGISTER,
     # BiDi Stream (federated tool execution)

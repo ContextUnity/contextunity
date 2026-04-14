@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 🚧 In Progress (Phase 1 core executors done)
+**Status**: 🚧 In Progress (Phase 1-3 done, Phase 4 next)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -527,59 +527,77 @@ pipeline:
 **Cleanup note**: Legacy `make_tool_node()` removed. `type: tool` manifests now route through `make_federated_node()` (backward compatible). PinkPony-specific fields (`raw_items`, `posts`) removed from `CustomGraphState`.
 
 ### Phase 2: Platform Tool Registry
-- [ ] **2.1** Create `PlatformToolRegistry` — maps `tool_binding` → `(executor_fn, config_schema: BaseModel, required_scopes: list[str])`. Each registration includes its token scope.
-- [ ] **2.2** Register Brain tools:
-  - `brain_search` — vector search. Scope: `brain:read`. Config: `top_k`, `similarity_threshold`, `collection`, `rerank`, `rerank_model`, `filter_metadata`.
-  - `brain_memory_read` / `brain_memory_write` — episodic memory. Scope: `memory:read` / `memory:write`. Config: `last_n`, `memory_scope`, `ttl`.
-  - `brain_blackboard_write` / `brain_blackboard_read` — shared state ([Flat Memory §3.1](../brain/high_flat_memory_architecture.md#31-pass-by-reference-protocol)). Scope: `brain:write` / `brain:read`. Config: `scope_path`, `ttl_seconds`.
-  - `brain_experience_query` — Q-value ranked past experiences ([Flat Memory §3.2](../brain/high_flat_memory_architecture.md#32-experience-memory--q-values-openexp-pattern)). Scope: `memory:read`. Config: `min_q`, `action_type`, `limit`.
-  - `brain_experience_record` — record action outcome. Scope: `memory:write`. Config: `action_type`, `q_action`, `q_hypothesis`, `q_relevance`.
-  - `brain_kg_query` — knowledge graph. Scope: `brain:read`. Config: `entity`, `direction`, `depth`.
-  - `brain_upsert` — document upsert. Scope: `brain:write`. Config: `collection`, `metadata_schema`.
-- [ ] **2.3** Register Shield tools:
-  - `shield_scan` — content safety. Scope: `shield:scan`. Config: `categories`.
-  - `shield_evaluate_policy` — policy enforcement. Scope: `shield:policy`. Config: `policy_ref`, `action`.
-  - `shield_check_compliance` — regulatory compliance. Scope: `shield:compliance`. Config: `regulation`, `data_types`.
-  - `shield_record_audit` — audit logging. Scope: `shield:audit`. Config: `event_type`, `severity`.
-  - `shield_encrypt` / `shield_decrypt` — field-level crypto. Scope: `shield:crypto`. Config: `algorithm`, `key_ref`.
-- [ ] **2.4** Register Zero tools:
-  - `zero_anonymize` — PII masking. Scope: `zero:anonymize`. Config: `entity_types`, `strategy`.
-  - `zero_deanonymize` — unmask PII. Scope: `zero:deanonymize`. Config: `session_id`.
-  - `zero_scan_pii` — PII detection. Scope: `zero:check_pii`. Config: `sensitivity_threshold`, `entity_types`.
-  - `zero_process_prompt` — prompt sanitization. Scope: `zero:anonymize`. Config: `mode`, `preserve_format`.
-- [ ] **2.5** Register Worker tools:
-  - `worker_start_workflow` — durable workflows. Scope: `worker:execute`. Config: `workflow_type`, `task_queue`, `timeout`, `args`.
-  - `worker_get_status` — check status. Scope: `worker:read`. Config: `workflow_id`.
-  - `worker_execute_code` — sandboxed code. Scope: `worker:execute`. Config: `code`, `language`, `timeout`.
-  - `worker_register_schedules` — schedule management. Scope: `worker:execute`. Config: `schedules[]`, `project_id`.
-- [ ] **2.6** Register `language_tool` — text utilities (local, no gRPC). No token scope required. Config: `language`, `rules`, `auto_fix`.
-- [ ] **2.7** Implement `Router.ExecuteNode` gRPC endpoint — allows Worker workflows to call back Router for LLM execution (see §2.2). Scope: `router:execute_node`. Validates: token provenance, tenant binding, node config schema. Rate-limited under original tenant quotas.
-- [ ] **2.8** Implement `router_callbacks` manifest support — workflow definitions can declare which Router node configs they're allowed to invoke. Validated at registration time.
-- [ ] **2.9** Config validation at registration time — Pydantic schema enforcement with clear error messages. If tool config is invalid, graph compilation fails (fail-closed).
-- [ ] **2.10** Tests for each platform tool with config edge cases and token scope verification.
-- [ ] **2.11** **Proto: `Router.ExecuteNode` RPC** — add `rpc ExecuteNode(ContextUnit) returns (ContextUnit)` to `router.proto`. Accepts `node_config` (manifest node schema), `state` (input data), `token`. Requires `router:execute_node` scope. Rebuild stubs via `uv run scripts/build_protos.py`.
+- [x] **2.1** Create `PlatformToolRegistry` — maps `tool_binding` → `(executor_fn, config_schema: BaseModel, required_scopes: list[str])`. Each registration includes its token scope.
+- [x] **2.2** Register Brain tools (brain_search, brain_memory_read/write, brain_blackboard_write/read, brain_kg_query, brain_upsert).
+- [x] **2.3** Register Shield tools (shield_scan, shield_evaluate_policy, shield_check_compliance, shield_record_audit, shield_encrypt, shield_decrypt).
+- [x] **2.4** Register Zero tools (zero_anonymize, zero_deanonymize, zero_scan_pii, zero_process_prompt).
+- [x] **2.5** Register Worker tools (worker_start_workflow, worker_get_status, worker_execute_code, worker_register_schedules).
+- [x] **2.6** Register `language_tool` — text utilities (local, no gRPC). No token scope required.
+- [ ] **2.7** Implement `Router.ExecuteNode` gRPC endpoint — allows Worker workflows to call back Router for LLM execution (see §2.2). Scope: `router:execute_node`.
+- [ ] **2.8** Implement `router_callbacks` manifest support — workflow definitions can declare which Router node configs they're allowed to invoke.
+- [x] **2.9** Config validation at registration time — Pydantic schema enforcement with clear error messages. Fail-closed.
+- [x] **2.10** Tests for each platform tool with config edge cases and token scope verification.
+- [ ] **2.11** **Proto: `Router.ExecuteNode` RPC** — add to `router.proto`. Rebuild stubs.
 
-**Security DoD (Phase 2)**: M3.2 (tool_binding allowlist), M5.1 (Brain tenant prefix), M5.2 (KG tenant scoping), M5.3 (memory isolation), M10.7 (Brain write rate limit). See [Security Mitigation](./done/high_security_mitigation.md).
+**Security DoD (Phase 2)**: ✅ Platform tool configs hardened with `frozen=True`, `extra="forbid"`, `Literal` constraints, regex validation on `key_ref`/`policy_ref`. All 16 models fully hardened.
 
 ### Phase 3: Config Resolution & State Routing
-- [ ] **3.1** Implement 3-level config hierarchy: per-node → graph-wide → Router defaults.
-- [ ] **3.2** Implement `state_input_key` / `state_output_key` routing — replace hardcoded `CustomGraphState`.
-- [ ] **3.3** Make state a generic `dict[str, Any]` with optional Pydantic runtime validation.
-- [ ] **3.4** Implement `state_input_mapping` for fine-grained multi-key input to nodes.
-- [ ] **3.5** **Atomic graph hot reload**: Compile new graph first → swap in `graph_registry` only on success → deregister old only after swap. Compilation failure must not affect running graph.
-- [ ] **3.6** Tests for config resolution, state routing, validation, and atomic swap.
+- [x] **3.1** Implement 3-level config hierarchy: per-node → graph-wide → Router defaults.
+- [x] **3.2** Implement `state_input_key` / `state_output_key` routing — replace hardcoded `CustomGraphState`.
+- [x] **3.3** State uses `dynamic: dict[str, Any]` in TypedDict — preserves LangGraph channel reducers.
+- [x] **3.4** Implement `state_input_mapping` for fine-grained multi-key input to nodes.
+- [x] **3.5** **Atomic graph hot reload**: Compile new graph first → swap in `graph_registry` only on success → deregister old only after swap.
+- [x] **3.6** Tests for config resolution, state routing, validation, and atomic swap.
+- [x] **3.7** Memory injection (pipeline: memory: true) — auto-injects `_memory_load`/`_memory_save` platform nodes.
+- [x] **3.8** Cycle detection (DFS-based, rejects back-edges unless max_retries set).
+- [x] **3.9** Provenance HMAC signing (per-graph structural identity).
 
-**Security DoD (Phase 3)**: M1.4 (provenance HMAC signing). See [Security Mitigation](./done/high_security_mitigation.md).
+**Security DoD (Phase 3)**: ✅ M1.4 (provenance HMAC). Memory depth fail-closed validation. `_memory_load`/`_memory_save` in RESERVED_NODE_NAMES. ExperienceLookupConfig/GraphPipelineConfig hardened.
 
 ### Phase 4: Template System (Separate Templates)
-- [ ] **4.1** Create `templates/` directory with YAML template definitions.
-- [ ] **4.2** Implement template loading and expansion in `build_custom_graph()`.
-- [ ] **4.3** Implement `overrides` deep-merge mechanism.
-- [ ] **4.4** Create `rag_retrieval.yaml` template — see §5.1 RAG Node Analysis below.
-- [ ] **4.5** Create `sql_analytics.yaml` template — equivalent to current imperative sql_analytics.
-- [ ] **4.6** Bundle default RAG prompts as Router resources (extracted from Python code).
-- [ ] **4.7** **Auto-inject `_trace` terminal node**: Compiler appends a `_trace` node before `__end__` that calls `Brain.LogTrace()` with aggregated `token_usage`, `timing_ms`, `tool_calls`, `security_flags`. Always-on for all compiled graphs.
-- [ ] **4.8** Tests for template expansion, override merging, and trace injection.
+
+**Resolved decisions:**
+- `_trace` node: platform node calling `brain_upsert` (same pattern as `_memory_save`)
+- Prompt parameterization: `str.format_map()` with `ctx_` prefix convention (no Jinja2 dep)
+
+#### 4.A Template Loader (TDD)
+- [ ] **4.1** RED: `load_template("rag_retrieval")` returns dict with `nodes`, `edges`, `defaults`, `config`
+- [ ] **4.2** RED: `load_template("nonexistent")` raises `ConfigurationError`
+- [ ] **4.3** GREEN: Create `compiler/template_loader.py`:
+  - `TemplateDefinition` Pydantic model (`frozen=True`, `extra="forbid"`)
+  - Template discovery via `importlib.resources` from `cortex/templates/{name}.yaml`
+  - Schema validation at load time (fail-closed)
+- [ ] **4.4** RED: `TemplateDefinition` rejects extra fields, unknown node types, unbounded values
+- [ ] **4.5** GREEN: Pydantic models with full hardening (`TemplateNode`, `TemplateEdge`, `TemplateDefaults`, `TemplateConfig`)
+
+#### 4.B Override Merge (TDD)
+- [ ] **4.6** RED: `merge_overrides(template, overrides)` replaces node config while keeping other nodes intact
+- [ ] **4.7** RED: Overrides for nonexistent nodes raise `ConfigurationError`
+- [ ] **4.8** RED: Override cannot change node `type` (security — prevents `platform` → `federated` escalation)
+- [ ] **4.9** GREEN: `merge_overrides()` with per-node deep merge, unknown node rejection, type lock
+
+#### 4.C Builder Integration (TDD)
+- [ ] **4.10** RED: `build_custom_graph()` with `template: "rag_retrieval"` produces correct node count
+- [ ] **4.11** GREEN: Integrate template expansion into `builder.py` (`template:` → load → merge → compile)
+- [ ] **4.12** RED: `_trace` terminal node auto-injected before `__end__`
+- [ ] **4.13** GREEN: `_trace` platform node injection (brain_upsert with `token_usage`, `timing_ms`, `tool_calls`, `security_flags`)
+- [ ] **4.14** ADD `_trace` to `RESERVED_NODE_NAMES`
+
+#### 4.D RAG Template + Prompts
+- [ ] **4.15** Create `cortex/templates/` directory
+- [ ] **4.16** Create `rag_retrieval.yaml` (10 nodes, 12 edges — see §5.1 below)
+- [ ] **4.17** Extract RAG prompts from Python code to resource files (`rag_intent`, `rag_extract`, `rag_grounding`, `rag_generate`, `rag_reflect`, `rag_suggest`, `rag_no_results`)
+- [ ] **4.18** RED: `resolve_prompt_ref("rag_intent")` returns prompt string
+- [ ] **4.19** GREEN: Prompt resolver — registry lookup + Python dotted path + `str.format_map()` with `ctx_` prefix
+- [ ] **4.20** RED: Missing prompt → `ConfigurationError`, missing `ctx_` variable → `ConfigurationError`
+
+#### 4.E Registration + Verification
+- [ ] **4.21** RED: `_register_graph()` with `template: "rag_retrieval"` succeeds
+- [ ] **4.22** GREEN: Registration mixin routes template manifests through template expansion
+- [ ] **4.23** `uv run ruff check .` — zero warnings
+- [ ] **4.24** `uv run pytest services/router/tests/unit/ -x -q` — all tests pass
+- [ ] **4.25** Security audit: all new Pydantic models `frozen=True` + `extra="forbid"` + `Literal`
+- [ ] **4.26** Exception audit: no bare `except Exception` in new code
 
 **Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./done/high_security_mitigation.md).
 
