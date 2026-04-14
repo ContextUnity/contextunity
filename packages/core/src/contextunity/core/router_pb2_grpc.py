@@ -2,8 +2,7 @@
 """Client and server classes corresponding to protobuf-defined services."""
 
 import grpc
-
-from . import contextunit_pb2 as contextunit__pb2
+from contextunity.core import contextunit_pb2 as contextunit__pb2
 
 GRPC_GENERATED_VERSION = "1.80.0"
 GRPC_VERSION = grpc.__version__
@@ -74,6 +73,12 @@ class RouterServiceStub(object):
         )
         self.ToolExecutorStream = channel.stream_stream(
             "/contextunity.router.RouterService/ToolExecutorStream",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.ExecuteNode = channel.unary_unary(
+            "/contextunity.router.RouterService/ExecuteNode",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
@@ -187,6 +192,35 @@ class RouterServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def ExecuteNode(self, request, context):
+        """=========================================
+        Graph Compiler — Node Execution (Phase 2)
+        =========================================
+
+        Execute a single compiled graph node by name.
+        Enables Worker workflows to invoke Router nodes directly
+        (e.g., synthesis workflow calling an LLM node for fact extraction).
+
+        Request payload: {
+        tenant_id: string,
+        graph_name: string,         // Compiled graph identifier
+        node_name: string,          // Node to execute within the graph
+        state: {key: value, ...},   // Node input state
+        config_overrides?: {...}    // Optional per-call config
+        }
+
+        Response payload: {
+        output: {key: value, ...},  // Node execution output
+        node_name: string,
+        execution_ms: int
+        }
+
+        Security: Requires ContextToken with "graph:execute" permission.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
 
 def add_RouterServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -217,6 +251,11 @@ def add_RouterServiceServicer_to_server(servicer, server):
         ),
         "ToolExecutorStream": grpc.stream_stream_rpc_method_handler(
             servicer.ToolExecutorStream,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "ExecuteNode": grpc.unary_unary_rpc_method_handler(
+            servicer.ExecuteNode,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -404,6 +443,36 @@ class RouterService(object):
             request_iterator,
             target,
             "/contextunity.router.RouterService/ToolExecutorStream",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def ExecuteNode(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.router.RouterService/ExecuteNode",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

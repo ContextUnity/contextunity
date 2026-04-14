@@ -83,3 +83,11 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: Early prototypes committed and never cleaned up. `@register_graph` decorators made them look "active" even though they were broken.
 - **Rule**: Before trusting `@register_graph`-decorated graphs, verify their imports actually resolve. Dead imports = dead graph. Renamed `custom/` → `compiler/` — the graph compiler is infrastructure, not a user-facing graph type.
 - **Affected**: `services/router/src/contextunity/router/cortex/graphs/`
+
+### [INFRA] Proto rebuild generates wrong imports
+- **Date**: 2026-04-14
+- **Context**: Running `grpc_tools.protoc` with `-I packages/core/protos --python_out=packages/core/src/contextunity/core` generates `import contextunit_pb2` (absolute) instead of the correct namespace path. The import is actually unused — newer protobuf embeds dependencies in serialized descriptors.
+- **Root Cause**: `protoc` output path doesn't match Python namespace. The `_pb2.py` file gets an absolute import that can't resolve from the `contextunity.core` package.
+- **Rule**: After proto rebuild, always: (1) remove the unused `import contextunit_pb2` line from `_pb2.py`, (2) fix `from contextunity.core import contextunit_pb2` in `_pb2_grpc.py` (grpc stubs DO use it), (3) verify with `uv run python -c "from contextunity.core import router_pb2_grpc"`.
+- **Affected**: `packages/core/src/contextunity/core/router_pb2.py`, `router_pb2_grpc.py`
+

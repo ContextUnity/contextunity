@@ -260,3 +260,50 @@ class SubmitVerificationPayload(BaseModel):
 
     id: str
     enrichment_json: str
+
+
+# =====================================================
+# Experience Memory (Flat Memory Phase B)
+# =====================================================
+
+
+class RecordExperiencePayload(BaseModel):
+    """Payload for RecordExperience RPC."""
+
+    tenant_id: str
+    agent_id: str
+    action_type: str
+    action_data: dict[str, Any]
+    graph_name: Optional[str] = None
+    graph_run_id: Optional[str] = None
+    context_summary: Optional[str] = None
+    client_id: Optional[str] = None
+    node_role: str = "worker"
+    scope_path: Optional[str] = None
+    q_action: float = 0.5
+    q_hypothesis: float = 0.5
+    q_relevance: float = 0.5
+
+
+class QueryExperiencesPayload(BaseModel):
+    """Payload for QueryExperiences RPC."""
+
+    tenant_id: str
+    action_type: Optional[str] = None
+    context_embedding: Optional[list[float]] = None
+    min_q: float = Field(default=0.6, ge=0.0, le=1.0)
+    limit: int = Field(default=5, ge=1, le=50)
+    exploration_rate: float = Field(default=0.1, ge=0.0, le=1.0)
+    agent_id: Optional[str] = None
+    scope_path: Optional[str] = None
+
+
+class UpdateExperienceQPayload(BaseModel):
+    """Payload for UpdateExperienceQ RPC."""
+
+    experience_id: str
+    q_action: Optional[float] = None
+    q_hypothesis: Optional[float] = None
+    q_relevance: Optional[float] = None
+    fault_class: Optional[str] = None
+    status: Optional[str] = None

@@ -1,10 +1,15 @@
 """Platform Node Executor for the Graph Compiler.
 
 Creates a LangGraph node function that dispatches to Brain/Shield/Zero/Worker
-platform services via gRPC. Prefix-based routing.
+platform services via PlatformToolRegistry. Registry-based dispatch replaces
+the Phase 1 stubs.
 
-Phase 1: Only brain_blackboard_* tools are registered.
-All other platform tools are stubbed until Phase 2 (PlatformToolRegistry).
+Dispatch flow:
+1. Lookup tool_binding in PlatformToolRegistry → get (executor, schema, scopes)
+2. Validate config against Pydantic schema
+3. Check token scopes → SecurityError if missing
+4. Execute tool with validated config
+5. Route output to state_output_key
 """
 
 from __future__ import annotations
@@ -16,16 +21,24 @@ from contextunity.core.exceptions import PlatformServiceError
 
 logger = logging.getLogger(__name__)
 
-# Known service prefixes for dispatch validation
-_KNOWN_PREFIXES = ("brain_", "shield_", "zero_", "worker_", "language_")
+
+def _get_platform_registry():
+    """Get the module-level PlatformToolRegistry singleton.
+
+    Separate function enables test patching without import-time side effects.
+    """
+    from contextunity.router.cortex.graphs.compiler.platform_registry import (
+        platform_registry,
+    )
+
+    return platform_registry
 
 
 def make_platform_node(node_spec: dict, config: dict):
     """Create a LangGraph node for platform service calls.
 
-    Dispatches to the appropriate service based on tool_binding prefix.
-    Phase 1: All platform tools are stubbed except brain_blackboard_*.
-    Phase 2: PlatformToolRegistry will handle registration and dispatch.
+    Dispatches through PlatformToolRegistry — typed, scope-checked,
+    config-validated platform tool execution.
 
     Config keys (from node_spec.config):
         state_input_key: Which state key to read input from (default: 'messages')
@@ -33,44 +46,46 @@ def make_platform_node(node_spec: dict, config: dict):
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
+    node_config = node_spec.get("config", {})
 
-    # Validate prefix at build time
-    service_prefix = None
-    for prefix in _KNOWN_PREFIXES:
-        if tool_binding.startswith(prefix):
-            service_prefix = prefix.rstrip("_")
-            break
+    # Extract routing keys from config
+    state_output_key = node_config.get("state_output_key", "final_output")
 
     async def platform_executor(state: dict[str, Any]) -> dict[str, Any]:
-        logger.info(
-            "Executing Platform Node: %s -> %s (service: %s)",
-            node_name,
-            tool_binding,
-            service_prefix,
-        )
+        registry = _get_platform_registry()
 
-        if service_prefix is None:
+        logger.info("Executing Platform Node: %s -> %s", node_name, tool_binding)
+
+        # 1. Lookup tool in registry (raises PlatformServiceError if unknown)
+        registration = registry.get(tool_binding)
+
+        # 2. Check token scopes (raises SecurityError if missing)
+        token = state.get("__token__")
+        registry.check_scopes(tool_binding, token)
+
+        # 3. Validate config against tool's Pydantic schema
+        # Strip routing keys — they're not part of tool config
+        tool_config_dict = {
+            k: v for k, v in node_config.items() if k not in ("state_input_key", "state_output_key")
+        }
+        validated_config = registry.validate_config(tool_binding, tool_config_dict)
+
+        # 4. Execute tool
+        try:
+            result = await registration.executor(state, validated_config)
+        except PlatformServiceError:
+            raise
+        except Exception as e:
             raise PlatformServiceError(
                 message=(
-                    f"Unknown platform service prefix in tool '{tool_binding}' "
-                    f"on node '{node_name}'. "
-                    f"Expected prefixes: {sorted(_KNOWN_PREFIXES)}"
+                    f"Platform tool '{tool_binding}' execution failed on node '{node_name}': {e}"
                 ),
                 node_name=node_name,
                 tool_binding=tool_binding,
-            )
+            ) from e
 
-        # Phase 1: All platform tools are stubbed.
-        # Phase 2 will replace this with PlatformToolRegistry lookup + dispatch.
-        raise PlatformServiceError(
-            message=(
-                f"Platform tool '{tool_binding}' is not yet registered. "
-                "Register it in PlatformToolRegistry (Phase 2)."
-            ),
-            node_name=node_name,
-            tool_binding=tool_binding,
-            service=service_prefix,
-        )
+        # 5. Route output to configured state key
+        return {state_output_key: result}
 
     return platform_executor
 
