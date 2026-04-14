@@ -1,8 +1,11 @@
 # Dynamic Sub-Graph Injection & Manifest Extension
 
-> **Status**: PLANNED (Extracted from Core Backlog)
+> **Status**: ~~PLANNED~~ → **SUPERSEDED**
 > **Updated**: 2026-04-02
+> **Superseded by**: [Unified Graph Architecture §2.2](../high_unified_graph_architecture.md)
 > **Scope**: Router, Core SDK
+>
+> Content merged into the master coordination plan. This file retained for historical reference.
 
 ---
 

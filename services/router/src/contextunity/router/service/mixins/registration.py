@@ -394,7 +394,7 @@ class RegistrationMixin:
             name = f"project:{project_id}:{graph_config.name}"
 
             def builder():
-                from contextunity.router.cortex.graphs.custom.builder import build_custom_graph
+                from contextunity.router.cortex.graphs.compiler.builder import build_custom_graph
 
                 return build_custom_graph(
                     graph_config.nodes, graph_config.edges, graph_config.config

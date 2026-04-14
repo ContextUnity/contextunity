@@ -5545,63 +5545,113 @@ nano = ["sqlite-vec", "sentence-transformers", "fastmcp"]
 
 > **Status**: ACTIVE
 > **Purpose**: Global roadmap mapping all pending architectural plans by execution phases.
-> **Last Updated**: 2026-04-13
+> **Last Updated**: 2026-04-14
+> **Current Focus**: Router Graph Compiler + Brain Flat Memory + Worker prerequisites
 
 ---
 
-## Phase 1: Router Architecture, Security & Extension Integration
-**Current Focus (Branch `feature/router-unified-graph-architecture`)**: Transitioning ContextRouter to a manifest-driven, "security-by-construction" compiler architecture, establishing strict extension boundaries, and hardening execution capabilities.
+## Phase 1: Router Graph Compiler (Core Bundle)
 
-### 1A: Router Unified Architecture
-- [`router/high_unified_graph_architecture.md`](./router/high_unified_graph_architecture.md) — Core vision and system design for the compiler.
-- [`router/high_graph_compiler.md`](./router/high_graph_compiler.md) — Implementation details for building dynamic LangGraph states from YAML manifests.
-- [`router/high_router_plugin_system.md`](./router/high_router_plugin_system.md) — Enforcing plugin sandboxing and capability attenuation.
-- [`router/high_autonomous_graph_generation.md`](./router/high_autonomous_graph_generation.md) — Allowing swarms and agents to generate and execute graphs safely.
+> **Branch**: `feature/router-unified-graph-architecture`
+> **Status**: IN PROGRESS
 
-### 1B: Extension & Integration Boundaries
-- [`_extensions/commerce/high_manifest_integration.md`](./_extensions/commerce/high_manifest_integration.md) — Connecting detached commerce graphs back as YAML manifests/plugins.
-- [`_extensions/news_engine/high_manifest_integration.md`](./_extensions/news_engine/high_manifest_integration.md) — Connecting detached news engine graphs.
+These plans are **tightly coupled** and must ship together — the compiler needs Brain RPCs for platform tools, and Brain needs the compiler's node system for memory auto-injection.
+
+### 1A: Graph Compiler Phases 1–3
+
+Build the declarative compiler that turns YAML manifests into LangGraph `StateGraph` objects. Security items from the [absorbed Security Mitigation plan](./router/done/high_security_mitigation.md) are tracked as per-phase DoD gates **inside** the compiler spec.
+
+- [`router/high_unified_graph_architecture.md`](./router/high_unified_graph_architecture.md) — Master coordination, governing principles, decision matrix
+- [`router/high_graph_compiler.md`](./router/high_graph_compiler.md) — **Core spec** — node types, `PlatformToolRegistry`, config hierarchy, templates, security DoD (Phases 1–6)
+
+### 1B: Brain Flat Memory — Phases A–B
+
+Blackboard records and experience memory that the Graph Compiler's `PlatformToolRegistry` depends on (`brain_blackboard_*`, `brain_experience_*` tools). Q-value credit assignment for agent learning.
+
+- [`brain/high_flat_memory_architecture.md`](./brain/high_flat_memory_architecture.md) — Blackboard, Q-values, episodic/semantic/procedural/working memory
+
+### 1C: Worker Prerequisites
+
+The Worker services needed for Flat Memory TTL pruning, synthesis workflows, and `worker_execute_code` sandbox:
+
+- [`worker/high_worker_sandboxes.md`](./worker/high_worker_sandboxes.md) — `ExecuteCode` sandbox (nsjail/bubblewrap) for safe code execution
+- [`worker/high_project_migration_overlay.md`](./worker/high_project_migration_overlay.md) — Cross-version migration tooling
+
+### 1D: Extension Migration
+
+Domain graphs already use manifest YAML — these plans formalize their full transition to compiled templates.
+
+- [`_extensions/commerce/high_manifest_integration.md`](./_extensions/commerce/high_manifest_integration.md) — Commerce graphs → manifest templates
+- [`_extensions/news_engine/high_manifest_integration.md`](./_extensions/news_engine/high_manifest_integration.md) — News Engine graphs → manifest templates
+
+### Implementation Order (within Phase 1)
+
+```
+1. Compiler Phase 1 (Core Node Executors)     ←─── security DoD: M1, M3.3, M3.5-M3.8
+   + Brain Phase A (Blackboard + RPCs)         ←─── brain_blackboard_write/read
+   ↓
+2. Compiler Phase 2 (PlatformToolRegistry)     ←─── registers Brain/Shield/Zero/Worker tools
+   + Brain Phase B (Experience Memory)         ←─── brain_experience_query/record
+   ↓
+3. Compiler Phase 3 (Config + State Routing)
+   + Brain Phase C (Compiler Memory Injection) ←─── pipeline: memory: true
+   ↓
+4. Compiler Phase 4 (Template System)
+   + Extension Manifest Migration              ←─── commerce + news templates
+   ↓
+5. Compiler Phase 5 (Internal Graph Migration) ←─── security DoD: M2.1-M2.5 (guard nodes)
+```
 
 ---
 
 ## Phase 2: Core Platform & Infrastructure Hardening
-**Focus**: Deployment stability, testing observability, systemic configuration pipelines.
+
+**Focus**: Deployment stability, testing, configuration pipelines. Can proceed in parallel with Phase 1 where independent.
 
 - [`_platform/high_deployment_orchestration.md`](./_platform/high_deployment_orchestration.md)
-- [`_platform/high_systemd_deployment_architecture.md`](./_platform/high_systemd_deployment_architecture.md) — Unified 3-Tier Configuration, Idempotent Deploys, Graceful Shutdown.
+- [`_platform/high_systemd_deployment_architecture.md`](./_platform/high_systemd_deployment_architecture.md) — Unified 3-Tier Configuration, Idempotent Deploys
 - [`_platform/mid_git_culture.md`](./_platform/mid_git_culture.md)
 - [`_platform/high_ecosystem_integration_tests.md`](./_platform/high_ecosystem_integration_tests.md)
 - [`_platform/high_service_mesh_tailscale.md`](./_platform/high_service_mesh_tailscale.md)
 
 ---
 
-## Phase 3: Service-Specific Enhancements
-### 3A: Core Service Improvements
-**Focus**: Increasing performance bounds and adding specialized sub-systems for active services.
+## Phase 3: Independent Enhancement Tracks
 
-- [`brain/duckdb_analytical_engine.md`](./brain/duckdb_analytical_engine.md) — Embedded columnar analytics via DuckDB.
-- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Expanding epistemic knowledge graph capabilities.
-- [`brain/high_flat_memory_architecture.md`](./brain/high_flat_memory_architecture.md) — Flat Memory: unified episodic, semantic, procedural, working memory with Q-values.
-- [`shield/high_rust_pyo3_performance_core.md`](./shield/high_rust_pyo3_performance_core.md) — Replacing high-throughput validation bottlenecks with Rust extensions.
-- [`worker/high_project_migration_overlay.md`](./worker/high_project_migration_overlay.md) — Cross-version migration tools in the worker layer.
-- [`router/high_drop_langchain.md`](./router/high_drop_langchain.md) — Reducing dependency footprint from heavy Langchain core structures.
-- [`router/high_autonomous_model_distillation.md`](./router/high_autonomous_model_distillation.md) — Teacher-Student LoRA distillation, vLLM hot-swap, autonomous model training.
+Can be executed in parallel or after Phase 1 — no blocking dependencies.
 
-### 3B: Security Mitigations & Hardening
-- [`router/high_security_mitigation.md`](./router/high_security_mitigation.md) — Mitigations for router execution (token enforcement, RAG injection, rate limits).
-- [`shield/high_security_mitigation.md`](./shield/high_security_mitigation.md) — Core token, secret, and policy mitigations.
+### 3A: Router Enhancements (Independent)
+
+- [`router/high_drop_langchain.md`](./router/high_drop_langchain.md) — Remove langchain-core, keep langgraph. **No blocking dependencies** — can ship anytime.
+
+### 3B: Brain Enhancements
+
+- [`brain/duckdb_analytical_engine.md`](./brain/duckdb_analytical_engine.md) — Embedded columnar analytics via DuckDB. Offloads OLAP from hot Postgres.
+- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Implementation reference for Flat Memory phases (retained for code patterns).
+
+### 3C: Service Security Hardening
+
+- [`shield/high_security_mitigation.md`](./shield/high_security_mitigation.md) — Core token, secret, and policy mitigations
+- [`shield/high_rust_pyo3_performance_core.md`](./shield/high_rust_pyo3_performance_core.md) — Replacing bottlenecks with Rust extensions
+- [`shield/high_secrets_vault_and_encryption.md`](./shield/high_secrets_vault_and_encryption.md) — Centralized secrets proxy
 - [`_platform/high_postgres_production_hardening.md`](./_platform/high_postgres_production_hardening.md)
-- [`view/high_view_security_mitigation.md`](./view/high_view_security_mitigation.md) — UI and dashboard authentication mitigations.
-- [`zero/high_security_mitigation.md`](./zero/high_security_mitigation.md) — Data masking and privacy mitigation plans.
-- [`worker/high_worker_sandboxes.md`](./worker/high_worker_sandboxes.md) — Implementation of `ExecuteCode` sandbox (Nsjail/bubblewrap) for unsafe code.
-- [`shield/high_secrets_vault_and_encryption.md`](./shield/high_secrets_vault_and_encryption.md) — Centralized secrets proxy mechanism.
-- [`zero/high_zero_trust_egress_proxy.md`](./zero/high_zero_trust_egress_proxy.md) — Isolating agent egress traffic.
-- [`_platform/high_platform_security_and_licensing.md`](./_platform/high_platform_security_and_licensing.md) — Ecosystem-wide protection policies.
+- [`view/high_view_security_mitigation.md`](./view/high_view_security_mitigation.md) — Dashboard authentication
+- [`zero/high_security_mitigation.md`](./zero/high_security_mitigation.md) — Data masking and privacy
+- [`zero/high_zero_trust_egress_proxy.md`](./zero/high_zero_trust_egress_proxy.md) — Agent egress isolation
+- [`_platform/high_platform_security_and_licensing.md`](./_platform/high_platform_security_and_licensing.md)
 
 ---
 
-## Phase 4: Developer Experience (DX), View & Tooling
-**Focus**: Expanding user interfaces, context control, local development, and distribution.
+## Phase 4: Deferred (Blocked by Phase 1)
+
+These require a working compiler + Flat Memory before they can start.
+
+- [`router/high_autonomous_graph_generation.md`](./router/high_autonomous_graph_generation.md) — Self-evolving agents, Phase 7 of compiler. **Blocked by**: Compiler Phases 1–3
+- [`router/high_autonomous_model_distillation.md`](./router/high_autonomous_model_distillation.md) — Teacher-Student LoRA pipeline. **Blocked by**: Flat Memory Phase B (Q-values as training signal)
+
+---
+
+## Phase 5: Developer Experience, View & Tooling
 
 - [`view/high_autonomous_control_panel.md`](./view/high_autonomous_control_panel.md)
 - [`view/high_enterprise_analytics_platform.md`](./view/high_enterprise_analytics_platform.md)
@@ -5610,13 +5660,12 @@ nano = ["sqlite-vec", "sentence-transformers", "fastmcp"]
 - [`workshop/high_pipeline_factory_and_compiler.md`](./workshop/high_pipeline_factory_and_compiler.md)
 - [`workshop/high_project_registration_and_sync.md`](./workshop/high_project_registration_and_sync.md)
 - [`workshop/high_rag_settings_evaluation_framework.md`](./workshop/high_rag_settings_evaluation_framework.md)
-- [`_platform/high_graceful_degradation.md`](./_platform/high_graceful_degradation.md) — **Local Supervisor**: local dev mode, SQLite-vec, purely asyncio worker, single-binary (Nano).
-- [`_platform/unified_cli.md`](./_platform/unified_cli.md) — Unified CLI (`contextunity`) for platform and local dev orchestration.
+- [`_platform/high_graceful_degradation.md`](./_platform/high_graceful_degradation.md) — Local Supervisor, SQLite-vec, Nano mode
+- [`_platform/unified_cli.md`](./_platform/unified_cli.md) — Unified CLI (`contextunity`)
 
 ---
 
-## Phase 5: Future Domains & Legacy Capabilities
-**Focus**: Long-term R&D, spatial intelligence, voice interfaces, and extended domain features.
+## Phase 6: Future Domains & Extended Capabilities
 
 - [`_platform/high_openfang_a2a_bridge.md`](./_platform/high_openfang_a2a_bridge.md)
 - [`spatial/concept_geospatial_intelligence.md`](./spatial/concept_geospatial_intelligence.md)
@@ -5665,7 +5714,7 @@ User Goal (natural language)
 Meta-Agent (Planner)
     ├── Decomposes goal into task DAG (open-multi-agent pattern)
     ├── Generates manifest YAML for each sub-graph
-    ├── Discovers available tools/plugins from InternalToolRegistry + PluginRegistry
+    ├── Discovers available tools/plugins from PlatformToolRegistry + PluginRegistry
     ├── If capability missing → synthesizes ephemeral plugin
     ↓
 Graph Compiler (existing `build_custom_graph()`)
@@ -5861,7 +5910,7 @@ execution:
 | Phase | Capability | Why needed |
 |:------|:-----------|:-----------|
 | P1 | `make_llm_node()` production-ready | Generated graphs must execute real LLM calls |
-| P2 | `InternalToolRegistry` | Agent needs a catalog of available capabilities to compose from |
+| P2 | `PlatformToolRegistry` | Agent needs a catalog of available capabilities to compose from |
 | P2 | Per-tenant tool scoping | Agent-generated graphs must only use tools the tenant has access to |
 | P3 | Config resolution + state routing | Generated graphs need workable state management |
 | P4 | Template system | L1 autonomy (template selection) requires the template loader |
@@ -7425,7 +7474,7 @@ pipeline:
 - [ ] **1.8** **Security invariant test**: Assert that `build_custom_graph()` with ANY valid manifest always produces nodes wrapped by `make_secure_node()`. No unwrapped node can exist.
 - [ ] **1.9** Tests: RED → GREEN for each node type, including token attenuation verification, event emission, and error propagation.
 
-**Security DoD (Phase 1)**: M1.1 ✅ M1.2 ✅ M1.3 ✅ M3.1 ✅ | M2.6 (federated output tagging), M3.3 (tenant-scoped secrets), M3.5 (service dependency validation), M3.6 (federated binding cross-ref), M3.7 (unique node names), M3.8 (edge integrity), M10.1 (gRPC entry rate limit), M10.2 (per-token rate limit), M10.6 (BiDi federated call rate limit). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 1)**: M1.1 ✅ M1.2 ✅ M1.3 ✅ M3.1 ✅ | M2.6 (federated output tagging), M3.3 (tenant-scoped secrets), M3.5 (service dependency validation), M3.6 (federated binding cross-ref), M3.7 (unique node names), M3.8 (edge integrity), M10.1 (gRPC entry rate limit), M10.2 (per-token rate limit), M10.6 (BiDi federated call rate limit). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 2: Platform Tool Registry
 - [ ] **2.1** Create `PlatformToolRegistry` — maps `tool_binding` → `(executor_fn, config_schema: BaseModel, required_scopes: list[str])`. Each registration includes its token scope.
@@ -7460,7 +7509,7 @@ pipeline:
 - [ ] **2.10** Tests for each platform tool with config edge cases and token scope verification.
 - [ ] **2.11** **Proto: `Router.ExecuteNode` RPC** — add `rpc ExecuteNode(ContextUnit) returns (ContextUnit)` to `router.proto`. Accepts `node_config` (manifest node schema), `state` (input data), `token`. Requires `router:execute_node` scope. Rebuild stubs via `uv run scripts/build_protos.py`.
 
-**Security DoD (Phase 2)**: M3.2 (tool_binding allowlist), M5.1 (Brain tenant prefix), M5.2 (KG tenant scoping), M5.3 (memory isolation), M10.7 (Brain write rate limit). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 2)**: M3.2 (tool_binding allowlist), M5.1 (Brain tenant prefix), M5.2 (KG tenant scoping), M5.3 (memory isolation), M10.7 (Brain write rate limit). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 3: Config Resolution & State Routing
 - [ ] **3.1** Implement 3-level config hierarchy: per-node → graph-wide → Router defaults.
@@ -7470,7 +7519,7 @@ pipeline:
 - [ ] **3.5** **Atomic graph hot reload**: Compile new graph first → swap in `graph_registry` only on success → deregister old only after swap. Compilation failure must not affect running graph.
 - [ ] **3.6** Tests for config resolution, state routing, validation, and atomic swap.
 
-**Security DoD (Phase 3)**: M1.4 (provenance HMAC signing). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 3)**: M1.4 (provenance HMAC signing). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 4: Template System (Separate Templates)
 - [ ] **4.1** Create `templates/` directory with YAML template definitions.
@@ -7482,7 +7531,7 @@ pipeline:
 - [ ] **4.7** **Auto-inject `_trace` terminal node**: Compiler appends a `_trace` node before `__end__` that calls `Brain.LogTrace()` with aggregated `token_usage`, `timing_ms`, `tool_calls`, `security_flags`. Always-on for all compiled graphs.
 - [ ] **4.8** Tests for template expansion, override merging, and trace injection.
 
-**Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 5: Internal Graph Migration
 - [ ] **5.1** Migrate RAG graph: replace imperative Python with `rag_retrieval.yaml` template. Validate identical behavior (see §5.1).
@@ -7495,7 +7544,7 @@ pipeline:
 - [ ] **5.8** Full Router test suite passes.
 - [ ] **5.9** Architectural isolation test confirms zero imperative graph code for RAG.
 
-**Security DoD (Phase 5)**: M2.1 (untrusted context tags), M2.2 (input guard), M2.3 (output guard), M2.4 (security observability), M2.5 (RAGContextValidator), M7.4 (max_llm_calls budget), M10.3 (LLM call budget per execution). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 5)**: M2.1 (untrusted context tags), M2.2 (input guard), M2.3 (output guard), M2.4 (security observability), M2.5 (RAGContextValidator), M7.4 (max_llm_calls budget), M10.3 (LLM call budget per execution). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 6: Unified `retrieval_augmented` Template
 - [ ] **6.1** Design `data_sources[]` schema — array of pluggable data source definitions with per-source config.
@@ -7512,7 +7561,7 @@ pipeline:
 - [ ] **6.10** Validation: multi-source queries return synthesized results from parallel data sources.
 - [ ] **6.11** Tests for fan-out, synthesis, adaptive formatting, and source selection.
 
-**Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ---
 
@@ -7786,124 +7835,6 @@ The compiler enforces platform-native security at every step. This is not a sepa
 
 
 # ==========================================================================
-# FILE: docs/plans/router/high_security_mitigation.md
-# ==========================================================================
-
-# ContextRouter Security Mitigation Overlay
-
-> **Status**: IN PROGRESS
-> **Priority**: CRITICAL
-> **Service**: ContextRouter
-
-## Goal
-Secure the LLM routing graphs against prompt injection and data exfiltration.
-
-## Open Mitigations
-
-- [ ] **M2.1: Untrusted Context Labeling**: Enforce `[UNTRUSTED CONTEXT]` boundary tags in all RAG prompts (especially `rag_retrieval` and `dispatcher`) to prevent prompt injection from retrieved documents.
-- [ ] **M2.2: Input Guard Node**: Implement a `guard_input` LangGraph node at the entrypoint of conversational graphs to pre-filter malicious system prompt overrides.
-- [ ] **M2.3: Output Guard Node**: Implement a post-generation scan node to prevent data exfiltration.
-- [ ] **M2.4: Security Observability**: Emit `security:blocked` Langfuse metadata tags for any traces halted by the input/output guards.
-- [ ] **M2.5: Enforce RAGContextValidator**: Enable `RAGContextValidator` by default across all ContextRouter LLM invocations.
-- [ ] **M2.6: BiDi Tool Output Tagging**: ALL federated tool outputs wrapped in `[UNTRUSTED_TOOL_OUTPUT]...[/UNTRUSTED_TOOL_OUTPUT]` before inclusion in LLM prompts. Tool output size limit: 100KB default. *→ DoD for Phase 1 (`make_federated_node`)*
-
-## M3: Manifest Schema Validation
-
-*→ DoD for Phase 1 (Core Node Executors) and Phase 2 (Internal Tool Registry)*
-
-- [x] **M3.1: `model_secret_ref` path traversal prevention**: Secret references validated against `^[a-zA-Z0-9_-]+$` — no path separators. *(Implemented in `builder.py` `_validate_manifest_security()`)*
-- [ ] **M3.2: `tool_binding` allowlist**: Binding must match `PlatformToolRegistry.keys()` — unknown bindings rejected at schema validation time. *→ DoD for Phase 2 (Platform Tool Registry)*
-- [ ] **M3.3: Tenant-scoped secret resolution**: `Shield.GetSecret()` enforces `{token.allowed_tenants[0]}/` prefix — prevents cross-tenant secret access. *→ DoD for Phase 1 (`make_llm_node`)*
-- [ ] **M3.4: `ManifestGraphSchema` (Pydantic)**: Full Pydantic schema for manifest YAML validation before compilation. *→ DoD for Phase 4 (Template System)*
-- [ ] **M3.5: Service dependency validation**: Platform nodes require their target service enabled in `services:`. `brain_*` → `brain: enabled: true`, `shield_*` → `shield: enabled: true`, `zero_*` → `zero: enabled: true`, `worker_*` → `worker: enabled: true`. `pii_masking: true` → `zero: enabled: true`. `model_secret_ref` → `shield: enabled: true`. Fail-closed — registration rejected with explicit error naming the missing service. *→ DoD for Phase 1*
-- [ ] **M3.6: Federated tool binding cross-reference**: Every `type: federated` node's `tool_binding` must match a tool declared in `router.tools[]`. Unresolvable binding → registration rejected. *→ DoD for Phase 1 (`make_federated_node`)*
-- [ ] **M3.7: Unique node names**: Duplicate `name:` within a graph → registration rejected. *→ DoD for Phase 1*
-- [ ] **M3.8: Edge integrity**: Every `from:` / `to:` in `edges[]` must reference an existing node name (or `__start__` / `__end__`). Dangling edge → registration rejected. *→ DoD for Phase 1*
-- [ ] **M3.9: Cycle guard**: Back-edges (edges pointing to a previously visited node) require `config.max_retries` on the graph. Cycle without guard → registration rejected. *→ DoD for Phase 3*
-
-## M4: Worker Sandbox Hardening
-
-*→ DoD for Worker `ExecuteCode` implementation (not a compiler phase)*
-
-- [ ] **M4.1: Namespace isolation**: `ExecuteCode` uses `nsjail` or `bubblewrap` — Linux namespace isolation (no network, no filesystem except `/tmp`, no environment variables).
-- [ ] **M4.2: Python import restriction**: `importlib` hook blocking `os`, `sys`, `subprocess`, `ctypes`, `socket`, `shutil`, `pathlib`. Allowlist: `json`, `re`, `math`, `datetime`, `collections`, `typing`.
-- [ ] **M4.3: Resource limits**: `max_memory_mb: 256`, `max_cpu_seconds: 30`, `max_output_bytes: 1MB`.
-- [ ] **M4.4: Zero environment**: Worker zeroes all environment variables for sandboxed execution — no env var leakage.
-- [ ] **M4.5: Network namespace isolation**: No outbound connections from sandboxed code.
-
-## M5: Cross-Tenant Isolation
-
-*→ DoD for Phase 2 (Internal Tool Registry — Brain/Shield tool executors)*
-
-- [ ] **M5.1: Brain tenant prefix**: Brain service prefixes all collection access with `{token.allowed_tenants[0]}_` server-side — client cannot override.
-- [ ] **M5.2: KG tenant scoping**: Knowledge graph queries scoped by tenant metadata filter.
-- [ ] **M5.3: Memory isolation**: Memory read/write scoped by tenant + session.
-
-## M6: Plugin Security
-
-*→ DoD for Plugin System Phase 2 (Capability Mediation)*
-
-- [ ] **M6.1: Platform registry priority**: `PlatformToolRegistry` checked FIRST — plugin tools CANNOT shadow platform tools.
-- [ ] **M6.2: Plugin namespace**: Plugin tool names prefixed with `plugin:{plugin_name}:` — no namespace collision.
-- [ ] **M6.3: Plugin import restriction**: `on_load()` runs in restricted context — no import of Router internals.
-
-## M7: Graph Execution Limits
-
-- [x] **M7.1: `max_nodes: 50`**: Compiler-enforced limit per compiled graph (configurable via `max_nodes` parameter). *(Implemented in `builder.py` `_validate_manifest_security()`)*
-- [x] **M7.2: Duplicate node detection**: Same node name cannot appear twice — prevents state collision. *(Implemented in `builder.py`)*
-- [ ] **M7.3: `max_concurrent_sends: 5`**: Fan-out limited at runtime. *→ DoD for Phase 6 (Unified Template — fan-out)*
-- [ ] **M7.4: `max_llm_calls: 20`**: Per-invocation budget tracked in state, hard-stopped. *→ DoD for Phase 5 (Internal Graph Migration)*
-- [ ] **M7.5: Anomaly detection**: If an agent generates > 3 rejected graphs in a session, halt and flag for human review. *→ DoD for Phase 7 (Autonomous Generation)*
-
-## M8: Template Integrity
-
-*→ DoD for Phase 4 (Template System)*
-
-- [ ] **M8.1: `immutable` node flag**: Templates can mark nodes as `immutable: true` — overrides rejected.
-- [ ] **M8.2: `mandatory` edge flag**: Guard nodes cannot be bypassed through edge overrides.
-- [ ] **M8.3: Policy-enforced PII**: `pii_masking` can be set at project level by Shield policy — individual node override rejected if policy requires it.
-
-## M9: Autonomous Generation Safeguards
-
-*→ DoD for Phase 7 (Autonomous Graph Generation)*
-
-- [ ] **M9.1: Swarm memory isolation**: Swarm agents get isolated memory scopes — Agent A cannot read Agent B's memory.
-- [ ] **M9.2: Error message sanitization**: No stack traces, no file paths, no internal exception names in agent-visible output.
-- [ ] **M9.3: Generated artifact audit**: Shield records ALL generated YAML and code for forensic analysis.
-
-## M10: Rate Limiting
-
-> `RateLimiter` (Redis sliding window) exists in `modules/providers/rate_limiter.py` but is **not integrated** beyond reactive LLM provider 429 handling.
-
-*→ Integration points across multiple phases*
-
-- [ ] **M10.1: gRPC entry rate limit**: `RouterService.Execute()` / `ExecuteStream()` enforces per-tenant request rate via `RateLimiter.check_or_raise(f"tenant:{token.allowed_tenants[0]}", limit=N, window=60)`. Limit configurable per project. *→ DoD for Phase 1*
-- [ ] **M10.2: Per-token rate limit**: Individual token (user/session) rate limit to prevent single-user abuse even within tenant quota. *→ DoD for Phase 1*
-- [ ] **M10.3: LLM call budget per graph execution**: `max_llm_calls` tracked in graph state. Prevents runaway loops and cost explosion. Overlaps with M7.4. *→ DoD for Phase 5*
-- [ ] **M10.4: Graph compilation rate limit**: Limit manifest compilation to N/min per tenant — prevents brute-force probing of compiler validation. *→ DoD for Phase 7 (Autonomous Generation)*
-- [ ] **M10.5: Worker execution rate limit**: `ExecuteCode` limited per tenant — prevents sandbox resource exhaustion. *→ DoD for Worker ExecuteCode*
-- [ ] **M10.6: BiDi tool call rate limit**: Federated tool invocations limited per node per execution — prevents tool-call amplification. *→ DoD for Phase 1 (`make_federated_node`)*
-- [ ] **M10.7: Brain write rate limit**: `brain_upsert` / `brain_memory_write` limited per tenant — prevents storage abuse. *→ DoD for Phase 2 (Internal Tool Registry)*
-
----
-
-
-## Phase → Security DoD Mapping
-
-| Phase | Security DoD (must pass before phase is complete) |
-|:------|:--------------------------------------------------|
-| **Phase 1: Core Node Executors** | M1.1 ✅, M1.2 ✅, M1.3 ✅, M2.6, M3.1 ✅, M3.3, M10.1, M10.2, M10.6 |
-| **Phase 2: Internal Tool Registry** | M3.2, M5.1, M5.2, M5.3, M10.7 |
-| **Phase 3: Config Resolution** | M1.4 |
-| **Phase 4: Template System** | M3.4, M8.1, M8.2, M8.3 |
-| **Phase 5: Internal Graph Migration** | M2.1, M2.2, M2.3, M2.4, M2.5, M7.4, M10.3 |
-| **Phase 6: Unified Template** | M7.3 |
-| **Phase 7: Autonomous Generation** | M7.5, M9.1, M9.2, M9.3, M10.4 |
-| **Plugin System** | M6.1, M6.2, M6.3 |
-| **Worker ExecuteCode** | M4.1, M4.2, M4.3, M4.4, M4.5, M10.5 |
-
-
-# ==========================================================================
 # FILE: docs/plans/router/high_unified_graph_architecture.md
 # ==========================================================================
 
@@ -7920,17 +7851,17 @@ For detailed specifications — node types, config hierarchy, internal tool cata
 
 **Subordinate Plans:**
 - [Router: Graph Compiler](./high_graph_compiler.md) — Core compiler specification (Phases 1–6, node types, config, templates, security DoD)
-- [Router: Plugin System](./high_router_plugin_system.md) — Plugin sandboxing, capability attenuation, `PluginContext`
 - [Router: Autonomous Graph Generation](./high_autonomous_graph_generation.md) — Self-evolving agents, dynamic graph synthesis (Phase 7)
 - [Router: Drop LangChain](./high_drop_langchain.md) — Native SDK migration (deferred, independent track)
-- [Router: Security Overlay](./high_security_mitigation.md) — Prompt injection mitigation (parallel track)
 - [Commerce: Manifest Integration](../_extensions/commerce/high_manifest_integration.md) — Commerce extension migration
 - [News Engine: Manifest Integration](../_extensions/news_engine/high_manifest_integration.md) — News Engine extension migration
 - [Brain: Flat Memory Architecture](../brain/high_flat_memory_architecture.md) — Shared cognitive space, Q-learning, Blackboard pattern
 - [Router: Autonomous Model Distillation](./high_autonomous_model_distillation.md) — Teacher-Student LoRA pipeline, vLLM hot-swap, experience-driven fine-tuning
 
 **Absorbed Plans:**
+- ~~[high_security_mitigation.md](./done/high_security_mitigation.md)~~ — All security items absorbed as per-phase Security DoD in [Graph Compiler](./high_graph_compiler.md)
 - ~~[mid_manifest_graph_selection.md](./done/mid_manifest_graph_selection.md)~~ — Dynamic Sub-Graph Injection (content merged here, §2.2)
+- ~~[high_yaml_plugins_migration.md](./done/high_yaml_plugins_migration.md)~~ — Plugin architecture (plugin-as-graph model superseded by manifest templates; provider/tool extension concept retained in §1.1)
 - ~~[mid_rag_manifest_migration.md](.)~~ — RAG Template Migration (content inlined into [Graph Compiler](./high_graph_compiler.md) Phase 4–5)
 
 ---
@@ -7955,7 +7886,7 @@ These are two complementary layers with **zero overlap**. See [Plugin System](./
 |:---------|:-------|
 | Need a new graph pipeline? | → Manifest YAML in `contextunity.project.yaml` |
 | Need a new LLM provider? | → Plugin with `providers` capability |
-| Need a new internal tool for graphs? | → Plugin with `tools` capability, or register in `InternalToolRegistry` |
+| Need a new internal tool for graphs? | → Plugin with `tools` capability, or register in `PlatformToolRegistry` |
 | Need to customize an existing graph template? | → `overrides:` section in project manifest |
 | Need async/durable operations? | → Worker workflow via manifest `worker:` section |
 | Need domain-specific graph (e.g., commerce)? | → Manifest YAML owned by the extension/project, **never** a plugin |
@@ -8060,7 +7991,7 @@ Router receives ManifestBundle
     ├── 1. apiVersion validation (fail-closed on unknown)
     ├── 2. Template resolution (template name → loads YAML from templates/)
     ├── 3. Override merge (deep-merge consumer overrides onto template)
-    ├── 4. Plugin resolution (internal_tool bindings → InternalToolRegistry)
+    ├── 4. Plugin resolution (internal_tool bindings → PlatformToolRegistry)
     ├── 5. Schema validation (ManifestGraphSchema Pydantic, fail-closed)
     ├── 6. Security validation (reserved names, node limits, secret refs)
     ├── 7. Compilation (build_custom_graph() → LangGraph StateGraph)
@@ -8219,146 +8150,6 @@ router:
 ```
 
 This manifest works **identically** before and after the compiler transition. The only difference is that after Phase 1–3, the Router compiles `nodes:` and `edges:` directly into a `StateGraph` instead of mapping `template: sql_analytics` to imperative Python code.
-
-
-# ==========================================================================
-# FILE: docs/plans/router/high_yaml_plugins_migration.md
-# ==========================================================================
-
-# Declarative YAML Plugin Architecture
-
-> **Status**: ACTIVE PLAN
-> **Created**: 2026-04-01
-> **Priority**: HIGH
-> **Scope**: ContextRouter Extensibility
-
----
-
-## 1. Executive Summary
-
-ContextRouter incorporates a declarative plugin architecture engineered to separate custom capabilities (extra graphs, specialized tools, connectors) from the core routing logic. This aligns the Router extension pattern with the Manifest-First pattern utilized on the project side.
-
-This architecture explicitly replaces hardcoded Python tool discovery with a strict, metadata-driven `plugin.yaml` manifest. Core graphs (like the `dispatcher`) remain securely embedded within the Router core, while domain-specific capabilities are injected declaratively, creating a robust boundary between the kernel and the extensions.
-
----
-
-## 2. Rationale & Use Cases
-
-- **Strict Decoupling**: Projects use `contextunity.project.yaml` to declare what capabilities they consume. The Router uses `plugin.yaml` to declare what capabilities it can provide.
-- **Zero-Modification Extension**: Adding a generic graph template (e.g., `seo_optimizer`) only requires dropping a folder with a YAML definition and its Python implementation into the `plugins/` directory, without touching the core `registration.py`.
-- **Capability-Based Security**: Plugins run with restricted privileges, obtaining access to core ContextRouter services only through explicitly requested capabilities defined in their manifest.
-
----
-
-## 3. Architecture Design
-
-### 3.1 Plugin Manifest (`plugin.yaml`)
-
-Every plugin must define its metadata and required capabilities before the Router will load it. The schema is structurally enforced at application startup.
-
-```yaml
-name: "contextmed_sql_analytics"
-version: "1.0.0"
-description: "Specialized medical SQL analytics graph"
-requires:
-  contextrouter: ">=0.9.0"
-capabilities:
-  - graphs
-entry_point: "plugin.py"
-```
-
-### 3.2 Plugin Isolation & Context Mediation
-
-Plugins do not receive ambient access to global ContextUnity variables, databases, or secrets. Instead, they interact via a mediated `PluginContext`. 
-
-If a plugin manifest requests the `- graphs` capability, the `PluginContext` injected at startup exposes the `register_graph()` method. If a plugin attempts to register a tool without the `- tools` capability, the action is denied by the Context boundary.
-
-### 3.3 Lifecycle Hooks
-
-Plugins are strictly managed. The entry point must expose conventional `on_load(ctx)` and configurable `on_unload()` hooks to ensure graceful integration and teardown. This lays the groundwork for future hot-reloading capabilities without requiring full Router restarts.
-
----
-
-## 4. Implementation Steps
-
-### Phase 1: Core Schema & Scanner Evolution
-1. Define a robust Pydantic schema for `PluginManifest` validating the `plugin.yaml` structure.
-2. Refactor the existing primitive `scan()` function (which previously just searched for `.py` files) to mandate the presence of a valid `plugin.yaml`.
-3. Implement dependency and version compatibility checks before loading the target `entry_point`.
-
-### Phase 2: Capability Mediation
-1. Introduce the `PluginContext` class.
-2. Ensure the context enforces the capabilities block of the manifest.
-3. Update all existing load mechanisms to pass the `PluginContext` to the plugin rather than allowing direct imports of internal registries.
-
-### Phase 3: Migration of Existing Graphs
-Migrate domain-specific graphs out of the monolithic `registration.py` and package them into standalone plugins:
-- `sql_analytics` -> `plugins/sql_analytics/plugin.yaml`
-- `gardener` -> `plugins/gardener/plugin.yaml`
-- `rag_retrieval` -> `plugins/rag_retrieval/plugin.yaml`
-
-*(Note: Meta-graphs like the core `dispatcher` remain inside the core source code.)*
-
-### Phase 4: Dynamic Resolution
-Update the `RegisterManifest` gRPC handler logic. When a project manifest asks the Router to load specific graphs or tools, the Router resolves this request by querying both its internal core registry and the newly loaded `RouterPlugin` registry dynamically.
-
----
-
-## 5. Future Considerations
-
-- **Distribution**: Evolving the architecture to support PyPI-based external plugin installation and signature verification for production environments.
-- **Sandboxing**: Applying strict execution time limits to plugin-registered tools to prevent external code from halting the async event loop.
-
-
-# ==========================================================================
-# FILE: docs/plans/router/mid_manifest_graph_selection.md
-# ==========================================================================
-
-# Dynamic Sub-Graph Injection & Manifest Extension
-
-> **Status**: PLANNED (Extracted from Core Backlog)
-> **Updated**: 2026-04-02
-> **Scope**: Router, Core SDK
-
----
-
-## 1. The Goal: Dispatcher as an Extensible Gateway
-
-Initially, the concept was that an Agent could independently pick and invoke different top-level graphs (e.g., calling `graph:medical` or `graph:rag`). However, architecturally, it makes more sense for the Agent to always talk to **one** entrypoint — the `Dispatcher` graph. 
-
-The new goal is to **dynamically inject specific sub-graphs and tools into the Dispatcher** based on the project's requirements. This allows the Dispatcher to act as a universal routing layer that adapts its capabilities (which sub-graphs it can route the user to) based on the specific tenant's manifest configuration.
-
-## 2. Manifest Schema Evolution
-
-Currently, `contextunity.project.yaml` uses the `nodes:` block to define models and basic tools. We will extend the schema so projects can explicitly request entire sub-graphs.
-
-### 2.1 Project Manifest Updates
-The `project.yaml` natively supports requesting sub-graphs:
-```yaml
-graphs:
-  - name: "medical_analytics"
-    execution: "router" # Loaded inside the Router
-  - name: "product_writer"
-    execution: "router"
-nodes:
-  - name: "harvester_tool"
-    execution: "federated" # Loaded inside the local project
-```
-
-## 3. Router-Side Integration & The Plugins Link
-
-When the Router receives this `RegisterManifest` payload via gRPC:
-
-1. **Plugin Resolution**: The Router checks its available capabilities. The sub-graphs (like `medical_analytics`) are physically provided by the Router's plugin system (see [`high_yaml_plugins_migration.md`](file:///home/oleksii/Projects/contextunity/plans/router/high_yaml_plugins_migration.md)).
-2. **Dispatcher Injection**: The `compile_dispatcher_graph()` function becomes dynamic. Instead of a hardcoded set of edges, the Router builds the Dispatcher graph conditionally for that tenant. It injects the `medical_analytics` sub-graph as a callable node/edge within the Dispatcher itself.
-3. **Execution Rights**: The `security_guard_node` inside the Dispatcher natively verifies that the incoming `ContextToken` has the `graph:medical_analytics` permission before routing traffic to the injected sub-graph.
-
-## 4. Implementation Steps
-
-- [ ] **Core SDK**: Extend the Manifest Python schema (`contextunity.project.yaml`) to parse and serialize `graphs:` blocks.
-- [ ] **AdminService / Registry**: Update the Router's `RegisterManifest` gRPC handler to map requested graphs to locally installed Router Plugins.
-- [ ] **Dispatcher Builder**: Modify `compile_dispatcher_graph()` in `builder.py` to accept a list of requested sub-graph implementations and dynamically add them as Sub-Graph nodes.
-- [ ] **Security Enforcement**: Ensure token-based permissions intersect with manifest-declared graphs. An agent cannot route to a sub-graph that isn't declared in its project manifest, even if its token allows it.
 
 
 # ==========================================================================

@@ -1,8 +1,9 @@
 # ContextRouter Security Mitigation Overlay
 
-> **Status**: IN PROGRESS
+> **Status**: ~~IN PROGRESS~~ → **ABSORBED**
 > **Priority**: CRITICAL
 > **Service**: ContextRouter
+> **Absorbed by**: [Graph Compiler](../high_graph_compiler.md) — all items tracked as per-phase Security DoD (see `Security DoD (Phase N)` blocks in each phase). This file retained as the canonical security checklist reference.
 
 ## Goal
 Secure the LLM routing graphs against prompt injection and data exfiltration.

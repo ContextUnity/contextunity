@@ -244,6 +244,40 @@ def _constraint_upgrades() -> List[str]:
     ]
 
 
+def _blackboard_schema(vector_dim: int) -> List[str]:
+    """Blackboard scratch data table — Flat Memory Phase A.
+
+    UNLOGGED table: no WAL overhead (2-3x faster writes). Acceptable because
+    blackboard is ephemeral scratch data — loss on PostgreSQL crash is OK,
+    the graph will re-execute. Trade-off: not replicated to standby.
+    """
+    return [
+        """
+        CREATE UNLOGGED TABLE IF NOT EXISTS blackboard_records (
+            id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id   TEXT NOT NULL,
+            scope_path  LTREE NOT NULL,
+            content     JSONB NOT NULL,
+            embedding   VECTOR(%d) NULL,
+            metadata    JSONB NOT NULL DEFAULT '{}'::jsonb,
+            ttl_until   TIMESTAMPTZ NULL,
+            created_by  TEXT NULL,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        """
+        % int(vector_dim),
+        """
+        CREATE INDEX IF NOT EXISTS blackboard_scope_gist
+            ON blackboard_records USING GIST (scope_path);
+        """,
+        "CREATE INDEX IF NOT EXISTS blackboard_tenant_idx ON blackboard_records (tenant_id);",
+        """
+        CREATE INDEX IF NOT EXISTS blackboard_ttl_idx
+            ON blackboard_records (ttl_until) WHERE ttl_until IS NOT NULL;
+        """,
+    ]
+
+
 def _rls_policies() -> List[str]:
     """Row-Level Security policies for tenant isolation.
 
@@ -267,6 +301,7 @@ def _rls_policies() -> List[str]:
         "user_facts",
         "agent_traces",
         "catalog_taxonomy",
+        "blackboard_records",
     ]
 
     stmts: list[str] = []
@@ -398,6 +433,7 @@ def build_schema_sql(
         raise ValueError("vector_dim must be positive")
 
     statements = _core_schema(vector_dim)
+    statements.extend(_blackboard_schema(vector_dim))
 
     if include_commerce:
         statements.extend(_commerce_schema(vector_dim))

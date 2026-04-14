@@ -76,3 +76,10 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: LLM agents are inherently stateless across conversational boundaries. Making promises about future execution logic ("I will check this next time") is an algorithmic hallucination unless the behavior is rigidly anchored in persistent memory streams.
 - **Rule**: Never promise to "remember" organic context. If a localized skill (`.agent/skills/.../SKILL.md`) imposes strict execution rules, the only way to adhere to it is to explicitly add it to the Pre-flight/Discovery checklist of `.agent/todo.md` or dynamically query it during workflow initialization. Evidence before assertions.
 - **Affected**: Agent Orchestration & Planning 
+
+### [ARCH] Dead graphs in cortex/graphs — analytics, self_healing, tool_executor
+- **Date**: 2026-04-14
+- **Context**: `analytics/` and `self_healing/` imported `contextunity.analytics` and `contextunity.api` — packages that never existed. `tool_executor/` was superseded by `make_federated_node()`.
+- **Root Cause**: Early prototypes committed and never cleaned up. `@register_graph` decorators made them look "active" even though they were broken.
+- **Rule**: Before trusting `@register_graph`-decorated graphs, verify their imports actually resolve. Dead imports = dead graph. Renamed `custom/` → `compiler/` — the graph compiler is infrastructure, not a user-facing graph type.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/`

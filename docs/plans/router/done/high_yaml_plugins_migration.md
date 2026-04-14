@@ -1,9 +1,11 @@
 # Declarative YAML Plugin Architecture
 
-> **Status**: ACTIVE PLAN
+> **Status**: ~~ACTIVE~~ → **SUPERSEDED**
 > **Created**: 2026-04-01
-> **Priority**: HIGH
+> **Superseded by**: [Unified Graph Architecture §1.1](../high_unified_graph_architecture.md) (Plugin vs Manifest decision matrix) + [Graph Compiler](../high_graph_compiler.md) (template system replaces graph-as-plugin)
 > **Scope**: ContextRouter Extensibility
+>
+> The graph migration path (Phase 3: gardener/rag/sql_analytics → plugins/) is obsolete — these are now manifest YAML templates compiled by `build_custom_graph()`. The Plugin concept survives in the master plan §1.1 for **provider** and **tool** extensions only.
 
 ---
 

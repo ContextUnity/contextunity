@@ -11,17 +11,17 @@ For detailed specifications — node types, config hierarchy, internal tool cata
 
 **Subordinate Plans:**
 - [Router: Graph Compiler](./high_graph_compiler.md) — Core compiler specification (Phases 1–6, node types, config, templates, security DoD)
-- [Router: Plugin System](./high_router_plugin_system.md) — Plugin sandboxing, capability attenuation, `PluginContext`
 - [Router: Autonomous Graph Generation](./high_autonomous_graph_generation.md) — Self-evolving agents, dynamic graph synthesis (Phase 7)
 - [Router: Drop LangChain](./high_drop_langchain.md) — Native SDK migration (deferred, independent track)
-- [Router: Security Overlay](./high_security_mitigation.md) — Prompt injection mitigation (parallel track)
 - [Commerce: Manifest Integration](../_extensions/commerce/high_manifest_integration.md) — Commerce extension migration
 - [News Engine: Manifest Integration](../_extensions/news_engine/high_manifest_integration.md) — News Engine extension migration
 - [Brain: Flat Memory Architecture](../brain/high_flat_memory_architecture.md) — Shared cognitive space, Q-learning, Blackboard pattern
 - [Router: Autonomous Model Distillation](./high_autonomous_model_distillation.md) — Teacher-Student LoRA pipeline, vLLM hot-swap, experience-driven fine-tuning
 
 **Absorbed Plans:**
+- ~~[high_security_mitigation.md](./done/high_security_mitigation.md)~~ — All security items absorbed as per-phase Security DoD in [Graph Compiler](./high_graph_compiler.md)
 - ~~[mid_manifest_graph_selection.md](./done/mid_manifest_graph_selection.md)~~ — Dynamic Sub-Graph Injection (content merged here, §2.2)
+- ~~[high_yaml_plugins_migration.md](./done/high_yaml_plugins_migration.md)~~ — Plugin architecture (plugin-as-graph model superseded by manifest templates; provider/tool extension concept retained in §1.1)
 - ~~[mid_rag_manifest_migration.md](.)~~ — RAG Template Migration (content inlined into [Graph Compiler](./high_graph_compiler.md) Phase 4–5)
 
 ---
@@ -46,7 +46,7 @@ These are two complementary layers with **zero overlap**. See [Plugin System](./
 |:---------|:-------|
 | Need a new graph pipeline? | → Manifest YAML in `contextunity.project.yaml` |
 | Need a new LLM provider? | → Plugin with `providers` capability |
-| Need a new internal tool for graphs? | → Plugin with `tools` capability, or register in `InternalToolRegistry` |
+| Need a new internal tool for graphs? | → Plugin with `tools` capability, or register in `PlatformToolRegistry` |
 | Need to customize an existing graph template? | → `overrides:` section in project manifest |
 | Need async/durable operations? | → Worker workflow via manifest `worker:` section |
 | Need domain-specific graph (e.g., commerce)? | → Manifest YAML owned by the extension/project, **never** a plugin |
@@ -151,7 +151,7 @@ Router receives ManifestBundle
     ├── 1. apiVersion validation (fail-closed on unknown)
     ├── 2. Template resolution (template name → loads YAML from templates/)
     ├── 3. Override merge (deep-merge consumer overrides onto template)
-    ├── 4. Plugin resolution (internal_tool bindings → InternalToolRegistry)
+    ├── 4. Plugin resolution (internal_tool bindings → PlatformToolRegistry)
     ├── 5. Schema validation (ManifestGraphSchema Pydantic, fail-closed)
     ├── 6. Security validation (reserved names, node limits, secret refs)
     ├── 7. Compilation (build_custom_graph() → LangGraph StateGraph)

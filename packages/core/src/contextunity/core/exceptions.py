@@ -42,6 +42,10 @@ __all__ = [
     "TransformerError",
     "StorageError",
     "DatabaseConnectionError",
+    # Graph Compiler Phase 1
+    "LLMExecutionError",
+    "FederatedToolTimeout",
+    "PlatformServiceError",
     # Registry
     "ErrorRegistry",
     "error_registry",
@@ -155,6 +159,27 @@ class DatabaseConnectionError(StorageError):
     code: str = "DB_CONNECTION_ERROR"
 
 
+# ---- Graph Compiler Phase 1 Exceptions --------------------------------------
+
+
+class LLMExecutionError(ContextUnityError):
+    """LLM invocation failure (model unavailable, rate-limited, malformed response)."""
+
+    code: str = "LLM_EXECUTION_ERROR"
+
+
+class FederatedToolTimeout(ContextUnityError):
+    """Federated tool did not respond within deadline."""
+
+    code: str = "FEDERATED_TIMEOUT"
+
+
+class PlatformServiceError(ContextUnityError):
+    """Platform service (Brain/Shield/Zero/Worker) call failure."""
+
+    code: str = "PLATFORM_SERVICE_ERROR"
+
+
 # ---- Error Registry for Protocol Mapping ------------------------------------
 
 _E = TypeVar("_E", bound=type[ContextUnityError])
@@ -210,6 +235,9 @@ error_registry.register("GRAPH_BUILDER_ERROR", GraphBuilderError)
 error_registry.register("TRANSFORMER_ERROR", TransformerError)
 error_registry.register("STORAGE_ERROR", StorageError)
 error_registry.register("DB_CONNECTION_ERROR", DatabaseConnectionError)
+error_registry.register("LLM_EXECUTION_ERROR", LLMExecutionError)
+error_registry.register("FEDERATED_TIMEOUT", FederatedToolTimeout)
+error_registry.register("PLATFORM_SERVICE_ERROR", PlatformServiceError)
 
 
 # ---- gRPC Error Handling Utilities ------------------------------------------
@@ -239,6 +267,9 @@ def get_grpc_status_code(error: ContextUnityError) -> int:
         "TRANSFORMER_ERROR": grpc.StatusCode.INVALID_ARGUMENT,
         "GRAPH_BUILDER_ERROR": grpc.StatusCode.INTERNAL,
         "INTENT_ERROR": grpc.StatusCode.INTERNAL,
+        "LLM_EXECUTION_ERROR": grpc.StatusCode.INTERNAL,
+        "FEDERATED_TIMEOUT": grpc.StatusCode.DEADLINE_EXCEEDED,
+        "PLATFORM_SERVICE_ERROR": grpc.StatusCode.UNAVAILABLE,
     }
     return error_to_status.get(error.code, grpc.StatusCode.INTERNAL)
 

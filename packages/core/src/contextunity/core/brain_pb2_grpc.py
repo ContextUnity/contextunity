@@ -123,6 +123,18 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.WriteBlackboard = channel.unary_unary(
+            "/contextunity.brain.BrainService/WriteBlackboard",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.ReadBlackboard = channel.unary_unary(
+            "/contextunity.brain.BrainService/ReadBlackboard",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
         self.MatchDuckDB = channel.unary_unary(
             "/contextunity.brain.BrainService/MatchDuckDB",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -276,6 +288,28 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def WriteBlackboard(self, request, context):
+        """=========================================
+        Blackboard Operations (Flat Memory)
+        =========================================
+
+        Write arbitrary data to the blackboard, return UUID
+        Request payload: {tenant_id, scope_path, content, metadata?, ttl_seconds?, created_by?}
+        Response payload: {id, scope_path, created_at}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def ReadBlackboard(self, request, context):
+        """Read one or more records by UUID(s) — STRICTLY BATCHED
+        Request payload: {ids: [UUID, ...]}
+        Response payload: {records: [{id, content, metadata, scope_path, created_at}]}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def MatchDuckDB(self, request, context):
         """=========================================
         DuckDB Operations
@@ -354,6 +388,16 @@ def add_BrainServiceServicer_to_server(servicer, server):
         ),
         "GetTaxonomy": grpc.unary_stream_rpc_method_handler(
             servicer.GetTaxonomy,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "WriteBlackboard": grpc.unary_unary_rpc_method_handler(
+            servicer.WriteBlackboard,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "ReadBlackboard": grpc.unary_unary_rpc_method_handler(
+            servicer.ReadBlackboard,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -759,6 +803,66 @@ class BrainService(object):
             request,
             target,
             "/contextunity.brain.BrainService/GetTaxonomy",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def WriteBlackboard(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/WriteBlackboard",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def ReadBlackboard(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/ReadBlackboard",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

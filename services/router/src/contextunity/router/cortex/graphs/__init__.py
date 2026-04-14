@@ -4,27 +4,24 @@ contextunity.router graphs package.
 Structure:
     graphs/
     ├── dispatcher.py         # Central graph selection (by config/registry)
+    ├── secure_node.py        # Security wrapper (make_secure_node)
+    ├── config_resolution.py  # Node config helper (manifest → config lookup)
+    │
+    ├── compiler/             # Graph Compiler — builds graphs from YAML manifests
+    │   ├── builder.py        # build_custom_graph() — main entry point
+    │   └── node_executors/   # llm.py, federated.py, platform.py
+    │
+    ├── dispatcher_agent/     # Meta-routing agent (selects sub-graphs by intent)
     │
     ├── rag_retrieval/        # RAG pipeline (retrieve → generate)
-    │   ├── graph.py          # Main graph definition
-    │   ├── extract.py        # Query extraction
-    │   ├── intent.py         # Intent detection
-    │   ├── retrieve.py       # Document retrieval
-    │   ├── generate.py       # Response generation
-    │   └── suggest.py        # Search suggestions
+    │   ├── graph.py, extract.py, intent.py, retrieve.py, generate.py, suggest.py
     │
-    ├── contextmed/           # Medical analytics agent
-    │   ├── graph.py          # LangGraph (planner → sql → verifier → viz)
-    │   └── prompts.py        # System prompts
+    ├── commerce/             # Commerce domain (subgraph architecture)
+    │   ├── gardener/, matcher/, lexicon/, enricher/, writer/, chat/, queue/
     │
-    └── commerce/             # Commerce domain (subgraph architecture)
-        ├── graph.py          # CommerceGraph (programmatic entry)
-        ├── queue/            # Redis enrichment queue
-        ├── ontology/         # KG relation definitions
-        ├── chat/             # LLM intent detection (user messages)
-        ├── gardener/         # Taxonomy enrichment
-        ├── lexicon/          # Content generation
-        └── matcher/          # Product matching
+    ├── sql_analytics/        # SQL Analytics graph (NSZU, analytics)
+    │
+    └── news_engine/          # News Engine (PinkPony harvester + showrunner)
 
 Usage:
     # Via dispatcher (config-based)
@@ -32,7 +29,6 @@ Usage:
     graph = compile_graph()  # Uses router.graph config
 
     # Direct access (no heavy imports)
-    from contextunity.router.cortex.graphs.contextmed.graph import build_contextmed_graph
     from contextunity.router.cortex.graphs.commerce import build_commerce_graph
 """
 

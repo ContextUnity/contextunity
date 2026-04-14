@@ -21,7 +21,7 @@ Commerce extension currently contains `router_graph/` — imperative LangGraph P
 
 **Rationale**:
 - Consumer projects install `contextunity-ext-commerce` — they only need Django PIM, not the entire Router
-- Router already has `custom/builder.py` (manifest graph compiler) that compiles graphs from YAML nodes/edges/config
+- Router already has `compiler/builder.py` (manifest graph compiler) that compiles graphs from YAML nodes/edges/config
 - Manifest `contextunity.project.yaml` is the canonical project connection contract (per `unified_project_manifest` plan)
 - BiDi federated execution is already implemented (tools execute on the project side via gRPC stream)
 
@@ -33,10 +33,10 @@ Commerce extension currently contains `router_graph/` — imperative LangGraph P
 - `extensions/commerce/pyproject.toml` — remove `contextunity-router`, `langgraph`, `langchain`
 - `extensions/commerce/src/contextunity/commerce/router_graph/` — refactor or remove
 - Consumer project `contextunity.project.yaml` — switch to `template: custom`
-- `services/router/src/contextunity/router/cortex/graphs/custom/builder.py` — production-ready enhancements (see [Router: Unified Graph Compiler](../../router/high_graph_compiler.md))
+- `services/router/src/contextunity/router/cortex/graphs/compiler/builder.py` — production-ready enhancements (see [Router: Unified Graph Compiler](../../router/high_graph_compiler.md))
 
 ### Must NOT break
-- `custom/builder.py` — changes are additive only
+- `compiler/builder.py` — changes are additive only
 - BiDi tool execution — already works, preserve the contract
 - Django PIM — admin, harvester, MCP tools remain unchanged
 - Router core — zero domain-specific imports
@@ -86,7 +86,7 @@ Commerce `router_graph/` currently contains 3 types of code:
 
 This plan depends on [Router: Unified Graph Compiler](../../router/high_graph_compiler.md).
 
-Current `make_llm_node()` in `custom/builder.py` is a **mock**. It must become a real LLM executor before any extension can migrate to manifest-driven graphs.
+Current `make_llm_node()` in `compiler/builder.py` is a **mock**. It must become a real LLM executor before any extension can migrate to manifest-driven graphs.
 
 Required Router-side capabilities:
 - Real LLM call via `model_registry.create_llm()`

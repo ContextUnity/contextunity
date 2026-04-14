@@ -25,7 +25,7 @@ Unlike commerce (which has both PIM and graphs), news_engine is **100% graph cod
 **Rationale**:
 - News_engine has zero domain infrastructure — no Django models, no DB, no harvester
 - Consumer projects already use `template: custom` with declarative nodes/edges
-- `custom/builder.py` already compiles graphs from YAML — this is the news_engine use case exactly
+- `compiler/builder.py` already compiles graphs from YAML — this is the news_engine use case exactly
 - News_engine dependency on `contextunity-router` creates circular coupling: Router extension depends on Router
 
 **End state**: News_engine extension is either:
@@ -55,7 +55,7 @@ Every node in news_engine follows the same pattern:
 3. Return structured result
 4. Optionally call a federated tool (BiDi)
 
-This is **exactly** what `custom/builder.py`'s `make_llm_node()` and `make_federated_node()` are designed to handle. The news_engine graph is the canonical use case for the custom builder.
+This is **exactly** what `compiler/builder.py`'s `make_llm_node()` and `make_federated_node()` are designed to handle. The news_engine graph is the canonical use case for the custom builder.
 
 ### Must NOT break
 - Consumer projects using `template: news_engine` graph — migration must be backward-compatible

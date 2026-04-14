@@ -182,6 +182,28 @@ class GetTaxonomyPayload(BaseModel):
 
 
 # =====================================================
+# Blackboard Operations (Flat Memory)
+# =====================================================
+
+
+class WriteBlackboardPayload(BaseModel):
+    """Payload for WriteBlackboard RPC."""
+
+    tenant_id: str
+    scope_path: str  # LTREE path: 'tenant.project.session.step'
+    content: dict[str, Any]
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    ttl_seconds: Optional[int] = None
+    created_by: Optional[str] = None
+
+
+class ReadBlackboardPayload(BaseModel):
+    """Payload for ReadBlackboard RPC."""
+
+    ids: list[str]  # UUID strings
+
+
+# =====================================================
 # Commerce/Dealer Operations
 # =====================================================
 

@@ -1,6 +1,6 @@
 # Flat Memory Architecture — ContextBrain as Shared Cognitive Space
 
-**Status**: 📋 Planning
+**Status**: 🚧 In Progress (Phase A blackboard infra done)
 **Priority**: High
 **Blast Radius**: High (Brain, Router, Worker, Core)
 **Date**: 2026-04-13
@@ -655,9 +655,9 @@ Available memory operations:
 
 ### Phase A: Blackboard Infrastructure
 *Depends on: Brain schema migrations*
-- [ ] **A.1** Create `blackboard_records` as **UNLOGGED** table + indexes (scope_path LTREE, TTL index). UNLOGGED eliminates WAL overhead for ephemeral scratch data
-- [ ] **A.2** Implement `WriteBlackboard` / `ReadBlackboard` gRPC RPCs. `ReadBlackboard` is strictly batched (`ids: [UUID, ...]`). Router maintains per-graph-run in-memory UUID cache to prevent N+1
-- [ ] **A.3** Add `blackboard_records` to RLS policies
+- [x] **A.1** Create `blackboard_records` as **UNLOGGED** table + indexes (scope_path LTREE, TTL index). UNLOGGED eliminates WAL overhead for ephemeral scratch data
+- [x] **A.2** Implement `WriteBlackboard` / `ReadBlackboard` gRPC RPCs. `ReadBlackboard` is strictly batched (`ids: [UUID, ...]`). Router maintains per-graph-run in-memory UUID cache to prevent N+1
+- [x] **A.3** Add `blackboard_records` to RLS policies
 - [ ] **A.4** Implement TTL expiration — **two-layer defense-in-depth**: (1) `pg_cron` job runs `DELETE FROM blackboard_records WHERE ttl_until < now()` every 60s — autonomous, zero dependency on Worker; (2) Worker synthesis workflow (Phase D.5) runs the same prune with metrics/logging. If Worker is down, pg_cron guarantees cleanup independently
 - [ ] **A.5** Register `brain_blackboard_write` / `brain_blackboard_read` in PlatformToolRegistry
 - [ ] **A.6** Tests for blackboard CRUD + RLS + TTL (including pg_cron fallback verification)

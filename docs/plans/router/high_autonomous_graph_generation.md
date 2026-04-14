@@ -31,7 +31,7 @@ User Goal (natural language)
 Meta-Agent (Planner)
     ├── Decomposes goal into task DAG (open-multi-agent pattern)
     ├── Generates manifest YAML for each sub-graph
-    ├── Discovers available tools/plugins from InternalToolRegistry + PluginRegistry
+    ├── Discovers available tools/plugins from PlatformToolRegistry + PluginRegistry
     ├── If capability missing → synthesizes ephemeral plugin
     ↓
 Graph Compiler (existing `build_custom_graph()`)
@@ -227,7 +227,7 @@ execution:
 | Phase | Capability | Why needed |
 |:------|:-----------|:-----------|
 | P1 | `make_llm_node()` production-ready | Generated graphs must execute real LLM calls |
-| P2 | `InternalToolRegistry` | Agent needs a catalog of available capabilities to compose from |
+| P2 | `PlatformToolRegistry` | Agent needs a catalog of available capabilities to compose from |
 | P2 | Per-tenant tool scoping | Agent-generated graphs must only use tools the tenant has access to |
 | P3 | Config resolution + state routing | Generated graphs need workable state management |
 | P4 | Template system | L1 autonomy (template selection) requires the template loader |

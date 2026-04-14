@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 📋 Planning
+**Status**: 🚧 In Progress (Phase 1 core executors done)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -17,9 +17,9 @@
 
 ## 1. Context & Goal
 
-Router already has `custom/builder.py` — a manifest graph compiler that builds LangGraph `StateGraph` from declarative YAML `nodes` and `edges`. However, it's currently a minimal implementation with **mock executors** and a rigid state schema. All other graphs (RAG, sql_analytics, commerce, news_engine) are written as imperative Python code with direct Router internal imports.
+Router already has `compiler/builder.py` — a manifest graph compiler that builds LangGraph `StateGraph` from declarative YAML `nodes` and `edges`. However, it's currently a minimal implementation with **mock executors** and a rigid state schema. All other graphs (RAG, sql_analytics, commerce, news_engine) are written as imperative Python code with direct Router internal imports.
 
-**Goal**: Make `custom/builder.py` the **single graph compiler** for the entire Router. All graphs — RAG, sql_analytics, commerce, news_engine — become manifest configurations compiled by the same engine. Then unify RAG and SQL Analytics into a single `retrieval_augmented` template with pluggable data sources.
+**Goal**: Make `compiler/builder.py` the **single graph compiler** for the entire Router. All graphs — RAG, sql_analytics, commerce, news_engine — become manifest configurations compiled by the same engine. Then unify RAG and SQL Analytics into a single `retrieval_augmented` template with pluggable data sources.
 
 **Rationale**:
 - Graphs are configuration, not code. Each node is: "call LLM with prompt" or "call tool with args"
@@ -32,7 +32,7 @@ Router already has `custom/builder.py` — a manifest graph compiler that builds
 **End state**: 
 
 ```
-custom/builder.py compiles ALL graphs from manifest:
+compiler/builder.py compiles ALL graphs from manifest:
 
   type: llm            → model_registry.create_llm() → real LLM call
   type: federated      → BiDi stream → execution in consumer project
@@ -514,17 +514,17 @@ pipeline:
 > **Security by Construction**: The compiler is physically incapable of producing an unsecured graph. `build_custom_graph()` wraps **every** node with `make_secure_node()` unconditionally — there is no code path, flag, or configuration that bypasses this. Token attenuation, provenance tracking, and prompt integrity verification are not opt-in features; they are structural properties of graph compilation. A graph or plugin that exists in the system is, by definition, secured.
 
 ### Phase 1: Core Node Executors
-- [ ] **1.1** `make_llm_node()` — real LLM call via `model_registry.create_llm()`. Config: model, prompt_ref, response_format, temperature, max_tokens, state_input_key, state_output_key. Token attenuated to `shield:secrets:read:{tenant}/api_keys/{ref}`.
-- [ ] **1.2** `make_federated_node()` — real federated tool call via `stream_executor_manager.execute()`. Config: tool_binding, timeout, state_input_key, state_output_key. Token attenuated to `tool:{binding}` with shortened TTL.
-- [ ] **1.3** `make_platform_node()` — platform service call. Dispatches to registered platform tool executor based on `tool_binding` prefix (`brain_*`, `shield_*`, `zero_*`, `worker_*`). Token attenuated to the tool's declared scope (e.g. `brain:read` for `brain_search`, `worker:execute` for `worker_start_workflow`). Config: per-tool validated schema.
+- [x] **1.1** `make_llm_node()` — real LLM call via `model_registry.create_llm()`. Config: model, prompt_ref, response_format, temperature, max_tokens, state_input_key, state_output_key. Token attenuated to `shield:secrets:read:{tenant}/api_keys/{ref}`.
+- [x] **1.2** `make_federated_node()` — real federated tool call via `stream_executor_manager.execute()`. Config: tool_binding, timeout, state_input_key, state_output_key. Token attenuated to `tool:{binding}` with shortened TTL.
+- [x] **1.3** `make_platform_node()` — platform service call. Dispatches to registered platform tool executor based on `tool_binding` prefix (`brain_*`, `shield_*`, `zero_*`, `worker_*`). Token attenuated to the tool's declared scope (e.g. `brain:read` for `brain_search`, `worker:execute` for `worker_start_workflow`). Config: per-tool validated schema.
 - [ ] **1.4** **AG-UI event emission**: All compiled node executors emit standard `BrainEvent` events — `node_start` before execution, `node_end` after. `make_federated_node` additionally emits `tool_start`/`tool_end`/`tool_error`. No new event types — reuse existing event protocol.
 - [ ] **1.5** **Langfuse callback injection**: Compiled graphs receive LangGraph `callbacks` at `invoke()` time via the graph runner. Unified callback injection — no per-graph custom code. Same `get_langfuse_callbacks()` as imperative graphs.
 - [ ] **1.6** **Zero session cleanup**: Graphs with any `pii_masking: true` node register a `finally` cleanup handler that calls `Zero.DestroySession(session_id)`. Executes on both success and failure — prevents PII mapping session leaks.
-- [ ] **1.7** **Error contracts per node type**: Define typed exception hierarchy — `LLMExecutionError`, `FederatedToolTimeout`, `PlatformServiceError` (all under `ContextUnityError`). All compiled node failures propagate as typed exceptions — never silently swallowed.
-- [ ] **1.8** **Security invariant test**: Assert that `build_custom_graph()` with ANY valid manifest always produces nodes wrapped by `make_secure_node()`. No unwrapped node can exist.
-- [ ] **1.9** Tests: RED → GREEN for each node type, including token attenuation verification, event emission, and error propagation.
+- [x] **1.7** **Error contracts per node type**: Define typed exception hierarchy — `LLMExecutionError`, `FederatedToolTimeout`, `PlatformServiceError` (all under `ContextUnityError`). All compiled node failures propagate as typed exceptions — never silently swallowed.
+- [x] **1.8** **Security invariant test**: Assert that `build_custom_graph()` with ANY valid manifest always produces nodes wrapped by `make_secure_node()`. No unwrapped node can exist.
+- [x] **1.9** Tests: RED → GREEN for each node type, including token attenuation verification, event emission, and error propagation.
 
-**Security DoD (Phase 1)**: M1.1 ✅ M1.2 ✅ M1.3 ✅ M3.1 ✅ | M2.6 (federated output tagging), M3.3 (tenant-scoped secrets), M3.5 (service dependency validation), M3.6 (federated binding cross-ref), M3.7 (unique node names), M3.8 (edge integrity), M10.1 (gRPC entry rate limit), M10.2 (per-token rate limit), M10.6 (BiDi federated call rate limit). See [Security Mitigation](./high_security_mitigation.md).
+**Cleanup note**: Legacy `make_tool_node()` removed. `type: tool` manifests now route through `make_federated_node()` (backward compatible). PinkPony-specific fields (`raw_items`, `posts`) removed from `CustomGraphState`.
 
 ### Phase 2: Platform Tool Registry
 - [ ] **2.1** Create `PlatformToolRegistry` — maps `tool_binding` → `(executor_fn, config_schema: BaseModel, required_scopes: list[str])`. Each registration includes its token scope.
@@ -559,7 +559,7 @@ pipeline:
 - [ ] **2.10** Tests for each platform tool with config edge cases and token scope verification.
 - [ ] **2.11** **Proto: `Router.ExecuteNode` RPC** — add `rpc ExecuteNode(ContextUnit) returns (ContextUnit)` to `router.proto`. Accepts `node_config` (manifest node schema), `state` (input data), `token`. Requires `router:execute_node` scope. Rebuild stubs via `uv run scripts/build_protos.py`.
 
-**Security DoD (Phase 2)**: M3.2 (tool_binding allowlist), M5.1 (Brain tenant prefix), M5.2 (KG tenant scoping), M5.3 (memory isolation), M10.7 (Brain write rate limit). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 2)**: M3.2 (tool_binding allowlist), M5.1 (Brain tenant prefix), M5.2 (KG tenant scoping), M5.3 (memory isolation), M10.7 (Brain write rate limit). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 3: Config Resolution & State Routing
 - [ ] **3.1** Implement 3-level config hierarchy: per-node → graph-wide → Router defaults.
@@ -569,7 +569,7 @@ pipeline:
 - [ ] **3.5** **Atomic graph hot reload**: Compile new graph first → swap in `graph_registry` only on success → deregister old only after swap. Compilation failure must not affect running graph.
 - [ ] **3.6** Tests for config resolution, state routing, validation, and atomic swap.
 
-**Security DoD (Phase 3)**: M1.4 (provenance HMAC signing). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 3)**: M1.4 (provenance HMAC signing). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 4: Template System (Separate Templates)
 - [ ] **4.1** Create `templates/` directory with YAML template definitions.
@@ -581,7 +581,7 @@ pipeline:
 - [ ] **4.7** **Auto-inject `_trace` terminal node**: Compiler appends a `_trace` node before `__end__` that calls `Brain.LogTrace()` with aggregated `token_usage`, `timing_ms`, `tool_calls`, `security_flags`. Always-on for all compiled graphs.
 - [ ] **4.8** Tests for template expansion, override merging, and trace injection.
 
-**Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 5: Internal Graph Migration
 - [ ] **5.1** Migrate RAG graph: replace imperative Python with `rag_retrieval.yaml` template. Validate identical behavior (see §5.1).
@@ -594,7 +594,7 @@ pipeline:
 - [ ] **5.8** Full Router test suite passes.
 - [ ] **5.9** Architectural isolation test confirms zero imperative graph code for RAG.
 
-**Security DoD (Phase 5)**: M2.1 (untrusted context tags), M2.2 (input guard), M2.3 (output guard), M2.4 (security observability), M2.5 (RAGContextValidator), M7.4 (max_llm_calls budget), M10.3 (LLM call budget per execution). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 5)**: M2.1 (untrusted context tags), M2.2 (input guard), M2.3 (output guard), M2.4 (security observability), M2.5 (RAGContextValidator), M7.4 (max_llm_calls budget), M10.3 (LLM call budget per execution). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 6: Unified `retrieval_augmented` Template
 - [ ] **6.1** Design `data_sources[]` schema — array of pluggable data source definitions with per-source config.
@@ -611,7 +611,7 @@ pipeline:
 - [ ] **6.10** Validation: multi-source queries return synthesized results from parallel data sources.
 - [ ] **6.11** Tests for fan-out, synthesis, adaptive formatting, and source selection.
 
-**Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./high_security_mitigation.md).
+**Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./done/high_security_mitigation.md).
 
 ---
 

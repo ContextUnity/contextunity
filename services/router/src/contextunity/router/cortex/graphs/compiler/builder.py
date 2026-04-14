@@ -8,6 +8,9 @@ Security by Construction:
 - Reserved node names are rejected at compile time
 - Node count is limited to prevent graph bombs
 - Node names are validated to prevent provenance forgery
+- Edge integrity: dangling from:/to: references rejected
+- Service dependencies: platform tools require their service enabled
+- Federated bindings: must exist in registered tools list
 """
 
 import logging
@@ -17,6 +20,11 @@ from typing import Annotated, Any, TypedDict
 
 from contextunity.core.exceptions import GraphBuilderError, SecurityError
 from langgraph.graph import END, START, StateGraph
+
+from contextunity.router.cortex.graphs.compiler.node_executors.llm import make_llm_node
+from contextunity.router.cortex.graphs.compiler.node_executors.platform import (
+    make_platform_node,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,76 +55,26 @@ MAX_NODES_DEFAULT: int = 50
 # Node name format: lowercase alphanumeric + underscores only.
 _NODE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
+# Service prefix → required service key in config.services
+_SERVICE_PREFIX_MAP: dict[str, str] = {
+    "brain_": "brain",
+    "shield_": "shield",
+    "zero_": "zero",
+    "worker_": "worker",
+}
+
 
 class CustomGraphState(TypedDict):
-    """Generic State for Custom Graphs."""
+    """Generic State for Custom Graphs.
+
+    Core fields used by the graph compiler. Node executors read/write to
+    arbitrary state keys via state_input_key/state_output_key config.
+    """
 
     tenant_id: str
     messages: Annotated[list[Any], operator.add]
     intermediate_results: dict[str, Any]
     final_output: dict[str, Any]
-
-    # Specific keys for content generation (like PinkPony)
-    raw_items: list[dict[str, Any]]
-    posts: Annotated[list[dict[str, Any]], operator.add]
-
-
-def make_llm_node(node_spec: dict, config: dict):
-    """Create a generic LangGraph node for an LLM."""
-    node_name = node_spec.get("name")
-    model_name = node_spec.get("model")
-    prompt_ref = node_spec.get("prompt_ref")
-
-    async def llm_executor(state: CustomGraphState) -> dict[str, Any]:
-        logger.info("Executing Custom LLM Node: %s", node_name)
-        state.get("tenant_id", "default")
-
-        # Load prompt from config if provided via ArtifactGenerator
-        config.get(f"{prompt_ref}_prompt") if prompt_ref else "Default custom prompt"
-
-        # In a real dynamic graph, we'd use contextual information
-        # Here we just mock generating a post for demonstration
-        result_post = {
-            "source": node_name,
-            "content": f"Generated result from {node_name} using {model_name}",
-        }
-
-        # Return state update using operator.add aggregator
-        return {"posts": [result_post]}
-
-    return llm_executor
-
-
-def make_tool_node(node_spec: dict, config: dict):
-    """Create a generic LangGraph node for a Tool (like federated store_news_results)."""
-    node_name = node_spec.get("name")
-    tool_binding = node_spec.get("tool_binding")
-
-    async def tool_executor(state: CustomGraphState) -> dict[str, Any]:
-        logger.info("Executing Custom Tool Node: %s -> %s", node_name, tool_binding)
-        tenant_id = state.get("tenant_id", "default")
-        posts = state.get("posts", [])
-
-        if not posts:
-            logger.warning("[%s] No posts to process", node_name)
-            return {}
-
-        try:
-            from contextunity.core.sdk.clients.router import RouterClient
-
-            client = RouterClient()
-            logger.info("[%s] Dispatching %d posts to %s...", node_name, len(posts), tool_binding)
-
-            # Execute tool bound to this project
-            await client.execute_tool(
-                tool_name=tool_binding, args={"results": posts}, target_project=tenant_id
-            )
-        except Exception as e:
-            logger.error("[%s] Tool execution failed: %s", node_name, e)
-
-        return {}
-
-    return tool_executor
 
 
 def _create_condition(condition_key: str):
@@ -134,6 +92,8 @@ def _create_condition(condition_key: str):
 
 def _validate_manifest_security(
     nodes: list[dict],
+    edges: list[dict],
+    config: dict,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
 ) -> None:
@@ -171,7 +131,7 @@ def _validate_manifest_security(
             raise GraphBuilderError(
                 message=(
                     f"Invalid node name '{name}'. "
-                    "Node names must match ^[a-z][a-z0-9_]{{0,63}}$ "
+                    "Node names must match ^[a-z][a-z0-9_]{0,63}$ "
                     "(lowercase, alphanumeric, underscores, max 64 chars)."
                 ),
             )
@@ -195,6 +155,100 @@ def _validate_manifest_security(
                 node_name=name,
             )
 
+        node_type = node_spec.get("type", "llm")
+
+        # M3.5: Service dependency validation — platform nodes require service enabled
+        if node_type == "platform":
+            tool_binding = node_spec.get("tool_binding", "")
+            _validate_service_dependency(tool_binding, name, config)
+
+        # M3.6: Federated binding cross-reference — must exist in tools list
+        if node_type == "federated":
+            tool_binding = node_spec.get("tool_binding", "")
+            _validate_federated_binding(tool_binding, name, config)
+
+    # M3.8: Edge integrity — every from:/to: references existing node or __start__/__end__
+    _validate_edge_integrity(edges, seen_names)
+
+
+def _validate_service_dependency(tool_binding: str, node_name: str, config: dict) -> None:
+    """M3.5: Platform nodes require their target service enabled in config."""
+    services_config = config.get("services", {})
+
+    for prefix, service_key in _SERVICE_PREFIX_MAP.items():
+        if tool_binding.startswith(prefix):
+            service_conf = services_config.get(service_key, {})
+            if not (isinstance(service_conf, dict) and service_conf.get("enabled")):
+                raise GraphBuilderError(
+                    message=(
+                        f"Node '{node_name}' uses platform tool '{tool_binding}' which requires "
+                        f"service '{service_key}' to be enabled. Add "
+                        f"'services.{service_key}.enabled: true' to project manifest."
+                    ),
+                )
+            return
+
+    # Unknown prefix — no service match
+    raise GraphBuilderError(
+        message=(
+            f"Unknown platform tool prefix in '{tool_binding}' on node '{node_name}'. "
+            f"Expected prefixes: {sorted(_SERVICE_PREFIX_MAP.keys())}"
+        ),
+    )
+
+
+def _validate_federated_binding(tool_binding: str, node_name: str, config: dict) -> None:
+    """M3.6: Federated node's tool_binding must exist in router.tools[]."""
+    registered_tools = config.get("tools", [])
+    if tool_binding not in registered_tools:
+        raise GraphBuilderError(
+            message=(
+                f"Federated node '{node_name}' references tool '{tool_binding}' "
+                f"which is not registered in the project tools list. "
+                f"Available tools: {registered_tools}"
+            ),
+        )
+
+
+def _validate_edge_integrity(edges: list[dict], node_names: set[str]) -> None:
+    """M3.8: Every from:/to: must reference existing node name or __start__/__end__."""
+    valid_refs = node_names | {"__start__", "__end__"}
+
+    for edge in edges:
+        from_node = edge.get("from")
+        to_node = edge.get("to")
+        cond_map = edge.get("condition_map")
+
+        # Validate 'from' — must exist
+        if from_node and from_node not in valid_refs:
+            raise GraphBuilderError(
+                message=(
+                    f"Edge references non-existent source node '{from_node}'. "
+                    f"Valid nodes: {sorted(valid_refs)}"
+                ),
+            )
+
+        # Validate 'to' — must exist (unless conditional edge)
+        if to_node and to_node not in valid_refs:
+            raise GraphBuilderError(
+                message=(
+                    f"Edge references non-existent target node '{to_node}'. "
+                    f"Valid nodes: {sorted(valid_refs)}"
+                ),
+            )
+
+        # Validate condition_map targets
+        if cond_map:
+            for cond_val, target in cond_map.items():
+                if target not in valid_refs:
+                    raise GraphBuilderError(
+                        message=(
+                            f"Conditional edge target '{target}' (condition='{cond_val}') "
+                            f"references non-existent node. "
+                            f"Valid nodes: {sorted(valid_refs)}"
+                        ),
+                    )
+
 
 def build_custom_graph(
     nodes: list[dict],
@@ -208,10 +262,10 @@ def build_custom_graph(
     Security by Construction:
     - _validate_manifest_security() runs BEFORE any node is created
     - Every node is wrapped with make_secure_node() — no exceptions
-    - Reserved names, node limits, and secret ref formats are enforced
+    - Reserved names, node limits, secret ref formats, edge integrity enforced
     """
     # ── Pre-compilation security validation ──
-    _validate_manifest_security(nodes, max_nodes=max_nodes)
+    _validate_manifest_security(nodes, edges, config, max_nodes=max_nodes)
 
     logger.info("🔧 Compiling Dynamic Custom Graph (%d nodes)...", len(nodes))
     graph = StateGraph(CustomGraphState)
@@ -226,9 +280,13 @@ def build_custom_graph(
 
         model_ref = node_spec.get("model_secret_ref")
         pii = node_spec.get("pii_masking", False)
-        tools = node_spec.get("tools", [])
-        if type_ == "tool" and node_spec.get("tool_binding"):
-            tools.append(node_spec.get("tool_binding"))
+
+        # Collect tool bindings for secure_node scope resolution
+        execute_tools = list(node_spec.get("tools", []))
+        if type_ in ("tool", "federated") and node_spec.get("tool_binding"):
+            binding = node_spec.get("tool_binding")
+            if binding not in execute_tools:
+                execute_tools.append(binding)
 
         if type_ == "llm":
             node_func = make_secure_node(
@@ -236,22 +294,36 @@ def build_custom_graph(
                 make_llm_node(node_spec, config),
                 pii_masking=pii,
                 model_secret_ref=model_ref,
-                tools=tools,
+                execute_tools=execute_tools or None,
             )
             graph.add_node(name, node_func)
-        elif type_ == "tool":
+        elif type_ in ("tool", "federated"):
+            # 'type: tool' is legacy alias for 'type: federated' — use the real executor
+            from contextunity.router.cortex.graphs.compiler.node_executors.federated import (
+                make_federated_node,
+            )
+
             node_func = make_secure_node(
                 name,
-                make_tool_node(node_spec, config),
+                make_federated_node(node_spec, config),
                 pii_masking=pii,
                 model_secret_ref=model_ref,
-                tools=tools,
+                requires_llm=False,
+                execute_tools=execute_tools or None,
+            )
+            graph.add_node(name, node_func)
+        elif type_ == "platform":
+            node_func = make_secure_node(
+                name,
+                make_platform_node(node_spec, config),
+                pii_masking=pii,
+                requires_llm=False,
             )
             graph.add_node(name, node_func)
         else:
             raise GraphBuilderError(
                 message=f"Unsupported node type '{type_}' on node '{name}'. "
-                f"Supported types: llm, tool."
+                f"Supported types: llm, federated, platform."
             )
 
     # 2. Add Edges
