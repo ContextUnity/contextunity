@@ -5,6 +5,11 @@ from __future__ import annotations
 import secrets
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import (
+    ConfigurationError,
+    GraphBuilderError,
+    SecurityError,
+)
 
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
@@ -393,12 +398,29 @@ class RegistrationMixin:
         elif graph_config.template == "custom":
             name = f"project:{project_id}:{graph_config.name}"
 
-            def builder():
-                from contextunity.router.cortex.graphs.compiler.builder import build_custom_graph
+            # ── Atomic hot-reload: compile first, swap on success ──
+            # Compile eagerly to catch errors before touching the registry.
+            # If compilation fails, the existing graph stays untouched.
+            try:
+                from contextunity.router.cortex.graphs.compiler.builder import (
+                    build_custom_graph,
+                )
 
-                return build_custom_graph(
+                compiled_graph = build_custom_graph(
                     graph_config.nodes, graph_config.edges, graph_config.config
                 )
+            except (GraphBuilderError, SecurityError):
+                logger.exception(
+                    "Failed to compile custom graph '%s' for project '%s'. "
+                    "Registry left unchanged (atomic safety).",
+                    name,
+                    project_id,
+                )
+                raise
+
+            # Compilation succeeded — swap atomically into registry
+            def builder(_compiled=compiled_graph):
+                return _compiled
 
             from contextunity.router.core.registry import graph_registry
 
@@ -407,11 +429,13 @@ class RegistrationMixin:
             if isinstance(graph_config.config, dict):
                 self._project_configs[project_id] = graph_config.config
 
-            logger.info("Registered custom graph '%s' for project '%s'", name, project_id)
+            logger.info("Registered custom graph '%s' for project '%s' (atomic)", name, project_id)
             return graph_config.name
 
         else:
-            raise ValueError("Graph config must have either template=<name> or template='custom'")
+            raise ConfigurationError(
+                message="Graph config must have either template=<name> or template='custom'"
+            )
 
     def _build_sql_analytics_graph_factory(self, config: dict):
         """Create a graph builder function for sql_analytics template."""

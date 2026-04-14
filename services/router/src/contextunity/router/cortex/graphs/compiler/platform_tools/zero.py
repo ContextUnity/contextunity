@@ -7,7 +7,7 @@ zero_process_prompt into PlatformToolRegistry.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,30 +17,38 @@ logger = logging.getLogger(__name__)
 # ── Config Schemas ──────────────────────────────────────────────────
 
 
-class ZeroAnonymizeConfig(BaseModel):
+class ZeroAnonymizeConfig(BaseModel, frozen=True):
     """Config for zero_anonymize tool."""
 
+    model_config = {"extra": "forbid"}
+
     entity_types: list[str] = Field(default_factory=lambda: ["EMAIL", "PHONE", "NAME"])
-    strategy: str = "mask"  # mask, hash, redact
+    strategy: Literal["mask", "hash", "redact"] = "mask"
 
 
-class ZeroDeanonymizeConfig(BaseModel):
+class ZeroDeanonymizeConfig(BaseModel, frozen=True):
     """Config for zero_deanonymize tool."""
+
+    model_config = {"extra": "forbid"}
 
     session_id: str = ""
 
 
-class ZeroScanPiiConfig(BaseModel):
+class ZeroScanPiiConfig(BaseModel, frozen=True):
     """Config for zero_scan_pii tool."""
+
+    model_config = {"extra": "forbid"}
 
     sensitivity_threshold: float = Field(default=0.8, ge=0.0, le=1.0)
     entity_types: list[str] = Field(default_factory=list)
 
 
-class ZeroProcessPromptConfig(BaseModel):
+class ZeroProcessPromptConfig(BaseModel, frozen=True):
     """Config for zero_process_prompt tool."""
 
-    mode: str = "anonymize"  # anonymize, scan_only
+    model_config = {"extra": "forbid"}
+
+    mode: Literal["anonymize", "scan_only"] = "anonymize"
     preserve_format: bool = True
 
 

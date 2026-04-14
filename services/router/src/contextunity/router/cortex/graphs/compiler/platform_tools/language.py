@@ -17,8 +17,10 @@ logger = logging.getLogger(__name__)
 # ── Config Schema ───────────────────────────────────────────────────
 
 
-class LanguageToolConfig(BaseModel):
+class LanguageToolConfig(BaseModel, frozen=True):
     """Config for language_tool."""
+
+    model_config = {"extra": "forbid"}
 
     language: str = "uk"
     categories: list[str] = Field(default_factory=lambda: ["grammar", "spelling", "typography"])
@@ -63,9 +65,9 @@ async def _language_tool_executor(
     except ImportError:
         logger.warning("language-tool-python not installed; returning empty suggestions")
         return {"suggestions": [], "error_count": 0, "warning": "LanguageTool not available"}
-    except Exception as e:
-        logger.error("LanguageTool check failed: %s", e)
-        return {"suggestions": [], "error_count": 0, "error": str(e)}
+    except Exception:
+        logger.warning("LanguageTool check failed on node execution", exc_info=True)
+        return {"suggestions": [], "error_count": 0, "warning": "LanguageTool check unavailable"}
 
 
 # ── Registration ────────────────────────────────────────────────────

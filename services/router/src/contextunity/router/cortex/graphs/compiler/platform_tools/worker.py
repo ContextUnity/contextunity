@@ -7,7 +7,7 @@ worker_register_schedules into PlatformToolRegistry.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,31 +17,39 @@ logger = logging.getLogger(__name__)
 # ── Config Schemas ──────────────────────────────────────────────────
 
 
-class WorkerStartWorkflowConfig(BaseModel):
+class WorkerStartWorkflowConfig(BaseModel, frozen=True):
     """Config for worker_start_workflow tool."""
+
+    model_config = {"extra": "forbid"}
 
     workflow_type: str
     task_queue: str = "default"
-    timeout_seconds: int = Field(default=300, ge=1)
+    timeout_seconds: int = Field(default=300, ge=1, le=3600)
     args: dict[str, Any] = Field(default_factory=dict)
 
 
-class WorkerGetStatusConfig(BaseModel):
+class WorkerGetStatusConfig(BaseModel, frozen=True):
     """Config for worker_get_status tool."""
+
+    model_config = {"extra": "forbid"}
 
     workflow_id: str = ""
 
 
-class WorkerExecuteCodeConfig(BaseModel):
+class WorkerExecuteCodeConfig(BaseModel, frozen=True):
     """Config for worker_execute_code tool."""
 
-    language: str = "python"
-    timeout_seconds: int = Field(default=30, ge=1)
+    model_config = {"extra": "forbid"}
+
+    language: Literal["python", "javascript", "typescript"] = "python"
+    timeout_seconds: int = Field(default=30, ge=1, le=300)
     sandbox: bool = True
 
 
-class WorkerRegisterSchedulesConfig(BaseModel):
+class WorkerRegisterSchedulesConfig(BaseModel, frozen=True):
     """Config for worker_register_schedules tool."""
+
+    model_config = {"extra": "forbid"}
 
     schedule_name: str = ""
     cron_expression: str = ""

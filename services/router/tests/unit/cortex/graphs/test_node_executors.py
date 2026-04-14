@@ -87,21 +87,18 @@ async def test_federated_node_executor():
 
 @pytest.mark.asyncio
 async def test_federated_node_timeout():
-    """Test Federated Node timeout handling."""
+    """Test Federated Node timeout handling — wraps TimeoutError as FederatedToolTimeout."""
     node_spec = {
         "name": "slow_tool",
         "tool_binding": "slow_action",
-        "config": {"timeout": 0.01},
+        "config": {"timeout": 5},
     }
-
-    async def slow_execute(*args, **kwargs):
-        await asyncio.sleep(0.1)
 
     with patch(
         "contextunity.router.cortex.graphs.compiler.node_executors.federated._get_stream_executor_manager"
     ) as mock_get_manager:
         mock_manager = MagicMock()
-        mock_manager.execute = slow_execute
+        mock_manager.execute = AsyncMock(side_effect=asyncio.TimeoutError())
         mock_get_manager.return_value = mock_manager
 
         executor = make_federated_node(node_spec, {})
@@ -131,3 +128,29 @@ async def test_platform_node_executor():
         await executor(_make_state(classification="test payload"))
 
     assert exc.value.details.get("tool_binding") == "brain_blackboard_write"
+
+
+@pytest.mark.asyncio
+async def test_federated_node_non_timeout_error():
+    """Non-timeout federated errors raise PlatformServiceError, not FederatedToolTimeout."""
+    node_spec = {
+        "name": "broken_tool",
+        "tool_binding": "broken_action",
+        "config": {"timeout": 5},
+    }
+
+    with patch(
+        "contextunity.router.cortex.graphs.compiler.node_executors.federated._get_stream_executor_manager"
+    ) as mock_get_manager:
+        mock_manager = MagicMock()
+        mock_manager.execute = AsyncMock(side_effect=ConnectionError("connection refused"))
+        mock_get_manager.return_value = mock_manager
+
+        executor = make_federated_node(node_spec, {})
+
+        with pytest.raises(PlatformServiceError) as exc:
+            await executor(_make_state())
+
+        assert exc.value.details.get("node_name") == "broken_tool"
+        # Must NOT be FederatedToolTimeout
+        assert not isinstance(exc.value, FederatedToolTimeout)

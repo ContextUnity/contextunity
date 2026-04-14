@@ -10,9 +10,12 @@ import asyncio
 import logging
 from typing import Any
 
-from contextunity.core.exceptions import FederatedToolTimeout
+from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError
 
 logger = logging.getLogger(__name__)
+
+# Maximum allowed timeout for federated tools (seconds)
+_MAX_FEDERATED_TIMEOUT: int = 300
 
 
 def _get_stream_executor_manager():
@@ -33,7 +36,7 @@ def make_federated_node(node_spec: dict, config: dict):
     M2.6: Output is tagged as untrusted (federated tool output cannot be trusted).
 
     Config keys (from node_spec.config):
-        timeout: Execution timeout in seconds (default: 60)
+        timeout: Execution timeout in seconds (default: 60, max: 300)
         state_input_key: Which state key to pass as tool args (default: 'messages')
         state_output_key: Where to store results (default: 'final_output')
     """
@@ -41,7 +44,8 @@ def make_federated_node(node_spec: dict, config: dict):
     tool_binding = node_spec.get("tool_binding", "")
     node_config = node_spec.get("config", {})
 
-    timeout = node_config.get("timeout", 60)
+    raw_timeout = node_config.get("timeout", 60)
+    timeout = min(max(int(raw_timeout), 1), _MAX_FEDERATED_TIMEOUT)
     state_input_key = node_config.get("state_input_key", "messages")
     state_output_key = node_config.get("state_output_key", "final_output")
 
@@ -76,8 +80,12 @@ def make_federated_node(node_spec: dict, config: dict):
                 tool_binding=tool_binding,
                 timeout_seconds=timeout,
             ) from e
+        except FederatedToolTimeout:
+            raise
+        except PlatformServiceError:
+            raise
         except Exception as e:
-            raise FederatedToolTimeout(
+            raise PlatformServiceError(
                 message=(
                     f"Node '{node_name}' federated tool '{tool_binding}' execution failed: {e}"
                 ),

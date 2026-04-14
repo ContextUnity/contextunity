@@ -7,55 +7,109 @@ shield_record_audit, shield_encrypt, shield_decrypt into PlatformToolRegistry.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
+
+
+# Regex for safe key/policy references — no path traversal
+_SAFE_REF_PATTERN = r"^[a-zA-Z0-9_-]+$"
 
 
 # ── Config Schemas ──────────────────────────────────────────────────
 
 
-class ShieldScanConfig(BaseModel):
+class ShieldScanConfig(BaseModel, frozen=True):
     """Config for shield_scan tool."""
+
+    model_config = {"extra": "forbid"}
 
     categories: list[str] = Field(default_factory=list)
 
 
-class ShieldEvaluatePolicyConfig(BaseModel):
+class ShieldEvaluatePolicyConfig(BaseModel, frozen=True):
     """Config for shield_evaluate_policy tool."""
 
+    model_config = {"extra": "forbid"}
+
     policy_ref: str = "default"
-    action: str = "check"
+    action: Literal["check", "enforce", "audit"] = "check"
+
+    @field_validator("policy_ref")
+    @classmethod
+    def validate_policy_ref(cls, v: str) -> str:
+        import re
+
+        if not re.match(_SAFE_REF_PATTERN, v):
+            msg = f"Invalid policy_ref '{v}'. Must be alphanumeric with underscores/hyphens only."
+            raise ValueError(msg)
+        return v
 
 
-class ShieldCheckComplianceConfig(BaseModel):
+class ShieldCheckComplianceConfig(BaseModel, frozen=True):
     """Config for shield_check_compliance tool."""
 
-    regulation: str = "gdpr"
+    model_config = {"extra": "forbid"}
+
+    regulation: Literal["gdpr", "hipaa", "ccpa", "pci_dss"] = "gdpr"
     data_types: list[str] = Field(default_factory=list)
 
 
-class ShieldRecordAuditConfig(BaseModel):
+class ShieldRecordAuditConfig(BaseModel, frozen=True):
     """Config for shield_record_audit tool."""
 
-    event_type: str = "access"
-    severity: str = "info"
+    model_config = {"extra": "forbid"}
+
+    event_type: Literal["access", "modification", "deletion", "login"] = "access"
+    severity: Literal["info", "warning", "error", "critical"] = "info"
 
 
-class ShieldEncryptConfig(BaseModel):
+class ShieldEncryptConfig(BaseModel, frozen=True):
     """Config for shield_encrypt tool."""
 
-    algorithm: str = "aes-256-gcm"
+    model_config = {"extra": "forbid"}
+
+    algorithm: Literal["aes-256-gcm", "chacha20-poly1305"] = "aes-256-gcm"
     key_ref: str = "default"
 
+    @field_validator("key_ref")
+    @classmethod
+    def validate_key_ref(cls, v: str) -> str:
+        import re
 
-class ShieldDecryptConfig(BaseModel):
+        if not re.match(_SAFE_REF_PATTERN, v):
+            msg = (
+                f"Invalid key_ref '{v}'. "
+                "Must be alphanumeric with underscores/hyphens only. "
+                "Path separators are forbidden to prevent traversal attacks."
+            )
+            raise ValueError(msg)
+        return v
+
+
+class ShieldDecryptConfig(BaseModel, frozen=True):
     """Config for shield_decrypt tool."""
 
-    algorithm: str = "aes-256-gcm"
+    model_config = {"extra": "forbid"}
+
+    algorithm: Literal["aes-256-gcm", "chacha20-poly1305"] = "aes-256-gcm"
     key_ref: str = "default"
+
+    @field_validator("key_ref")
+    @classmethod
+    def validate_key_ref(cls, v: str) -> str:
+        import re
+
+        if not re.match(_SAFE_REF_PATTERN, v):
+            msg = (
+                f"Invalid key_ref '{v}'. "
+                "Must be alphanumeric with underscores/hyphens only. "
+                "Path separators are forbidden to prevent traversal attacks."
+            )
+            raise ValueError(msg)
+        return v
 
 
 # ── Executor Functions ──────────────────────────────────────────────

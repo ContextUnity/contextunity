@@ -9,7 +9,7 @@ Each tool wraps BrainClient SDK calls with proper tenant isolation.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -36,8 +36,10 @@ def _get_brain_client(tenant_id: str = "default"):
 # ── Config Schemas ──────────────────────────────────────────────────
 
 
-class BrainSearchConfig(BaseModel):
+class BrainSearchConfig(BaseModel, frozen=True):
     """Config for brain_search tool."""
+
+    model_config = {"extra": "forbid"}
 
     top_k: int = Field(default=10, ge=1, le=100)
     similarity_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
@@ -47,46 +49,58 @@ class BrainSearchConfig(BaseModel):
     filter_metadata: dict[str, Any] | None = None
 
 
-class BrainMemoryReadConfig(BaseModel):
+class BrainMemoryReadConfig(BaseModel, frozen=True):
     """Config for brain_memory_read tool."""
+
+    model_config = {"extra": "forbid"}
 
     last_n: int = Field(default=5, ge=1, le=50)
     memory_scope: str = "default"
     user_id: str | None = None
 
 
-class BrainMemoryWriteConfig(BaseModel):
+class BrainMemoryWriteConfig(BaseModel, frozen=True):
     """Config for brain_memory_write tool."""
+
+    model_config = {"extra": "forbid"}
 
     memory_scope: str = "default"
     user_id: str | None = None
     ttl: int | None = None
 
 
-class BrainBlackboardWriteConfig(BaseModel):
+class BrainBlackboardWriteConfig(BaseModel, frozen=True):
     """Config for brain_blackboard_write tool."""
+
+    model_config = {"extra": "forbid"}
 
     scope_path: str
     ttl_seconds: int | None = None
     created_by: str | None = None
 
 
-class BrainBlackboardReadConfig(BaseModel):
+class BrainBlackboardReadConfig(BaseModel, frozen=True):
     """Config for brain_blackboard_read tool."""
+
+    model_config = {"extra": "forbid"}
 
     ids: list[str]
 
 
-class BrainKGQueryConfig(BaseModel):
+class BrainKGQueryConfig(BaseModel, frozen=True):
     """Config for brain_kg_query tool."""
 
+    model_config = {"extra": "forbid"}
+
     entity: str | None = None
-    direction: str = "both"
+    direction: Literal["both", "inbound", "outbound"] = "both"
     depth: int = Field(default=1, ge=1, le=5)
 
 
-class BrainUpsertConfig(BaseModel):
+class BrainUpsertConfig(BaseModel, frozen=True):
     """Config for brain_upsert tool."""
+
+    model_config = {"extra": "forbid"}
 
     collection: str = "default"
     metadata_schema: dict[str, Any] | None = None

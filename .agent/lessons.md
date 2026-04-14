@@ -91,3 +91,16 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Rule**: After proto rebuild, always: (1) remove the unused `import contextunit_pb2` line from `_pb2.py`, (2) fix `from contextunity.core import contextunit_pb2` in `_pb2_grpc.py` (grpc stubs DO use it), (3) verify with `uv run python -c "from contextunity.core import router_pb2_grpc"`.
 - **Affected**: `packages/core/src/contextunity/core/router_pb2.py`, `router_pb2_grpc.py`
 
+### [ARCH] Compile-first-then-swap for graph registration
+- **Date**: 2026-04-14
+- **Context**: Lazy graph compilation in `_register_graph()` allowed corrupt manifests to replace working graphs in the registry.
+- **Root Cause**: Builder was called lazily (inside a lambda) — failures happened at execution time, not registration time. The registry already pointed to the broken builder.
+- **Rule**: Always compile eagerly during registration. If compilation fails, re-raise without touching the registry. Only swap the compiled result into the registry on success.
+- **Affected**: `services/router/src/contextunity/router/service/mixins/registration.py`
+
+### [ARCH] Cross-cutting concerns belong in executors, not graph nodes
+- **Date**: 2026-04-14
+- **Context**: Attempted to inject a `_pii_scan` graph node between the last user node and `_memory_save`. User correctly identified this was wrong — Zero already wraps operations inline.
+- **Root Cause**: Treating infrastructure concerns (PII scanning) as graph-level nodes adds latency and exposes internals to manifests.
+- **Rule**: Cross-cutting concerns (PII scanning, rate limiting, audit logging) should be handled internally by the relevant executor (e.g., `brain_memory_write` calls Zero internally), not as separate visible graph nodes.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/memory_injection.py`
