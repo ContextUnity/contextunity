@@ -22,6 +22,8 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.utils.messages import format_conversation_history
+
 if TYPE_CHECKING:
     from contextunity.router.cortex.graphs.compiler.platform_registry import (
         PlatformToolRegistry,
@@ -273,16 +275,8 @@ async def _router_no_results_executor(
         )
 
         user_query = state.get("user_query", "")
-        conversation_history = ""
         messages = state.get("messages", [])
-        if messages:
-            parts = []
-            for msg in list(messages)[-10:]:
-                content = getattr(msg, "content", str(msg))
-                role = "User" if getattr(msg, "type", "") == "human" else "Assistant"
-                if content:
-                    parts.append(f"{role}: {str(content)[:500]}")
-            conversation_history = "\n".join(parts)
+        conversation_history = format_conversation_history(messages)
 
         result_msg = await no_results_response(
             user_query=str(user_query),

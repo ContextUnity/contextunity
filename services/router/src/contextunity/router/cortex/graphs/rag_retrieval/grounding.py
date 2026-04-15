@@ -13,6 +13,7 @@ from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.models import Citation
 from contextunity.router.cortex.prompting import RAG_SYSTEM_PROMPT
 from contextunity.router.cortex.services import get_graph_service
+from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.modules.providers.storage.vertex_grounding import generate_with_grounding
 
 logger = get_contextunit_logger(__name__)
@@ -133,32 +134,13 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
                 "Grounding: filter applied but no citations found - no relevant documents in filtered datastore"
             )
             # Use no_results_response function to properly format the prompt with conversation history
-            from langchain_core.messages import AIMessage as LangChainAIMessage
-            from langchain_core.messages import HumanMessage
-
             from ..no_results import no_results_response
 
-            # Format conversation history from messages (same logic as RAGStrategy._format_history)
-            conversation_history = ""
-            if messages:
-                history_parts = []
-                # Get last 10 messages excluding the current query (last message)
-                for msg in list(messages[:-1])[-10:]:
-                    if isinstance(msg, HumanMessage) or (
-                        hasattr(msg, "type") and msg.type == "human"
-                    ):
-                        content = msg.content if hasattr(msg, "content") else str(msg)
-                        content = " ".join((str(content) or "").split())  # Normalize whitespace
-                        if content:
-                            history_parts.append(f"User: {content[:500]}")
-                    elif isinstance(msg, LangChainAIMessage) or (
-                        hasattr(msg, "type") and msg.type == "ai"
-                    ):
-                        content = msg.content if hasattr(msg, "content") else str(msg)
-                        content = " ".join((str(content) or "").split())  # Normalize whitespace
-                        if content:
-                            history_parts.append(f"Assistant: {content[:500]}")
-                conversation_history = "\n".join(history_parts)
+            # Format conversation history (excl. current query) via shared utility
+            conversation_history = format_conversation_history(
+                messages,
+                exclude_last=True,
+            )
 
             # Generate proper no-results response using LLM
             no_results_msg = await no_results_response(

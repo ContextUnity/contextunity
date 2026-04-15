@@ -5,13 +5,14 @@ This keeps the direct-mode graph free of registry registration side effects.
 
 from __future__ import annotations
 
-from typing import List, Protocol
+from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.graphs.config_resolution import get_node_manifest_config
+from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
@@ -103,7 +104,7 @@ class RAGStrategy(IntentStrategy):
         )
 
         if not retrieved_docs:
-            conversation_history = self._format_history(messages)
+            conversation_history = format_conversation_history(messages)
             no_results_msg = await no_results_response(
                 user_query=str(intent_text or user_query or ""),
                 conversation_history=conversation_history,
@@ -143,16 +144,6 @@ class RAGStrategy(IntentStrategy):
             "citations": state.get("citations", []),
             "generation_complete": True,
         }
-
-    def _format_history(self, messages: List[BaseMessage]) -> str:
-        parts: list[str] = []
-        for msg in list(messages)[-10:]:
-            role = "User" if isinstance(msg, HumanMessage) else "Assistant"
-            content = msg.content if isinstance(msg.content, str) else str(msg.content)
-            content = " ".join((content or "").split())
-            if content:
-                parts.append(f"{role}: {content[:500]}")
-        return "\n".join(parts)
 
 
 class IdentityStrategy(IntentStrategy):
