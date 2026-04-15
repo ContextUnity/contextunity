@@ -354,26 +354,26 @@ class TestDirectOutputMode:
 # ── 5.5: RAG Retrieval template v2.0 ───────────────────────────────
 
 
-class TestRagRetrievalTemplateV2:
-    """rag_retrieval.yaml v2.0 — all nodes become type:platform with router_* bindings."""
+class TestRetrievalAugmentedTemplate:
+    """retrieval_augmented.yaml v1.0 — unifying RAG and SQL analytics nodes."""
 
     def test_template_loads_successfully(self):
-        """v2.0 template loads and validates via Pydantic."""
+        """v1.0 template loads and validates via Pydantic."""
         from contextunity.router.cortex.graphs.compiler.template_loader import (
             load_template,
         )
 
-        template = load_template("rag_retrieval")
-        assert template.name == "rag_retrieval"
-        assert template.version == "2.0"
+        template = load_template("retrieval_augmented")
+        assert template.name == "retrieval_augmented"
+        assert template.version == "1.0"
 
     def test_all_nodes_are_platform_type(self):
-        """Every node in v2.0 must be type:platform."""
+        """Every node in v1.0 must be type:platform."""
         from contextunity.router.cortex.graphs.compiler.template_loader import (
             load_template,
         )
 
-        template = load_template("rag_retrieval")
+        template = load_template("retrieval_augmented")
         for node in template.nodes:
             assert node.type == "platform", (
                 f"Node '{node.name}' must be type:platform, got '{node.type}'"
@@ -385,7 +385,7 @@ class TestRagRetrievalTemplateV2:
             load_template,
         )
 
-        template = load_template("rag_retrieval")
+        template = load_template("retrieval_augmented")
         for node in template.nodes:
             assert node.tool_binding is not None, f"Node '{node.name}' missing tool_binding"
             assert node.tool_binding.startswith("router_"), (
@@ -398,33 +398,33 @@ class TestRagRetrievalTemplateV2:
             load_template,
         )
 
-        template = load_template("rag_retrieval")
+        template = load_template("retrieval_augmented")
         for node in template.nodes:
             assert node.config.get("output_mode") == "direct", (
                 f"Node '{node.name}' must have output_mode=direct in config"
             )
 
     def test_node_count_matches_tools(self):
-        """Template has exactly 8 nodes matching the 8 registered router tools."""
+        """Template has exactly 12 nodes merging RAG and SQL logic."""
         from contextunity.router.cortex.graphs.compiler.template_loader import (
             load_template,
         )
 
-        template = load_template("rag_retrieval")
-        assert len(template.nodes) == 8
+        template = load_template("retrieval_augmented")
+        assert len(template.nodes) == 12
 
     def test_edge_structure_preserved(self):
-        """Graph edges define the RAG pipeline flow."""
+        """Graph edges define the conditional RAG and SQL pipeline flow."""
         from contextunity.router.cortex.graphs.compiler.template_loader import (
             load_template,
         )
 
-        template = load_template("rag_retrieval")
-        # Must have conditional routing from detect_intent
+        template = load_template("retrieval_augmented")
+        # Must have conditional routing from detect_intent and SQL edges
         conditional_edges = [e for e in template.edges if e.condition_key]
-        assert len(conditional_edges) >= 1
-        intent_edge = conditional_edges[0]
-        assert intent_edge.condition_key == "intent_route"
+        assert len(conditional_edges) >= 3
+        intent_edge = next(e for e in conditional_edges if e.condition_key == "intent_route")
+        assert intent_edge is not None
 
 
 # ── 5.7: Override mechanism ─────────────────────────────────────────
@@ -444,7 +444,7 @@ class TestOverrideMechanism:
             load_template,
         )
 
-        return load_template("rag_retrieval")
+        return load_template("retrieval_augmented")
 
     def test_model_swap_override(self):
         """Override model on generate node."""

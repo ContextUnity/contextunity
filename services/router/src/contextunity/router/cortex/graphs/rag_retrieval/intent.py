@@ -162,6 +162,8 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
         intent = intent.lower().strip()
         if intent in {"rag", "search", "rag_and_web"}:
             intent = "rag_and_web"
+        elif intent in {"sql", "analytics", "sql_analytics", "database"}:
+            intent = "sql"
         elif intent in {"translate", "translation"}:
             intent = "translate"
         elif intent in {"summarize", "summary", "sum"}:
@@ -170,7 +172,7 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
             intent = "rewrite"
         elif intent in {"identity", "meta", "about", "self"}:
             intent = "identity"
-    if intent not in {"rag_and_web", "translate", "summarize", "rewrite", "identity"}:
+    if intent not in {"rag_and_web", "translate", "summarize", "rewrite", "identity", "sql"}:
         logger.warning("Invalid intent from LLM: %s. Defaulting to rag_and_web.", intent)
         intent = "rag_and_web"
 
@@ -217,9 +219,25 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
                     rq_out = rq_out[:3]
 
     should = bool(cleaned) and intent == "rag_and_web"
+
+    # Compute intent_route for LangGraph branching
+    state_config = state.get("config", {})
+    data_sources = state_config.get("data_sources", [])
+    has_sql = any(isinstance(ds, dict) and ds.get("type") == "sql" for ds in data_sources)
+    has_vector = any(isinstance(ds, dict) and ds.get("type") == "vector" for ds in data_sources)
+
+    if intent == "sql":
+        intent_route = "sql_analytics" if has_sql else "no_results"
+    elif intent == "rag_and_web":
+        # If legacy state or no data_sources given, assume vector RAG by default
+        intent_route = "retrieve" if (has_vector or not data_sources) else "no_results"
+    else:
+        intent_route = "skip_retrieve"
+
     pipeline_log(
         "detect_intent.out",
         intent=intent,
+        intent_route=intent_route,
         cleaned_query=cleaned[:200],
         retrieval_queries=rq_out,
         taxonomy_concepts=concepts[:10],
@@ -227,6 +245,7 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     )
     return {
         "intent": intent,
+        "intent_route": intent_route,
         "intent_text": cleaned,
         "user_language": lang_out,
         "ignore_history": ignore_history,

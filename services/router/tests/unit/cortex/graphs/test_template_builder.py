@@ -22,9 +22,9 @@ class TestTemplateBuilderIntegration:
         )
 
     def test_build_from_template_produces_graph(self):
-        """4.10: template='rag_retrieval' → compiled graph with correct nodes."""
+        """4.10: template='retrieval_augmented' → compiled graph with correct nodes."""
         graph = self._build_from_template(
-            "rag_retrieval",
+            "retrieval_augmented",
             config={
                 "services": {"brain": {"enabled": True}},
             },
@@ -36,7 +36,7 @@ class TestTemplateBuilderIntegration:
     def test_build_from_template_with_override(self):
         """4.11: template + override → graph where overridden node has new model."""
         graph = self._build_from_template(
-            "rag_retrieval",
+            "retrieval_augmented",
             overrides={"detect_intent": {"model": "anthropic/claude-sonnet-4-20250514"}},
             config={"services": {"brain": {"enabled": True}}},
         )
@@ -51,7 +51,7 @@ class TestTemplateBuilderIntegration:
         """Override for nonexistent node → ConfigurationError."""
         with pytest.raises(ConfigurationError, match="phantom_node"):
             self._build_from_template(
-                "rag_retrieval",
+                "retrieval_augmented",
                 overrides={"phantom_node": {"model": "bad"}},
                 config={"services": {"brain": {"enabled": True}}},
             )

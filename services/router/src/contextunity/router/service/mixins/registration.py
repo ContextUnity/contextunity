@@ -409,7 +409,7 @@ class RegistrationMixin:
                 )
 
                 def builder(_config=config):
-                    return build_from_template("sql_analytics", config=_config)
+                    return build_from_template("retrieval_augmented", config=_config)
             elif template == "gardener":
                 from contextunity.router.cortex.graphs.commerce.gardener.graph import (
                     build_gardener_graph,
@@ -429,7 +429,7 @@ class RegistrationMixin:
                 )
 
                 def builder(_config=config):
-                    return build_from_template("rag_retrieval", config=_config)
+                    return build_from_template("retrieval_augmented", config=_config)
             elif template == "news_engine":
                 from contextunity.router.cortex.graphs.news_engine.graph import (
                     build_news_engine_graph,

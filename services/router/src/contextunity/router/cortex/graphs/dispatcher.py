@@ -83,8 +83,8 @@ def build_graph(graph_name: str | None = None):
     from .dispatcher_agent import build_dispatcher_graph
 
     builtin_graphs: dict[str, Callable[[], object]] = {
-        "rag_retrieval": lambda: build_from_template("rag_retrieval"),
-        "sql_analytics": lambda: build_from_template("sql_analytics"),
+        "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
+        "sql_analytics": lambda: build_from_template("retrieval_augmented"),
         "commerce": build_commerce_graph,
         "dispatcher": build_dispatcher_graph,
         "matcher": create_rlm_bulk_matcher_subgraph,

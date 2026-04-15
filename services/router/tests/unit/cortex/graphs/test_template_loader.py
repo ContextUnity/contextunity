@@ -20,13 +20,13 @@ class TestTemplateLoading:
     """Load template by name from YAML resources."""
 
     def test_load_valid_template_returns_definition(self):
-        """4.1: load_template('rag_retrieval') returns TemplateDefinition."""
+        """4.1: load_template('retrieval_augmented') returns TemplateDefinition."""
         from contextunity.router.cortex.graphs.compiler.template_loader import (
             load_template,
         )
 
-        result = load_template("rag_retrieval")
-        assert result.name == "rag_retrieval"
+        result = load_template("retrieval_augmented")
+        assert result.name == "retrieval_augmented"
         assert len(result.nodes) > 0
         assert len(result.edges) > 0
         assert result.defaults is not None
@@ -46,7 +46,7 @@ class TestTemplateLoading:
             load_template,
         )
 
-        result = load_template("rag_retrieval")
+        result = load_template("retrieval_augmented")
         with pytest.raises(Exception):
             result.name = "hacked"
 

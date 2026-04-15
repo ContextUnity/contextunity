@@ -121,6 +121,15 @@ class TemplateDefaults(BaseModel, frozen=True):
         return v
 
 
+class DataSourceDefinition(BaseModel, frozen=True):
+    """Configuration for an integrated data source."""
+
+    model_config = {"extra": "forbid"}
+
+    type: Literal["vector", "sql"]
+    binding: str
+
+
 class TemplateConfig(BaseModel, frozen=True):
     """Graph execution config with bounded values."""
 
@@ -128,6 +137,7 @@ class TemplateConfig(BaseModel, frozen=True):
 
     max_retries: int = Field(default=0, ge=0, le=10)
     timeout: int = Field(default=60, ge=1, le=600)
+    data_sources: list[DataSourceDefinition] = Field(default_factory=list)
 
 
 class TemplateDefinition(BaseModel, frozen=True):

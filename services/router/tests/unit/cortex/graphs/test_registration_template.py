@@ -54,13 +54,13 @@ class TestRegistrationTemplateRouting:
 
     @patch("contextunity.router.core.registry.graph_registry")
     def test_yaml_template_routes_to_build_from_template(self, mock_registry):
-        """4.21: template='yaml:rag_retrieval' routes through build_from_template."""
+        """4.21: template='yaml:retrieval_augmented' routes through build_from_template."""
         mixin = self._make_mixin()
 
         # yaml: prefix triggers template loader path
         gc = _FakeGraphConfig(
             name="my_rag",
-            template="yaml:rag_retrieval",
+            template="yaml:retrieval_augmented",
             config={"services": {"brain": {"enabled": True}}},
         )
         result = mixin._register_graph("test_project", gc)
@@ -78,7 +78,7 @@ class TestRegistrationTemplateRouting:
 
         gc = _FakeGraphConfig(
             name="my_rag",
-            template="yaml:rag_retrieval",
+            template="yaml:retrieval_augmented",
             config={"services": {"brain": {"enabled": True}}},
             overrides={"detect_intent": {"model": "anthropic/claude-sonnet-4-20250514"}},
         )
@@ -108,7 +108,7 @@ class TestRegistrationTemplateRouting:
 
         gc = _FakeGraphConfig(
             name="my_rag",
-            template="yaml:rag_retrieval",
+            template="yaml:retrieval_augmented",
             config={"services": {"brain": {"enabled": True}}, "custom_key": "val"},
         )
         mixin._register_graph("test_project", gc)
@@ -145,7 +145,7 @@ class TestRegistrationAtomicSafety:
 
         gc = _FakeGraphConfig(
             name="broken",
-            template="yaml:rag_retrieval",
+            template="yaml:retrieval_augmented",
             config={},
             overrides={"phantom_node": {"model": "bad"}},
         )
