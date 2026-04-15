@@ -236,12 +236,13 @@ graph TD
 | **4** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 4 | Template system (loader, override merge, prompt resolver) |
 | **5** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5 | Router platform tools (`router_*`), RAG/SQL YAML templates |
 | **5b** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5b | Universal content tools (7 tools) + domain YAML templates (gardener, enricher, news_pipeline) |
-| **5c** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5c | Domain internal refactoring — commerce/news delegate LLM calls to platform tools |
-| **5d** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5d | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` + commerce matcher migration |
+| **5c** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5c | Wiring cleanup — YAML-first resolution, stale agent removal, node logic relocation to `_impl/` |
+| **5d** ✅⭕ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5d | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` ✅. Commerce matcher migration ⭕ (blocked by Phase 8) |
+| **5e** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation, locale violations removed |
 | **6** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template |
 | **7** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) |
 | **8** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graphs` map, per-graph federated tools) |
-| **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven (depends on 5c+5d+8) |
+| **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven (depends on 5d Stage 3 + 8) |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
 | **∥** | [Security Overlay](./done/high_security_mitigation.md) | Parallel: prompt injection, rate limits |
 | **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track |
@@ -250,12 +251,13 @@ graph TD
 
 ## 4. Current State & Immediate Tasks
 
-Phase 1–5b and Phase 7 complete (2026-04-15). Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, 4 domain YAML templates, and comprehensive documentation all production-ready. 448+ unit tests passing.
+Phase 1–5c and Phase 7 complete (2026-04-16). Phase 5d Stage 1-2 complete. Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, RLM platform tool, 5 domain YAML templates, node logic relocation, comprehensive documentation, and wiring cleanup all production-ready. 517+ unit tests passing.
 
-**Next**:
-- **Phase 5c**: Domain internal refactoring — commerce/news_engine delegate LLM calls to universal `router_*` platform tools.
-- **Phase 5d**: Extract `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template. Migrate commerce matcher.
-- **Phase 8**: Multi-graph manifest (`router.graphs` map). Required by commerce (5 graphs) and news_engine (2 graphs).
+**Next** (ordered by priority):
+- **Phase 5e**: Platform tools restructuring — fix `"Висновок"` locale violation, make tools generic and self-contained, separate federated/state concerns. Independent of Phase 8.
+- **Phase 8**: Multi-graph manifest (`router.graphs` map). Required by commerce (5 graphs) and news_engine (2 graphs). **Critical path — unlocks all extension migrations.**
+- **Phase 5d Stage 3**: Commerce matcher delegation to `router_rlm_process`. Blocked by Phase 8.
+- **Phase 6**: Unified `retrieval_augmented` template (independent track).
 
 **Completed cleanup** (pre-Phase 1):
 - [x] Fix broken imports in Router core (remove dead references to moved code)

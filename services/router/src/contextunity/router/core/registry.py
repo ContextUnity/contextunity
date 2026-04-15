@@ -266,13 +266,7 @@ def select_transformer(name: str, **kwargs: Any) -> Any:
 # ---- Agent Registry ----
 # Essential for cortex agent hot-swapping and dynamic graph assembly
 
-BUILTIN_AGENTS: dict[str, str] = {
-    "extract_query": "contextunity.router.cortex.graphs.rag_retrieval.agents.ExtractQueryAgent",
-    "detect_intent": "contextunity.router.cortex.graphs.rag_retrieval.agents.DetectIntentAgent",
-    "retrieve": "contextunity.router.cortex.graphs.rag_retrieval.agents.RetrieveAgent",
-    "suggest": "contextunity.router.cortex.graphs.rag_retrieval.agents.SuggestAgent",
-    "generate": "contextunity.router.cortex.graphs.rag_retrieval.agents.GenerateAgent",
-}
+BUILTIN_AGENTS: dict[str, str] = {}
 
 agent_registry: Registry = Registry(name="agents", builtin_map=BUILTIN_AGENTS)
 

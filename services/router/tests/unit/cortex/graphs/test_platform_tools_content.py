@@ -23,7 +23,7 @@ class TestClassifyConfig:
     """ClassifyConfig schema validation."""
 
     def test_defaults(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ClassifyConfig,
         )
 
@@ -36,7 +36,7 @@ class TestClassifyConfig:
         assert config.temperature == 0.0
 
     def test_frozen(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ClassifyConfig,
         )
 
@@ -45,7 +45,7 @@ class TestClassifyConfig:
             config.temperature = 0.5  # type: ignore[misc]
 
     def test_forbid_extra(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ClassifyConfig,
         )
 
@@ -53,7 +53,7 @@ class TestClassifyConfig:
             ClassifyConfig(unknown_field="bad")  # type: ignore[call-arg]
 
     def test_confidence_bounds(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ClassifyConfig,
         )
 
@@ -67,7 +67,7 @@ class TestClassifyConfig:
             ClassifyConfig(confidence_threshold=1.1)
 
     def test_temperature_bounds(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ClassifyConfig,
         )
 
@@ -85,7 +85,7 @@ class TestGenerateContentConfig:
     """GenerateContentConfig schema validation."""
 
     def test_defaults(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             GenerateContentConfig,
         )
 
@@ -97,7 +97,7 @@ class TestGenerateContentConfig:
         assert config.temperature == 0.7
 
     def test_max_tokens_bounds(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             GenerateContentConfig,
         )
 
@@ -115,7 +115,7 @@ class TestReviewContentConfig:
     """ReviewContentConfig schema validation."""
 
     def test_defaults(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ReviewContentConfig,
         )
 
@@ -125,7 +125,7 @@ class TestReviewContentConfig:
         assert config.temperature == 0.1
 
     def test_frozen(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             ReviewContentConfig,
         )
 
@@ -138,7 +138,7 @@ class TestFilterContentConfig:
     """FilterContentConfig schema validation."""
 
     def test_defaults(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             FilterContentConfig,
         )
 
@@ -147,7 +147,7 @@ class TestFilterContentConfig:
         assert config.pass_threshold == 0.5
 
     def test_threshold_bounds(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             FilterContentConfig,
         )
 
@@ -159,7 +159,7 @@ class TestPlanContentConfig:
     """PlanContentConfig schema validation."""
 
     def test_defaults(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             PlanContentConfig,
         )
 
@@ -169,7 +169,7 @@ class TestPlanContentConfig:
         assert config.temperature == 0.3
 
     def test_max_items_bounds(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             PlanContentConfig,
         )
 
@@ -183,7 +183,7 @@ class TestPlanContentConfig:
             PlanContentConfig(max_items=501)
 
     def test_strategy_enum(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             PlanContentConfig,
         )
 
@@ -199,7 +199,7 @@ class TestMatchSemanticConfig:
     """MatchSemanticConfig schema validation."""
 
     def test_defaults(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             MatchSemanticConfig,
         )
 
@@ -209,7 +209,7 @@ class TestMatchSemanticConfig:
         assert config.temperature == 0.0
 
     def test_max_candidates_bounds(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             MatchSemanticConfig,
         )
 
@@ -231,7 +231,7 @@ class TestContentToolRegistration:
 
     def test_register_all_content_tools(self):
         """register_router_content_tools populates registry with 6 tools."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -251,7 +251,7 @@ class TestContentToolRegistration:
 
     def test_all_tools_require_execute_scope(self):
         """Every content tool requires router:execute scope."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -267,7 +267,7 @@ class TestContentToolRegistration:
 
     def test_all_tools_have_router_service_prefix(self):
         """Every content tool has service_prefix='router'."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -284,7 +284,7 @@ class TestContentToolRegistration:
         """Second registration of same tools raises PlatformServiceError."""
         from contextunity.core.exceptions import PlatformServiceError
 
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -302,7 +302,7 @@ class TestContentToolConfigValidation:
     """Registry.validate_config works for all content tools."""
 
     def test_classify_valid_config(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -315,7 +315,7 @@ class TestContentToolConfigValidation:
     def test_classify_invalid_config_rejected(self):
         from contextunity.core.exceptions import PlatformServiceError
 
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -326,7 +326,7 @@ class TestContentToolConfigValidation:
             registry.validate_config("router_classify", {"unknown_key": "bad"})
 
     def test_generate_content_valid_config(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -339,7 +339,7 @@ class TestContentToolConfigValidation:
     def test_match_semantic_bounds_validation(self):
         from contextunity.core.exceptions import PlatformServiceError
 
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -359,7 +359,7 @@ class TestContentToolScopeEnforcement:
     def test_missing_token_raises_security_error(self):
         from contextunity.core.exceptions import SecurityError
 
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -372,7 +372,7 @@ class TestContentToolScopeEnforcement:
     def test_missing_scope_raises_security_error(self):
         from contextunity.core.exceptions import SecurityError
 
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 
@@ -386,7 +386,7 @@ class TestContentToolScopeEnforcement:
             registry.check_scopes("router_classify", FakeToken())
 
     def test_valid_scope_passes(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_content import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
             register_router_content_tools,
         )
 

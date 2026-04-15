@@ -403,13 +403,59 @@ class RegistrationMixin:
                 )
                 return original_name
 
-            elif template == "sql_analytics":
-                from contextunity.router.cortex.graphs.compiler.builder import (
-                    build_from_template,
-                )
+            # ── Phase 5c: YAML-first resolution for template aliases ──
+            # Templates that have been migrated to YAML compile through
+            # build_from_template() with atomic safety. Imperative builders
+            # stay for domains not yet migrated (gardener, news_engine).
+            _yaml_template_aliases: dict[str, str] = {
+                "rag_retrieval": "retrieval_augmented",
+                "sql_analytics": "retrieval_augmented",
+                "enricher": "enricher",
+                "news_pipeline": "news_pipeline",
+                "rlm_bulk_matcher": "rlm_bulk_matcher",
+            }
 
-                def builder(_config=config):
-                    return build_from_template("retrieval_augmented", config=_config)
+            if template in _yaml_template_aliases:
+                yaml_name = _yaml_template_aliases[template]
+                overrides = getattr(graph_config, "overrides", None) or {}
+
+                try:
+                    from contextunity.router.cortex.graphs.compiler.builder import (
+                        build_from_template,
+                    )
+
+                    compiled_graph = build_from_template(
+                        template_name=yaml_name,
+                        overrides=overrides,
+                        config=config,
+                    )
+                except (ConfigurationError, GraphBuilderError, SecurityError):
+                    logger.exception(
+                        "Failed to compile yaml template '%s' (alias '%s') "
+                        "for project '%s'. Registry left unchanged.",
+                        yaml_name,
+                        template,
+                        project_id,
+                    )
+                    raise
+
+                def builder(_compiled=compiled_graph):
+                    return _compiled
+
+                graph_registry.register(name, builder, overwrite=True)
+                self._project_graphs[project_id] = name
+                if isinstance(config, dict):
+                    self._project_configs[project_id] = config
+
+                logger.info(
+                    "Registered yaml graph '%s' (template=%s→%s) for project '%s' (atomic)",
+                    name,
+                    template,
+                    yaml_name,
+                    project_id,
+                )
+                return original_name
+
             elif template == "gardener":
                 from contextunity.router.cortex.graphs.commerce.gardener.graph import (
                     build_gardener_graph,
@@ -423,13 +469,6 @@ class RegistrationMixin:
                 )
 
                 builder = build_dispatcher_graph
-            elif template == "rag_retrieval":
-                from contextunity.router.cortex.graphs.compiler.builder import (
-                    build_from_template,
-                )
-
-                def builder(_config=config):
-                    return build_from_template("retrieval_augmented", config=_config)
             elif template == "news_engine":
                 from contextunity.router.cortex.graphs.news_engine.graph import (
                     build_news_engine_graph,
@@ -440,8 +479,8 @@ class RegistrationMixin:
                 raise ConfigurationError(
                     message=(
                         f"Unknown graph template: '{template}'. "
-                        f"Available built-in: sql_analytics, gardener, dispatcher, "
-                        f"rag_retrieval, news_engine. "
+                        f"Available built-in: {sorted(_yaml_template_aliases)}, "
+                        f"gardener, dispatcher, news_engine. "
                         f"For YAML templates use 'yaml:<template_name>' prefix."
                     ),
                 )

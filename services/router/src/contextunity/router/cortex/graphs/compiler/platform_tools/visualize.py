@@ -17,26 +17,41 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Literal
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
+from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.graphs.config_resolution import get_node_attr, get_node_config
-from contextunity.router.cortex.graphs.sql_analytics.helpers import (
+from contextunity.router.cortex.graphs.compiler.platform_tools.sql.helpers import (
     acc_tokens,
     extract_json,
     invoke_model,
 )
-from contextunity.router.cortex.graphs.sql_analytics.pii import (
+from contextunity.router.cortex.graphs.config_resolution import get_node_attr, get_node_config
+from contextunity.router.cortex.graphs.states.sql_schemas import (
+    SqlAnalyticsStateUpdate,
+)
+from contextunity.router.cortex.graphs.states.sql_state import (
+    SqlAnalyticsState,
+)
+from contextunity.router.cortex.utils.pii import (
     PiiSession,
     pii_deanonymize,
 )
-from contextunity.router.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
-from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 from contextunity.router.modules.models import model_registry
+
+
+class SqlVisualizerConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    default_format: Literal["table", "chart", "markdown"] = "table"
+    max_chart_points: int = Field(default=100, ge=1, le=10000)
+
 
 logger = get_contextunit_logger(__name__)
 
@@ -370,22 +385,16 @@ def _merge_results(
                 comp["rows"] = rows[:200]
             all_components.append(comp)
 
-    # Reorder: title → KPI → table → chart → conclusion → other
-    header = [
-        c
-        for c in all_components
-        if c.get("type") == "text" and "Висновок" not in str(c.get("content", ""))
-    ]
+    # Reorder by component type — no locale-specific content matching.
+    # Components should use 'type' field for semantic ordering.
+    # Standard type ordering: text → kpi_cards → table → charts → conclusion → other
+    _CHART_TYPES = {"bar_chart", "line_chart", "pie_chart"}
+
+    header = [c for c in all_components if c.get("type") == "text"]
     kpis = [c for c in all_components if c.get("type") == "kpi_cards"]
-    charts = [
-        c for c in all_components if c.get("type") in ("bar_chart", "line_chart", "pie_chart")
-    ]
+    charts = [c for c in all_components if c.get("type") in _CHART_TYPES]
     tables = [c for c in all_components if c.get("type") == "table"]
-    conclusions = [
-        c
-        for c in all_components
-        if c.get("type") == "text" and "Висновок" in str(c.get("content", ""))
-    ]
+    conclusions = [c for c in all_components if c.get("type") == "conclusion"]
     categorised = set(id(c) for lst in (header, kpis, charts, tables, conclusions) for c in lst)
     other = [c for c in all_components if id(c) not in categorised]
 

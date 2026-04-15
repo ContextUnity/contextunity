@@ -198,7 +198,7 @@ def load_template(template_name: str) -> TemplateDefinition:
     Discovery via ``importlib.resources`` from the ``cortex/templates`` package.
 
     Args:
-        template_name: Template identifier (e.g., 'rag_retrieval').
+        template_name: Template identifier (e.g., 'retrieval_augmented', 'gardener').
 
     Returns:
         Validated, frozen TemplateDefinition.

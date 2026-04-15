@@ -238,12 +238,12 @@ def build_from_template(
         load_template(name) → merge_overrides(tpl, overrides) → extract
         nodes/edges → build_custom_graph(nodes, edges, config)
 
-    This is the consumer-facing API. Projects declare ``template: rag_retrieval``
+    This is the consumer-facing API. Projects declare ``template: yaml:gardener``
     in their manifest, and the compiler produces a fully wired, security-wrapped
     LangGraph StateGraph.
 
     Args:
-        template_name: Template identifier (e.g., 'rag_retrieval').
+        template_name: Template identifier (e.g., 'retrieval_augmented', 'gardener').
         overrides: Per-node override dict (keys = node names).
         config: Graph-level config (services, tools, pipeline, etc.).
         max_nodes: Max node limit.

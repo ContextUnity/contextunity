@@ -97,8 +97,8 @@ The matcher is the most complex graph — it uses **RLM** (Recursive Language Mo
 
 This plan depends on:
 1. [Router: Unified Graph Compiler Phase 5b](../../router/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅ done
-2. [Router: Unified Graph Compiler Phase 5d](../../router/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ⭕ pending
-3. [Router: Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md) — Multi-graph manifest (`router.graphs` map) ⭕ pending
+2. [Router: Unified Graph Compiler Phase 5d](../../router/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅ done (Stage 3 commerce delegation blocked by Phase 8)
+3. [Router: Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md) — Multi-graph manifest (`router.graphs` map) ⭕ pending — **next to implement**
 
 Required Router-side capabilities:
 - Real LLM call via `model_registry.create_llm()` ✔️

@@ -22,7 +22,7 @@ class TestSqlToolConfigs:
 
     def test_sql_planner_config_defaults(self):
         """SqlPlannerConfig has sensible defaults."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.sql.planner import (
             SqlPlannerConfig,
         )
 
@@ -31,7 +31,7 @@ class TestSqlToolConfigs:
 
     def test_sql_planner_config_frozen(self):
         """SqlPlannerConfig is frozen — cannot mutate."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.sql.planner import (
             SqlPlannerConfig,
         )
 
@@ -41,7 +41,7 @@ class TestSqlToolConfigs:
 
     def test_sql_executor_config_forbid_extra(self):
         """SqlExecutorConfig rejects unknown fields."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.sql.executor import (
             SqlExecutorConfig,
         )
 
@@ -50,7 +50,7 @@ class TestSqlToolConfigs:
 
     def test_sql_executor_config_timeout_bounds(self):
         """SqlExecutorConfig validates timeout bounds."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.sql.executor import (
             SqlExecutorConfig,
         )
 
@@ -71,13 +71,13 @@ class TestSqlToolRegistration:
     """All 4 SQL tools must register successfully."""
 
     def test_register_all_sql_tools(self):
-        """register_router_sql_tools populates registry with 4 SQL tools."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
-            register_router_sql_tools,
+        """register_all_platform_tools populates registry with 4 SQL tools."""
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_sql_tools(registry)
+        register_all_platform_tools(registry)
 
         expected_sql = [
             "router_sql_plan",
@@ -90,12 +90,12 @@ class TestSqlToolRegistration:
 
     def test_all_sql_tools_have_execute_scope(self):
         """Every router_sql_* tool requires router:execute scope."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
-            register_router_sql_tools,
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_sql_tools(registry)
+        register_all_platform_tools(registry)
 
         for binding in registry.list_bindings():
             if binding.startswith("router_sql_"):
@@ -104,12 +104,12 @@ class TestSqlToolRegistration:
 
     def test_duplicate_registration_rejected(self):
         """Cannot register same SQL tool twice."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
-            register_router_sql_tools,
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_sql_tools(registry)
+        register_all_platform_tools(registry)
 
         with pytest.raises(PlatformServiceError, match="already registered"):
-            register_router_sql_tools(registry)
+            register_all_platform_tools(registry)

@@ -89,6 +89,7 @@ def build_graph(graph_name: str | None = None):
         "gardener": lambda: build_from_template("gardener"),
         "enricher": lambda: build_from_template("enricher"),
         "news_pipeline": lambda: build_from_template("news_pipeline"),
+        "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
         # Imperative graphs (stay until domain migration — Commerce/News Engine Plans)
         "commerce": build_commerce_graph,
         "dispatcher": build_dispatcher_graph,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
+from pydantic import BaseModel
 
 from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.models import Citation
@@ -15,6 +16,15 @@ from contextunity.router.cortex.prompting import RAG_SYSTEM_PROMPT
 from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.modules.providers.storage.vertex_grounding import generate_with_grounding
+
+
+class GroundConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    model: str | None = None
+
 
 logger = get_contextunit_logger(__name__)
 
@@ -134,7 +144,9 @@ async def generate_with_native_grounding(state: AgentState) -> dict[str, object]
                 "Grounding: filter applied but no citations found - no relevant documents in filtered datastore"
             )
             # Use no_results_response function to properly format the prompt with conversation history
-            from ..no_results import no_results_response
+            from contextunity.router.cortex.graphs.compiler.platform_tools.no_results import (
+                no_results_response,
+            )
 
             # Format conversation history (excl. current query) via shared utility
             conversation_history = format_conversation_history(

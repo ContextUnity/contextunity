@@ -14,10 +14,20 @@ from typing import Any
 from contextunity.core import get_contextunit_logger
 from contextunity.core.sdk import BrainClient
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from pydantic import BaseModel
 
 from contextunity.router.core import get_core_config
 from contextunity.router.core.memory import MemoryManager
 from contextunity.router.cortex import AgentState
+
+
+class ReflectConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    model: str | None = None
+
 
 logger = get_contextunit_logger(__name__)
 
@@ -157,3 +167,6 @@ async def reflect_interaction(state: AgentState) -> dict:
         logger.error("Failed to log trace: %s", e)
 
     return {}
+
+
+__all__ = ["reflect_interaction"]

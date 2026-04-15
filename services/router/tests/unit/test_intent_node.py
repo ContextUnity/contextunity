@@ -4,7 +4,7 @@ import json
 
 from langchain_core.messages import HumanMessage
 
-from contextunity.router.cortex.graphs.rag_retrieval.intent import detect_intent
+from contextunity.router.cortex.graphs.compiler.platform_tools.intent import detect_intent
 from contextunity.router.modules.models.types import (
     ModelCapabilities,
     ModelRequest,

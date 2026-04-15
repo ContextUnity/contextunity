@@ -7,13 +7,28 @@ from decimal import Decimal
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.tools import BaseTool
+from pydantic import BaseModel, Field
 
-from contextunity.router.cortex.graphs.sql_analytics.helpers import (
+from contextunity.router.cortex.graphs.compiler.platform_tools.sql.helpers import (
     is_debug,
     validate_sql_syntax,
 )
-from contextunity.router.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
-from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
+from contextunity.router.cortex.graphs.states.sql_schemas import (
+    SqlAnalyticsStateUpdate,
+)
+from contextunity.router.cortex.graphs.states.sql_state import (
+    SqlAnalyticsState,
+)
+
+
+class SqlExecutorConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    timeout_seconds: int = Field(default=120, ge=1, le=600)
+    max_rows: int = Field(default=1000, ge=1, le=50000)
+
 
 logger = get_contextunit_logger(__name__)
 

@@ -73,7 +73,7 @@ class TestRouterToolConfigs:
 
     def test_extract_query_config_defaults(self):
         """ExtractQueryConfig has sensible defaults."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.extract import (
             ExtractQueryConfig,
         )
 
@@ -82,7 +82,7 @@ class TestRouterToolConfigs:
 
     def test_detect_intent_config_frozen(self):
         """DetectIntentConfig is frozen — cannot mutate."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.intent import (
             DetectIntentConfig,
         )
 
@@ -92,7 +92,7 @@ class TestRouterToolConfigs:
 
     def test_detect_intent_config_forbid_extra(self):
         """DetectIntentConfig rejects unknown fields."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.intent import (
             DetectIntentConfig,
         )
 
@@ -101,7 +101,7 @@ class TestRouterToolConfigs:
 
     def test_retrieve_config_bounds(self):
         """RetrieveConfig validates top_k bounds."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.retrieve import (
             RetrieveConfig,
         )
 
@@ -116,7 +116,7 @@ class TestRouterToolConfigs:
 
     def test_generate_config_temperature_bounds(self):
         """GenerateConfig validates temperature bounds."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.generate import (
             GenerateConfig,
         )
 
@@ -137,13 +137,13 @@ class TestRouterToolRegistration:
     """All 8 RAG tools must register successfully."""
 
     def test_register_all_rag_tools(self):
-        """register_router_tools populates registry with 8 RAG tools."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
-            register_router_tools,
+        """register_all_platform_tools populates registry with 8 RAG tools."""
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         expected_rag = [
             "router_extract_query",
@@ -160,12 +160,12 @@ class TestRouterToolRegistration:
 
     def test_all_router_tools_have_execute_scope(self):
         """Every router_* tool requires router:execute scope."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
-            register_router_tools,
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         for binding in registry.list_bindings():
             if binding.startswith("router_"):
@@ -174,36 +174,36 @@ class TestRouterToolRegistration:
 
     def test_retrieve_also_requires_brain_read(self):
         """router_retrieve needs both router:execute and brain:read."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
-            register_router_tools,
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         reg = registry.get("router_retrieve")
         assert "brain:read" in reg.required_scopes
 
     def test_duplicate_registration_rejected(self):
         """Cannot register same tool twice."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
-            register_router_tools,
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         with pytest.raises(PlatformServiceError, match="already registered"):
-            register_router_tools(registry)
+            register_all_platform_tools(registry)
 
     def test_scope_check_fails_without_token(self):
         """Scope check rejects None token."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
-            register_router_tools,
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         with pytest.raises(SecurityError):
             registry.check_scopes("router_detect_intent", None)
@@ -218,13 +218,15 @@ class TestRouterToolExecution:
     @pytest.mark.asyncio
     async def test_extract_query_adapter(self):
         """router_extract_query wraps extract_user_query sync function."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
+        )
+        from contextunity.router.cortex.graphs.compiler.platform_tools.extract import (
             ExtractQueryConfig,
-            register_router_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         reg = registry.get("router_extract_query")
         config = ExtractQueryConfig()
@@ -241,13 +243,15 @@ class TestRouterToolExecution:
     @pytest.mark.asyncio
     async def test_extract_query_empty_messages(self):
         """router_extract_query handles empty messages gracefully."""
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools import (
+            register_all_platform_tools,
+        )
+        from contextunity.router.cortex.graphs.compiler.platform_tools.extract import (
             ExtractQueryConfig,
-            register_router_tools,
         )
 
         registry = PlatformToolRegistry()
-        register_router_tools(registry)
+        register_all_platform_tools(registry)
 
         reg = registry.get("router_extract_query")
         config = ExtractQueryConfig()

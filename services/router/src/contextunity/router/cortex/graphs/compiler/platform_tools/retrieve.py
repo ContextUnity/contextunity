@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
+from pydantic import BaseModel, Field
 
 from contextunity.router.cortex import AgentState
+
+
+class RetrieveConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    top_k: int = Field(default=10, ge=1, le=100)
+    rerank: bool = True
+
 
 logger = get_contextunit_logger(__name__)
 

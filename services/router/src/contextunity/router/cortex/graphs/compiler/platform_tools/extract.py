@@ -5,10 +5,17 @@ from __future__ import annotations
 import time
 
 from contextunity.core import get_contextunit_logger
+from pydantic import BaseModel
 
 from contextunity.router.cortex import AgentState, get_last_user_query
+from contextunity.router.cortex.utils.pipeline import pipeline_log
 
-from ...utils.pipeline import pipeline_log
+
+class ExtractQueryConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
 
 logger = get_contextunit_logger(__name__)
 

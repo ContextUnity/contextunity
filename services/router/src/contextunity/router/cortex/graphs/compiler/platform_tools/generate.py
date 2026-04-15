@@ -9,16 +9,28 @@ from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from pydantic import BaseModel, Field
 
 from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.graphs.config_resolution import get_node_manifest_config
+from contextunity.router.cortex.llm import build_rag_prompt
 from contextunity.router.cortex.utils.messages import format_conversation_history
+from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
-from ...llm import build_rag_prompt
-from ...utils.pipeline import pipeline_log
 from .no_results import no_results_response
+
+
+class GenerateConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    model: str | None = None
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=4000, ge=1, le=128000)
+
 
 logger = get_contextunit_logger(__name__)
 

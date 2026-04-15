@@ -9,13 +9,22 @@ import re
 
 from contextunity.core import get_contextunit_logger
 from langchain_core.messages import AIMessage
+from pydantic import BaseModel
 
 from contextunity.router.cortex import AgentState
 from contextunity.router.cortex.graphs.config_resolution import get_node_manifest_config
+from contextunity.router.cortex.llm import get_no_results_response
+from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.modules.observability.langfuse import retrieval_span
 
-from ...llm import get_no_results_response
-from ...utils.json import strip_json_fence
+
+class NoResultsConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    model: str | None = None
+
 
 logger = get_contextunit_logger(__name__)
 
@@ -91,4 +100,4 @@ async def no_results_response(
             return AIMessage(content=get_no_results_response())
 
 
-__all__ = ["no_results_response"]
+__all__ = ["no_results_response", "NoResultsConfig"]

@@ -10,17 +10,27 @@ import re
 import time
 
 from contextunity.core import get_contextunit_logger
+from pydantic import BaseModel, Field
 
 from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.state import AgentState, get_last_user_query
-from contextunity.router.modules.observability import retrieval_span
-
-from ...utils.json import strip_json_fence
-from ...utils.pipeline import pipeline_log
-from ...utils.taxonomy_loader import (
+from contextunity.router.cortex.utils.json import strip_json_fence
+from contextunity.router.cortex.utils.pipeline import pipeline_log
+from contextunity.router.cortex.utils.taxonomy_loader import (
     get_taxonomy_canonical_map,
     get_taxonomy_top_level_categories,
 )
+from contextunity.router.modules.observability import retrieval_span
+
+
+class DetectIntentConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    model: str | None = None
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+
 
 logger = get_contextunit_logger(__name__)
 

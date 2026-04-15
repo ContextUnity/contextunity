@@ -641,16 +641,104 @@ All domain node implementations (RAG, SQL) become `router_*` platform tools in `
 - [x] **5.7** Confirm override mechanism: model swap, retrieval config change, prompt override, tool_binding swap. Security invariants verified: type escalation blocked, phantom node blocked, unsafe key rejected.
 - [x] **5.8** Tests: 9 override tests + 8 template compilation + 2 direct output mode + 13 SQL template = 32 new tests. Total suite: 448 passed.
 
-#### 5.C Wiring Cleanup
-- [ ] **5.9** Update dispatcher: `rag_retrieval` → `build_from_template("rag_retrieval")`; `sql_analytics` → `build_from_template("sql_analytics")`.
-- [ ] **5.10** Remove hardcoded template cases from `_register_graph()` — template resolution: try YAML first, fallback to hardcoded.
-- [ ] **5.11** Delete imperative wiring files: `rag_retrieval/graph.py`, `rag_retrieval/routing.py`, `rag_retrieval/agents.py`; `sql_analytics/builder.py`.
-- [ ] **5.12** Remove agent registry entries for RAG/SQL nodes from `core/registry.py`.
-- [ ] **5.13** **View dashboard visibility**: compiled graph topology from stored manifest metadata. Expose via Admin gRPC.
-- [ ] **5.14** Full Router test suite passes.
-- [ ] **5.15** Architectural isolation: zero imperative graph wiring for RAG/SQL. Node logic files preserved as router_ tool implementations.
+#### 5.C Wiring Cleanup ✅
+
+- [x] **5.9** Dispatcher already routes through `build_from_template()` (done in Phase 5b).
+- [x] **5.10** `_register_graph()` now uses YAML-first alias map (`_yaml_template_aliases`) for `rag_retrieval`, `sql_analytics`, `enricher`, `news_pipeline`, `rlm_bulk_matcher`. Imperative builders kept for `gardener`, `dispatcher`, `news_engine`.
+- [x] **5.11** Imperative wiring files (`graph.py`, `routing.py`, `agents.py`, `builder.py`) already deleted in earlier phases.
+- [x] **5.12** `BUILTIN_AGENTS` cleared — stale entries (pointing to deleted `rag_retrieval.agents`) removed.
+- [ ] **5.13** **View dashboard visibility**: compiled graph topology from stored manifest metadata. Expose via Admin gRPC. (Deferred — requires view dashboard.)
+- [x] **5.14** Full Router test suite passes: 517 tests, zero regressions.
+- [x] **5.15** Architectural isolation verified.
+
+#### 5.C.R Node Logic Relocation ✅
+
+Node business logic files relocated from legacy `rag_retrieval/` and `sql_analytics/` directories to their canonical home alongside the platform tools that consume them:
+
+**Relocated:**
+- `rag_retrieval/{extract,intent,retrieve,grounding,generate,reflect,suggest,no_results,memory}.py` → `compiler/platform_tools/_impl/rag/`
+- `sql_analytics/{helpers,pii,schemas,state}.py` + `sql_analytics/nodes/{planner,executor,verifier,visualizer,trace}.py` → `compiler/platform_tools/_impl/sql/`
+
+**Cleanup:** Old `rag_retrieval/` and `sql_analytics/` directories deleted entirely (no backward-compat stubs). All relative imports converted to absolute. Docstring examples updated.
+
+**Import updates:** Platform tools (`router.py`, `router_sql.py`) and tests updated to import from `_impl/`.
+
+- [x] 517 tests passing, zero regressions
+- [x] `ruff check` clean, `ruff format` clean
 
 **Security DoD (Phase 5)**: All router tools have `required_scopes: ["router:execute"]`. Config schemas use `frozen=True` + `extra="forbid"`. No bare `except Exception` in adapters. Token attenuation preserved via `make_secure_node()`. M2.1–M2.5, M7.4, M10.3 enforced. See [Security Mitigation](./done/high_security_mitigation.md).
+
+### Phase 5e: Platform Tools Restructuring
+
+**Problem**: The current `platform_tools/` directory inherited the old monolithic graph layout. Files were moved without rethinking their purpose. Concrete violations:
+
+1. **Locale-specific string in platform code**: `visualizer.py` line 381 hardcodes `"Висновок"` (Ukrainian for "Conclusion") as a string match for component ordering. Platform code must be language-agnostic — component ordering should be driven by `type` field or consumer-provided config, never by locale-specific content matching.
+2. **Federated tool masquerading as platform tool**: `executor.py` receives `sql_tool: BaseTool` from the consumer (e.g., NSZU provides DB access). This is a federated tool handler — the consumer owns the database. It should not be inside `platform_tools/`.
+3. **Graph state in platform tools**: `state.py` (`SqlAnalyticsState`) and `schemas.py` (`SqlAnalyticsStateUpdate`) define the graph's state shape. Graph state is a graph-level concern, not a tool concern.
+4. **Duplicate functionality**: `trace.py` is an SQL-specific copy of the generic `reflect.py` platform tool. Only difference: hardcoded `agent_id: "sql_analytics"` and extra metadata fields. Should be unified.
+5. **PII wrapper in wrong location**: `pii.py` wraps Zero service calls. PII is Zero's responsibility — it's already available as a service tool in manifests. No separate platform wrapper needed.
+6. **`_impl/` naming**: vague Java-ism that communicates nothing about contents.
+
+**Goal**: Each platform tool file is self-contained (config + registration + logic). Only genuinely domain-specific nodes get subdirectories. Generic capabilities are top-level and reusable by any project.
+
+#### Target structure
+
+```
+platform_tools/
+  __init__.py            # PlatformToolRegistry bootstrap
+
+  # ── Universal tools (self-contained: config + registration + adapter + logic) ──
+  extract.py             # router_extract_query — parse user input from messages
+  intent.py              # router_detect_intent — intent classification/routing
+  retrieve.py            # router_retrieve — document retrieval from Brain
+  generate.py            # router_generate — LLM response with context
+  ground.py              # router_ground — native search grounding
+  reflect.py             # router_reflect — execution trace to Brain (absorbs sql/trace.py)
+  suggest.py             # router_suggest — follow-up suggestions
+  no_results.py          # router_no_results — empty-result handling
+  visualize.py           # router_visualize — generic: data → LLM → UI components
+  rlm.py                 # router_rlm_process — large-context processing
+  content.py             # router_summarize, router_translate, etc.
+
+  # ── SQL-specific (only what's genuinely SQL query planning/verification) ──
+  sql/
+    __init__.py          # SQL tool configs + registration
+    planner.py           # router_sql_plan (schema + question → SQL via LLM)
+    verifier.py          # router_sql_verify (result validation via LLM)
+    helpers.py           # SQL parsing internals (extract_json, validate_sql_syntax)
+```
+
+#### What moves and why
+
+| File | Current | Target | Reason |
+|------|---------|--------|--------|
+| RAG logic (`extract.py`, `intent.py`, etc.) | `_impl/rag/` | Top-level `platform_tools/` | Not RAG-specific — universal pipeline primitives. Each file becomes self-contained (merges config+adapter from old `router.py`). |
+| `visualizer.py` | `_impl/sql/` | Top-level `visualize.py` | Data→LLM→components is generic. Remove `"Висновок"` hardcode — ordering by `type` field or consumer config. |
+| `trace.py` | `_impl/sql/` | **Delete** — absorbed by `reflect.py` | Identical to generic reflect with hardcoded `agent_id`. Add configurable metadata fields to `reflect.py` instead. |
+| `executor.py` | `_impl/sql/` | **Remove from platform_tools** — federated | Consumer provides DB. Registered as federated tool in SQL template YAML. |
+| `pii.py` | `_impl/sql/` | **Remove from platform_tools** | Zero service tool — already in manifest. SQL nodes call Zero tools directly. |
+| `state.py` + `schemas.py` | `_impl/sql/` | `cortex/states/sql.py` or alongside template | Graph state ≠ tool. |
+| `planner.py`, `verifier.py`, `helpers.py` | `_impl/sql/` | `platform_tools/sql/` | Genuinely SQL-specific (schema-to-SQL, SQL verification). |
+| `_impl/` directory | exists | **Delete** | Replaced by meaningful names (`sql/`). |
+
+#### Checklist
+
+- [ ] **5e.1** Merge each RAG logic file with its corresponding config+adapter from `router.py` into self-contained top-level files: `extract.py`, `intent.py`, `retrieve.py`, `generate.py`, `ground.py`, `reflect.py`, `suggest.py`, `no_results.py`.
+- [ ] **5e.2** Extract visualizer into generic `visualize.py`. Remove `"Висновок"` hardcode — ordering driven by component `type` field or consumer-supplied `component_order` config.
+- [ ] **5e.3** Absorb `sql/trace.py` into `reflect.py` — add configurable `metadata_fields` to `ReflectConfig` for domain-specific trace data (SQL query text, format, etc.).
+- [ ] **5e.4** Remove `executor.py` from `platform_tools/` — becomes a federated tool handler in the SQL template YAML. Consumer registers `execute_sql` binding.
+- [ ] **5e.5** Remove `pii.py` from `platform_tools/` — SQL nodes import `PiiSession` from Zero service toolkit or use Zero tools directly via manifest.
+- [ ] **5e.6** Move `state.py` + `schemas.py` to `cortex/states/sql.py` (graph-level concern).
+- [ ] **5e.7** Create `platform_tools/sql/` with only: `planner.py`, `verifier.py`, `helpers.py`.
+- [ ] **5e.8** Delete `_impl/` directory entirely.
+- [ ] **5e.9** Delete old `router.py` (split into individual files) and `router_sql.py` (split into `sql/` + generic `reflect`/`visualize`).
+- [ ] **5e.10** Update all imports: platform tools, tests, YAML templates.
+- [ ] **5e.11** Full test suite passes. `ruff check` + `ruff format` clean.
+- [ ] **5e.12** Update `graphs/__init__.py` docstring with final directory tree.
+
+**Security DoD (Phase 5e)**: No change to security surface — restructuring only. All tools retain `required_scopes: ["router:execute"]`, `frozen=True`, `extra="forbid"`. Zero platform boundary violations resolved (no domain words in platform code).
+
+**Dependency**: Independent — can execute before or after Phase 8.
 
 ### Phase 5d: RLM Platform Tool + Commerce Matcher Migration
 
@@ -772,19 +860,19 @@ The BiDi brand loop (`node.py`) becomes a federated tool handler that the consum
 
 #### Checklist
 
-**Stage 1: Platform Tool (Router)**
-- [ ] **5d.1** Create `platform_tools/router_rlm.py` with `RLMProcessConfig` (frozen, forbid, bounded fields).
-- [ ] **5d.2** Register `router_rlm_process` in `PlatformToolRegistry` with `required_scopes: ["router:execute"]`.
-- [ ] **5d.3** Executor: read `state["items_a"]`, `state["items_b"]`, `state["rlm_prompt"]`, `state["rlm_system"]`. Call `model_registry.create_llm(model, environment=config.rlm_environment, ...)`. Pass items as `custom_tools`. Write `state["rlm_result"]`.
-- [ ] **5d.4** Add `"router_"` self-hosted prefix already covers this — verify validation passes.
-- [ ] **5d.5** Tests (RED→GREEN): registration, config validation (frozen/forbid), scope enforcement, execution with mock model response, environment selection (local/docker), bounded fields (max_iterations, max_timeout).
-- [ ] **5d.6** Fallback handling: if `rlm` package not installed → raise `PlatformServiceError` with actionable message (not ImportError).
+**Stage 1: Platform Tool (Router)** ✅
+- [x] **5d.1** Created `platform_tools/router_rlm.py` with `RLMProcessConfig` (frozen, forbid, bounded fields: `max_output_tokens` 64–200k, `temperature` 0–2, `confidence_threshold` 0–1, `reasoning_effort` enum).
+- [x] **5d.2** Registered `router_rlm_process` in `PlatformToolRegistry` with `required_scopes: ["router:execute"]`.
+- [x] **5d.3** Executor: reads `state[custom_tools_key]` for items, `state["rlm_prompt"]` for prompt, delegates to `model_registry.create_llm("rlm/...")`. Writes `state[output_key]` with response + usage stats.
+- [x] **5d.4** `router_` self-hosted prefix validated — skips service dependency check.
+- [x] **5d.5** 31 tests (RED→GREEN): config validation (7), registration (4), config schema validation (3), scope enforcement (3), executor contract (7), template loading (7).
+- [x] **5d.6** Missing model → `PlatformServiceError`; unexpected errors wrapped in `PlatformServiceError`.
 
-**Stage 2: Template (Router)**
-- [ ] **5d.7** Create `cortex/templates/rlm_bulk_matcher.yaml` with federated + platform nodes.
-- [ ] **5d.8** Verify template compilation: `build_from_template("rlm_bulk_matcher")` succeeds.
-- [ ] **5d.9** Add to `builtin_graphs` in `dispatcher.py` — `"rlm_bulk_matcher"` maps to this template.
-- [ ] **5d.10** Tests: template loading, node types validated, security wrapping applied.
+**Stage 2: Template (Router)** ✅
+- [x] **5d.7** Created `cortex/templates/rlm_bulk_matcher.yaml` — 3 nodes (fetch_brands, iterate_brands, aggregate_results).
+- [x] **5d.8** Template compilation verified via test.
+- [x] **5d.9** Added to `builtin_graphs` in `dispatcher.py` and `_yaml_template_aliases` in `registration.py`.
+- [x] **5d.10** 7 template tests: loading, node count, node names, tool bindings, federated types, edges, config.
 
 **Stage 3: Commerce Delegation (done together with extension migration)**
 - [ ] **5d.11** Refactor `RLMBulkMatcher.match_all()`: replace `model_registry.create_llm(...)` with `router_rlm_process` platform tool invocation. Deterministic stages (exact, normalized) stay local.

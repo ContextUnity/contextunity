@@ -5,12 +5,21 @@ from __future__ import annotations
 import json
 
 from contextunity.core import get_contextunit_logger
+from pydantic import BaseModel
 
 from contextunity.router.cortex import AgentState
+from contextunity.router.cortex.utils.json import strip_json_fence
+from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.observability import retrieval_span
 
-from ...utils.json import strip_json_fence
-from ...utils.pipeline import pipeline_log
+
+class SuggestConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    model: str | None = None
+
 
 logger = get_contextunit_logger(__name__)
 

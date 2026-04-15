@@ -8,17 +8,31 @@ from contextunity.core import get_contextunit_logger
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables.config import RunnableConfig
 from langchain_core.tools import BaseTool
+from pydantic import BaseModel
 
-from contextunity.router.cortex.graphs.config_resolution import get_node_attr
-from contextunity.router.cortex.graphs.sql_analytics.helpers import (
+from contextunity.router.cortex.graphs.compiler.platform_tools.sql.helpers import (
     acc_tokens,
     extract_json,
     invoke_model,
 )
-from contextunity.router.cortex.graphs.sql_analytics.pii import PiiSession
-from contextunity.router.cortex.graphs.sql_analytics.schemas import SqlAnalyticsStateUpdate
-from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
+from contextunity.router.cortex.graphs.config_resolution import get_node_attr
+from contextunity.router.cortex.graphs.states.sql_schemas import (
+    SqlAnalyticsStateUpdate,
+)
+from contextunity.router.cortex.graphs.states.sql_state import (
+    SqlAnalyticsState,
+)
+from contextunity.router.cortex.utils.pii import PiiSession
 from contextunity.router.modules.models import model_registry
+
+
+class SqlVerifierConfig(BaseModel, frozen=True):
+    """Platform tool config for registry validation."""
+
+    model_config = {"extra": "forbid"}
+
+    strict_mode: bool = True
+
 
 logger = get_contextunit_logger(__name__)
 

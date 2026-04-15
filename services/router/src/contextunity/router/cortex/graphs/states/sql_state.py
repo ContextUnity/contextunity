@@ -7,7 +7,7 @@ from typing import Annotated, Any, Sequence, TypedDict
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 
-from contextunity.router.cortex.graphs.sql_analytics.schemas import (
+from contextunity.router.cortex.graphs.states.sql_schemas import (
     SqlResultDict,
     TokenUsageDict,
     ValidationDict,

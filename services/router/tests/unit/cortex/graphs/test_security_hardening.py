@@ -110,7 +110,7 @@ class TestSqlVisualizerConfigLiteral:
     """default_format must be constrained to known values."""
 
     def test_valid_formats_accepted(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.visualize import (
             SqlVisualizerConfig,
         )
 
@@ -119,7 +119,7 @@ class TestSqlVisualizerConfigLiteral:
             assert cfg.default_format == fmt
 
     def test_invalid_format_rejected(self):
-        from contextunity.router.cortex.graphs.compiler.platform_tools.router_sql import (
+        from contextunity.router.cortex.graphs.compiler.platform_tools.visualize import (
             SqlVisualizerConfig,
         )
 

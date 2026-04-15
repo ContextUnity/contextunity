@@ -144,3 +144,9 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Rule**: Add self-hosted prefixes to `_SELF_HOSTED_PREFIXES` frozenset. These skip service dependency validation. Currently: `router_`, `language_`.
 - **Affected**: `compiler/validation.py`, any future platform tools that are self-hosted
 
+### [ARCH] Never duplicate executor boilerplate across tool files
+- **Date**: 2026-04-16
+- **Context**: When making platform tools "self-contained", I duplicated config injection + error handling + PlatformServiceError wrapping into every tool file. That's not self-containment — it's copy-paste disguised as architecture.
+- **Rule**: Shared infrastructure (error wrapping, config injection) must live ONCE in `_base.py`'s `make_platform_executor()`. Tool files contain only: business logic + frozen config class. Registration is declarative in `__init__.py`.
+- **Anti-pattern**: "Each file has its own executor" → identical try/except blocks × 12 files.
+- **Correct pattern**: Generic factory creates executors; non-standard tools provide a slim `platform_execute(state) → dict` adapter.
