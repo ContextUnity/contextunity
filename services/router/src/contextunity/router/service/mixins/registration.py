@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 
+import pydantic
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
     ConfigurationError,
@@ -171,24 +172,30 @@ class RegistrationMixin:
 
         try:
             params = RegisterManifestPayload(**unit.payload)
-        except Exception as e:
-            raise ValueError(f"Invalid RegisterManifest payload: {e}") from e
+        except pydantic.ValidationError as e:
+            raise ConfigurationError(
+                message=f"Invalid RegisterManifest payload: {e}",
+            ) from e
 
         bundle = params.bundle
         if not bundle:
-            raise ValueError(
-                "RegisterManifest requires 'bundle' — a pre-compiled registration bundle "
-                "from ArtifactGenerator (contextunity.core.manifest.generators)"
+            raise ConfigurationError(
+                message=(
+                    "RegisterManifest requires 'bundle' — a pre-compiled registration bundle "
+                    "from ArtifactGenerator (contextunity.core.manifest.generators)"
+                ),
             )
 
         project_id = bundle.get("project_id", "")
         tenant_id = bundle.get("tenant_id", project_id)
 
         if "project_secret" in bundle:
-            raise ValueError(
-                "RegisterManifest payload must NOT contain 'project_secret'. "
-                "HMAC secrets are resolved from CU_PROJECT_SECRET env var. "
-                "Update your contextunity.core SDK."
+            raise SecurityError(
+                message=(
+                    "RegisterManifest payload must NOT contain 'project_secret'. "
+                    "HMAC secrets are resolved from CU_PROJECT_SECRET env var. "
+                    "Update your contextunity.core SDK."
+                ),
             )
 
         from contextunity.core.authz import authorize
@@ -275,11 +282,13 @@ class RegistrationMixin:
                 for tool_instance in tools:
                     register_tool(tool_instance, tenant=tenant_id)
                     registered_tools.append(tool_instance.name)
-            except Exception as e:
+            except (pydantic.ValidationError, ConfigurationError) as e:
                 logger.error(
                     "Failed to create tool '%s' for project '%s': %s", tool_name, project_id, e
                 )
-                raise ValueError(f"Failed to create tool '{tool_name}': {e}") from e
+                raise ConfigurationError(
+                    message=f"Failed to create tool '{tool_name}': {e}",
+                ) from e
 
         self._project_tools[project_id] = registered_tools
 
@@ -349,7 +358,52 @@ class RegistrationMixin:
             template = graph_config.template
             config = graph_config.config
 
-            if template == "sql_analytics":
+            # ── Phase 4: YAML template routing ──
+            # template="yaml:rag_retrieval" → compile from YAML template
+            # with consumer overrides via graph_config.overrides
+            if template.startswith("yaml:"):
+                yaml_template_name = template[5:]  # strip "yaml:" prefix
+                overrides = getattr(graph_config, "overrides", None) or {}
+
+                # Atomic hot-reload: compile first, swap on success.
+                # If compilation fails, the existing graph stays untouched.
+                try:
+                    from contextunity.router.cortex.graphs.compiler.builder import (
+                        build_from_template,
+                    )
+
+                    compiled_graph = build_from_template(
+                        template_name=yaml_template_name,
+                        overrides=overrides,
+                        config=config,
+                    )
+                except (ConfigurationError, GraphBuilderError, SecurityError):
+                    logger.exception(
+                        "Failed to compile yaml template '%s' for project '%s'. "
+                        "Registry left unchanged (atomic safety).",
+                        yaml_template_name,
+                        project_id,
+                    )
+                    raise
+
+                # Compilation succeeded — swap atomically into registry
+                def builder(_compiled=compiled_graph):
+                    return _compiled
+
+                graph_registry.register(name, builder, overwrite=True)
+                self._project_graphs[project_id] = name
+                if isinstance(config, dict):
+                    self._project_configs[project_id] = config
+
+                logger.info(
+                    "Registered yaml template graph '%s' (template=%s) for project '%s' (atomic)",
+                    name,
+                    yaml_template_name,
+                    project_id,
+                )
+                return original_name
+
+            elif template == "sql_analytics":
                 builder = self._build_sql_analytics_graph_factory(config)
             elif template == "gardener":
                 from contextunity.router.cortex.graphs.commerce.gardener.graph import (
@@ -377,9 +431,13 @@ class RegistrationMixin:
 
                 builder = build_news_engine_graph
             else:
-                raise ValueError(
-                    f"Unknown graph template: {template}. "
-                    f"Available: sql_analytics, gardener, dispatcher, rag_retrieval, news_engine"
+                raise ConfigurationError(
+                    message=(
+                        f"Unknown graph template: '{template}'. "
+                        f"Available built-in: sql_analytics, gardener, dispatcher, "
+                        f"rag_retrieval, news_engine. "
+                        f"For YAML templates use 'yaml:<template_name>' prefix."
+                    ),
                 )
 
             # Prevent overwriting since it's already properly namespaced and deregistered first

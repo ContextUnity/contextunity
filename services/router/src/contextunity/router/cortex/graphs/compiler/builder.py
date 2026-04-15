@@ -101,6 +101,13 @@ def build_custom_graph(
 
     nodes, edges = inject_memory_nodes(nodes, edges, config)
 
+    # ── Phase 4: Trace injection (observability) ──
+    from contextunity.router.cortex.graphs.compiler.trace_injection import (
+        inject_trace_node,
+    )
+
+    nodes, edges = inject_trace_node(nodes, edges, config)
+
     logger.info("🔧 Compiling Dynamic Custom Graph (%d nodes)...", len(nodes))
     graph = StateGraph(CustomGraphState)
 
@@ -215,3 +222,92 @@ def build_custom_graph(
             )
 
     return graph.compile()
+
+
+def build_from_template(
+    template_name: str,
+    overrides: dict | None = None,
+    config: dict | None = None,
+    *,
+    max_nodes: int = MAX_NODES_DEFAULT,
+    router_defaults: dict | None = None,
+) -> object:
+    """Build a compiled graph from a named template with optional overrides.
+
+    Template expansion pipeline:
+        load_template(name) → merge_overrides(tpl, overrides) → extract
+        nodes/edges → build_custom_graph(nodes, edges, config)
+
+    This is the consumer-facing API. Projects declare ``template: rag_retrieval``
+    in their manifest, and the compiler produces a fully wired, security-wrapped
+    LangGraph StateGraph.
+
+    Args:
+        template_name: Template identifier (e.g., 'rag_retrieval').
+        overrides: Per-node override dict (keys = node names).
+        config: Graph-level config (services, tools, pipeline, etc.).
+        max_nodes: Max node limit.
+        router_defaults: Router-level defaults for config resolution.
+
+    Returns:
+        Compiled LangGraph.
+
+    Raises:
+        ConfigurationError: Template not found, schema error, or invalid override.
+    """
+    from contextunity.router.cortex.graphs.compiler.template_loader import (
+        load_template,
+        merge_overrides,
+    )
+
+    # Load + validate template
+    template = load_template(template_name)
+
+    # Apply consumer overrides
+    if overrides:
+        template = merge_overrides(template, overrides)
+
+    # Convert Pydantic models → dicts for build_custom_graph
+    nodes: list[dict] = []
+    for node in template.nodes:
+        node_dict = node.model_dump(exclude_none=True)
+        # Remove empty config dicts (they'd override defaults otherwise)
+        if not node_dict.get("config"):
+            node_dict.pop("config", None)
+        nodes.append(node_dict)
+
+    edges: list[dict] = []
+    for edge in template.edges:
+        edge_dict: dict = {}
+        # Convert from_node/to_node back to from/to for build_custom_graph
+        edge_dict["from"] = edge.from_node
+        if edge.to_node is not None:
+            edge_dict["to"] = edge.to_node
+        if edge.condition_key is not None:
+            edge_dict["condition_key"] = edge.condition_key
+        if edge.condition_map is not None:
+            edge_dict["condition_map"] = edge.condition_map
+        edges.append(edge_dict)
+
+    # Merge template defaults into config
+    merged_config = dict(config or {})
+    if template.defaults.model:
+        merged_config.setdefault("model", template.defaults.model)
+    if template.defaults.model_secret_ref:
+        merged_config.setdefault("model_secret_ref", template.defaults.model_secret_ref)
+
+    logger.info(
+        "📋 Building graph from template '%s' v%s (%d nodes, %d edges)",
+        template.name,
+        template.version,
+        len(nodes),
+        len(edges),
+    )
+
+    return build_custom_graph(
+        nodes,
+        edges,
+        merged_config,
+        max_nodes=max_nodes,
+        router_defaults=router_defaults,
+    )

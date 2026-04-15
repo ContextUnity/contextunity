@@ -1,0 +1,85 @@
+# RAG Retrieval Graph Template v1.0
+#
+# Declarative equivalent of the imperative rag_retrieval/graph.py.
+# Compiled by the graph compiler; no Python graph code needed.
+#
+# Graph Flow:
+#   START → extract_query → detect_intent → [conditional]
+#     ├─ retrieve → suggest ──┐
+#     │            generate ──┤→ reflect → END
+#     └─ generate → reflect → END
+
+name: rag_retrieval
+version: "1.0"
+description: >
+  Retrieval-Augmented Generation pipeline with intent detection,
+  parallel retrieval, and self-reflection.
+
+defaults:
+  model: openai/gpt-4o
+  temperature: 0.3
+  max_tokens: 4096
+
+config:
+  max_retries: 2
+  timeout: 120
+
+nodes:
+  - name: extract_query
+    type: llm
+    prompt_ref: rag_extract
+    response_format: json
+
+  - name: detect_intent
+    type: llm
+    prompt_ref: rag_intent
+    response_format: json
+
+  - name: retrieve
+    type: platform
+    tool_binding: brain_search
+    config:
+      top_k: 10
+      similarity_threshold: 0.7
+      rerank: true
+
+  - name: suggest
+    type: llm
+    prompt_ref: rag_suggest
+
+  - name: generate
+    type: llm
+    prompt_ref: rag_generate
+
+  - name: reflect
+    type: llm
+    prompt_ref: rag_reflect
+    response_format: json
+
+edges:
+  - from: __start__
+    to: extract_query
+
+  - from: extract_query
+    to: detect_intent
+
+  - from: detect_intent
+    condition_key: intent_route
+    condition_map:
+      retrieve: retrieve
+      skip_retrieve: generate
+
+  - from: retrieve
+    to: suggest
+
+  - from: retrieve
+    to: generate
+
+  - from: suggest
+    to: reflect
+
+  - from: generate
+    to: reflect
+
+  - from: reflect
+    to: __end__

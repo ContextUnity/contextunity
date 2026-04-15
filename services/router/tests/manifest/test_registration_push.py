@@ -48,8 +48,7 @@ def test_bundle() -> dict:
                 "name": "execute_test_sql",
                 "type": "sql",
                 "description": "Execute SQL on medical DB",
-                "config": {"read_only": True},
-                "execution": "federated",
+                "config": {"read_only": True, "execution": "federated"},
             }
         ],
         "policy": {
@@ -179,7 +178,7 @@ async def test_register_manifest_rejects_bundle_with_project_secret():
         mock_context = _make_context()
         await service.RegisterManifest(request=MagicMock(), context=mock_context)
 
-    # grpc_error_handler should set INTERNAL (ValueError is wrapped)
+    # grpc_error_handler should set error code (SecurityError for secret leakage)
     mock_context.set_code.assert_called()
 
 

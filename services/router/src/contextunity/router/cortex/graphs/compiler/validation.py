@@ -32,6 +32,8 @@ RESERVED_NODE_NAMES: frozenset[str] = frozenset(
         # Platform-injected nodes (memory_injection.py)
         "_memory_load",
         "_memory_save",
+        # Observability (Phase 4 — auto-injected trace node)
+        "_trace",
     }
 )
 

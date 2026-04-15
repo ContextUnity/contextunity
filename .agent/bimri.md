@@ -54,6 +54,25 @@ Security audit findings:
 - Experience values unbounded → Pydantic Field bounds
 - language.py str(e) leak → sanitized
 
+### [IMPORTANCE:4] [2026-04-14] [router, planning, phase4] [W:4.0]
+Phase 4 plan created: `docs/plans/router/high_phase4_template_system.md`
+Key decisions locked:
+- `_trace` node: platform node calling brain_upsert (same pattern as _memory_save)
+- Prompt parameterization: `str.format_map()` with `ctx_` prefix convention
+- code_quality skill hardened with Pydantic/Exception/Security sections
+- BIMRI initialized
+
+### [IMPORTANCE:5] [2026-04-15] [router, compiler, phase4, templates] [W:5.0]
+**Phase 4 COMPLETE** — Template System fully operational. Strict TDD, all GREEN:
+- `compiler/template_loader.py`: 5 Pydantic models, frozen+forbid+Literal+field_validator
+- `compiler/trace_injection.py`: _trace platform node auto-injected before __end__, idempotent
+- `compiler/prompt_resolver.py`: registry + ctx_ prefix validation + format_map + auto-discovery (9 built-in prompts)
+- `compiler/builder.py`: `build_from_template()` — template → load → merge → compile
+- `service/mixins/registration.py`: `yaml:` prefix dispatch + atomic hot-reload + ConfigurationError alignment
+- `cortex/templates/rag_retrieval.yaml`: 6 nodes, 8 edges (declarative graph.py equivalent)
+- Security: node name regex, secret_ref traversal, unsafe override keys, bare except→ValidationError
+- 52 new tests total, 512 passed, 0 failed. Lint clean.
+
 ---
 
 ## Tier 3 — Patterns

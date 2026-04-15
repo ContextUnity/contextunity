@@ -104,3 +104,17 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: Treating infrastructure concerns (PII scanning) as graph-level nodes adds latency and exposes internals to manifests.
 - **Rule**: Cross-cutting concerns (PII scanning, rate limiting, audit logging) should be handled internally by the relevant executor (e.g., `brain_memory_write` calls Zero internally), not as separate visible graph nodes.
 - **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/memory_injection.py`
+
+### [SEC] Override merge must whitelist allowed keys
+- **Date**: 2026-04-15
+- **Context**: Template override merge accepted arbitrary keys. Consumer could inject `name` to change node identity.
+- **Root Cause**: No key validation on override dict — any dict key was merged into the node dict.
+- **Rule**: Maintain `_SAFE_OVERRIDE_KEYS` frozenset. Only `model`, `prompt_ref`, `tool_binding`, `pii_masking`, `response_format`, `config` are mutable via overrides. `name` and `type` are identity/privilege fields — never override.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/template_loader.py`
+
+### [SEC] Template dispatch uses yaml: prefix for explicit routing
+- **Date**: 2026-04-15
+- **Context**: Registration mixin had catch-all `ValueError` for unknown templates. Adding YAML template support needed explicit routing.
+- **Root Cause**: Without explicit prefix, ambiguity between built-in template names and YAML file names.
+- **Rule**: YAML templates use `yaml:<name>` prefix in manifest. Built-in templates are matched by exact name. Unknown templates → `ConfigurationError` (not `ValueError`). Always atomic compile-first-then-swap.
+- **Affected**: `services/router/src/contextunity/router/service/mixins/registration.py`

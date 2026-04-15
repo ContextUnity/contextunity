@@ -5,7 +5,7 @@ All payloads follow the ContextUnit protocol pattern.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -108,53 +108,80 @@ class ExecuteAgentPayload(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
 
 
-class ToolConfig(BaseModel):
+class ToolConfig(BaseModel, extra="forbid"):
     """Configuration for a project tool to register in Router.
 
     The ``config`` dict carries type-specific settings.
     For ``type="sql"``, expected keys:
         database_url, schema_description, read_only, max_rows, statement_timeout_ms
+
+    Security: ``extra='forbid'`` prevents payload injection via unexpected fields.
     """
 
-    name: str = Field(..., min_length=1, description="Unique tool name")
-    type: str = Field(..., description="Tool type: sql, search, custom")
-    description: str = Field(default="", description="Human-readable tool description")
+    name: str = Field(..., min_length=1, max_length=128, description="Unique tool name")
+    type: Literal["sql", "search", "custom"] = Field(..., description="Tool type")
+    description: str = Field(
+        default="", max_length=1024, description="Human-readable tool description"
+    )
     config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
 
 
-class GraphConfig(BaseModel):
+class GraphConfig(BaseModel, extra="forbid"):
     """Graph configuration for a project.
 
-    v1alpha runtime supports template graphs only: provide ``template`` + ``config``
-    to use a built-in graph builder in Router.
+    v1alpha runtime supports template graphs and custom manifests.
+    Use ``template='yaml:<name>'`` for YAML template routing or
+    ``template='custom'`` for dynamic graph manifests.
+
+    Security: ``extra='forbid'`` prevents payload injection.
     """
 
-    name: str = Field(..., min_length=1, description="Graph name (used as registry key)")
-    template: str = Field(..., description="Built-in template name OR 'custom' for dynamic graph.")
+    name: str = Field(
+        ..., min_length=1, max_length=128, description="Graph name (used as registry key)"
+    )
+    template: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
+    )
     config: dict[str, Any] = Field(
         default_factory=dict, description="Template config (prompts, tool_bindings, etc.)"
     )
-    nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
-    edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
+    nodes: list[dict[str, Any]] | None = Field(
+        None, description="Declarative graph nodes (for template='custom')"
+    )
+    edges: list[dict[str, Any]] | None = Field(
+        None, description="Declarative graph edges (for template='custom')"
+    )
+    overrides: dict[str, dict[str, Any]] | None = Field(
+        None,
+        description="Per-node override dict for yaml templates (e.g. {'detect_intent': {'model': '...'}})",
+    )
 
 
-class RegisterManifestPayload(BaseModel):
+class RegisterManifestPayload(BaseModel, extra="forbid"):
     """Payload for RegisterManifest RPC.
 
     Expects a pre-compiled bundle from ArtifactGenerator (contextunity.core.manifest).
     Bundle is compiled project-side with secrets resolved from project's os.environ.
 
-    {
-        "bundle": {
-            "project_id": "my-project",
-            "tenant_id": "my-project",
-            "graph": {...},
-            "tools": [...],
-            "policy": {...},
-            "secrets": {"openai": "sk-..."}  // present when Shield unavailable
-        },
-        "hash": "a1b2c3d4..."
-    }
+    Security: ``extra='forbid'`` prevents payload injection.
+    ``bundle`` MUST NOT contain ``project_secret`` — secrets are resolved from env.
+
+    ::
+
+        {
+            "bundle": {
+                "project_id": "my-project",
+                "tenant_id": "my-project",
+                "graph": {...},
+                "tools": [...],
+                "policy": {...},
+                "secrets": {"openai": "sk-..."}  // present when Shield unavailable
+            },
+            "hash": "a1b2c3d4..."
+        }
     """
 
     bundle: dict[str, Any] | None = Field(None, description="Pre-compiled registration bundle")
