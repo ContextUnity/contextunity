@@ -14,14 +14,14 @@ Security by Construction:
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Coroutine
 
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from pydantic import BaseModel, ValidationError
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Known service prefixes for routing validation
 _KNOWN_PREFIXES = ("brain_", "shield_", "zero_", "worker_", "language_", "router_")
@@ -137,7 +137,7 @@ class PlatformToolRegistry:
             return registration.config_schema(**config_dict)
         except ValidationError as e:
             raise PlatformServiceError(
-                message=(f"Platform tool '{binding}' config validation failed: {e}"),
+                message=f"Platform tool '{binding}' config validation failed",
                 tool_binding=binding,
             ) from e
 

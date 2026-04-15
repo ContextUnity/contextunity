@@ -14,12 +14,12 @@ Dispatch flow:
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _get_platform_registry():
@@ -82,9 +82,7 @@ def make_platform_node(node_spec: dict, config: dict):
             raise
         except Exception as e:
             raise PlatformServiceError(
-                message=(
-                    f"Platform tool '{tool_binding}' execution failed on node '{node_name}': {e}"
-                ),
+                message=(f"Platform tool '{tool_binding}' execution failed on node '{node_name}'"),
                 node_name=node_name,
                 tool_binding=tool_binding,
             ) from e

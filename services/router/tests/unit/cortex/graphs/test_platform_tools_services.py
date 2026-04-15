@@ -141,8 +141,8 @@ class TestLanguageToolRegistration:
         reg = self._registry()
         assert reg.has("language_tool")
         tool = reg.get("language_tool")
-        # Language tool is local — no token scope required
-        assert tool.required_scopes == []
+        # Language tool is local but still requires execution scope
+        assert tool.required_scopes == ["router:execute"]
 
 
 # ── Config Validation ───────────────────────────────────────────────

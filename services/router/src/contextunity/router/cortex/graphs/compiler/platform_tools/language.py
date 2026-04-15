@@ -6,9 +6,15 @@ No gRPC, no token scope — this is a local utility tool.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from contextunity.router.cortex.graphs.compiler.platform_registry import (
+        PlatformToolRegistry,
+    )
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import PlatformServiceError
 from pydantic import BaseModel, Field
 
 logger = get_contextunit_logger(__name__)
@@ -22,7 +28,7 @@ class LanguageToolConfig(BaseModel, frozen=True):
 
     model_config = {"extra": "forbid"}
 
-    language: str = "uk"
+    language: Literal["uk", "en", "de", "fr", "es", "pl", "pt", "it", "nl"] = "uk"
     categories: list[str] = Field(default_factory=lambda: ["grammar", "spelling", "typography"])
     max_suggestions: int = Field(default=5, ge=1, le=20)
 
@@ -67,19 +73,22 @@ async def _language_tool_executor(
         return {"suggestions": [], "error_count": 0, "warning": "LanguageTool not available"}
     except Exception:
         logger.warning("LanguageTool check failed on node execution", exc_info=True)
-        return {"suggestions": [], "error_count": 0, "warning": "LanguageTool check unavailable"}
+        raise PlatformServiceError(
+            message="LanguageTool check unavailable",
+            tool_binding="language_tool",
+        )
 
 
 # ── Registration ────────────────────────────────────────────────────
 
 
-def register_language_tools(registry) -> None:
+def register_language_tools(registry: "PlatformToolRegistry") -> None:
     """Register language tool into a PlatformToolRegistry."""
     registry.register(
         "language_tool",
         _language_tool_executor,
         LanguageToolConfig,
-        [],  # No token scope — local utility
+        ["router:execute"],  # Self-hosted but still requires scope enforcement
     )
 
 

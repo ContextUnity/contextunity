@@ -18,7 +18,11 @@ SQL Analytics Pipeline:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any  # Any tolerated: LangGraph state dicts are dict[str, Any]
+from typing import (  # Any tolerated: LangGraph state dicts are dict[str, Any]
+    TYPE_CHECKING,
+    Any,
+    Literal,
+)
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
@@ -66,7 +70,7 @@ class SqlVisualizerConfig(BaseModel, frozen=True):
 
     model_config = {"extra": "forbid"}
 
-    default_format: str = "table"
+    default_format: Literal["table", "chart", "markdown"] = "table"
     max_chart_points: int = Field(default=100, ge=1, le=10000)
 
 
