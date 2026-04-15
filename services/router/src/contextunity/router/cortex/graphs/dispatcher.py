@@ -51,7 +51,7 @@ def build_graph(graph_name: str | None = None):
     """
     from .commerce import build_commerce_graph
     from .commerce.matcher import create_matcher_subgraph, create_rlm_bulk_matcher_subgraph
-    from .rag_retrieval.graph import build_graph as build_rag_graph
+    from .compiler.builder import build_from_template
 
     cfg = get_core_config()
 
@@ -83,7 +83,8 @@ def build_graph(graph_name: str | None = None):
     from .dispatcher_agent import build_dispatcher_graph
 
     builtin_graphs: dict[str, Callable[[], object]] = {
-        "rag_retrieval": build_rag_graph,
+        "rag_retrieval": lambda: build_from_template("rag_retrieval"),
+        "sql_analytics": lambda: build_from_template("sql_analytics"),
         "commerce": build_commerce_graph,
         "dispatcher": build_dispatcher_graph,
         "matcher": create_rlm_bulk_matcher_subgraph,

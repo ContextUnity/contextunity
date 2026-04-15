@@ -6,8 +6,6 @@ after the monolith→modular refactoring.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
-
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -259,41 +257,6 @@ class TestAccTokens:
 
 
 # ---------------------------------------------------------------------------
-# Builder structure
-# ---------------------------------------------------------------------------
-
-
-class TestSqlAnalyticsBuilder:
-    """Test sql_analytics builder with minimal config."""
-
-    @patch("contextunity.router.cortex.graphs.sql_analytics.builder.discover_all_tools")
-    def test_build_returns_compiled_graph(self, mock_tools):
-        from contextunity.router.cortex.graphs.sql_analytics.builder import (
-            build_sql_analytics_graph,
-        )
-
-        mock_tools.return_value = []
-        config = {"tool_bindings": [], "model_key": None}
-        compiled = build_sql_analytics_graph(config)
-        # A compiled graph should have invoke or ainvoke
-        assert hasattr(compiled, "ainvoke") or hasattr(compiled, "invoke")
-
-    @patch("contextunity.router.cortex.graphs.sql_analytics.builder.discover_all_tools")
-    def test_build_with_sql_tool(self, mock_tools):
-        from contextunity.router.cortex.graphs.sql_analytics.builder import (
-            build_sql_analytics_graph,
-        )
-
-        tool = MagicMock()
-        tool.name = "nszu_sql"
-        mock_tools.return_value = [tool]
-
-        config = {"tool_bindings": ["nszu_sql"], "model_key": None}
-        compiled = build_sql_analytics_graph(config)
-        assert compiled is not None
-
-
-# ---------------------------------------------------------------------------
 # Module exports
 # ---------------------------------------------------------------------------
 
@@ -317,8 +280,3 @@ class TestSqlAnalyticsExports:
         from contextunity.router.cortex.graphs.sql_analytics.state import __all__
 
         assert "SqlAnalyticsState" in __all__
-
-    def test_builder_exports(self):
-        from contextunity.router.cortex.graphs.sql_analytics.builder import __all__
-
-        assert "build_sql_analytics_graph" in __all__

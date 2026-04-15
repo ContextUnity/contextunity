@@ -10,7 +10,6 @@ Usage:
     result = await graph.ainvoke(initial_state)
 """
 
-from contextunity.router.cortex.graphs.sql_analytics.builder import build_sql_analytics_graph
 from contextunity.router.cortex.graphs.sql_analytics.state import SqlAnalyticsState
 
-__all__ = ["SqlAnalyticsState", "build_sql_analytics_graph"]
+__all__ = ["SqlAnalyticsState"]

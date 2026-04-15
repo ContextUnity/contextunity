@@ -61,10 +61,6 @@ def __getattr__(name: str) -> Any:
         mod = importlib.import_module(".commerce", __name__)
         return getattr(mod, name)
 
-    # RAG graph
-    if name == "rag_retrieval":
-        return importlib.import_module(".rag_retrieval.graph", __name__)
-
     # Dispatcher
     _dispatcher_exports = {"build_graph", "compile_graph", "reset_graph"}
     if name in _dispatcher_exports:

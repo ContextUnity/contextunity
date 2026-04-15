@@ -404,7 +404,12 @@ class RegistrationMixin:
                 return original_name
 
             elif template == "sql_analytics":
-                builder = self._build_sql_analytics_graph_factory(config)
+                from contextunity.router.cortex.graphs.compiler.builder import (
+                    build_from_template,
+                )
+
+                def builder(_config=config):
+                    return build_from_template("sql_analytics", config=_config)
             elif template == "gardener":
                 from contextunity.router.cortex.graphs.commerce.gardener.graph import (
                     build_gardener_graph,
@@ -419,11 +424,12 @@ class RegistrationMixin:
 
                 builder = build_dispatcher_graph
             elif template == "rag_retrieval":
-                from contextunity.router.cortex.graphs.rag_retrieval.graph import (
-                    build_graph as build_rag_graph,
+                from contextunity.router.cortex.graphs.compiler.builder import (
+                    build_from_template,
                 )
 
-                builder = build_rag_graph
+                def builder(_config=config):
+                    return build_from_template("rag_retrieval", config=_config)
             elif template == "news_engine":
                 from contextunity.router.cortex.graphs.news_engine.graph import (
                     build_news_engine_graph,
@@ -494,18 +500,6 @@ class RegistrationMixin:
             raise ConfigurationError(
                 message="Graph config must have either template=<name> or template='custom'"
             )
-
-    def _build_sql_analytics_graph_factory(self, config: dict):
-        """Create a graph builder function for sql_analytics template."""
-
-        def builder():
-            from contextunity.router.cortex.graphs.sql_analytics.builder import (
-                build_sql_analytics_graph,
-            )
-
-            return build_sql_analytics_graph(config)
-
-        return builder
 
     def _deregister_project(self, project_id: str) -> list[str]:
         """Remove all tools and graph for a project."""
