@@ -7,12 +7,12 @@ via the BiDi stream_executor_manager. Output is tagged as untrusted.
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Any
 
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Maximum allowed timeout for federated tools (seconds)
 _MAX_FEDERATED_TIMEOUT: int = 300
@@ -86,9 +86,7 @@ def make_federated_node(node_spec: dict, config: dict):
             raise
         except Exception as e:
             raise PlatformServiceError(
-                message=(
-                    f"Node '{node_name}' federated tool '{tool_binding}' execution failed: {e}"
-                ),
+                message=(f"Node '{node_name}' federated tool '{tool_binding}' execution failed"),
                 node_name=node_name,
                 tool_binding=tool_binding,
             ) from e

@@ -6,12 +6,12 @@ for real LLM calls. Reads/writes from state keys specified in manifest config.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import LLMExecutionError, ModelError
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 def _get_model_registry():
@@ -49,7 +49,7 @@ def make_llm_node(node_spec: dict, config: dict):
             llm = registry.create_llm(model_name, config=None)
         except Exception as e:
             raise LLMExecutionError(
-                message=(f"Node '{node_name}' failed to create LLM '{model_name}': {e}"),
+                message=f"Node '{node_name}' failed to create LLM '{model_name}'",
                 node_name=node_name,
                 model=model_name,
             ) from e
@@ -78,13 +78,13 @@ def make_llm_node(node_spec: dict, config: dict):
             response = await llm.ainvoke(messages)
         except ModelError as e:
             raise LLMExecutionError(
-                message=f"Node '{node_name}' LLM invocation failed: {e}",
+                message=f"Node '{node_name}' LLM invocation failed",
                 node_name=node_name,
                 model=model_name,
             ) from e
         except Exception as e:
             raise LLMExecutionError(
-                message=f"Node '{node_name}' unexpected LLM error: {e}",
+                message=f"Node '{node_name}' unexpected LLM error",
                 node_name=node_name,
                 model=model_name,
             ) from e
