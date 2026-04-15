@@ -186,9 +186,14 @@ graph TD
     P3["Phase 3: Config Resolution & State Routing<br/>3-level hierarchy, state_input_key/output_key"]
     P4["Phase 4: Template System<br/>template loader, override merge, prompt resolver"]
     P5["Phase 5: Router Platform Tools + Internal Migration<br/>router_* tools, RAG/SQL YAML templates"]
-    P5b["Phase 5b: Extension Migration<br/>Commerce → manifest, News Engine → manifest"]
+    P5b["Phase 5b: Universal Content Tools<br/>router_classify, router_generate_content, etc."]
+    P5c["Phase 5c: Domain Internal Refactoring<br/>Commerce/News delegation to platform tools"]
+    P5d["Phase 5d: RLM Platform Tool<br/>router_rlm_process + rlm_bulk_matcher template"]
     P6["Phase 6: Unified retrieval_augmented<br/>Multi-source fan-out, pluggable data_sources"]
-    P7["Phase 7: Autonomous Graph Generation<br/>Meta-planner, task DAG, swarm, plugin synthesis"]
+    P7["Phase 7: Documentation<br/>AGENTS.md, README.md, docs/website"]
+    P8["Phase 8: Multi-Graph Manifest<br/>router.graphs map, per-graph federated tools"]
+    EXT["Extension Migration<br/>Commerce → manifest, News Engine → manifest"]
+    P9["Phase 9: Autonomous Graph Generation<br/>Meta-planner, task DAG, swarm"]
     S["Security Overlay<br/>(parallel track)"]
     LC["Drop LangChain<br/>(deferred, independent)"]
 
@@ -197,40 +202,60 @@ graph TD
     P3 --> P4
     P4 --> P5
     P5 --> P5b
+    P5b --> P5c
+    P5b --> P5d
+    P5c --> EXT
+    P5d --> EXT
+    P8 --> EXT
     P5 --> P6
-    P6 --> P7
-    S -.->|parallel| P4
+    P6 --> P9
+    P5b --> P7
+    P5b --> P8
+    S -.-> |parallel| P4
 
     style P1 fill:#aed6f1
     style P2 fill:#aed6f1
     style P3 fill:#aed6f1
     style P4 fill:#a9dfbf
     style P5 fill:#a9dfbf
-    style P5b fill:#d7bde2
+    style P5b fill:#a9dfbf
+    style P5c fill:#d7bde2
+    style P5d fill:#d7bde2
     style P6 fill:#d7bde2
-    style P7 fill:#f7dc6f
+    style P7 fill:#a9dfbf
+    style P8 fill:#d7bde2
+    style EXT fill:#f9e79f
+    style P9 fill:#f7dc6f
     style S fill:#f5b7b1
     style LC fill:#f9e79f
 ```
 
 | Phase | Detailed Plan | Summary |
 |:------|:-------------|:--------|
-| **1–3** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 1–3 | Core node executors, platform tool registry, config resolution |
-| **4** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 4 | Template system (loader, override merge, prompt resolver) |
-| **5** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5 | Router platform tools (`router_*`), RAG/SQL YAML templates, imperative wiring cleanup |
-| **5b** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven |
+| **1–3** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 1–3 | Core node executors, platform tool registry, config resolution |
+| **4** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 4 | Template system (loader, override merge, prompt resolver) |
+| **5** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5 | Router platform tools (`router_*`), RAG/SQL YAML templates |
+| **5b** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5b | Universal content tools (7 tools) + domain YAML templates (gardener, enricher, news_pipeline) |
+| **5c** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5c | Domain internal refactoring — commerce/news delegate LLM calls to platform tools |
+| **5d** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5d | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` + commerce matcher migration |
 | **6** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template |
-| **7** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
-| **∥** | [Security Overlay](./high_security_mitigation.md) | Parallel: prompt injection, rate limits |
+| **7** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) |
+| **8** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graphs` map, per-graph federated tools) |
+| **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven (depends on 5c+5d+8) |
+| **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
+| **∥** | [Security Overlay](./done/high_security_mitigation.md) | Parallel: prompt injection, rate limits |
 | **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track |
 
 ---
 
 ## 4. Current State & Immediate Tasks
 
-Phase 1–4 complete (2026-04-15). Core node executors, platform tool registry, config resolution, template system all production-ready. 512 unit tests passing.
+Phase 1–5b and Phase 7 complete (2026-04-15). Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, 4 domain YAML templates, and comprehensive documentation all production-ready. 448+ unit tests passing.
 
-**Next**: Phase 5 — register RAG/SQL node implementations as `router_*` platform tools in `PlatformToolRegistry`. Replace imperative graph wiring with YAML templates while preserving all node business logic.
+**Next**:
+- **Phase 5c**: Domain internal refactoring — commerce/news_engine delegate LLM calls to universal `router_*` platform tools.
+- **Phase 5d**: Extract `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template. Migrate commerce matcher.
+- **Phase 8**: Multi-graph manifest (`router.graphs` map). Required by commerce (5 graphs) and news_engine (2 graphs).
 
 **Completed cleanup** (pre-Phase 1):
 - [x] Fix broken imports in Router core (remove dead references to moved code)
@@ -245,10 +270,11 @@ This roadmap is fully aligned with the [Unified Project Manifest](../_platform/d
 
 | Manifest concept | Implementation |
 |:---|:---|
-| `router.graph.template` | Compiler resolves template → nodes/edges → StateGraph |
-| `router.graph.overrides` | Deep-merge per-node config onto template defaults |
-| `router.graph.nodes[]` / `edges[]` | `template: custom` — project defines full graph topology |
-| `router.tools[*].execution: federated` | `make_federated_node()` → BiDi stream execution |
+| `router.graphs.<name>.template` | Compiler resolves template → nodes/edges → StateGraph |
+| `router.graphs.<name>.overrides` | Deep-merge per-node config onto template defaults |
+| `router.graphs.<name>.federated_tools` | Scoped per-graph tool bindings (Phase 8) |
+| `router.graph.nodes[]` / `edges[]` | `template: custom` — project defines full graph topology (backward compat) |
+| `router.tools[*].execution: federated` | `make_federated_node()` → BiDi stream execution (legacy, migrating to per-graph) |
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |
 | SDK `register_and_start()` | Manifest compilation → bundle → RegisterManifest gRPC |
 

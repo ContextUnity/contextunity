@@ -652,6 +652,179 @@ All domain node implementations (RAG, SQL) become `router_*` platform tools in `
 
 **Security DoD (Phase 5)**: All router tools have `required_scopes: ["router:execute"]`. Config schemas use `frozen=True` + `extra="forbid"`. No bare `except Exception` in adapters. Token attenuation preserved via `make_secure_node()`. M2.1–M2.5, M7.4, M10.3 enforced. See [Security Mitigation](./done/high_security_mitigation.md).
 
+### Phase 5d: RLM Platform Tool + Commerce Matcher Migration
+
+**Problem**: The RLM (Recursive Language Model) capability currently lives entirely inside `commerce/matcher/rlm_bulk/` — 10 files, ~53kB of code, tightly coupled to commerce BiDi calls (`export_unmatched_products`, `export_site_products`, `bulk_link_products`, `report_matcher_progress`). This makes RLM unusable for any other project or task (taxonomy classification, bulk dedup, large-scale analysis). The `RLMLLM` provider (`modules/models/llm/rlm.py`) is already universal, but the **graph-level integration** is commerce-only.
+
+**Goal**: Extract RLM as a universal platform tool (`router_rlm_process`), create a reusable `rlm_bulk_matcher.yaml` template, and migrate the commerce matcher to use both — while preserving exact current behavior throughout.
+
+#### Architecture: What moves where
+
+```
+BEFORE (all in commerce/matcher/rlm_bulk/):
+  node.py          → brand-by-brand BiDi loop + RLMBulkMatcher calls
+  matcher.py       → 3-stage pipeline (exact → normalized → RLM)
+  bidi.py          → commerce-specific BiDi client
+  stages.py        → deterministic matching (EAN, SKU, Gardener fields)
+  prompts.py       → product matching prompts
+  parser.py        → RLM response parsing → ProductMatch extraction
+  fallback.py      → chunked fallback when RLM unavailable
+  types.py         → ProductMatch, BulkMatchResult
+  utils.py         → slim_products serialization
+
+AFTER:
+  Platform layer (router — zero commerce imports):
+    platform_tools/router_rlm.py   → router_rlm_process tool
+                                     (wraps model_registry.create_llm("rlm/..."))
+                                     Config: rlm_environment, max_iterations, max_timeout,
+                                     task_type, custom_tools_schema
+    templates/rlm_bulk_matcher.yaml → template with federated + platform nodes
+
+  Domain layer (commerce — stays in commerce/matcher/):
+    rlm_bulk/bidi.py         → STAYS (commerce federated tool handlers)
+    rlm_bulk/stages.py       → STAYS (commerce deterministic matching)
+    rlm_bulk/prompts.py      → STAYS (commerce matching prompt assembly)
+    rlm_bulk/parser.py       → STAYS (commerce RLM response → ProductMatch)
+    rlm_bulk/matcher.py      → REFACTORED: delegates LLM call to router_rlm_process
+    rlm_bulk/node.py         → REFACTORED: brand-by-brand loop uses federated tools
+    rlm_bulk/types.py        → STAYS
+    rlm_bulk/utils.py        → STAYS
+    rlm_bulk/fallback.py     → STAYS
+```
+
+#### Migration strategy: 3 stages (backward-compatible at every step)
+
+**Stage 1: Extract `router_rlm_process` platform tool (Router-side)**
+
+The platform tool wraps `model_registry.create_llm("rlm/...")` with a standardized interface. It does NOT know about products, matching, or commerce — it's a generic "run RLM with these items and this prompt" capability.
+
+```python
+# platform_tools/router_rlm.py
+class RLMProcessConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rlm_environment: str = "docker"    # local | docker | modal | prime
+    max_iterations: int = Field(default=15, ge=1, le=50)
+    max_timeout: float = Field(default=300.0, ge=10, le=3600)
+    task_type: str = "matching"        # matching | classification | dedup | analysis
+    verbose: bool = False
+
+@registry.register("router_rlm_process", ...)
+async def execute_rlm_process(state, config: RLMProcessConfig) -> dict:
+    # 1. Read items from state (state["items_a"], state["items_b"])
+    # 2. Read prompt from state (state["rlm_prompt"])
+    # 3. Create RLM model via model_registry.create_llm("rlm/...", environment=...)
+    # 4. Execute with custom_tools = items as Python variables
+    # 5. Return raw RLM output in state["rlm_result"]
+```
+
+**Stage 2: Create `rlm_bulk_matcher.yaml` template (Router-side)**
+
+The template orchestrates the flow: federated data fetching → deterministic pre-matching → RLM deep matching → federated result upload. The brand-by-brand iteration stays in the orchestrating node.
+
+```yaml
+name: rlm_bulk_matcher
+version: "1.0"
+description: >
+  Brand-by-brand bulk product matcher using deterministic stages + RLM.
+
+defaults:
+  model: rlm/gpt-5-mini
+
+nodes:
+  - name: fetch_brands
+    type: federated
+    tool_binding: export_matcher_brands
+
+  - name: iterate_brands
+    type: federated
+    tool_binding: run_brand_matching_loop
+    # This is the orchestrator — runs per-brand:
+    # 1. fetch supplier/site products (federated)
+    # 2. run exact+normalized stages (local deterministic)
+    # 3. call router_rlm_process (platform tool)
+    # 4. upload results (federated)
+
+  - name: aggregate_results
+    type: federated
+    tool_binding: report_final_stats
+
+edges:
+  - from: __start__
+    to: fetch_brands
+  - from: fetch_brands
+    to: iterate_brands
+  - from: iterate_brands
+    to: aggregate_results
+  - from: aggregate_results
+    to: __end__
+```
+
+**Stage 3: Refactor `RLMBulkMatcher.match_all()` to delegate to `router_rlm_process` (Commerce-side)**
+
+Currently `matcher.py` calls `model_registry.create_llm("rlm/...")` directly. After migration, it calls `router_rlm_process` via the platform tool registry, gaining:
+- Token scope enforcement (`router:execute` verified)
+- Immutable config validation (frozen Pydantic)
+- Observability (trace injection, token tracking)
+- Config hierarchy (per-node model override via manifest)
+
+The BiDi brand loop (`node.py`) becomes a federated tool handler that the consumer project registers. The loop logic stays identical — only the entry point changes from direct graph execution to federated tool invocation.
+
+#### Checklist
+
+**Stage 1: Platform Tool (Router)**
+- [ ] **5d.1** Create `platform_tools/router_rlm.py` with `RLMProcessConfig` (frozen, forbid, bounded fields).
+- [ ] **5d.2** Register `router_rlm_process` in `PlatformToolRegistry` with `required_scopes: ["router:execute"]`.
+- [ ] **5d.3** Executor: read `state["items_a"]`, `state["items_b"]`, `state["rlm_prompt"]`, `state["rlm_system"]`. Call `model_registry.create_llm(model, environment=config.rlm_environment, ...)`. Pass items as `custom_tools`. Write `state["rlm_result"]`.
+- [ ] **5d.4** Add `"router_"` self-hosted prefix already covers this — verify validation passes.
+- [ ] **5d.5** Tests (RED→GREEN): registration, config validation (frozen/forbid), scope enforcement, execution with mock model response, environment selection (local/docker), bounded fields (max_iterations, max_timeout).
+- [ ] **5d.6** Fallback handling: if `rlm` package not installed → raise `PlatformServiceError` with actionable message (not ImportError).
+
+**Stage 2: Template (Router)**
+- [ ] **5d.7** Create `cortex/templates/rlm_bulk_matcher.yaml` with federated + platform nodes.
+- [ ] **5d.8** Verify template compilation: `build_from_template("rlm_bulk_matcher")` succeeds.
+- [ ] **5d.9** Add to `builtin_graphs` in `dispatcher.py` — `"rlm_bulk_matcher"` maps to this template.
+- [ ] **5d.10** Tests: template loading, node types validated, security wrapping applied.
+
+**Stage 3: Commerce Delegation (done together with extension migration)**
+- [ ] **5d.11** Refactor `RLMBulkMatcher.match_all()`: replace `model_registry.create_llm(...)` with `router_rlm_process` platform tool invocation. Deterministic stages (exact, normalized) stay local.
+- [ ] **5d.12** Refactor `rlm_bulk_match_node`: brand-by-brand BiDi loop becomes a federated tool handler registered by commerce consumer.
+- [ ] **5d.13** Commerce manifest gains `rlm_bulk_matcher` graph entry with scoped federated tools:
+  ```yaml
+  graphs:
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
+        nodes:
+          iterate_brands:
+            config:
+              max_timeout: 300
+      federated_tools:
+        export_matcher_brands:
+          handler: "commerce.matcher.export_matcher_brands"
+        run_brand_matching_loop:
+          handler: "commerce.matcher.brand_matching_loop"
+        report_final_stats:
+          handler: "commerce.matcher.report_stats"
+  ```
+- [ ] **5d.14** Backward compat: `create_rlm_bulk_matcher_subgraph()` preserved as entry point, dispatches to template internally.
+- [ ] **5d.15** Integration test: full brand-by-brand matching with mocked BiDi and RLM model.
+
+**RLM for other use cases (unlocked by Stage 1)**
+- [ ] **5d.16** (Future) Taxonomy classification template: `bulk_classifier.yaml` using `router_rlm_process` + `RLMContextHandler.prepare_taxonomy_classification_prompt()`.
+- [ ] **5d.17** (Future) Entity deduplication template: `entity_dedup.yaml` using `router_rlm_process` with custom dedup prompts.
+
+**Security DoD (Phase 5d)**:
+- `router_rlm_process` requires `router:execute` scope
+- Config schema: `frozen=True`, `extra="forbid"`, bounded `max_iterations` (1-50), bounded `max_timeout` (10-3600)
+- RLM environment validated against whitelist (`local`, `docker`, `modal`, `prime`)
+- No commerce imports in `platform_tools/router_rlm.py`
+- Federated tools scoped per-graph (matcher BiDi tools not visible to gardener graph)
+
+**Dependency**: Stage 1-2 (Router-side) can proceed immediately. Stage 3 requires Phase 8 (multi-graph manifest) for the full federated tool scoping. Can start Stage 3 with backward-compatible imperative wiring before Phase 8 lands.
+
 ### Phase 6: Unified `retrieval_augmented` Template
 - [ ] **6.1** Design `data_sources[]` schema — array of pluggable data source definitions with per-source config.
 - [ ] **6.2** Implement `intent_analyzer` node — LLM receives user query + data source descriptions → outputs `selected_sources[]`.
@@ -668,6 +841,117 @@ All domain node implementations (RAG, SQL) become `router_*` platform tools in `
 - [ ] **6.11** Tests for fan-out, synthesis, adaptive formatting, and source selection.
 
 **Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./done/high_security_mitigation.md).
+
+### Phase 7: Documentation ✅
+- [x] **7.1** `services/router/AGENTS.md` — add Graph Compiler section (mandatory knowledge), platform tool categories, template structure, dispatcher routing, SecureNode wrapping, updated golden paths (Adding a Graph Template, Adding a Platform Tool).
+- [x] **7.2** `services/router/README.md` — add Graph Compiler section with template example, platform tools table, updated architecture tree showing `compiler/` and `templates/`.
+- [x] **7.3** `docs/website/src/content/docs/router/graph-compiler.md` — **[NEW]** comprehensive page: built-in templates (retrieval_augmented, gardener, enricher, news_pipeline), platform tools reference (18 RAG + SQL + content + service tools), template authoring guide, conditional edges, consumer overrides, security model (SecureNode, config immutability, compilation safety), file layout.
+- [x] **7.4** `docs/website/src/content/docs/router/cortex.md` — rewrite: graph lifecycle, node types, RAG/SQL/content tool tables, intent routing, domain templates, debugging.
+- [x] **7.5** `docs/website/src/content/docs/router/index.mdx` — update cards (Graph Compiler, Platform Tools), architecture tree, add graph-compiler link.
+
+### Phase 8: Multi-Graph Manifest
+
+**Problem**: The current `contextunity.project.yaml` schema supports ONE `router.graph` + a flat `router.tools[]` bag. Commerce needs multiple entry points (gardener, enricher, matcher, writer, chat), each triggering a different graph with different federated tools. News engine similarly needs harvest vs full-pipeline entry points.
+
+The flat tool bag gives no compile-time validation that a graph's required federated tools are actually registered. Missing tools cause runtime crashes.
+
+**Solution**: Evolve the manifest `router` section from `graph` (singular) to `graphs` (map). Each entry declares its own template, overrides, and federated tool bindings.
+
+#### Target manifest shape
+
+```yaml
+router:
+  default_graph: retrieval_augmented
+  graphs:
+    gardener:
+      template: "yaml:gardener"
+      overrides:
+        defaults:
+          model: "vertex/gemini-2.5-flash"
+      federated_tools:
+        export_products_for_normalization:
+          handler: "commerce.gardener.export_products"
+        run_deterministic_pass:
+          handler: "commerce.gardener.deterministic_normalize"
+        update_normalized_products:
+          handler: "commerce.gardener.update_products"
+    enricher:
+      template: "yaml:enricher"
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "commerce.enricher.export_context"
+    matcher:
+      template: "yaml:rlm_bulk_matcher"
+      overrides:
+        defaults:
+          model: "rlm/gpt-5-mini"
+        nodes:
+          iterate_brands:
+            config:
+              max_timeout: 300
+      federated_tools:
+        export_matcher_brands:
+          handler: "commerce.matcher.export_matcher_brands"
+        run_brand_matching_loop:
+          handler: "commerce.matcher.brand_matching_loop"
+        report_final_stats:
+          handler: "commerce.matcher.report_stats"
+    retrieval_augmented:
+      template: "yaml:retrieval_augmented"
+      federated_tools:
+        search_catalog:
+          handler: "commerce.search.catalog_search"
+```
+
+#### Key semantics
+
+| Property | Meaning |
+|:---------|:--------|
+| `default_graph` | Graph used by `StreamDispatcher()` when caller doesn't specify |
+| `graphs.<name>.template` | YAML template to compile (from `cortex/templates/`) |
+| `graphs.<name>.overrides` | Per-graph config overrides (merged at compile time) |
+| `graphs.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
+| `federated_tools.<binding>.handler` | Consumer-side callable path for BiDi stream dispatch |
+
+#### Registration flow
+
+1. Consumer sends `RegisterTools` with `manifest.router.graphs` section
+2. Router iterates `graphs` entries:
+   - Load template YAML
+   - Extract required `type: federated` tool bindings from template nodes
+   - Validate: every federated binding has a declared handler in manifest → **fail-fast on mismatch**
+   - Merge consumer overrides with template defaults
+   - Compile graph
+   - Store compiled graph keyed by `(tenant_id, graph_name)`
+3. Registration succeeds → all graphs validated
+4. Consumer calls:
+   - `ExecuteAgent(graph="gardener")` → Router looks up `(tenant_id, "gardener")`
+   - `StreamDispatcher()` → uses `default_graph`
+
+#### Backward compatibility
+
+- Existing manifests with `router.graph` (singular) continue to work as `graphs: { default: { template: ..., ... } }`
+- Single-graph projects need no changes
+- Migration: add more entries to `graphs` dict as needed
+
+#### Checklist
+
+- [ ] **8.1** Define Pydantic schema for `MultiGraphManifest` — `graphs: dict[str, GraphEntry]`, `default_graph: str`, validate default exists in graphs.
+- [ ] **8.2** `GraphEntry` schema: `template: str`, `overrides: dict[str, Any]`, `federated_tools: dict[str, FederatedToolBinding]`.
+- [ ] **8.3** `FederatedToolBinding` schema: `handler: str` (consumer callable path), validated non-empty.
+- [ ] **8.4** Update `RegisterTools` handler in `registration.py`: accept `graphs` dict, iterate and compile each.
+- [ ] **8.5** Compile-time validation: for each graph, extract `type: federated` nodes from template, verify every `tool_binding` has a matching key in `federated_tools`.
+- [ ] **8.6** Graph isolation: federated tool bindings scoped per-graph — `export_products` only available in gardener, not in enricher.
+- [ ] **8.7** Store compiled graphs keyed by `(tenant_id, graph_name)` — `ExecuteAgent(graph="X")` resolves via this map.
+- [ ] **8.8** Backward compat: detect legacy `router.graph` (singular) → wrap as `graphs: { default: ... }`.
+- [ ] **8.9** Update `contextunity.project.yaml` v1alpha schema in unified_project_manifest plan.
+- [ ] **8.10** Tests: multi-graph registration, compile-time validation (missing tool → error), isolation (cross-graph tool leakage → error), backward compat.
+- [ ] **8.11** Update SDK `register_and_start()` to accept `graphs` dict.
+- [ ] **8.12** Documentation: all three layers (AGENTS.md, README.md, docs/website).
+
+**Security DoD (Phase 8)**: Federated tools scoped per-graph (no cross-graph leakage). Manifest validation is fail-fast — missing federated tools reject registration entirely. All graph entries validated via frozen Pydantic schemas.
+
+**Dependency**: Phase 8 depends on Phase 5b (templates exist) and Phase 4 (template loader). Does NOT depend on Phase 5c (domain internal refactoring) — multi-graph manifest uses existing imperative graphs too.
 
 ---
 
@@ -862,11 +1146,14 @@ This plan is the **single blocker** for all downstream migrations:
 | **Phase 1-3** | Extensions (commerce, news_engine) can define graphs as manifest `template: custom` |
 | **Phase 4** | Template system (loader, override merge, prompt resolver) — base infrastructure for YAML graphs |
 | **Phase 5** | Internal graphs (RAG, sql_analytics) become `router_*` platform tools + YAML templates. Node business logic preserved, graph wiring replaced |
-| **Phase 5b** ✅ | 6 universal `router_*` content tools (classify, generate_content, review_content, filter_content, plan_content, match_semantic) + 3 domain YAML templates (gardener, enricher, news_pipeline). Tools have zero domain imports — pure LLM capabilities reusable by any project. |
+| **Phase 5b** ✅ | 7 universal `router_*` content tools (classify, generate_content, review_content, filter_content, plan_content, match_semantic, rlm_process) + 3 domain YAML templates (gardener, enricher, news_pipeline). Tools have zero domain imports — pure LLM capabilities reusable by any project. `router_rlm_process` wraps any base LLM with RLM REPL for massive context (50k+ items). |
 | **Phase 5c** | Domain internal refactoring: commerce/news_engine node implementations delegate LLM calls to universal platform tools. `elif template ==` branches removed from registration.py. Done together with extension migration. |
+| **Phase 5d** | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` template. Extracts RLM from commerce into a universal capability. Commerce matcher delegates LLM calls to platform tool, keeps BiDi/staging/prompts/parsing as domain logic. Unlocks RLM for taxonomy classification, entity dedup, large-scale analysis. |
 | **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects combine data sources in one pipeline |
+| **Phase 7** ✅ | Documentation: AGENTS.md + README.md + docs/website fully cover the compiler, templates, platform tools, and security model |
+| **Phase 8** | Multi-graph manifest: `router.graphs` (map) replaces `router.graph` (singular). Per-graph template + overrides + scoped federated tools. Compile-time validation of tool availability. Enables commerce/news multi-entry-point architecture. |
 
-**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b provides universal content tools + domain templates. Phase 5c migrates extension internals. Phase 6 is the architectural end-state.
+**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b provides universal content tools + domain templates. Phase 5c migrates extension internals. Phase 5d extracts RLM as universal tool + commerce matcher migration. Phase 6 is the architectural end-state. Phase 7 documents everything. Phase 8 enables multi-entry-point domain integrations.
 
 ### Security Enforcement (mandatory, all phases)
 
