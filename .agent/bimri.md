@@ -1,5 +1,5 @@
 # BIMRI — Brief Interaction Memory & Retrieval Intelligence
-**Session Count**: 1 | **Last Updated**: 2026-04-14 | **Est. Tokens**: ~3k
+**Session Count**: 4 | **Last Updated**: 2026-04-15 | **Est. Tokens**: ~6k
 
 ---
 
@@ -15,9 +15,11 @@
 - **Branch**: `feature/router-unified-graph-architecture`
 - **Entry**: `services/router/src/contextunity/router/cortex/graphs/compiler/builder.py`
 - Compiler transforms YAML manifests → LangGraph StateGraphs.
-- 3 executor types: LLM, Federated (BiDi), Platform (Brain/Shield/Zero/Worker).
+- 3 executor types: LLM, Federated (BiDi), Platform (Brain/Shield/Zero/Worker/**Router**).
+- `router_*` prefix = Router's own domain capabilities (RAG, SQL, news, commerce nodes).
 - All nodes wrapped with `make_secure_node()` (capability stripping).
-- 16 platform tool configs: all `frozen=True`, `extra="forbid"`, `Literal` constraints.
+- 16+ platform tool configs: all `frozen=True`, `extra="forbid"`, `Literal` constraints.
+- Each `router_*` tool has builtin defaults overridable via manifest `overrides:` section.
 
 ### C3. Hardening Standards (PERMANENT)
 - Every Pydantic model: `frozen=True` + `extra="forbid"` + `Literal` on enum fields.
@@ -73,6 +75,33 @@ Key decisions locked:
 - Security: node name regex, secret_ref traversal, unsafe override keys, bare except→ValidationError
 - 52 new tests total, 512 passed, 0 failed. Lint clean.
 
+### [IMPORTANCE:4] [2026-04-15] [router, planning, architecture] [W:4.0]
+**Plan Correction** — 8 contradictions fixed across 4 plan files:
+- RAG/SQL/news/commerce nodes → `router_*` platform tools (not `type: llm`)
+- Phase numbering aligned: P5 = router tools + internal migration, P5b = extension migration
+- `rag_retrieval.yaml` v2.0: all `type: platform` with `router_*` bindings
+- Stale refs cleaned: `internal_tool`, `make_llm_node() is mock`, `Zero nodes require imperative Python`
+- Token scope: flat `router:execute` (per-node attenuation via `make_secure_node()`)
+
+### [IMPORTANCE:4] [2026-04-15] [router, compiler, phase5, platform-tools] [W:4.0]
+**Phase 5 steps 5.1–5.4 GREEN** — Router platform tools registered:
+- `router_` added to `_KNOWN_PREFIXES` in `platform_registry.py`
+- `platform_tools/router.py`: 8 Pydantic configs (frozen+forbid+bounded) + 8 async adapters
+- Adapter pattern: `(state, config) → inject config → call original node_fn(state) → dict`
+- 14 RED tests written by prior session → all 14 GREEN. 418 total, 0 fail
+- Security: `router:execute` scope on all; `brain:read` on `router_retrieve`; no bare except; PlatformServiceError wrapping
+
+### [IMPORTANCE:4] [2026-04-15] [router, compiler, phase5b, templates, tech-debt] [W:4.0]
+**Phase 5.B COMPLETE** — Template migration + tech debt resolved:
+- **Tech debt fixed**: stdlib `logging` → `get_contextunit_logger` in 5 platform_tools files (brain, shield, worker, zero, language)
+- `rag_retrieval.yaml` v2.0: 8 nodes all `type: platform` + `output_mode: direct`
+- `sql_analytics.yaml` v1.0: 4 nodes (`router_sql_plan/execute/verify/visualize`)
+- `platform_tools/router_sql.py`: 4 Pydantic configs + 4 async adapters
+- `output_mode: "direct"` support in `make_platform_node()` — direct state passthrough for `router_*` tools
+- `_SELF_HOSTED_PREFIXES` in `validation.py` — `router_`/`language_` skip service dependency check
+- 9 override mechanism tests: model swap, config merge, type escalation blocked, phantom node blocked, unsafe key rejected
+- 448 total tests, 0 failed. 30 new tests this session. Lint clean.
+
 ---
 
 ## Tier 3 — Patterns
@@ -87,5 +116,8 @@ Registration of graphs/configs: always compile eagerly, only swap to registry on
 ### P3. Cross-cutting concerns = executor internals [ESTABLISHED, 6+]
 PII scanning, rate limiting, audit logging belong inside executors, not as graph nodes.
 
-### P4. TDD for compiler [DEVELOPING, 3-5]
-RED→GREEN→REFACTOR for all compiler modules. 353 tests prove the pattern works.
+### P4. TDD for compiler [ESTABLISHED, 6+]
+RED→GREEN→REFACTOR for all compiler modules. 512 tests prove the pattern works.
+
+### P5. Domain nodes = platform tools [ESTABLISHED, 6+]
+All domain node implementations (RAG, SQL, news, commerce) are `router_*` platform tools. Node logic preserved in `.py` files. YAML composes them into pipelines. Adapter pattern proven: `(state, config) → inject → delegate → dict`. `output_mode: direct` enables state passthrough. Self-hosted prefixes skip service validation.

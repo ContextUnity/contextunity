@@ -8,12 +8,12 @@ Each tool wraps BrainClient SDK calls with proper tenant isolation.
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Literal
 
+from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 # Per-tenant BrainClient cache — same pattern as modules/tools/brain_memory_tools.py
 _brain_clients: dict[str, object] = {}

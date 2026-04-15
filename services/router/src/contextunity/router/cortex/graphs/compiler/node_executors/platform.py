@@ -43,6 +43,9 @@ def make_platform_node(node_spec: dict, config: dict):
     Config keys (from node_spec.config):
         state_input_key: Which state key to read input from (default: 'messages')
         state_output_key: Where to write output (default: 'final_output')
+        output_mode: 'direct' to return executor result as-is (for router_* tools
+                     that return full state updates), or 'wrapped' (default) to
+                     wrap result in {state_output_key: result}.
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
@@ -50,6 +53,10 @@ def make_platform_node(node_spec: dict, config: dict):
 
     # Extract routing keys from config
     state_output_key = node_config.get("state_output_key", "final_output")
+    output_mode = node_config.get("output_mode", "wrapped")
+
+    # Routing/output keys stripped from tool config validation
+    _ROUTING_KEYS = ("state_input_key", "state_output_key", "output_mode")
 
     async def platform_executor(state: dict[str, Any]) -> dict[str, Any]:
         registry = _get_platform_registry()
@@ -65,9 +72,7 @@ def make_platform_node(node_spec: dict, config: dict):
 
         # 3. Validate config against tool's Pydantic schema
         # Strip routing keys — they're not part of tool config
-        tool_config_dict = {
-            k: v for k, v in node_config.items() if k not in ("state_input_key", "state_output_key")
-        }
+        tool_config_dict = {k: v for k, v in node_config.items() if k not in _ROUTING_KEYS}
         validated_config = registry.validate_config(tool_binding, tool_config_dict)
 
         # 4. Execute tool
@@ -84,7 +89,10 @@ def make_platform_node(node_spec: dict, config: dict):
                 tool_binding=tool_binding,
             ) from e
 
-        # 5. Route output to configured state key
+        # 5. Route output — direct mode for router_* tools (state field updates),
+        #    wrapped mode (default) for brain/shield/worker/zero tools.
+        if output_mode == "direct":
+            return result
         return {state_output_key: result}
 
     return platform_executor

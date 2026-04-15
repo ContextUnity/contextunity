@@ -6,12 +6,12 @@ No gRPC, no token scope — this is a local utility tool.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ── Config Schema ───────────────────────────────────────────────────

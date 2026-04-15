@@ -8,7 +8,7 @@
 
 **Related Plans:**
 - [Router: Declarative YAML Plugin Architecture](../../router/high_router_plugin_system.md) — Plugin manifest system that provides graph capabilities
-- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with internal_tool support
+- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools
 - [News Engine: Manifest Integration](../news_engine/high_manifest_integration.md) — Analogous migration for news_engine
 - [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
 - [Manifest-Driven Federated Execution](../../_platform/done/high_manifest_federated_execution.md) — BiDi execution model
@@ -52,52 +52,53 @@ Commerce `router_graph/` currently contains 3 types of code:
 ### Gardener (`fetch_and_prepare → normalize → write_results`)
 | Node | What it does | Router imports | Manifest equivalent |
 |:-----|:------------|:--------------|:-------------------|
-| `fetch_and_prepare` | BiDi: export taxonomy + products | `stream_executors` | `tool` node → federated `export_taxonomy`, `export_products` |
-| `normalize` | Deterministic pass + LLM call | `model_registry`, `config_resolution`, `OpenAIBatchClient` | `llm` node → Router executes LLM call with prompt |
-| `write_results` | BiDi: update_normalized_products | `stream_executors` | `tool` node → federated `update_normalized` |
+| `fetch_and_prepare` | BiDi: export taxonomy + products | `stream_executors` | `type: federated`, `tool_binding: export_products` |
+| `normalize` | Deterministic pass + LLM call | `model_registry`, `config_resolution`, `OpenAIBatchClient` | `type: platform`, `tool_binding: router_classify_product` (LLM) + `type: federated`, `tool_binding: run_deterministic_pass` (domain logic) |
+| `write_results` | BiDi: update_normalized_products | `stream_executors` | `type: federated`, `tool_binding: update_normalized` |
 
 **Challenge**: The `normalize` node is complex. It contains:
 - Deterministic pass (color/size resolution) — domain logic → federated tool
-- LLM pass (classification) — Router responsibility → manifest `llm` node
+- LLM pass (classification) — Router capability → `router_classify_product` platform tool
 - Batch API flow (submit/status/import) — see §6 (Worker)
 
 ### Enricher (`prepare → enrich → review`)
 | Node | Router imports | Manifest mapping |
 |:-----|:--------------|:----------------|
-| prepare | `stream_executors` | federated tool |
-| enrich | `model_registry`, `config_resolution`, `language_tool` | `llm` node |
-| review | `model_registry` | `llm` node |
+| prepare | `stream_executors` | `type: federated` |
+| enrich | `model_registry`, `config_resolution`, `language_tool` | `type: platform`, `tool_binding: router_enrich_product` |
+| review | `model_registry` | `type: platform`, `tool_binding: router_enrich_product` (review pass) |
 
 ### Writer (`generate_uk → generate_en → postprocess`)
 | Node | Router imports | Manifest mapping |
 |:-----|:--------------|:----------------|
-| generate | `model_registry`, `config_resolution` | `llm` node |
-| postprocess | `language_tool` | generic text processing (Router capability) |
+| generate | `model_registry`, `config_resolution` | `type: platform`, `tool_binding: router_generate_description` |
+| postprocess | `language_tool` | `type: platform`, `tool_binding: language_tool` (already registered) |
 
 ### Matcher (`fetch → compute_trigrams → llm_rerank → write`)
 | Node | Router imports | Manifest mapping |
 |:-----|:--------------|:----------------|
-| fetch | `stream_executors`, `brain_token` | federated tool |
-| compute_trigrams | none (pure domain logic) | federated tool (runs in consumer process) |
-| llm_rerank | `model_registry`, `shield_client` | `llm` node |
-| write | `stream_executors` | federated tool |
+| fetch | `stream_executors`, `brain_token` | `type: federated` |
+| compute_trigrams | none (pure domain logic) | `type: federated` (runs in consumer process) |
+| llm_rerank | `model_registry`, `shield_client` | `type: platform`, `tool_binding: router_match_products` |
+| write | `stream_executors` | `type: federated` |
 
-## 4. Dependency: Production-Ready Custom Builder
+## 4. Dependency: Router Platform Tools (Phase 5)
 
-This plan depends on [Router: Unified Graph Compiler](../../router/high_graph_compiler.md).
+This plan depends on [Router: Unified Graph Compiler Phase 5](../../router/high_graph_compiler.md) — `router_*` platform tools infrastructure.
 
-Current `make_llm_node()` in `compiler/builder.py` is a **mock**. It must become a real LLM executor before any extension can migrate to manifest-driven graphs.
+`make_llm_node()` is production-ready (Phase 1 complete). Commerce nodes need `router_*` platform tool registration (same adapter pattern as RAG/SQL).
 
-Required Router-side capabilities:
-- Real LLM call via `model_registry.create_llm()`
-- `prompt_ref` resolution (prompt content transmitted via manifest)
-- `response_format` support (structured JSON output)
-- Federated tool execution via `make_federated_node()` (BiDi stream)
+Required Router-side capabilities (all implemented in Phase 1–4):
+- Real LLM call via `model_registry.create_llm()` ✔️
+- `prompt_ref` resolution ✔️
+- `response_format` support (structured JSON output) ✔️
+- Federated tool execution via `make_federated_node()` (BiDi stream) ✔️
+- `router_*` platform tool adapter (Phase 5) ⭕ pending
 
 ## 5. Execution Steps (Embedded ToDo)
 
 ### Phase 1: Manifest for Gardener (pilot)
-*Blocked by: [Unified Graph Compiler](../../router/high_graph_compiler.md)*
+*Blocked by: [Unified Graph Compiler Phase 5](../../router/high_graph_compiler.md)*
 - [ ] **1.1** Switch consumer project `contextunity.project.yaml` to `template: custom` with nodes/edges for gardener pipeline.
 - [ ] **1.2** Prompts (system prompt for normalization) — transmitted as `prompt_ref` or via manifest `config`.
 - [ ] **1.3** Federated tools (already exist as MCP tools):
@@ -303,7 +304,7 @@ The choice between sync and batch is made by the consumer project **before** inv
 ## 8. User Review Required
 
 > [!IMPORTANT]
-> **Dependency**: This plan is blocked by [Unified Graph Compiler](../../router/high_graph_compiler.md). `make_llm_node()` must become production-ready before commerce can migrate.
+> **Dependency**: This plan is blocked by [Unified Graph Compiler Phase 5](../../router/high_graph_compiler.md). Commerce node implementations become `router_*` platform tools (same adapter pattern as RAG/SQL).
 
 > [!IMPORTANT]
 > **Batch API → Worker**. Instead of inline batch mode in graph nodes, batch operations become Worker workflows per the `durable-orchestrator` pattern.

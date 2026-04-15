@@ -51,6 +51,10 @@ _SERVICE_PREFIX_MAP: dict[str, str] = {
     "worker_": "worker",
 }
 
+# Self-hosted prefixes — tools that run inside the Router process itself.
+# No external service dependency required.
+_SELF_HOSTED_PREFIXES: frozenset[str] = frozenset({"router_", "language_"})
+
 
 def validate_manifest_security(
     nodes: list[dict],
@@ -137,7 +141,16 @@ def validate_manifest_security(
 
 
 def _validate_service_dependency(tool_binding: str, node_name: str, config: dict) -> None:
-    """M3.5: Platform nodes require their target service enabled in config."""
+    """M3.5: Platform nodes require their target service enabled in config.
+
+    Self-hosted tools (router_*, language_*) run inside the Router process
+    and skip service dependency validation.
+    """
+    # Self-hosted tools — no external service dependency
+    for prefix in _SELF_HOSTED_PREFIXES:
+        if tool_binding.startswith(prefix):
+            return
+
     services_config = config.get("services", {})
 
     for prefix, service_key in _SERVICE_PREFIX_MAP.items():
@@ -157,7 +170,7 @@ def _validate_service_dependency(tool_binding: str, node_name: str, config: dict
     raise GraphBuilderError(
         message=(
             f"Unknown platform tool prefix in '{tool_binding}' on node '{node_name}'. "
-            f"Expected prefixes: {sorted(_SERVICE_PREFIX_MAP.keys())}"
+            f"Expected prefixes: {sorted([*_SERVICE_PREFIX_MAP.keys(), *_SELF_HOSTED_PREFIXES])}"
         ),
     )
 

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ValidationError
 logger = logging.getLogger(__name__)
 
 # Known service prefixes for routing validation
-_KNOWN_PREFIXES = ("brain_", "shield_", "zero_", "worker_", "language_")
+_KNOWN_PREFIXES = ("brain_", "shield_", "zero_", "worker_", "language_", "router_")
 
 
 @dataclass(frozen=True)

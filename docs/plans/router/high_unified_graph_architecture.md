@@ -84,14 +84,15 @@ The compiler supports **three node types** and **one annotation**:
 |:-----|:-------------|:-----------------|:--------|
 | `llm` | Router → LLM API | `make_llm_node()` | `model_registry.create_llm()` |
 | `federated` | Consumer project (BiDi gRPC) | `make_federated_node()` | execute_sql, export_products |
-| `platform` | Platform service (gRPC) | `make_platform_node()` | brain_search, shield_scan, zero_anonymize, worker_start_workflow |
+| `platform` | Platform service (gRPC) or Router capability | `make_platform_node()` | brain_search, shield_scan, zero_anonymize, worker_start_workflow, **router_detect_intent, router_retrieve, router_generate** |
 
 **Annotation** (not a separate type):
 - `pii_masking: true` on any `llm` node → compiler wraps the node with Zero.Anonymize (pre-LLM) and Zero.Deanonymize (post-LLM). This is a compile-time wrapper, not an independent node in the graph.
 
 **Rename rationale:**
 - `tool` → **`federated`**: "tool" is generic; `federated` immediately communicates that execution happens on the project side via BiDi stream.
-- `internal_tool` + `worker` → **`platform`**: Both are calls to ContextUnity platform services via gRPC. The `tool_binding` prefix disambiguates: `brain_*`, `shield_*`, `zero_*`, `worker_*`. One compiler code path, one registry (`PlatformToolRegistry`).
+- `internal_tool` + `worker` → **`platform`**: Both are calls to ContextUnity platform services via gRPC. The `tool_binding` prefix disambiguates: `brain_*`, `shield_*`, `zero_*`, `worker_*`, `router_*`. One compiler code path, one registry (`PlatformToolRegistry`).
+- **`router_*` prefix**: Router's own domain capabilities (RAG, SQL, news, commerce nodes). Each wraps existing node business logic behind a validated config schema. Projects compose these via YAML templates.
 
 ---
 
@@ -151,7 +152,7 @@ Router receives ManifestBundle
     ├── 1. apiVersion validation (fail-closed on unknown)
     ├── 2. Template resolution (template name → loads YAML from templates/)
     ├── 3. Override merge (deep-merge consumer overrides onto template)
-    ├── 4. Plugin resolution (internal_tool bindings → PlatformToolRegistry)
+    ├── 4. Plugin resolution (platform tool bindings → PlatformToolRegistry)
     ├── 5. Schema validation (ManifestGraphSchema Pydantic, fail-closed)
     ├── 6. Security validation (reserved names, node limits, secret refs)
     ├── 7. Compilation (build_custom_graph() → LangGraph StateGraph)
@@ -181,10 +182,11 @@ No Router restart required. This is the target state for Phase 4+.
 ```mermaid
 graph TD
     P1["Phase 1: Core Node Executors<br/>make_llm_node, make_federated_node, make_platform_node"]
-    P2["Phase 2: Platform Tool Registry + Plugin System<br/>PlatformToolRegistry, PluginContext, capability mediation"]
+    P2["Phase 2: Platform Tool Registry<br/>PlatformToolRegistry, capability mediation"]
     P3["Phase 3: Config Resolution & State Routing<br/>3-level hierarchy, state_input_key/output_key"]
-    P4["Phase 4: Template System + RAG Migration<br/>rag_retrieval.yaml, sql_analytics.yaml — replace imperative code"]
-    P5["Phase 5: Extension Migration<br/>Commerce → manifest, News Engine → manifest or eliminated"]
+    P4["Phase 4: Template System<br/>template loader, override merge, prompt resolver"]
+    P5["Phase 5: Router Platform Tools + Internal Migration<br/>router_* tools, RAG/SQL YAML templates"]
+    P5b["Phase 5b: Extension Migration<br/>Commerce → manifest, News Engine → manifest"]
     P6["Phase 6: Unified retrieval_augmented<br/>Multi-source fan-out, pluggable data_sources"]
     P7["Phase 7: Autonomous Graph Generation<br/>Meta-planner, task DAG, swarm, plugin synthesis"]
     S["Security Overlay<br/>(parallel track)"]
@@ -194,7 +196,8 @@ graph TD
     P2 --> P3
     P3 --> P4
     P4 --> P5
-    P4 --> P6
+    P5 --> P5b
+    P5 --> P6
     P6 --> P7
     S -.->|parallel| P4
 
@@ -202,7 +205,8 @@ graph TD
     style P2 fill:#aed6f1
     style P3 fill:#aed6f1
     style P4 fill:#a9dfbf
-    style P5 fill:#d7bde2
+    style P5 fill:#a9dfbf
+    style P5b fill:#d7bde2
     style P6 fill:#d7bde2
     style P7 fill:#f7dc6f
     style S fill:#f5b7b1
@@ -212,8 +216,9 @@ graph TD
 | Phase | Detailed Plan | Summary |
 |:------|:-------------|:--------|
 | **1–3** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 1–3 | Core node executors, platform tool registry, config resolution |
-| **4–5** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 4–5 | Template system, RAG/SQL migration, extension migration |
-| **5** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven |
+| **4** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 4 | Template system (loader, override merge, prompt resolver) |
+| **5** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5 | Router platform tools (`router_*`), RAG/SQL YAML templates, imperative wiring cleanup |
+| **5b** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven |
 | **6** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template |
 | **7** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
 | **∥** | [Security Overlay](./high_security_mitigation.md) | Parallel: prompt injection, rate limits |
@@ -223,14 +228,14 @@ graph TD
 
 ## 4. Current State & Immediate Tasks
 
-The previous session (2026-04-12) extracted domain graphs (`commerce`, `news_engine`) from Router to `extensions/`. The audit revealed broken imports, hardcoded template mappings, and cross-extension dependencies.
+Phase 1–4 complete (2026-04-15). Core node executors, platform tool registry, config resolution, template system all production-ready. 512 unit tests passing.
 
-**These issues are addressed by this roadmap**: Phase 1–3 create the compiler that makes hardcoded imports unnecessary. Phase 4 replaces imperative code with templates. Phase 5 completes extension migration.
+**Next**: Phase 5 — register RAG/SQL node implementations as `router_*` platform tools in `PlatformToolRegistry`. Replace imperative graph wiring with YAML templates while preserving all node business logic.
 
-**Immediate cleanup tasks** (pre-Phase 1):
-- [ ] Fix broken imports in Router core (remove dead references to moved code)
-- [ ] Move `language_tool` to `contextunity.router.modules.text` (shared utility)
-- [ ] Remove hardcoded `elif template ==` blocks from `registration.py`
+**Completed cleanup** (pre-Phase 1):
+- [x] Fix broken imports in Router core (remove dead references to moved code)
+- [x] Move `language_tool` to `contextunity.router.modules.text` (shared utility)
+- [ ] Remove hardcoded `elif template ==` blocks from `registration.py` → Phase 5.10
 
 ---
 

@@ -6,12 +6,12 @@ shield_record_audit, shield_encrypt, shield_decrypt into PlatformToolRegistry.
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Literal
 
+from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field, field_validator
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # Regex for safe key/policy references — no path traversal

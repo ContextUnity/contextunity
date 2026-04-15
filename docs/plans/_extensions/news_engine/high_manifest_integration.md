@@ -9,7 +9,7 @@
 **Related Plans:**
 - [Commerce: Manifest Integration](../commerce/high_manifest_integration.md) — Analogous migration for commerce (same architectural pattern)
 - [Router: Declarative YAML Plugin Architecture](../../router/high_router_plugin_system.md) — Plugin manifest system that provides graph capabilities
-- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with internal_tool support
+- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools
 - [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
 
 ## 1. Context & Goal
@@ -20,7 +20,7 @@ Unlike commerce (which has both PIM and graphs), news_engine is **100% graph cod
 - Commerce: needs package separation (PIM stays, graphs migrate to manifest)
 - News Engine: the entire extension becomes unnecessary once consumer projects are manifest-driven
 
-**Goal**: Consumer projects using news_engine graphs should connect via `contextunity.project.yaml` with `template: custom`. The news_engine extension either becomes a manifest plugin within the Router itself (per [YAML Plugin Architecture](../../router/high_router_plugin_system.md)) or is eliminated entirely once the custom builder is production-ready.
+**Goal**: Consumer projects using news_engine graphs should connect via `contextunity.project.yaml` with `template: custom`. News_engine node implementations become `router_*` platform tools (same pattern as RAG/SQL in Phase 5). The extension is eliminated once consumer projects are manifest-driven.
 
 **Rationale**:
 - News_engine has zero domain infrastructure — no Django models, no DB, no harvester
@@ -49,13 +49,13 @@ extensions/news_engine/
 ```
 
 ### Key observation
-Every node in news_engine follows the same pattern:
-1. Load prompt from config
-2. Call LLM via `model_registry`
-3. Return structured result
+Every node in news_engine follows the same pattern as RAG nodes — substantial business logic beyond "call LLM with prompt":
+1. Load prompt from config with persona management
+2. Call LLM via `model_registry` with language_tool integration
+3. Process structured result with category iteration
 4. Optionally call a federated tool (BiDi)
 
-This is **exactly** what `compiler/builder.py`'s `make_llm_node()` and `make_federated_node()` are designed to handle. The news_engine graph is the canonical use case for the custom builder.
+These are **`router_*` platform tools** (same architecture as `router_detect_intent`, `router_generate` in RAG). The compiler dispatches via `PlatformToolRegistry`.
 
 ### Must NOT break
 - Consumer projects using `template: news_engine` graph — migration must be backward-compatible
@@ -79,9 +79,9 @@ services/router/plugins/news_engine/
 **Pros**: Graph stays as imperative Python code with full Router access. Simple migration.
 **Cons**: Router process still carries domain-specific code. Violates the principle of Router as generic cognition orchestrator.
 
-### Option B: Full Manifest Migration (Recommended)
+### Option B: Full Manifest Migration via Router Platform Tools (Recommended)
 
-Consumer projects describe the news pipeline entirely through `contextunity.project.yaml`:
+News_engine node implementations become `router_*` platform tools. Consumer projects compose them via manifest:
 
 ```yaml
 router:
@@ -89,16 +89,16 @@ router:
     template: custom
     nodes:
       - name: harvester
-        type: llm
-        model: openai/gpt-5-mini
-        model_secret_ref: CU_ROUTER_HARVESTER_KEY
-        prompt_ref: harvest_prompt
-        response_format: json
+        type: platform
+        tool_binding: router_harvest
+        config:
+          categories: ["technology", "environment", "culture"]
       - name: reporter
-        type: llm
-        model: openai/gpt-5-mini
-        model_secret_ref: CU_ROUTER_REPORTER_KEY
-        prompt_ref: reporter_prompt
+        type: platform
+        tool_binding: router_generate_article
+        config:
+          model: openai/gpt-5-mini
+          language_tool_enabled: true
       - name: store_results
         type: federated
         tool_binding: store_news_results
@@ -116,8 +116,8 @@ router:
       execution: federated
 ```
 
-**Pros**: Zero domain code in Router. Consumer projects own their pipeline configuration. Most flexible.
-**Cons**: Requires production-ready custom builder. Complex graph logic (conditional edges, retries) must be expressible in YAML.
+**Pros**: Zero domain code in Router binary. Node logic preserved as `router_*` tools with validated config schemas. Consumer projects own their pipeline topology.
+**Cons**: Requires Phase 5 router platform tools infrastructure.
 
 ## 4. Dependency: Production-Ready Custom Builder
 
@@ -131,11 +131,11 @@ Option B additionally requires the custom builder to handle the full graph compl
 
 ## 5. Execution Steps (Embedded ToDo)
 
-### Phase 1: Validate custom builder covers news_engine patterns
-*Blocked by: [Unified Graph Compiler](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Audit all news_engine nodes — confirm each maps to `make_llm_node()` or `make_federated_node()`.
-- [ ] **1.2** Identify any news_engine-specific patterns that cannot be expressed via manifest YAML (e.g., iteration over categories, retry logic).
-- [ ] **1.3** If gaps found → extend custom builder or fall back to Option A (Router plugin).
+### Phase 1: Register news nodes as router_* platform tools
+*Blocked by: [Unified Graph Compiler Phase 5](../../router/high_graph_compiler.md)*
+- [ ] **1.1** Audit all news_engine nodes — each becomes a `router_*` platform tool (same adapter pattern as RAG/SQL in Phase 5).
+- [ ] **1.2** Register `router_harvest`, `router_generate_article` in `platform_tools/router.py` with Pydantic config schemas (`frozen=True`, `extra="forbid"`) and `router:execute` scope.
+- [ ] **1.3** Confirm `language_tool` already handled as separate platform tool (no duplication).
 
 ### Phase 2: Migrate consumer project manifest
 - [ ] **2.1** Switch consumer project `contextunity.project.yaml` from `template: news_engine` to `template: custom` with equivalent nodes/edges.

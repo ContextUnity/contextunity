@@ -118,3 +118,29 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: Without explicit prefix, ambiguity between built-in template names and YAML file names.
 - **Rule**: YAML templates use `yaml:<name>` prefix in manifest. Built-in templates are matched by exact name. Unknown templates → `ConfigurationError` (not `ValueError`). Always atomic compile-first-then-swap.
 - **Affected**: `services/router/src/contextunity/router/service/mixins/registration.py`
+
+### [ARCH] Domain nodes are platform tools, not generic LLM nodes
+- **Date**: 2026-04-15
+- **Context**: RAG nodes were mapped as `type: llm` in plans. Attempted Phase 5 migration with `make_llm_node()`.
+- **Root Cause**: Node functions contain substantial business logic (taxonomy enrichment, JSON parsing, citation formatting, RagPipeline orchestration). Generic `make_llm_node()` does `messages → LLM → content string` — cannot replicate this.
+- **Rule**: All domain node implementations (RAG, SQL, news, commerce) are `router_*` platform tools via `PlatformToolRegistry`. Node logic preserved in `.py` files. YAML templates compose tools into pipelines. Projects override config via manifest `overrides:` section.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/platform_tools/`, all `docs/plans/router/` plans
+
+### [ARCH] Plan synchronization — phase numbers must match across plans
+- **Date**: 2026-04-15
+- **Context**: `high_graph_compiler.md` Phase 5 = "Internal Graph Migration" but `high_unified_graph_architecture.md` Phase 5 = "Extension Migration". Different meanings, same number.
+- **Rule**: Master plan (`high_unified_graph_architecture.md`) defines canonical phase numbers. All subordinate plans reference these numbers. When adding sub-phases, use `5b` suffix, not a new number.
+- **Affected**: All `docs/plans/router/` plans and extension plans
+
+### [ARCH] Platform tools need output_mode for state mutation patterns
+- **Date**: 2026-04-15
+- **Context**: `make_platform_node()` wraps executor results in `{state_output_key: result}`. Router tools return **direct state field updates** (e.g., `{"messages": [...], "user_query": "..."}`) — wrapping would break LangGraph state merging.
+- **Rule**: Platform nodes with `output_mode: "direct"` in config return executor result as-is. Default `"wrapped"` mode preserved for brain/shield/worker/zero. Always configure `output_mode: direct` in YAML templates for `router_*` tools.
+- **Affected**: `node_executors/platform.py`, all YAML templates using `router_*` tools
+
+### [ARCH] Self-hosted tool prefixes skip service dependency validation
+- **Date**: 2026-04-15
+- **Context**: `validation.py:_validate_service_dependency()` requires `services.{prefix}.enabled: true` for platform tools. Router and language tools **run inside the Router process** — no external service to enable.
+- **Rule**: Add self-hosted prefixes to `_SELF_HOSTED_PREFIXES` frozenset. These skip service dependency validation. Currently: `router_`, `language_`.
+- **Affected**: `compiler/validation.py`, any future platform tools that are self-hosted
+

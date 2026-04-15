@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 🚧 In Progress (Phase 1-3 done, Phase 4 next)
+**Status**: 🚧 In Progress (Phase 1-4 done, Phase 5 next)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -181,6 +181,28 @@ Token scopes granted: `zero:anonymize`, `zero:deanonymize`, `zero:check_pii`. Al
 | Tool Binding | Module | Config Parameters | Token scope |
 |:------------|:-------|:-----------------|:------------|
 | `language_tool` | `modules.text` | `language` (uk / en), `rules` (grammar / spelling / style), `auto_fix` | — (local) |
+
+**ContextRouter** (Router-internal capabilities — RAG, SQL, News, Commerce):
+
+Router's own domain capabilities, registered as platform tools. Each wraps existing node business logic (taxonomy enrichment, citation formatting, JSON parsing, retrieval pipeline, etc.) behind a validated config schema. Projects compose these capabilities via YAML templates.
+
+| Tool Binding | Source | Config Parameters | Token scope |
+|:------------|:-------|:-----------------|:------------|
+| `router_extract_query` | `rag_retrieval/extract.py` | — | `router:execute` |
+| `router_detect_intent` | `rag_retrieval/intent.py` | `model`, `temperature` | `router:execute` |
+| `router_retrieve` | `rag_retrieval/retrieve.py` | `top_k`, `rerank` | `router:execute`, `brain:read` |
+| `router_ground` | `rag_retrieval/grounding.py` | `model` | `router:execute` |
+| `router_generate` | `rag_retrieval/generate.py` | `model`, `temperature`, `max_tokens` | `router:execute` |
+| `router_reflect` | `rag_retrieval/reflect.py` | `model` | `router:execute` |
+| `router_suggest` | `rag_retrieval/suggest.py` | — | `router:execute` |
+| `router_no_results` | `rag_retrieval/no_results.py` | `model` | `router:execute` |
+| `router_sql_plan` | `sql_analytics/nodes.py` | `model`, `pii_masking` | `router:execute` |
+| `router_sql_verify` | `sql_analytics/nodes.py` | `model`, `pii_masking` | `router:execute` |
+| `router_sql_visualize` | `sql_analytics/nodes.py` | `model`, `pii_masking` | `router:execute` |
+
+Future (extension migration): `router_harvest`, `router_generate_article`, `router_classify_product`, `router_enrich_product`, `router_generate_description`.
+
+**Override model**: Each `router_*` tool has **builtin defaults** (prompt, model, temperature, etc.) embedded in the node implementation. Projects override any config parameter via the manifest `overrides:` section. The 3-level hierarchy (Phase 3) resolves: `manifest override → template default → Router builtin`. Prompts are signed for integrity at bootstrap (see [Security Model — Prompt Integrity](./done/high_security_mitigation.md)).
 
 Each platform tool is a **registered capability** with a validated config schema. Router validates config at manifest registration time — if a project requests `brain_search` with invalid `top_k`, registration fails with a clear error. Token scopes are attenuated automatically by `make_secure_node()`.
 
@@ -603,18 +625,32 @@ pipeline:
 
 **Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./done/high_security_mitigation.md).
 
-### Phase 5: Internal Graph Migration
-- [ ] **5.1** Migrate RAG graph: replace imperative Python with `rag_retrieval.yaml` template. Validate identical behavior (see §5.1).
-- [ ] **5.2** Run both graphs (imperative vs template-compiled) on same inputs — confirm identical intent classification, retrieval, generation.
-- [ ] **5.3** Confirm override mechanism: model swap, retrieval config change, prompt override.
-- [ ] **5.4** Migrate sql_analytics graph: replace imperative Python with `sql_analytics.yaml` template.
-- [ ] **5.5** Remove old imperative graph code from `cortex/graphs/rag_retrieval/` (13 modules, ~1,588 LOC) and `cortex/graphs/analytics/`.
-- [ ] **5.6** Remove hardcoded template cases from `_register_graph()` — all templates resolve through template loader.
-- [ ] **5.7** **View dashboard visibility**: Ensure View admin dashboard can visualize compiled graph topology from stored manifest metadata (`_project_configs[project_id]["nodes"]`). Expose via Admin gRPC.
-- [ ] **5.8** Full Router test suite passes.
-- [ ] **5.9** Architectural isolation test confirms zero imperative graph code for RAG.
+### Phase 5: Router Platform Tools + Internal Graph Migration
 
-**Security DoD (Phase 5)**: M2.1 (untrusted context tags), M2.2 (input guard), M2.3 (output guard), M2.4 (security observability), M2.5 (RAGContextValidator), M7.4 (max_llm_calls budget), M10.3 (LLM call budget per execution). See [Security Mitigation](./done/high_security_mitigation.md).
+All domain node implementations (RAG, SQL) become `router_*` platform tools in `PlatformToolRegistry`. Each node's business logic (taxonomy enrichment, citation formatting, JSON parsing, retrieval pipeline, etc.) is preserved — only the graph wiring is replaced by YAML templates.
+
+#### 5.A Registry Infrastructure (TDD)
+- [x] **5.1** Add `"router_"` to `_KNOWN_PREFIXES` in `platform_registry.py`.
+- [x] **5.2** Create `platform_tools/router.py` — register 8 RAG + 3 SQL node functions as `router_*` platform tools with Pydantic config schemas (`frozen=True`, `extra="forbid"`) and `router:execute` scope.
+- [x] **5.3** Executor adapter: wrap existing `(state: AgentState) → dict` functions into `(state, validated_config) → dict` contract. Config overrides merged into state for backward compat.
+- [x] **5.4** Tests: RED → GREEN for each router tool — registration, config validation, scope check, execution.
+
+#### 5.B Template Migration (TDD)
+- [x] **5.5** Update `rag_retrieval.yaml` to v2.0 — all 8 nodes `type: platform` with `tool_binding: router_*` and `output_mode: direct`. Added `output_mode` support to `make_platform_node()` for direct state mutation passthrough. Added `_SELF_HOSTED_PREFIXES` to `validation.py` for `router_`/`language_` tools.
+- [x] **5.6** Create `sql_analytics.yaml` v1.0 + `platform_tools/router_sql.py` — 4 SQL nodes (`plan`, `execute_sql`, `verify`, `visualize`) as `router_sql_*` platform tools with retry loop edges. Separate file to respect 400-line limit.
+- [x] **5.7** Confirm override mechanism: model swap, retrieval config change, prompt override, tool_binding swap. Security invariants verified: type escalation blocked, phantom node blocked, unsafe key rejected.
+- [x] **5.8** Tests: 9 override tests + 8 template compilation + 2 direct output mode + 13 SQL template = 32 new tests. Total suite: 448 passed.
+
+#### 5.C Wiring Cleanup
+- [ ] **5.9** Update dispatcher: `rag_retrieval` → `build_from_template("rag_retrieval")`; `sql_analytics` → `build_from_template("sql_analytics")`.
+- [ ] **5.10** Remove hardcoded template cases from `_register_graph()` — template resolution: try YAML first, fallback to hardcoded.
+- [ ] **5.11** Delete imperative wiring files: `rag_retrieval/graph.py`, `rag_retrieval/routing.py`, `rag_retrieval/agents.py`; `sql_analytics/builder.py`.
+- [ ] **5.12** Remove agent registry entries for RAG/SQL nodes from `core/registry.py`.
+- [ ] **5.13** **View dashboard visibility**: compiled graph topology from stored manifest metadata. Expose via Admin gRPC.
+- [ ] **5.14** Full Router test suite passes.
+- [ ] **5.15** Architectural isolation: zero imperative graph wiring for RAG/SQL. Node logic files preserved as router_ tool implementations.
+
+**Security DoD (Phase 5)**: All router tools have `required_scopes: ["router:execute"]`. Config schemas use `frozen=True` + `extra="forbid"`. No bare `except Exception` in adapters. Token attenuation preserved via `make_secure_node()`. M2.1–M2.5, M7.4, M10.3 enforced. See [Security Mitigation](./done/high_security_mitigation.md).
 
 ### Phase 6: Unified `retrieval_augmented` Template
 - [ ] **6.1** Design `data_sources[]` schema — array of pluggable data source definitions with per-source config.
@@ -639,164 +675,122 @@ pipeline:
 
 *(Inlined from former `mid_rag_manifest_migration.md`)*
 
-RAG retrieval graph (`cortex/graphs/rag_retrieval/`) is currently 1,588 LOC of imperative Python code across 13 modules. Despite its size, the actual pattern per node is uniform: `read state → call LLM with prompt (or call Brain service) → write state`.
+RAG retrieval graph (`cortex/graphs/rag_retrieval/`) is currently 1,233 LOC of node business logic across 9 modules + ~500 LOC of imperative graph wiring across 4 modules.
 
-### Current Node → Template Mapping
+**Critical finding**: Nodes are NOT simple "call LLM with prompt" — they contain substantial business logic (taxonomy enrichment, JSON parsing, citation formatting, multi-key state output, pipeline orchestration). The generic `make_llm_node()` executor cannot replicate this. Each node becomes a `router_*` platform tool that preserves its business logic.
 
-| Node | Type | LOC | What it does | Template equivalent |
-|:-----|:-----|:----|:------------|:-------------------|
-| intent | `llm` | 240 | Classifies user intent (knowledge / chitchat / clarification) | `type: llm`, `prompt_ref: rag_intent`, `response_format: json` |
-| routing | conditional edge | 57 | Routes based on intent classification | `condition_key: intent_type`, `condition_map: {...}` |
-| retrieve | `internal_tool` | 46 | Vector search in Brain | `tool_binding: brain_search`, `config: {top_k, threshold}` |
-| grounding | `llm` | 229 | Grounds answer in retrieved context | `type: llm`, `prompt_ref: rag_grounding` |
-| generate | `llm` | 261 | Generates final response | `type: llm`, `prompt_ref: rag_generate` |
-| reflect | `llm` | 159 | Self-reflection on response quality | `type: llm`, `prompt_ref: rag_reflect`, `response_format: json` |
-| suggest | `llm` | 133 | Generates follow-up suggestions | `type: llm`, `prompt_ref: rag_suggest` |
-| extract | `llm` | 48 | Entity extraction from query | `type: llm`, `prompt_ref: rag_extract`, `response_format: json` |
-| memory | `internal_tool` | 23 | Read/write conversation memory | `tool_binding: brain_memory_read` / `brain_memory_write` |
-| no_results | `llm` | 94 | Empathetic no-results response | `type: llm`, `prompt_ref: rag_no_results` |
+### Current Node → Platform Tool Mapping
 
-**Score**: 8 LLM nodes + 2 internal_tool nodes + conditional edges. Zero nodes require imperative Python.
+| Node | Platform Tool | LOC | What it actually does | Why NOT `type: llm` |
+|:-----|:-------------|:----|:------------|:-------------------|
+| extract | `router_extract_query` | 48 | Initializes 12 default state keys, extracts query from messages | No LLM call — pure state init |
+| intent | `router_detect_intent` | 240 | Taxonomy context building (`_build_taxonomy_context`), JSON parsing (`strip_json_fence`), multi-key output (intent, retrieval_queries, language, concepts) | Custom prompt composition + JSON validation |
+| retrieve | `router_retrieve` | 46 | Calls `RagPipeline().execute()` — vector search + reranking + citation building + graph facts | NOT `brain_search` — full pipeline |
+| grounding | `router_ground` | 229 | Native grounding with Google Search, context assembly from retrieved docs | External API integration |
+| generate | `router_generate` | 261 | Multi-source prompt assembly, citation formatting, model fallback chain | Custom prompt composition + citations |
+| reflect | `router_reflect` | 159 | Self-evaluation with JSON schema, quality scoring, retry decision | JSON schema validation |
+| suggest | `router_suggest` | 133 | Graph service config, search suggestion from retrieved context | Config-driven behavior |
+| no_results | `router_no_results` | 94 | Empathetic response with taxonomy awareness | Custom prompt + taxonomy |
+| routing | conditional edge | 57 | Routes based on `should_retrieve` | → `condition_key` in YAML |
+| memory | `brain_memory_read/write` | 23 | Already a platform tool | Already handled |
 
-### Target: `rag_retrieval.yaml` Template
+**Architecture**: 8 `router_*` platform tools + 2 `brain_*` platform tools + conditional edges. Graph wiring (graph.py, routing.py, agents.py) replaced by YAML template. Node logic files preserved as platform tool implementations.
+
+### Target: `rag_retrieval.yaml` Template (v2.0)
 
 ```yaml
 # services/router/src/contextunity/router/cortex/templates/rag_retrieval.yaml
 name: rag_retrieval
-version: "1.0.0"
-description: "RAG retrieval pipeline — intent → retrieve → generate → reflect"
+version: "2.0.0"
+description: "RAG pipeline — Router capabilities composed as platform tools"
 
 defaults:
-  model: openai/gpt-5-mini
+  model: openai/gpt-4o
   model_secret_ref: CU_ROUTER_DEFAULT_KEY
 
 nodes:
-  - name: memory_load
+  - name: extract_query
     type: platform
-    tool_binding: brain_memory_read
-    config:
-      last_n: 5
-      memory_scope: conversation
-      state_output_key: conversation_history
+    tool_binding: router_extract_query
 
-  - name: intent_classifier
-    type: llm
-    prompt_ref: rag_intent
-    response_format: json
-    config:
-      temperature: 0.1
-      max_tokens: 500
-      state_input_key: user_query
-      state_output_key: intent
-
-  - name: entity_extractor
-    type: llm
-    prompt_ref: rag_extract
-    response_format: json
+  - name: detect_intent
+    type: platform
+    tool_binding: router_detect_intent
     config:
       temperature: 0.0
-      state_input_key: user_query
-      state_output_key: entities
 
-  - name: retriever
+  - name: retrieve
     type: platform
-    tool_binding: brain_search
+    tool_binding: router_retrieve
     config:
       top_k: 10
-      similarity_threshold: 0.7
-      collection: default
       rerank: true
-      rerank_model: cohere/rerank-v3.5
-      state_input_key: user_query
-      state_output_key: retrieved_documents
 
-  - name: grounder
-    type: llm
-    prompt_ref: rag_grounding
-    config:
-      temperature: 0.2
-      state_input_key: retrieved_documents
-      state_output_key: grounded_context
+  - name: ground
+    type: platform
+    tool_binding: router_ground
 
-  - name: generator
-    type: llm
-    prompt_ref: rag_generate
+  - name: generate
+    type: platform
+    tool_binding: router_generate
     config:
       temperature: 0.7
       max_tokens: 4000
-      state_input_key: grounded_context
-      state_output_key: response
 
-  - name: reflector
-    type: llm
-    prompt_ref: rag_reflect
-    response_format: json
-    config:
-      temperature: 0.1
-      state_input_key: response
-      state_output_key: reflection
-
-  - name: no_results_handler
-    type: llm
-    prompt_ref: rag_no_results
-    config:
-      temperature: 0.8
-      state_output_key: response
-
-  - name: suggester
-    type: llm
-    prompt_ref: rag_suggest
-    config:
-      temperature: 0.6
-      max_tokens: 500
-      state_output_key: suggestions
-
-  - name: memory_save
+  - name: reflect
     type: platform
-    tool_binding: brain_memory_write
-    config:
-      memory_scope: conversation
-      state_input_key: response
+    tool_binding: router_reflect
+
+  - name: no_results
+    type: platform
+    tool_binding: router_no_results
+
+  - name: suggest
+    type: platform
+    tool_binding: router_suggest
 
 edges:
   - from: __start__
-    to: memory_load
-  - from: memory_load
-    to: intent_classifier
-  - from: intent_classifier
-    to: entity_extractor
-  - from: entity_extractor
-    to: retriever
-  - from: retriever
-    to: grounder
+    to: extract_query
+  - from: extract_query
+    to: detect_intent
+  - from: detect_intent
+    condition_key: should_retrieve
+    condition_map:
+      "true": retrieve
+      "false": generate
+  - from: retrieve
+    to: ground
     condition_key: has_results
     condition_value: "true"
-  - from: retriever
-    to: no_results_handler
+  - from: retrieve
+    to: no_results
     condition_key: has_results
     condition_value: "false"
-  - from: grounder
-    to: generator
-  - from: generator
-    to: reflector
-  - from: reflector
-    to: retriever
+  - from: ground
+    to: generate
+  - from: generate
+    to: reflect
+  - from: reflect
+    to: retrieve
     condition_key: needs_retry
     condition_value: "true"
-  - from: reflector
-    to: suggester
+  - from: reflect
+    to: suggest
     condition_key: needs_retry
     condition_value: "false"
-  - from: no_results_handler
-    to: suggester
-  - from: suggester
-    to: memory_save
-  - from: memory_save
+  - from: no_results
+    to: suggest
+  - from: suggest
     to: __end__
 
 config:
   max_retries: 2
   timeout: 120
+
+pipeline:
+  memory: true       # auto-injects _memory_load/_memory_save
+  suggestions: true
 ```
 
 ### Consumer Project Customization Examples
@@ -823,12 +817,12 @@ router:
   graph:
     template: rag_retrieval
     overrides:
-      generator:
-        model: anthropic/claude-sonnet-4-20250514
+      generate:
         config:
+          model: anthropic/claude-sonnet-4-20250514
           temperature: 0.9
           max_tokens: 8000
-      retriever:
+      retrieve:
         config:
           top_k: 20
           rerank: false
@@ -866,10 +860,12 @@ This plan is the **single blocker** for all downstream migrations:
 | Phase | What it unblocks |
 |:------|:----------------|
 | **Phase 1-3** | Extensions (commerce, news_engine) can define graphs as manifest `template: custom` |
-| **Phase 4-5** | Internal graphs (RAG, sql_analytics) migrate from Python code to YAML templates |
-| **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects can combine multiple data sources in one pipeline |
+| **Phase 4** | Template system (loader, override merge, prompt resolver) — base infrastructure for YAML graphs |
+| **Phase 5** | Internal graphs (RAG, sql_analytics) become `router_*` platform tools + YAML templates. Node business logic preserved, graph wiring replaced |
+| **Phase 5b** | Extensions (commerce, news_engine) migrate to `router_*` platform tools. Same adapter pattern as Phase 5 |
+| **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects combine data sources in one pipeline |
 
-**Unblocking order**: Phase 1-3 unblock extensions (immediate value). Phase 4-5 clean up Router internals. Phase 6 is the architectural end-state.
+**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b migrates extensions. Phase 6 is the architectural end-state.
 
 ### Security Enforcement (mandatory, all phases)
 

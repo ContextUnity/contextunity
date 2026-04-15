@@ -6,12 +6,12 @@ zero_process_prompt into PlatformToolRegistry.
 
 from __future__ import annotations
 
-import logging
 from typing import Any, Literal
 
+from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
-logger = logging.getLogger(__name__)
+logger = get_contextunit_logger(__name__)
 
 
 # ── Config Schemas ──────────────────────────────────────────────────
