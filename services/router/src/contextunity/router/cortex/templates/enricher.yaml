@@ -1,0 +1,58 @@
+# Enricher Graph Template v1.0
+#
+# Product enrichment pipeline: prepare → generate → review.
+# Uses router_generate_content + router_review_content.
+#
+# Interconnection Boundary (Commerce Plan Phase 2-3):
+#   When commerce migrates to manifest, enricher/enrich delegates
+#   its LLM call to router_generate_content. enricher/review delegates
+#   to router_review_content. Federated tool (export_product) executes
+#   on the consumer side.
+
+name: enricher
+version: "1.0"
+description: >
+  Product enrichment pipeline with content generation and quality review.
+  Composes router_generate_content + router_review_content with federated export.
+
+defaults:
+  model: openai/gpt-4o
+
+nodes:
+  - name: prepare
+    type: federated
+    tool_binding: export_product_for_enrichment
+    config:
+      output_mode: direct
+
+  - name: enrich
+    type: platform
+    tool_binding: router_generate_content
+    config:
+      output_mode: direct
+      input_key: product_context
+      output_key: enriched_content
+      response_format: json
+
+  - name: review
+    type: platform
+    tool_binding: router_review_content
+    config:
+      output_mode: direct
+      input_key: enriched_content
+      output_key: reviewed_content
+      strict_mode: true
+
+edges:
+  - from: __start__
+    to: prepare
+  - from: prepare
+    to: enrich
+  - from: enrich
+    to: review
+  - from: review
+    to: __end__
+
+config:
+  max_retries: 1
+  timeout: 180

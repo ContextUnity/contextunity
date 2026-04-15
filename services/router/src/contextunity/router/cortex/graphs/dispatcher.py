@@ -85,6 +85,11 @@ def build_graph(graph_name: str | None = None):
     builtin_graphs: dict[str, Callable[[], object]] = {
         "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
         "sql_analytics": lambda: build_from_template("retrieval_augmented"),
+        # Domain templates (compose universal router_* platform tools)
+        "gardener": lambda: build_from_template("gardener"),
+        "enricher": lambda: build_from_template("enricher"),
+        "news_pipeline": lambda: build_from_template("news_pipeline"),
+        # Imperative graphs (stay until domain migration — Commerce/News Engine Plans)
         "commerce": build_commerce_graph,
         "dispatcher": build_dispatcher_graph,
         "matcher": create_rlm_bulk_matcher_subgraph,

@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 🚧 In Progress (Phase 1-4 done, Phase 5 next)
+**Status**: 🚧 In Progress (Phase 1-5b done, Phase 5c+6 next)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -862,10 +862,11 @@ This plan is the **single blocker** for all downstream migrations:
 | **Phase 1-3** | Extensions (commerce, news_engine) can define graphs as manifest `template: custom` |
 | **Phase 4** | Template system (loader, override merge, prompt resolver) — base infrastructure for YAML graphs |
 | **Phase 5** | Internal graphs (RAG, sql_analytics) become `router_*` platform tools + YAML templates. Node business logic preserved, graph wiring replaced |
-| **Phase 5b** | Extensions (commerce, news_engine) migrate to `router_*` platform tools. Same adapter pattern as Phase 5 |
+| **Phase 5b** ✅ | 6 universal `router_*` content tools (classify, generate_content, review_content, filter_content, plan_content, match_semantic) + 3 domain YAML templates (gardener, enricher, news_pipeline). Tools have zero domain imports — pure LLM capabilities reusable by any project. |
+| **Phase 5c** | Domain internal refactoring: commerce/news_engine node implementations delegate LLM calls to universal platform tools. `elif template ==` branches removed from registration.py. Done together with extension migration. |
 | **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects combine data sources in one pipeline |
 
-**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b migrates extensions. Phase 6 is the architectural end-state.
+**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b provides universal content tools + domain templates. Phase 5c migrates extension internals. Phase 6 is the architectural end-state.
 
 ### Security Enforcement (mandatory, all phases)
 
