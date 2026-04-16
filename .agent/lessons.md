@@ -150,3 +150,17 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Rule**: Shared infrastructure (error wrapping, config injection) must live ONCE in `_base.py`'s `make_platform_executor()`. Tool files contain only: business logic + frozen config class. Registration is declarative in `__init__.py`.
 - **Anti-pattern**: "Each file has its own executor" → identical try/except blocks × 12 files.
 - **Correct pattern**: Generic factory creates executors; non-standard tools provide a slim `platform_execute(state) → dict` adapter.
+
+### [LOGIC] Test mocks must mirror production data structures exactly
+- **Date**: 2026-04-16
+- **Context**: `test_execute_node.py` stored `GraphEntry` objects in `_project_graphs`, but production stores `dict[str, str]` (graph_key → resolved name). Tests passed while production would crash with `AttributeError` on `.router_callbacks`.
+- **Rule**: Test fixtures must replicate the exact data types stored by production code. If registration stores strings, tests must store strings. Separate data concerns (`_project_router_callbacks`) must be tested independently.
+- **Anti-pattern**: Storing rich objects in test mocks when production stores primitives — masks runtime crashes.
+- **Affected**: `test_execute_node.py`, `node.py`, `registration.py`
+
+### [ARCH] Validated Pydantic fields must be persisted if consumed downstream
+- **Date**: 2026-04-16
+- **Context**: `GraphEntry.router_callbacks` was validated during `RegisterManifest` but never stored. `ExecuteNode` tried to access it at runtime → crash. The field existed in the schema but vanished after registration.
+- **Rule**: If a Pydantic model field is consumed by any downstream RPC (not just the validating one), it MUST be persisted in a lookup structure during registration. Use separate `_project_*` dicts for orthogonal concerns rather than overloading existing ones.
+- **Affected**: `registration.py` → `_project_router_callbacks`, `node.py` → `_extract_graph_key()`
+
