@@ -241,7 +241,7 @@ graph TD
 | **5e** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation, locale violations removed |
 | **6** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template |
 | **7** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) |
-| **8** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, ExecuteNode security) |
+| **8** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools) |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven (depends on 5d Stage 3 + 8) |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
 | **∥** | [Security Overlay](./done/high_security_mitigation.md) | Parallel: prompt injection, rate limits |
@@ -251,17 +251,17 @@ graph TD
 
 ## 4. Current State & Immediate Tasks
 
-Phase 1–5e and Phase 7–8 complete (2026-04-16). Phase 5d Stage 1-2 complete. Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, RLM platform tool, 5 domain YAML templates, platform tools restructuring, multi-graph map manifests, direct node execution security (M2.8), and comprehensive documentation are all production-ready. 565 unit tests passing.
+Phase 1–5e and Phase 7 complete (2026-04-16). Phase 5d Stage 1-2 complete. Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, RLM platform tool, 5 domain YAML templates, platform tools restructuring (self-contained files, locale violations removed, `_impl/` deleted), comprehensive documentation, and wiring cleanup all production-ready. 517 unit tests passing.
 
 **Next** (ordered by priority):
-- **EXT Phase 0**: Consumer projects (Commerce, News Engine, RAG Gateway) update SDK connection layer to multi-graph manifest structures.
-- **Phase 5d Stage 3**: Commerce matcher delegation to `router_rlm_process` via router graph compiler.
+- **Phase 8**: Multi-graph manifest (`router.graph` map). Required by commerce (5 graphs) and news_engine (2 graphs). **Critical path — unlocks all extension migrations.**
+- **Phase 5d Stage 3**: Commerce matcher delegation to `router_rlm_process`. Blocked by Phase 8.
 - **Phase 6**: Unified `retrieval_augmented` template (independent track).
 
 **Completed cleanup** (pre-Phase 1):
 - [x] Fix broken imports in Router core (remove dead references to moved code)
 - [x] Move `language_tool` to `contextunity.router.modules.text` (shared utility)
-- [ ] Remove hardcoded `elif template ==` blocks from `registration.py` → Phase 5.10
+- [x] Remove hardcoded `elif template ==` blocks from `registration.py` → Phase 5.10
 
 ---
 

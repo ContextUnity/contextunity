@@ -1,5 +1,5 @@
 # BIMRI — Brief Interaction Memory & Retrieval Intelligence
-**Session Count**: 6 | **Last Updated**: 2026-04-16 | **Est. Tokens**: ~7.0k
+**Session Count**: 8 | **Last Updated**: 2026-04-16 | **Est. Tokens**: ~7.8k
 
 ---
 
@@ -27,6 +27,7 @@
 - Timeouts: always bounded with `Field(ge=1, le=MAX)`.
 - `except Exception` only acceptable when re-wrapping into typed `ContextUnityError` subclass.
 - Error messages to callers: NEVER include `str(e)` — sanitize to generic indicators.
+- Execution payloads: `extra="forbid"` on ALL payloads (registration AND execution).
 
 ### C4. User Preferences
 - Prefers Ukrainian for architectural discussions.
@@ -84,16 +85,16 @@ Key decisions locked:
 - Token scope: flat `router:execute` (per-node attenuation via `make_secure_node()`)
 
 ### [IMPORTANCE:4] [2026-04-15] [router, compiler, phase5, platform-tools] [W:4.0]
-**Phase 5 steps 5.1–5.4 GREEN** — Router platform tools registered:
+**Phase 5 steps 5.1-5.4 GREEN** — Router platform tools registered:
 - `router_` added to `_KNOWN_PREFIXES` in `platform_registry.py`
 - `platform_tools/router.py`: 8 Pydantic configs (frozen+forbid+bounded) + 8 async adapters
-- Adapter pattern: `(state, config) → inject config → call original node_fn(state) → dict`
-- 14 RED tests written by prior session → all 14 GREEN. 418 total, 0 fail
+- Adapter pattern: `(state, config) -> inject config -> call original node_fn(state) -> dict`
+- 14 RED tests written by prior session -> all 14 GREEN. 418 total, 0 fail
 - Security: `router:execute` scope on all; `brain:read` on `router_retrieve`; no bare except; PlatformServiceError wrapping
 
 ### [IMPORTANCE:4] [2026-04-15] [router, compiler, phase5b, templates, tech-debt] [W:4.0]
 **Phase 5.B COMPLETE** — Template migration + tech debt resolved:
-- **Tech debt fixed**: stdlib `logging` → `get_contextunit_logger` in 5 platform_tools files (brain, shield, worker, zero, language)
+- **Tech debt fixed**: stdlib `logging` -> `get_contextunit_logger` in 5 platform_tools files (brain, shield, worker, zero, language)
 - `rag_retrieval.yaml` v2.0: 8 nodes all `type: platform` + `output_mode: direct`
 - `sql_analytics.yaml` v1.0: 4 nodes (`router_sql_plan/execute/verify/visualize`)
 - `platform_tools/router_sql.py`: 4 Pydantic configs + 4 async adapters
@@ -105,11 +106,27 @@ Key decisions locked:
 ### [IMPORTANCE:4] [2026-04-16] [router, compiler, phase6, rag] [W:4.0]
 **Phase 6 COMPLETE** — Unified RAG Pipeline & Multi-Graph Architecture:
 - Fan-out Compiler: langgraph `Send()` support for parallel data sources (`selected_sources`)
-- Synthesizer node: platform tool to merge map-reduce outputs 
+- Synthesizer node: platform tool to merge map-reduce outputs
 - Manifest Maps: `graph` object in `contextunity.project.yaml` migrated to nested dict for multi-graph routing (traverse, pinkpony, commerce)
 - Deprecation Aliases: `rag_retrieval` & `sql_analytics` transparently expand to `retrieval_augmented`
 - Web Search: Removed obsolete `rag_and_web` intent; extracted native `web` DataSourceDefinition and `router_web_search` platform tool
 - Graph verification stringency handled; 43 pipeline tests pass.
+
+### [IMPORTANCE:5] [2026-04-16] [router, audit, security, bugs] [W:5.0]
+**Deep Audit — 3 CRITICAL bugs fixed, 2 HIGH cleanups, 1 MEDIUM hardening:**
+- **C1+C2 FIX**: `ExecuteNode` had broken graph lookup (resolved name vs graph key mismatch) AND `.router_callbacks` accessed on plain string. Fixed with `_extract_graph_key()` helper + new `_project_router_callbacks` dict stored during `RegisterManifest`.
+- **C3 FIX**: Test `test_execute_node.py` stored `GraphEntry` objects instead of production `dict[str, str]` — masked runtime crash. Tests now mirror production data flow.
+- **H1 FIX**: Bare `ValueError`/`PermissionError` in `ExecuteNode` replaced with typed `ConfigurationError`/`SecurityError`.
+- **H2 FIX**: Dead `_ensure_builtin_graphs_loaded()` referencing deleted `commerce.graph` modules removed.
+- **M2 FIX**: `extra="forbid"` added to `ExecuteDispatcherPayload`, `ExecuteAgentPayload`, `ExecuteNodePayload`.
+- 565 tests GREEN (+1 new fail-closed callback test). Lint clean.
+
+### [IMPORTANCE:4] [2026-04-16] [commerce, compiler, security] [W:4.0]
+**Commerce Matcher RLM Delegation & Security COMPLETE**:
+- Refactored `RLMBulkMatcher` to delegate execution to `router_rlm_process` via `RouterClient.execute_node`.
+- **SPOT Enforced**: Security hardened by replacing string `tenant_id` with `mint_client_token()`. Stripped raw IDs from graph state payloads, forcing strict verification.
+- Fixed manifest schema validation: added `ManifestFederatedToolBinding` mapping to `RouterGraph` in core models.
+- 11 RED tests implemented and passed for SPOT compliance and capability validation.
 
 ---
 
@@ -126,15 +143,10 @@ Registration of graphs/configs: always compile eagerly, only swap to registry on
 PII scanning, rate limiting, audit logging belong inside executors, not as graph nodes.
 
 ### P4. TDD for compiler [ESTABLISHED, 6+]
-RED→GREEN→REFACTOR for all compiler modules. 512 tests prove the pattern works.
+RED->GREEN->REFACTOR for all compiler modules. 565 tests prove the pattern works.
 
 ### P5. Domain nodes = platform tools [ESTABLISHED, 6+]
-All domain node implementations (RAG, SQL, news, commerce) are `router_*` platform tools. Node logic preserved in `.py` files. YAML composes them into pipelines. Adapter pattern proven: `(state, config) → inject → delegate → dict`. `output_mode: direct` enables state passthrough. Self-hosted prefixes skip service validation.
+All domain node implementations (RAG, SQL, news, commerce) are `router_*` platform tools. Node logic preserved in `.py` files. YAML composes them into pipelines. Adapter pattern proven: `(state, config) -> inject -> delegate -> dict`. `output_mode: direct` enables state passthrough. Self-hosted prefixes skip service validation.
 
-### [IMPORTANCE:4] [2026-04-16] [router, commerce, security, hardening] [W:4.0]
-Phase 3 completed + Graph Data Sources Architecture.
-- Migrated Commerce 'apps.py' imperative tools/secrets logic to declarative 'contextunity.project.yaml'.
-- Used native SDK 'ProjectBootstrapConfig' and 'fallback_model_secret_refs' mapping to secure custom model vars directly to Shield.
-- Cleaned up Router Pydantic typing for Data Sources resolution.
-- Completed ExecuteNode mapping with custom BrainEvent node-dispatch hooks.
-- 564 unit tests executed successfully, ~5sec run time. Walkthrough artifact generated.
+### P6. Test fixtures must mirror production types [EMERGING, 1]
+Test mocks storing rich objects (GraphEntry) when production stores primitives (str) masks runtime crashes. Always replicate exact data types from the registration/storage code path.
