@@ -154,3 +154,240 @@ async def test_federated_node_non_timeout_error():
         assert exc.value.details.get("node_name") == "broken_tool"
         # Must NOT be FederatedToolTimeout
         assert not isinstance(exc.value, FederatedToolTimeout)
+
+
+# ============================================================================
+# Phase 1.4: AG-UI BrainEvent emission tests
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_platform_executor_emits_tool_start_event():
+    """Platform executor must emit tool_start BrainEvent before execution."""
+    node_spec = {
+        "name": "search_brain",
+        "type": "platform",
+        "tool_binding": "brain_search",
+        "config": {},
+    }
+
+    mock_registry = MagicMock()
+    mock_registration = MagicMock()
+    mock_registration.executor = AsyncMock(return_value={"results": []})
+    mock_registry.get.return_value = mock_registration
+    mock_registry.validate_config.return_value = {}
+
+    dispatched_events = []
+
+    def capture_event(name, data):
+        dispatched_events.append((name, data))
+
+    with (
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.platform._get_platform_registry",
+            return_value=mock_registry,
+        ),
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.platform.dispatch_custom_event",
+            side_effect=capture_event,
+        ),
+    ):
+        executor = make_platform_node(node_spec, {})
+        await executor(_make_state())
+
+    tool_start_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_start"]
+    assert len(tool_start_events) == 1, f"Expected 1 tool_start event, got {len(tool_start_events)}"
+    assert tool_start_events[0][1]["event"].node == "search_brain"
+
+
+@pytest.mark.asyncio
+async def test_platform_executor_emits_tool_end_event():
+    """Platform executor must emit tool_end BrainEvent after successful execution."""
+    node_spec = {
+        "name": "search_brain",
+        "type": "platform",
+        "tool_binding": "brain_search",
+        "config": {},
+    }
+
+    mock_registry = MagicMock()
+    mock_registration = MagicMock()
+    mock_registration.executor = AsyncMock(return_value={"results": []})
+    mock_registry.get.return_value = mock_registration
+    mock_registry.validate_config.return_value = {}
+
+    dispatched_events = []
+
+    def capture_event(name, data):
+        dispatched_events.append((name, data))
+
+    with (
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.platform._get_platform_registry",
+            return_value=mock_registry,
+        ),
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.platform.dispatch_custom_event",
+            side_effect=capture_event,
+        ),
+    ):
+        executor = make_platform_node(node_spec, {})
+        await executor(_make_state())
+
+    tool_end_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_end"]
+    assert len(tool_end_events) == 1, f"Expected 1 tool_end event, got {len(tool_end_events)}"
+
+
+@pytest.mark.asyncio
+async def test_platform_executor_emits_tool_error_on_failure():
+    """Platform executor must emit tool_error BrainEvent when execution fails."""
+    node_spec = {
+        "name": "broken_platform",
+        "type": "platform",
+        "tool_binding": "brain_search",
+        "config": {},
+    }
+
+    mock_registry = MagicMock()
+    mock_registration = MagicMock()
+    mock_registration.executor = AsyncMock(
+        side_effect=PlatformServiceError(
+            message="service down", node_name="broken_platform", tool_binding="brain_search"
+        )
+    )
+    mock_registry.get.return_value = mock_registration
+    mock_registry.validate_config.return_value = {}
+
+    dispatched_events = []
+
+    def capture_event(name, data):
+        dispatched_events.append((name, data))
+
+    with (
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.platform._get_platform_registry",
+            return_value=mock_registry,
+        ),
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.platform.dispatch_custom_event",
+            side_effect=capture_event,
+        ),
+    ):
+        executor = make_platform_node(node_spec, {})
+        with pytest.raises(PlatformServiceError):
+            await executor(_make_state())
+
+    tool_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_error"]
+    assert len(tool_error_events) == 1, f"Expected 1 tool_error event, got {len(tool_error_events)}"
+    assert tool_error_events[0][1]["event"].node == "broken_platform"
+
+
+@pytest.mark.asyncio
+async def test_llm_executor_emits_llm_start_event():
+    """LLM executor must emit llm_start BrainEvent with model name before invocation."""
+    node_spec = {
+        "name": "classify",
+        "type": "llm",
+        "model": "gpt-4o",
+        "config": {"state_output_key": "output"},
+    }
+
+    dispatched_events = []
+
+    def capture_event(name, data):
+        dispatched_events.append((name, data))
+
+    with (
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.llm._get_model_registry"
+        ) as mock_get_registry,
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.llm.dispatch_custom_event",
+            side_effect=capture_event,
+        ),
+    ):
+        mock_model = AsyncMock()
+        mock_model.ainvoke.return_value = MagicMock(content="classified")
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+
+    llm_start_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_start"]
+    assert len(llm_start_events) == 1, f"Expected 1 llm_start event, got {len(llm_start_events)}"
+    assert llm_start_events[0][1]["event"].node == "classify"
+    assert llm_start_events[0][1]["event"].data.get("model") == "gpt-4o"
+
+
+@pytest.mark.asyncio
+async def test_llm_executor_emits_llm_end_event():
+    """LLM executor must emit llm_end BrainEvent after successful invocation."""
+    node_spec = {
+        "name": "classify",
+        "type": "llm",
+        "model": "gpt-4o",
+        "config": {"state_output_key": "output"},
+    }
+
+    dispatched_events = []
+
+    def capture_event(name, data):
+        dispatched_events.append((name, data))
+
+    with (
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.llm._get_model_registry"
+        ) as mock_get_registry,
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.llm.dispatch_custom_event",
+            side_effect=capture_event,
+        ),
+    ):
+        mock_model = AsyncMock()
+        mock_model.ainvoke.return_value = MagicMock(content="result")
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+
+    llm_end_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_end"]
+    assert len(llm_end_events) == 1, f"Expected 1 llm_end event, got {len(llm_end_events)}"
+
+
+@pytest.mark.asyncio
+async def test_llm_executor_emits_llm_error_on_failure():
+    """LLM executor must emit llm_error BrainEvent when LLM invocation fails."""
+    from contextunity.core.exceptions import LLMExecutionError
+
+    node_spec = {
+        "name": "broken_llm",
+        "type": "llm",
+        "model": "gpt-4o",
+        "config": {"state_output_key": "output"},
+    }
+
+    dispatched_events = []
+
+    def capture_event(name, data):
+        dispatched_events.append((name, data))
+
+    with (
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.llm._get_model_registry"
+        ) as mock_get_registry,
+        patch(
+            "contextunity.router.cortex.graphs.compiler.node_executors.llm.dispatch_custom_event",
+            side_effect=capture_event,
+        ),
+    ):
+        mock_model = AsyncMock()
+        mock_model.ainvoke.side_effect = Exception("LLM crashed")
+        mock_get_registry.return_value.create_llm.return_value = mock_model
+
+        executor = make_llm_node(node_spec, {})
+        with pytest.raises(LLMExecutionError):
+            await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+
+    llm_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_error"]
+    assert len(llm_error_events) == 1, f"Expected 1 llm_error event, got {len(llm_error_events)}"
+    assert llm_error_events[0][1]["event"].node == "broken_llm"

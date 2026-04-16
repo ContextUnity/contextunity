@@ -59,7 +59,8 @@ class VertexProvider(BaseProvider, IRead, IWrite):
         for d in docs:
             env = ContextUnit(
                 payload={
-                    "content": d,
+                    # RetrievedDoc must be a dict to pass through gRPC cleanly
+                    "content": d.model_dump() if hasattr(d, "model_dump") else d,
                     "metadata": {
                         "source": "vertex",
                         "source_type": getattr(d, "source_type", None),

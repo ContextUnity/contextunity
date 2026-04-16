@@ -12,6 +12,7 @@ class DummyService(RegistrationMixin):
         self._project_graphs = {}
         self._project_configs = {}
         self._stream_secrets = {}
+        self._project_router_callbacks = {}
         from threading import Lock
 
         self._stream_secrets_lock = Lock()

@@ -392,6 +392,7 @@ def register_project(
     project_secret: str | None = None,
     public_key_b64: str | None = None,
     public_key_kid: str | None = None,
+    api_keys: dict[str, str] | None = None,
 ) -> bool:
     """Register a project in the global project registry.
 
@@ -464,6 +465,8 @@ def register_project(
                     value_dict["public_key_b64"] = data["public_key_b64"]
                 if public_key_kid is None and "public_key_kid" in data:
                     value_dict["public_key_kid"] = data["public_key_kid"]
+                if api_keys is None and "api_keys" in data:
+                    value_dict["api_keys"] = data["api_keys"]
             except Exception:
                 pass
 
@@ -473,6 +476,8 @@ def register_project(
             value_dict["public_key_b64"] = public_key_b64
         if public_key_kid is not None:
             value_dict["public_key_kid"] = public_key_kid
+        if api_keys is not None:
+            value_dict["api_keys"] = _encrypt(json.dumps(api_keys))
 
         value = json.dumps(value_dict)
         r.set(key, value)  # No TTL — projects are permanent until deregistered
@@ -569,6 +574,13 @@ def get_project_key(
             result["public_key_b64"] = data["public_key_b64"]
         if "public_key_kid" in data:
             result["public_key_kid"] = data["public_key_kid"]
+        if "api_keys" in data:
+            try:
+                decrypted_api_keys = _decrypt(data["api_keys"])
+                result["api_keys"] = json.loads(decrypted_api_keys) if decrypted_api_keys else {}
+            except Exception as e:
+                logger.warning("Failed to decrypt or parse api_keys for project %s: %s", project_id, e)
+                result["api_keys"] = {}
 
         return result
 

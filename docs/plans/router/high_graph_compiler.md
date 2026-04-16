@@ -539,9 +539,9 @@ pipeline:
 - [x] **1.1** `make_llm_node()` — real LLM call via `model_registry.create_llm()`. Config: model, prompt_ref, response_format, temperature, max_tokens, state_input_key, state_output_key. Token attenuated to `shield:secrets:read:{tenant}/api_keys/{ref}`.
 - [x] **1.2** `make_federated_node()` — real federated tool call via `stream_executor_manager.execute()`. Config: tool_binding, timeout, state_input_key, state_output_key. Token attenuated to `tool:{binding}` with shortened TTL.
 - [x] **1.3** `make_platform_node()` — platform service call. Dispatches to registered platform tool executor based on `tool_binding` prefix (`brain_*`, `shield_*`, `zero_*`, `worker_*`). Token attenuated to the tool's declared scope (e.g. `brain:read` for `brain_search`, `worker:execute` for `worker_start_workflow`). Config: per-tool validated schema.
-- [ ] **1.4** **AG-UI event emission**: All compiled node executors emit standard `BrainEvent` events — `node_start` before execution, `node_end` after. `make_federated_node` additionally emits `tool_start`/`tool_end`/`tool_error`. No new event types — reuse existing event protocol.
-- [ ] **1.5** **Langfuse callback injection**: Compiled graphs receive LangGraph `callbacks` at `invoke()` time via the graph runner. Unified callback injection — no per-graph custom code. Same `get_langfuse_callbacks()` as imperative graphs.
-- [ ] **1.6** **Zero session cleanup**: Graphs with any `pii_masking: true` node register a `finally` cleanup handler that calls `Zero.DestroySession(session_id)`. Executes on both success and failure — prevents PII mapping session leaks.
+- [x] **1.4** **AG-UI event emission**: All compiled node executors emit standard `BrainEvent` events — `node_start`/`node_end` in `secure_node.py` (wraps all nodes); `tool_start`/`tool_end`/`tool_error` in `federated.py` and `platform.py`; `llm_start`/`llm_end`/`llm_error` in `llm.py`. No new event types — reuse existing `BrainEvent` protocol. *(2026-04-16)*
+- [x] **1.5** **Langfuse callback injection**: `agent.py` already passes `config["callbacks"]` to `graph.ainvoke()` and `graph.astream_events()` via `prepare_execution()`. Unified — no per-graph custom code. *(Already implemented)*
+- [x] **1.6** **Zero session cleanup**: `agent.py` (ExecuteAgent + StreamAgent) and `node.py` (ExecuteNode) all have `cleanup_zero_session` in `finally` blocks checking `pii_masking` on project config. *(Already implemented)*
 - [x] **1.7** **Error contracts per node type**: Define typed exception hierarchy — `LLMExecutionError`, `FederatedToolTimeout`, `PlatformServiceError` (all under `ContextUnityError`). All compiled node failures propagate as typed exceptions — never silently swallowed.
 - [x] **1.8** **Security invariant test**: Assert that `build_custom_graph()` with ANY valid manifest always produces nodes wrapped by `make_secure_node()`. No unwrapped node can exist.
 - [x] **1.9** Tests: RED → GREEN for each node type, including token attenuation verification, event emission, and error propagation.
@@ -555,11 +555,11 @@ pipeline:
 - [x] **2.4** Register Zero tools (zero_anonymize, zero_deanonymize, zero_scan_pii, zero_process_prompt).
 - [x] **2.5** Register Worker tools (worker_start_workflow, worker_get_status, worker_execute_code, worker_register_schedules).
 - [x] **2.6** Register `language_tool` — text utilities (local, no gRPC). No token scope required.
-- [ ] **2.7** Implement `Router.ExecuteNode` gRPC endpoint — allows Worker workflows to call back Router for LLM execution (see §2.2). Scope: `router:execute_node`.
-- [ ] **2.8** Implement `router_callbacks` manifest support — workflow definitions can declare which Router node configs they're allowed to invoke.
+- [x] **2.7** Implement `Router.ExecuteNode` gRPC endpoint — allows Worker workflows to call back Router for LLM execution (see §2.2). Scope: `router:execute_node`. *(Fixed in audit session 2026-04-16: broken lookup + bare exceptions → `_extract_graph_key()` + `ConfigurationError`/`SecurityError`)*
+- [x] **2.8** Implement `router_callbacks` manifest support — workflow definitions can declare which Router node configs they're allowed to invoke. *(Fixed in audit: `_project_router_callbacks` dict persisted during `RegisterManifest`, fail-closed authorization in `ExecuteNode`)*
 - [x] **2.9** Config validation at registration time — Pydantic schema enforcement with clear error messages. Fail-closed.
 - [x] **2.10** Tests for each platform tool with config edge cases and token scope verification.
-- [ ] **2.11** **Proto: `Router.ExecuteNode` RPC** — add to `router.proto`. Rebuild stubs.
+- [x] **2.11** **Proto: `Router.ExecuteNode` RPC** — add to `router.proto`. Rebuild stubs. *(Already present in `router.proto:112`)*
 
 **Security DoD (Phase 2)**: ✅ Platform tool configs hardened with `frozen=True`, `extra="forbid"`, `Literal` constraints, regex validation on `key_ref`/`policy_ref`. All 16 models fully hardened.
 
@@ -875,30 +875,18 @@ The BiDi brand loop (`node.py`) becomes a federated tool handler that the consum
 - [x] **5d.10** 7 template tests: loading, node count, node names, tool bindings, federated types, edges, config.
 
 **Stage 3: Commerce Delegation (done together with extension migration)**
-- [ ] **5d.11** Refactor `RLMBulkMatcher.match_all()`: replace `model_registry.create_llm(...)` with `router_rlm_process` platform tool invocation. Deterministic stages (exact, normalized) stay local.
-- [ ] **5d.12** Refactor `rlm_bulk_match_node`: brand-by-brand BiDi loop becomes a federated tool handler registered by commerce consumer.
-- [ ] **5d.13** Commerce manifest gains `rlm_bulk_matcher` graph entry with scoped federated tools:
-  ```yaml
-  graphs:
-    rlm_bulk_matcher:
-      template: "yaml:rlm_bulk_matcher"
-      overrides:
-        defaults:
-          model: rlm/gpt-5-mini
-        nodes:
-          iterate_brands:
-            config:
-              max_timeout: 300
-      federated_tools:
-        export_matcher_brands:
-          handler: "commerce.matcher.export_matcher_brands"
-        run_brand_matching_loop:
-          handler: "commerce.matcher.brand_matching_loop"
-        report_final_stats:
-          handler: "commerce.matcher.report_stats"
-  ```
-- [ ] **5d.14** Backward compat: `create_rlm_bulk_matcher_subgraph()` preserved as entry point, dispatches to template internally.
-- [ ] **5d.15** Integration test: full brand-by-brand matching with mocked BiDi and RLM model.
+- [x] **5d.11** `RLMBulkMatcher.match_all()` already uses `RouterClient.execute_node(graph="rlm_bulk_matcher", node="rlm_process")`. Fixed security bugs: raw `tenant_id` string replaced with `mint_client_token()`, `tenant_id` removed from state payload (SPOT). *(2026-04-16)*
+- [x] **5d.12** Created `node.py` — `rlm_bulk_match_node` is a re-export alias of `handlers.run_brand_matching_loop` (already `@federated_tool` registered). Fixes broken `__init__.py` import. *(2026-04-16)*
+- [x] **5d.13** Commerce manifest has `rlm_bulk_matcher` graph entry (was already partially present). Completed: *(2026-04-16)*
+  - Added `ManifestFederatedToolBinding` model to `core.manifest.models` (avoids cross-layer import)
+  - Added `federated_tools: dict[str, ManifestFederatedToolBinding]` to `RouterGraph` (was `extra="forbid"`, missing field caused `ValidationError`)
+  - Fixed duplicate `secrets` block in commerce manifest (merged into one canonical block)
+  - Manifest now parses cleanly via `ContextUnityProject.model_validate()` with `federated_tools` and `router_callbacks` intact
+  - 4 RED→GREEN tests in `TestRouterGraphFederatedTools`: field acceptance, handler preservation, default empty dict, router_callbacks round-trip
+
+- [x] **5d.14** `create_rlm_bulk_matcher_subgraph()` created in `node.py` — dispatches to `rlm_bulk_matcher` graph via `RouterClient.execute_agent()` with minted token. No `tenant_id` in payload. *(2026-04-16)*
+- [x] **5d.15** 7 TDD tests (RED→GREEN): execute_node delegation, minted token contract, SPOT payload check, node.py importable, ToolRegistry registration, backward-compat entrypoint importable, entrypoint dispatch. Fixed stale `export_unmatched_products` import in handlers.py. *(2026-04-16)*
+
 
 **RLM for other use cases (unlocked by Stage 1)**
 - [ ] **5d.16** (Future) Taxonomy classification template: `bulk_classifier.yaml` using `router_rlm_process` + `RLMContextHandler.prepare_taxonomy_classification_prompt()`.

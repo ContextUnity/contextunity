@@ -20,6 +20,30 @@ from contextunity.router.service.tool_factory import create_tool_from_config
 logger = get_contextunit_logger(__name__)
 
 
+def _validate_graph_id_consistency(graph_key: str, entry_id: str | None) -> None:
+    """Validate that an explicit graph entry id matches its map key.
+
+    Auto-population pattern (v1alpha3): if id is None, the caller sets it from
+    the key. If id is explicitly provided and differs from the key, it is a
+    configuration error — the key IS the id.
+
+    Args:
+        graph_key: The YAML map key (e.g. 'cu-rag').
+        entry_id: The explicit id field value from GraphEntry, or None.
+
+    Raises:
+        ConfigurationError: If entry_id is set and does not match graph_key.
+    """
+    if entry_id is not None and entry_id != graph_key:
+        raise ConfigurationError(
+            message=(
+                f"Graph entry id '{entry_id}' does not match its map key '{graph_key}'. "
+                "The map key is the canonical graph id. Either omit the id field "
+                "(it will be auto-populated) or set it to the same value as the key."
+            )
+        )
+
+
 def _validate_federated_bindings(
     template_name: str,
     federated_tools: dict[str, FederatedToolBinding],
@@ -345,6 +369,11 @@ class RegistrationMixin:
                     raise ConfigurationError(
                         message=f"Invalid graph entry '{graph_key}': {exc}"
                     ) from exc
+
+                # v1alpha3: validate id consistency, then auto-populate from key if absent
+                _validate_graph_id_consistency(graph_key, validated.id)
+                if validated.id is None:
+                    validated = validated.model_copy(update={"id": graph_key})
 
                 graph_config = GraphConfig(
                     name=graph_key,

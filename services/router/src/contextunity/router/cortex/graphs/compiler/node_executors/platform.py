@@ -18,6 +18,9 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import PlatformServiceError
+from langchain_core.callbacks import dispatch_custom_event
+
+from contextunity.router.cortex.events import BrainEvent
 
 logger = get_contextunit_logger(__name__)
 
@@ -75,17 +78,75 @@ def make_platform_node(node_spec: dict, config: dict):
         tool_config_dict = {k: v for k, v in node_config.items() if k not in _ROUTING_KEYS}
         validated_config = registry.validate_config(tool_binding, tool_config_dict)
 
+        # Phase 1.4: Emit tool_start event
+        try:
+            dispatch_custom_event(
+                "brain_event",
+                {
+                    "event": BrainEvent(
+                        type="tool_start",
+                        node=node_name,
+                        data={"tool_binding": tool_binding},
+                    )
+                },
+            )
+        except RuntimeError:
+            pass
+
         # 4. Execute tool
         try:
             result = await registration.executor(state, validated_config)
         except PlatformServiceError:
+            # Phase 1.4: Emit tool_error event
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_error",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "error": "platform_service_error"},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise
         except Exception as e:
+            # Phase 1.4: Emit tool_error event
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_error",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "error": "unexpected_error"},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise PlatformServiceError(
                 message=(f"Platform tool '{tool_binding}' execution failed on node '{node_name}'"),
                 node_name=node_name,
                 tool_binding=tool_binding,
             ) from e
+
+        # Phase 1.4: Emit tool_end event
+        try:
+            dispatch_custom_event(
+                "brain_event",
+                {
+                    "event": BrainEvent(
+                        type="tool_end",
+                        node=node_name,
+                        data={"tool_binding": tool_binding},
+                    )
+                },
+            )
+        except RuntimeError:
+            pass
 
         # 5. Route output — direct mode for router_* tools (state field updates),
         #    wrapped mode (default) for brain/shield/worker/zero tools.

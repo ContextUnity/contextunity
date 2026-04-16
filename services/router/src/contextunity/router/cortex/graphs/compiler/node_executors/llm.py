@@ -10,6 +10,9 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import LLMExecutionError, ModelError
+from langchain_core.callbacks import dispatch_custom_event
+
+from contextunity.router.cortex.events import BrainEvent
 
 logger = get_contextunit_logger(__name__)
 
@@ -74,20 +77,78 @@ def make_llm_node(node_spec: dict, config: dict):
         else:
             messages.append({"role": "user", "content": str(input_data)})
 
+        # Phase 1.4: Emit llm_start event
+        try:
+            dispatch_custom_event(
+                "brain_event",
+                {
+                    "event": BrainEvent(
+                        type="llm_start",
+                        node=node_name,
+                        data={"model": model_name},
+                    )
+                },
+            )
+        except RuntimeError:
+            pass
+
         try:
             response = await llm.ainvoke(messages)
         except ModelError as e:
+            # Phase 1.4: Emit llm_error event
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="llm_error",
+                            node=node_name,
+                            data={"model": model_name, "error": "model_error"},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise LLMExecutionError(
                 message=f"Node '{node_name}' LLM invocation failed",
                 node_name=node_name,
                 model=model_name,
             ) from e
         except Exception as e:
+            # Phase 1.4: Emit llm_error event
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="llm_error",
+                            node=node_name,
+                            data={"model": model_name, "error": "unexpected_error"},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise LLMExecutionError(
                 message=f"Node '{node_name}' unexpected LLM error",
                 node_name=node_name,
                 model=model_name,
             ) from e
+
+        # Phase 1.4: Emit llm_end event
+        try:
+            dispatch_custom_event(
+                "brain_event",
+                {
+                    "event": BrainEvent(
+                        type="llm_end",
+                        node=node_name,
+                        data={"model": model_name},
+                    )
+                },
+            )
+        except RuntimeError:
+            pass
 
         # Extract content from response
         content = getattr(response, "content", str(response))

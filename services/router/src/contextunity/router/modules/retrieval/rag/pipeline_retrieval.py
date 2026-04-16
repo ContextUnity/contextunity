@@ -173,8 +173,7 @@ class RetrievalMixin:
 
         out: list[RetrievedDoc] = []
         async for env in inst.connect():
-            d = getattr(env, "content", None)
-            if isinstance(d, RetrievedDoc):
+            if d := coerce_doc_from_envelope(env):
                 out.append(d)
         return out
 

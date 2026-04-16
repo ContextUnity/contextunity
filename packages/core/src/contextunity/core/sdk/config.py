@@ -142,44 +142,59 @@ class ProjectBootstrapConfig(BaseModel):
         ``{tenant}/api_keys/`` to form the full Shield storage path.
 
         Path convention:
+          - Top-level secrets:                    ``{env_var_name}``
           - Per-node (has ``model_secret_ref``):  ``{node_name}/{env_var_name}``
           - Default model (policy):               ``{provider}/{model}`` (= model key)
           - Fallback models (policy):             ``{provider}/{model}`` (= model key)
         """
-        if not manifest.router or not manifest.router.graph.nodes:
-            return {}
-
         secrets: dict[str, str] = {}
         missing: list[str] = []
 
-        # 1. Per-node secrets: path = {node_name}/model_secret_ref
-        for node in manifest.router.graph.nodes:
-            if not node.model_secret_ref:
-                continue
-            value = os.environ.get(node.model_secret_ref, "")
-            if not value:
-                missing.append(f"{node.model_secret_ref} (node={node.name})")
-            else:
-                secrets[f"{node.name}/model_secret_ref"] = value
+        # 1. Top-level project secrets: path = {key}
+        if manifest.secrets:
+            for group in manifest.secrets:
+                if group.resolver == "env":
+                    for key in group.keys:
+                        value = os.environ.get(key, "")
+                        if not value:
+                            missing.append(f"{key} (group {group.owner})")
+                        else:
+                            secrets[key] = value
 
-        # 2. Default model secret: path = {provider}/{model} (= default_ai_model)
-        policy = manifest.router.policy
-        ai = policy.ai_model_policy if policy else None
-        if ai and ai.default_model_secret_ref:
-            value = os.environ.get(ai.default_model_secret_ref, "")
-            if not value:
-                missing.append(f"{ai.default_model_secret_ref} (policy default)")
-            else:
-                secrets[ai.default_ai_model] = value
+        if manifest.router:
+            # 2. Per-node secrets: path = {graph_name}/{node_name}/model_secret_ref
+            #    router.graph is dict[str, RouterGraph] — iterate all graphs
+            if manifest.router.graph:
+                for graph_name, graph_def in manifest.router.graph.items():
+                    if not graph_def.nodes:
+                        continue
+                    for node in graph_def.nodes:
+                        if not getattr(node, "model_secret_ref", None):
+                            continue
+                        value = os.environ.get(node.model_secret_ref, "")
+                        if not value:
+                            missing.append(f"{node.model_secret_ref} (graph={graph_name}, node={node.name})")
+                        else:
+                            secrets[f"{node.name}/model_secret_ref"] = value
 
-        # 3. Fallback model secrets: path = {provider}/{model} (= fallback_ai_models[i])
-        if ai and ai.fallback_ai_models and ai.fallback_model_secret_refs:
-            for model, ref in zip(ai.fallback_ai_models, ai.fallback_model_secret_refs):
-                value = os.environ.get(ref, "")
+            # 3. Default model secret: path = {provider}/{model} (= default_ai_model)
+            policy = manifest.router.policy
+            ai = policy.ai_model_policy if policy else None
+            if ai and ai.default_model_secret_ref:
+                value = os.environ.get(ai.default_model_secret_ref, "")
                 if not value:
-                    missing.append(f"{ref} (fallback {model})")
+                    missing.append(f"{ai.default_model_secret_ref} (policy default)")
                 else:
-                    secrets[model] = value
+                    secrets[ai.default_ai_model] = value
+
+            # 4. Fallback model secrets: path = {provider}/{model} (= fallback_ai_models[i])
+            if ai and ai.fallback_ai_models and ai.fallback_model_secret_refs:
+                for model, ref in zip(ai.fallback_ai_models, ai.fallback_model_secret_refs):
+                    value = os.environ.get(ref, "")
+                    if not value:
+                        missing.append(f"{ref} (fallback {model})")
+                    else:
+                        secrets[model] = value
 
         if missing:
             logger.warning(

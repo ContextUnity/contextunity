@@ -86,6 +86,27 @@ class RouterEdge(BaseModel):
         return self
 
 
+class ManifestFederatedToolBinding(BaseModel):
+    """Scoped federated tool binding declared in the manifest.
+
+    Mirrors ``FederatedToolBinding`` from the Router service payloads layer
+    but lives in ``core.manifest`` to avoid a cross-layer import dependency.
+    The ``handler`` string is a Python import path or an opaque identifier
+    resolved by the consumer project's BiDi registration.
+
+    Security: ``extra='forbid'`` prevents payload injection through the manifest
+    loading pipeline (YAML → Pydantic → RegisterManifest RPC).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    handler: str = Field(
+        ...,
+        min_length=1,
+        max_length=512,
+        description="Project-side tool handler path or identifier",
+    )
+
+
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str | None = None
@@ -96,6 +117,15 @@ class RouterGraph(BaseModel):
     config: dict | None = None
     router_callbacks: list[str] | None = Field(
         None, description="List of nodes allowed to be executed externally via ExecuteNode RPC"
+    )
+    federated_tools: dict[str, ManifestFederatedToolBinding] = Field(
+        default_factory=dict,
+        description=(
+            "Scoped federated tool handlers bound to this graph. "
+            "Keys are tool_binding names declared in the graph template; "
+            "values identify the project-side handler. "
+            "Validated at RegisterManifest time via _validate_federated_bindings()."
+        ),
     )
 
     @model_validator(mode="after")
@@ -202,6 +232,14 @@ class RouterSection(BaseModel):
     graph: dict[str, RouterGraph]
     tools: list[RouterToolGroup | RouterTool] | None = None
     policy: RouterPolicy
+
+    @model_validator(mode="after")
+    def auto_populate_graph_ids(self) -> Self:
+        """v1alpha3: auto-set RouterGraph.id from its map key if omitted."""
+        for key, graph in self.graph.items():
+            if graph.id is None:
+                self.graph[key] = graph.model_copy(update={"id": key})
+        return self
 
 
 # -----------------------------------------------------------------------------
@@ -389,7 +427,7 @@ class ContextUnityProject(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha1"]
+    apiVersion: Literal["contextunity/v1alpha1", "contextunity/v1alpha3"]
     kind: Literal["ContextUnityProject"]
 
     project: ProjectSection
@@ -487,7 +525,7 @@ class ContextUnityMigrationOverlay(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha1"]
+    apiVersion: Literal["contextunity/v1alpha1", "contextunity/v1alpha3"]
     kind: Literal["ContextUnityMigrationOverlay"]
     target_ref: str
     project: OverlayProject
