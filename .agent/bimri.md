@@ -1,5 +1,5 @@
 # BIMRI — Brief Interaction Memory & Retrieval Intelligence
-**Session Count**: 5 | **Last Updated**: 2026-04-16 | **Est. Tokens**: ~6.5k
+**Session Count**: 6 | **Last Updated**: 2026-04-16 | **Est. Tokens**: ~7.0k
 
 ---
 
@@ -130,3 +130,11 @@ RED→GREEN→REFACTOR for all compiler modules. 512 tests prove the pattern wor
 
 ### P5. Domain nodes = platform tools [ESTABLISHED, 6+]
 All domain node implementations (RAG, SQL, news, commerce) are `router_*` platform tools. Node logic preserved in `.py` files. YAML composes them into pipelines. Adapter pattern proven: `(state, config) → inject → delegate → dict`. `output_mode: direct` enables state passthrough. Self-hosted prefixes skip service validation.
+
+### [IMPORTANCE:4] [2026-04-16] [router, commerce, security, hardening] [W:4.0]
+Phase 3 completed + Graph Data Sources Architecture.
+- Migrated Commerce 'apps.py' imperative tools/secrets logic to declarative 'contextunity.project.yaml'.
+- Used native SDK 'ProjectBootstrapConfig' and 'fallback_model_secret_refs' mapping to secure custom model vars directly to Shield.
+- Cleaned up Router Pydantic typing for Data Sources resolution.
+- Completed ExecuteNode mapping with custom BrainEvent node-dispatch hooks.
+- 564 unit tests executed successfully, ~5sec run time. Walkthrough artifact generated.

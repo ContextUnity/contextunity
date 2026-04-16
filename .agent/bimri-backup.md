@@ -1,5 +1,5 @@
 # BIMRI — Brief Interaction Memory & Retrieval Intelligence
-**Session Count**: 4 | **Last Updated**: 2026-04-15 | **Est. Tokens**: ~6k
+**Session Count**: 5 | **Last Updated**: 2026-04-16 | **Est. Tokens**: ~6.5k
 
 ---
 
@@ -101,6 +101,15 @@ Key decisions locked:
 - `_SELF_HOSTED_PREFIXES` in `validation.py` — `router_`/`language_` skip service dependency check
 - 9 override mechanism tests: model swap, config merge, type escalation blocked, phantom node blocked, unsafe key rejected
 - 448 total tests, 0 failed. 30 new tests this session. Lint clean.
+
+### [IMPORTANCE:4] [2026-04-16] [router, compiler, phase6, rag] [W:4.0]
+**Phase 6 COMPLETE** — Unified RAG Pipeline & Multi-Graph Architecture:
+- Fan-out Compiler: langgraph `Send()` support for parallel data sources (`selected_sources`)
+- Synthesizer node: platform tool to merge map-reduce outputs 
+- Manifest Maps: `graph` object in `contextunity.project.yaml` migrated to nested dict for multi-graph routing (traverse, pinkpony, commerce)
+- Deprecation Aliases: `rag_retrieval` & `sql_analytics` transparently expand to `retrieval_augmented`
+- Web Search: Removed obsolete `rag_and_web` intent; extracted native `web` DataSourceDefinition and `router_web_search` platform tool
+- Graph verification stringency handled; 43 pipeline tests pass.
 
 ---
 
