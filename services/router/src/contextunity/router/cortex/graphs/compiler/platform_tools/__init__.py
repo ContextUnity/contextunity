@@ -28,6 +28,7 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
     # ── RAG pipeline tools (7 generic + 1 custom) ───────────────────
     from contextunity.router.cortex.graphs.compiler.platform_tools import (
         extract,
+        formatter,
         generate,
         ground,
         intent,
@@ -35,6 +36,8 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
         reflect,
         retrieve,
         suggest,
+        synthesizer,
+        web_search,
     )
     from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
         make_platform_executor,
@@ -77,6 +80,24 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
             "router_suggest",
             suggest.generate_search_suggestions,
             suggest.SuggestConfig,
+            ["router:execute"],
+        ),
+        (
+            "router_format_output",
+            formatter.format_output,
+            formatter.FormatterConfig,
+            ["router:execute"],
+        ),
+        (
+            "router_synthesize_results",
+            synthesizer.synthesize_results,
+            synthesizer.SynthesizerConfig,
+            ["router:execute"],
+        ),
+        (
+            "router_web_search",
+            web_search.perform_web_search,
+            web_search.WebSearchConfig,
             ["router:execute"],
         ),
     ]

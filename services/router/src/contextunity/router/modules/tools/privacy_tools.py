@@ -328,6 +328,15 @@ async def apply_persona(prompt: str, persona_name: str, session_id: str = "") ->
 # ============================================================================
 
 
+async def cleanup_zero_session(session_id: str) -> None:
+    """Internal helper to destroy a privacy session."""
+    if _use_rpc():
+        await _grpc_call("DestroySession", {"session_id": session_id})
+    else:
+        service = _get_proxy_service()
+        service.destroy_session(session_id)
+
+
 @tool
 async def destroy_privacy_session(session_id: str) -> str:
     """Destroy a privacy session and wipe all encryption keys from RAM.
@@ -341,13 +350,7 @@ async def destroy_privacy_session(session_id: str) -> str:
     Returns:
         Confirmation message.
     """
-    if _use_rpc():
-        await _grpc_call("DestroySession", {"session_id": session_id})
-        return f"Session '{session_id}' destroyed via gRPC."
-
-    # Local mode
-    service = _get_proxy_service()
-    service.destroy_session(session_id)
+    await cleanup_zero_session(session_id)
     return f"Session '{session_id}' destroyed. All encryption keys wiped from RAM."
 
 

@@ -31,7 +31,7 @@ The graph executes the following steps for each user message:
 
 In short:
 
-- If the intent is **rag_and_web**, we retrieve from **Vertex AI Search** and (optionally) from **Google CSE** (site-limited).
+- If the intent is **rag**, we retrieve from **Vertex AI Search** and (optionally) from **Google CSE** (site-limited).
 - If retrieval yields **zero docs**, we return a **no-results response** generated with a dedicated no-results prompt.
 
 ## Nodes (what each one does)
@@ -42,13 +42,13 @@ In short:
 - Writes:
   - `user_query` (string)
   - `should_retrieve` (bool)
-  - initializes defaults (`intent=rag_and_web`, empty `retrieved_docs`, etc.)
+  - initializes defaults (`intent=rag`, empty `retrieved_docs`, etc.)
 
 ### `detect_intent`
 
 - Uses `gemini-2.0-flash-lite` to classify intent.
 - Possible intents are:
-  - `rag_and_web` - questions requiring retrieval from sources
+  - `rag` - questions requiring retrieval from sources
   - `translate` - translation requests
   - `summarize` - summarization requests
   - `rewrite` - rewriting/editing requests
@@ -103,8 +103,8 @@ What if there’s no match with “top 20 categories”?
 
 This is the conditional router for the graph.
 
-- If `intent!=rag_and_web` -> route directly to `suggest` (then `generate`)
-- If `intent=rag_and_web` and `should_retrieve=True` and we have no docs yet -> route to `retrieve`
+- If `intent!=rag` -> route directly to `suggest` (then `generate`)
+- If `intent=rag` and `should_retrieve=True` and we have no docs yet -> route to `retrieve`
 - Otherwise -> route to `suggest` (then `generate`)
 
 ### `retrieve` (Vertex AI Search + Graph Facts + Reranking)
@@ -131,7 +131,7 @@ Web citations:
 
 ### `suggest`
 
-- Generates optional “search suggestions” (used only for `intent=rag_and_web`).
+- Generates optional “search suggestions” (used only for `intent=rag`).
 
 ### `generate`
 
@@ -139,7 +139,7 @@ Web citations:
 
 Key behaviors:
 
-- If `intent=rag_and_web` and there are **no retrieved docs**, we generate a **no-results response** using an LLM call with suggestions for alternative queries.
+- If `intent=rag` and there are **no retrieved docs**, we generate a **no-results response** using an LLM call with suggestions for alternative queries.
 
 Web sources:
 
@@ -148,7 +148,7 @@ Web sources:
 
 No-results prompt:
 
-- When `intent=rag_and_web` and there are 0 retrieved docs, the brain generates a no-results message using `gemini-2.0-flash-lite`.
+- When `intent=rag` and there are 0 retrieved docs, the brain generates a no-results message using `gemini-2.0-flash-lite`.
 - The prompt template can be overridden by the host via the input state field `no_results_prompt`.
 - Host applications are expected to supply product tone/theme in `no_results_prompt`.
 

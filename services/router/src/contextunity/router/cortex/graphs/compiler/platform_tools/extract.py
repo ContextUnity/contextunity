@@ -33,7 +33,7 @@ def extract_user_query(state: AgentState) -> dict[str, object]:
         "user_language": "",
         "should_retrieve": bool(user_query),
         "search_suggestions": [],
-        "intent": "rag_and_web",
+        "intent": "rag",
         "intent_text": user_query,
         "ignore_history": False,
         "retrieval_queries": [user_query] if user_query else [],

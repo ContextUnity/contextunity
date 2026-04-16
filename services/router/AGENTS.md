@@ -270,6 +270,13 @@ Every compiled node is wrapped via `make_secure_node()`:
 4. Execution with attenuated token
 5. Error boundary — typed `PlatformServiceError`
 
+### Worker Callbacks and ExecuteNode (Isolated Execution)
+Worker processes (like Temporal workflows) running remote jobs can offload single node execution back to Router over gRPC using `ExecuteNode`.
+To prevent executing arbitrary nodes randomly:
+1. Manifests MUST explicitly expose individual safe nodes in the graph's `router_callbacks: ["my_node_name"]` array.
+2. The caller token MUST have `router:execute_node` scope and valid `project_id` bindings.
+3. Node configuration is verified against exact snapshot parameters bound at graph compilation.
+
 ### Config Immutability (Security by Construction)
 All platform tool configs enforce:
 - `frozen=True` — prevents runtime mutation

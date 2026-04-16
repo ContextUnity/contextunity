@@ -537,6 +537,23 @@ Every compiled node is wrapped via `make_secure_node()`:
 4. **Execution** — the node runs with attenuated permissions
 5. **Error boundary** — exceptions are caught and wrapped in typed errors
 
+### Worker Callbacks and ExecuteNode (Isolated Execution)
+
+Worker processes (such as Temporal workflows executing async batch operations) sometimes need to temporarily suspend execution, send a specific node configuration back to Router for contextual LLM processing, and wait for its completion. 
+This is handled via the gRPC endpoint `ExecuteNode`.
+
+To ensure callers cannot blindly execute any node they want out of context, the `ExecuteNode` architecture enforces an explicit allow-list:
+
+1. **Manifest Exposure**: A graph manifest must explicitly define which nodes are safe for standalone invocation by specifying them in the `router_callbacks` list at the graph root level.
+   ```yaml
+   router:
+     graph:
+       gardener:
+         template: yaml:gardener
+         router_callbacks: ["classify"] # Only the 'classify' node can be called directly
+   ```
+2. **Access Security**: The client must supply an attenuated token bearing the `router:execute_node` scope and validating proper `tenant_id` bindings.
+
 ### Config Immutability
 
 Template configs are validated through Pydantic models with:

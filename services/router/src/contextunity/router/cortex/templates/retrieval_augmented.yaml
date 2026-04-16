@@ -17,9 +17,16 @@ defaults:
 config:
   max_retries: 2
   timeout: 120
-  
-  # Default empty sources, typically injected via registration bindings
+
+  # Default: no external data sources. Projects inject via manifest config.
   data_sources: []
+
+  pipeline:
+    memory: false
+    reflection: true
+    verification: true
+    visualization: true
+    suggestions: true
 
 nodes:
   # Base Shared Nodes
@@ -101,6 +108,27 @@ nodes:
     config:
       output_mode: direct
 
+  - name: format_output
+    type: platform
+    tool_binding: router_format_output
+    config:
+      output_mode: direct
+      default_format: auto
+      max_table_rows: 50
+      include_citations: true
+
+  - name: web_search
+    type: platform
+    tool_binding: router_web_search
+    config:
+      output_mode: direct
+
+  - name: synthesizer
+    type: platform
+    tool_binding: router_synthesize_results
+    config:
+      output_mode: direct
+
   - name: no_results
     type: platform
     tool_binding: router_no_results
@@ -118,6 +146,9 @@ edges:
   - from: detect_intent
     condition_key: intent_route
     condition_map:
+      vector: retrieve     # Used by the fan-out compiler logic
+      sql: plan            # Used by the fan-out compiler logic
+      web: web_search      # Used by the fan-out compiler logic
       retrieve: retrieve
       ground: ground
       skip_retrieve: generate
@@ -159,5 +190,16 @@ edges:
   # Terminals
   - from: no_results
     to: __end__
+  - from: web_search
+    condition_key: web_route
+    condition_map:
+      synthesize: synthesizer
+      reflect: reflect
+      format: format_output
+      generate: generate
+  - from: synthesizer
+    to: reflect
   - from: reflect
+    to: format_output
+  - from: format_output
     to: __end__

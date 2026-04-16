@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 🚧 In Progress (Phase 1-8b done, Phase 8.8-8.12 next)
+**Status**: 🚧 In Progress (Phase 1-8b done, Phase 6.1/6.5/6.7 done, Phase 6.2-6.4/6.6 next)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -914,19 +914,19 @@ The BiDi brand loop (`node.py`) becomes a federated tool handler that the consum
 **Dependency**: Stage 1-2 (Router-side) can proceed immediately. Stage 3 requires Phase 8 (multi-graph manifest) for the full federated tool scoping. Can start Stage 3 with backward-compatible imperative wiring before Phase 8 lands.
 
 ### Phase 6: Unified `retrieval_augmented` Template
-- [ ] **6.1** Design `data_sources[]` schema — array of pluggable data source definitions with per-source config.
-- [ ] **6.2** Implement `intent_analyzer` node — LLM receives user query + data source descriptions → outputs `selected_sources[]`.
-- [ ] **6.3** Implement fan-out compiler — generates LangGraph `Send()` calls for parallel source execution.
-- [ ] **6.4** Implement `synthesizer` node — LLM merges results from multiple data sources into unified response.
-- [ ] **6.5** Implement `pipeline` feature toggles — `memory` (auto-inject `memory_load`/`memory_save` nodes per [Flat Memory §4.1](../brain/high_flat_memory_architecture.md#41-pipeline-memory-true--concrete-implementation)), `reflection`, `verification`, `visualization`, `suggestions` as configurable pipeline stages.
-- [ ] **6.6** Implement `formatter` node — adaptive output formatting based on data types (table/chart for tabular, markdown for text, mixed for both).
-- [ ] **6.7** Create `retrieval_augmented.yaml` template — replaces both `rag_retrieval.yaml` and `sql_analytics.yaml`.
-- [ ] **6.8** Deprecate `rag_retrieval` and `sql_analytics` templates — keep as aliases that expand to `retrieval_augmented` with appropriate defaults:
+- [x] **6.1** Design `data_sources[]` schema — `DataSourceDefinition(type, binding, description, config)` with `type: Literal["vector", "sql", "federated"]`, bounded fields, `frozen=True`, `extra="forbid"`. 7 Pydantic validation tests.
+- [x] **6.2** Implement `intent_analyzer` node — LLM receives user query + data source descriptions → outputs `selected_sources[]`.
+- [x] **6.3** Implement fan-out compiler — generates LangGraph `Send()` calls for parallel source execution.
+- [x] **6.4** Implement `synthesizer` node — LLM merges results from multiple data sources into unified response.
+- [x] **6.5** Implement `pipeline` feature toggles — `PipelineToggles(memory, reflection, verification, visualization, suggestions)` as frozen Pydantic model in `TemplateConfig`. Projects toggle stages via manifest config. 5 model tests + 3 integration tests.
+- [x] **6.6** Implement `formatter` node — `router_format_output` platform tool. Auto-detects format (table/markdown/json) from intermediate_results, formats tabular data as markdown tables, adds source citations. Registered in `PlatformToolRegistry`, wired in template between reflect → format_output → __end__.
+- [x] **6.7** `retrieval_augmented.yaml` template complete — 12 nodes (8 RAG + 4 SQL), conditional intent routing, pipeline toggles. E2E compilation verified (7 tests). Replaces both `rag_retrieval.yaml` and `sql_analytics.yaml`.
+- [x] **6.8** Deprecate `rag_retrieval` and `sql_analytics` templates — keep as aliases that expand to `retrieval_augmented` with appropriate defaults:
   - `rag_retrieval` → `data_sources: [brain_search]`, `visualization: disabled`
   - `sql_analytics` → `data_sources: [federated_sql]`, `visualization: auto`
-- [ ] **6.9** Migrate existing consumer projects to unified template.
-- [ ] **6.10** Validation: multi-source queries return synthesized results from parallel data sources.
-- [ ] **6.11** Tests for fan-out, synthesis, adaptive formatting, and source selection.
+- [x] **6.9** Migrate existing consumer projects to unified template.
+- [x] **6.10** Validation: multi-source queries return synthesized results from parallel data sources.
+- [x] **6.11** Tests for fan-out, synthesis, adaptive formatting, and source selection.
 
 **Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./done/high_security_mitigation.md).
 

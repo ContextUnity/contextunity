@@ -96,7 +96,7 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
 
     if not user_query:
         return {
-            "intent": "rag_and_web",
+            "intent": "rag",
             "intent_text": "",
             "user_language": "",
             "ignore_history": False,
@@ -123,11 +123,25 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     from contextunity.router.cortex.prompting import INTENT_DETECTION_PROMPT
 
     taxonomy_context = _build_taxonomy_context()
-    system_prompt = (
-        f"{INTENT_DETECTION_PROMPT}\n\n{taxonomy_context}"
-        if taxonomy_context
-        else INTENT_DETECTION_PROMPT
-    )
+
+    state_config = state.get("config", {})
+    data_sources = state_config.get("data_sources", [])
+    ds_text = ""
+    if data_sources:
+        ds_lines = ["\nDATA SOURCES:"]
+        for ds in data_sources:
+            if isinstance(ds, dict):
+                binding = ds.get("binding", "unknown")
+                ds_type = ds.get("type", "unknown")
+                desc = ds.get("description", "")
+                ds_lines.append(f"- {binding} ({ds_type}): {desc}")
+        ds_text = "\n".join(ds_lines)
+
+    system_prompt = INTENT_DETECTION_PROMPT
+    if taxonomy_context:
+        system_prompt += f"\n\n{taxonomy_context}"
+    if ds_text:
+        system_prompt += f"\n{ds_text}"
 
     with retrieval_span(name="detect_intent", input_data={"query": user_query[:200]}) as span_ctx:
         t0 = time.perf_counter()
@@ -167,11 +181,16 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     retrieval_queries = data.get("retrieval_queries")
     user_language = data.get("user_language")
     taxonomy_concepts_llm = data.get("taxonomy_concepts")
+    selected_sources = data.get("selected_sources")
+
+    if not isinstance(selected_sources, list):
+        selected_sources = []
+    selected_sources = [s for s in selected_sources if isinstance(s, str) and s.strip()]
 
     if isinstance(intent, str):
         intent = intent.lower().strip()
-        if intent in {"rag", "search", "rag_and_web"}:
-            intent = "rag_and_web"
+        if intent in {"rag", "search", "rag_and_web", "web_search", "web"}:
+            intent = "rag"  # Historically rag_and_web, now defaults to rag and relies on selected_sources
         elif intent in {"sql", "analytics", "sql_analytics", "database"}:
             intent = "sql"
         elif intent in {"translate", "translation"}:
@@ -182,9 +201,9 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
             intent = "rewrite"
         elif intent in {"identity", "meta", "about", "self"}:
             intent = "identity"
-    if intent not in {"rag_and_web", "translate", "summarize", "rewrite", "identity", "sql"}:
-        logger.warning("Invalid intent from LLM: %s. Defaulting to rag_and_web.", intent)
-        intent = "rag_and_web"
+    if intent not in {"rag", "translate", "summarize", "rewrite", "identity", "sql"}:
+        logger.warning("Invalid intent from LLM: %s. Defaulting to rag.", intent)
+        intent = "rag"
 
     if not isinstance(ignore_history, bool):
         ignore_history = bool(ignore_history_hint)
@@ -217,7 +236,7 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     # strengthen retrieval queries with deterministic taxonomy concepts.
     # This ensures we don't rely purely on the LLM for domain-term retrieval and
     # helps when the cleaned query is broad but taxonomy concepts are specific.
-    if intent == "rag_and_web" and concepts:
+    if intent == "rag" and concepts:
         if len(rq_out) < 3:
             concept_terms = [c for c in concepts[:3] if isinstance(c, str) and c.strip()]
             concept_query = " ".join(concept_terms).strip()
@@ -228,7 +247,7 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
                     rq_out.append(concept_query)
                     rq_out = rq_out[:3]
 
-    should = bool(cleaned) and intent == "rag_and_web"
+    should = bool(cleaned) and (intent == "rag")
 
     # Compute intent_route for LangGraph branching
     state_config = state.get("config", {})
@@ -236,9 +255,11 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
     has_sql = any(isinstance(ds, dict) and ds.get("type") == "sql" for ds in data_sources)
     has_vector = any(isinstance(ds, dict) and ds.get("type") == "vector" for ds in data_sources)
 
-    if intent == "sql":
+    if selected_sources:
+        intent_route = "selected_sources_fanout"
+    elif intent == "sql":
         intent_route = "sql_analytics" if has_sql else "no_results"
-    elif intent == "rag_and_web":
+    elif intent == "rag":
         # If legacy state or no data_sources given, assume vector RAG by default
         intent_route = "retrieve" if (has_vector or not data_sources) else "no_results"
     else:
@@ -263,6 +284,7 @@ async def detect_intent(state: AgentState) -> dict[str, object]:
         "should_retrieve": should,
         "taxonomy_categories": categories,
         "taxonomy_concepts": concepts,
+        "selected_sources": selected_sources,
     }
 
 

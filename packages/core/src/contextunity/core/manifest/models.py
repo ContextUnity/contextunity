@@ -94,6 +94,9 @@ class RouterGraph(BaseModel):
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
     config: dict | None = None
+    router_callbacks: list[str] | None = Field(
+        None, description="List of nodes allowed to be executed externally via ExecuteNode RPC"
+    )
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:

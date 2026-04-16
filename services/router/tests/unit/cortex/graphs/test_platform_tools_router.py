@@ -409,13 +409,13 @@ class TestRetrievalAugmentedTemplate:
             )
 
     def test_node_count_matches_tools(self):
-        """Template has exactly 12 nodes merging RAG and SQL logic."""
+        """Template has exactly 15 nodes merging RAG, SQL, and formatting."""
         from contextunity.router.cortex.graphs.compiler.template_loader import (
             load_template,
         )
 
         template = load_template("retrieval_augmented")
-        assert len(template.nodes) == 12
+        assert len(template.nodes) == 15
 
     def test_edge_structure_preserved(self):
         """Graph edges define the conditional RAG and SQL pipeline flow."""

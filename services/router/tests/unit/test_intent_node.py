@@ -61,7 +61,7 @@ def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
 
     out = asyncio.run(detect_intent(state))
 
-    assert out["intent"] == "rag_and_web"
+    assert out["intent"] == "rag"
     assert out["intent_text"] == "What is the mastermind principle?"
     assert out["should_retrieve"] is True
     assert out["retrieval_queries"]

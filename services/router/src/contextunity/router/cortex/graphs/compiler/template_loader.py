@@ -122,12 +122,34 @@ class TemplateDefaults(BaseModel, frozen=True):
 
 
 class DataSourceDefinition(BaseModel, frozen=True):
-    """Configuration for an integrated data source."""
+    """Configuration for an integrated data source.
+
+    Each data source maps an intent route to a platform tool binding.
+    The intent_analyzer selects sources based on query analysis.
+    """
 
     model_config = {"extra": "forbid"}
 
-    type: Literal["vector", "sql"]
-    binding: str
+    type: Literal["vector", "sql", "federated", "web"]
+    binding: str = Field(..., min_length=1, max_length=128)
+    description: str = Field("", max_length=512)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class PipelineToggles(BaseModel, frozen=True):
+    """Feature flags for optional pipeline stages.
+
+    Projects enable/disable stages via manifest config.
+    Disabled stages are excluded from the compiled graph.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    memory: bool = Field(default=False, description="Auto-inject memory_load/memory_save nodes")
+    reflection: bool = Field(default=True, description="Enable reflect node for response quality")
+    verification: bool = Field(default=False, description="Enable SQL verify step")
+    visualization: bool = Field(default=False, description="Enable SQL visualize step")
+    suggestions: bool = Field(default=True, description="Enable follow-up suggestions")
 
 
 class TemplateConfig(BaseModel, frozen=True):
@@ -138,6 +160,7 @@ class TemplateConfig(BaseModel, frozen=True):
     max_retries: int = Field(default=0, ge=0, le=10)
     timeout: int = Field(default=60, ge=1, le=600)
     data_sources: list[DataSourceDefinition] = Field(default_factory=list)
+    pipeline: PipelineToggles = Field(default_factory=PipelineToggles)
 
 
 class TemplateDefinition(BaseModel, frozen=True):
@@ -349,6 +372,8 @@ __all__ = [
     "TemplateEdge",
     "TemplateDefaults",
     "TemplateConfig",
+    "DataSourceDefinition",
+    "PipelineToggles",
     "NodeType",
     "ResponseFormat",
     "load_template",

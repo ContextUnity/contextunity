@@ -234,17 +234,18 @@ class TransformStrategy(IntentStrategy):
 
 async def generate_response(state: AgentState) -> dict[str, object]:
     """Generate response using explicit RAG pipeline."""
-    intent = state.get("intent", "rag_and_web")
+    intent = state.get("intent", "rag")
 
     strategies: dict[str, IntentStrategy] = {
-        "rag_and_web": RAGStrategy(),
+        "rag": RAGStrategy(),
+        "web_search": RAGStrategy(),  # Both retrieve external context
         "identity": IdentityStrategy(),
         "translate": TransformStrategy(),
         "summarize": TransformStrategy(),
         "rewrite": TransformStrategy(),
     }
 
-    strategy = strategies.get(intent, strategies["rag_and_web"])
+    strategy = strategies.get(intent, strategies["rag"])
     logger.debug("Generate: intent=%s strategy=%s", intent, type(strategy).__name__)
     pipeline_log("generate.dispatch", intent=intent)
 

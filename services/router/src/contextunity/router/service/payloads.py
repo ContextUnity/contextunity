@@ -108,6 +108,29 @@ class ExecuteAgentPayload(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
 
 
+class ExecuteNodePayload(BaseModel):
+    """Payload for ExecuteNode RPC.
+
+    Execute a single isolated node within a compiled graph.
+    tenant_id is derived from ContextToken.
+
+    Request payload structure:
+    {
+        "graph_name": "retrieval_augmented",
+        "node_name": "router_generate",
+        "state": {"messages": [...]},
+        "config_overrides": {"configurable": {...}}
+    }
+    """
+
+    graph_name: str = Field(..., description="Compiled graph identifier")
+    node_name: str = Field(..., description="Node to execute within the graph")
+    state: dict[str, Any] = Field(..., description="Input state for the node")
+    config_overrides: dict[str, Any] = Field(
+        default_factory=dict, description="Optional per-call config"
+    )
+
+
 class ToolConfig(BaseModel, extra="forbid"):
     """Configuration for a project tool to register in Router.
 
@@ -200,6 +223,9 @@ class GraphEntry(BaseModel, extra="forbid"):
     config: dict[str, Any] = Field(
         default_factory=dict, description="Configuration injected to nodes"
     )
+    router_callbacks: list[str] | None = Field(
+        None, description="Nodes allowed to be called directly"
+    )
     nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
     edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
 
@@ -241,6 +267,8 @@ __all__ = [
     "ExecuteDispatcherPayload",
     "DispatcherResponsePayload",
     "StreamDispatcherEventPayload",
+    "ExecuteAgentPayload",
+    "ExecuteNodePayload",
     "ToolConfig",
     "GraphConfig",
     "GraphEntry",

@@ -131,6 +131,24 @@ class AgentExecutionMixin:
             reset_current_access_token(token_ref)
             reset_provenance_accumulator(accum_ref)
 
+            # Phase 1.6: Destroy Zero Proxy Session if pii_masking was active
+            try:
+                any_pii = False
+                project_cfg = metadata.get("project_config", {})
+                if isinstance(project_cfg, dict):
+                    nodes = project_cfg.get("nodes", {})
+                    if isinstance(nodes, dict):
+                        for n_cfg in nodes.values():
+                            if isinstance(n_cfg, dict) and n_cfg.get("pii_masking"):
+                                any_pii = True
+                                break
+                if any_pii:
+                    from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
+
+                    await cleanup_zero_session(metadata.get("session_id", "default"))
+            except Exception as cleanup_e:
+                logger.warning("Failed to destroy zero session in cleanup: %s", cleanup_e)
+
             # Pass the aggregated inner provenances out to trace logger
             metadata["_inner_provenance"] = final_accum
 
@@ -261,6 +279,20 @@ class AgentExecutionMixin:
                     kind = event.get("event", "")
                     name = event.get("name", "")
 
+                    if kind == "on_custom_event" and name == "brain_event":
+                        brain_event = event.get("data", {}).get("event")
+                        if brain_event:
+                            from dataclasses import asdict
+
+                            yield make_response(
+                                payload=sanitize_for_struct(
+                                    {"event_type": "brain_event", "event": asdict(brain_event)}
+                                ),
+                                trace_id=str(unit.trace_id),
+                                security=unit.security,
+                            )
+                        continue
+
                     if name not in graph_nodes:
                         continue
 
@@ -298,6 +330,24 @@ class AgentExecutionMixin:
         finally:
             reset_current_access_token(token_ref)
             reset_provenance_accumulator(accum_ref)
+
+            # Phase 1.6: Destroy Zero Proxy Session if pii_masking was active
+            try:
+                any_pii = False
+                project_cfg = metadata.get("project_config", {})
+                if isinstance(project_cfg, dict):
+                    nodes = project_cfg.get("nodes", {})
+                    if isinstance(nodes, dict):
+                        for n_cfg in nodes.values():
+                            if isinstance(n_cfg, dict) and n_cfg.get("pii_masking"):
+                                any_pii = True
+                                break
+                if any_pii:
+                    from contextunity.router.modules.tools.privacy_tools import cleanup_zero_session
+
+                    await cleanup_zero_session(metadata.get("session_id", "default"))
+            except Exception as cleanup_e:
+                logger.warning("Failed to destroy zero session in cleanup: %s", cleanup_e)
 
             metadata["_inner_provenance"] = final_accum
 

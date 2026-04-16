@@ -11,6 +11,9 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError
+from langchain_core.callbacks import dispatch_custom_event
+
+from contextunity.router.cortex.events import BrainEvent
 
 logger = get_contextunit_logger(__name__)
 
@@ -62,6 +65,20 @@ def make_federated_node(node_spec: dict, config: dict):
         input_data = state.get(state_input_key, {})
 
         try:
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_start",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "args": input_data},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
+
             result = await asyncio.wait_for(
                 manager.execute(
                     tool_name=tool_binding,
@@ -70,7 +87,32 @@ def make_federated_node(node_spec: dict, config: dict):
                 ),
                 timeout=timeout,
             )
+
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_end", node=node_name, data={"tool_binding": tool_binding}
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
         except asyncio.TimeoutError as e:
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_error",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "error": "timeout"},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise FederatedToolTimeout(
                 message=(
                     f"Node '{node_name}' federated tool '{tool_binding}' "
@@ -81,10 +123,49 @@ def make_federated_node(node_spec: dict, config: dict):
                 timeout_seconds=timeout,
             ) from e
         except FederatedToolTimeout:
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_error",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "error": "timeout"},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise
-        except PlatformServiceError:
+        except PlatformServiceError as e:
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_error",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "error": str(e)},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise
         except Exception as e:
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {
+                        "event": BrainEvent(
+                            type="tool_error",
+                            node=node_name,
+                            data={"tool_binding": tool_binding, "error": str(e)},
+                        )
+                    },
+                )
+            except RuntimeError:
+                pass
             raise PlatformServiceError(
                 message=(f"Node '{node_name}' federated tool '{tool_binding}' execution failed"),
                 node_name=node_name,

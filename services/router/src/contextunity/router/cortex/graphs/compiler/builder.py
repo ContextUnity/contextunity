@@ -53,11 +53,47 @@ class CustomGraphState(TypedDict):
     dynamic: dict[str, Any]
 
 
-def _create_condition(condition_key: str):
-    def _condition_func(state: CustomGraphState) -> str:
+def _create_condition(condition_key: str, cond_map: dict[str, str] | None = None):
+    def _condition_func(state: CustomGraphState) -> Any:
         val = state.get("intermediate_results", {}).get(condition_key)
         if not val:
             val = state.get(condition_key)
+
+        if val == "selected_sources_fanout":
+            from langgraph.types import Send
+
+            selected = state.get("selected_sources") or state.get("intermediate_results", {}).get(
+                "selected_sources", []
+            )
+            config = state.get("config") or state.get("intermediate_results", {}).get("config", {})
+            data_sources = config.get("data_sources", [])
+
+            from contextunity.router.cortex.graphs.compiler.template_loader import (
+                DataSourceDefinition,
+            )
+
+            ds_type_map = {}
+            for ds in data_sources:
+                if isinstance(ds, dict):
+                    try:
+                        validated_ds = DataSourceDefinition.model_validate(ds)
+                        ds_type_map[validated_ds.binding] = validated_ds.type
+                    except Exception as e:
+                        from contextunity.core import get_contextunit_logger
+
+                        get_contextunit_logger(__name__).warning(
+                            "Invalid data source skipped in fan-out: %s | error: %s", ds, e
+                        )
+
+            sends = []
+            for src in selected:
+                ds_type = ds_type_map.get(src, "vector")
+                target_node = cond_map.get(ds_type) if cond_map else None
+                if target_node:
+                    sends.append(Send(target_node, {"__source_binding__": src}))
+
+            return sends if sends else "no_results"
+
         return str(val) if val else "default"
 
     return _condition_func
@@ -210,7 +246,9 @@ def build_custom_graph(
                 else:
                     mapped_cond_map[k] = v
 
-            graph.add_conditional_edges(from_node, _create_condition(cond_key), mapped_cond_map)
+            graph.add_conditional_edges(
+                from_node, _create_condition(cond_key, mapped_cond_map), mapped_cond_map
+            )
         elif to_node:
             if to_node == "__end__":
                 to_node = END
@@ -259,6 +297,25 @@ def build_from_template(
         load_template,
         merge_overrides,
     )
+
+    # Apply deprecation aliases (Phase 6.8)
+    if template_name in ("rag_retrieval", "sql_analytics"):
+        logger.warning(
+            "DEPRECATED: Template '%s' is deprecated. "
+            "It will seamlessly alias to 'retrieval_augmented'. "
+            "Please migrate to 'retrieval_augmented' with data_sources.",
+            template_name,
+        )
+        # Ensure config provides legacy fallback data source
+        config = config or {}
+        inner_config = config.get("config", {})
+        if "data_sources" not in inner_config:
+            if template_name == "rag_retrieval":
+                inner_config["data_sources"] = [{"type": "vector", "binding": "default_vector"}]
+            else:
+                inner_config["data_sources"] = [{"type": "sql", "binding": "default_sql"}]
+            config["config"] = inner_config
+        template_name = "retrieval_augmented"
 
     # Load + validate template
     template = load_template(template_name)
