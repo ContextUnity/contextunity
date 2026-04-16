@@ -326,11 +326,11 @@ services:
   zero: { enabled: true }
 
 router:
+  default_graph: main
   graph:
-    id: contextmed
-    mode: template
-    template: sql_analytics
-    nodes:
+    main:
+      template: sql_analytics
+      nodes:
       - name: planner
         type: llm
         model: openai/gpt-5-mini
@@ -482,9 +482,11 @@ Suggested shape for per-node model + prompt configuration:
 
 ```yaml
 router:
+  default_graph: main
   graph:
-    nodes:
-      - name: planner
+    main:
+      nodes:
+        - name: planner
         type: llm
         model: openai/gpt-5-mini
         model_secret_ref: CU_ROUTER_PLANNER_MODEL_KEY
@@ -2045,11 +2047,11 @@ services:
   zero: { enabled: true }
 
 router:
+  default_graph: main
   graph:
-    id: project-a
-    mode: template
-    template: sql_analytics
-    config_ref: router/sql_analytics.yaml
+    main:
+      template: sql_analytics
+      config_ref: router/sql_analytics.yaml
 
   tools:
     - name: execute_medical_sql
@@ -2113,11 +2115,11 @@ services:
   zero: { enabled: false }
 
 router:
+  default_graph: main
   graph:
-    id: project-b-gardener
-    mode: template
-    template: gardener
-    config_ref: router/gardener.yaml
+    main:
+      template: gardener
+      config_ref: router/gardener.yaml
 
   tools:
     - name: project_b_matcher
@@ -2184,11 +2186,11 @@ services:
   zero: { enabled: false }
 
 router:
+  default_graph: main
   graph:
-    id: news-engine
-    mode: template
-    template: news_engine
-    config_ref: router/news_engine.yaml
+    main:
+      template: news_engine
+      config_ref: router/news_engine.yaml
 
   policy:
     ai_model_policy_ref: router/ai_models.yaml
@@ -2235,11 +2237,11 @@ services:
   zero: { enabled: false }
 
 router:
+  default_graph: main
   graph:
-    id: project-d-assistant
-    mode: template
-    template: tagrai_assistant
-    config_ref: router/tagrai.yaml
+    main:
+      template: tagrai_assistant
+      config_ref: router/tagrai.yaml
 
   policy:
     ai_model_policy_ref: router/ai_models.yaml

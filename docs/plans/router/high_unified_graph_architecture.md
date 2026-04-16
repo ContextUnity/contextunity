@@ -191,7 +191,7 @@ graph TD
     P5d["Phase 5d: RLM Platform Tool<br/>router_rlm_process + rlm_bulk_matcher template"]
     P6["Phase 6: Unified retrieval_augmented<br/>Multi-source fan-out, pluggable data_sources"]
     P7["Phase 7: Documentation<br/>AGENTS.md, README.md, docs/website"]
-    P8["Phase 8: Multi-Graph Manifest<br/>router.graphs map, per-graph federated tools"]
+    P8["Phase 8: Multi-Graph Manifest<br/>router.graph map, per-graph federated tools"]
     EXT["Extension Migration<br/>Commerce → manifest, News Engine → manifest"]
     P9["Phase 9: Autonomous Graph Generation<br/>Meta-planner, task DAG, swarm"]
     S["Security Overlay<br/>(parallel track)"]
@@ -241,7 +241,7 @@ graph TD
 | **5e** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation, locale violations removed |
 | **6** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template |
 | **7** ✅ | [Graph Compiler](./high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) |
-| **8** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graphs` map, per-graph federated tools) |
+| **8** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools) |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven (depends on 5d Stage 3 + 8) |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
 | **∥** | [Security Overlay](./done/high_security_mitigation.md) | Parallel: prompt injection, rate limits |
@@ -251,11 +251,10 @@ graph TD
 
 ## 4. Current State & Immediate Tasks
 
-Phase 1–5c and Phase 7 complete (2026-04-16). Phase 5d Stage 1-2 complete. Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, RLM platform tool, 5 domain YAML templates, node logic relocation, comprehensive documentation, and wiring cleanup all production-ready. 517+ unit tests passing.
+Phase 1–5e and Phase 7 complete (2026-04-16). Phase 5d Stage 1-2 complete. Core node executors, platform tool registry, config resolution, template system, 7 universal content tools, RLM platform tool, 5 domain YAML templates, platform tools restructuring (self-contained files, locale violations removed, `_impl/` deleted), comprehensive documentation, and wiring cleanup all production-ready. 517 unit tests passing.
 
 **Next** (ordered by priority):
-- **Phase 5e**: Platform tools restructuring — fix `"Висновок"` locale violation, make tools generic and self-contained, separate federated/state concerns. Independent of Phase 8.
-- **Phase 8**: Multi-graph manifest (`router.graphs` map). Required by commerce (5 graphs) and news_engine (2 graphs). **Critical path — unlocks all extension migrations.**
+- **Phase 8**: Multi-graph manifest (`router.graph` map). Required by commerce (5 graphs) and news_engine (2 graphs). **Critical path — unlocks all extension migrations.**
 - **Phase 5d Stage 3**: Commerce matcher delegation to `router_rlm_process`. Blocked by Phase 8.
 - **Phase 6**: Unified `retrieval_augmented` template (independent track).
 
@@ -272,9 +271,9 @@ This roadmap is fully aligned with the [Unified Project Manifest](../_platform/d
 
 | Manifest concept | Implementation |
 |:---|:---|
-| `router.graphs.<name>.template` | Compiler resolves template → nodes/edges → StateGraph |
-| `router.graphs.<name>.overrides` | Deep-merge per-node config onto template defaults |
-| `router.graphs.<name>.federated_tools` | Scoped per-graph tool bindings (Phase 8) |
+| `router.graph.<name>.template` | Compiler resolves template → nodes/edges → StateGraph |
+| `router.graph.<name>.overrides` | Deep-merge per-node config onto template defaults |
+| `router.graph.<name>.federated_tools` | Scoped per-graph tool bindings (Phase 8) |
 | `router.graph.nodes[]` / `edges[]` | `template: custom` — project defines full graph topology (backward compat) |
 | `router.tools[*].execution: federated` | `make_federated_node()` → BiDi stream execution (legacy, migrating to per-graph) |
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |

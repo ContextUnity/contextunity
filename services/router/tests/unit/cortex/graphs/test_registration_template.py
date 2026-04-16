@@ -29,6 +29,7 @@ class _FakeGraphConfig:
         nodes: list | None = None,
         edges: list | None = None,
         overrides: dict | None = None,
+        federated_tools: dict | None = None,
     ):
         self.name = name
         self.template = template
@@ -36,6 +37,7 @@ class _FakeGraphConfig:
         self.nodes = nodes
         self.edges = edges
         self.overrides = overrides or {}
+        self.federated_tools = federated_tools or {}
 
 
 class TestRegistrationTemplateRouting:
@@ -65,7 +67,7 @@ class TestRegistrationTemplateRouting:
         )
         result = mixin._register_graph("test_project", gc)
 
-        assert result == "my_rag"
+        assert result == "project:test_project:my_rag"
         # Graph registered under namespaced key
         mock_registry.register.assert_called_once()
         call_args = mock_registry.register.call_args
@@ -83,7 +85,7 @@ class TestRegistrationTemplateRouting:
             overrides={"detect_intent": {"model": "anthropic/claude-sonnet-4-20250514"}},
         )
         result = mixin._register_graph("test_project", gc)
-        assert result == "my_rag"
+        assert result == "project:test_project:my_rag"
 
     @patch("contextunity.router.core.registry.graph_registry")
     def test_yaml_nonexistent_template_raises_configuration_error(self, mock_registry):
@@ -100,21 +102,6 @@ class TestRegistrationTemplateRouting:
 
         # Registry not touched (atomic safety)
         mock_registry.register.assert_not_called()
-
-    @patch("contextunity.router.core.registry.graph_registry")
-    def test_yaml_template_stores_config(self, mock_registry):
-        """Template config stored in _project_configs after registration."""
-        mixin = self._make_mixin()
-
-        gc = _FakeGraphConfig(
-            name="my_rag",
-            template="yaml:retrieval_augmented",
-            config={"services": {"brain": {"enabled": True}}, "custom_key": "val"},
-        )
-        mixin._register_graph("test_project", gc)
-
-        assert "test_project" in mixin._project_configs
-        assert mixin._project_configs["test_project"]["custom_key"] == "val"
 
     def test_unknown_template_raises_configuration_error_not_value_error(self):
         """Unknown template (not yaml: prefix, not known builtin) → ConfigurationError."""

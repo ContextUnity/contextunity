@@ -481,7 +481,7 @@ async def deploy_adapter(adapter: TrainedAdapter, graph_name: str, node_name: st
     manifest = await workshop.read_project_manifest(adapter.tenant_id)
     
     # 2. Find target node in graph
-    graph = manifest.router.graphs[graph_name]
+    graph = manifest.router.graph[graph_name]
     node = next(n for n in graph.nodes if n.name == node_name)
     
     # 3. Update node config

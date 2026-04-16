@@ -14,6 +14,7 @@ from contextunity.core.exceptions import (
 
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
+from contextunity.router.service.payloads import FederatedToolBinding, GraphConfig, GraphEntry
 from contextunity.router.service.tool_factory import create_tool_from_config
 
 logger = get_contextunit_logger(__name__)
@@ -23,6 +24,45 @@ logger = get_contextunit_logger(__name__)
 # Accessed by ModelRegistry.create_llm() as Shield fallback.
 # Dict: project_id → {provider: api_key}
 _project_secrets: dict[str, dict[str, str]] = {}
+
+
+def _validate_federated_bindings(
+    template_name: str,
+    federated_tools: dict[str, FederatedToolBinding],
+) -> None:
+    """Compile-time validation: template's federated nodes must have declared handlers.
+
+    Loads the YAML template, extracts all ``type: federated`` nodes whose
+    ``tool_binding`` does NOT start with ``router_`` (platform tools don't
+    need manifest declarations), and checks each binding exists in the
+    provided ``federated_tools`` dict.
+
+    Raises:
+        ConfigurationError: If any required federated binding is missing.
+    """
+    from contextunity.router.cortex.graphs.compiler.template_loader import load_template
+
+    template = load_template(template_name)
+
+    required_bindings: set[str] = set()
+    for node in template.nodes:
+        if getattr(node, "type", None) == "federated":
+            binding = getattr(node, "tool_binding", None)
+            # Platform tools (router_*) are internal — no manifest entry needed
+            if binding and not binding.startswith("router_"):
+                required_bindings.add(binding)
+
+    declared = set(federated_tools.keys()) if federated_tools else set()
+    missing = required_bindings - declared
+
+    if missing:
+        raise ConfigurationError(
+            message=(
+                f"Template '{template_name}' requires federated tool bindings "
+                f"not declared in manifest: {sorted(missing)}. "
+                f"Declared: {sorted(declared)}."
+            ),
+        )
 
 
 def _extract_registration_token_string(context) -> str:
@@ -234,12 +274,16 @@ class RegistrationMixin:
                 from contextunity.router.service.shield_client import _get_shield_url
 
                 stream_secret = self._stream_secrets.get(project_id)
+                # For Phase 8 backward compatibility, if .get() returns a dict, handle it gracefully
+                graph_entry = self._project_graphs.get(project_id, "")
+                if isinstance(graph_entry, dict):
+                    # In Phase 8, UI uses default graph for display if available
+                    graph_entry = graph_entry.get("default", "")
+
                 return make_response(
                     payload={
                         "registered_tools": self._project_tools.get(project_id, []),
-                        "graph": self._project_graphs.get(project_id, "").replace(
-                            f"project:{project_id}:", ""
-                        ),
+                        "graph": graph_entry.replace(f"project:{project_id}:", ""),
                         "status": "ok",
                         "hash_matched": True,
                         "stream_secret": stream_secret,
@@ -292,24 +336,55 @@ class RegistrationMixin:
 
         self._project_tools[project_id] = registered_tools
 
-        graph_name = None
-        graph_dict = bundle.get("graph")
-        if graph_dict:
-            graph_config = GraphConfig(
-                name=graph_dict["id"],
-                template=graph_dict.get("template", "custom"),
-                nodes=graph_dict.get("nodes", []),
-                edges=graph_dict.get("edges", []),
-                config=graph_dict.get("config", {}),
-            )
-            graph_name = self._register_graph(project_id, graph_config)
+        # ── Register graphs ──
+        # Phase 8: Multi-graph manifest uses bundle.get("graph") map + bundle.get("default_graph")
+        graph_map = bundle.get("graph")
+        default_graph_id = bundle.get("default_graph")
 
-            # Enrich the stored config with manifest-level metadata required for execution (policies, nodes)
-            if project_id not in self._project_configs:
-                self._project_configs[project_id] = {}
-            self._project_configs[project_id]["nodes"] = graph_dict.get("nodes", [])
+        if project_id not in self._project_configs:
+            self._project_configs[project_id] = {}
+
+        graph_name = ""
+
+        if graph_map:
+            # Multi-graph registration
+            registered_graph_map: dict[str, str] = {}
+            for graph_key, raw_entry in graph_map.items():
+                # Validate each entry through Pydantic (extra='forbid' blocks injection)
+                try:
+                    validated = GraphEntry.model_validate(raw_entry)
+                except pydantic.ValidationError as exc:
+                    raise ConfigurationError(
+                        message=f"Invalid graph entry '{graph_key}': {exc}"
+                    ) from exc
+
+                graph_config = GraphConfig(
+                    name=graph_key,
+                    template=validated.template,
+                    overrides=validated.overrides.copy() if validated.overrides else None,
+                    federated_tools=validated.federated_tools or None,
+                    config=validated.config,
+                    nodes=validated.nodes,
+                    edges=validated.edges,
+                )
+                g_name = self._register_graph(project_id, graph_config)
+                registered_graph_map[graph_key] = g_name
+
+            if default_graph_id and default_graph_id in registered_graph_map:
+                registered_graph_map["default"] = registered_graph_map[default_graph_id]
+
+            self._project_graphs[project_id] = registered_graph_map
+
+            # Enrich configs for policy usage later
             self._project_configs[project_id]["policy"] = bundle.get("policy", {})
             self._project_configs[project_id]["tools"] = bundle.get("tools", [])
+
+            graph_name = registered_graph_map.get("default", "")
+
+        else:
+            raise ConfigurationError(
+                message="RegisterManifest bundle missing 'graph' dictionary (must be a map of graph entries)."
+            )
 
         await self._persist_registration(project_id, bundle)
 
@@ -330,7 +405,7 @@ class RegistrationMixin:
 
         response_payload = {
             "registered_tools": registered_tools,
-            "graph": graph_name,
+            "graph": graph_name.replace(f"project:{project_id}:", ""),
             "status": "ok",
             "hash_matched": False,
             "stream_secret": stream_secret,
@@ -343,7 +418,7 @@ class RegistrationMixin:
             security=unit.security,
         )
 
-    def _register_graph(self, project_id: str, graph_config: object) -> str:
+    def _register_graph(self, project_id: str, graph_config: GraphConfig) -> str:
         """Register a graph from config.
 
         v1alpha runtime supports template-based graphs only.
@@ -364,6 +439,12 @@ class RegistrationMixin:
             if template.startswith("yaml:"):
                 yaml_template_name = template[5:]  # strip "yaml:" prefix
                 overrides = getattr(graph_config, "overrides", None) or {}
+
+                # Phase 8.8: Validate federated tool bindings before compilation
+                _validate_federated_bindings(
+                    template_name=yaml_template_name,
+                    federated_tools=graph_config.federated_tools or {},
+                )
 
                 # Atomic hot-reload: compile first, swap on success.
                 # If compilation fails, the existing graph stays untouched.
@@ -390,10 +471,9 @@ class RegistrationMixin:
                 def builder(_compiled=compiled_graph):
                     return _compiled
 
+                from contextunity.router.core.registry import graph_registry
+
                 graph_registry.register(name, builder, overwrite=True)
-                self._project_graphs[project_id] = name
-                if isinstance(config, dict):
-                    self._project_configs[project_id] = config
 
                 logger.info(
                     "Registered yaml template graph '%s' (template=%s) for project '%s' (atomic)",
@@ -401,12 +481,11 @@ class RegistrationMixin:
                     yaml_template_name,
                     project_id,
                 )
-                return original_name
+                return name
 
             # ── Phase 5c: YAML-first resolution for template aliases ──
-            # Templates that have been migrated to YAML compile through
-            # build_from_template() with atomic safety. Imperative builders
-            # stay for domains not yet migrated (gardener, news_engine).
+            # Templates migrated to YAML compile through
+            # build_from_template() with atomic safety.
             _yaml_template_aliases: dict[str, str] = {
                 "rag_retrieval": "retrieval_augmented",
                 "sql_analytics": "retrieval_augmented",
@@ -418,6 +497,12 @@ class RegistrationMixin:
             if template in _yaml_template_aliases:
                 yaml_name = _yaml_template_aliases[template]
                 overrides = getattr(graph_config, "overrides", None) or {}
+
+                # Phase 8.8: Validate federated tool bindings before compilation
+                _validate_federated_bindings(
+                    template_name=yaml_name,
+                    federated_tools=graph_config.federated_tools or {},
+                )
 
                 try:
                     from contextunity.router.cortex.graphs.compiler.builder import (
@@ -442,10 +527,9 @@ class RegistrationMixin:
                 def builder(_compiled=compiled_graph):
                     return _compiled
 
+                from contextunity.router.core.registry import graph_registry
+
                 graph_registry.register(name, builder, overwrite=True)
-                self._project_graphs[project_id] = name
-                if isinstance(config, dict):
-                    self._project_configs[project_id] = config
 
                 logger.info(
                     "Registered yaml graph '%s' (template=%s→%s) for project '%s' (atomic)",
@@ -454,49 +538,32 @@ class RegistrationMixin:
                     yaml_name,
                     project_id,
                 )
-                return original_name
+                return name
 
-            elif template == "gardener":
-                from contextunity.router.cortex.graphs.commerce.gardener.graph import (
-                    build_gardener_graph,
-                )
-
-                def builder(_config=config):
-                    return build_gardener_graph(_config)
             elif template == "dispatcher":
                 from contextunity.router.cortex.graphs.dispatcher_agent import (
                     build_dispatcher_graph,
                 )
 
                 builder = build_dispatcher_graph
-            elif template == "news_engine":
-                from contextunity.router.cortex.graphs.news_engine.graph import (
-                    build_news_engine_graph,
-                )
-
-                builder = build_news_engine_graph
             else:
                 raise ConfigurationError(
                     message=(
                         f"Unknown graph template: '{template}'. "
-                        f"Available built-in: {sorted(_yaml_template_aliases)}, "
-                        f"gardener, dispatcher, news_engine. "
+                        f"Available built-in: {sorted(_yaml_template_aliases)}, dispatcher. "
                         f"For YAML templates use 'yaml:<template_name>' prefix."
                     ),
                 )
 
             # Prevent overwriting since it's already properly namespaced and deregistered first
             graph_registry.register(name, builder, overwrite=True)
-            self._project_graphs[project_id] = name
-            if isinstance(config, dict):
-                self._project_configs[project_id] = config
             logger.info(
                 "Registered graph '%s' (template=%s) for project '%s'",
                 name,
                 template,
                 project_id,
             )
-            return original_name
+            return name
 
         elif graph_config.template == "custom":
             name = f"project:{project_id}:{graph_config.name}"
@@ -510,7 +577,7 @@ class RegistrationMixin:
                 )
 
                 compiled_graph = build_custom_graph(
-                    graph_config.nodes, graph_config.edges, graph_config.config
+                    graph_config.nodes or [], graph_config.edges or [], graph_config.config
                 )
             except (GraphBuilderError, SecurityError):
                 logger.exception(
@@ -528,12 +595,9 @@ class RegistrationMixin:
             from contextunity.router.core.registry import graph_registry
 
             graph_registry.register(name, builder, overwrite=True)
-            self._project_graphs[project_id] = name
-            if isinstance(graph_config.config, dict):
-                self._project_configs[project_id] = graph_config.config
 
             logger.info("Registered custom graph '%s' for project '%s' (atomic)", name, project_id)
-            return graph_config.name
+            return name
 
         else:
             raise ConfigurationError(
@@ -551,10 +615,20 @@ class RegistrationMixin:
             if deregister_tool(name):
                 deregistered.append(name)
 
-        graph_name = self._project_graphs.pop(project_id, None)
-        if graph_name:
-            logger.info("Deregistered graph '%s' (project '%s')", graph_name, project_id)
-            deregistered.append(f"graph:{graph_name}")
+        graph_entry = self._project_graphs.pop(project_id, None)
+        if graph_entry:
+            if not isinstance(graph_entry, dict):
+                raise ConfigurationError(
+                    message=f"Corrupted graph registry for project '{project_id}': expected dict, got {type(graph_entry).__name__}"
+                )
+            from contextunity.router.core.registry import graph_registry
+
+            # Multi-graph deregistration (dict[str, str])
+            unique_graphs = set(val for key, val in graph_entry.items() if key != "default")
+            for item in unique_graphs:
+                graph_registry.unregister(item)
+                logger.info("Deregistered graph '%s' (project '%s')", item, project_id)
+                deregistered.append(f"graph:{item}")
 
         return deregistered
 

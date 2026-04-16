@@ -124,7 +124,8 @@ Per-node model  →  Graph defaults.model  →  CU_ROUTER_DEFAULT_LLM
 Example — different models per graph, different models per node:
 
 ```yaml
-graphs:
+default_graph: gardener
+graph:
   gardener:
     template: "yaml:gardener"
     overrides:

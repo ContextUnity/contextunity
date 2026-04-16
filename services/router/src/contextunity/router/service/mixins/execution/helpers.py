@@ -6,6 +6,7 @@ import dataclasses
 from typing import Any
 
 from contextunity.core import ContextToken, get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.core.registry import graph_registry
 from contextunity.router.modules.observability import (
@@ -102,23 +103,38 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
         _ensure_builtin_graphs_loaded()
 
     if not graph_registry.has(graph_name):
-        mapped_name = project_graphs.get(tenant_id)
-        if mapped_name and mapped_name == graph_name:
-            pass
-        elif project_graph := project_graphs.get(graph_name):
-            graph_name = project_graph
+        # ── Phase 8 Multi-Graph resolution ──
+        # If graph_name has logic (e.g. "{project_id}:{graph_name}")
+        # We need to map the provided graph_name string to parts.
+        parts = graph_name.split(":", 1) if graph_name else [graph_name]
+        project_id = parts[0]
+
+        graph_entry = project_graphs.get(project_id)
+        if not graph_entry:
+            raise ConfigurationError(
+                message=f"No graph registered for agent '{graph_name}' (Tenant: {tenant_id})",
+            )
+
+        if len(parts) > 1:
+            # Explicit sub-graph requested (e.g. "my_project:gardener")
+            sub_graph = parts[1]
+            graph_name = graph_entry.get(sub_graph)
+            if not graph_name:
+                raise ConfigurationError(
+                    message=f"Graph '{sub_graph}' not registered in multi-graph map for '{project_id}'",
+                )
         else:
-            if not graph_registry.has(graph_name):
-                default_graph = project_graphs.get(tenant_id)
-                if default_graph:
-                    logger.info(
-                        "Using default graph '%s' for tenant '%s'",
-                        default_graph,
-                        tenant_id,
-                    )
-                    graph_name = default_graph
-                else:
-                    raise ValueError(f"Graph '{graph_name}' not found")
+            # Fallback to default
+            graph_name = graph_entry.get("default")
+            if not graph_name:
+                raise ConfigurationError(
+                    message=f"No default graph configured in multi-graph map for '{project_id}'",
+                )
+
+        if not graph_registry.has(graph_name):
+            raise ConfigurationError(
+                message=f"Graph '{graph_name}' resolved but not found in registry",
+            )
 
     builder = graph_registry.get(graph_name)
     return graph_name, builder()

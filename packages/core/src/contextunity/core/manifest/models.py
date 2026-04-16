@@ -88,8 +88,8 @@ class RouterEdge(BaseModel):
 
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: str
-    template: Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine", "custom"]
+    id: str | None = None
+    template: str = Field(..., min_length=1, max_length=128)
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
@@ -195,7 +195,8 @@ class RouterPolicy(BaseModel):
 
 class RouterSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    graph: RouterGraph
+    default_graph: str | None = None
+    graph: dict[str, RouterGraph]
     tools: list[RouterToolGroup | RouterTool] | None = None
     policy: RouterPolicy
 

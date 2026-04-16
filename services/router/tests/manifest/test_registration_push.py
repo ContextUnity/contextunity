@@ -36,13 +36,8 @@ def test_bundle() -> dict:
     return {
         "project_id": "tenant_a",
         "tenant_id": "tenant_a",
-        "graph": {
-            "id": "tenant_a",
-            "template": "sql_analytics",
-            "config": {
-                "planner_prompt": "You are test analyst",
-            },
-        },
+        "default_graph": "my_graph",
+        "graph": {"my_graph": {"template": "custom"}},
         "tools": [
             {
                 "name": "execute_test_sql",
@@ -109,7 +104,7 @@ async def test_register_manifest_success(test_bundle):
 
         assert payload_dict["status"] == "ok"
         assert payload_dict["hash_matched"] is False
-        assert payload_dict["graph"] == "tenant_a"
+        assert payload_dict["graph"] == "my_graph"
         assert "execute_test_sql" in payload_dict["registered_tools"]
         assert "execute_test_sql" in service._project_tools["tenant_a"]
 

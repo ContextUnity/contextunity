@@ -22,10 +22,13 @@ def minimal_nszu_payload() -> dict:
             "zero": {"enabled": True},
         },
         "router": {
+            "default_graph": "main",
             "graph": {
-                "id": "tenant_a",
-                "template": "sql_analytics",
-                "config_ref": "router/sql_analytics.yaml",
+                "main": {
+                    "id": "tenant_a",
+                    "template": "sql_analytics",
+                    "config_ref": "router/sql_analytics.yaml",
+                }
             },
             "tools": [
                 {
@@ -98,7 +101,7 @@ def test_mutually_exclusive_policy_refs(minimal_nszu_payload):
 
 def test_reject_declarative_router_graph_mode(minimal_nszu_payload):
     """Negative: v1alpha runtime no longer accepts declarative graph mode."""
-    minimal_nszu_payload["router"]["graph"] = {
+    minimal_nszu_payload["router"]["graph"]["main"] = {
         "id": "tenant_a",
         "mode": "declarative",
         "nodes": [{"name": "planner", "type": "llm", "model": "openai/gpt-5-mini"}],

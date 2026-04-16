@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 🚧 In Progress (Phase 1-5b done, Phase 5c+6 next)
+**Status**: 🚧 In Progress (Phase 1-8b done, Phase 8.8-8.12 next)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -723,18 +723,18 @@ platform_tools/
 
 #### Checklist
 
-- [ ] **5e.1** Merge each RAG logic file with its corresponding config+adapter from `router.py` into self-contained top-level files: `extract.py`, `intent.py`, `retrieve.py`, `generate.py`, `ground.py`, `reflect.py`, `suggest.py`, `no_results.py`.
-- [ ] **5e.2** Extract visualizer into generic `visualize.py`. Remove `"Висновок"` hardcode — ordering driven by component `type` field or consumer-supplied `component_order` config.
-- [ ] **5e.3** Absorb `sql/trace.py` into `reflect.py` — add configurable `metadata_fields` to `ReflectConfig` for domain-specific trace data (SQL query text, format, etc.).
-- [ ] **5e.4** Remove `executor.py` from `platform_tools/` — becomes a federated tool handler in the SQL template YAML. Consumer registers `execute_sql` binding.
-- [ ] **5e.5** Remove `pii.py` from `platform_tools/` — SQL nodes import `PiiSession` from Zero service toolkit or use Zero tools directly via manifest.
-- [ ] **5e.6** Move `state.py` + `schemas.py` to `cortex/states/sql.py` (graph-level concern).
-- [ ] **5e.7** Create `platform_tools/sql/` with only: `planner.py`, `verifier.py`, `helpers.py`.
-- [ ] **5e.8** Delete `_impl/` directory entirely.
-- [ ] **5e.9** Delete old `router.py` (split into individual files) and `router_sql.py` (split into `sql/` + generic `reflect`/`visualize`).
-- [ ] **5e.10** Update all imports: platform tools, tests, YAML templates.
-- [ ] **5e.11** Full test suite passes. `ruff check` + `ruff format` clean.
-- [ ] **5e.12** Update `graphs/__init__.py` docstring with final directory tree.
+- [x] **5e.1** Merge each RAG logic file with its corresponding config+adapter from `router.py` into self-contained top-level files: `extract.py`, `intent.py`, `retrieve.py`, `generate.py`, `ground.py`, `reflect.py`, `suggest.py`, `no_results.py`.
+- [x] **5e.2** Extract visualizer into generic `visualize.py`. Remove `"Висновок"` hardcode — ordering driven by component `type` field or consumer-supplied `component_order` config.
+- [x] **5e.3** Absorb `sql/trace.py` into `reflect.py` — add configurable `metadata_fields` to `ReflectConfig` for domain-specific trace data (SQL query text, format, etc.).
+- [x] **5e.4** Remove `executor.py` from `platform_tools/` — becomes a federated tool handler in the SQL template YAML. Consumer registers `execute_sql` binding.
+- [x] **5e.5** Remove `pii.py` from `platform_tools/` — SQL nodes import `PiiSession` from Zero service toolkit or use Zero tools directly via manifest.
+- [x] **5e.6** Move `state.py` + `schemas.py` to `cortex/states/sql.py` (graph-level concern).
+- [x] **5e.7** Create `platform_tools/sql/` with only: `planner.py`, `verifier.py`, `helpers.py`.
+- [x] **5e.8** Delete `_impl/` directory entirely.
+- [x] **5e.9** Delete old `router.py` (split into individual files) and `router_sql.py` (split into `sql/` + generic `reflect`/`visualize`).
+- [x] **5e.10** Update all imports: platform tools, tests, YAML templates.
+- [x] **5e.11** Full test suite passes. `ruff check` + `ruff format` clean.
+- [x] **5e.12** Update `graphs/__init__.py` docstring with final directory tree.
 
 **Security DoD (Phase 5e)**: No change to security surface — restructuring only. All tools retain `required_scopes: ["router:execute"]`, `frozen=True`, `extra="forbid"`. Zero platform boundary violations resolved (no domain words in platform code).
 
@@ -937,20 +937,18 @@ The BiDi brand loop (`node.py`) becomes a federated tool handler that the consum
 - [x] **7.4** `docs/website/src/content/docs/router/cortex.md` — rewrite: graph lifecycle, node types, RAG/SQL/content tool tables, intent routing, domain templates, debugging.
 - [x] **7.5** `docs/website/src/content/docs/router/index.mdx` — update cards (Graph Compiler, Platform Tools), architecture tree, add graph-compiler link.
 
-### Phase 8: Multi-Graph Manifest
+### Phase 8: Multi-Graph Manifest ✅
 
-**Problem**: The current `contextunity.project.yaml` schema supports ONE `router.graph` + a flat `router.tools[]` bag. Commerce needs multiple entry points (gardener, enricher, matcher, writer, chat), each triggering a different graph with different federated tools. News engine similarly needs harvest vs full-pipeline entry points.
+**Problem**: The original `contextunity.project.yaml` schema supported ONE `router.graph` object + a flat `router.tools[]` bag. Commerce needs multiple entry points (gardener, enricher, matcher, writer, chat), each triggering a different graph with different federated tools. The flat tool bag gives no compile-time validation that a graph's required federated tools are actually registered.
 
-The flat tool bag gives no compile-time validation that a graph's required federated tools are actually registered. Missing tools cause runtime crashes.
-
-**Solution**: Evolve the manifest `router` section from `graph` (singular) to `graphs` (map). Each entry declares its own template, overrides, and federated tool bindings.
+**Solution**: Evolve `router.graph` from a single object to a **map of graph entries**. Each entry declares its own template, overrides, and federated tool bindings. The key name stays `graph` — the value type changes from object to dict.
 
 #### Target manifest shape
 
 ```yaml
 router:
   default_graph: retrieval_augmented
-  graphs:
+  graph:
     gardener:
       template: "yaml:gardener"
       overrides:
@@ -996,50 +994,55 @@ router:
 | Property | Meaning |
 |:---------|:--------|
 | `default_graph` | Graph used by `StreamDispatcher()` when caller doesn't specify |
-| `graphs.<name>.template` | YAML template to compile (from `cortex/templates/`) |
-| `graphs.<name>.overrides` | Per-graph config overrides (merged at compile time) |
-| `graphs.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
+| `graph.<name>.template` | YAML template to compile (from `cortex/templates/`) |
+| `graph.<name>.overrides` | Per-graph config overrides (merged at compile time) |
+| `graph.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
 | `federated_tools.<binding>.handler` | Consumer-side callable path for BiDi stream dispatch |
 
 #### Registration flow
 
-1. Consumer sends `RegisterTools` with `manifest.router.graphs` section
-2. Router iterates `graphs` entries:
-   - Load template YAML
+1. Consumer sends `RegisterManifest` with `bundle.graph` (dict of graph entries)
+2. Router iterates `graph` entries:
+   - Validate each entry through `GraphEntry` Pydantic schema (`extra='forbid'`)
+   - Load template YAML (or compile custom manifest)
    - Extract required `type: federated` tool bindings from template nodes
    - Validate: every federated binding has a declared handler in manifest → **fail-fast on mismatch**
    - Merge consumer overrides with template defaults
-   - Compile graph
-   - Store compiled graph keyed by `(tenant_id, graph_name)`
-3. Registration succeeds → all graphs validated
+   - Compile graph atomically (compile-first-then-swap)
+   - Store compiled graph keyed by `project:{project_id}:{graph_name}`
+3. Registration succeeds → all graphs validated and compiled
 4. Consumer calls:
-   - `ExecuteAgent(graph="gardener")` → Router looks up `(tenant_id, "gardener")`
-   - `StreamDispatcher()` → uses `default_graph`
-
-#### Backward compatibility
-
-- Existing manifests with `router.graph` (singular) continue to work as `graphs: { default: { template: ..., ... } }`
-- Single-graph projects need no changes
-- Migration: add more entries to `graphs` dict as needed
+   - `ExecuteAgent(graph="project_id:gardener")` → Router looks up scoped graph
+   - `StreamDispatcher()` → uses `default_graph` entry
 
 #### Checklist
 
-- [ ] **8.1** Define Pydantic schema for `MultiGraphManifest` — `graphs: dict[str, GraphEntry]`, `default_graph: str`, validate default exists in graphs.
-- [ ] **8.2** `GraphEntry` schema: `template: str`, `overrides: dict[str, Any]`, `federated_tools: dict[str, FederatedToolBinding]`.
-- [ ] **8.3** `FederatedToolBinding` schema: `handler: str` (consumer callable path), validated non-empty.
-- [ ] **8.4** Update `RegisterTools` handler in `registration.py`: accept `graphs` dict, iterate and compile each.
-- [ ] **8.5** Compile-time validation: for each graph, extract `type: federated` nodes from template, verify every `tool_binding` has a matching key in `federated_tools`.
-- [ ] **8.6** Graph isolation: federated tool bindings scoped per-graph — `export_products` only available in gardener, not in enricher.
-- [ ] **8.7** Store compiled graphs keyed by `(tenant_id, graph_name)` — `ExecuteAgent(graph="X")` resolves via this map.
-- [ ] **8.8** Backward compat: detect legacy `router.graph` (singular) → wrap as `graphs: { default: ... }`.
-- [ ] **8.9** Update `contextunity.project.yaml` v1alpha schema in unified_project_manifest plan.
-- [ ] **8.10** Tests: multi-graph registration, compile-time validation (missing tool → error), isolation (cross-graph tool leakage → error), backward compat.
-- [ ] **8.11** Update SDK `register_and_start()` to accept `graphs` dict.
-- [ ] **8.12** Documentation: all three layers (AGENTS.md, README.md, docs/website).
+- [x] **8.1** `GraphEntry` Pydantic schema: `template: str`, `overrides: dict`, `federated_tools: dict[str, FederatedToolBinding]`. All with `extra="forbid"`.
+- [x] **8.2** `FederatedToolBinding` schema: `handler: str`, validated non-empty.
+- [x] **8.3** Update `RegisterManifest` handler: accept `graph` dict, iterate, validate through `GraphEntry`, compile each.
+- [x] **8.4** Store compiled graphs keyed by `project:{project_id}:{graph_name}` — `ExecuteAgent` resolves via multi-graph map.
+- [x] **8.5** `_deregister_project` handles multi-graph dict cleanup with type guard.
+- [x] **8.6** `resolve_graph` in `helpers.py` handles `{project_id}:{graph_key}` scoped lookups and default fallback.
+- [x] **8.7** Tests: multi-graph registration, Pydantic validation (extra fields rejected), resolution, deregistration.
+- [x] **8.8** Compile-time validation: for each graph, extract `type: federated` nodes from template, verify every `tool_binding` has a matching key in `federated_tools`. `_validate_federated_bindings()` validates before compilation.
+- [x] **8.9** Graph isolation: federated tool bindings scoped per-graph. Each graph compiles independently → isolation by construction. `_validate_federated_bindings()` enforces per-graph binding scope.
+- [x] **8.10** Update `contextunity.project.yaml` v1alpha schema in unified_project_manifest plan.
+- [x] **8.11** Update SDK `register_and_start()` to send `graph` dict format (implemented via ArtifactGenerator).
+- [x] **8.12** Documentation: all three layers (AGENTS.md, README.md, docs/website).
 
-**Security DoD (Phase 8)**: Federated tools scoped per-graph (no cross-graph leakage). Manifest validation is fail-fast — missing federated tools reject registration entirely. All graph entries validated via frozen Pydantic schemas.
+### Phase 8b: Legacy Graph Deletion ✅
 
-**Dependency**: Phase 8 depends on Phase 5b (templates exist) and Phase 4 (template loader). Does NOT depend on Phase 5c (domain internal refactoring) — multi-graph manifest uses existing imperative graphs too.
+All imperative graph implementations deleted from Router. Domain graphs now compile exclusively via YAML templates or custom manifests.
+
+- [x] `cortex/graphs/commerce/` — deleted (gardener, enricher, matcher, lexicon, writer, chat, queue)
+- [x] `cortex/graphs/news_engine/` — deleted (harvest, showrunner, archivist)
+- [x] `graphs/__init__.py` — stripped all commerce/news_engine lazy exports
+- [x] `registration.py` — removed hardcoded `elif template == "gardener"` and `"news_engine"` branches
+- [x] Stale comments referencing deleted modules cleaned
+
+**Security DoD (Phase 8)**: All graph entries validated via frozen Pydantic schemas (`extra="forbid"`). Registration rejects unknown fields via `ConfigurationError`. All exceptions inherit from `ContextUnityError`. No bare `ValueError` in graph resolution paths.
+
+**Dependency**: Phase 8 depends on Phase 5b (templates exist) and Phase 4 (template loader).
 
 ---
 
@@ -1239,9 +1242,9 @@ This plan is the **single blocker** for all downstream migrations:
 | **Phase 5d** | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` template. Extracts RLM from commerce into a universal capability. Commerce matcher delegates LLM calls to platform tool, keeps BiDi/staging/prompts/parsing as domain logic. Unlocks RLM for taxonomy classification, entity dedup, large-scale analysis. |
 | **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects combine data sources in one pipeline |
 | **Phase 7** ✅ | Documentation: AGENTS.md + README.md + docs/website fully cover the compiler, templates, platform tools, and security model |
-| **Phase 8** | Multi-graph manifest: `router.graphs` (map) replaces `router.graph` (singular). Per-graph template + overrides + scoped federated tools. Compile-time validation of tool availability. Enables commerce/news multi-entry-point architecture. |
+| **Phase 8** ✅ | Multi-graph manifest: `router.graph` (map) replaces `router.graph` (singular object). Per-graph template + overrides + scoped federated tools. Compile-time validation of tool availability. Enables commerce/news multi-entry-point architecture. |
 
-**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b provides universal content tools + domain templates. Phase 5c migrates extension internals. Phase 5d extracts RLM as universal tool + commerce matcher migration. Phase 6 is the architectural end-state. Phase 7 documents everything. Phase 8 enables multi-entry-point domain integrations.
+**Unblocking order**: Phase 1-3 unblock extensions for `template: custom`. Phase 4 adds template system. Phase 5 registers domain nodes as `router_*` tools. Phase 5b provides universal content tools + domain templates. Phase 5c migrates extension internals. Phase 5d extracts RLM as universal tool + commerce matcher migration. Phase 6 is the architectural end-state. Phase 7 documents everything. Phase 8 enables multi-entry-point domain integrations. Phase 8b deletes legacy imperative graphs.
 
 ### Security Enforcement (mandatory, all phases)
 

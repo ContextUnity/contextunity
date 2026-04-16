@@ -126,6 +126,12 @@ class ToolConfig(BaseModel, extra="forbid"):
     config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
 
 
+class FederatedToolBinding(BaseModel, extra="forbid"):
+    """Binding declaration for a federated BiDi tool."""
+
+    handler: str = Field(..., description="Project-side tool handler path or identifier")
+
+
 class GraphConfig(BaseModel, extra="forbid"):
     """Graph configuration for a project.
 
@@ -146,7 +152,15 @@ class GraphConfig(BaseModel, extra="forbid"):
         description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
     )
     config: dict[str, Any] = Field(
-        default_factory=dict, description="Template config (prompts, tool_bindings, etc.)"
+        default_factory=dict, description="Configuration injected to nodes matching their keys."
+    )
+    overrides: dict[str, dict[str, Any]] | None = Field(
+        None,
+        description="Per-node override map used natively for templates.",
+    )
+    federated_tools: dict[str, FederatedToolBinding] | None = Field(
+        None,
+        description="Scoped federated tool handlers bound to this graph.",
     )
     nodes: list[dict[str, Any]] | None = Field(
         None, description="Declarative graph nodes (for template='custom')"
@@ -154,10 +168,40 @@ class GraphConfig(BaseModel, extra="forbid"):
     edges: list[dict[str, Any]] | None = Field(
         None, description="Declarative graph edges (for template='custom')"
     )
+
+
+class GraphEntry(BaseModel, extra="forbid"):
+    """Declarative definition of a graph execution context.
+
+    Used inside the multi-graph manifest (router.graph map).
+    """
+
+    id: str | None = Field(None, max_length=128, description="Graph ID from manifest")
+    template: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
+    )
     overrides: dict[str, dict[str, Any]] | None = Field(
         None,
-        description="Per-node override dict for yaml templates (e.g. {'detect_intent': {'model': '...'}})",
+        description="Per-node override dict for yaml templates.",
     )
+    federated_tools: dict[str, FederatedToolBinding] = Field(
+        default_factory=dict,
+        description="Scoped federated tool handlers specifically bound to this graph.",
+    )
+    config_ref: str | None = Field(
+        None,
+        max_length=256,
+        pattern=r"^[a-zA-Z0-9_/.\-]+$",
+        description="Reference to external config file",
+    )
+    config: dict[str, Any] = Field(
+        default_factory=dict, description="Configuration injected to nodes"
+    )
+    nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
+    edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
 
 
 class RegisterManifestPayload(BaseModel, extra="forbid"):
@@ -175,7 +219,11 @@ class RegisterManifestPayload(BaseModel, extra="forbid"):
             "bundle": {
                 "project_id": "my-project",
                 "tenant_id": "my-project",
-                "graph": {...},
+                "default_graph": "main",
+                "graph": {
+                    "main": {"template": "yaml:retrieval_augmented"},
+                    "gardener": {"template": "yaml:gardener"}
+                },
                 "tools": [...],
                 "policy": {...},
                 "secrets": {"openai": "sk-..."}  // present when Shield unavailable
@@ -195,5 +243,7 @@ __all__ = [
     "StreamDispatcherEventPayload",
     "ToolConfig",
     "GraphConfig",
+    "GraphEntry",
+    "FederatedToolBinding",
     "RegisterManifestPayload",
 ]

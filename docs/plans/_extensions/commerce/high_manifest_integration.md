@@ -10,7 +10,7 @@
 - [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools. Key phases:
   - **Phase 5b**: Universal content tools (`router_classify`, `router_generate_content`, etc.) + domain YAML templates (`gardener`, `enricher`)
   - **Phase 5d**: RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` template + commerce matcher migration
-  - **Phase 8**: Multi-graph manifest — `router.graphs` (map) with per-graph federated tool scoping
+  - **Phase 8**: Multi-graph manifest — `router.graph` (map) with per-graph federated tool scoping
 - [News Engine: Manifest Integration](../news_engine/high_manifest_integration.md) — Analogous migration for news_engine
 - [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
 - [Manifest-Driven Federated Execution](../../_platform/done/high_manifest_federated_execution.md) — BiDi execution model
@@ -98,7 +98,7 @@ The matcher is the most complex graph — it uses **RLM** (Recursive Language Mo
 This plan depends on:
 1. [Router: Unified Graph Compiler Phase 5b](../../router/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅ done
 2. [Router: Unified Graph Compiler Phase 5d](../../router/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅ done (Stage 3 commerce delegation blocked by Phase 8)
-3. [Router: Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md) — Multi-graph manifest (`router.graphs` map) ⭕ pending — **next to implement**
+3. [Router: Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map) ⭕ pending — **next to implement**
 
 Required Router-side capabilities:
 - Real LLM call via `model_registry.create_llm()` ✔️
@@ -111,7 +111,7 @@ Required Router-side capabilities:
 
 ### Phase 1: Multi-Graph Manifest Migration
 *Blocked by: [Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Switch consumer project `contextunity.project.yaml` from `router.graph` (singular) to `router.graphs` (map) with per-graph entries.
+- [ ] **1.1** Update consumer project `contextunity.project.yaml` to use `router.graph` as a map of graph entries (multi-graph format).
 - [ ] **1.2** Gardener graph: `template: "yaml:gardener"` with overrides + scoped federated tools.
 - [ ] **1.3** Enricher graph: `template: "yaml:enricher"` with overrides + scoped federated tools.
 - [ ] **1.4** Writer graph: `template: "yaml:enricher"` (same pipeline, different prompts) or custom template.
@@ -310,7 +310,7 @@ The choice between sync and batch is made by the consumer project **before** inv
 > **Dependency**: This plan is blocked by [Unified Graph Compiler Phase 5d](../../router/high_graph_compiler.md) (RLM platform tool) and [Phase 8](../../router/high_graph_compiler.md) (multi-graph manifest). Router-side templates (`gardener.yaml`, `enricher.yaml`) are already complete. `rlm_bulk_matcher.yaml` and multi-graph schema are pending.
 
 > [!IMPORTANT]
-> **Multi-Graph Manifest**: Commerce uses `router.graphs` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools. See [Graph Compiler Phase 8](../../router/high_graph_compiler.md) for the schema.
+> **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools. See [Graph Compiler Phase 8](../../router/high_graph_compiler.md) for the schema.
 
 > [!IMPORTANT]
 > **RLM Matcher**: The matcher now uses `router_rlm_process` platform tool via `rlm_bulk_matcher.yaml` template. Commerce keeps all domain logic (BiDi, staging, prompts, parsing). Only the LLM execution moves to the platform layer. See [Graph Compiler Phase 5d](../../router/high_graph_compiler.md) for details.

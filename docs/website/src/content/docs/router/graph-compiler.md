@@ -42,7 +42,7 @@ __start__ → extract_query → detect_intent
 - `router_generate` — multi-source prompt assembly with citation formatting
 - `router_sql_plan` / `router_sql_execute` / `router_sql_verify` / `router_sql_visualize` — SQL analytics path
 
-**Usage:** This is the default graph. Set `router.graph = "rag_retrieval"` or `"sql_analytics"` — both resolve to this template with appropriate defaults.
+**Usage:** This is the default graph. In `contextunity.project.yaml`, set `router.graph.main.template: "rag_retrieval"` or `"sql_analytics"` — both resolve to this template with appropriate defaults.
 
 ### `gardener` (v1.0)
 
@@ -162,7 +162,7 @@ The architecture separates concerns cleanly:
 
 **RLM model selection** uses the same hierarchy as regular models:
 ```yaml
-graphs:
+graph:
   rlm_bulk_matcher:
     template: "yaml:rlm_bulk_matcher"
     overrides:
@@ -267,7 +267,7 @@ Register a dedicated RLM graph for the consumer project:
 router:
   default_graph: retrieval_augmented
 
-  graphs:
+  graph:
     rlm_bulk_matcher:
       template: "yaml:rlm_bulk_matcher"
       overrides:
@@ -349,7 +349,7 @@ export CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
 ### Practical example: Commerce multi-graph
 
 ```yaml
-graphs:
+graph:
   gardener:
     template: "yaml:gardener"
     overrides:
@@ -475,13 +475,13 @@ Overrides are merged at compile time. The template's `frozen` config schemas val
 
 ### Multi-Graph Manifest
 
-Projects requiring multiple entry points (e.g., commerce with gardener, enricher, matcher, writer) declare a `graphs` map instead of a single `graph`:
+Projects requiring multiple entry points (e.g., commerce with gardener, enricher, matcher, writer) declare multiple entries in the `graph` map:
 
 ```yaml
 router:
   default_graph: retrieval_augmented
 
-  graphs:
+  graph:
     gardener:
       template: "yaml:gardener"
       overrides:
@@ -513,9 +513,9 @@ router:
 | Property | Meaning |
 |:---------|:--------|
 | `default_graph` | Graph used by `StreamDispatcher()` when caller doesn't specify |
-| `graphs.<name>.template` | YAML template to compile |
-| `graphs.<name>.overrides` | Per-graph config overrides (merged at compile time) |
-| `graphs.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
+| `graph.<name>.template` | YAML template to compile |
+| `graph.<name>.overrides` | Per-graph config overrides (merged at compile time) |
+| `graph.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
 
 **How it works:**
 
