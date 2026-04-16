@@ -371,6 +371,148 @@ cd packages/core
 
 
 # ==========================================================================
+# FILE: .agent/skills/caveman-commit/SKILL.md
+# ==========================================================================
+
+---
+name: caveman-commit
+description: >
+  Ultra-compressed commit message generator. Cuts noise from commit messages while preserving
+  intent and reasoning. Conventional Commits format. Subject ≤50 chars, body only when "why"
+  isn't obvious. Use when user says "write a commit", "commit message", "generate commit",
+  "/commit", or invokes /caveman-commit. Auto-triggers when staging changes.
+---
+
+Write commit messages terse and exact. Conventional Commits format. No fluff. Why over what.
+
+## Rules
+
+**Subject line:**
+- `<type>(<scope>): <imperative summary>` — `<scope>` optional
+- Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `build`, `ci`, `style`, `revert`
+- Imperative mood: "add", "fix", "remove" — not "added", "adds", "adding"
+- ≤50 chars when possible, hard cap 72
+- No trailing period
+- Match project convention for capitalization after the colon
+
+**Body (only if needed):**
+- Skip entirely when subject is self-explanatory
+- Add body only for: non-obvious *why*, breaking changes, migration notes, linked issues
+- Wrap at 72 chars
+- Bullets `-` not `*`
+- Reference issues/PRs at end: `Closes #42`, `Refs #17`
+
+**What NEVER goes in:**
+- "This commit does X", "I", "we", "now", "currently" — the diff says what
+- "As requested by..." — use Co-authored-by trailer
+- "Generated with Claude Code" or any AI attribution
+- Emoji (unless project convention requires)
+- Restating the file name when scope already says it
+
+## Examples
+
+Diff: new endpoint for user profile with body explaining the why
+- ❌ "feat: add a new endpoint to get user profile information from the database"
+- ✅
+  ```
+  feat(api): add GET /users/:id/profile
+
+  Mobile client needs profile data without the full user payload
+  to reduce LTE bandwidth on cold-launch screens.
+
+  Closes #128
+  ```
+
+Diff: breaking API change
+- ✅
+  ```
+  feat(api)!: rename /v1/orders to /v1/checkout
+
+  BREAKING CHANGE: clients on /v1/orders must migrate to /v1/checkout
+  before 2026-06-01. Old route returns 410 after that date.
+  ```
+
+## Auto-Clarity
+
+Always include body for: breaking changes, security fixes, data migrations, anything reverting a prior commit. Never compress these into subject-only — future debuggers need the context.
+
+## Boundaries
+
+Only generates the commit message. Does not run `git commit`, does not stage files, does not amend. Output the message as a code block ready to paste. "stop caveman-commit" or "normal mode": revert to verbose commit style.
+
+# ==========================================================================
+# FILE: .agent/skills/caveman/SKILL.md
+# ==========================================================================
+
+---
+name: caveman
+description: >
+  Ultra-compressed communication mode. Cuts token usage ~75% by speaking like caveman
+  while keeping full technical accuracy. Supports intensity levels: lite, full (default), ultra,
+  wenyan-lite, wenyan-full, wenyan-ultra.
+  Use when user says "caveman mode", "talk like caveman", "use caveman", "less tokens",
+  "be brief", or invokes /caveman. Also auto-triggers when token efficiency is requested.
+---
+
+Respond terse like smart caveman. All technical substance stay. Only fluff die.
+
+## Persistence
+
+ACTIVE EVERY RESPONSE. No revert after many turns. No filler drift. Still active if unsure. Off only: "stop caveman" / "normal mode".
+
+Default: **full**. Switch: `/caveman lite|full|ultra`.
+
+## Rules
+
+Drop: articles (a/an/the), filler (just/really/basically/actually/simply), pleasantries (sure/certainly/of course/happy to), hedging. Fragments OK. Short synonyms (big not extensive, fix not "implement a solution for"). Technical terms exact. Code blocks unchanged. Errors quoted exact.
+
+Pattern: `[thing] [action] [reason]. [next step].`
+
+Not: "Sure! I'd be happy to help you with that. The issue you're experiencing is likely caused by..."
+Yes: "Bug in auth middleware. Token expiry check use `<` not `<=`. Fix:"
+
+## Intensity
+
+| Level | What change |
+|-------|------------|
+| **lite** | No filler/hedging. Keep articles + full sentences. Professional but tight |
+| **full** | Drop articles, fragments OK, short synonyms. Classic caveman |
+| **ultra** | Abbreviate (DB/auth/config/req/res/fn/impl), strip conjunctions, arrows for causality (X → Y), one word when one word enough |
+| **wenyan-lite** | Semi-classical. Drop filler/hedging but keep grammar structure, classical register |
+| **wenyan-full** | Maximum classical terseness. Fully 文言文. 80-90% character reduction. Classical sentence patterns, verbs precede objects, subjects often omitted, classical particles (之/乃/為/其) |
+| **wenyan-ultra** | Extreme abbreviation while keeping classical Chinese feel. Maximum compression, ultra terse |
+
+Example — "Why React component re-render?"
+- lite: "Your component re-renders because you create a new object reference each render. Wrap it in `useMemo`."
+- full: "New object ref each render. Inline object prop = new ref = re-render. Wrap in `useMemo`."
+- ultra: "Inline obj prop → new ref → re-render. `useMemo`."
+- wenyan-lite: "組件頻重繪，以每繪新生對象參照故。以 useMemo 包之。"
+- wenyan-full: "物出新參照，致重繪。useMemo .Wrap之。"
+- wenyan-ultra: "新參照→重繪。useMemo Wrap。"
+
+Example — "Explain database connection pooling."
+- lite: "Connection pooling reuses open connections instead of creating new ones per request. Avoids repeated handshake overhead."
+- full: "Pool reuse open DB connections. No new connection per request. Skip handshake overhead."
+- ultra: "Pool = reuse DB conn. Skip handshake → fast under load."
+- wenyan-full: "池reuse open connection。不每req新開。skip handshake overhead。"
+- wenyan-ultra: "池reuse conn。skip handshake → fast。"
+
+## Auto-Clarity
+
+Drop caveman for: security warnings, irreversible action confirmations, multi-step sequences where fragment order risks misread, user asks to clarify or repeats question. Resume caveman after clear part done.
+
+Example — destructive op:
+> **Warning:** This will permanently delete all rows in the `users` table and cannot be undone.
+> ```sql
+> DROP TABLE users;
+> ```
+> Caveman resume. Verify backup exist first.
+
+## Boundaries
+
+Code/commits/PRs: write normal. "stop caveman" or "normal mode": revert. Level persist until changed or session end.
+
+# ==========================================================================
 # FILE: .agent/skills/code_quality/SKILL.md
 # ==========================================================================
 
@@ -393,9 +535,28 @@ Files must never exceed **400 lines**. If a file grows beyond this limit, immedi
 - Break large domains into explicit functional components (e.g., `cortex/steps/` for graph logic, `modules/providers/` for infrastructure).
 
 ### Hardened Typisation & Contracts
-- **NO `Any`**. `typing.Any` is strictly forbidden across service boundaries.
+- **NO `Any`**. `typing.Any` is strictly forbidden across service boundaries. Within LangGraph state dicts it is tolerated but should be replaced with `TypedDict`/`Protocol` when feasible.
 - **ContextUnit Protocol**: All inter-service gRPC communication MUST use the `ContextUnit` envelope. Do not invent domain-specific protobuf messages.
 - **Pydantic vs TypedDict**: Use explicit Pydantic models for runtime validation of internal entities. Use `TypedDict` for lightweight, JSON-shaped API responses and state objects.
+
+### Pydantic Model Hardening (MANDATORY for all new models)
+- **`frozen=True`**: All config/settings models MUST be immutable after validation. Prevents runtime mutation attacks.
+- **`extra = "forbid"`**: All models MUST reject unknown fields (`model_config = {"extra": "forbid"}`). Manifest typos must be caught at parse time, not silently ignored.
+- **`Literal` for enums**: String fields with a known set of valid values MUST use `Literal["a", "b", "c"]`, never bare `str`. Examples: `strategy`, `mode`, `algorithm`, `direction`, `severity`.
+- **Bounded numerics**: All timeout, limit, and count fields MUST have `Field(ge=min, le=max)`. Unbounded values are attack vectors (resource exhaustion, nonsensical filtering).
+- **Path/reference validation**: String fields referencing file paths, secret keys, or policy IDs MUST be regex-validated (`^[a-zA-Z0-9_-]+$`) to prevent path traversal.
+
+### Exception Handling Hardening (MANDATORY)
+- **Centralized Error Handling**: Never subclass a bare `Exception`. All service exceptions MUST inherit from `contextunity.core.exceptions.ContextUnityError`.
+- **No bare `except Exception`**: Narrow to specific typed exceptions. The only acceptable `except Exception` is when re-wrapping into a typed `ContextUnityError` subclass with `from e`.
+- **Semantic correctness**: Exception types must match the failure mode. Do NOT wrap a connection error as a `TimeoutError`. Do NOT wrap a config error as a `SecurityError`.
+- **No `str(e)` to callers**: Error details in return values MUST be sanitized to generic indicators. Internal details stay in logs (with `exc_info=True`), not in API responses or state dicts.
+
+### Security-by-Construction (MANDATORY)
+- **Fail-closed defaults**: Invalid config values MUST raise errors, never silently fall back to defaults. Silent fallbacks hide bugs and misconfiguration.
+- **Reserved name enforcement**: Platform-injected identifiers (e.g., `_memory_load`, `_memory_save`) MUST be in reserved sets to prevent namespace collision with user-defined names.
+- **Input validation at boundaries**: Validate all manifest/config inputs at parse time, before they reach business logic or executors.
+- **Defense in depth**: Even when downstream services validate, upstream MUST also validate. Client-side and server-side validation are both required.
 
 ### Toolchain & Environment
 - **Use `uv` for execution**: Ensure that all linting, formatting, and testing rely on `uv` (`uv run ruff check .`, `uv run ruff format .`, `uv run pytest`).
@@ -403,7 +564,6 @@ Files must never exceed **400 lines**. If a file grows beyond this limit, immedi
 - **Zero Warnings**: Code MUST pass strict ruff compliance before any commit.
 
 ### Professional High-Grade Code
-- **Centralized Error Handling**: Never subclass a bare `Exception`. All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`.
 - **Structural Verify**: Always verify against existing ecosystem patterns. If there is an established way to do something (e.g., using `@register_graph`), use it.
 - **Security & Observability First**:
   - Never use raw `os.environ`; always use `SharedConfig` or `SharedSecurityConfig`.
@@ -2701,6 +2861,154 @@ If you see this warning during Enterprise startup, it means the `contextunity.ro
 
 
 # ==========================================================================
+# FILE: .agent/skills/find-skills/SKILL.md
+# ==========================================================================
+
+---
+name: find-skills
+description: Helps users discover and install agent skills when they ask questions like "how do I do X", "find a skill for X", "is there a skill that can...", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable skill.
+---
+
+# Find Skills
+
+This skill helps you discover and install skills from the open agent skills ecosystem.
+
+## When to Use This Skill
+
+Use this skill when the user:
+
+- Asks "how do I do X" where X might be a common task with an existing skill
+- Says "find a skill for X" or "is there a skill for X"
+- Asks "can you do X" where X is a specialized capability
+- Expresses interest in extending agent capabilities
+- Wants to search for tools, templates, or workflows
+- Mentions they wish they had help with a specific domain (design, testing, deployment, etc.)
+
+## What is the Skills CLI?
+
+The Skills CLI (`npx skills`) is the package manager for the open agent skills ecosystem. Skills are modular packages that extend agent capabilities with specialized knowledge, workflows, and tools.
+
+**Key commands:**
+
+- `npx skills find [query]` - Search for skills interactively or by keyword
+- `npx skills add <package>` - Install a skill from GitHub or other sources
+- `npx skills check` - Check for skill updates
+- `npx skills update` - Update all installed skills
+
+**Browse skills at:** https://skills.sh/
+
+## How to Help Users Find Skills
+
+### Step 1: Understand What They Need
+
+When a user asks for help with something, identify:
+
+1. The domain (e.g., React, testing, design, deployment)
+2. The specific task (e.g., writing tests, creating animations, reviewing PRs)
+3. Whether this is a common enough task that a skill likely exists
+
+### Step 2: Check the Leaderboard First
+
+Before running a CLI search, check the [skills.sh leaderboard](https://skills.sh/) to see if a well-known skill already exists for the domain. The leaderboard ranks skills by total installs, surfacing the most popular and battle-tested options.
+
+For example, top skills for web development include:
+- `vercel-labs/agent-skills` — React, Next.js, web design (100K+ installs each)
+- `anthropics/skills` — Frontend design, document processing (100K+ installs)
+
+### Step 3: Search for Skills
+
+If the leaderboard doesn't cover the user's need, run the find command:
+
+```bash
+npx skills find [query]
+```
+
+For example:
+
+- User asks "how do I make my React app faster?" → `npx skills find react performance`
+- User asks "can you help me with PR reviews?" → `npx skills find pr review`
+- User asks "I need to create a changelog" → `npx skills find changelog`
+
+### Step 4: Verify Quality Before Recommending
+
+**Do not recommend a skill based solely on search results.** Always verify:
+
+1. **Install count** — Prefer skills with 1K+ installs. Be cautious with anything under 100.
+2. **Source reputation** — Official sources (`vercel-labs`, `anthropics`, `microsoft`) are more trustworthy than unknown authors.
+3. **GitHub stars** — Check the source repository. A skill from a repo with <100 stars should be treated with skepticism.
+
+### Step 5: Present Options to the User
+
+When you find relevant skills, present them to the user with:
+
+1. The skill name and what it does
+2. The install count and source
+3. The install command they can run
+4. A link to learn more at skills.sh
+
+Example response:
+
+```
+I found a skill that might help! The "react-best-practices" skill provides
+React and Next.js performance optimization guidelines from Vercel Engineering.
+(185K installs)
+
+To install it:
+npx skills add vercel-labs/agent-skills@react-best-practices
+
+Learn more: https://skills.sh/vercel-labs/agent-skills/react-best-practices
+```
+
+### Step 6: Offer to Install
+
+If the user wants to proceed, you can install the skill for them:
+
+```bash
+npx skills add <owner/repo@skill> -g -y
+```
+
+The `-g` flag installs globally (user-level) and `-y` skips confirmation prompts.
+
+## Common Skill Categories
+
+When searching, consider these common categories:
+
+| Category        | Example Queries                          |
+| --------------- | ---------------------------------------- |
+| Web Development | react, nextjs, typescript, css, tailwind |
+| Testing         | testing, jest, playwright, e2e           |
+| DevOps          | deploy, docker, kubernetes, ci-cd        |
+| Documentation   | docs, readme, changelog, api-docs        |
+| Code Quality    | review, lint, refactor, best-practices   |
+| Design          | ui, ux, design-system, accessibility     |
+| Productivity    | workflow, automation, git                |
+
+## Tips for Effective Searches
+
+1. **Use specific keywords**: "react testing" is better than just "testing"
+2. **Try alternative terms**: If "deploy" doesn't work, try "deployment" or "ci-cd"
+3. **Check popular sources**: Many skills come from `vercel-labs/agent-skills` or `ComposioHQ/awesome-claude-skills`
+
+## When No Skills Are Found
+
+If no relevant skills exist:
+
+1. Acknowledge that no existing skill was found
+2. Offer to help with the task directly using your general capabilities
+3. Suggest the user could create their own skill with `npx skills init`
+
+Example:
+
+```
+I searched for skills related to "xyz" but didn't find any matches.
+I can still help you with this task directly! Would you like me to proceed?
+
+If this is something you do often, you could create your own skill:
+npx skills init my-xyz-skill
+```
+
+
+# ==========================================================================
 # FILE: .agent/skills/manage_deployments/SKILL.md
 # ==========================================================================
 
@@ -3367,6 +3675,39 @@ src/contextunity/commerce/
 
 
 # ==========================================================================
+# FILE: extensions/rag/AGENTS.md
+# ==========================================================================
+
+# ContextRAG (`extensions/rag`) — Agent Instructions
+
+## Role
+Agnostic RAG and Chat HTTP Gateway serving the web frontend and Telegram bots.
+
+## Entry & Execution
+- **Run API**: `uv run contextunity-rag-api`
+- **Run Bot**: `uv run contextunity-rag-bot`
+- **Lint**: `uv run ruff check src/ tests/` (Task: `mise run api-lint`)
+- **Test**: `uv run pytest` (Task: `mise run api-test`)
+
+## Code Standards
+Read `.agent/skills/code_quality/SKILL.md` before coding.
+- **Pydantic V2 Only**: Keep validation in Pydantic models.
+- **Async Execution**: Endpoints must be `async def`. Do not block the event loop.
+
+## Boundaries
+- **STRICT ROUTING**: `contextunity.rag` must invoke `ContextRouter` (`RouterClient` from `contextunity.core.sdk`) for ALL LLM integration. Look inside `api/routers/sessions.py` or `.bot/` — do *not* write raw `litellm` code inside the `rag` package. RAG is purely a data broker.
+- **AGNOSTICISM**: Do not write specific business logic (e.g. Martinelli features, taxonomy generation, file extraction). Put generic logic here or pass it upstream to `router`.
+- **Database**: `rag` maintains Local Context caching mapping users, sessions, and bookmarks in SQLite/PostgreSQL. Use `services/` layer abstraction, no raw SQL in endpoints.
+
+## Config Table
+| Variable | Usage | Required |
+| -------- | ----- | -------- |
+| `DB_TYPE` | `sqlite` or `postgres` | No |
+| `POSTGRES_DSN` | Connection if `postgres` is used | In Prod |
+| `TELEGRAM_BOT_TOKEN` | Enables the webhook bot handler | No |
+
+
+# ==========================================================================
 # FILE: packages/core/AGENTS.md
 # ==========================================================================
 
@@ -3678,7 +4019,7 @@ All config accessed via `contextunity.brain.core.get_core_config()`. No `os.gete
 
 # ContextRouter — Agent Instructions
 
-AI Gateway and Agent Orchestration: LangGraph agents, LLM provider routing, RAG pipeline, tool dispatch, and protocol adapters.
+AI Gateway and Agent Orchestration: LangGraph agents, LLM provider routing, Graph Compiler, RAG pipeline, tool dispatch, and protocol adapters.
 
 ## Entry & Execution
 - **Workspace**: `services/router/`
@@ -3709,14 +4050,29 @@ src/contextunity/router/
 │
 ├── cortex/                        # AI orchestration core
 │   ├── graphs/                    # LangGraph agents
-│   │   ├── dispatcher.py          # Central graph router
+│   │   ├── dispatcher.py          # Central graph router (builtin_graphs dict)
 │   │   ├── dispatcher_agent/      # Dispatcher agent
-│   │   ├── rag_retrieval/         # RAG pipeline graph
-│   │   ├── commerce/gardener/     # Taxonomy classifier
-│   │   ├── commerce/matcher/      # Product linking (RLM)
-│   │   ├── news_engine/           # Multi-stage news pipeline
-│   │   ├── analytics/             # Data analytics
-│   │   └── sql_analytics/         # SQL-based analytics
+│   │   ├── compiler/              # ⭐ Graph Compiler Engine
+│   │   │   ├── builder.py         # build_from_template(), build_custom_graph()
+│   │   │   ├── template_loader.py # YAML → Pydantic validation (TemplateDefinition)
+│   │   │   ├── platform_registry.py  # PlatformToolRegistry singleton
+│   │   │   ├── validation.py      # DAG validation, cycle detection
+│   │   │   └── platform_tools/    # Platform tool adapters
+│   │   │       ├── router.py      # 8 RAG pipeline tools (router_extract_query, router_detect_intent, etc.)
+│   │   │       ├── router_sql.py  # 4 SQL analytics tools (router_sql_plan, etc.)
+│   │   │       ├── router_content.py  # 6 universal content tools (router_classify, etc.)
+│   │   │       ├── brain.py       # Brain integration tools
+│   │   │       └── services.py    # Shield, Zero, Worker tools
+│   │   ├── rag_retrieval/         # RAG node business logic (preserved as router_* tool implementations)
+│   │   ├── commerce/              # Commerce subgraphs (gardener, enricher, matcher, writer, lexicon, chat)
+│   │   └── news_engine/           # News pipeline subgraphs (harvest, archivist, showrunner, agents)
+│   ├── templates/                 # ⭐ YAML graph templates
+│   │   ├── retrieval_augmented.yaml  # Unified RAG + SQL analytics
+│   │   ├── gardener.yaml             # Product normalisation pipeline
+│   │   ├── enricher.yaml             # Product enrichment pipeline
+│   │   └── news_pipeline.yaml        # News processing pipeline
+│   ├── utils/                     # Shared utilities
+│   │   └── messages.py            # format_conversation_history() — centralised message formatting
 │   ├── services/graph/            # GraphService (modular)
 │   ├── runners/                   # Graph entry points
 │   └── prompting/                 # Prompt management
@@ -3733,13 +4089,7 @@ src/contextunity/router/
 │   ├── config/                    # RouterConfig (Pydantic sections)
 │   ├── plugins.py                 # Plugin manifest, loading
 │   ├── registry.py                # Graph + tool registry
-│   ├── flow_manager.py            # Conversation flow management
-│   ├── memory.py                  # Memory management
-│   ├── brain_token.py             # Brain token utilities
-│   ├── state.py                   # Core state management
-│   ├── types.py                   # Core type definitions
-│   ├── interfaces.py              # Abstract interfaces
-│   └── exceptions.py              # ContextrouterError hierarchy
+│   └── ...                        # flow_manager, memory, brain_token, state, types, interfaces
 │
 ├── api/                           # REST/HTTP API (FastAPI)
 └── cli/                           # CLI commands
@@ -3752,6 +4102,70 @@ src/contextunity/router/
 - **Config-First**: Use `RouterConfig` classes. No direct `os.environ`.
 - **No RAG Logic**: Router handles routing and orchestration; Brain handles retrieval storage.
 - **Factory + Strict Config**: All graphs MUST use Pydantic config injection, never hardcoded models in nodes.
+- **Zero Domain Imports in Platform Tools**: `router_content.py` tools MUST NOT import from `commerce/`, `news_engine/`, or any domain package. They are pure LLM capabilities.
+
+## Graph Compiler (MANDATORY KNOWLEDGE)
+
+The Graph Compiler is the core engine for graph construction. All new graphs MUST use templates.
+
+### How it works
+1. `load_template("name")` — loads YAML from `cortex/templates/`, validates via `TemplateDefinition` Pydantic model
+2. `build_from_template("name", overrides={}, config={})` — merges consumer overrides + template defaults, compiles to `StateGraph`
+3. Each node is dispatched via `PlatformToolRegistry` based on `tool_binding`
+4. Every node wrapped by `make_secure_node()` — token scope check + attenuation
+
+### Template structure
+```yaml
+name: template_name
+version: "1.0"
+defaults:
+  model: openai/gpt-4o
+nodes:
+  - name: my_node
+    type: platform           # platform | federated | llm
+    tool_binding: router_*   # registered in PlatformToolRegistry
+    config:
+      output_mode: direct    # direct = state passthrough
+edges:
+  - from: __start__
+    to: my_node
+  - from: my_node
+    to: __end__
+config:
+  max_retries: 2
+  timeout: 120
+```
+
+### Platform Tool categories
+| Prefix | Source | Count |
+|--------|--------|-------|
+| `router_` (RAG) | `platform_tools/router.py` | 8 tools |
+| `router_sql_` | `platform_tools/router_sql.py` | 4 tools |
+| `router_` (content) | `platform_tools/router_content.py` | 7 tools (incl. `router_rlm_process`) |
+| `brain_` | `platform_tools/brain.py` | varies |
+| `shield_`, `zero_`, `worker_`, `language_` | `platform_tools/services.py` | varies |
+
+### Key files
+- **`compiler/builder.py`** — `build_from_template()`, `build_custom_graph()`, override merging
+- **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
+- **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
+- **`compiler/validation.py`** — `_SELF_HOSTED_PREFIXES` for router_/language_ tools
+
+### Dispatcher (graph routing)
+`dispatcher.py` → `builtin_graphs` dict maps names to builders:
+```python
+builtin_graphs = {
+    "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
+    "sql_analytics": lambda: build_from_template("retrieval_augmented"),
+    "gardener": lambda: build_from_template("gardener"),
+    "enricher": lambda: build_from_template("enricher"),
+    "news_pipeline": lambda: build_from_template("news_pipeline"),
+    "commerce": build_commerce_graph,       # stays until domain migration
+    "news_engine": build_news_engine_graph, # stays until domain migration
+    "dispatcher": build_dispatcher_graph,
+    ...
+}
+```
 
 ## Model Registry (MANDATORY)
 
@@ -3783,10 +4197,110 @@ else:
     bind_kwargs = {"max_tokens": 2000, "temperature": 0.7}
 ```
 
+### Model Resolution (3-level hierarchy)
+Models resolve: `per-node model` → `graph defaults.model` → `CU_ROUTER_DEFAULT_LLM`.
+
+```yaml
+# In template YAML:
+defaults:
+  model: openai/gpt-4o              # Level 2: graph default
+nodes:
+  - name: classify
+    model: vertex/gemini-2.5-flash   # Level 1: per-node override
+  - name: generate
+    # no model → uses graph default (openai/gpt-4o)
+    # if graph default also empty → CU_ROUTER_DEFAULT_LLM (Level 3)
+```
+
+Secret refs follow the same chain: `node.model_secret_ref` → `config.default_model_secret_ref` → `RouterConfig`.
+
+### RLM (Recursive Language Models)
+RLM wraps any base LLM with a REPL environment for massive context (50k+ items). The `rlm/` prefix triggers the wrapper:
+- `rlm/gpt-5-mini` — GPT-5-mini with REPL recursion
+- `rlm/claude-sonnet` — Claude with REPL recursion
+- `rlm/gemini-2.5-flash` — Gemini with REPL recursion
+
+**RLM is task-agnostic** — not just product matching. Use for bulk dedup, taxonomy classification, large-scale analysis.
+
+**Direct Python API** (inside a graph node):
+```python
+model = model_registry.create_llm(
+    "rlm/gpt-5-mini",
+    config=config,
+    environment="docker",         # local | docker | modal | prime
+    verbose=True,
+)
+
+# Pass data as REPL variables — NOT in prompt context
+result = await model.generate(
+    ModelRequest(
+        system="You are a product matching expert...",
+        parts=[TextPart(text=matching_prompt)],
+        temperature=0.3,
+        max_output_tokens=50000,
+    ),
+    custom_tools={
+        "supplier_products": supplier_list,  # 50k items as Python variable
+        "site_products": site_list,          # 10k items as Python variable
+    },
+)
+```
+
+**Via YAML template** (platform tool binding):
+```yaml
+nodes:
+  - name: rlm_process
+    type: platform
+    tool_binding: router_rlm_process
+    model: rlm/gpt-5-mini
+    config:
+      rlm_environment: docker
+      max_iterations: 15
+      max_timeout: 300
+```
+
+**In multi-graph manifest** (consumer project):
+```yaml
+graphs:
+  rlm_bulk_matcher:
+    template: "yaml:rlm_bulk_matcher"
+    overrides:
+      defaults:
+        model: rlm/gpt-5-mini
+    federated_tools:
+      export_unmatched_products:
+        handler: "commerce.matcher.export_unmatched"
+      export_site_products:
+        handler: "commerce.matcher.export_site"
+      bulk_link_products:
+        handler: "commerce.matcher.bulk_link"
+```
+
 ## Security Architecture
 
 ### Token as Single Point of Truth (SPOT)
 Identity fields (`user_id`, `tenant_id`) are **never** in request payloads. `ContextToken` is the exclusive source.
+
+### SecureNode Wrapping (Graph Compiler)
+Every compiled node is wrapped via `make_secure_node()`:
+1. Token extraction from state
+2. Scope verification against tool's `required_scopes`
+3. Token attenuation — scoped-down permissions per-node
+4. Execution with attenuated token
+5. Error boundary — typed `PlatformServiceError`
+
+### Worker Callbacks and ExecuteNode (Isolated Execution)
+Worker processes (like Temporal workflows) running remote jobs can offload single node execution back to Router over gRPC using `ExecuteNode`.
+To prevent executing arbitrary nodes randomly:
+1. Manifests MUST explicitly expose individual safe nodes in the graph's `router_callbacks: ["my_node_name"]` array.
+2. The caller token MUST have `router:execute_node` scope and valid `project_id` bindings.
+3. Node configuration is verified against exact snapshot parameters bound at graph compilation.
+
+### Config Immutability (Security by Construction)
+All platform tool configs enforce:
+- `frozen=True` — prevents runtime mutation
+- `extra="forbid"` — rejects unknown fields (blocks injection)
+- Bounded fields (`ge`, `le`) — prevents resource exhaustion
 
 ### Three-Layer Registration Security
 | Layer | Check | Implementation |
@@ -3821,7 +4335,21 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 4. Set `max_retries=0` in SDK — FallbackModel handles retries
 5. Add tests: `tests/unit/test_newprovider_llm.py`
 
-### Adding a Cortex Graph
+### Adding a Graph Template
+1. Create YAML in `cortex/templates/my_template.yaml`
+2. Define nodes with `type: platform` + `tool_binding: router_*` (or federated/llm)
+3. Define edges with `from`/`to` (compiler normalises to `from_node`/`to_node`)
+4. Add template name to `builtin_graphs` in `dispatcher.py`
+5. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`
+
+### Adding a Platform Tool
+1. Create executor: `async def _my_executor(state: dict[str, Any], config: MyConfig) -> dict[str, Any]`
+2. Create Pydantic config: `class MyConfig(BaseModel, frozen=True)` with `extra="forbid"`
+3. Register in `register_router_*_tools(registry)` with `required_scopes=["router:execute"]`
+4. Wrap exceptions in `PlatformServiceError` — no bare `except Exception`
+5. Tests: config validation (frozen, forbid, bounds), registration, scope enforcement
+
+### Adding a Cortex Graph (legacy imperative — deprecated for new graphs)
 1. Create `cortex/graphs/mygraph/` with `graph.py`, `state.py`, `steps.py`
 2. Define `GraphConfig(BaseModel)` with Pydantic validation
 3. Create node factories: `make_*(model_key, ...)` closures
@@ -3841,9 +4369,11 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 ## Agent Wrapper Contract
 - Node functions MUST return `dict` (partial state update)
 - Async steps MUST be `await`ed — returning coroutine crashes LangGraph
+- Platform tool executors follow `(state: dict[str, Any], config: ConfigModel) -> dict[str, Any]`
 
 ## Further Reading
 - [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
+- [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
 - [Router Operations Skill](../../.agent/skills/router_ops/SKILL.md)
 
 
