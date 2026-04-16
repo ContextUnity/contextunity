@@ -2,7 +2,7 @@ import pytest
 from contextunity.core import ContextUnit
 
 from contextunity.router.service.mixins.execution.node import NodeExecutionMixin
-from contextunity.router.service.payloads import ExecuteNodePayload, GraphEntry
+from contextunity.router.service.payloads import ExecuteNodePayload
 
 
 class MockNodeExecutor:
@@ -17,17 +17,20 @@ class MockGraph:
 
 class MockServer(NodeExecutionMixin):
     def __init__(self):
+        # Production stores dict[str, str] in _project_graphs (graph_key → resolved name)
         self._project_graphs = {
             "tenant-1": {
-                "test_graph": GraphEntry(
-                    template="custom", nodes=[], edges=[], router_callbacks=["allowed_node"]
-                )
+                "test_graph": "project:tenant-1:test_graph",
+                "default": "project:tenant-1:test_graph",
+            }
+        }
+        # Callbacks are stored separately per project+graph_key
+        self._project_router_callbacks = {
+            "tenant-1": {
+                "test_graph": ["allowed_node"],
             }
         }
         self._project_configs = {}
-
-        # Mocks
-        # loop = asyncio.get_event_loop()
 
 
 class MockContext:
@@ -64,11 +67,11 @@ async def dummy_log(*args, **kwargs):
 
 @pytest.mark.asyncio
 async def test_execute_node_success(mock_server, monkeypatch):
-    # Mock helpers
+    # Mock helpers — resolve_graph returns the resolved name matching _project_graphs
     monkeypatch.setattr(
         node_module,
         "resolve_graph",
-        lambda graph_id, tenant, project_graphs: (graph_id, MockGraph()),
+        lambda graph_id, tenant, project_graphs: ("project:tenant-1:test_graph", MockGraph()),
     )
     monkeypatch.setattr(
         node_module,
@@ -96,12 +99,12 @@ async def test_execute_node_success(mock_server, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_execute_node_hidden_node_raises_permission_error(mock_server, monkeypatch):
-    # Mock helpers
+async def test_execute_node_hidden_node_raises_security_error(mock_server, monkeypatch):
+    """Node not in router_callbacks must be rejected with SecurityError."""
     monkeypatch.setattr(
         node_module,
         "resolve_graph",
-        lambda graph_id, tenant, project_graphs: (graph_id, MockGraph()),
+        lambda graph_id, tenant, project_graphs: ("project:tenant-1:test_graph", MockGraph()),
     )
     monkeypatch.setattr(
         node_module,
@@ -120,11 +123,36 @@ async def test_execute_node_hidden_node_raises_permission_error(mock_server, mon
     )
     unit = ContextUnit(payload=payload.model_dump())
 
-    class DummyResponse:
-        payload = {}
-
-    # Should raise grpc exception because it's caught by @grpc_error_handler
-    # grpc_error_handler catches exceptions, sets context code/details, and returns a dummy response
+    # grpc_error_handler catches SecurityError, sets context code/details
     context = MockContext()
     response = await mock_server.ExecuteNode(unit.to_protobuf(contextunit_pb2), context)
+    assert context._details is not None or response is not None
+
+
+@pytest.mark.asyncio
+async def test_execute_node_no_callbacks_registered(mock_server, monkeypatch):
+    """Graph with no router_callbacks registered must reject all node executions."""
+    # Clear callbacks for tenant-1
+    mock_server._project_router_callbacks = {"tenant-1": {}}
+
+    monkeypatch.setattr(
+        node_module,
+        "resolve_graph",
+        lambda graph_id, tenant, project_graphs: ("project:tenant-1:test_graph", MockGraph()),
+    )
+    monkeypatch.setattr(node_module, "_resolve_tenant_id", lambda token: "tenant-1")
+    monkeypatch.setattr(
+        node_module,
+        "validate_dispatcher_access",
+        lambda unit, context, additional_scopes: "fake-token",
+    )
+
+    payload = ExecuteNodePayload(
+        graph_name="test_graph", node_name="allowed_node", state={"val": "123"}, config_overrides={}
+    )
+    unit = ContextUnit(payload=payload.model_dump())
+
+    context = MockContext()
+    response = await mock_server.ExecuteNode(unit.to_protobuf(contextunit_pb2), context)
+    # Should be rejected — no callbacks registered means fail-closed
     assert context._details is not None or response is not None

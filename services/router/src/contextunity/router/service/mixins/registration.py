@@ -19,12 +19,6 @@ from contextunity.router.service.tool_factory import create_tool_from_config
 
 logger = get_contextunit_logger(__name__)
 
-# Module-level store for inline API keys (no-Shield fallback).
-# Populated by RegisterManifest when bundle includes inline secrets.
-# Accessed by ModelRegistry.create_llm() as Shield fallback.
-# Dict: project_id → {provider: api_key}
-_project_secrets: dict[str, dict[str, str]] = {}
-
 
 def _validate_federated_bindings(
     template_name: str,
@@ -295,13 +289,6 @@ class RegistrationMixin:
 
         # ── Store inline secrets (no-Shield fallback) ──────────────
         inline_secrets = bundle.pop("secrets", None)
-        if inline_secrets:
-            _project_secrets[project_id] = inline_secrets
-            logger.info(
-                "Stored %d inline API key(s) for project '%s' (no-Shield mode)",
-                len(inline_secrets),
-                project_id,
-            )
 
         # De-register existing tools
         if project_id in self._project_tools:
@@ -349,6 +336,7 @@ class RegistrationMixin:
         if graph_map:
             # Multi-graph registration
             registered_graph_map: dict[str, str] = {}
+            callbacks_map: dict[str, list[str]] = {}
             for graph_key, raw_entry in graph_map.items():
                 # Validate each entry through Pydantic (extra='forbid' blocks injection)
                 try:
@@ -370,10 +358,15 @@ class RegistrationMixin:
                 g_name = self._register_graph(project_id, graph_config)
                 registered_graph_map[graph_key] = g_name
 
+                # Persist router_callbacks for ExecuteNode authorization (C2 fix)
+                if validated.router_callbacks:
+                    callbacks_map[graph_key] = list(validated.router_callbacks)
+
             if default_graph_id and default_graph_id in registered_graph_map:
                 registered_graph_map["default"] = registered_graph_map[default_graph_id]
 
             self._project_graphs[project_id] = registered_graph_map
+            self._project_router_callbacks[project_id] = callbacks_map
 
             # Enrich configs for policy usage later
             self._project_configs[project_id]["policy"] = bundle.get("policy", {})
@@ -391,11 +384,10 @@ class RegistrationMixin:
         if params.hash:
             await self._save_manifest_hash(project_id, params.hash)
 
-        # Update registered tools list in redis
-        if len(registered_tools) > 0:
-            from contextunity.core.discovery import register_project
+        # Update registered tools list in redis and persist inline secrets (open-source scale-safe)
+        from contextunity.core.discovery import register_project
 
-            register_project(project_id, tenant_id, tools=registered_tools)
+        register_project(project_id, tenant_id, tools=registered_tools, api_keys=inline_secrets)
 
         stream_secret = secrets.token_urlsafe(32)
         with self._stream_secrets_lock:
@@ -629,6 +621,10 @@ class RegistrationMixin:
                 graph_registry.unregister(item)
                 logger.info("Deregistered graph '%s' (project '%s')", item, project_id)
                 deregistered.append(f"graph:{item}")
+
+        # Clean up router_callbacks metadata
+        if hasattr(self, "_project_router_callbacks"):
+            self._project_router_callbacks.pop(project_id, None)
 
         return deregistered
 

@@ -814,16 +814,18 @@ class TestRouterPayloadContract:
         assert payload.allowed_tools == []
         assert payload.denied_tools == []
 
-    def test_execute_dispatcher_ignores_tenant_id(self):
-        """Sending tenant_id in payload should be silently ignored (not raise)."""
+    def test_execute_dispatcher_rejects_tenant_id(self):
+        """Sending tenant_id in payload must be rejected (extra='forbid')."""
+        from pydantic import ValidationError
+
         from contextunity.router.service.payloads import ExecuteDispatcherPayload
 
-        # Legacy callers may still send tenant_id — it must be silently dropped
-        _payload = ExecuteDispatcherPayload(
-            tenant_id="should_be_ignored",
-            messages=[{"role": "user", "content": "hello"}],
-        )
-        assert "tenant_id" not in ExecuteDispatcherPayload.model_fields
+        # extra='forbid' rejects unknown fields — defense-in-depth
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            ExecuteDispatcherPayload(
+                tenant_id="should_be_rejected",
+                messages=[{"role": "user", "content": "hello"}],
+            )
 
     def test_execute_dispatcher_validates_max_iterations(self):
         """max_iterations must be 1-50."""

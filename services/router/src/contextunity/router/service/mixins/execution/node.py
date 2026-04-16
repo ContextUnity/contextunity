@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError, SecurityError
 
 from contextunity.router.cortex.runtime_context import (
     get_accumulated_provenance,
@@ -35,6 +36,18 @@ from .helpers import (
 logger = get_contextunit_logger(__name__)
 
 
+def _extract_graph_key(resolved_name: str) -> str:
+    """Extract the manifest graph key from a resolved graph name.
+
+    Resolved names follow the pattern ``project:<project_id>:<graph_key>``.
+    Returns the graph_key portion, or the full name if pattern doesn't match.
+    """
+    parts = resolved_name.split(":", 2)
+    if len(parts) == 3 and parts[0] == "project":
+        return parts[2]
+    return resolved_name
+
+
 class NodeExecutionMixin:
     @grpc_error_handler
     async def ExecuteNode(self, request, context):
@@ -47,7 +60,9 @@ class NodeExecutionMixin:
         try:
             params = ExecuteNodePayload(**unit.payload)
         except Exception as e:
-            raise ValueError(f"Invalid payload: {e}") from e
+            raise ConfigurationError(
+                message=f"Invalid ExecuteNode payload: {e}",
+            ) from e
 
         token = validate_dispatcher_access(unit, context, additional_scopes=["graph:execute"])
         tenant_id = _resolve_tenant_id(token)
@@ -55,19 +70,23 @@ class NodeExecutionMixin:
         graph_name, graph = resolve_graph(params.graph_name, tenant_id, self._project_graphs)
 
         # M2.8 Validation: Ensure node is exposed via `router_callbacks`
-        graph_entry = self._project_graphs.get(tenant_id, {}).get(graph_name)
-        if not graph_entry:
-            raise ValueError(f"Graph '{graph_name}' not found for tenant '{tenant_id}'")
+        graph_key = _extract_graph_key(graph_name)
+        callbacks_map = getattr(self, "_project_router_callbacks", {}).get(tenant_id, {})
+        allowed_callbacks = callbacks_map.get(graph_key, [])
 
-        allowed_callbacks = graph_entry.router_callbacks or []
         if params.node_name not in allowed_callbacks:
-            raise PermissionError(
-                f"Node '{params.node_name}' is not exposed for direct execution "
-                f"via router_callbacks in graph '{graph_name}'."
+            raise SecurityError(
+                message=(
+                    f"Node '{params.node_name}' is not exposed for direct execution "
+                    f"via router_callbacks in graph '{graph_key}'."
+                ),
+                node_name=params.node_name,
             )
 
         if not hasattr(graph, "nodes") or params.node_name not in graph.nodes:
-            raise ValueError(f"Node '{params.node_name}' does not exist in graph '{graph_name}'")
+            raise ConfigurationError(
+                message=f"Node '{params.node_name}' does not exist in graph '{graph_name}'",
+            )
 
         node_executor = graph.nodes[params.node_name]
 

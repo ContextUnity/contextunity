@@ -112,13 +112,14 @@ class ModelRegistry:
             except Exception as e:
                 logger.debug("Shield lookup failed for %s: %s", shield_path, e)
 
-            # Fallback: inline secrets (HMAC mode, same key structure)
+            # Fallback: inline secrets (Redis scale-safe HMAC mode)
             if "api_key" not in kwargs:
                 try:
-                    from contextunity.router.service.mixins.registration import _project_secrets
+                    from contextunity.core.discovery import get_project_key
 
-                    if tenant_id in _project_secrets:
-                        fallback_key = _project_secrets[tenant_id].get(path_suffix)
+                    key_data = get_project_key(tenant_id)
+                    if key_data and "api_keys" in key_data:
+                        fallback_key = key_data["api_keys"].get(path_suffix)
                         if fallback_key:
                             kwargs["api_key"] = fallback_key
                             logger.debug(
@@ -126,8 +127,8 @@ class ModelRegistry:
                                 tenant_id,
                                 path_suffix,
                             )
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Failed inline key lookup for %s: %s", tenant_id, e)
         else:
             kwargs.pop("shield_key_name", None)
 

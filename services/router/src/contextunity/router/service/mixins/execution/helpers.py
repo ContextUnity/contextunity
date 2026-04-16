@@ -99,10 +99,6 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
         graph_registry.has(graph_name),
     )
     if not graph_registry.has(graph_name):
-        # Built-in graphs use @register_graph decorators — trigger import
-        _ensure_builtin_graphs_loaded()
-
-    if not graph_registry.has(graph_name):
         # ── Phase 8 Multi-Graph resolution ──
         # If graph_name has logic (e.g. "{project_id}:{graph_name}")
         # We need to map the provided graph_name string to parts.
@@ -138,30 +134,6 @@ def resolve_graph(graph_name: str, tenant_id: str, project_graphs: dict) -> tupl
 
     builder = graph_registry.get(graph_name)
     return graph_name, builder()
-
-
-_builtin_loaded = False
-
-
-def _ensure_builtin_graphs_loaded():
-    """Import built-in graph modules so @register_graph decorators execute."""
-    global _builtin_loaded
-    if _builtin_loaded:
-        return
-    _builtin_loaded = True
-
-    _graph_modules = [
-        "contextunity.router.cortex.graphs.commerce.graph",
-        "contextunity.router.cortex.graphs.commerce.matcher.graph",
-    ]
-    import importlib
-
-    for mod_name in _graph_modules:
-        try:
-            importlib.import_module(mod_name)
-            logger.info("Loaded graph module: %s", mod_name)
-        except ImportError as e:
-            logger.warning("Failed to load graph module %s: %s", mod_name, e)
 
 
 def _redact_sensitive_keys(data: Any) -> Any:

@@ -17,7 +17,7 @@ class MessagePayload(BaseModel):
     content: str = Field(..., description="Message content")
 
 
-class ExecuteDispatcherPayload(BaseModel):
+class ExecuteDispatcherPayload(BaseModel, extra="forbid"):
     """Payload for ExecuteDispatcher RPC.
 
     tenant_id is derived from the ContextToken (single point of truth).
@@ -89,7 +89,7 @@ class StreamDispatcherEventPayload(BaseModel):
     timestamp: str | None = Field(None, description="Event timestamp")
 
 
-class ExecuteAgentPayload(BaseModel):
+class ExecuteAgentPayload(BaseModel, extra="forbid"):
     """Payload for ExecuteAgent RPC.
 
     Execute a specific named graph/agent.
@@ -108,7 +108,7 @@ class ExecuteAgentPayload(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
 
 
-class ExecuteNodePayload(BaseModel):
+class ExecuteNodePayload(BaseModel, extra="forbid"):
     """Payload for ExecuteNode RPC.
 
     Execute a single isolated node within a compiled graph.

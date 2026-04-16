@@ -44,8 +44,11 @@ class DispatcherService(
     def __init__(self) -> None:
         # Track registered tools per project for cleanup
         self._project_tools: dict[str, list[str]] = {}
-        self._project_graphs: dict[str, str] = {}
+        self._project_graphs: dict[str, dict[str, str]] = {}
         self._project_configs: dict[str, dict] = {}  # project_id → graph config
+        # Per-graph router_callbacks for ExecuteNode authorization
+        # project_id → {graph_key → [node_names exposed for direct execution]}
+        self._project_router_callbacks: dict[str, dict[str, list[str]]] = {}
         # Per-registration one-time stream secrets (thread-safe)
         self._stream_secrets: dict[str, str] = {}
         self._stream_secrets_lock = threading.Lock()
