@@ -13,6 +13,7 @@ All ContextUnity code must strictly adhere to these professional, high-grade cod
 
 ### 400-Line Code Scale
 Files must never exceed **400 lines**. If a file grows beyond this limit, immediately split it into modular sub-packages.
+- **MemPalace Hygiene**: If you split, rename, or move files, you MUST execute the `mempalace_files_changed` skill to prevent AI hallucination. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` and manually re-add the new files.
 - **Do not** use generic `helpers/` or `utils/` directories. 
 - Break large domains into explicit functional components (e.g., `cortex/steps/` for graph logic, `modules/providers/` for infrastructure).
 

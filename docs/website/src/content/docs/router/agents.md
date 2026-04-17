@@ -113,23 +113,8 @@ router:
 contextunity.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
 
 
-## Declarative YAML Plugins
+## Plugin System
 
-To extend contextunity.router with custom capabilities beyond the core bundle (such as specialized graphs, custom tools, or third-party connectors), the architecture uses a declarative YAML-based plugin system (`plugins.yaml`).
+To extend contextunity.router with custom capabilities beyond the core bundle — custom tools, LLM providers, data connectors, or processing transformers — the architecture uses a declarative [Plugin System](./yaml-plugins) with capability-mediated `PluginContext` access.
 
-```yaml
-# Example plugins.yaml
-plugin:
-  name: "seo_optimizer"
-  version: "1.0.0"
-  graphs:
-    - name: "seo_graph"
-      entrypoint: "seo_analyzer"
-```
-
-Plugins can register:
-- **Graphs** — entire LangGraph definitions
-- **Tools** — custom LLM function-calling tools
-- **Connectors** — new data source adapters
-- **Transformers** — new processing stages (NER, classification, etc.)
-- **Providers** — new storage backends
+Plugins are self-contained directories with a `plugin.yaml` manifest and a Python entry point. See the [Plugin System](./yaml-plugins) page for the full API reference, security model, and code examples.

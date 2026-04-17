@@ -47,17 +47,17 @@ src/contextunity/router/
 │   │   │   ├── builder.py        # build_from_template(), build_custom_graph()
 │   │   │   ├── template_loader.py # YAML → Pydantic validation
 │   │   │   ├── platform_registry.py # PlatformToolRegistry
-│   │   │   └── platform_tools/   # Router, SQL, Content, Brain, Services
-│   │   ├── rag_retrieval/        # RAG node implementations
-│   │   ├── commerce/             # Commerce subgraphs (gardener, enricher, matcher)
-│   │   └── news_engine/          # News pipeline subgraphs
-│   └── templates/                # ⭐ YAML graph templates
+│   │   │   └── platform_tools/   # 22 modules, 29 registered bindings
+│   │   └── rag_retrieval/        # RAG node implementations
+│   └── templates/                # ⭐ YAML graph templates (5 built-in)
 │       ├── retrieval_augmented.yaml  # Unified RAG + SQL
 │       ├── gardener.yaml             # Product normalisation
-│       ├── enricher.yaml             # Product enrichment
+│       ├── enricher.yaml             # Product enrichment (also used by writer)
+│       ├── rlm_bulk_matcher.yaml     # RLM-based bulk matching
 │       └── news_pipeline.yaml        # News processing
 ├── service/                      # gRPC service (mixin-based dispatcher)
-├── core/                         # Config, plugins, registry
+├── core/                         # Config, plugin system, registry
+│   └── plugins.py                # PluginManifest + PluginContext (capability-mediated)
 ├── api/                          # REST/HTTP (FastAPI)
 └── cli/                          # CLI commands
 ```
@@ -112,6 +112,54 @@ Universal LLM capabilities that any project can compose:
 | `router_rlm_process` | Massive context RLM execution (50k+ items) |
 
 All tools enforce `frozen=True` + `extra="forbid"` Pydantic configs and require `router:execute` scope.
+
+---
+
+## Plugin System
+
+ContextRouter can be extended with **declarative YAML plugins** — self-contained directories that register custom tools, LLM providers, data connectors, or transformers without modifying core code.
+
+> **Plugins extend Router capabilities. Manifests define graphs.** These are complementary layers with zero overlap.
+
+```
+my-plugin/
+  plugin.yaml       # Manifest: name, version, capabilities
+  plugin.py          # Entry point with on_load(ctx)
+```
+
+```yaml
+# plugin.yaml
+name: "custom-weather-tool"
+version: "1.0.0"
+capabilities:
+  - tools
+entry_point: "plugin.py"
+```
+
+```python
+# plugin.py
+def on_load(ctx):
+    from langchain_core.tools import tool
+
+    @tool
+    def get_weather(city: str) -> str:
+        """Get weather for a city."""
+        return f"22°C in {city}"
+
+    ctx.register_tool(get_weather)
+```
+
+### Capabilities
+
+| Capability | Registration Method | Use Case |
+|:-----------|:-------------------|:---------|
+| `tools` | `ctx.register_tool()` | Custom LLM function-calling tools |
+| `providers` | `ctx.register_provider()` | New LLM provider backends |
+| `connectors` | `ctx.register_connector()` | Data source adapters |
+| `transformers` | `ctx.register_transformer()` | Processing stages |
+| `graphs` | `ctx.register_graph()` | Custom graph state machines |
+
+Plugins are scanned from directories listed in `settings.toml` under `[plugins].paths`. See the [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md) for the full API reference.
 
 ### Model Resolution
 
@@ -224,6 +272,7 @@ ContextRouter enforces multi-layer security:
 
 - **Full Documentation**: [ContextRouter on Astro Site](../../docs/website/src/content/docs/router/)
 - **Graph Compiler Deep Dive**: [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
+- **Plugin System**: [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License

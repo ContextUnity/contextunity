@@ -8,7 +8,7 @@
 #   2. Edit project.id, project.name, project.tenant
 #   3. Define your graph nodes (LLM + tool nodes)
 #   4. Implement your tools using @federated_tool (e.g. src/my_project/tools.py)
-#   5. Start your app — cu.core SDK handles everything via bootstrap_standalone() or bootstrap_django()
+#   5. Start your app — contextunity.core SDK handles everything via bootstrap_standalone() or bootstrap_django()
 #
 # Docs: packages/core/cu.core-fulldoc.md
 

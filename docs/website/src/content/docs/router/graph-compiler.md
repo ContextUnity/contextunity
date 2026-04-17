@@ -82,6 +82,19 @@ __start__ → prepare → enrich → review → __end__
 - `enrich` (platform: `router_generate_content`) — LLM content generation
 - `review` (platform: `router_review_content`) — LLM quality review pass
 
+### `rlm_bulk_matcher` (v1.0)
+
+RLM-based bulk product matching using Recursive Language Models for massive context (50k+ items).
+
+```
+__start__ → rlm_process → __end__
+```
+
+- `rlm_process` (platform: `router_rlm_process`) — RLM REPL session for bulk matching
+- Federated tools handle brand iteration, product export, and result upload on the consumer side
+
+See [Massive Context Tools (RLM)](#massive-context-tools-rlm) below for details.
+
 ### `news_pipeline` (v1.0)
 
 News processing pipeline with filtering, planning, and generation.
@@ -300,13 +313,15 @@ await client.execute_agent(
 
 ### Service Integration Tools
 
-| Binding | Capability |
-|---------|-----------|
-| `brain_search` | Vector search via Brain gRPC |
-| `brain_memory_read` / `brain_memory_write` | Conversation memory |
-| `shield_scan` | Input scanning for prompt injection |
-| `worker_start_workflow` | Durable workflow execution |
-| `language_tool_check` | Grammar / spelling verification |
+| Binding | Service | Capability |
+|---------|---------|------------|
+| `brain_search` | Brain | Vector search via Brain gRPC |
+| `brain_memory_read` / `brain_memory_write` | Brain | Conversation memory |
+| `shield_scan` | Shield | Input scanning for prompt injection |
+| `worker_start_workflow` / `worker_execute_code` | Worker | Durable workflow execution / sandbox code |
+| `zero_scan_pii` | Zero | PII detection and redaction |
+| `language_tool_check` | Language | Grammar / spelling verification |
+| `router_web_search` | Router | Web search grounding |
 
 ## Model Resolution
 
@@ -577,16 +592,33 @@ cortex/graphs/compiler/
 ├── template_loader.py      # YAML parsing, Pydantic validation
 ├── platform_registry.py    # PlatformToolRegistry singleton
 ├── validation.py           # DAG validation, cycle detection
-├── platform_tools/
-│   ├── router.py           # RAG pipeline tools (8)
-│   ├── router_sql.py       # SQL analytics tools (4)
-│   ├── router_content.py   # Universal content tools (6)
-│   ├── brain.py            # Brain integration tools
-│   └── services.py         # Shield, Zero, Worker tools
+├── platform_tools/         # 22 individual modules (one per capability)
+│   ├── __init__.py         # register_all_platform_tools() — wires 29 bindings
+│   ├── extract.py          # router_extract_query
+│   ├── intent.py           # router_detect_intent
+│   ├── retrieve.py         # router_retrieve
+│   ├── ground.py           # router_ground
+│   ├── generate.py         # router_generate
+│   ├── reflect.py          # router_reflect
+│   ├── suggest.py          # router_suggest
+│   ├── no_results.py       # router_no_results
+│   ├── synthesizer.py      # router_sql_plan
+│   ├── visualize.py        # router_sql_visualize
+│   ├── formatter.py        # router_sql_format
+│   ├── memory.py           # router_memory_*
+│   ├── content.py          # 7 universal content tools
+│   ├── rlm.py              # router_rlm_process
+│   ├── language.py         # language_tool_check
+│   ├── brain.py            # brain_search, brain_memory_*
+│   ├── shield.py           # shield_scan
+│   ├── worker.py           # worker_start_workflow, worker_execute_code
+│   ├── zero.py             # zero_scan_pii
+│   └── web_search.py       # router_web_search
 
 cortex/templates/
 ├── retrieval_augmented.yaml
 ├── gardener.yaml
 ├── enricher.yaml
+├── rlm_bulk_matcher.yaml
 └── news_pipeline.yaml
 ```

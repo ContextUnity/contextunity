@@ -5,7 +5,7 @@ A feature implementation plan to add local development vector storage using `sql
 ## Objective
 1. Make the ContextUnity local developer experience frictionless by enabling vector search natively through SQLite.
 2. Abstract the Brain service's vector logic so it can transparently switch between `pgvector` (production) and `sqlite-vec` (local dev).
-3. Provide a robust Typer CLI tool (`cu brain export-vectors`) to migrate successfully embedded knowledge graphs and vectors from a local developer's machine to the staging/production PostgreSQL cluster.
+3. Provide a robust CLI tool (`python -m contextunity.brain.cli export-vectors`) to migrate successfully embedded knowledge graphs and vectors from a local developer's machine to the staging/production PostgreSQL cluster.
 
 ---
 
@@ -35,9 +35,9 @@ Currently, the ContextBrain assumes a PostgreSQL connection string.
    - Handle the case where `POSTGRES_URL` is omitted and automatically spin up the `sqlite-vec` engine into `brain.sqlite3`.
    - On startup, log clearly: `[Brain] Running in Local Development mode (SQLite-Vec)`.
 
-### Phase 3: Export Utility (`cu brain export-vectors`)
+### Phase 3: Export Utility (`python -m contextunity.brain.cli export-vectors`)
 1. **[NEW] `services/brain/src/contextunity/brain/cli/export.py`**:
-   - Create a new Typer command: `cu brain export-vectors`.
+   - Create a new CLI command: `python -m contextunity.brain.cli export-vectors`.
    - **Arguments**: 
      - `--target` (DSN to the production Postgres database, required).
      - `--tenant-id` (Optional, to export a specific tenant's knowledge).
@@ -57,5 +57,5 @@ Currently, the ContextBrain assumes a PostgreSQL connection string.
    - A unit test for the `export-vectors` command logic mapping data properly to a mocked SQLAlchemy postgres session.
 
 ### Manual Verification
-1. Run `cu brain start` with an empty `.env` and verify the RAG pipeline stores vectors locally in `brain.sqlite3`.
-2. Run `cu brain export-vectors --target postgresql://...` and verify the remote database correctly inserts the embeddings without duplication errors.
+1. Run `python -m contextunity.brain` with an empty `.env` and verify the RAG pipeline stores vectors locally in `brain.sqlite3`.
+2. Run `python -m contextunity.brain.cli export-vectors --target postgresql://...` and verify the remote database correctly inserts the embeddings without duplication errors.

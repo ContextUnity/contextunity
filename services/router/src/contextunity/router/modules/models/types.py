@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from contextunity.core.exceptions import ContextUnityError
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.core.types import StructDataValue
@@ -253,7 +254,7 @@ class ErrorEvent(ModelStreamEvent):
 # ---- Error Types ----
 
 
-class ModelError(Exception):
+class ModelError(ContextUnityError):
     """Base exception for model-related errors."""
 
     def __init__(self, message: str, provider_info: ProviderInfo | None = None) -> None:

@@ -126,6 +126,9 @@ All extended architectural and technical documentation is maintained in the cano
 
 - **CRITICAL PLANNING OVERRIDE**: If the user asks you to "create a plan", "plan a task", or implies a multi-step execution, you MUST explicitly read `.agent/skills/planning/SKILL.md` before taking any action. Never skip this.
 - **CRITICAL LESSONS OVERRIDE**: You MUST ALWAYS read `.agent/lessons.md` manually at the start of any significant session. You will forget otherwise.
+- **MEMPALACE HYGIENE**: If you move, rename, or delete documentation or code files, you MUST:
+  1. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to auto-purge the dead paths.
+  2. Use the `mcp_mempalace_mempalace_add_drawer` tool to re-file the newly created or moved content back into the palace.
 
 - `skills/`: Standard Operational Procedures (how to do X). Use `view_file` to read `SKILL.md` when relevant.
 - `todo.md`: Active task plans (created per-task). Add future/roadmap tasks here.
@@ -531,6 +534,7 @@ All ContextUnity code must strictly adhere to these professional, high-grade cod
 
 ### 400-Line Code Scale
 Files must never exceed **400 lines**. If a file grows beyond this limit, immediately split it into modular sub-packages.
+- **MemPalace Hygiene**: If you split, rename, or move files, you MUST execute the `mempalace_files_changed` skill to prevent AI hallucination. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` and manually re-add the new files.
 - **Do not** use generic `helpers/` or `utils/` directories. 
 - Break large domains into explicit functional components (e.g., `cortex/steps/` for graph logic, `modules/providers/` for infrastructure).
 
@@ -1737,7 +1741,9 @@ def build_my_graph(config: GraphConfig):
 
 ## Plugin System
 
-Manifest-based plugin system in `core/plugins.py`:
+Manifest-based plugin system in `core/plugins.py`. Plugins extend Router capabilities (tools, providers, connectors, transformers) **without modifying core code**.
+
+**Plugins define what the Router _can do_. Manifests define what graphs _to run_.** Zero overlap.
 
 ```
 plugins/my-plugin/
@@ -1745,7 +1751,32 @@ plugins/my-plugin/
 └── plugin.py      # Entry point: on_load(ctx: PluginContext)
 ```
 
-Capabilities: `tools`, `graphs`, `connectors`, `providers`, `transformers`.
+### Loading lifecycle
+1. Router scans `[plugins].paths` dirs from `settings.toml`
+2. Validates `plugin.yaml` via Pydantic (`PluginManifest`)
+3. Checks version compatibility (`requires`)
+4. Creates `PluginContext` scoped to declared `capabilities`
+5. Imports `entry_point`, calls `on_load(ctx)`
+
+### PluginContext API (capability-gated)
+| Capability | Method | Registers |
+|:-----------|:-------|:----------|
+| `tools` | `ctx.register_tool(instance)` | LLM function-calling tools |
+| `providers` | `ctx.register_provider(name, cls)` | LLM provider backends |
+| `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
+| `transformers` | `ctx.register_transformer(name, cls)` | Processing stages |
+| `graphs` | `ctx.register_graph(name, builder)` | Graph state machines |
+
+Calling a method without the matching capability → `PermissionError`.
+
+### Key functions
+- `load_plugin(path)` — load single plugin, returns `PluginContext`
+- `load_manifest(path)` — parse and validate `plugin.yaml`
+- `get_loaded_plugins()` — dict of all loaded plugins
+- `reset_plugins()` — clear registry (for testing)
+- `scan(path)` — discover all plugins in a directory (via `core/registry.py`)
+
+Full documentation: [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md)
 
 ## Security & Privacy Integration
 
@@ -2274,6 +2305,7 @@ Write the Master Plan into the correct path. The plan MUST contain explicit cont
 Write the actionable checklist directly here. Include precise commands and code snippets where possible. Ensure you detail *why* each step is performed. Use checkboxes `[ ]`. Update them to `[x]` as you progress.
 - [ ] **Phase 1: Configure Environment** (Modifying `config.toml` because it standardizes connection pools).
 - [ ] **Phase 2: Database Migration** (Running `alembic upgrade head`).
+- [ ] **Phase 3: Documentation** (Update Astro docs, README.md, AGENTS.md, and skills to reflect changes).
 
 ## 4. User Review Required
 > [!IMPORTANT]
@@ -2291,7 +2323,9 @@ Follow the embedded checklist in your plan file. Check off the boxes `[x]` step-
 Upon completion:
 1. Ensure all `[x]` are logged in the plan.
 2. Provide a Walkthrough summary to the user.
-3. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
+3. **Update Documentation**: Ensure all relevant documentation artifacts (Astro site, README.md, AGENTS.md, skills) accurately reflect the completed work.
+4. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
+5. **MemPalace Hygiene (MANDATORY)**: Because you just moved the plan file to `/done/` (and potentially reorganized code files during execution), you MUST run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to purge dead paths. Then use `mcp_mempalace_mempalace_add_drawer` to index the relocated plan and any newly created documentation.
 
 # ==========================================================================
 # FILE: .agent/skills/django_template_debug/SKILL.md
@@ -3207,6 +3241,47 @@ google_client_secret
 
 
 # ==========================================================================
+# FILE: .agent/skills/mempalace_files_changed/SKILL.md
+# ==========================================================================
+
+---
+name: mempalace_files_changed
+description: MemPalace vector database hygiene. Use this skill immediately after renaming, moving, or deleting any files in the workspace to prevent AI hallucination and sync drift.
+---
+
+# MemPalace Files Changed (Hygiene Protocol)
+
+## Why This Matters
+MemPalace serves as the global vector and knowledge graph for ContextUnity agents. It relies on the raw source file paths to index and retrieve memory context. 
+
+If you rename, move, or delete a documentation artifact or code file, the old version remains inside MemPalace as an **obsolete "ghost" file**. This leads to:
+- **Hallucinations**: Agents will retrieve rules or structures that no longer exist.
+- **Stale Context**: Technical roadmaps and plans become desynchronized.
+
+## The Protocol
+
+**EVERY TIME** you perform file restructuring (rename, move, delete), follow these exact steps before concluding your task:
+
+### 1. Purge Obsolete Ghosts
+Execute the automated sync script which safely scans the entire MemPalace ChromaDB and purges any records whose `source_file` no longer exists on the local filesystem.
+
+```bash
+python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
+```
+
+### 2. File New or Moved Content
+The sync script strictly **deletes** obsolete files. It does not automatically index new content. 
+If you **moved** a file, or if you **created a completely new file** (like a new plan, documentation, or code module), you MUST manually file it into the palace so other agents can discover it.
+
+Use your MCP server tool (`mcp_mempalace_mempalace_add_drawer`) to insert the raw verbatim text of the new document immediately after creating or moving it.
+
+## When to Use This Skill
+- You completely rewrote and moved an `X-fulldoc.md` into `docs/website/`.
+- You refactored a Python module and moved it to a different package.
+- You merged or deleted completed plans inside `docs/plans/`.
+
+
+# ==========================================================================
 # FILE: .agent/skills/namespace_vigilance/SKILL.md
 # ==========================================================================
 
@@ -3639,8 +3714,8 @@ Domain layer: Enterprise Django PIM, catalogue schemas, Harvester (supplier inte
 ## Entry & Execution
 - **Workspace**: `extensions/commerce/`
 - **Application Execution**: standard Django commands (`uv run python manage.py runserver`).
-- **Tests**: `uv run pytest src/ -v` (set `DJANGO_SETTINGS_MODULE=config.settings` when needed).
-- **Lint**: `uv run ruff check src/`
+- **Tests**: `uv run pytest tests/ -v` (set `DJANGO_SETTINGS_MODULE=config.settings` when needed).
+- **Lint**: `uv run ruff check src/ tests/` → `uv run ruff format src/ tests/`
 
 ## Code Standards
 You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
@@ -3652,8 +3727,12 @@ src/contextunity/commerce/
 ├── catalogue/                # Canonical product domain (models, admin, search)
 ├── harvester/                # Supplier data ingestion (fetchers, transformers, models)
 ├── pim/                      # PIM admin views and templates
-├── mcp/                      # FastMCP server (17 tools: products, suppliers, matching, enrichment)
-├── tasks/                    # Background tasks via Huey (Redis)
+├── mcp/                      # FastMCP server (17+ tools: products, suppliers, matching, enrichment)
+│   └── tools/
+│       ├── gardener.py       # @federated_tool: export/normalize/deterministic_pass
+│       ├── enrichment.py     # @federated_tool: export/update enriched products
+│       └── matcher/          # @federated_tool: RLM bulk matching (rlm_bulk_match_node)
+├── tasks/                    # Background tasks via Huey (Redis) — migrating to Worker/Temporal
 ├── modules/                  # Business logic pipelines (harvester, matcher, sync)
 ├── search/                   # Postgres full-text search
 ├── wiki/                     # Knowledge metadata (brands, technologies)
@@ -3661,17 +3740,50 @@ src/contextunity/commerce/
 └── core/                     # App config, ImageProcessor, translations
 ```
 
+## Manifest-Driven Integration (MANDATORY KNOWLEDGE)
+
+Commerce is fully decoupled from Router — **zero `contextunity-router` dependency** in `pyproject.toml`.
+
+All AI logic is declared in `contextunity.project.yaml` with 5 graphs:
+
+| Graph | Template | Federated Tools |
+|-------|----------|----------------|
+| `gardener` | `yaml:gardener` | `export_products_for_normalization`, `run_deterministic_pass`, `update_normalized_products` |
+| `enricher` | `yaml:enricher` | `export_product_for_enrichment`, `update_enriched_product` |
+| `writer` | `yaml:enricher` | `export_product_for_enrichment`, `update_enriched_product` (same as enricher, different prompts) |
+| `rlm_bulk_matcher` | `yaml:rlm_bulk_matcher` | `rlm_bulk_match_node` (imperative, handles brand iteration + BiDi) |
+| `rag` | `yaml:retrieval_augmented` | (uses platform tools only) |
+
+### Federated Tool Pattern
+Domain-specific logic lives in `mcp/tools/` as `@federated_tool` handlers. Router calls them via BiDi gRPC during graph execution:
+```
+Router (LLM node) → BiDi stream → Commerce federated tool → returns data → Router continues
+```
+
+### Key files
+- **`contextunity.project.yaml`** — manifest: graphs, secrets, tools, worker workflows
+- **`mcp/tools/gardener.py`** — gardener federated tools (normalize, classify)
+- **`mcp/tools/enrichment.py`** — enricher/writer federated tools (export, update)
+- **`mcp/tools/matcher/node.py`** — RLM matcher node (BiDi brand iteration)
+
+### TDD Enforcement
+- `tests/router_graph/unit/gardener/test_federated_tools.py` — 12 tests enforcing manifest↔handler parity
+- `tests/router_graph/unit/matcher/test_rlm_delegation.py` — 7 tests for RLM delegation + SPOT
+- All 5 graphs validated via `test_manifest_all_graphs_resolve_to_templates()`
+
 ## Strict Boundaries
+- **ZERO Router imports**: Commerce MUST NOT import from `contextunity.router.*`. All AI delegation via manifest.
 - **Harvester vs Catalogue**: `harvester` models (`DealerProduct`) must NEVER leak raw supplier names into public `catalogue` schemas without an explicit `Matching` confirmation step.
-- **Background Tasks**: Commerce uses **Huey** (Redis) for background tasks, NOT Temporal. Tasks live in `tasks/`.
+- **Background Tasks**: Commerce currently uses **Huey** (Redis) for background tasks. Migration to Worker/Temporal via manifest `worker:` section is in Phase 4.
 - **Django Integration**: Ensure any added commands or scripts load Django settings correctly via `os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")`.
 - **i18n**: When dealing with multi-language texts, respect the local Django translation utilities.
 
 ## Further Reading
 - [Astro Docs: ContextCommerce](../../docs/website/src/content/docs/extensions/commerce/index.mdx)
-- [Commerce Operations Skill](../../.agent/skills/commerce_ops/SKILL.md)
-- [Gardener Operations Skill](../../.agent/skills/gardener_ops/SKILL.md)
-- [Image Pipeline Skill](../../.agent/skills/image_pipeline/SKILL.md)
+- [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
+- [Commerce Internals Skill](../../.agent/skills/contextunity_commerce_internals/SKILL.md)
+- [Commerce Image Pipeline Skill](../../.agent/skills/commerce_image_pipeline/SKILL.md)
+- [Commerce Gardener Graph Skill](../../.agent/skills/commerce_gardener_graph/SKILL.md)
 
 
 # ==========================================================================
@@ -3798,12 +3910,11 @@ src/contextunity/core/
 │   ├── mint.py                  # Key generation (hmac, shield, redis, rotate)
 │   └── validate.py              # Manifest validation
 │
-├── *_pb2.py                     # Generated: gRPC stubs (8 protos)
+├── *_pb2.py                     # Generated: gRPC stubs (7 protos)
 └── *_pb2_grpc.py                # Generated: gRPC stubs
 
 protos/
 ├── brain.proto                  # BrainService (17 RPCs)
-├── commerce.proto               # CommerceService (8 RPCs)
 ├── worker.proto                 # WorkerService (3 RPCs)
 ├── router.proto                 # RouterService
 ├── admin.proto                  # AdminService
@@ -3918,15 +4029,15 @@ src/contextunity/brain/
 │       ├── traces.py          # Agent execution traces
 │       ├── taxonomy.py        # Taxonomy CRUD
 │       ├── commerce.py        # Commerce/verification
-│       └── news.py            # News engine
+│       └── blackboard.py      # Blackboard read/write (Flat Memory)
 ├── storage/postgres/
 │   ├── store/                 # Mixin pattern
 │   │   ├── base.py            # Connection management
 │   │   ├── search.py          # Vector search (pgvector)
 │   │   ├── graph.py           # Knowledge graph CRUD
 │   │   ├── episodes.py        # Memory
+│   │   ├── blackboard.py      # Blackboard storage
 │   │   └── taxonomy.py        # Categories (ltree)
-│   ├── news.py                # News post storage
 │   └── schema.py              # DDL definitions
 ├── storage/duckdb_store.py    # In-memory analytical engine (OLAP, commerce verification)
 ├── storage/graph/cognee.py    # Graph knowledge via Cognee
@@ -3954,7 +4065,7 @@ Proto definitions: `packages/core/protos/brain.proto`
 | Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts | `handlers/memory.py` |
 | Taxonomy | GetTaxonomy, SyncTaxonomy, UpsertTaxonomy | `handlers/taxonomy.py` |
 | Commerce | GetProducts, UpdateEnrichment | `handlers/commerce.py` |
-| News | UpsertNewsItem, GetNewsItems, UpsertNewsPost | `handlers/news.py` |
+| Blackboard | WriteBlackboard, ReadBlackboard | `handlers/blackboard.py` |
 | Traces | LogTrace, GetTraces | `handlers/traces.py` |
 
 **Client usage**:
@@ -4057,19 +4168,27 @@ src/contextunity/router/
 │   │   │   ├── template_loader.py # YAML → Pydantic validation (TemplateDefinition)
 │   │   │   ├── platform_registry.py  # PlatformToolRegistry singleton
 │   │   │   ├── validation.py      # DAG validation, cycle detection
-│   │   │   └── platform_tools/    # Platform tool adapters
-│   │   │       ├── router.py      # 8 RAG pipeline tools (router_extract_query, router_detect_intent, etc.)
-│   │   │       ├── router_sql.py  # 4 SQL analytics tools (router_sql_plan, etc.)
-│   │   │       ├── router_content.py  # 6 universal content tools (router_classify, etc.)
-│   │   │       ├── brain.py       # Brain integration tools
-│   │   │       └── services.py    # Shield, Zero, Worker tools
-│   │   ├── rag_retrieval/         # RAG node business logic (preserved as router_* tool implementations)
-│   │   ├── commerce/              # Commerce subgraphs (gardener, enricher, matcher, writer, lexicon, chat)
-│   │   └── news_engine/           # News pipeline subgraphs (harvest, archivist, showrunner, agents)
-│   ├── templates/                 # ⭐ YAML graph templates
+│   │   │   └── platform_tools/    # 22 platform tool modules (one per capability)
+│   │   │       ├── __init__.py    # Registry init: register_all_platform_tools()
+│   │   │       ├── extract.py, intent.py, retrieve.py, ground.py  # RAG pipeline
+│   │   │       ├── generate.py, reflect.py, suggest.py, no_results.py  # RAG output
+│   │   │       ├── synthesizer.py, visualize.py, formatter.py, memory.py  # SQL + utility
+│   │   │       ├── content.py     # 7 universal content tools (router_classify, etc.)
+│   │   │       ├── rlm.py         # RLM processing (router_rlm_process)
+│   │   │       ├── language.py    # Grammar/spelling (language_tool_check)
+│   │   │       ├── brain.py       # Brain search + memory tools
+│   │   │       ├── shield.py      # Shield scanning tools
+│   │   │       ├── worker.py      # Worker workflow tools
+│   │   │       ├── zero.py        # Zero privacy tools
+│   │   │       └── web_search.py  # Web search grounding
+│   │   ├── rag_retrieval/         # RAG node business logic (router_* tool implementations)
+│   │   ├── dispatcher_agent/      # Multi-agent dispatcher graph
+│   │   └── states/                # Shared graph state schemas
+│   ├── templates/                 # ⭐ YAML graph templates (5 built-in)
 │   │   ├── retrieval_augmented.yaml  # Unified RAG + SQL analytics
 │   │   ├── gardener.yaml             # Product normalisation pipeline
 │   │   ├── enricher.yaml             # Product enrichment pipeline
+│   │   ├── rlm_bulk_matcher.yaml     # RLM-based bulk matching
 │   │   └── news_pipeline.yaml        # News processing pipeline
 │   ├── utils/                     # Shared utilities
 │   │   └── messages.py            # format_conversation_history() — centralised message formatting
@@ -4087,8 +4206,8 @@ src/contextunity/router/
 │
 ├── core/                          # Configuration and infrastructure
 │   ├── config/                    # RouterConfig (Pydantic sections)
-│   ├── plugins.py                 # Plugin manifest, loading
-│   ├── registry.py                # Graph + tool registry
+│   ├── plugins.py                 # Plugin manifest + PluginContext (capability-gated registration)
+│   ├── registry.py                # Graph + tool registry + scan()
 │   └── ...                        # flow_manager, memory, brain_token, state, types, interfaces
 │
 ├── api/                           # REST/HTTP API (FastAPI)
@@ -4098,11 +4217,11 @@ src/contextunity/router/
 ## Strict Boundaries
 - **Model Registry ONLY**: All LLM calls go through `model_registry`. FORBIDDEN: direct provider imports in `cortex/graphs/`.
 - **ContextUnit Protocol**: All data crossing module boundaries uses `ContextUnit` from `contextunity.core`.
-- **Project Isolation**: No hardcoded project-specific logic. Use plugin framework or tool registrations.
+- **Project Isolation**: No hardcoded project-specific logic. Use plugin framework (`PluginContext`) or manifest-driven tool registrations.
 - **Config-First**: Use `RouterConfig` classes. No direct `os.environ`.
 - **No RAG Logic**: Router handles routing and orchestration; Brain handles retrieval storage.
 - **Factory + Strict Config**: All graphs MUST use Pydantic config injection, never hardcoded models in nodes.
-- **Zero Domain Imports in Platform Tools**: `router_content.py` tools MUST NOT import from `commerce/`, `news_engine/`, or any domain package. They are pure LLM capabilities.
+- **Zero Domain Imports in Platform Tools**: `content.py` tools MUST NOT import from `commerce/`, `news_engine/`, or any domain package. They are pure LLM capabilities.
 
 ## Graph Compiler (MANDATORY KNOWLEDGE)
 
@@ -4136,23 +4255,29 @@ config:
   timeout: 120
 ```
 
-### Platform Tool categories
-| Prefix | Source | Count |
-|--------|--------|-------|
-| `router_` (RAG) | `platform_tools/router.py` | 8 tools |
-| `router_sql_` | `platform_tools/router_sql.py` | 4 tools |
-| `router_` (content) | `platform_tools/router_content.py` | 7 tools (incl. `router_rlm_process`) |
-| `brain_` | `platform_tools/brain.py` | varies |
-| `shield_`, `zero_`, `worker_`, `language_` | `platform_tools/services.py` | varies |
+### Platform Tool categories (29 registered bindings)
+| Category | Source | Bindings |
+|----------|--------|----------|
+| RAG pipeline | `extract.py`, `intent.py`, `retrieve.py`, `ground.py`, `generate.py`, `reflect.py`, `suggest.py`, `no_results.py` | 8 |
+| SQL analytics | `synthesizer.py`, `visualize.py`, `formatter.py` + builder inline | 4 |
+| Universal content | `content.py` | 7 (`router_classify`, `router_generate_content`, `router_review_content`, `router_filter_content`, `router_plan_content`, `router_match_semantic`, `router_rlm_process`) |
+| RLM | `rlm.py` | 1 (`router_rlm_process`) |
+| Language | `language.py` | 1 (`language_tool_check`) |
+| Brain | `brain.py` | 3 (`brain_search`, `brain_memory_read`, `brain_memory_write`) |
+| Shield | `shield.py` | 1 (`shield_scan`) |
+| Worker | `worker.py` | 2 (`worker_start_workflow`, `worker_execute_code`) |
+| Zero | `zero.py` | 1 (`zero_scan_pii`) |
+| Web | `web_search.py` | 1 (`router_web_search`) |
 
 ### Key files
 - **`compiler/builder.py`** — `build_from_template()`, `build_custom_graph()`, override merging
 - **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
 - **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
 - **`compiler/validation.py`** — `_SELF_HOSTED_PREFIXES` for router_/language_ tools
+- **`compiler/platform_tools/__init__.py`** — `register_all_platform_tools()` wires all 29 bindings
 
 ### Dispatcher (graph routing)
-`dispatcher.py` → `builtin_graphs` dict maps names to builders:
+`dispatcher.py` → `builtin_graphs` dict maps names to template builders:
 ```python
 builtin_graphs = {
     "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
@@ -4160,12 +4285,43 @@ builtin_graphs = {
     "gardener": lambda: build_from_template("gardener"),
     "enricher": lambda: build_from_template("enricher"),
     "news_pipeline": lambda: build_from_template("news_pipeline"),
-    "commerce": build_commerce_graph,       # stays until domain migration
-    "news_engine": build_news_engine_graph, # stays until domain migration
+    "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
     "dispatcher": build_dispatcher_graph,
-    ...
+    # NOTE: "commerce" entry exists but references deleted code — tech debt (dead import)
 }
 ```
+
+## Plugin System (IMPORTANT)
+
+Plugins extend Router capabilities (tools, providers, connectors, transformers) **without modifying core code**. They are complementary to manifest-driven graphs — manifests define *what graphs to run*, plugins define *what the Router can do*.
+
+### How it works
+1. Router scans `[plugins].paths` directories from `settings.toml` at startup
+2. Each plugin subdirectory must contain `plugin.yaml` (Pydantic-validated `PluginManifest`)
+3. Router creates a `PluginContext` scoped to the plugin's declared `capabilities`
+4. Router imports `entry_point` and calls `on_load(ctx: PluginContext)`
+5. Plugin registers via `ctx.register_tool()`, `ctx.register_provider()`, etc.
+
+### Capability enforcement
+`PluginContext` gates every registration call against declared capabilities:
+```python
+# If plugin declares capabilities: [tools] but tries to register a graph:
+ctx.register_graph("my-graph", builder)  # → PermissionError: lacks 'graphs' capability
+```
+
+### Available capabilities
+| Capability | Method | What it registers |
+|:-----------|:-------|:------------------|
+| `tools` | `ctx.register_tool(instance)` | LLM function-calling tools |
+| `providers` | `ctx.register_provider(name, cls)` | LLM provider backends |
+| `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
+| `transformers` | `ctx.register_transformer(name, cls)` | Processing stages |
+| `graphs` | `ctx.register_graph(name, builder)` | Graph state machines |
+
+### Key files
+- **`core/plugins.py`** — `PluginManifest`, `PluginContext`, `load_plugin()`, `load_manifest()`, `get_loaded_plugins()`, `reset_plugins()`
+- **`core/registry.py`** — `scan()` function that discovers plugins in configured paths
+- **`tests/unit/test_plugins.py`** — Full test coverage for manifest validation, capability enforcement, loading lifecycle
 
 ## Model Registry (MANDATORY)
 
@@ -4361,6 +4517,14 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 2. Wire into `RouterConfig` composition
 3. Add env var aliases
 
+### Writing a Plugin
+1. Create a directory: `my-plugin/`
+2. Write `plugin.yaml` with `name`, `version`, and `capabilities` list
+3. Write `plugin.py` with `def on_load(ctx: PluginContext) -> None:`
+4. Register via `ctx.register_tool()` / `ctx.register_provider()` / etc.
+5. Add the parent directory to `[plugins].paths` in `settings.toml`
+6. Tests: use `reset_plugins()` to clean registry between tests
+
 ### Adding a Tool
 1. Create tool function in `modules/tools/`
 2. Register via `@tool_registry.register`
@@ -4374,6 +4538,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 ## Further Reading
 - [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
 - [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
+- [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
 - [Router Operations Skill](../../.agent/skills/router_ops/SKILL.md)
 
 
@@ -4449,6 +4614,7 @@ src/contextunity/shield/
 
 ## Strict Boundaries
 - **Secure by Default**: Default deny, fail-closed. No opt-out.
+  - **⚠️ Note**: Router's `shield_check.py` uses **fail-open** when Shield is unreachable (open-source availability trade-off). Enterprise deployments MUST configure fail-closed via project policy.
 - **Token-Centric**: ALL authorization flows through `ContextToken`. No payload identity.
 - **Declarative Policies**: Rules in YAML/config, not hardcoded logic.
 - **Audit Everything**: Every shield check, policy decision, and compliance scan is recorded.
@@ -4462,20 +4628,21 @@ src/contextunity/shield/
 | RPC | Description |
 |-----|-------------|
 | `Scan` | Firewall check (injection/jailbreak/PII) |
-| `EvaluatePolicy` | Authorization decision |
-| `CheckCompliance` | Posture validation |
-| `RecordAudit` | Security event logging |
-| `MintToken` | Token creation |
-| `VerifyToken` | Token validation |
-| `RevokeToken` | Instant invalidation |
 | `GetStats` | Service statistics |
 | `SyncProjectPolicy` | Admin-authenticated policy management |
+| `IssueSessionToken` | Project auth → Shield-signed session token |
+| `GetProjectPublicKey` | Fetch project Ed25519 public key |
+| `RotateProjectKey` | Rotate Ed25519 keypair for project |
 | `PutSecret` | Store project secret (API keys) |
 | `GetSecret` | Retrieve project secret |
 | `ListSecrets` | List stored secrets |
 | `RotateSecret` | Rotate a secret |
 | `Encrypt` | Encrypt data |
 | `Decrypt` | Decrypt data |
+
+> **Unimplemented RPCs**: `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See [Future Enterprise RPCs](../../docs/plans/shield/low_future_enterprise_rpcs.md).
+
+> **Security note**: `_validate_tenant_access()` silently passes on empty `tenant_id` (dev/platform-level contexts). Production callers MUST always supply `tenant_id`.
 
 ## Admin Token Architecture
 Admin tokens decouple project operations from `SHIELD_MASTER_KEY`:

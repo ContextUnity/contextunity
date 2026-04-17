@@ -157,8 +157,8 @@ class TokenBuilder:
             New ContextToken instance
         """
         _ = user_ctx  # reserved for future datalog facts
-        token_id = secrets.token_urlsafe(16)
-        revocation_id = f"rev-{secrets.token_urlsafe(12)}"
+        token_id = secrets.token_urlsafe(32)  # 256 bits
+        revocation_id = f"rev-{secrets.token_urlsafe(16)}"
         exp_unix = time.time() + float(ttl_s)
 
         identity = user_id or agent_id or "system"

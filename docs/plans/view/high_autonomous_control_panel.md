@@ -747,6 +747,7 @@ New total: **12 MCP tools** (7 existing + 5 new)
 - [ ] 1.4 Add **tenant picker dropdown** to dashboard header (SuperAdmin only)
 - [ ] 1.5 Wire `request.context_token` into all dashboard views
 - [ ] 1.6 Tests: tenant isolation (user A can't see user B data)
+- [ ] 1.7 **Graph topology dashboard**: display compiled graph topology from stored manifest metadata. Expose via Admin gRPC. *(Moved from [Graph Compiler 5.13](../router/high_graph_compiler.md))*
 - Files: `models.py`, `middleware/token_middleware.py`, `data/brain_db.py`, `views/*.py`
 - Risk: **High** — must not break existing admin access
 - Depends on: `token-enforcement-plan.md` Phase 1

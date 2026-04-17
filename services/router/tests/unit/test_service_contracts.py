@@ -84,19 +84,23 @@ class TestProtoCompilationAll:
             assert hasattr(servicer, rpc), f"WorkerService missing RPC: {rpc}"
 
     def test_shield_proto_rpcs(self):
-        """shield.proto: ShieldService with 8 RPCs."""
+        """shield.proto: ShieldService production RPCs."""
         from contextunity.core import shield_pb2_grpc
 
         servicer = shield_pb2_grpc.ShieldServiceServicer()
         expected = [
             "Scan",
-            "EvaluatePolicy",
-            "CheckCompliance",
-            "RecordAudit",
-            "MintToken",
-            "VerifyToken",
-            "RevokeToken",
             "GetStats",
+            "GetSecret",
+            "PutSecret",
+            "ListSecrets",
+            "RotateSecret",
+            "Encrypt",
+            "Decrypt",
+            "SyncProjectPolicy",
+            "IssueSessionToken",
+            "GetProjectPublicKey",
+            "RotateProjectKey",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"ShieldService missing RPC: {rpc}"

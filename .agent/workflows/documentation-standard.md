@@ -61,7 +61,7 @@ When checking off a plan from `docs/plans/`:
 ### 6. Execution Workflow
 
 **Step 0 — Verify Source (MANDATORY FIRST STEP)**:
-Before writing or rewriting any documentation, audit the actual codebase:
+Before writing or rewriting any documentation, deeply inspect the codebase for actual implementation architecture. Audit the real structure to avoid hallucinations:
 ```bash
 # Get real directory tree
 find services/<svc>/src/ -type f -name '*.py' ! -path '*__pycache__*' | sort
@@ -74,7 +74,8 @@ cat services/<svc>/.mise.toml
 ```
 Compare the output against existing docs. Document ONLY what exists.
 
-**Step 1 — Discover**: Scan for `*-fulldoc.md` blobs, stale references, and unsynced plans.
+**Step 1 — Discover & Store**: Scan for `*-fulldoc.md` blobs, stale references, and unsynced plans. Update the **MemPalace** with any systemic patterns or architectural realities you uncover during your deep code inspection so other agents retain the knowledge.
+- **MemPalace Hygiene (MANDATORY)**: If you rename, move, or delete files during normalization, you MUST run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to purge the dead paths from the memory bank, and use the `mcp_mempalace_mempalace_add_drawer` tool to index the new files.
 
 **Step 2 — Normalize**:
 - Deep technical content → Astro site pages (`docs/website/src/content/docs/<service>/`)

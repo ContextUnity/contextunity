@@ -3175,26 +3175,11 @@ router:
 contextunity.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
 
 
-## Declarative YAML Plugins
+## Plugin System
 
-To extend contextunity.router with custom capabilities beyond the core bundle (such as specialized graphs, custom tools, or third-party connectors), the architecture uses a declarative YAML-based plugin system (`plugins.yaml`).
+To extend contextunity.router with custom capabilities beyond the core bundle — custom tools, LLM providers, data connectors, or processing transformers — the architecture uses a declarative [Plugin System](./yaml-plugins) with capability-mediated `PluginContext` access.
 
-```yaml
-# Example plugins.yaml
-plugin:
-  name: "seo_optimizer"
-  version: "1.0.0"
-  graphs:
-    - name: "seo_graph"
-      entrypoint: "seo_analyzer"
-```
-
-Plugins can register:
-- **Graphs** — entire LangGraph definitions
-- **Tools** — custom LLM function-calling tools
-- **Connectors** — new data source adapters
-- **Transformers** — new processing stages (NER, classification, etc.)
-- **Providers** — new storage backends
+Plugins are self-contained directories with a `plugin.yaml` manifest and a Python entry point. See the [Plugin System](./yaml-plugins) page for the full API reference, security model, and code examples.
 
 
 # ==========================================================================
@@ -3614,6 +3599,19 @@ __start__ → prepare → enrich → review → __end__
 - `enrich` (platform: `router_generate_content`) — LLM content generation
 - `review` (platform: `router_review_content`) — LLM quality review pass
 
+### `rlm_bulk_matcher` (v1.0)
+
+RLM-based bulk product matching using Recursive Language Models for massive context (50k+ items).
+
+```
+__start__ → rlm_process → __end__
+```
+
+- `rlm_process` (platform: `router_rlm_process`) — RLM REPL session for bulk matching
+- Federated tools handle brand iteration, product export, and result upload on the consumer side
+
+See [Massive Context Tools (RLM)](#massive-context-tools-rlm) below for details.
+
 ### `news_pipeline` (v1.0)
 
 News processing pipeline with filtering, planning, and generation.
@@ -3832,13 +3830,15 @@ await client.execute_agent(
 
 ### Service Integration Tools
 
-| Binding | Capability |
-|---------|-----------|
-| `brain_search` | Vector search via Brain gRPC |
-| `brain_memory_read` / `brain_memory_write` | Conversation memory |
-| `shield_scan` | Input scanning for prompt injection |
-| `worker_start_workflow` | Durable workflow execution |
-| `language_tool_check` | Grammar / spelling verification |
+| Binding | Service | Capability |
+|---------|---------|------------|
+| `brain_search` | Brain | Vector search via Brain gRPC |
+| `brain_memory_read` / `brain_memory_write` | Brain | Conversation memory |
+| `shield_scan` | Shield | Input scanning for prompt injection |
+| `worker_start_workflow` / `worker_execute_code` | Worker | Durable workflow execution / sandbox code |
+| `zero_scan_pii` | Zero | PII detection and redaction |
+| `language_tool_check` | Language | Grammar / spelling verification |
+| `router_web_search` | Router | Web search grounding |
 
 ## Model Resolution
 
@@ -4109,17 +4109,34 @@ cortex/graphs/compiler/
 ├── template_loader.py      # YAML parsing, Pydantic validation
 ├── platform_registry.py    # PlatformToolRegistry singleton
 ├── validation.py           # DAG validation, cycle detection
-├── platform_tools/
-│   ├── router.py           # RAG pipeline tools (8)
-│   ├── router_sql.py       # SQL analytics tools (4)
-│   ├── router_content.py   # Universal content tools (6)
-│   ├── brain.py            # Brain integration tools
-│   └── services.py         # Shield, Zero, Worker tools
+├── platform_tools/         # 22 individual modules (one per capability)
+│   ├── __init__.py         # register_all_platform_tools() — wires 29 bindings
+│   ├── extract.py          # router_extract_query
+│   ├── intent.py           # router_detect_intent
+│   ├── retrieve.py         # router_retrieve
+│   ├── ground.py           # router_ground
+│   ├── generate.py         # router_generate
+│   ├── reflect.py          # router_reflect
+│   ├── suggest.py          # router_suggest
+│   ├── no_results.py       # router_no_results
+│   ├── synthesizer.py      # router_sql_plan
+│   ├── visualize.py        # router_sql_visualize
+│   ├── formatter.py        # router_sql_format
+│   ├── memory.py           # router_memory_*
+│   ├── content.py          # 7 universal content tools
+│   ├── rlm.py              # router_rlm_process
+│   ├── language.py         # language_tool_check
+│   ├── brain.py            # brain_search, brain_memory_*
+│   ├── shield.py           # shield_scan
+│   ├── worker.py           # worker_start_workflow, worker_execute_code
+│   ├── zero.py             # zero_scan_pii
+│   └── web_search.py       # router_web_search
 
 cortex/templates/
 ├── retrieval_augmented.yaml
 ├── gardener.yaml
 ├── enricher.yaml
+├── rlm_bulk_matcher.yaml
 └── news_pipeline.yaml
 ```
 
@@ -4384,67 +4401,114 @@ RAG graphs check `has_graph_access(token.permissions, "rag")` before invocation.
 
 ---
 title: Tool System
-description: LLM function calling tools and bi-directional tool execution streams.
+description: Platform tools, bi-directional tool execution, and the federated tool registry.
 ---
 
-ContextRouter exposes tools for LLM function calling. Tools allow agents to interact with Brain (search), Commerce (products), databases, and external services.
+ContextRouter's tool system is built on two complementary patterns: **platform tools** for internal LLM capabilities, and **federated tools** for secure bi-directional execution on consumer projects.
 
-## Built-in Tools
+## Platform Tools
 
-| Tool | Module | Description |
-|------|--------|-------------|
-| Brain Search | `modules/tools/` | Query Brain knowledge store |
-| Commerce Products | `modules/tools/` | Search/update product catalog |
-| Web Connector | `modules/connectors/web.py` | Web search via Google CSE |
-| RSS Connector | `modules/connectors/rss.py` | RSS feed ingestion |
-| File Connector | `modules/connectors/file.py` | Local file reading |
-| API Connector | `modules/connectors/api.py` | Generic HTTP API calls |
+Platform tools are atomic, domain-agnostic LLM capabilities registered in the `PlatformToolRegistry`. They are the building blocks that YAML graph templates compose into pipelines.
 
-## ToolExecutorStream (Bi-Directional Binding)
+Each platform tool:
+- Has a **Pydantic config schema** (`frozen=True`, `extra="forbid"`)
+- Requires **`router:execute` token scope**
+- Wraps exceptions in **`PlatformServiceError`**
+- Has **zero domain imports** — pure LLM capability
 
-In typical LLM applications, the orchestrator (Router) needs direct access to databases or APIs to execute tools. This creates a massive security liability, as the central Mind would need the passwords for every connected project (the Confused Deputy problem).
+### Registry Architecture
 
-To solve this, ContextRouter introduced the **Bi-Directional Tool Binding** via the `ToolExecutorStream`.
-External projects connect to the Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `sql_query`, the Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes the query securely inside its own VPC, and streams the result back up to the LLM.
-
-*See also: [ContextUnity Security Scope](../../core/security-scope/)*
-
-![router-tools](../../../assets/diagrams/router-tools.svg)
-
-### Client-Side Implementation
+All 29 platform tool bindings are registered at startup via `register_all_platform_tools()`:
 
 ```python
-from contextunity.core import ContextUnit, create_channel_sync, contextunit_pb2
-from contextunity.core import router_pb2_grpc
-
-async def tool_executor():
-    channel = create_channel_sync("router:50052")
-    stub = router_pb2_grpc.RouterServiceStub(channel)
-
-    async for message_pb in stub.ToolExecutorStream(request_stream()):
-        message = ContextUnit.from_protobuf(message_pb)
-        # Execute tool locally
-        tool_name = message.payload.get("tool_name")
-        if tool_name == "sql_query":
-            result = await run_sql(message.payload["arguments"]["query"])
-            response = ContextUnit(
-                payload={"result": result, "tool_call_id": message.payload["tool_call_id"]},
-            )
-            yield response.to_protobuf(contextunit_pb2)
+# cortex/graphs/compiler/platform_tools/__init__.py
+def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
+    """Wire all platform tool modules into the registry."""
+    register_rag_tools(registry)          # 8 RAG pipeline tools
+    register_sql_tools(registry)          # 4 SQL analytics tools
+    register_router_content_tools(registry)  # 7 universal content tools
+    register_rlm_tools(registry)          # 1 RLM processing tool
+    register_language_tools(registry)     # 1 grammar/spelling tool
+    register_brain_tools(registry)        # 3 Brain integration tools
+    register_shield_tools(registry)       # 1 Shield scanning tool
+    register_worker_tools(registry)       # 2 Worker workflow tools
+    register_zero_tools(registry)         # 1 Zero privacy tool
 ```
 
-## Tool Registration
+### Tool Categories
 
-Tools are registered via the `ToolFactory`:
+See [Graph Compiler — Platform Tools](/router/graph-compiler/#platform-tools) for the complete binding reference.
+
+## Federated Tools (Bi-Directional Execution)
+
+In typical LLM applications, the orchestrator needs direct access to databases or APIs to execute tools. This creates a massive security liability — the central Mind would need credentials for every connected project (the Confused Deputy problem).
+
+ContextRouter solves this with **Bi-Directional Tool Binding** via the `ToolExecutorStream`. External projects connect to Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `export_products`, Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes locally inside its own VPC, and streams the result back up to the LLM.
+
+*See also: [ContextUnity Security Scope](/core/security-scope/), [BiDi Execution](/router/bidi-execution/)*
+
+### How it works
+
+```
+Consumer Project                    Router (Cognition Provider)
+     │                                    │
+     │  RegisterManifest(yaml)           │
+     │  ──────────────────────────────▶  │  Compile graphs + validate tools
+     │                                    │
+     │  ToolExecutorStream()             │
+     │  ◀─────────────────────────────── │  Graph node needs federated tool
+     │                                    │
+     │  Execute locally (own DB/API)     │
+     │  ──────────────────────────────▶  │  Return result to graph
+     │                                    │
+```
+
+### Declaring Federated Tools in Manifest
+
+Consumer projects declare federated tools per-graph in `contextunity.project.yaml`:
+
+```yaml
+router:
+  graph:
+    gardener:
+      template: "yaml:gardener"
+      federated_tools:
+        export_products_for_normalization:
+          handler: "contextunity.commerce.mcp.tools.gardener.export_products_for_normalization"
+        run_deterministic_pass:
+          handler: "contextunity.commerce.mcp.tools.gardener.run_deterministic_pass"
+```
+
+**Tool isolation**: Federated tools declared in the `gardener` graph are NOT available in the `enricher` graph. Each graph's security boundary is self-contained.
+
+### Implementing a Federated Tool
 
 ```python
-from contextunity.router.service.tool_factory import ToolFactory
+from contextunity.core.sdk.tools import federated_tool
 
-factory = ToolFactory(config)
-tools = factory.build_tools(agent_config)
+@federated_tool("export_products_for_normalization")
+async def export_products_for_normalization(state: dict) -> dict:
+    """Export products from the consumer's catalogue for normalisation."""
+    products = await fetch_products_from_local_db(state.get("filters", {}))
+    return {"products": products}
 ```
 
-The factory reads agent configuration to determine which tools are available for each agent, enforcing the principle of least privilege.
+The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At `RegisterManifest` time, Router validates that every `type: federated` node in the template has a matching declared handler.
+
+## Tool Registration Flow
+
+```
+1. Consumer sends RegisterManifest(yaml) via gRPC
+2. Router parses manifest → loads template → validates:
+   a. All federated tool_bindings have declared handlers ✓
+   b. All platform tool_bindings exist in PlatformToolRegistry ✓
+   c. DAG is valid (no cycles, no phantom nodes) ✓
+3. Graph compiled and cached by (tenant_id, graph_name)
+4. Consumer opens ToolExecutorStream() — persistent BiDi connection
+5. On ExecuteAgent(graph="gardener"):
+   - Platform nodes execute locally in Router
+   - Federated nodes stream requests to consumer via BiDi
+```
 
 
 # ==========================================================================
@@ -4452,41 +4516,284 @@ The factory reads agent configuration to determine which tools are available for
 # ==========================================================================
 
 ---
-title: Declarative YAML Plugins
-description: Extending ContextRouter capabilities with declarative plugin bundles.
+title: Plugin System
+description: Extending ContextRouter with declarative YAML plugins — custom tools, providers, connectors, and more.
 ---
 
-ContextRouter employs a declarative plugin architecture to dynamically load extended capabilities, specialized tools, and third-party connectors. This strategy ensures that the core router `registration.py` remains pristine while adapting perfectly to domain-specific workloads.
+ContextRouter uses a declarative plugin architecture to extend its capabilities without modifying core code. Plugins are self-contained directories with a `plugin.yaml` manifest and a Python entry point. The Router loads them at startup, mediating access through a capability-gated `PluginContext`.
 
-## The Plugin Manifest (`plugin.yaml`)
+## When to Use Plugins vs Manifests
 
-Every plugin packaged for the Router must include a `plugin.yaml` manifest.
+ContextUnity has **two complementary extension mechanisms** with zero overlap:
+
+| Need | Mechanism |
+|:-----|:----------|
+| New graph pipeline | → Project manifest YAML (`contextunity.project.yaml`) |
+| New LLM provider | → **Plugin** with `providers` capability |
+| New external tool | → **Plugin** with `tools` capability |
+| New data source connector | → **Plugin** with `connectors` capability |
+| New processing transformer | → **Plugin** with `transformers` capability |
+| Custom graph topology | → `overrides:` or `template: custom` in project manifest |
+| Domain-specific graph (commerce, analytics) | → Manifest YAML owned by the project, **never** a plugin |
+
+**Rule of thumb**: Manifests define *what graphs to run*. Plugins define *what capabilities the Router has*.
+
+## Plugin Manifest (`plugin.yaml`)
+
+Every plugin must include a `plugin.yaml` (or `plugin.yml`) manifest. The manifest is validated with Pydantic at load time — invalid manifests are rejected before any code runs.
 
 ```yaml
-name: "my_specialized_connector"
+name: "my-custom-provider"
 version: "1.0.0"
-description: "A secure bridge for legacy system X"
+description: "Adds OpenRouter LLM provider to ContextRouter"
+author: "Acme Corp"
+
+# Version compatibility
 requires:
-  contextrouter: ">=0.9.0"
+  contextunity.router: ">=0.9.0"
+
+# Declare which registries this plugin needs access to
 capabilities:
-  - tools
+  - providers
+
+# Python file with on_load(ctx) hook
 entry_point: "plugin.py"
+
+# Set to false to disable without removing
+enabled: true
 ```
 
-### Capability-Based Isolation
+### Manifest Fields
 
-ContextUnity enforces strict security isolation inside plugins. Plugins do not receive blanket access to the global application state, the database connection pool, or environment secrets. 
+| Field | Required | Description |
+|:------|:---------|:------------|
+| `name` | ✅ | Lowercase identifier (`^[a-z0-9][a-z0-9._-]*$`), max 128 chars |
+| `version` | ✅ | Semantic version (`x.y.z`) |
+| `description` | — | Human-readable description |
+| `author` | — | Plugin author |
+| `requires` | — | Version constraints (e.g., `contextunity.router: ">=0.9.0"`) |
+| `capabilities` | — | List of capability grants (see below) |
+| `entry_point` | — | Python file name (default: `plugin.py`, no path separators) |
+| `enabled` | — | Boolean, default `true` |
 
-Instead, a plugin acts upon a `PluginContext` injected at startup. If a plugin attempts to register a tool or graph without explicitly declaring the required capabilities within its manifesto, the action is denied.
+### Capabilities
 
-## Loading Sequence
+Capabilities control what a plugin can register. A plugin that declares `capabilities: [tools]` can call `ctx.register_tool()` but **cannot** call `ctx.register_graph()` — the `PluginContext` enforces this at runtime with a `PermissionError`.
 
-1. During bootstrap (via the SDK or CLI), `contextunity.router` scans its designated `./plugins/` directory recursively.
-2. It parses the `plugin.yaml` manifest, validating the schema via Pydantic.
-3. If requirements match and valid capabilities are requested, it negotiates a `PluginContext`.
-4. It calls the conventional `on_load(ctx)` hook inside the plugin's `entry_point`.
+| Capability | Grants Access To | Use Case |
+|:-----------|:----------------|:---------|
+| `tools` | `ctx.register_tool(instance)` | Custom LLM function-calling tools |
+| `graphs` | `ctx.register_graph(name, builder)` | Custom graph state machines |
+| `providers` | `ctx.register_provider(name, cls)` | New LLM provider backends |
+| `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
+| `transformers` | `ctx.register_transformer(name, cls)` | Processing stages (NER, classification, etc.) |
 
-> This process maps beautifully to the `contextunity.project.yaml` model used by project consumers, standardizing declarative capability negotiation across the entire ContextUnity ecosystem.
+A plugin can request **multiple capabilities**:
+
+```yaml
+capabilities:
+  - tools
+  - connectors
+```
+
+## Writing a Plugin
+
+### Directory Structure
+
+```
+my-plugin/
+  plugin.yaml       # Manifest (required)
+  plugin.py          # Entry point with on_load(ctx)
+```
+
+### Entry Point (`plugin.py`)
+
+The entry point must expose an `on_load(ctx)` function. ContextRouter calls it during bootstrap, passing a `PluginContext` that mediates all registration.
+
+```python
+"""Custom weather tool plugin for ContextRouter."""
+
+from contextunity.router.core.plugins import PluginContext
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Called by Router at startup. Register capabilities here."""
+    from langchain_core.tools import tool
+
+    @tool
+    def get_weather(city: str) -> str:
+        """Get current weather for a city."""
+        # Your implementation here
+        return f"Weather in {city}: 22°C, sunny"
+
+    ctx.register_tool(get_weather)
+```
+
+### Example: Custom LLM Provider
+
+```yaml
+# plugin.yaml
+name: "custom-llm-provider"
+version: "1.0.0"
+description: "Adds a custom LLM provider"
+capabilities:
+  - providers
+```
+
+```python
+# plugin.py
+from contextunity.router.core.plugins import PluginContext
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Register a custom LLM provider."""
+
+    class MyProvider:
+        """Custom provider that wraps a local model."""
+
+        def create_llm(self, model_name: str, **kwargs):
+            # Return a LangChain-compatible LLM instance
+            ...
+
+    ctx.register_provider("my-provider", MyProvider)
+```
+
+### Example: Custom Data Connector
+
+```yaml
+# plugin.yaml
+name: "elasticsearch-connector"
+version: "1.0.0"
+capabilities:
+  - connectors
+```
+
+```python
+# plugin.py
+from contextunity.router.core.plugins import PluginContext
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Register an Elasticsearch data connector."""
+
+    class ElasticsearchConnector:
+        def fetch(self, query: str, **kwargs) -> list[dict]:
+            # Query Elasticsearch and return results
+            ...
+
+    ctx.register_connector("elasticsearch", ElasticsearchConnector)
+```
+
+## Loading and Discovery
+
+### Automatic Scanning
+
+ContextRouter scans plugin directories listed in `settings.toml`:
+
+```toml
+[plugins]
+paths = [
+    "~/my-contextrouter-plugins",
+    "./plugins"
+]
+```
+
+During bootstrap, the Router:
+1. Iterates subdirectories in each configured path.
+2. Looks for `plugin.yaml` (or `plugin.yml`) in each subdirectory.
+3. Validates the manifest schema via Pydantic (fail-closed on invalid).
+4. Checks version compatibility against `requires`.
+5. Creates a `PluginContext` scoped to the manifest's declared capabilities.
+6. Imports `entry_point` and calls `on_load(ctx)`.
+
+Plugins **without a manifest are skipped** — there is no legacy bare `.py` fallback.
+
+### Programmatic Loading
+
+You can also load plugins explicitly:
+
+```python
+from pathlib import Path
+from contextunity.router.core.plugins import load_plugin
+
+ctx = load_plugin(Path("./my-plugin"))
+if ctx:
+    print(ctx.summary())
+    # {'name': 'my-plugin', 'version': '1.0.0',
+    #  'capabilities': ['tools'], 'tools': ['get_weather'],
+    #  'graphs': [], 'connectors': [], 'providers': [], 'transformers': []}
+```
+
+## Security Model
+
+### Capability Isolation
+
+Plugins operate within strict boundaries:
+
+- **No ambient access** — plugins cannot import internal Router registries directly. All registration goes through `PluginContext` methods.
+- **Capability enforcement** — attempting to register a tool without declaring `tools` in capabilities raises `PermissionError`.
+- **No path traversal** — `entry_point` must be a plain `.py` filename (no `../`, no `/`).
+- **Duplicate prevention** — loading the same plugin name twice returns the existing instance without re-executing `on_load`.
+
+### What Plugins Cannot Do
+
+- Access environment secrets directly (use Shield for secret management)
+- Modify existing graphs registered by other plugins or manifests
+- Register capabilities not declared in their manifest
+- Execute arbitrary code in the Router process outside their `on_load` scope
+
+## Introspection
+
+List all loaded plugins and what they registered:
+
+```python
+from contextunity.router.core.plugins import get_loaded_plugins
+
+for name, ctx in get_loaded_plugins().items():
+    info = ctx.summary()
+    print(f"{info['name']} v{info['version']}")
+    print(f"  Capabilities: {info['capabilities']}")
+    print(f"  Tools: {info['tools']}")
+    print(f"  Providers: {info['providers']}")
+    print(f"  Connectors: {info['connectors']}")
+```
+
+## Testing Plugins
+
+Use `reset_plugins()` to clear the registry between tests:
+
+```python
+import pytest
+from contextunity.router.core.plugins import (
+    PluginContext,
+    PluginManifest,
+    PluginCapability,
+    reset_plugins,
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    reset_plugins()
+    yield
+    reset_plugins()
+
+
+def test_my_plugin():
+    manifest = PluginManifest(
+        name="test-plugin",
+        version="1.0.0",
+        capabilities=[PluginCapability.TOOLS],
+    )
+    ctx = PluginContext(manifest, plugin_dir=Path("/tmp/test"))
+
+    # Plugin code can register tools
+    ctx.register_tool(my_tool_instance)
+
+    # But NOT graphs (capability not granted)
+    with pytest.raises(PermissionError):
+        ctx.register_graph("test", lambda: None)
+```
 
 
 # ==========================================================================

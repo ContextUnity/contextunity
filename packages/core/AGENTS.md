@@ -85,12 +85,11 @@ src/contextunity/core/
 │   ├── mint.py                  # Key generation (hmac, shield, redis, rotate)
 │   └── validate.py              # Manifest validation
 │
-├── *_pb2.py                     # Generated: gRPC stubs (8 protos)
+├── *_pb2.py                     # Generated: gRPC stubs (7 protos)
 └── *_pb2_grpc.py                # Generated: gRPC stubs
 
 protos/
 ├── brain.proto                  # BrainService (17 RPCs)
-├── commerce.proto               # CommerceService (8 RPCs)
 ├── worker.proto                 # WorkerService (3 RPCs)
 ├── router.proto                 # RouterService
 ├── admin.proto                  # AdminService

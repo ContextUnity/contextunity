@@ -38,19 +38,27 @@ src/contextunity/router/
 │   │   │   ├── template_loader.py # YAML → Pydantic validation (TemplateDefinition)
 │   │   │   ├── platform_registry.py  # PlatformToolRegistry singleton
 │   │   │   ├── validation.py      # DAG validation, cycle detection
-│   │   │   └── platform_tools/    # Platform tool adapters
-│   │   │       ├── router.py      # 8 RAG pipeline tools (router_extract_query, router_detect_intent, etc.)
-│   │   │       ├── router_sql.py  # 4 SQL analytics tools (router_sql_plan, etc.)
-│   │   │       ├── router_content.py  # 6 universal content tools (router_classify, etc.)
-│   │   │       ├── brain.py       # Brain integration tools
-│   │   │       └── services.py    # Shield, Zero, Worker tools
-│   │   ├── rag_retrieval/         # RAG node business logic (preserved as router_* tool implementations)
-│   │   ├── commerce/              # Commerce subgraphs (gardener, enricher, matcher, writer, lexicon, chat)
-│   │   └── news_engine/           # News pipeline subgraphs (harvest, archivist, showrunner, agents)
-│   ├── templates/                 # ⭐ YAML graph templates
+│   │   │   └── platform_tools/    # 22 platform tool modules (one per capability)
+│   │   │       ├── __init__.py    # Registry init: register_all_platform_tools()
+│   │   │       ├── extract.py, intent.py, retrieve.py, ground.py  # RAG pipeline
+│   │   │       ├── generate.py, reflect.py, suggest.py, no_results.py  # RAG output
+│   │   │       ├── synthesizer.py, visualize.py, formatter.py, memory.py  # SQL + utility
+│   │   │       ├── content.py     # 7 universal content tools (router_classify, etc.)
+│   │   │       ├── rlm.py         # RLM processing (router_rlm_process)
+│   │   │       ├── language.py    # Grammar/spelling (language_tool_check)
+│   │   │       ├── brain.py       # Brain search + memory tools
+│   │   │       ├── shield.py      # Shield scanning tools
+│   │   │       ├── worker.py      # Worker workflow tools
+│   │   │       ├── zero.py        # Zero privacy tools
+│   │   │       └── web_search.py  # Web search grounding
+│   │   ├── rag_retrieval/         # RAG node business logic (router_* tool implementations)
+│   │   ├── dispatcher_agent/      # Multi-agent dispatcher graph
+│   │   └── states/                # Shared graph state schemas
+│   ├── templates/                 # ⭐ YAML graph templates (5 built-in)
 │   │   ├── retrieval_augmented.yaml  # Unified RAG + SQL analytics
 │   │   ├── gardener.yaml             # Product normalisation pipeline
 │   │   ├── enricher.yaml             # Product enrichment pipeline
+│   │   ├── rlm_bulk_matcher.yaml     # RLM-based bulk matching
 │   │   └── news_pipeline.yaml        # News processing pipeline
 │   ├── utils/                     # Shared utilities
 │   │   └── messages.py            # format_conversation_history() — centralised message formatting
@@ -68,8 +76,8 @@ src/contextunity/router/
 │
 ├── core/                          # Configuration and infrastructure
 │   ├── config/                    # RouterConfig (Pydantic sections)
-│   ├── plugins.py                 # Plugin manifest, loading
-│   ├── registry.py                # Graph + tool registry
+│   ├── plugins.py                 # Plugin manifest + PluginContext (capability-gated registration)
+│   ├── registry.py                # Graph + tool registry + scan()
 │   └── ...                        # flow_manager, memory, brain_token, state, types, interfaces
 │
 ├── api/                           # REST/HTTP API (FastAPI)
@@ -79,11 +87,11 @@ src/contextunity/router/
 ## Strict Boundaries
 - **Model Registry ONLY**: All LLM calls go through `model_registry`. FORBIDDEN: direct provider imports in `cortex/graphs/`.
 - **ContextUnit Protocol**: All data crossing module boundaries uses `ContextUnit` from `contextunity.core`.
-- **Project Isolation**: No hardcoded project-specific logic. Use plugin framework or tool registrations.
+- **Project Isolation**: No hardcoded project-specific logic. Use plugin framework (`PluginContext`) or manifest-driven tool registrations.
 - **Config-First**: Use `RouterConfig` classes. No direct `os.environ`.
 - **No RAG Logic**: Router handles routing and orchestration; Brain handles retrieval storage.
 - **Factory + Strict Config**: All graphs MUST use Pydantic config injection, never hardcoded models in nodes.
-- **Zero Domain Imports in Platform Tools**: `router_content.py` tools MUST NOT import from `commerce/`, `news_engine/`, or any domain package. They are pure LLM capabilities.
+- **Zero Domain Imports in Platform Tools**: `content.py` tools MUST NOT import from `commerce/`, `news_engine/`, or any domain package. They are pure LLM capabilities.
 
 ## Graph Compiler (MANDATORY KNOWLEDGE)
 
@@ -117,23 +125,29 @@ config:
   timeout: 120
 ```
 
-### Platform Tool categories
-| Prefix | Source | Count |
-|--------|--------|-------|
-| `router_` (RAG) | `platform_tools/router.py` | 8 tools |
-| `router_sql_` | `platform_tools/router_sql.py` | 4 tools |
-| `router_` (content) | `platform_tools/router_content.py` | 7 tools (incl. `router_rlm_process`) |
-| `brain_` | `platform_tools/brain.py` | varies |
-| `shield_`, `zero_`, `worker_`, `language_` | `platform_tools/services.py` | varies |
+### Platform Tool categories (29 registered bindings)
+| Category | Source | Bindings |
+|----------|--------|----------|
+| RAG pipeline | `extract.py`, `intent.py`, `retrieve.py`, `ground.py`, `generate.py`, `reflect.py`, `suggest.py`, `no_results.py` | 8 |
+| SQL analytics | `synthesizer.py`, `visualize.py`, `formatter.py` + builder inline | 4 |
+| Universal content | `content.py` | 7 (`router_classify`, `router_generate_content`, `router_review_content`, `router_filter_content`, `router_plan_content`, `router_match_semantic`, `router_rlm_process`) |
+| RLM | `rlm.py` | 1 (`router_rlm_process`) |
+| Language | `language.py` | 1 (`language_tool_check`) |
+| Brain | `brain.py` | 3 (`brain_search`, `brain_memory_read`, `brain_memory_write`) |
+| Shield | `shield.py` | 1 (`shield_scan`) |
+| Worker | `worker.py` | 2 (`worker_start_workflow`, `worker_execute_code`) |
+| Zero | `zero.py` | 1 (`zero_scan_pii`) |
+| Web | `web_search.py` | 1 (`router_web_search`) |
 
 ### Key files
 - **`compiler/builder.py`** — `build_from_template()`, `build_custom_graph()`, override merging
 - **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
 - **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
 - **`compiler/validation.py`** — `_SELF_HOSTED_PREFIXES` for router_/language_ tools
+- **`compiler/platform_tools/__init__.py`** — `register_all_platform_tools()` wires all 29 bindings
 
 ### Dispatcher (graph routing)
-`dispatcher.py` → `builtin_graphs` dict maps names to builders:
+`dispatcher.py` → `builtin_graphs` dict maps names to template builders:
 ```python
 builtin_graphs = {
     "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
@@ -141,12 +155,43 @@ builtin_graphs = {
     "gardener": lambda: build_from_template("gardener"),
     "enricher": lambda: build_from_template("enricher"),
     "news_pipeline": lambda: build_from_template("news_pipeline"),
-    "commerce": build_commerce_graph,       # stays until domain migration
-    "news_engine": build_news_engine_graph, # stays until domain migration
+    "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
     "dispatcher": build_dispatcher_graph,
-    ...
+    # NOTE: "commerce" entry exists but references deleted code — tech debt (dead import)
 }
 ```
+
+## Plugin System (IMPORTANT)
+
+Plugins extend Router capabilities (tools, providers, connectors, transformers) **without modifying core code**. They are complementary to manifest-driven graphs — manifests define *what graphs to run*, plugins define *what the Router can do*.
+
+### How it works
+1. Router scans `[plugins].paths` directories from `settings.toml` at startup
+2. Each plugin subdirectory must contain `plugin.yaml` (Pydantic-validated `PluginManifest`)
+3. Router creates a `PluginContext` scoped to the plugin's declared `capabilities`
+4. Router imports `entry_point` and calls `on_load(ctx: PluginContext)`
+5. Plugin registers via `ctx.register_tool()`, `ctx.register_provider()`, etc.
+
+### Capability enforcement
+`PluginContext` gates every registration call against declared capabilities:
+```python
+# If plugin declares capabilities: [tools] but tries to register a graph:
+ctx.register_graph("my-graph", builder)  # → PermissionError: lacks 'graphs' capability
+```
+
+### Available capabilities
+| Capability | Method | What it registers |
+|:-----------|:-------|:------------------|
+| `tools` | `ctx.register_tool(instance)` | LLM function-calling tools |
+| `providers` | `ctx.register_provider(name, cls)` | LLM provider backends |
+| `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
+| `transformers` | `ctx.register_transformer(name, cls)` | Processing stages |
+| `graphs` | `ctx.register_graph(name, builder)` | Graph state machines |
+
+### Key files
+- **`core/plugins.py`** — `PluginManifest`, `PluginContext`, `load_plugin()`, `load_manifest()`, `get_loaded_plugins()`, `reset_plugins()`
+- **`core/registry.py`** — `scan()` function that discovers plugins in configured paths
+- **`tests/unit/test_plugins.py`** — Full test coverage for manifest validation, capability enforcement, loading lifecycle
 
 ## Model Registry (MANDATORY)
 
@@ -342,6 +387,14 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 2. Wire into `RouterConfig` composition
 3. Add env var aliases
 
+### Writing a Plugin
+1. Create a directory: `my-plugin/`
+2. Write `plugin.yaml` with `name`, `version`, and `capabilities` list
+3. Write `plugin.py` with `def on_load(ctx: PluginContext) -> None:`
+4. Register via `ctx.register_tool()` / `ctx.register_provider()` / etc.
+5. Add the parent directory to `[plugins].paths` in `settings.toml`
+6. Tests: use `reset_plugins()` to clean registry between tests
+
 ### Adding a Tool
 1. Create tool function in `modules/tools/`
 2. Register via `@tool_registry.register`
@@ -355,4 +408,5 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 ## Further Reading
 - [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
 - [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
+- [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
 - [Router Operations Skill](../../.agent/skills/router_ops/SKILL.md)

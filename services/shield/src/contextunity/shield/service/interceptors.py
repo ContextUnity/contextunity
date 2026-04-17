@@ -26,14 +26,6 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "RotateSecret": "shield:secrets:write",
     "Encrypt": "shield:secrets:read",
     "Decrypt": "shield:secrets:read",
-    # Policy & Compliance
-    "EvaluatePolicy": Permissions.SHIELD_CHECK,
-    "CheckCompliance": Permissions.SHIELD_CHECK,
-    "RecordAudit": "shield:audit:write",
-    # Token management
-    "MintToken": "shield:token:mint",
-    "VerifyToken": Permissions.SHIELD_CHECK,
-    "RevokeToken": "shield:token:revoke",
     # Per-project PKI
     "IssueSessionToken": Permissions.SHIELD_SESSION_TOKEN_ISSUE,
     "GetProjectPublicKey": Permissions.SHIELD_PROJECT_KEY_READ,

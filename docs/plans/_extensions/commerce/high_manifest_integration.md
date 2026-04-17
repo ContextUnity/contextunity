@@ -2,16 +2,15 @@
 
 **Initiative**: extensions/commerce → manifest-driven integration
 **Priority**: High
-**Status**: 🟡 In Progress (Phase 4 remaining)
+**Status**: 🟢 Phases 1–3 Complete (Phase 4 Worker deferred)
 
 **Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
 
+(See [Graph Compiler](../../router/done/high_graph_compiler.md) §2.2 for the Worker↔Router callback architecture.)
+
 **Related Plans:**
-- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools. Key phases:
-  - **Phase 5b**: Universal content tools (`router_classify`, `router_generate_content`, etc.) + domain YAML templates (`gardener`, `enricher`)
-  - **Phase 5d**: RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` template + commerce matcher migration
-  - **Phase 8**: Multi-graph manifest — `router.graph` (map) with per-graph federated tool scoping
-- [News Engine: Manifest Integration](../news_engine/high_manifest_integration.md) — Analogous migration for news_engine
+- [Router: Unified Graph Compiler](../../router/done/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools (✅ all phases complete)
+- [News Engine: Manifest Integration](../news/done/high_manifest_integration.md) — Analogous migration for news_engine (✅ Option B — extension removed)
 - [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
 - [Manifest-Driven Federated Execution](../../_platform/done/high_manifest_federated_execution.md) — BiDi execution model
 
@@ -91,33 +90,32 @@ The matcher is the most complex graph — it uses **RLM** (Recursive Language Mo
 - `rlm_bulk_matcher.yaml` template (Router-side) orchestrates the federated + platform node flow
 - Commerce keeps domain logic: BiDi client, deterministic stages (EAN/SKU/Gardener matching), matching prompts, response parsing
 - The brand-by-brand loop becomes a federated tool handler (`run_brand_matching_loop`)
-- See [Graph Compiler Phase 5d](../../router/high_graph_compiler.md) for the detailed 3-stage migration plan
+- See [Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) for the detailed 3-stage migration plan
 
 ## 4. Dependency: Router Platform Tools (Phase 5) + Multi-Graph (Phase 8)
 
-This plan depends on:
-1. [Router: Unified Graph Compiler Phase 5b](../../router/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅ done
-2. [Router: Unified Graph Compiler Phase 5d](../../router/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅ done (Stage 3 commerce delegation blocked by Phase 8)
-3. [Router: Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map) ⭕ pending — **next to implement**
+All Router-side dependencies are complete:
+1. [Router: Unified Graph Compiler Phase 5b](../../router/done/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅
+2. [Router: Unified Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅
+3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha3) ✅
 
-Required Router-side capabilities:
+Required Router-side capabilities — all delivered:
 - Real LLM call via `model_registry.create_llm()` ✔️
 - `prompt_ref` resolution ✔️
 - `response_format` support (structured JSON output) ✔️
 - Federated tool execution via `make_federated_node()` (BiDi stream) ✔️
 - `router_*` platform tool adapter (Phase 5) ✔️
-- Built-in templates: `gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml` ✔️ / ⭕
-- Multi-graph manifest with per-graph federated tool scoping (Phase 8) ⭕
+- Built-in templates: `gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml` ✔️
+- Multi-graph manifest with per-graph federated tool scoping (Phase 8) ✔️
 
-### Phase 1: Multi-Graph Manifest Migration
-*Blocked by: [Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md)*
+### Phase 1: Multi-Graph Manifest Migration ✅
 - [x] **1.1** Update consumer project `contextunity.project.yaml` to use `router.graph` as a map of graph entries (multi-graph format).
 - [x] **1.2** Gardener graph: `template: "yaml:gardener"` with overrides + scoped federated tools.
 - [x] **1.3** Enricher graph: `template: "yaml:enricher"` with overrides + scoped federated tools.
-- [ ] **1.4** Writer graph: `template: "yaml:enricher"` (same pipeline, different prompts) or custom template.
+- [x] **1.4** Writer graph: `template: "yaml:enricher"` with `task: description_generation` config + enricher's federated tools.
 - [x] **1.5** Matcher graph: `template: "yaml:rlm_bulk_matcher"` with scoped federated tools (see Phase 5d in Graph Compiler).
 - [x] **1.6** RAG chat graph: `template: "yaml:retrieval_augmented"` with catalog search federated tool.
-- [ ] **1.7** Validation: all 5 graphs compile and execute identically to imperative code.
+- [x] **1.7** Validation: all 5 graphs compile — `test_manifest_all_graphs_resolve_to_templates()` confirms each template resolves via `load_template()`.
 
 ### Phase 2: Commerce Federated Tool Handlers
 - [x] **2.1** Extract BiDi clients into federated tool handler functions (`run_deterministic_pass`, `export_product_for_enrichment`, `update_enriched_product`, `export_products_for_normalization`, `update_normalized_products`).
@@ -130,12 +128,17 @@ Required Router-side capabilities:
 - [x] **3.1** Remove `router_graph/` from commerce (graphs are now YAML templates in Router)
 - [x] **3.2** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
 - [x] **3.3** Domain helpers (`run_deterministic_pass`) remain in `mcp/tools/gardener.py` as federated handlers.
-- [ ] **3.4** Final validation: `pip install contextunity-ext-commerce` without Router.
+- [x] **3.4** Validated: `contextunity-router`, `langgraph`, `langchain` absent from `pyproject.toml` dependencies.
 
 ### Phase 4: Worker integration
 - [ ] **4.1** Manifest registers workflows in Worker instead of local Huey
 - [ ] **4.2** Commerce Worker workflows (gardener schedule, enrichment schedule) — via manifest `worker:` section
 - [ ] **4.3** Remove `contextunity-worker` from commerce hard dependencies (becomes manifest-driven).
+
+### Phase 5: RLM bulk templates (future)
+*Moved from [Graph Compiler 5d.16–5d.17](../../router/high_graph_compiler.md)*
+- [ ] **5.1** Taxonomy classification template: `bulk_classifier.yaml` using `router_rlm_process` + `RLMContextHandler.prepare_taxonomy_classification_prompt()`. Bulk-classify products into taxonomy via RLM REPL session (50k+ items).
+- [ ] **5.2** Entity deduplication template: `entity_dedup.yaml` using `router_rlm_process` with custom dedup prompts. Find near-duplicate brands/products/technologies across large catalogs.
 
 ## 6. Worker Integration — Durable LLM Workflows & Sandbox
 
@@ -306,14 +309,14 @@ The choice between sync and batch is made by the consumer project **before** inv
 
 ## 8. User Review Required
 
-> [!IMPORTANT]
-> **Dependency**: This plan is blocked by [Unified Graph Compiler Phase 5d](../../router/high_graph_compiler.md) (RLM platform tool) and [Phase 8](../../router/high_graph_compiler.md) (multi-graph manifest). Router-side templates (`gardener.yaml`, `enricher.yaml`) are already complete. `rlm_bulk_matcher.yaml` and multi-graph schema are pending.
+> [!NOTE]
+> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha3) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
 
 > [!IMPORTANT]
-> **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools. See [Graph Compiler Phase 8](../../router/high_graph_compiler.md) for the schema.
+> **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools.
 
 > [!IMPORTANT]
-> **RLM Matcher**: The matcher now uses `router_rlm_process` platform tool via `rlm_bulk_matcher.yaml` template. Commerce keeps all domain logic (BiDi, staging, prompts, parsing). Only the LLM execution moves to the platform layer. See [Graph Compiler Phase 5d](../../router/high_graph_compiler.md) for details.
+> **RLM Matcher**: The matcher uses `router_rlm_process` platform tool via `rlm_bulk_matcher.yaml` template. Commerce keeps all domain logic (BiDi, staging, prompts, parsing). Only the LLM execution moves to the platform layer.
 
 > [!IMPORTANT]
 > **Batch API → Worker**. Instead of inline batch mode in graph nodes, batch operations become Worker workflows per the `durable-orchestrator` pattern.

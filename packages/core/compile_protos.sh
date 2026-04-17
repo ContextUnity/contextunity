@@ -4,7 +4,7 @@ set -e
 PROTO_DIR="protos"
 OUT_DIR="src/contextunity/core"
 
-# Compile all protos directly into the cu.core package root.
+# Compile all protos directly into the contextunity.core package root.
 # No separate generated/ directory — all stubs live alongside the code.
 uv run python -m grpc_tools.protoc \
     -Iprotos \

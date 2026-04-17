@@ -43,6 +43,7 @@ Write the Master Plan into the correct path. The plan MUST contain explicit cont
 Write the actionable checklist directly here. Include precise commands and code snippets where possible. Ensure you detail *why* each step is performed. Use checkboxes `[ ]`. Update them to `[x]` as you progress.
 - [ ] **Phase 1: Configure Environment** (Modifying `config.toml` because it standardizes connection pools).
 - [ ] **Phase 2: Database Migration** (Running `alembic upgrade head`).
+- [ ] **Phase 3: Documentation** (Update Astro docs, README.md, AGENTS.md, and skills to reflect changes).
 
 ## 4. User Review Required
 > [!IMPORTANT]
@@ -60,4 +61,6 @@ Follow the embedded checklist in your plan file. Check off the boxes `[x]` step-
 Upon completion:
 1. Ensure all `[x]` are logged in the plan.
 2. Provide a Walkthrough summary to the user.
-3. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
+3. **Update Documentation**: Ensure all relevant documentation artifacts (Astro site, README.md, AGENTS.md, skills) accurately reflect the completed work.
+4. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
+5. **MemPalace Hygiene (MANDATORY)**: Because you just moved the plan file to `/done/` (and potentially reorganized code files during execution), you MUST run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to purge dead paths. Then use `mcp_mempalace_mempalace_add_drawer` to index the relocated plan and any newly created documentation.

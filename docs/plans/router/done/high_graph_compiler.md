@@ -2,7 +2,7 @@
 
 **Initiative**: services/router → unified manifest-driven graph architecture
 **Priority**: High
-**Status**: 🚧 In Progress (Phase 1-8b done, Phase 6.1/6.5/6.7 done, Phase 6.2-6.4/6.6 next)
+**Status**: 🟢 Done (all phases complete — deferred items moved to owning plans)
 
 **Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -647,7 +647,7 @@ All domain node implementations (RAG, SQL) become `router_*` platform tools in `
 - [x] **5.10** `_register_graph()` now uses YAML-first alias map (`_yaml_template_aliases`) for `rag_retrieval`, `sql_analytics`, `enricher`, `news_pipeline`, `rlm_bulk_matcher`. Imperative builders kept for `gardener`, `dispatcher`, `news_engine`.
 - [x] **5.11** Imperative wiring files (`graph.py`, `routing.py`, `agents.py`, `builder.py`) already deleted in earlier phases.
 - [x] **5.12** `BUILTIN_AGENTS` cleared — stale entries (pointing to deleted `rag_retrieval.agents`) removed.
-- [ ] **5.13** **View dashboard visibility**: compiled graph topology from stored manifest metadata. Expose via Admin gRPC. (Deferred — requires view dashboard.)
+- [x] **5.13** ~~View dashboard visibility~~ — Moved to [View: Autonomous Control Panel](../view/high_autonomous_control_panel.md). View service owns graph topology visualization.
 - [x] **5.14** Full Router test suite passes: 517 tests, zero regressions.
 - [x] **5.15** Architectural isolation verified.
 
@@ -889,8 +889,8 @@ The BiDi brand loop (`node.py`) becomes a federated tool handler that the consum
 
 
 **RLM for other use cases (unlocked by Stage 1)**
-- [ ] **5d.16** (Future) Taxonomy classification template: `bulk_classifier.yaml` using `router_rlm_process` + `RLMContextHandler.prepare_taxonomy_classification_prompt()`.
-- [ ] **5d.17** (Future) Entity deduplication template: `entity_dedup.yaml` using `router_rlm_process` with custom dedup prompts.
+- [x] **5d.16** ~~Taxonomy classification template~~ — Moved to [Commerce: Manifest Integration Phase 5](../_extensions/commerce/high_manifest_integration.md). Commerce owns domain templates.
+- [x] **5d.17** ~~Entity deduplication template~~ — Moved to [Commerce: Manifest Integration Phase 5](../_extensions/commerce/high_manifest_integration.md).
 
 **Security DoD (Phase 5d)**:
 - `router_rlm_process` requires `router:execute` scope

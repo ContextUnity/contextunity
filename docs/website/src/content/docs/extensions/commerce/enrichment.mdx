@@ -28,21 +28,43 @@ import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 ## Per-Task Model Configuration
 
-Enrichment tasks use dedicated LLM models configured per-project in `contextunity.project.yaml`:
+Enrichment tasks use dedicated LLM models configured per-graph in `contextunity.project.yaml`:
 
 ```yaml
-# contextunity.project.yaml
-graphs:
-  nodes:
-    - id: enricher
-      model: "openai:gpt-5-mini"    # Description generation
-    - id: wiki_researcher
-      model: "openai:gpt-5-mini"    # Brand/technology content
-    - id: gardener
-      model: "openai:gpt-5-mini"    # Normalization (Gardener)
-    - id: matcher
-      model: "mercury-2"            # Product Linking (Matcher)
+# contextunity.project.yaml — multi-graph manifest
+router:
+  graph:
+    enricher:
+      template: "yaml:enricher"
+      config:
+        bilingual: true
+      nodes:
+        - name: "enrich"
+          model: "openai/gpt-5-mini"
+          model_secret_ref: "CU_ROUTER_GENERATION_MODEL_KEY"
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "contextunity.commerce.mcp.tools.enrichment.export_product_for_enrichment"
+        update_enriched_product:
+          handler: "contextunity.commerce.mcp.tools.enrichment.update_enriched_product"
+
+    writer:
+      template: "yaml:enricher"           # Same template, different prompts
+      config:
+        bilingual: true
+        task: "description_generation"
+      nodes:
+        - name: "enrich"
+          model: "openai/gpt-5-mini"
+          model_secret_ref: "CU_ROUTER_GENERATION_MODEL_KEY"
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "contextunity.commerce.mcp.tools.enrichment.export_product_for_enrichment"
+        update_enriched_product:
+          handler: "contextunity.commerce.mcp.tools.enrichment.update_enriched_product"
 ```
+
+The **enricher** and **writer** graphs both use the `enricher` YAML template but with different `task` configs. Enricher handles NER and attribute extraction; writer handles description generation.
 
 ## Description Generation
 
@@ -149,42 +171,53 @@ Wiki content is managed through Wagtail CMS snippets (`wiki.Brand`, `wiki.Techno
 
 ## Architecture
 
+Enrichment is fully manifest-driven. Commerce has **zero dependency on `contextunity-router`**:
+
 ```
-Commerce → Router → LLM Provider
-   │          │
-   │          ├── enricher node       (via manifest) → description generation
-   │          └── wiki_researcher node (via manifest) → brand/tech research
+Commerce (Django PIM)
    │
-   ├── enrich_product_description() MCP tool
-   ├── taxonomy_sync management command
-   └── enrichment queue monitoring
+   ├── contextunity.project.yaml     ← declares enricher + writer graphs
+   │
+   ├── PIM Admin [Enrich] button
+   │   └── calls export_product_for_enrichment (federated tool)
+   │         │
+   │         ▼
+   │   Router loads enricher graph (yaml:enricher template)
+   │         │
+   │         ├── prepare (federated) → export product context via BiDi
+   │         ├── enrich (platform: router_generate_content) → LLM generation
+   │         ├── review (platform: router_review_content) → quality check
+   │         └── update (federated) → write results back to Django ORM via BiDi
+   │
+   └── MCP tools for enrichment monitoring/triggering
 ```
 
 ## Configuration
 
-Commerce connects to the Router using auto-discovery via Redis, while the actual LLM models are configured in the Project Manifest.
+Commerce connects to Router using auto-discovery via Redis:
 
 ```bash
 # Commerce .env
 REDIS_URL=redis://localhost:6379          # Enables auto-discovery of contextunity.router
 REDIS_SECRET_KEY=...                      # Required if Redis encryption is enabled
-# CU_ROUTER_GRPC_URL=localhost:50050  # Optional: hardcode router endpoint (bypasses discovery)
 ```
 
-The specific models used for enrichment tasks (`enricher`, `wiki_researcher`) are mapped in the `contextunity.project.yaml` manifest under the `graphs.nodes` definitions.
+LLM models and secrets are configured per-graph in the `contextunity.project.yaml` manifest. See above.
 
 ## File Locations
 
 ```
-# Commerce — enrichment tools
-contextunity-commerce/src/
-├── mcp/tools/enrichment.py           # MCP enrichment tools
+# Commerce — enrichment/writer federated tools
+extensions/commerce/src/contextunity/commerce/
+├── mcp/tools/
+│   ├── enrichment.py                 # @federated_tool: export/update enriched products
+│   └── gardener.py                   # @federated_tool: normalize, classify
+├── pim/views/products/enrich.py      # PIM admin enrichment endpoints
 ├── harvester/management/commands/
 │   └── taxonomy_sync.py              # Taxonomy sync to Brain
 └── wiki/models.py                    # Brand, Technology snippets
 
-# Router — enrichment graphs (planned)
-cu/router/cortex/graphs/commerce/
-├── lexicon/                           # Lexicon enrichment graph
-└── ontology/                          # Ontology enrichment graph
+# Router — enricher template (shared by enricher + writer)
+services/router/src/contextunity/router/cortex/templates/
+└── enricher.yaml                     # prepare → enrich → review pipeline
 ```
