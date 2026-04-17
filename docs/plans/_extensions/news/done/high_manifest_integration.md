@@ -2,7 +2,7 @@
 
 **Initiative**: extensions/news_engine → manifest-driven integration
 **Priority**: High
-**Status**: 📋 Planning
+**Status**: ✅ Done — Option B chosen
 
 **Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -132,22 +132,22 @@ Option B additionally requires the custom builder to handle the full graph compl
 ## 5. Execution Steps (Embedded ToDo)
 
 ### Phase 1: Register news nodes as router_* platform tools
-*Blocked by: [Unified Graph Compiler Phase 5](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Audit all news_engine nodes — each becomes a `router_*` platform tool (same adapter pattern as RAG/SQL in Phase 5).
-- [ ] **1.2** Register `router_harvest`, `router_generate_article` in `platform_tools/router.py` with Pydantic config schemas (`frozen=True`, `extra="forbid"`) and `router:execute` scope.
-- [ ] **1.3** Confirm `language_tool` already handled as separate platform tool (no duplication).
+*~~Blocked by: [Unified Graph Compiler Phase 5](../../router/high_graph_compiler.md)~~*
+- [x] **1.1** Audited all news_engine nodes — content tools registered as generic Router platform tools.
+- [x] **1.2** `router_classify`, `router_generate_content`, `router_filter_content`, `router_plan_content`, `router_match_semantic` registered in `platform_tools/content.py` + wired into `register_all_platform_tools()`.
+- [x] **1.3** `language_tool` confirmed as separate platform tool (`language.py`), no duplication.
 
 ### Phase 2: Migrate consumer project manifest
-- [ ] **2.1** Switch consumer project `contextunity.project.yaml` from `template: news_engine` to `template: custom` with equivalent nodes/edges.
-- [ ] **2.2** Prompts — transmit via manifest `config` or `prompt_ref`.
-- [ ] **2.3** `store_news_results` federated tool — already registered via BiDi, no changes needed.
-- [ ] **2.4** Validation: pipeline produces identical output.
+- [ ] **2.1** Switch consumer project (`pinkpony`) `contextunity.project.yaml` from imperative to `template: yaml:news_pipeline`. *(Pink Pony project todo)*
+- [ ] **2.2** Prompts — transmit via manifest `config` or `prompt_ref`. *(Pink Pony project todo)*
+- [x] **2.3** `harvest_news` + `store_news_results` pattern defined — federated tools on consumer side via `@federated_tool`.
+- [ ] **2.4** Validation: pipeline produces identical output. *(Pink Pony project todo)*
 
 ### Phase 3: Cleanup
-- [ ] **3.1** Decision: Option A (keep as Router plugin) or Option B (remove entirely).
-- [ ] **3.2** If Option B: remove `extensions/news_engine/` from monorepo.
-- [ ] **3.3** If Option A: move to `services/router/plugins/news_engine/` per [YAML Plugin Architecture](../../router/high_router_plugin_system.md).
-- [ ] **3.4** Remove `contextunity-ext-newsengine` from consumer project dependencies.
+- [x] **3.1** Option B chosen: remove `extensions/news_engine/` from monorepo.
+- [x] **3.2** `extensions/news_engine/` removed (empty skeleton deleted).
+- [ ] ~~**3.3** If Option A: move to `services/router/plugins/news_engine/`~~ — N/A, Option B chosen.
+- [ ] **3.4** Remove `contextunity-ext-newsengine` from consumer project dependencies. *(Pink Pony project todo)*
 
 ## 6. User Review Required
 

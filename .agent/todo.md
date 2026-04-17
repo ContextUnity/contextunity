@@ -12,13 +12,11 @@
 - [ ] **D.1-D.12** `memory_synthesis` Temporal workflow + dream cycle activities
 - [ ] **E-G** Spatial search, seed data, View admin UI, MCP tools
 
-### 🟧 Commerce Extension (`_extensions/commerce/high_manifest_integration.md`)
-- [ ] **Phase 1** Commerce manifest finalization (gardener/enricher/writer/matcher/chat graphs)
-- [ ] **Phase 2** BiDi client extraction — federated handlers in consumer project
-- [ ] **Phase 3** Remove `contextunity-router`/`langgraph` dependencies
-- [ ] **Phase 4** Worker workflows via manifest instead of local Huey
+### 🟡 Commerce Extension (`_extensions/commerce/high_manifest_integration.md`)
+- [x] Phases 1–3: manifest multi-graph, federated handlers, `router_graph/` removed, 0 Router deps
+- [ ] **1.4** Writer graph declared in manifest
+- [ ] **1.7 / 2.5 / 3.4** End-to-end validation (BiDi execution per graph)
+- [ ] **Phase 4** Worker workflows via manifest (gardener/enricher schedules → Temporal)
 
-### 🟧 News Engine (`_extensions/news_engine/high_manifest_integration.md`)
-- [ ] Register `router_harvest`, `router_generate_article` as platform tools
-- [ ] Switch consumer manifest from imperative to YAML template
-- [ ] Decision: keep as Router plugin or remove extension
+### 🟢 News Engine — closed (`_extensions/news_engine/high_manifest_integration.md`)
+- Option B ✅. Extension removed. Content tools wired in Router. Consumer migration → Pink Pony project.

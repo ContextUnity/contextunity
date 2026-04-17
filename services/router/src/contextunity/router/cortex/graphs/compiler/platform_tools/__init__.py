@@ -155,5 +155,64 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
             required_scopes=["router:execute"],
         )
 
+    # ── Content / news tools ────────────────────────────────────────
+    # router_classify, router_generate_content, router_review_content,
+    # router_filter_content, router_plan_content, router_match_semantic
+    # Required by: news_pipeline.yaml, enricher.yaml, gardener.yaml
+    from contextunity.router.cortex.graphs.compiler.platform_tools.content import (
+        register_router_content_tools,
+    )
+
+    register_router_content_tools(registry)
+
+    # ── RLM process tool ────────────────────────────────────────────
+    # router_rlm_process — Required by: rlm_bulk_matcher.yaml
+    from contextunity.router.cortex.graphs.compiler.platform_tools.rlm import (
+        register_router_rlm_tools,
+    )
+
+    register_router_rlm_tools(registry)
+
+    # ── Language tool ───────────────────────────────────────────────
+    # language_tool — spell/grammar checking for bilingual enrichment
+    from contextunity.router.cortex.graphs.compiler.platform_tools.language import (
+        register_language_tools,
+    )
+
+    register_language_tools(registry)
+
+    # ── Brain service tools ─────────────────────────────────────────
+    # brain_search, brain_memory_read/write, brain_blackboard_*, brain_kg_query, brain_upsert
+    from contextunity.router.cortex.graphs.compiler.platform_tools.brain import (
+        register_brain_tools,
+    )
+
+    register_brain_tools(registry)
+
+    # ── Shield service tools ────────────────────────────────────────
+    # shield_scan, shield_evaluate_policy, shield_check_compliance,
+    # shield_record_audit, shield_encrypt, shield_decrypt
+    from contextunity.router.cortex.graphs.compiler.platform_tools.shield import (
+        register_shield_tools,
+    )
+
+    register_shield_tools(registry)
+
+    # ── Worker service tools ────────────────────────────────────────
+    # worker_start_workflow, worker_get_status, worker_execute_code, worker_register_schedules
+    from contextunity.router.cortex.graphs.compiler.platform_tools.worker import (
+        register_worker_tools,
+    )
+
+    register_worker_tools(registry)
+
+    # ── Zero (PII) service tools ────────────────────────────────────
+    # zero_anonymize, zero_deanonymize, zero_scan_pii, zero_process_prompt
+    from contextunity.router.cortex.graphs.compiler.platform_tools.zero import (
+        register_zero_tools,
+    )
+
+    register_zero_tools(registry)
+
 
 __all__ = ["register_all_platform_tools"]

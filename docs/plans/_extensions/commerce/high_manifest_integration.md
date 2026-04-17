@@ -2,7 +2,7 @@
 
 **Initiative**: extensions/commerce → manifest-driven integration
 **Priority**: High
-**Status**: 📋 Planning
+**Status**: 🟡 In Progress (Phase 4 remaining)
 
 **Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
 
@@ -111,25 +111,25 @@ Required Router-side capabilities:
 
 ### Phase 1: Multi-Graph Manifest Migration
 *Blocked by: [Unified Graph Compiler Phase 8](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Update consumer project `contextunity.project.yaml` to use `router.graph` as a map of graph entries (multi-graph format).
-- [ ] **1.2** Gardener graph: `template: "yaml:gardener"` with overrides + scoped federated tools.
-- [ ] **1.3** Enricher graph: `template: "yaml:enricher"` with overrides + scoped federated tools.
+- [x] **1.1** Update consumer project `contextunity.project.yaml` to use `router.graph` as a map of graph entries (multi-graph format).
+- [x] **1.2** Gardener graph: `template: "yaml:gardener"` with overrides + scoped federated tools.
+- [x] **1.3** Enricher graph: `template: "yaml:enricher"` with overrides + scoped federated tools.
 - [ ] **1.4** Writer graph: `template: "yaml:enricher"` (same pipeline, different prompts) or custom template.
-- [ ] **1.5** Matcher graph: `template: "yaml:rlm_bulk_matcher"` with scoped federated tools (see Phase 5d in Graph Compiler).
-- [ ] **1.6** RAG chat graph: `template: "yaml:retrieval_augmented"` with catalog search federated tool.
+- [x] **1.5** Matcher graph: `template: "yaml:rlm_bulk_matcher"` with scoped federated tools (see Phase 5d in Graph Compiler).
+- [x] **1.6** RAG chat graph: `template: "yaml:retrieval_augmented"` with catalog search federated tool.
 - [ ] **1.7** Validation: all 5 graphs compile and execute identically to imperative code.
 
 ### Phase 2: Commerce Federated Tool Handlers
-- [ ] **2.1** Extract BiDi clients (GardenerBiDi, EnricherBiDi, MatcherBiDi) into federated tool handler functions.
-- [ ] **2.2** Register handlers in consumer project `tool_handler` callback.
-- [ ] **2.3** Move domain logic (deterministic_pass, prompt preparation, result parsing) to `commerce/ai/` as pure functions called by federated handlers.
-- [ ] **2.4** RLM matcher: `run_brand_matching_loop` handler contains the brand iteration, calls `router_rlm_process` for LLM execution.
+- [x] **2.1** Extract BiDi clients into federated tool handler functions (`run_deterministic_pass`, `export_product_for_enrichment`, `update_enriched_product`, `export_products_for_normalization`, `update_normalized_products`).
+- [x] **2.2** Register handlers via `@federated_tool` decorator in `mcp/tools/gardener.py` + `mcp/tools/enrichment.py`.
+- [x] **2.3** Deterministic pass logic (`run_deterministic_pass`) extracted as federated handler calling `pim.normalization`.
+- [x] **2.4** RLM matcher: `run_brand_matching_loop` handler registered, calls `router_rlm_process` for LLM execution.
 - [ ] **2.5** Validation for each graph: federated tools execute correctly via BiDi.
 
 ### Phase 3: Cleanup commerce package
-- [ ] **3.1** Remove `router_graph/` from commerce (graphs are now YAML templates in Router)
-- [ ] **3.2** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
-- [ ] **3.3** Domain helpers (normalizer, deterministic_pass, prompt_preparation) remain in `commerce/ai/`
+- [x] **3.1** Remove `router_graph/` from commerce (graphs are now YAML templates in Router)
+- [x] **3.2** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
+- [x] **3.3** Domain helpers (`run_deterministic_pass`) remain in `mcp/tools/gardener.py` as federated handlers.
 - [ ] **3.4** Final validation: `pip install contextunity-ext-commerce` without Router.
 
 ### Phase 4: Worker integration
