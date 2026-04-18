@@ -11,6 +11,7 @@ from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresKnowledgeStore
 from .embedders import get_embedder
 from .handlers import (
+    BlackboardHandlersMixin,
     CommerceHandlersMixin,
     KnowledgeHandlersMixin,
     MemoryHandlersMixin,
@@ -27,6 +28,7 @@ class BrainService(
     TraceHandlersMixin,
     TaxonomyHandlersMixin,
     CommerceHandlersMixin,
+    BlackboardHandlersMixin,
     brain_pb2_grpc.BrainServiceServicer,
 ):
     """Unified implementation of the Brain gRPC service using ContextUnit.
@@ -37,6 +39,7 @@ class BrainService(
     - TraceHandlersMixin: agent execution traces
     - TaxonomyHandlersMixin: taxonomy CRUD
     - CommerceHandlersMixin: verifications
+    - BlackboardHandlersMixin: blackboard read/write (Flat Memory)
     """
 
     def __init__(self):

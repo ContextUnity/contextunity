@@ -5,7 +5,7 @@ from __future__ import annotations
 INTENT_DETECTION_PROMPT = (
     "Classify user intent. Return ONLY valid JSON.\n\n"
     "INTENTS:\n"
-    "- rag_and_web: Questions requiring source retrieval\n"
+    "- rag: Questions requiring source retrieval\n"
     "- translate: Translation requests\n"
     "- summarize: Summarization requests\n"
     "- rewrite: Rewriting/editing requests\n"
@@ -18,15 +18,17 @@ INTENT_DETECTION_PROMPT = (
     "- user_language: ISO 639-1 code of cleaned_query\n"
     "- retrieval_queries: 1-5 ENGLISH ONLY search queries for retrieval. Empty [] for identity intent. "
     "Translate non-English queries. Split multi-part questions. Disambiguate names vs concepts.\n"
-    "- taxonomy_concepts: 0-10 canonical taxonomy terms if taxonomy context provided, else []\n\n"
+    "- taxonomy_concepts: 0-10 canonical taxonomy terms if taxonomy context provided, else []\n"
+    "- selected_sources: List of data source bindings to route the query to. If provided DATA SOURCES below, pick the bindings that best match the query. If no relevant sources or DATA SOURCES is empty, return [].\n\n"
     "JSON SCHEMA:\n"
     "{\n"
-    '  "intent": "rag_and_web" | "translate" | "summarize" | "rewrite" | "identity",\n'
+    '  "intent": "rag" | "translate" | "summarize" | "rewrite" | "identity" | "sql" | "web_search",\n'
     '  "ignore_history": boolean,\n'
     '  "cleaned_query": "string",\n'
     '  "retrieval_queries": ["string"],\n'
     '  "user_language": "string",\n'
-    '  "taxonomy_concepts": ["string"]\n'
+    '  "taxonomy_concepts": ["string"],\n'
+    '  "selected_sources": ["string"]\n'
     "}\n"
 )
 

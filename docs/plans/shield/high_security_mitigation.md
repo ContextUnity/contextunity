@@ -1,10 +1,12 @@
 # ContextShield Security Mitigation Strategy
 
 > **Status**: IN PROGRESS
-> **Updated**: 2026-04-02
+> **Updated**: 2026-04-17
 > **Note**: **🚧 UNDER DEVELOPMENT 🚧** — contextunity.shield is currently under active development. The mitigation systems described here (dynamic threat response, firewall policies) are architectural blueprints and are **NOT YET** active in the production environment.
 > 
 > **Production Secret Deployment**: During production deployment, secrets (like `SHIELD_MASTER_KEY` or `CU_PROJECT_SECRET`) will NOT be stored in standard project `.env` files. Following Linux best practices, they will be stored in highly restricted `/etc/contextunity/services/` systemd environment files, readable **ONLY by the root user**. See `plans/infra/high_systemd_env_files.md`. Note that in isolated production environments with pure root access, internal TLS may be optionally omitted if physical network isolation is guaranteed.
+
+**Related**: [Service Hardening Plan](./high_service_hardening.md) — tracks stub RPC implementation (`VerifyToken`, `EvaluatePolicy`, `CheckCompliance`, `MintToken`), input validation hardening, and fail-closed enterprise mode.
 
 ## Goal
 Oversee foundational platform encryption and deployment cryptography.

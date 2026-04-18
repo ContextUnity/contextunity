@@ -3175,26 +3175,11 @@ router:
 contextunity.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
 
 
-## Declarative YAML Plugins
+## Plugin System
 
-To extend contextunity.router with custom capabilities beyond the core bundle (such as specialized graphs, custom tools, or third-party connectors), the architecture uses a declarative YAML-based plugin system (`plugins.yaml`).
+To extend contextunity.router with custom capabilities beyond the core bundle — custom tools, LLM providers, data connectors, or processing transformers — the architecture uses a declarative [Plugin System](./yaml-plugins) with capability-mediated `PluginContext` access.
 
-```yaml
-# Example plugins.yaml
-plugin:
-  name: "seo_optimizer"
-  version: "1.0.0"
-  graphs:
-    - name: "seo_graph"
-      entrypoint: "seo_analyzer"
-```
-
-Plugins can register:
-- **Graphs** — entire LangGraph definitions
-- **Tools** — custom LLM function-calling tools
-- **Connectors** — new data source adapters
-- **Transformers** — new processing stages (NER, classification, etc.)
-- **Providers** — new storage backends
+Plugins are self-contained directories with a `plugin.yaml` manifest and a Python entry point. See the [Plugin System](./yaml-plugins) page for the full API reference, security model, and code examples.
 
 
 # ==========================================================================
@@ -3222,6 +3207,45 @@ Instead of passing sensitive credentials (like database DSNs) directly into the 
 - **Zero-Knowledge Architecture**: ContextUnity never touches your database. Passwords never traverse the internet. 
 - **Blast Radius Control**: Validation and execution happen natively within your process. If necessary, you can establish fallback read-only database connections or human-in-the-loop manual approval gates.
 - **Enterprise On-Premise**: Deploy lightweight local containers into strict corporate networks that open outbound gRPC streams to ContextRouter without fighting complex inbound firewall exceptions.
+
+## Federated Toolkits (v2)
+
+To manage growing numbers of federated tools cleanly, projects use **Federated Toolkits**, a class-based approach grouping state and logic under strict Pydantic execution bounds.
+
+Instead of writing dozens of standalone functions, toolkits provide modularity:
+
+```python
+from contextunity.core.sdk.toolkit import FederatedToolkit, tool
+import aiosqlite
+
+class DatabaseToolkit(FederatedToolkit, stateful=True):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.db = aiosqlite.connect("file.db")
+
+    @tool(timeout=120, retries=3)
+    async def run_query(self, query: str):
+        # self.ctx Contains the FederatedToolCallContext!
+        return await self.db.execute(query)
+```
+
+Toolkits are bound at configuration time in the consumer project's manifest (`contextunity.project.yaml`):
+
+```yaml
+router:
+  toolkits:
+    - name: GlobalDefaultsToolkit  # Applies to all graphs
+  graph:
+    commerce_pipeline:
+      toolkits:
+        - name: DatabaseToolkit
+          exclude: ["destructive_query"]
+          overrides:
+            run_query:
+              timeout: 600
+```
+
+ContextUnity SDK manages singleton sharing (when `stateful=True`), transparent context injection, runtime retries via the BiDi loop, and graph-specific inclusion parameters automatically.
 
 
 # ==========================================================================
@@ -3309,50 +3333,122 @@ title: Cortex Pipeline
 description: The LangGraph RAG pipeline — query extraction, intent detection, retrieval, and generation.
 ---
 
-The **Cortex** is the shared LangGraph pipeline used by all Router agents. It processes user messages through a series of graph nodes, optionally retrieves context from Brain, and generates responses.
+The **Cortex** is ContextRouter's AI orchestration layer. All graph logic — RAG, SQL analytics, commerce, and news processing — lives here. Cortex uses the **Graph Compiler** to transform declarative YAML templates into executable LangGraph state machines.
 
-## Pipeline Flow
+## How Graphs Work
 
-![router-cortex](../../../assets/diagrams/router-cortex.svg)
+Every graph in Cortex follows the same lifecycle:
+
+1. **Template loading** — YAML parsed and validated via Pydantic (`TemplateDefinition`)
+2. **Override merging** — consumer project overrides merged with template defaults
+3. **Node compilation** — each node dispatched via `PlatformToolRegistry` based on `tool_binding`
+4. **Security wrapping** — every node wrapped by `make_secure_node()` with token scope enforcement
+5. **Execution** — compiled `StateGraph` processes messages through the node pipeline
+
+```
+YAML Template → Template Loader → Override Merge → Node Compilation → StateGraph
+                                                                          ↓
+                                                        Security-Wrapped Execution
+```
+
+## Pipeline Flow (RAG)
+
+The default `retrieval_augmented` template processes queries through:
+
+```
+extract_query → detect_intent ─┬─→ retrieve → suggest ─┐
+                                ├─→ ground ──────────────→ reflect → __end__
+                                ├─→ generate ────────────→ reflect → __end__
+                                ├─→ plan → execute_sql → verify → visualize → reflect
+                                └─→ no_results → __end__
+```
+
+## Node Types
+
+| Type | Description | Example |
+|------|------------|---------|
+| `platform` | Internal Router capability (LLM, retrieval, classification) | `router_classify`, `router_generate` |
+| `federated` | Executes on consumer project via BiDi gRPC stream | `export_products`, `store_news_results` |
+| `llm` | Direct LLM call with prompt + model config | Custom classifier prompt |
 
 ## Nodes
 
-Each node in the LangGraph DAG represents an immutable state transition. By breaking the RAG process into distinct steps rather than a single massive LLM prompt, Cortex achieves higher determinism, allows for conditional loops, and produces transparent execution traces for the observability dashboard.
+Each node is a **platform tool** registered in `PlatformToolRegistry`. The business logic is preserved in the node implementation files — only the graph wiring is replaced by YAML.
 
-### `extract_query`
-Reads the latest `HumanMessage` from state, sets `user_query`, `should_retrieve`, and initializes defaults.
+### RAG Pipeline Nodes
 
-### `detect_intent`
-Uses a fast LLM (e.g., `gemini-2.0-flash-lite`) to classify the user's intent:
+| Node | Tool Binding | What it does |
+|------|-------------|-------------|
+| `extract_query` | `router_extract_query` | Reads latest `HumanMessage`, initialises 12 default state keys |
+| `detect_intent` | `router_detect_intent` | LLM intent classification with taxonomy enrichment |
+| `retrieve` | `router_retrieve` | Full RAG pipeline — vector search + reranking + graph facts |
+| `ground` | `router_ground` | Google Search grounding with context assembly |
+| `generate` | `router_generate` | Multi-source prompt assembly with citation formatting |
+| `reflect` | `router_reflect` | Self-evaluation, quality scoring, retry decision |
+| `suggest` | `router_suggest` | Search suggestion generation |
+| `no_results` | `router_no_results` | Empathetic no-results response |
 
-| Intent | Description | Uses RAG? |
-|--------|-------------|-----------|
-| `rag_and_web` | Questions requiring knowledge retrieval | ✅ |
-| `translate` | Translation requests | ❌ |
-| `summarize` | Summarization requests | ❌ |
-| `rewrite` | Rewriting/editing | ❌ |
-| `identity` | Questions about the assistant itself | ❌ |
+### SQL Analytics Nodes
 
-Also performs **taxonomy enrichment** — matches user query against the taxonomy `canonical_map` to detect concepts and strengthen retrieval queries.
+| Node | Tool Binding | What it does |
+|------|-------------|-------------|
+| `plan` | `router_sql_plan` | Generates SQL from natural language question |
+| `execute_sql` | `router_sql_execute` | Executes SQL with timeout + row limits |
+| `verify` | `router_sql_verify` | Validates results for correctness |
+| `visualize` | `router_sql_visualize` | Formats output (table, chart, markdown) |
 
-### `retrieve`
-Dual-path retrieval:
+### Universal Content Tools
 
-**Path A — Vector Search:**
-- Searches Vertex AI Search datastores (books, videos, QA, web)
-- Runs web search for allowed domains via Google CSE
-- Reranks results per source type using Vertex AI Ranking API
+These tools are domain-agnostic — any project can compose them:
 
-**Path B — Graph Facts:**
-- Fetches relationship facts from Brain Knowledge Graph
-- Filters by `runtime_fact_labels` from ontology configuration
-- Adds as non-citation background knowledge to the RAG prompt
+| Tool Binding | Capability |
+|-------------|-----------|
+| `router_classify` | Taxonomy / intent classification against a schema |
+| `router_generate_content` | Structured content generation from prompt + context |
+| `router_review_content` | Quality review + correction pass |
+| `router_filter_content` | Content filtering / validation against criteria |
+| `router_plan_content` | Editorial / batch planning from item set |
+| `router_match_semantic` | Semantic similarity matching + reranking |
 
-### `suggest`
-Generates optional search suggestions for `rag_and_web` intent.
+### Intent Detection
 
-### `generate`
-Produces the final assistant response. If retrieval yielded zero documents, generates a no-results message.
+The `detect_intent` node uses a fast LLM to classify the user's query and route to the appropriate pipeline path:
+
+| Intent | Description | Route |
+|--------|-------------|-------|
+| `rag_and_web` | Questions requiring knowledge retrieval | `retrieve` → `generate` |
+| `sql_analytics` | Data questions answerable via SQL | `plan` → `execute_sql` |
+| `translate` | Translation requests | `generate` (direct) |
+| `summarize` | Summarisation requests | `generate` (direct) |
+| `identity` | Questions about the assistant itself | `generate` (direct) |
+
+The node also performs **taxonomy enrichment** — matching the user query against a `canonical_map` to detect concepts and strengthen retrieval queries.
+
+## Domain Templates
+
+### Gardener (Product Normalisation)
+
+```
+__start__ → fetch_products → deterministic_pass → classify → write_results → __end__
+```
+
+Uses `router_classify` for LLM taxonomy classification. Domain-specific logic (deterministic pass) runs as a federated tool on the consumer side.
+
+### Enricher (Product Enrichment)
+
+```
+__start__ → prepare → enrich → review → __end__
+```
+
+Uses `router_generate_content` for LLM content generation and `router_review_content` for quality review.
+
+### News Pipeline
+
+```
+__start__ → harvest → filter → plan → generate → store → __end__
+```
+
+Uses `router_filter_content`, `router_plan_content`, and `router_generate_content` for the LLM processing stages.
 
 ## Debugging
 
@@ -3370,6 +3466,12 @@ PIPELINE detect_intent.out | intent=rag_and_web taxonomy_concepts=["RAG"]
 PIPELINE retrieve.out | docs=5 books=3 videos=1 qa=1 web=0
 PIPELINE generate.out | assistant_chars=450 web_sources=0
 ```
+
+## Further Reading
+
+- [Graph Compiler & Templates](/router/graph-compiler/) — deep dive into YAML templates and platform tools
+- [Dispatcher & Security](/router/dispatcher/) — gRPC service and token validation
+- [Tool System](/router/tools/) — tool registration and bi-directional streams
 
 
 # ==========================================================================
@@ -3446,6 +3548,636 @@ if scan_result.blocked:
 ```
 
 **Note:** The Router uses a **Token as Single Point of Truth (SPOT)** pattern, meaning the caller's JWT is forwarded to Shield to attribute the security scan correctly. For this to succeed, tokens possessing `router:execute` implicitly inherit the `shield:check` authority necessary to be scanned.
+
+
+# ==========================================================================
+# FILE: docs/website/src/content/docs/router/graph-compiler.md
+# ==========================================================================
+
+---
+title: Graph Compiler & Templates
+description: Declarative YAML templates, platform tools, and the unified graph compiler architecture.
+---
+
+The **Graph Compiler** is the engine that transforms declarative YAML templates into executable LangGraph state machines. Instead of writing imperative Python code to wire graph nodes, you describe the pipeline topology in YAML — the compiler handles node creation, edge wiring, security enforcement, and configuration merging.
+
+## Why Templates?
+
+Graphs are **configuration, not code**. Each node does one of three things:
+
+| Node Type | What it does | Example |
+|-----------|-------------|---------|
+| `platform` | Calls an internal Router capability (LLM, retrieval, classification) | `router_classify`, `router_generate` |
+| `federated` | Executes a tool on the consumer project side via BiDi gRPC | `export_products`, `store_news_results` |
+| `llm` | Direct LLM invocation with prompt + model config | Custom classification prompt |
+
+By treating graphs as YAML configurations, we gain:
+- **Reproducibility** — same template produces identical graph topology
+- **Override safety** — consumer projects can tune config values without touching node code
+- **Security by construction** — `frozen=True` + `extra="forbid"` Pydantic configs block runtime injection
+
+## Built-in Templates
+
+### `retrieval_augmented` (v1.0)
+
+The universal memory-augmented generation pipeline. Handles both semantic vector retrieval (RAG) and exact SQL analytics through pluggable data sources.
+
+```
+__start__ → extract_query → detect_intent
+                                ├── retrieve → suggest ──┐
+                                ├── ground ──────────────→ reflect → __end__
+                                ├── generate ────────────→ reflect → __end__
+                                ├── plan → execute_sql → verify → visualize → reflect
+                                └── no_results → __end__
+```
+
+**Key nodes:**
+- `router_extract_query` — initialises state, extracts user query
+- `router_detect_intent` — LLM-based intent classification with taxonomy enrichment
+- `router_retrieve` — full RAG pipeline (vector search + reranking + graph facts)
+- `router_generate` — multi-source prompt assembly with citation formatting
+- `router_sql_plan` / `router_sql_execute` / `router_sql_verify` / `router_sql_visualize` — SQL analytics path
+
+**Usage:** This is the default graph. In `contextunity.project.yaml`, set `router.graph.main.template: "rag_retrieval"` or `"sql_analytics"` — both resolve to this template with appropriate defaults.
+
+### `gardener` (v1.0)
+
+Product normalisation pipeline composing classification with federated domain tools.
+
+```
+__start__ → fetch_products → deterministic_pass → classify → write_results → __end__
+```
+
+- `fetch_products` (federated) — exports products from consumer project
+- `deterministic_pass` (federated) — runs domain-specific normalisation rules locally
+- `classify` (platform: `router_classify`) — LLM taxonomy classification
+- `write_results` (federated) — writes normalised products back
+
+Each node can use a different model. For example, `classify` can use a fast cheap model while the graph default stays premium:
+
+```yaml
+defaults:
+  model: openai/gpt-4o              # graph default
+nodes:
+  - name: classify
+    type: platform
+    tool_binding: router_classify
+    config:
+      model: vertex/gemini-2.5-flash  # cheap, fast — good for classification
+```
+
+### `enricher` (v1.0)
+
+Product enrichment pipeline with content generation and quality review.
+
+```
+__start__ → prepare → enrich → review → __end__
+```
+
+- `prepare` (federated) — exports product context from consumer
+- `enrich` (platform: `router_generate_content`) — LLM content generation
+- `review` (platform: `router_review_content`) — LLM quality review pass
+
+### `rlm_bulk_matcher` (v1.0)
+
+RLM-based bulk product matching using Recursive Language Models for massive context (50k+ items).
+
+```
+__start__ → rlm_process → __end__
+```
+
+- `rlm_process` (platform: `router_rlm_process`) — RLM REPL session for bulk matching
+- Federated tools handle brand iteration, product export, and result upload on the consumer side
+
+See [Massive Context Tools (RLM)](#massive-context-tools-rlm) below for details.
+
+### `news_pipeline` (v1.0)
+
+News processing pipeline with filtering, planning, and generation.
+
+```
+__start__ → harvest → filter → plan → generate → store → __end__
+```
+
+- `harvest` (federated) — fetches news from external sources
+- `filter` (platform: `router_filter_content`) — LLM content filtering
+- `plan` (platform: `router_plan_content`) — editorial planning
+- `generate` (platform: `router_generate_content`) — article generation
+- `store` (federated) — persists results to consumer project
+
+## Platform Tools
+
+Platform tools are the atomic LLM capabilities that templates compose. Each tool:
+- Has a **Pydantic config schema** (`frozen=True`, `extra="forbid"`)
+- Requires **`router:execute` token scope**
+- Wraps all exceptions in **`PlatformServiceError`**
+- Has **zero domain imports** — pure LLM capability
+
+### Universal Content Tools
+
+| Binding | Capability | Key Config |
+|---------|-----------|-----------|
+| `router_classify` | Taxonomy / intent classification | `taxonomy_key`, `confidence_threshold`, `response_format` |
+| `router_generate_content` | Structured content generation | `language`, `max_tokens`, `response_format` |
+| `router_review_content` | Quality review + correction | `strict_mode`, `language` |
+| `router_filter_content` | Content filtering / validation | `criteria_key`, `pass_threshold` |
+| `router_plan_content` | Editorial / batch planning | `strategy` (editorial, chronological, priority), `max_items` |
+| `router_match_semantic` | Semantic similarity matching | `threshold`, `max_candidates` |
+| `router_rlm_process` | Massive context RLM execution (50k+ items) | `rlm_model`, `rlm_environment`, `max_iterations`, `max_timeout` |
+
+### RAG Pipeline Tools
+
+| Binding | Capability |
+|---------|-----------|
+| `router_extract_query` | Query extraction + state initialisation |
+| `router_detect_intent` | Intent classification with taxonomy enrichment |
+| `router_retrieve` | Full RAG pipeline (vector + rerank + graph) |
+| `router_ground` | Google Search grounding |
+| `router_generate` | RAG response generation with citations |
+| `router_reflect` | Self-evaluation and quality scoring |
+| `router_suggest` | Search suggestions |
+| `router_no_results` | Empathetic no-results response |
+
+### SQL Analytics Tools
+
+| Binding | Capability |
+|---------|-----------|
+| `router_sql_plan` | SQL generation from natural language |
+| `router_sql_execute` | SQL execution with safety limits |
+| `router_sql_verify` | Result verification |
+| `router_sql_visualize` | Output formatting (table, chart, markdown) |
+
+### Massive Context Tools (RLM)
+
+[Recursive Language Models](https://arxiv.org/abs/2512.24601) are a **task-agnostic** inference paradigm that wraps any base LLM with a REPL environment. Instead of cramming 50k items into a context window, RLM stores them as Python variables and lets the model programmatically examine, filter, and recursively call itself.
+
+`router_rlm_process` is the universal platform tool for this capability. It is **not** domain-specific — any project can use it for:
+- **Product matching** — 50k supplier→10k site (how Commerce uses it today)
+- **Taxonomy classification** — 1000+ category trees navigated via code
+- **Bulk deduplication** — entity resolution across large datasets
+- **Large-scale analysis** — any task where context degradation kills regular LLMs
+
+**How Commerce uses RLM for matching:**
+
+The commerce matcher (`rlm_bulk_matcher` graph) runs a brand-by-brand BiDi loop:
+1. Fetch matchable brands via BiDi → consumer exports brand list
+2. For each brand: fetch supplier + site products via BiDi (small payload per brand)
+3. Call `router_rlm_process` with matching prompt + product data → RLM generates Python code to compare products, index by SKU/brand, and recursively resolve ambiguous cases
+4. Upload results via BiDi → consumer persists matches
+
+The architecture separates concerns cleanly:
+- **`router_rlm_process`** (platform) — pure RLM execution, any task, any model
+- **Commerce `rlm_bulk_match_node`** (domain) — BiDi orchestration, brand iteration, taxonomy/manual-match injection, result upload. This is the _domain logic_ that stays in the commerce extension.
+
+**RLM model selection** uses the same hierarchy as regular models:
+```yaml
+graph:
+  rlm_bulk_matcher:
+    template: "yaml:rlm_bulk_matcher"
+    overrides:
+      defaults:
+        model: rlm/gpt-5-mini            # default for all nodes
+      nodes:
+        rlm_process:
+          config:
+            rlm_environment: docker       # isolated REPL
+            max_iterations: 15
+            max_timeout: 300
+```
+
+The `rlm/` prefix tells the model registry to wrap the base model (gpt-5-mini, claude-sonnet, gemini) with the RLM REPL layer. Any base model becomes RLM-capable.
+
+#### Calling RLM: Direct Python API
+
+Use this inside imperative graph nodes (like Commerce's `rlm_bulk_match_node`):
+
+```python
+from contextunity.router.modules.models import model_registry
+from contextunity.router.modules.models.types import ModelRequest, TextPart
+
+# Create RLM-wrapped model — "rlm/" prefix activates the REPL layer
+model = model_registry.create_llm(
+    "rlm/gpt-5-mini",            # any base model: gpt-5-mini, claude-sonnet, gemini-2.5-flash
+    config=config,
+    environment="docker",         # local | docker | modal | prime
+    verbose=True,
+)
+
+# Key insight: data goes into custom_tools, NOT into the prompt.
+# RLM stores these as Python variables the model can examine programmatically.
+result = await model.generate(
+    ModelRequest(
+        system="You are a product matching expert. Write Python code to analyze and match products.",
+        parts=[TextPart(text=matching_prompt)],
+        temperature=0.3,
+        max_output_tokens=50000,
+    ),
+    custom_tools={
+        "supplier_products": supplier_list,      # 50k items — Python variable, not prompt text
+        "site_products": site_list,              # 10k items — Python variable
+        "taxonomies": taxonomy_dict,             # optional context
+        "out_path": "/tmp/rlm_matches.json",     # output file for structured results
+    },
+)
+# result.text contains the RLM's final output
+# result.usage contains token consumption across all recursive calls
+```
+
+#### Calling RLM: YAML Template Node
+
+Use `router_rlm_process` as a platform tool in a YAML template:
+
+```yaml
+# cortex/templates/bulk_classifier.yaml
+name: bulk_classifier
+version: "1.0"
+description: >
+  Classify 1000+ products against a deep taxonomy tree using RLM.
+
+defaults:
+  model: rlm/gemini-2.5-flash     # RLM wraps Gemini for recursive classification
+
+nodes:
+  - name: fetch_products
+    type: federated
+    tool_binding: export_products_for_classification
+
+  - name: classify
+    type: platform
+    tool_binding: router_rlm_process
+    model: rlm/gpt-5-mini          # per-node override if needed
+    config:
+      rlm_environment: docker
+      max_iterations: 15
+      max_timeout: 300
+      task_type: classification     # hint for prompt assembly
+
+  - name: write_results
+    type: federated
+    tool_binding: update_classified_products
+
+edges:
+  - from: __start__
+    to: fetch_products
+  - from: fetch_products
+    to: classify
+  - from: classify
+    to: write_results
+  - from: write_results
+    to: __end__
+```
+
+#### Calling RLM: Multi-Graph Manifest
+
+Register a dedicated RLM graph for the consumer project:
+
+```yaml
+# contextunity.project.yaml
+router:
+  default_graph: retrieval_augmented
+
+  graph:
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
+        nodes:
+          rlm_process:
+            config:
+              rlm_environment: docker
+              max_iterations: 15
+      federated_tools:
+        export_unmatched_products:
+          handler: "commerce.matcher.export_unmatched"
+        export_site_products:
+          handler: "commerce.matcher.export_site"
+        export_taxonomies:
+          handler: "commerce.matcher.export_taxonomies"
+        bulk_link_products:
+          handler: "commerce.matcher.bulk_link"
+```
+
+Then trigger from the UI or API:
+```python
+# Consumer-side: triggers the registered RLM graph
+await client.execute_agent(
+    graph="rlm_bulk_matcher",
+    payload={"dealer_code": "acme", "target_brand": "SALOMON"},
+)
+```
+
+### Service Integration Tools
+
+| Binding | Service | Capability |
+|---------|---------|------------|
+| `brain_search` | Brain | Vector search via Brain gRPC |
+| `brain_memory_read` / `brain_memory_write` | Brain | Conversation memory |
+| `shield_scan` | Shield | Input scanning for prompt injection |
+| `worker_start_workflow` / `worker_execute_code` | Worker | Durable workflow execution / sandbox code |
+| `zero_scan_pii` | Zero | PII detection and redaction |
+| `language_tool_check` | Language | Grammar / spelling verification |
+| `router_web_search` | Router | Web search grounding |
+
+## Model Resolution
+
+Models are resolved through a **3-level hierarchy** — the first non-empty value wins:
+
+```
+Per-node model  →  Graph defaults.model  →  Router CU_ROUTER_DEFAULT_LLM
+```
+
+### Level 1: Per-node `model`
+
+Override the model for a specific node:
+
+```yaml
+nodes:
+  - name: classify
+    type: platform
+    tool_binding: router_classify
+    model: vertex/gemini-2.5-flash         # ← this node uses Gemini
+```
+
+### Level 2: Graph `defaults.model`
+
+Default model for all nodes in the template that don't specify their own:
+
+```yaml
+defaults:
+  model: openai/gpt-4o                    # ← default for all nodes
+  temperature: 0.2
+```
+
+### Level 3: Router default
+
+If neither the node nor the template specifies a model, the Router's global default is used:
+
+```bash
+export CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+```
+
+### Practical example: Commerce multi-graph
+
+```yaml
+graph:
+  gardener:
+    template: "yaml:gardener"
+    overrides:
+      defaults:
+        model: vertex/gemini-2.5-flash      # fast + cheap for classification
+
+  enricher:
+    template: "yaml:enricher"
+    overrides:
+      defaults:
+        model: openai/gpt-4o               # quality for content generation
+      nodes:
+        review:
+          model: anthropic/claude-sonnet-4  # Claude is strong at review
+
+  rlm_bulk_matcher:
+    template: "yaml:rlm_bulk_matcher"
+    overrides:
+      defaults:
+        model: rlm/gpt-5-mini              # RLM wraps gpt-5-mini with REPL
+```
+
+Each graph selects the best model for its workload. Within a graph, individual nodes can override further. The consumer never touches Router configuration — everything is in the manifest.
+
+### Secret resolution
+
+Models that need API keys follow the same 3-level pattern with `model_secret_ref`:
+
+```yaml
+nodes:
+  - name: process
+    type: llm
+    model: openai/gpt-4o
+    model_secret_ref: CU_ROUTER_OPENAI_KEY    # env var holding the API key
+```
+
+When Shield is available, secrets are resolved via `PutSecret`/`GetSecret`. When unavailable, they fall back to the project's `os.environ`. See the [Security documentation](/router/security/) for details.
+
+## Writing a Template
+
+A template is a YAML file in `cortex/templates/`:
+
+```yaml
+name: my_pipeline
+version: "1.0"
+description: >
+  My custom pipeline description.
+
+defaults:
+  model: openai/gpt-4o
+  temperature: 0.2
+
+nodes:
+  - name: extract
+    type: platform
+    tool_binding: router_extract_query
+    config:
+      output_mode: direct
+
+  - name: process
+    type: platform
+    tool_binding: router_classify
+    config:
+      output_mode: direct
+      taxonomy_key: my_taxonomy
+      response_format: json
+
+  - name: export
+    type: federated
+    tool_binding: my_export_tool
+    config:
+      output_mode: direct
+
+edges:
+  - from: __start__
+    to: extract
+  - from: extract
+    to: process
+  - from: process
+    to: export
+  - from: export
+    to: __end__
+
+config:
+  max_retries: 2
+  timeout: 120
+```
+
+### Conditional Edges
+
+Use `condition_key` and `condition_map` for routing:
+
+```yaml
+edges:
+  - from: detect_intent
+    condition_key: intent_route
+    condition_map:
+      retrieve: retrieve
+      sql_analytics: plan
+      no_results: no_results
+```
+
+The node must set `state["intent_route"]` to one of the map keys. The compiler generates a LangGraph conditional edge function automatically.
+
+### Consumer Overrides (Single Graph)
+
+When a consumer project connects via `contextunity.project.yaml` with a single graph, it can override template config values:
+
+```yaml
+router:
+  graph:
+    template: "yaml:retrieval_augmented"
+    overrides:
+      defaults:
+        model: "anthropic/claude-sonnet-4"
+      nodes:
+        detect_intent:
+          config:
+            temperature: 0.1
+```
+
+Overrides are merged at compile time. The template's `frozen` config schemas validate the final merged result — unknown fields are rejected.
+
+### Multi-Graph Manifest
+
+Projects requiring multiple entry points (e.g., commerce with gardener, enricher, matcher, writer) declare multiple entries in the `graph` map:
+
+```yaml
+router:
+  default_graph: retrieval_augmented
+
+  graph:
+    gardener:
+      template: "yaml:gardener"
+      overrides:
+        defaults:
+          model: "vertex/gemini-2.5-flash"
+      federated_tools:
+        export_products_for_normalization:
+          handler: "commerce.gardener.export_products"
+        run_deterministic_pass:
+          handler: "commerce.gardener.deterministic_normalize"
+        update_normalized_products:
+          handler: "commerce.gardener.update_products"
+
+    enricher:
+      template: "yaml:enricher"
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "commerce.enricher.export_context"
+
+    retrieval_augmented:
+      template: "yaml:retrieval_augmented"
+      federated_tools:
+        search_catalog:
+          handler: "commerce.search.catalog_search"
+```
+
+**Key properties:**
+
+| Property | Meaning |
+|:---------|:--------|
+| `default_graph` | Graph used by `StreamDispatcher()` when caller doesn't specify |
+| `graph.<name>.template` | YAML template to compile |
+| `graph.<name>.overrides` | Per-graph config overrides (merged at compile time) |
+| `graph.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
+
+**How it works:**
+
+1. At `RegisterTools`, Router loads each graph's template and validates that all `type: federated` tool bindings have matching handler declarations — **fail-fast on mismatch**
+2. Each graph is compiled independently with its own overrides
+3. Consumer calls `ExecuteAgent(graph="gardener")` or `ExecuteAgent(graph="enricher")` — Router resolves the pre-compiled graph by `(tenant_id, graph_name)`
+4. `StreamDispatcher()` uses the `default_graph`
+
+**Tool isolation:** Federated tools in the gardener graph are NOT available in the enricher graph. This prevents accidental cross-graph tool leakage and ensures each graph's security boundary is self-contained.
+
+## Security Model
+
+### SecureNode Wrapping
+
+Every compiled node is wrapped via `make_secure_node()`:
+1. **Token extraction** from state
+2. **Scope verification** against the tool's `required_scopes`
+3. **Token attenuation** — each node receives a scoped-down token with only the permissions it needs
+4. **Execution** — the node runs with attenuated permissions
+5. **Error boundary** — exceptions are caught and wrapped in typed errors
+
+### Worker Callbacks and ExecuteNode (Isolated Execution)
+
+Worker processes (such as Temporal workflows executing async batch operations) sometimes need to temporarily suspend execution, send a specific node configuration back to Router for contextual LLM processing, and wait for its completion. 
+This is handled via the gRPC endpoint `ExecuteNode`.
+
+To ensure callers cannot blindly execute any node they want out of context, the `ExecuteNode` architecture enforces an explicit allow-list:
+
+1. **Manifest Exposure**: A graph manifest must explicitly define which nodes are safe for standalone invocation by specifying them in the `router_callbacks` list at the graph root level.
+   ```yaml
+   router:
+     graph:
+       gardener:
+         template: yaml:gardener
+         router_callbacks: ["classify"] # Only the 'classify' node can be called directly
+   ```
+2. **Access Security**: The client must supply an attenuated token bearing the `router:execute_node` scope and validating proper `tenant_id` bindings.
+
+### Config Immutability
+
+Template configs are validated through Pydantic models with:
+- `frozen=True` — prevents runtime mutation
+- `extra="forbid"` — rejects unknown fields (blocks injection attacks)
+- Bounded fields (`ge`, `le`) — prevents resource exhaustion
+
+### Compilation Safety
+
+The compiler enforces:
+- **Cycle detection** — DAG validation prevents infinite loops
+- **Phantom node rejection** — edges cannot reference undefined nodes
+- **Type validation** — only `platform`, `federated`, and `llm` node types are accepted
+- **Prefix validation** — tool bindings must start with a known service prefix
+
+## File Layout
+
+```
+cortex/graphs/compiler/
+├── builder.py              # build_from_template(), build_custom_graph()
+├── template_loader.py      # YAML parsing, Pydantic validation
+├── platform_registry.py    # PlatformToolRegistry singleton
+├── validation.py           # DAG validation, cycle detection
+├── platform_tools/         # 22 individual modules (one per capability)
+│   ├── __init__.py         # register_all_platform_tools() — wires 29 bindings
+│   ├── extract.py          # router_extract_query
+│   ├── intent.py           # router_detect_intent
+│   ├── retrieve.py         # router_retrieve
+│   ├── ground.py           # router_ground
+│   ├── generate.py         # router_generate
+│   ├── reflect.py          # router_reflect
+│   ├── suggest.py          # router_suggest
+│   ├── no_results.py       # router_no_results
+│   ├── synthesizer.py      # router_sql_plan
+│   ├── visualize.py        # router_sql_visualize
+│   ├── formatter.py        # router_sql_format
+│   ├── memory.py           # router_memory_*
+│   ├── content.py          # 7 universal content tools
+│   ├── rlm.py              # router_rlm_process
+│   ├── language.py         # language_tool_check
+│   ├── brain.py            # brain_search, brain_memory_*
+│   ├── shield.py           # shield_scan
+│   ├── worker.py           # worker_start_workflow, worker_execute_code
+│   ├── zero.py             # zero_scan_pii
+│   └── web_search.py       # router_web_search
+
+cortex/templates/
+├── retrieval_augmented.yaml
+├── gardener.yaml
+├── enricher.yaml
+├── rlm_bulk_matcher.yaml
+└── news_pipeline.yaml
+```
 
 
 # ==========================================================================
@@ -3708,67 +4440,114 @@ RAG graphs check `has_graph_access(token.permissions, "rag")` before invocation.
 
 ---
 title: Tool System
-description: LLM function calling tools and bi-directional tool execution streams.
+description: Platform tools, bi-directional tool execution, and the federated tool registry.
 ---
 
-ContextRouter exposes tools for LLM function calling. Tools allow agents to interact with Brain (search), Commerce (products), databases, and external services.
+ContextRouter's tool system is built on two complementary patterns: **platform tools** for internal LLM capabilities, and **federated tools** for secure bi-directional execution on consumer projects.
 
-## Built-in Tools
+## Platform Tools
 
-| Tool | Module | Description |
-|------|--------|-------------|
-| Brain Search | `modules/tools/` | Query Brain knowledge store |
-| Commerce Products | `modules/tools/` | Search/update product catalog |
-| Web Connector | `modules/connectors/web.py` | Web search via Google CSE |
-| RSS Connector | `modules/connectors/rss.py` | RSS feed ingestion |
-| File Connector | `modules/connectors/file.py` | Local file reading |
-| API Connector | `modules/connectors/api.py` | Generic HTTP API calls |
+Platform tools are atomic, domain-agnostic LLM capabilities registered in the `PlatformToolRegistry`. They are the building blocks that YAML graph templates compose into pipelines.
 
-## ToolExecutorStream (Bi-Directional Binding)
+Each platform tool:
+- Has a **Pydantic config schema** (`frozen=True`, `extra="forbid"`)
+- Requires **`router:execute` token scope**
+- Wraps exceptions in **`PlatformServiceError`**
+- Has **zero domain imports** — pure LLM capability
 
-In typical LLM applications, the orchestrator (Router) needs direct access to databases or APIs to execute tools. This creates a massive security liability, as the central Mind would need the passwords for every connected project (the Confused Deputy problem).
+### Registry Architecture
 
-To solve this, ContextRouter introduced the **Bi-Directional Tool Binding** via the `ToolExecutorStream`.
-External projects connect to the Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `sql_query`, the Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes the query securely inside its own VPC, and streams the result back up to the LLM.
-
-*See also: [ContextUnity Security Scope](../../core/security-scope/)*
-
-![router-tools](../../../assets/diagrams/router-tools.svg)
-
-### Client-Side Implementation
+All 29 platform tool bindings are registered at startup via `register_all_platform_tools()`:
 
 ```python
-from contextunity.core import ContextUnit, create_channel_sync, contextunit_pb2
-from contextunity.core import router_pb2_grpc
-
-async def tool_executor():
-    channel = create_channel_sync("router:50052")
-    stub = router_pb2_grpc.RouterServiceStub(channel)
-
-    async for message_pb in stub.ToolExecutorStream(request_stream()):
-        message = ContextUnit.from_protobuf(message_pb)
-        # Execute tool locally
-        tool_name = message.payload.get("tool_name")
-        if tool_name == "sql_query":
-            result = await run_sql(message.payload["arguments"]["query"])
-            response = ContextUnit(
-                payload={"result": result, "tool_call_id": message.payload["tool_call_id"]},
-            )
-            yield response.to_protobuf(contextunit_pb2)
+# cortex/graphs/compiler/platform_tools/__init__.py
+def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
+    """Wire all platform tool modules into the registry."""
+    register_rag_tools(registry)          # 8 RAG pipeline tools
+    register_sql_tools(registry)          # 4 SQL analytics tools
+    register_router_content_tools(registry)  # 7 universal content tools
+    register_rlm_tools(registry)          # 1 RLM processing tool
+    register_language_tools(registry)     # 1 grammar/spelling tool
+    register_brain_tools(registry)        # 3 Brain integration tools
+    register_shield_tools(registry)       # 1 Shield scanning tool
+    register_worker_tools(registry)       # 2 Worker workflow tools
+    register_zero_tools(registry)         # 1 Zero privacy tool
 ```
 
-## Tool Registration
+### Tool Categories
 
-Tools are registered via the `ToolFactory`:
+See [Graph Compiler — Platform Tools](/router/graph-compiler/#platform-tools) for the complete binding reference.
+
+## Federated Tools (Bi-Directional Execution)
+
+In typical LLM applications, the orchestrator needs direct access to databases or APIs to execute tools. This creates a massive security liability — the central Mind would need credentials for every connected project (the Confused Deputy problem).
+
+ContextRouter solves this with **Bi-Directional Tool Binding** via the `ToolExecutorStream`. External projects connect to Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `export_products`, Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes locally inside its own VPC, and streams the result back up to the LLM.
+
+*See also: [ContextUnity Security Scope](/core/security-scope/), [BiDi Execution](/router/bidi-execution/)*
+
+### How it works
+
+```
+Consumer Project                    Router (Cognition Provider)
+     │                                    │
+     │  RegisterManifest(yaml)           │
+     │  ──────────────────────────────▶  │  Compile graphs + validate tools
+     │                                    │
+     │  ToolExecutorStream()             │
+     │  ◀─────────────────────────────── │  Graph node needs federated tool
+     │                                    │
+     │  Execute locally (own DB/API)     │
+     │  ──────────────────────────────▶  │  Return result to graph
+     │                                    │
+```
+
+### Declaring Federated Tools in Manifest
+
+Consumer projects declare federated tools per-graph in `contextunity.project.yaml`:
+
+```yaml
+router:
+  graph:
+    gardener:
+      template: "yaml:gardener"
+      federated_tools:
+        export_products_for_normalization:
+          handler: "contextunity.commerce.mcp.tools.gardener.export_products_for_normalization"
+        run_deterministic_pass:
+          handler: "contextunity.commerce.mcp.tools.gardener.run_deterministic_pass"
+```
+
+**Tool isolation**: Federated tools declared in the `gardener` graph are NOT available in the `enricher` graph. Each graph's security boundary is self-contained.
+
+### Implementing a Federated Tool
 
 ```python
-from contextunity.router.service.tool_factory import ToolFactory
+from contextunity.core.sdk.tools import federated_tool
 
-factory = ToolFactory(config)
-tools = factory.build_tools(agent_config)
+@federated_tool("export_products_for_normalization")
+async def export_products_for_normalization(state: dict) -> dict:
+    """Export products from the consumer's catalogue for normalisation."""
+    products = await fetch_products_from_local_db(state.get("filters", {}))
+    return {"products": products}
 ```
 
-The factory reads agent configuration to determine which tools are available for each agent, enforcing the principle of least privilege.
+The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At `RegisterManifest` time, Router validates that every `type: federated` node in the template has a matching declared handler.
+
+## Tool Registration Flow
+
+```
+1. Consumer sends RegisterManifest(yaml) via gRPC
+2. Router parses manifest → loads template → validates:
+   a. All federated tool_bindings have declared handlers ✓
+   b. All platform tool_bindings exist in PlatformToolRegistry ✓
+   c. DAG is valid (no cycles, no phantom nodes) ✓
+3. Graph compiled and cached by (tenant_id, graph_name)
+4. Consumer opens ToolExecutorStream() — persistent BiDi connection
+5. On ExecuteAgent(graph="gardener"):
+   - Platform nodes execute locally in Router
+   - Federated nodes stream requests to consumer via BiDi
+```
 
 
 # ==========================================================================
@@ -3776,41 +4555,284 @@ The factory reads agent configuration to determine which tools are available for
 # ==========================================================================
 
 ---
-title: Declarative YAML Plugins
-description: Extending ContextRouter capabilities with declarative plugin bundles.
+title: Plugin System
+description: Extending ContextRouter with declarative YAML plugins — custom tools, providers, connectors, and more.
 ---
 
-ContextRouter employs a declarative plugin architecture to dynamically load extended capabilities, specialized tools, and third-party connectors. This strategy ensures that the core router `registration.py` remains pristine while adapting perfectly to domain-specific workloads.
+ContextRouter uses a declarative plugin architecture to extend its capabilities without modifying core code. Plugins are self-contained directories with a `plugin.yaml` manifest and a Python entry point. The Router loads them at startup, mediating access through a capability-gated `PluginContext`.
 
-## The Plugin Manifest (`plugin.yaml`)
+## When to Use Plugins vs Manifests
 
-Every plugin packaged for the Router must include a `plugin.yaml` manifest.
+ContextUnity has **two complementary extension mechanisms** with zero overlap:
+
+| Need | Mechanism |
+|:-----|:----------|
+| New graph pipeline | → Project manifest YAML (`contextunity.project.yaml`) |
+| New LLM provider | → **Plugin** with `providers` capability |
+| New external tool | → **Plugin** with `tools` capability |
+| New data source connector | → **Plugin** with `connectors` capability |
+| New processing transformer | → **Plugin** with `transformers` capability |
+| Custom graph topology | → `overrides:` or `template: custom` in project manifest |
+| Domain-specific graph (commerce, analytics) | → Manifest YAML owned by the project, **never** a plugin |
+
+**Rule of thumb**: Manifests define *what graphs to run*. Plugins define *what capabilities the Router has*.
+
+## Plugin Manifest (`plugin.yaml`)
+
+Every plugin must include a `plugin.yaml` (or `plugin.yml`) manifest. The manifest is validated with Pydantic at load time — invalid manifests are rejected before any code runs.
 
 ```yaml
-name: "my_specialized_connector"
+name: "my-custom-provider"
 version: "1.0.0"
-description: "A secure bridge for legacy system X"
+description: "Adds OpenRouter LLM provider to ContextRouter"
+author: "Acme Corp"
+
+# Version compatibility
 requires:
-  contextrouter: ">=0.9.0"
+  contextunity.router: ">=0.9.0"
+
+# Declare which registries this plugin needs access to
 capabilities:
-  - tools
+  - providers
+
+# Python file with on_load(ctx) hook
 entry_point: "plugin.py"
+
+# Set to false to disable without removing
+enabled: true
 ```
 
-### Capability-Based Isolation
+### Manifest Fields
 
-ContextUnity enforces strict security isolation inside plugins. Plugins do not receive blanket access to the global application state, the database connection pool, or environment secrets. 
+| Field | Required | Description |
+|:------|:---------|:------------|
+| `name` | ✅ | Lowercase identifier (`^[a-z0-9][a-z0-9._-]*$`), max 128 chars |
+| `version` | ✅ | Semantic version (`x.y.z`) |
+| `description` | — | Human-readable description |
+| `author` | — | Plugin author |
+| `requires` | — | Version constraints (e.g., `contextunity.router: ">=0.9.0"`) |
+| `capabilities` | — | List of capability grants (see below) |
+| `entry_point` | — | Python file name (default: `plugin.py`, no path separators) |
+| `enabled` | — | Boolean, default `true` |
 
-Instead, a plugin acts upon a `PluginContext` injected at startup. If a plugin attempts to register a tool or graph without explicitly declaring the required capabilities within its manifesto, the action is denied.
+### Capabilities
 
-## Loading Sequence
+Capabilities control what a plugin can register. A plugin that declares `capabilities: [tools]` can call `ctx.register_tool()` but **cannot** call `ctx.register_graph()` — the `PluginContext` enforces this at runtime with a `PermissionError`.
 
-1. During bootstrap (via the SDK or CLI), `contextunity.router` scans its designated `./plugins/` directory recursively.
-2. It parses the `plugin.yaml` manifest, validating the schema via Pydantic.
-3. If requirements match and valid capabilities are requested, it negotiates a `PluginContext`.
-4. It calls the conventional `on_load(ctx)` hook inside the plugin's `entry_point`.
+| Capability | Grants Access To | Use Case |
+|:-----------|:----------------|:---------|
+| `tools` | `ctx.register_tool(instance)` | Custom LLM function-calling tools |
+| `graphs` | `ctx.register_graph(name, builder)` | Custom graph state machines |
+| `providers` | `ctx.register_provider(name, cls)` | New LLM provider backends |
+| `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
+| `transformers` | `ctx.register_transformer(name, cls)` | Processing stages (NER, classification, etc.) |
 
-> This process maps beautifully to the `contextunity.project.yaml` model used by project consumers, standardizing declarative capability negotiation across the entire ContextUnity ecosystem.
+A plugin can request **multiple capabilities**:
+
+```yaml
+capabilities:
+  - tools
+  - connectors
+```
+
+## Writing a Plugin
+
+### Directory Structure
+
+```
+my-plugin/
+  plugin.yaml       # Manifest (required)
+  plugin.py          # Entry point with on_load(ctx)
+```
+
+### Entry Point (`plugin.py`)
+
+The entry point must expose an `on_load(ctx)` function. ContextRouter calls it during bootstrap, passing a `PluginContext` that mediates all registration.
+
+```python
+"""Custom weather tool plugin for ContextRouter."""
+
+from contextunity.router.core.plugins import PluginContext
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Called by Router at startup. Register capabilities here."""
+    from langchain_core.tools import tool
+
+    @tool
+    def get_weather(city: str) -> str:
+        """Get current weather for a city."""
+        # Your implementation here
+        return f"Weather in {city}: 22°C, sunny"
+
+    ctx.register_tool(get_weather)
+```
+
+### Example: Custom LLM Provider
+
+```yaml
+# plugin.yaml
+name: "custom-llm-provider"
+version: "1.0.0"
+description: "Adds a custom LLM provider"
+capabilities:
+  - providers
+```
+
+```python
+# plugin.py
+from contextunity.router.core.plugins import PluginContext
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Register a custom LLM provider."""
+
+    class MyProvider:
+        """Custom provider that wraps a local model."""
+
+        def create_llm(self, model_name: str, **kwargs):
+            # Return a LangChain-compatible LLM instance
+            ...
+
+    ctx.register_provider("my-provider", MyProvider)
+```
+
+### Example: Custom Data Connector
+
+```yaml
+# plugin.yaml
+name: "elasticsearch-connector"
+version: "1.0.0"
+capabilities:
+  - connectors
+```
+
+```python
+# plugin.py
+from contextunity.router.core.plugins import PluginContext
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Register an Elasticsearch data connector."""
+
+    class ElasticsearchConnector:
+        def fetch(self, query: str, **kwargs) -> list[dict]:
+            # Query Elasticsearch and return results
+            ...
+
+    ctx.register_connector("elasticsearch", ElasticsearchConnector)
+```
+
+## Loading and Discovery
+
+### Automatic Scanning
+
+ContextRouter scans plugin directories listed in `settings.toml`:
+
+```toml
+[plugins]
+paths = [
+    "~/my-contextrouter-plugins",
+    "./plugins"
+]
+```
+
+During bootstrap, the Router:
+1. Iterates subdirectories in each configured path.
+2. Looks for `plugin.yaml` (or `plugin.yml`) in each subdirectory.
+3. Validates the manifest schema via Pydantic (fail-closed on invalid).
+4. Checks version compatibility against `requires`.
+5. Creates a `PluginContext` scoped to the manifest's declared capabilities.
+6. Imports `entry_point` and calls `on_load(ctx)`.
+
+Plugins **without a manifest are skipped** — there is no legacy bare `.py` fallback.
+
+### Programmatic Loading
+
+You can also load plugins explicitly:
+
+```python
+from pathlib import Path
+from contextunity.router.core.plugins import load_plugin
+
+ctx = load_plugin(Path("./my-plugin"))
+if ctx:
+    print(ctx.summary())
+    # {'name': 'my-plugin', 'version': '1.0.0',
+    #  'capabilities': ['tools'], 'tools': ['get_weather'],
+    #  'graphs': [], 'connectors': [], 'providers': [], 'transformers': []}
+```
+
+## Security Model
+
+### Capability Isolation
+
+Plugins operate within strict boundaries:
+
+- **No ambient access** — plugins cannot import internal Router registries directly. All registration goes through `PluginContext` methods.
+- **Capability enforcement** — attempting to register a tool without declaring `tools` in capabilities raises `PermissionError`.
+- **No path traversal** — `entry_point` must be a plain `.py` filename (no `../`, no `/`).
+- **Duplicate prevention** — loading the same plugin name twice returns the existing instance without re-executing `on_load`.
+
+### What Plugins Cannot Do
+
+- Access environment secrets directly (use Shield for secret management)
+- Modify existing graphs registered by other plugins or manifests
+- Register capabilities not declared in their manifest
+- Execute arbitrary code in the Router process outside their `on_load` scope
+
+## Introspection
+
+List all loaded plugins and what they registered:
+
+```python
+from contextunity.router.core.plugins import get_loaded_plugins
+
+for name, ctx in get_loaded_plugins().items():
+    info = ctx.summary()
+    print(f"{info['name']} v{info['version']}")
+    print(f"  Capabilities: {info['capabilities']}")
+    print(f"  Tools: {info['tools']}")
+    print(f"  Providers: {info['providers']}")
+    print(f"  Connectors: {info['connectors']}")
+```
+
+## Testing Plugins
+
+Use `reset_plugins()` to clear the registry between tests:
+
+```python
+import pytest
+from contextunity.router.core.plugins import (
+    PluginContext,
+    PluginManifest,
+    PluginCapability,
+    reset_plugins,
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    reset_plugins()
+    yield
+    reset_plugins()
+
+
+def test_my_plugin():
+    manifest = PluginManifest(
+        name="test-plugin",
+        version="1.0.0",
+        capabilities=[PluginCapability.TOOLS],
+    )
+    ctx = PluginContext(manifest, plugin_dir=Path("/tmp/test"))
+
+    # Plugin code can register tools
+    ctx.register_tool(my_tool_instance)
+
+    # But NOT graphs (capability not granted)
+    with pytest.raises(PermissionError):
+        ctx.register_graph("test", lambda: None)
+```
 
 
 # ==========================================================================

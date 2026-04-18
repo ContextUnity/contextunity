@@ -76,3 +76,120 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: LLM agents are inherently stateless across conversational boundaries. Making promises about future execution logic ("I will check this next time") is an algorithmic hallucination unless the behavior is rigidly anchored in persistent memory streams.
 - **Rule**: Never promise to "remember" organic context. If a localized skill (`.agent/skills/.../SKILL.md`) imposes strict execution rules, the only way to adhere to it is to explicitly add it to the Pre-flight/Discovery checklist of `.agent/todo.md` or dynamically query it during workflow initialization. Evidence before assertions.
 - **Affected**: Agent Orchestration & Planning 
+
+### [ARCH] Dead graphs in cortex/graphs — analytics, self_healing, tool_executor
+- **Date**: 2026-04-14
+- **Context**: `analytics/` and `self_healing/` imported `contextunity.analytics` and `contextunity.api` — packages that never existed. `tool_executor/` was superseded by `make_federated_node()`.
+- **Root Cause**: Early prototypes committed and never cleaned up. `@register_graph` decorators made them look "active" even though they were broken.
+- **Rule**: Before trusting `@register_graph`-decorated graphs, verify their imports actually resolve. Dead imports = dead graph. Renamed `custom/` → `compiler/` — the graph compiler is infrastructure, not a user-facing graph type.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/`
+
+### [INFRA] Proto rebuild generates wrong imports
+- **Date**: 2026-04-14
+- **Context**: Running `grpc_tools.protoc` with `-I packages/core/protos --python_out=packages/core/src/contextunity/core` generates `import contextunit_pb2` (absolute) instead of the correct namespace path. The import is actually unused — newer protobuf embeds dependencies in serialized descriptors.
+- **Root Cause**: `protoc` output path doesn't match Python namespace. The `_pb2.py` file gets an absolute import that can't resolve from the `contextunity.core` package.
+- **Rule**: After proto rebuild, always: (1) remove the unused `import contextunit_pb2` line from `_pb2.py`, (2) fix `from contextunity.core import contextunit_pb2` in `_pb2_grpc.py` (grpc stubs DO use it), (3) verify with `uv run python -c "from contextunity.core import router_pb2_grpc"`.
+- **Affected**: `packages/core/src/contextunity/core/router_pb2.py`, `router_pb2_grpc.py`
+
+### [ARCH] Compile-first-then-swap for graph registration
+- **Date**: 2026-04-14
+- **Context**: Lazy graph compilation in `_register_graph()` allowed corrupt manifests to replace working graphs in the registry.
+- **Root Cause**: Builder was called lazily (inside a lambda) — failures happened at execution time, not registration time. The registry already pointed to the broken builder.
+- **Rule**: Always compile eagerly during registration. If compilation fails, re-raise without touching the registry. Only swap the compiled result into the registry on success.
+- **Affected**: `services/router/src/contextunity/router/service/mixins/registration.py`
+
+### [ARCH] Cross-cutting concerns belong in executors, not graph nodes
+- **Date**: 2026-04-14
+- **Context**: Attempted to inject a `_pii_scan` graph node between the last user node and `_memory_save`. User correctly identified this was wrong — Zero already wraps operations inline.
+- **Root Cause**: Treating infrastructure concerns (PII scanning) as graph-level nodes adds latency and exposes internals to manifests.
+- **Rule**: Cross-cutting concerns (PII scanning, rate limiting, audit logging) should be handled internally by the relevant executor (e.g., `brain_memory_write` calls Zero internally), not as separate visible graph nodes.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/memory_injection.py`
+
+### [SEC] Override merge must whitelist allowed keys
+- **Date**: 2026-04-15
+- **Context**: Template override merge accepted arbitrary keys. Consumer could inject `name` to change node identity.
+- **Root Cause**: No key validation on override dict — any dict key was merged into the node dict.
+- **Rule**: Maintain `_SAFE_OVERRIDE_KEYS` frozenset. Only `model`, `prompt_ref`, `tool_binding`, `pii_masking`, `response_format`, `config` are mutable via overrides. `name` and `type` are identity/privilege fields — never override.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/template_loader.py`
+
+### [SEC] Template dispatch uses yaml: prefix for explicit routing
+- **Date**: 2026-04-15
+- **Context**: Registration mixin had catch-all `ValueError` for unknown templates. Adding YAML template support needed explicit routing.
+- **Root Cause**: Without explicit prefix, ambiguity between built-in template names and YAML file names.
+- **Rule**: YAML templates use `yaml:<name>` prefix in manifest. Built-in templates are matched by exact name. Unknown templates → `ConfigurationError` (not `ValueError`). Always atomic compile-first-then-swap.
+- **Affected**: `services/router/src/contextunity/router/service/mixins/registration.py`
+
+### [ARCH] Domain nodes are platform tools, not generic LLM nodes
+- **Date**: 2026-04-15
+- **Context**: RAG nodes were mapped as `type: llm` in plans. Attempted Phase 5 migration with `make_llm_node()`.
+- **Root Cause**: Node functions contain substantial business logic (taxonomy enrichment, JSON parsing, citation formatting, RagPipeline orchestration). Generic `make_llm_node()` does `messages → LLM → content string` — cannot replicate this.
+- **Rule**: All domain node implementations (RAG, SQL, news, commerce) are `router_*` platform tools via `PlatformToolRegistry`. Node logic preserved in `.py` files. YAML templates compose tools into pipelines. Projects override config via manifest `overrides:` section.
+- **Affected**: `services/router/src/contextunity/router/cortex/graphs/compiler/platform_tools/`, all `docs/plans/router/` plans
+
+### [ARCH] Plan synchronization — phase numbers must match across plans
+- **Date**: 2026-04-15
+- **Context**: `high_graph_compiler.md` Phase 5 = "Internal Graph Migration" but `high_unified_graph_architecture.md` Phase 5 = "Extension Migration". Different meanings, same number.
+- **Rule**: Master plan (`high_unified_graph_architecture.md`) defines canonical phase numbers. All subordinate plans reference these numbers. When adding sub-phases, use `5b` suffix, not a new number.
+- **Affected**: All `docs/plans/router/` plans and extension plans
+
+### [ARCH] Platform tools need output_mode for state mutation patterns
+- **Date**: 2026-04-15
+- **Context**: `make_platform_node()` wraps executor results in `{state_output_key: result}`. Router tools return **direct state field updates** (e.g., `{"messages": [...], "user_query": "..."}`) — wrapping would break LangGraph state merging.
+- **Rule**: Platform nodes with `output_mode: "direct"` in config return executor result as-is. Default `"wrapped"` mode preserved for brain/shield/worker/zero. Always configure `output_mode: direct` in YAML templates for `router_*` tools.
+- **Affected**: `node_executors/platform.py`, all YAML templates using `router_*` tools
+
+### [ARCH] Self-hosted tool prefixes skip service dependency validation
+- **Date**: 2026-04-15
+- **Context**: `validation.py:_validate_service_dependency()` requires `services.{prefix}.enabled: true` for platform tools. Router and language tools **run inside the Router process** — no external service to enable.
+- **Rule**: Add self-hosted prefixes to `_SELF_HOSTED_PREFIXES` frozenset. These skip service dependency validation. Currently: `router_`, `language_`.
+- **Affected**: `compiler/validation.py`, any future platform tools that are self-hosted
+
+### [ARCH] Never duplicate executor boilerplate across tool files
+- **Date**: 2026-04-16
+- **Context**: When making platform tools "self-contained", I duplicated config injection + error handling + PlatformServiceError wrapping into every tool file. That's not self-containment — it's copy-paste disguised as architecture.
+- **Rule**: Shared infrastructure (error wrapping, config injection) must live ONCE in `_base.py`'s `make_platform_executor()`. Tool files contain only: business logic + frozen config class. Registration is declarative in `__init__.py`.
+- **Anti-pattern**: "Each file has its own executor" → identical try/except blocks × 12 files.
+- **Correct pattern**: Generic factory creates executors; non-standard tools provide a slim `platform_execute(state) → dict` adapter.
+
+### [LOGIC] Test mocks must mirror production data structures exactly
+- **Date**: 2026-04-16
+- **Context**: `test_execute_node.py` stored `GraphEntry` objects in `_project_graphs`, but production stores `dict[str, str]` (graph_key → resolved name). Tests passed while production would crash with `AttributeError` on `.router_callbacks`.
+- **Rule**: Test fixtures must replicate the exact data types stored by production code. If registration stores strings, tests must store strings. Separate data concerns (`_project_router_callbacks`) must be tested independently.
+- **Anti-pattern**: Storing rich objects in test mocks when production stores primitives — masks runtime crashes.
+- **Affected**: `test_execute_node.py`, `node.py`, `registration.py`
+
+### [ARCH] Validated Pydantic fields must be persisted if consumed downstream
+- **Date**: 2026-04-16
+- **Context**: `GraphEntry.router_callbacks` was validated during `RegisterManifest` but never stored. `ExecuteNode` tried to access it at runtime → crash. The field existed in the schema but vanished after registration.
+- **Rule**: If a Pydantic model field is consumed by any downstream RPC (not just the validating one), it MUST be persisted in a lookup structure during registration. Use separate `_project_*` dicts for orthogonal concerns rather than overloading existing ones.
+- **Affected**: `registration.py` → `_project_router_callbacks`, `node.py` → `_extract_graph_key()`
+
+### [PROCESS] Doc drift after code refactoring
+- **Date**: 2026-04-17
+- **Context**: After platform_tools modularization (22 files) and commerce dir deletion, 6 doc files still referenced `router.py`, `router_sql.py`, `services.py`, `cortex/graphs/commerce/`, `cu/router/`, and old manifest formats.
+- **Rule**: After any major refactoring, run `grep -rn` for old paths/filenames across `docs/website/`, `README.md`, and `AGENTS.md` before declaring done. Never trust existing docs — verify against `find`/`ls` first.
+- **Affected**: All `AGENTS.md`, `README.md`, and Astro site pages
+
+### [SECURITY] grpc.aio context.abort() does NOT stop execution
+- **Date**: 2026-04-18
+- **Context**: Calling `context.abort()` in a gRPC service method didn't prevent the next lines from executing.
+- **Root Cause**: In `grpc.aio`, `context.abort()` signals abortion but does not halt Python control flow in the current frame unless explicitly handled or awaited. Execution falls through.
+- **Rule**: ALWAYS add a `return` statement immediately after calling `context.abort(...)`.
+- **Affected**: gRPC service methods
+- **Skill**: `.agent/skills/code_quality/SKILL.md`
+
+### [ARCH] Pydantic Hardening Mandate (extra="forbid")
+- **Date**: 2026-04-18
+- **Context**: Newly created configuration models (`ToolConfig`, `ToolDefinition`) lacked `extra="forbid"`, which was flagged during later review.
+- **Root Cause**: Forgot to apply project-wide Pydantic standards outlined in `code_quality` skill.
+- **Rule**: All Pydantic models MUST include `model_config = ConfigDict(extra="forbid")` unless explicitly handling arbitrary dynamic attributes.
+- **Affected**: Pydantic BaseModel definitions
+- **Skill**: `.agent/skills/code_quality/SKILL.md`
+
+### [SECURITY] Top-level Imports and Semantic Exceptions
+- **Date**: 2026-04-18
+- **Context**: Security validator in `secrets.py` used `__import__("re")` inline and raised generic `ContextUnityError` for a path traversal attack.
+- **Root Cause**: Bypassing module-level imports hides dependencies from static analysis. Raising generic exceptions defeats semantic protocol mapping.
+- **Rule**: 1. Always use top-level `import re` and precompile regexes. 2. Always use a semantically accurate exception subclass (e.g., `SecurityError`).
+- **Affected**: All security validation logic
+- **Skill**: `.agent/skills/code_quality/SKILL.md`

@@ -9,16 +9,16 @@ ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands**
 
 | Metaphor | Service | Responsibility |
 |----------|---------|----------------|
-| **Kernel** | `cu.core` | Shared types, ContextUnit protocol, gRPC contracts, token primitives |
-| **Mind** | `cu.router` | AI Gateway — LangGraph agent orchestration, multi-model routing, plugin system |
-| **Memory** | `cu.brain` | Semantic memory — vector storage, knowledge graph, taxonomy, gRPC service |
-| **Hands** | `cu.worker` | Durable execution — Temporal workflows, schedules, agent registry |
-| **Platform** | `cu.commerce` | Product intelligence — Django Oscar PIM, harvester, catalog management |
-| **Security** | `cu.shield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
-| **Privacy** | `cu.zero` | PII anonymization, persona engine, privacy proxy |
-| **Dashboard** | `cu.view` | Admin UI, MCP server (20+ tools), agent config, observability |
-| **Geo** | `cu.spatial` | Geospatial intelligence (planned) |
-| **DevOps** | `cu.workshop` | CI/CD pipelines, deployment automation (planned) |
+| **Kernel** | `contextunity.core` | Shared types, ContextUnit protocol, gRPC contracts, token primitives |
+| **Mind** | `contextunity.router` | AI Gateway — LangGraph agent orchestration, multi-model routing, plugin system |
+| **Memory** | `contextunity.brain` | Semantic memory — vector storage, knowledge graph, taxonomy, gRPC service |
+| **Hands** | `contextunity.worker` | Durable execution — Temporal workflows, schedules, agent registry |
+| **Platform** | `contextunity.commerce` | Product intelligence — Django Oscar PIM, harvester, catalog management |
+| **Security** | `contextunity.shield` | AI Firewall, policy engine, compliance, audit trail, signing backends |
+| **Privacy** | `contextunity.zero` | PII anonymization, persona engine, privacy proxy |
+| **Dashboard** | `contextunity.view` | Admin UI, MCP server (20+ tools), agent config, observability |
+| **Geo** | `contextunity.spatial` | Geospatial intelligence (planned) |
+| **DevOps** | `contextunity.workshop` | CI/CD pipelines, deployment automation (planned) |
 
 ## Communication
 
@@ -85,9 +85,8 @@ Each service defines its own config model extending `SharedConfig` from contextu
 
 | Component | License |
 |-----------|---------|
-| cu.core, cu.router, cu.brain, cu.worker | Apache 2.0 |
-| cu.commerce, cu.zero, cu.view | Apache 2.0 |
-| cu.shield | Commercial |
+| core, router, brain, worker | Apache 2.0 |
+| shield, commerce, view, zero | Commercial |
 
 ## References
 

@@ -147,6 +147,7 @@ export default defineConfig({
 								{ label: 'Enrichment (AI Content)', link: '/extensions/commerce/enrichment/' },
 							],
 						},
+						{ label: 'ContextRAG (Chat Gateway)', link: '/extensions/rag/' },
 						{ label: 'ContextSpatial (Geospatial)', link: '/roadmap/spatial/' },
 					],
 				},

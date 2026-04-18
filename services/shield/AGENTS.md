@@ -66,6 +66,7 @@ src/contextunity/shield/
 
 ## Strict Boundaries
 - **Secure by Default**: Default deny, fail-closed. No opt-out.
+  - **⚠️ Note**: Router's `shield_check.py` uses **fail-open** when Shield is unreachable (open-source availability trade-off). Enterprise deployments MUST configure fail-closed via project policy.
 - **Token-Centric**: ALL authorization flows through `ContextToken`. No payload identity.
 - **Declarative Policies**: Rules in YAML/config, not hardcoded logic.
 - **Audit Everything**: Every shield check, policy decision, and compliance scan is recorded.
@@ -79,20 +80,21 @@ src/contextunity/shield/
 | RPC | Description |
 |-----|-------------|
 | `Scan` | Firewall check (injection/jailbreak/PII) |
-| `EvaluatePolicy` | Authorization decision |
-| `CheckCompliance` | Posture validation |
-| `RecordAudit` | Security event logging |
-| `MintToken` | Token creation |
-| `VerifyToken` | Token validation |
-| `RevokeToken` | Instant invalidation |
 | `GetStats` | Service statistics |
 | `SyncProjectPolicy` | Admin-authenticated policy management |
+| `IssueSessionToken` | Project auth → Shield-signed session token |
+| `GetProjectPublicKey` | Fetch project Ed25519 public key |
+| `RotateProjectKey` | Rotate Ed25519 keypair for project |
 | `PutSecret` | Store project secret (API keys) |
 | `GetSecret` | Retrieve project secret |
 | `ListSecrets` | List stored secrets |
 | `RotateSecret` | Rotate a secret |
 | `Encrypt` | Encrypt data |
 | `Decrypt` | Decrypt data |
+
+> **Unimplemented RPCs**: `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See [Future Enterprise RPCs](../../docs/plans/shield/low_future_enterprise_rpcs.md).
+
+> **Security note**: `_validate_tenant_access()` silently passes on empty `tenant_id` (dev/platform-level contexts). Production callers MUST always supply `tenant_id`.
 
 ## Admin Token Architecture
 Admin tokens decouple project operations from `SHIELD_MASTER_KEY`:

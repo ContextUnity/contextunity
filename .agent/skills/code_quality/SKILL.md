@@ -13,13 +13,33 @@ All ContextUnity code must strictly adhere to these professional, high-grade cod
 
 ### 400-Line Code Scale
 Files must never exceed **400 lines**. If a file grows beyond this limit, immediately split it into modular sub-packages.
+- **MemPalace Hygiene**: If you split, rename, or move files, you MUST execute the `mempalace_files_changed` skill to prevent AI hallucination. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` and manually re-add the new files.
 - **Do not** use generic `helpers/` or `utils/` directories. 
 - Break large domains into explicit functional components (e.g., `cortex/steps/` for graph logic, `modules/providers/` for infrastructure).
 
 ### Hardened Typisation & Contracts
-- **NO `Any`**. `typing.Any` is strictly forbidden across service boundaries.
+- **NO `Any`**. `typing.Any` is strictly forbidden across service boundaries. Within LangGraph state dicts it is tolerated but should be replaced with `TypedDict`/`Protocol` when feasible.
 - **ContextUnit Protocol**: All inter-service gRPC communication MUST use the `ContextUnit` envelope. Do not invent domain-specific protobuf messages.
 - **Pydantic vs TypedDict**: Use explicit Pydantic models for runtime validation of internal entities. Use `TypedDict` for lightweight, JSON-shaped API responses and state objects.
+
+### Pydantic Model Hardening (MANDATORY for all new models)
+- **`frozen=True`**: All config/settings models MUST be immutable after validation. Prevents runtime mutation attacks.
+- **`extra = "forbid"`**: All models MUST reject unknown fields (`model_config = {"extra": "forbid"}`). Manifest typos must be caught at parse time, not silently ignored.
+- **`Literal` for enums**: String fields with a known set of valid values MUST use `Literal["a", "b", "c"]`, never bare `str`. Examples: `strategy`, `mode`, `algorithm`, `direction`, `severity`.
+- **Bounded numerics**: All timeout, limit, and count fields MUST have `Field(ge=min, le=max)`. Unbounded values are attack vectors (resource exhaustion, nonsensical filtering).
+- **Path/reference validation**: String fields referencing file paths, secret keys, or policy IDs MUST be regex-validated (`^[a-zA-Z0-9_-]+$`) to prevent path traversal.
+
+### Exception Handling Hardening (MANDATORY)
+- **Centralized Error Handling**: Never subclass a bare `Exception`. All service exceptions MUST inherit from `contextunity.core.exceptions.ContextUnityError`.
+- **No bare `except Exception`**: Narrow to specific typed exceptions. The only acceptable `except Exception` is when re-wrapping into a typed `ContextUnityError` subclass with `from e`.
+- **Semantic correctness**: Exception types must match the failure mode. Do NOT wrap a connection error as a `TimeoutError`. Do NOT wrap a config error as a `SecurityError`.
+- **No `str(e)` to callers**: Error details in return values MUST be sanitized to generic indicators. Internal details stay in logs (with `exc_info=True`), not in API responses or state dicts.
+
+### Security-by-Construction (MANDATORY)
+- **Fail-closed defaults**: Invalid config values MUST raise errors, never silently fall back to defaults. Silent fallbacks hide bugs and misconfiguration.
+- **Reserved name enforcement**: Platform-injected identifiers (e.g., `_memory_load`, `_memory_save`) MUST be in reserved sets to prevent namespace collision with user-defined names.
+- **Input validation at boundaries**: Validate all manifest/config inputs at parse time, before they reach business logic or executors.
+- **Defense in depth**: Even when downstream services validate, upstream MUST also validate. Client-side and server-side validation are both required.
 
 ### Toolchain & Environment
 - **Use `uv` for execution**: Ensure that all linting, formatting, and testing rely on `uv` (`uv run ruff check .`, `uv run ruff format .`, `uv run pytest`).
@@ -27,7 +47,6 @@ Files must never exceed **400 lines**. If a file grows beyond this limit, immedi
 - **Zero Warnings**: Code MUST pass strict ruff compliance before any commit.
 
 ### Professional High-Grade Code
-- **Centralized Error Handling**: Never subclass a bare `Exception`. All service exceptions MUST inherit from `contextcore.exceptions.ContextUnityError`.
 - **Structural Verify**: Always verify against existing ecosystem patterns. If there is an established way to do something (e.g., using `@register_graph`), use it.
 - **Security & Observability First**:
   - Never use raw `os.environ`; always use `SharedConfig` or `SharedSecurityConfig`.

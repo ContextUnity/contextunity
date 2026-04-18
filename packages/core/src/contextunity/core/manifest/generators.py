@@ -50,54 +50,58 @@ class ArtifactGenerator:
         if not router:
             return {}
 
-        # Start with any explicit config from the manifest
-        graph_config = dict(router.graph.config or {})
+        graphs_dict: dict[str, Any] = {}
+        for graph_key, graph_model in router.graph.items():
+            graph_config = dict(graph_model.config or {})
 
-        if router.graph.nodes:
-            for node in router.graph.nodes:
-                node_name = node.name
+            if graph_model.nodes:
+                for node in graph_model.nodes:
+                    node_name = node.name
 
-                # PII masking — if ANY node enables it, graph gets pii_masking=True
-                if node.pii_masking:
-                    graph_config["pii_masking"] = True
+                    # PII masking — if ANY node enables it, graph gets pii_masking=True
+                    if node.pii_masking:
+                        graph_config["pii_masking"] = True
 
-                # Tool binding for tool nodes
-                if node.tool_binding:
-                    if "node_tool_bindings" not in graph_config:
-                        graph_config["node_tool_bindings"] = {}
+                    # Tool binding for tool nodes
+                    if node.tool_binding:
+                        if "node_tool_bindings" not in graph_config:
+                            graph_config["node_tool_bindings"] = {}
 
-                    # Ensure node key exists
-                    if node_name not in graph_config["node_tool_bindings"]:
-                        graph_config["node_tool_bindings"][node_name] = {}
+                        # Ensure node key exists
+                        if node_name not in graph_config["node_tool_bindings"]:
+                            graph_config["node_tool_bindings"][node_name] = {}
 
-                    bindings = node.tool_binding if isinstance(node.tool_binding, list) else [node.tool_binding]
-                    for binding in bindings:
-                        if ":" in binding:
-                            tool_name, mode = binding.split(":", 1)
-                        else:
-                            tool_name, mode = binding, "execute"  # default to execute if unspecified
+                        bindings = node.tool_binding if isinstance(node.tool_binding, list) else [node.tool_binding]
+                        for binding in bindings:
+                            if ":" in binding:
+                                tool_name, mode = binding.split(":", 1)
+                            else:
+                                tool_name, mode = binding, "execute"  # default to execute if unspecified
 
-                        graph_config["node_tool_bindings"][node_name][tool_name] = mode
+                            graph_config["node_tool_bindings"][node_name][tool_name] = mode
 
-        # If no model_key set explicitly, use default from policy
-        if "model_key" not in graph_config and router.policy and router.policy.ai_model_policy:
-            graph_config["model_key"] = router.policy.ai_model_policy.default_ai_model
-        if "fallback_keys" not in graph_config and router.policy and router.policy.ai_model_policy:
-            graph_config["fallback_keys"] = router.policy.ai_model_policy.fallback_ai_models or []
+            # If no model_key set explicitly, use default from policy
+            if "model_key" not in graph_config and router.policy and router.policy.ai_model_policy:
+                graph_config["model_key"] = router.policy.ai_model_policy.default_ai_model
+            if "fallback_keys" not in graph_config and router.policy and router.policy.ai_model_policy:
+                graph_config["fallback_keys"] = router.policy.ai_model_policy.fallback_ai_models or []
+
+            graphs_dict[graph_key] = {
+                "id": graph_model.id,
+                "template": graph_model.template,
+                "nodes": [n.model_dump(exclude_none=True) for n in graph_model.nodes] if graph_model.nodes else None,
+                "edges": [e.model_dump(by_alias=True, exclude_none=True) for e in graph_model.edges]
+                if graph_model.edges
+                else None,
+                "config_ref": graph_model.config_ref,
+                "config": graph_config,
+            }
 
         bundle: dict[str, Any] = {
             "project_id": self.manifest.project.id,
             "tenant_id": self.manifest.project.tenant,
-            "graph": {
-                "id": router.graph.id,
-                "template": router.graph.template,
-                "nodes": [n.model_dump(exclude_none=True) for n in router.graph.nodes] if router.graph.nodes else None,
-                "edges": [e.model_dump(by_alias=True, exclude_none=True) for e in router.graph.edges]
-                if router.graph.edges
-                else None,
-                "config_ref": router.graph.config_ref,
-                "config": graph_config,
-            },
+            "default_graph": router.default_graph,
+            "graph": graphs_dict,
             "tools": [],
             "policy": {
                 "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),

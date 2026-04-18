@@ -66,6 +66,18 @@ client = BrainClient(host="localhost:50051")
 results = await client.search(tenant_id="my_app", query_text="How does PostgreSQL work?", limit=5)
 ```
 
+### Federated Toolkits
+
+```python
+from contextunity.core.sdk.toolkit import FederatedToolkit, tool
+
+class DatabaseToolkit(FederatedToolkit, stateful=True):
+    @tool(timeout=30, retries=2)
+    async def run_query(self, query: str):
+        # self.ctx is automatically injected by the BiDi stream executor!
+        return {"tenant": self.ctx.tenant_id, "query": query}
+```
+
 ---
 
 ## Architecture

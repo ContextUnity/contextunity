@@ -67,6 +67,27 @@ services/router/src/contextunity.router/
     └── commands/                  # CLI subcommands
 ```
 
+## Federated Toolkits (v2)
+
+Federated Toolkits (defined in `contextunity.core.sdk.toolkit`) are the foundational pattern for implementing external tools in client projects.
+
+### How they work:
+1. Projects create classes inheriting from `FederatedToolkit` and use the `@tool` decorator.
+2. `stateful=True` creates a singleton instantiation per session (e.g. reused DB connection).
+3. The context (`FederatedToolCallContext`) is bound dynamically via `self.ctx` on every invocation.
+4. Bound methods are resolved by `ContextRouter` over BiDi streams securely.
+
+**Configuration in Manifest (`contextunity.project.yaml`):**
+```yaml
+router:
+  toolkits:
+    - name: MyToolkit
+      exclude: ["unsafe_tool"]
+      overrides:
+        run_query:
+          timeout: 120
+```
+
 ## Model Registry (MANDATORY)
 
 All LLM usage in `cortex/graphs/` MUST go through `model_registry`:
@@ -140,7 +161,9 @@ def build_my_graph(config: GraphConfig):
 
 ## Plugin System
 
-Manifest-based plugin system in `core/plugins.py`:
+Manifest-based plugin system in `core/plugins.py`. Plugins extend Router capabilities (tools, providers, connectors, transformers) **without modifying core code**.
+
+**Plugins define what the Router _can do_. Manifests define what graphs _to run_.** Zero overlap.
 
 ```
 plugins/my-plugin/
@@ -148,7 +171,32 @@ plugins/my-plugin/
 └── plugin.py      # Entry point: on_load(ctx: PluginContext)
 ```
 
-Capabilities: `tools`, `graphs`, `connectors`, `providers`, `transformers`.
+### Loading lifecycle
+1. Router scans `[plugins].paths` dirs from `settings.toml`
+2. Validates `plugin.yaml` via Pydantic (`PluginManifest`)
+3. Checks version compatibility (`requires`)
+4. Creates `PluginContext` scoped to declared `capabilities`
+5. Imports `entry_point`, calls `on_load(ctx)`
+
+### PluginContext API (capability-gated)
+| Capability | Method | Registers |
+|:-----------|:-------|:----------|
+| `tools` | `ctx.register_tool(instance)` | LLM function-calling tools |
+| `providers` | `ctx.register_provider(name, cls)` | LLM provider backends |
+| `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
+| `transformers` | `ctx.register_transformer(name, cls)` | Processing stages |
+| `graphs` | `ctx.register_graph(name, builder)` | Graph state machines |
+
+Calling a method without the matching capability → `PermissionError`.
+
+### Key functions
+- `load_plugin(path)` — load single plugin, returns `PluginContext`
+- `load_manifest(path)` — parse and validate `plugin.yaml`
+- `get_loaded_plugins()` — dict of all loaded plugins
+- `reset_plugins()` — clear registry (for testing)
+- `scan(path)` — discover all plugins in a directory (via `core/registry.py`)
+
+Full documentation: [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md)
 
 ## Security & Privacy Integration
 

@@ -33,3 +33,19 @@ ContextCommerce provides the commerce domain for ContextUnity — a Django-based
 ![commerce](../../../../assets/diagrams/commerce.svg)
 
 ContextCommerce operates as a domain-specific extension that connects to the core ContextUnity service mesh. It delegates heavy AI processing to **ContextRouter**, stores taxonomy and product vectors in **ContextBrain**, and utilizes **ContextWorker** for durable background execution.
+
+## Manifest-Driven Integration
+
+Commerce uses a **multi-graph manifest** in `contextunity.project.yaml` to declare 5 AI pipelines:
+
+| Graph | Template | Purpose |
+|-------|----------|---------|
+| `gardener` | `yaml:gardener` | Taxonomy classification + field extraction |
+| `enricher` | `yaml:enricher` | AI-driven product enrichment (NER, descriptions) |
+| `writer` | `yaml:enricher` | Product description generation (reuses enricher template) |
+| `rlm_bulk_matcher` | `yaml:rlm_bulk_matcher` | RLM-based bulk product matching |
+| `rag` | `yaml:retrieval_augmented` | Universal RAG for product Q&A |
+
+Each graph declares its own **federated tools** — domain handlers that run inside the Commerce extension and are called back by Router via BiDi gRPC. Commerce has **zero dependency on `contextunity-router`** — all AI logic is delegated through the manifest.
+
+See [Graph Compiler & Templates](/router/graph-compiler/) for template details.

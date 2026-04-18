@@ -51,7 +51,7 @@ def build_graph(graph_name: str | None = None):
     """
     from .commerce import build_commerce_graph
     from .commerce.matcher import create_matcher_subgraph, create_rlm_bulk_matcher_subgraph
-    from .rag_retrieval.graph import build_graph as build_rag_graph
+    from .compiler.builder import build_from_template
 
     cfg = get_core_config()
 
@@ -83,7 +83,14 @@ def build_graph(graph_name: str | None = None):
     from .dispatcher_agent import build_dispatcher_graph
 
     builtin_graphs: dict[str, Callable[[], object]] = {
-        "rag_retrieval": build_rag_graph,
+        "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
+        "sql_analytics": lambda: build_from_template("retrieval_augmented"),
+        # Domain templates (compose universal router_* platform tools)
+        "gardener": lambda: build_from_template("gardener"),
+        "enricher": lambda: build_from_template("enricher"),
+        "news_pipeline": lambda: build_from_template("news_pipeline"),
+        "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
+        # Imperative graphs (stay until domain migration — Commerce/News Engine Plans)
         "commerce": build_commerce_graph,
         "dispatcher": build_dispatcher_graph,
         "matcher": create_rlm_bulk_matcher_subgraph,

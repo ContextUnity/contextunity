@@ -17,6 +17,7 @@ logger = get_contextunit_logger(__name__)
 
 _shield_url: str | None = None
 _shield_url_resolved = False
+_NOT_CONFIGURED_SENTINEL = "localhost:50054"
 
 
 def _get_shield_url() -> str:
@@ -29,8 +30,7 @@ def _get_shield_url() -> str:
     from contextunity.core.config import get_core_config
 
     url = get_core_config().shield_url
-    # Default placeholder "localhost:50054" means not explicitly configured
-    if url and url != "localhost:50054":
+    if url and url != _NOT_CONFIGURED_SENTINEL:
         _shield_url = url
         logger.info("Shield firewall enabled for inline checks: %s", url)
     else:

@@ -2,14 +2,15 @@
 
 **Initiative**: extensions/commerce → manifest-driven integration
 **Priority**: High
-**Status**: 📋 Planning
+**Status**: 🟢 Phases 1–3 Complete (Phase 4 Worker deferred)
 
 **Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
 
+(See [Graph Compiler](../../router/done/high_graph_compiler.md) §2.2 for the Worker↔Router callback architecture.)
+
 **Related Plans:**
-- [Router: Declarative YAML Plugin Architecture](../../router/high_router_plugin_system.md) — Plugin manifest system that provides graph capabilities
-- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with internal_tool support
-- [News Engine: Manifest Integration](../news_engine/high_manifest_integration.md) — Analogous migration for news_engine
+- [Router: Unified Graph Compiler](../../router/done/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools (✅ all phases complete)
+- [News Engine: Manifest Integration](../news/done/high_manifest_integration.md) — Analogous migration for news_engine (✅ Option B — extension removed)
 - [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
 - [Manifest-Driven Federated Execution](../../_platform/done/high_manifest_federated_execution.md) — BiDi execution model
 
@@ -21,7 +22,7 @@ Commerce extension currently contains `router_graph/` — imperative LangGraph P
 
 **Rationale**:
 - Consumer projects install `contextunity-ext-commerce` — they only need Django PIM, not the entire Router
-- Router already has `custom/builder.py` (manifest graph compiler) that compiles graphs from YAML nodes/edges/config
+- Router already has `compiler/builder.py` (manifest graph compiler) that compiles graphs from YAML nodes/edges/config
 - Manifest `contextunity.project.yaml` is the canonical project connection contract (per `unified_project_manifest` plan)
 - BiDi federated execution is already implemented (tools execute on the project side via gRPC stream)
 
@@ -33,10 +34,10 @@ Commerce extension currently contains `router_graph/` — imperative LangGraph P
 - `extensions/commerce/pyproject.toml` — remove `contextunity-router`, `langgraph`, `langchain`
 - `extensions/commerce/src/contextunity/commerce/router_graph/` — refactor or remove
 - Consumer project `contextunity.project.yaml` — switch to `template: custom`
-- `services/router/src/contextunity/router/cortex/graphs/custom/builder.py` — production-ready enhancements (see [Router: Unified Graph Compiler](../../router/high_graph_compiler.md))
+- `services/router/src/contextunity/router/cortex/graphs/compiler/builder.py` — production-ready enhancements (see [Router: Unified Graph Compiler](../../router/high_graph_compiler.md))
 
 ### Must NOT break
-- `custom/builder.py` — changes are additive only
+- `compiler/builder.py` — changes are additive only
 - BiDi tool execution — already works, preserve the contract
 - Django PIM — admin, harvester, MCP tools remain unchanged
 - Router core — zero domain-specific imports
@@ -52,77 +53,92 @@ Commerce `router_graph/` currently contains 3 types of code:
 ### Gardener (`fetch_and_prepare → normalize → write_results`)
 | Node | What it does | Router imports | Manifest equivalent |
 |:-----|:------------|:--------------|:-------------------|
-| `fetch_and_prepare` | BiDi: export taxonomy + products | `stream_executors` | `tool` node → federated `export_taxonomy`, `export_products` |
-| `normalize` | Deterministic pass + LLM call | `model_registry`, `config_resolution`, `OpenAIBatchClient` | `llm` node → Router executes LLM call with prompt |
-| `write_results` | BiDi: update_normalized_products | `stream_executors` | `tool` node → federated `update_normalized` |
+| `fetch_and_prepare` | BiDi: export taxonomy + products | `stream_executors` | `type: federated`, `tool_binding: export_products` |
+| `normalize` | Deterministic pass + LLM call | `model_registry`, `config_resolution`, `OpenAIBatchClient` | `type: platform`, `tool_binding: router_classify_product` (LLM) + `type: federated`, `tool_binding: run_deterministic_pass` (domain logic) |
+| `write_results` | BiDi: update_normalized_products | `stream_executors` | `type: federated`, `tool_binding: update_normalized` |
 
 **Challenge**: The `normalize` node is complex. It contains:
 - Deterministic pass (color/size resolution) — domain logic → federated tool
-- LLM pass (classification) — Router responsibility → manifest `llm` node
+- LLM pass (classification) — Router capability → `router_classify_product` platform tool
 - Batch API flow (submit/status/import) — see §6 (Worker)
 
 ### Enricher (`prepare → enrich → review`)
 | Node | Router imports | Manifest mapping |
 |:-----|:--------------|:----------------|
-| prepare | `stream_executors` | federated tool |
-| enrich | `model_registry`, `config_resolution`, `language_tool` | `llm` node |
-| review | `model_registry` | `llm` node |
+| prepare | `stream_executors` | `type: federated` |
+| enrich | `model_registry`, `config_resolution`, `language_tool` | `type: platform`, `tool_binding: router_enrich_product` |
+| review | `model_registry` | `type: platform`, `tool_binding: router_enrich_product` (review pass) |
 
 ### Writer (`generate_uk → generate_en → postprocess`)
 | Node | Router imports | Manifest mapping |
 |:-----|:--------------|:----------------|
-| generate | `model_registry`, `config_resolution` | `llm` node |
-| postprocess | `language_tool` | generic text processing (Router capability) |
+| generate | `model_registry`, `config_resolution` | `type: platform`, `tool_binding: router_generate_description` |
+| postprocess | `language_tool` | `type: platform`, `tool_binding: language_tool` (already registered) |
 
-### Matcher (`fetch → compute_trigrams → llm_rerank → write`)
-| Node | Router imports | Manifest mapping |
-|:-----|:--------------|:----------------|
-| fetch | `stream_executors`, `brain_token` | federated tool |
-| compute_trigrams | none (pure domain logic) | federated tool (runs in consumer process) |
-| llm_rerank | `model_registry`, `shield_client` | `llm` node |
-| write | `stream_executors` | federated tool |
+### Matcher (`fetch_brands → iterate_brands → aggregate_results`)
 
-## 4. Dependency: Production-Ready Custom Builder
+The matcher is the most complex graph — it uses **RLM** (Recursive Language Models) for deep product matching against 50k+ item catalogues. RLM wraps a base LLM with a Python REPL, storing products as variables instead of prompt text.
 
-This plan depends on [Router: Unified Graph Compiler](../../router/high_graph_compiler.md).
+| Node | What it does | Router imports | Manifest equivalent |
+|:-----|:------------|:--------------|:-------------------|
+| fetch_brands | BiDi: export matchable brands | `stream_executors` | `type: federated`, `tool_binding: export_matcher_brands` |
+| iterate_brands | Per-brand: fetch products + exact/normalized stages + RLM | `model_registry`, `stream_executors`, `RLMBulkMatcher` | `type: federated`, `tool_binding: run_brand_matching_loop` (orchestrator) |
+| aggregate_results | BiDi: report stats | `stream_executors` | `type: federated`, `tool_binding: report_final_stats` |
 
-Current `make_llm_node()` in `custom/builder.py` is a **mock**. It must become a real LLM executor before any extension can migrate to manifest-driven graphs.
+**RLM Migration (Phase 5d):**
+- `router_rlm_process` platform tool (Router-side) wraps `model_registry.create_llm("rlm/...")` — task-agnostic, zero commerce imports
+- `rlm_bulk_matcher.yaml` template (Router-side) orchestrates the federated + platform node flow
+- Commerce keeps domain logic: BiDi client, deterministic stages (EAN/SKU/Gardener matching), matching prompts, response parsing
+- The brand-by-brand loop becomes a federated tool handler (`run_brand_matching_loop`)
+- See [Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) for the detailed 3-stage migration plan
 
-Required Router-side capabilities:
-- Real LLM call via `model_registry.create_llm()`
-- `prompt_ref` resolution (prompt content transmitted via manifest)
-- `response_format` support (structured JSON output)
-- Federated tool execution via `make_federated_node()` (BiDi stream)
+## 4. Dependency: Router Platform Tools (Phase 5) + Multi-Graph (Phase 8)
 
-## 5. Execution Steps (Embedded ToDo)
+All Router-side dependencies are complete:
+1. [Router: Unified Graph Compiler Phase 5b](../../router/done/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅
+2. [Router: Unified Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅
+3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha3) ✅
 
-### Phase 1: Manifest for Gardener (pilot)
-*Blocked by: [Unified Graph Compiler](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Switch consumer project `contextunity.project.yaml` to `template: custom` with nodes/edges for gardener pipeline.
-- [ ] **1.2** Prompts (system prompt for normalization) — transmitted as `prompt_ref` or via manifest `config`.
-- [ ] **1.3** Federated tools (already exist as MCP tools):
-  - `export_taxonomy`
-  - `export_products_for_normalization`
-  - `update_normalized_products`
-  - `run_deterministic_pass` (new — domain logic runs locally in consumer process)
-- [ ] **1.4** Validation: gardener works via manifest identically to old imperative code.
+Required Router-side capabilities — all delivered:
+- Real LLM call via `model_registry.create_llm()` ✔️
+- `prompt_ref` resolution ✔️
+- `response_format` support (structured JSON output) ✔️
+- Federated tool execution via `make_federated_node()` (BiDi stream) ✔️
+- `router_*` platform tool adapter (Phase 5) ✔️
+- Built-in templates: `gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml` ✔️
+- Multi-graph manifest with per-graph federated tool scoping (Phase 8) ✔️
 
-### Phase 2: Manifest for Enricher, Writer, Matcher
-- [ ] **2.1** Enricher → nodes/edges/tools in manifest
-- [ ] **2.2** Writer → nodes/edges/tools in manifest
-- [ ] **2.3** Matcher → nodes/edges/tools in manifest
-- [ ] **2.4** Validation for each.
+### Phase 1: Multi-Graph Manifest Migration ✅
+- [x] **1.1** Update consumer project `contextunity.project.yaml` to use `router.graph` as a map of graph entries (multi-graph format).
+- [x] **1.2** Gardener graph: `template: "yaml:gardener"` with overrides + scoped federated tools.
+- [x] **1.3** Enricher graph: `template: "yaml:enricher"` with overrides + scoped federated tools.
+- [x] **1.4** Writer graph: `template: "yaml:enricher"` with `task: description_generation` config + enricher's federated tools.
+- [x] **1.5** Matcher graph: `template: "yaml:rlm_bulk_matcher"` with scoped federated tools (see Phase 5d in Graph Compiler).
+- [x] **1.6** RAG chat graph: `template: "yaml:retrieval_augmented"` with catalog search federated tool.
+- [x] **1.7** Validation: all 5 graphs compile — `test_manifest_all_graphs_resolve_to_templates()` confirms each template resolves via `load_template()`.
+
+### Phase 2: Commerce Federated Tool Handlers
+- [x] **2.1** Extract BiDi clients into federated tool handler functions (`run_deterministic_pass`, `export_product_for_enrichment`, `update_enriched_product`, `export_products_for_normalization`, `update_normalized_products`).
+- [x] **2.2** Register handlers via `@federated_tool` decorator in `mcp/tools/gardener.py` + `mcp/tools/enrichment.py`.
+- [x] **2.3** Deterministic pass logic (`run_deterministic_pass`) extracted as federated handler calling `pim.normalization`.
+- [x] **2.4** RLM matcher: `run_brand_matching_loop` handler registered, calls `router_rlm_process` for LLM execution.
+- [ ] **2.5** Validation for each graph: federated tools execute correctly via BiDi.
 
 ### Phase 3: Cleanup commerce package
-- [ ] **3.1** Move domain-specific helpers (normalizer, deterministic_pass, prompt_preparation) to `commerce/ai/` (remain as federated tools / MCP tools)
-- [ ] **3.2** Remove `router_graph/` from commerce (or convert to federated tool handlers only)
-- [ ] **3.3** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
-- [ ] **3.4** Final validation: `pip install contextunity-ext-commerce` without Router.
+- [x] **3.1** Remove `router_graph/` from commerce (graphs are now YAML templates in Router)
+- [x] **3.2** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
+- [x] **3.3** Domain helpers (`run_deterministic_pass`) remain in `mcp/tools/gardener.py` as federated handlers.
+- [x] **3.4** Validated: `contextunity-router`, `langgraph`, `langchain` absent from `pyproject.toml` dependencies.
 
 ### Phase 4: Worker integration
 - [ ] **4.1** Manifest registers workflows in Worker instead of local Huey
 - [ ] **4.2** Commerce Worker workflows (gardener schedule, enrichment schedule) — via manifest `worker:` section
 - [ ] **4.3** Remove `contextunity-worker` from commerce hard dependencies (becomes manifest-driven).
+
+### Phase 5: RLM bulk templates (future)
+*Moved from [Graph Compiler 5d.16–5d.17](../../router/high_graph_compiler.md)*
+- [ ] **5.1** Taxonomy classification template: `bulk_classifier.yaml` using `router_rlm_process` + `RLMContextHandler.prepare_taxonomy_classification_prompt()`. Bulk-classify products into taxonomy via RLM REPL session (50k+ items).
+- [ ] **5.2** Entity deduplication template: `entity_dedup.yaml` using `router_rlm_process` with custom dedup prompts. Find near-duplicate brands/products/technologies across large catalogs.
 
 ## 6. Worker Integration — Durable LLM Workflows & Sandbox
 
@@ -167,7 +183,7 @@ Router graph:
      [write_results: federated] → update via BiDi
 ```
 
-### 6.2 Full Manifest Example
+### 6.2 Full Manifest Example (Multi-Graph)
 
 ```yaml
 apiVersion: "contextunity/v1alpha1"
@@ -184,86 +200,77 @@ services:
   worker: { enabled: true }
 
 router:
-  graph:
-    id: "gardener"
-    template: "custom"
-    nodes:
-      # ── Sync graph: fetch → deterministic → classify → write ──
-      - name: "fetch_products"
-        type: "federated"
-        tool_binding: "export_products_for_normalization"
-        config:
-          state_output_key: "products"
+  default_graph: retrieval_augmented
 
-      - name: "deterministic_pass"
-        type: "federated"
-        tool_binding: "run_deterministic_pass"
-        config:
-          state_input_key: "products"
-          state_output_key: "deterministic_results"
+  graphs:
+    # ── Product Normalization ──
+    gardener:
+      template: "yaml:gardener"
+      overrides:
+        defaults:
+          model: vertex/gemini-2.5-flash
+      federated_tools:
+        export_products_for_normalization:
+          handler: "commerce.gardener.export_products"
+        run_deterministic_pass:
+          handler: "commerce.gardener.deterministic_normalize"
+        update_normalized_products:
+          handler: "commerce.gardener.update_products"
 
-      - name: "classify"
-        type: "llm"
-        model: "openai/gpt-5-mini"
-        model_secret_ref: "CU_ROUTER_GARDENER_KEY"
-        prompt_ref: "gardener_classify"
-        response_format: "json"
-        pii_masking: false
-        config:
-          state_input_key: "deterministic_results"
-          state_output_key: "classified_products"
+    # ── Product Enrichment ──
+    enricher:
+      template: "yaml:enricher"
+      overrides:
+        defaults:
+          model: openai/gpt-4o
+        nodes:
+          review:
+            model: anthropic/claude-sonnet-4
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "commerce.enricher.export_context"
+        update_enriched_product:
+          handler: "commerce.enricher.update_product"
 
-      - name: "write_results"
-        type: "federated"
-        tool_binding: "update_normalized_products"
-        config:
-          state_input_key: "classified_products"
+    # ── RLM Bulk Matcher ──
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
+        nodes:
+          iterate_brands:
+            config:
+              max_timeout: 300
+      federated_tools:
+        export_matcher_brands:
+          handler: "commerce.matcher.export_matcher_brands"
+        run_brand_matching_loop:
+          handler: "commerce.matcher.brand_matching_loop"
+        report_final_stats:
+          handler: "commerce.matcher.report_stats"
 
-    edges:
-      - from: "__start__"
-        to: "fetch_products"
-      - from: "fetch_products"
-        to: "deterministic_pass"
-      - from: "deterministic_pass"
-        to: "classify"
-      - from: "classify"
-        to: "write_results"
-      - from: "write_results"
-        to: "__end__"
-
-  tools:
-    - name: "export_products_for_normalization"
-      type: "export"
-      execution: "federated"
-    - name: "run_deterministic_pass"
-      type: "transform"
-      execution: "federated"
-    - name: "update_normalized_products"
-      type: "import"
-      execution: "federated"
+    # ── RAG Chat ──
+    retrieval_augmented:
+      template: "yaml:retrieval_augmented"
+      federated_tools:
+        search_catalog:
+          handler: "commerce.search.catalog_search"
 
   worker:
     mode: "durable-orchestrator"
     workflows:
-      # Batch normalization (large sets — submit OpenAI batch → poll → classify via Router callback)
       - workflow_type: "gardener_batch"
         task_queue: "commerce-gardener"
         trigger: "manual"
-
-        # Worker callback config: which Router nodes can this workflow invoke?
         router_callbacks:
           - node_type: "llm"
             model: "openai/gpt-5-mini"
             model_secret_ref: "CU_ROUTER_GARDENER_KEY"
             prompt_ref: "gardener_classify"
             response_format: "json"
-            max_calls: 5000          # budget limit per workflow run
+            max_calls: 5000
             required_scope: "router:execute_node"
-
-      # Periodic batch status polling
-      - workflow_type: "gardener_batch_poll"
-        task_queue: "commerce-gardener"
-        trigger: "schedule"
 
     schedules:
       - id: "gardener-batch-poll"
@@ -274,8 +281,8 @@ router:
     execution_policy:
       retries: 3
       timeouts:
-        run: 3600     # 1 hour max workflow
-        task: 300      # 5 min per activity
+        run: 3600
+        task: 300
 ```
 
 ### 6.3 Three Execution Modes for Commerce
@@ -302,8 +309,14 @@ The choice between sync and batch is made by the consumer project **before** inv
 
 ## 8. User Review Required
 
+> [!NOTE]
+> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha3) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
+
 > [!IMPORTANT]
-> **Dependency**: This plan is blocked by [Unified Graph Compiler](../../router/high_graph_compiler.md). `make_llm_node()` must become production-ready before commerce can migrate.
+> **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools.
+
+> [!IMPORTANT]
+> **RLM Matcher**: The matcher uses `router_rlm_process` platform tool via `rlm_bulk_matcher.yaml` template. Commerce keeps all domain logic (BiDi, staging, prompts, parsing). Only the LLM execution moves to the platform layer.
 
 > [!IMPORTANT]
 > **Batch API → Worker**. Instead of inline batch mode in graph nodes, batch operations become Worker workflows per the `durable-orchestrator` pattern.

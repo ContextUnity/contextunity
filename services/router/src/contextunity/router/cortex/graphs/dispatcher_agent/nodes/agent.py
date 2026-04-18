@@ -33,19 +33,17 @@ async def agent_node(state: DispatcherState) -> DispatcherStateUpdate:
 
     llm = model_registry.create_llm(model_name)
 
-    # Self-healing trigger
+    # Self-healing trigger (stub — self_healing graph removed, will be reimplemented as compiled graph)
     if state.get("error_detected") and not state.get("healing_triggered"):
-        from contextunity.router.cortex.graphs.self_healing import build_self_healing_graph
-
-        healing_graph = build_self_healing_graph()
-        healing_result = await healing_graph.ainvoke({})
-
+        logger.warning(
+            "Self-healing requested but self_healing graph is not yet reimplemented. Skipping."
+        )
         from langchain_core.messages import AIMessage
 
         return {
             "messages": [
                 AIMessage(
-                    content=f"Self-healing triggered. Result: {healing_result.get('healing_report', {})}"
+                    content="Self-healing is not yet available. Error detected but healing skipped."
                 )
             ],
             "iteration": state["iteration"] + 1,

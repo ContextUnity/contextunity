@@ -54,6 +54,24 @@ class ServicesSection(BaseModel):
 # -----------------------------------------------------------------------------
 
 
+class ToolkitOverride(BaseModel):
+    """Per-tool config override within a toolkit reference."""
+
+    model_config = ConfigDict(extra="forbid")
+    timeout: int | None = None
+    retries: int | None = None
+    retry_policy: Literal["exponential", "linear", "none"] | None = None
+
+
+class ToolkitRef(BaseModel):
+    """Reference to a FederatedToolkit class with optional overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=1, max_length=128)
+    exclude: list[str] | None = None
+    overrides: dict[str, ToolkitOverride] | None = None
+
+
 class RouterNode(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
@@ -86,14 +104,50 @@ class RouterEdge(BaseModel):
         return self
 
 
+class ManifestFederatedToolBinding(BaseModel):
+    """Scoped federated tool binding declared in the manifest.
+
+    Mirrors ``FederatedToolBinding`` from the Router service payloads layer
+    but lives in ``core.manifest`` to avoid a cross-layer import dependency.
+    The ``handler`` string is a Python import path or an opaque identifier
+    resolved by the consumer project's BiDi registration.
+
+    Security: ``extra='forbid'`` prevents payload injection through the manifest
+    loading pipeline (YAML → Pydantic → RegisterManifest RPC).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    handler: str = Field(
+        ...,
+        min_length=1,
+        max_length=512,
+        description="Project-side tool handler path or identifier",
+    )
+
+
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: str
-    template: Literal["sql_analytics", "gardener", "dispatcher", "rag_retrieval", "news_engine", "custom"]
+    id: str | None = None
+    template: str = Field(..., min_length=1, max_length=128)
     nodes: list[RouterNode] | None = None
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
     config: dict | None = None
+    toolkits: list[str | ToolkitRef] | None = Field(
+        None, description="List of Toolkit class names attached to this graph"
+    )
+    router_callbacks: list[str] | None = Field(
+        None, description="List of nodes allowed to be executed externally via ExecuteNode RPC"
+    )
+    federated_tools: dict[str, ManifestFederatedToolBinding] = Field(
+        default_factory=dict,
+        description=(
+            "Scoped federated tool handlers bound to this graph. "
+            "Keys are tool_binding names declared in the graph template; "
+            "values identify the project-side handler. "
+            "Validated at RegisterManifest time via _validate_federated_bindings()."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
@@ -195,9 +249,21 @@ class RouterPolicy(BaseModel):
 
 class RouterSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    graph: RouterGraph
+    default_graph: str | None = None
+    toolkits: list[str | ToolkitRef] | None = Field(
+        None, description="Global Toolkit class names attached to all graphs"
+    )
+    graph: dict[str, RouterGraph]
     tools: list[RouterToolGroup | RouterTool] | None = None
     policy: RouterPolicy
+
+    @model_validator(mode="after")
+    def auto_populate_graph_ids(self) -> Self:
+        """v1alpha3: auto-set RouterGraph.id from its map key if omitted."""
+        for key, graph in self.graph.items():
+            if graph.id is None:
+                self.graph[key] = graph.model_copy(update={"id": key})
+        return self
 
 
 # -----------------------------------------------------------------------------
@@ -385,7 +451,7 @@ class ContextUnityProject(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha1"]
+    apiVersion: Literal["contextunity/v1alpha1", "contextunity/v1alpha3"]
     kind: Literal["ContextUnityProject"]
 
     project: ProjectSection
@@ -483,7 +549,7 @@ class ContextUnityMigrationOverlay(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha1"]
+    apiVersion: Literal["contextunity/v1alpha1", "contextunity/v1alpha3"]
     kind: Literal["ContextUnityMigrationOverlay"]
     target_ref: str
     project: OverlayProject

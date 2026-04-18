@@ -27,15 +27,15 @@ src/contextunity/brain/
 │       ├── traces.py          # Agent execution traces
 │       ├── taxonomy.py        # Taxonomy CRUD
 │       ├── commerce.py        # Commerce/verification
-│       └── news.py            # News engine
+│       └── blackboard.py      # Blackboard read/write (Flat Memory)
 ├── storage/postgres/
 │   ├── store/                 # Mixin pattern
 │   │   ├── base.py            # Connection management
 │   │   ├── search.py          # Vector search (pgvector)
 │   │   ├── graph.py           # Knowledge graph CRUD
 │   │   ├── episodes.py        # Memory
+│   │   ├── blackboard.py      # Blackboard storage
 │   │   └── taxonomy.py        # Categories (ltree)
-│   ├── news.py                # News post storage
 │   └── schema.py              # DDL definitions
 ├── storage/duckdb_store.py    # In-memory analytical engine (OLAP, commerce verification)
 ├── storage/graph/cognee.py    # Graph knowledge via Cognee
@@ -63,7 +63,7 @@ Proto definitions: `packages/core/protos/brain.proto`
 | Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts | `handlers/memory.py` |
 | Taxonomy | GetTaxonomy, SyncTaxonomy, UpsertTaxonomy | `handlers/taxonomy.py` |
 | Commerce | GetProducts, UpdateEnrichment | `handlers/commerce.py` |
-| News | UpsertNewsItem, GetNewsItems, UpsertNewsPost | `handlers/news.py` |
+| Blackboard | WriteBlackboard, ReadBlackboard | `handlers/blackboard.py` |
 | Traces | LogTrace, GetTraces | `handlers/traces.py` |
 
 **Client usage**:

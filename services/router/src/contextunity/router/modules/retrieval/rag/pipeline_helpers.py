@@ -109,11 +109,31 @@ def get_graph_facts(state: AgentState) -> List[str]:
 
 
 def coerce_doc_from_envelope(env: object) -> RetrievedDoc | None:
-    """Convert ContextUnit.content into RetrievedDoc when possible."""
+    """Convert ContextUnit envelope into RetrievedDoc when possible."""
+    if isinstance(env, RetrievedDoc):
+        return env
+
+    if hasattr(env, "payload") and isinstance(getattr(env, "payload"), dict):
+        payload = dict(getattr(env, "payload"))
+        meta = payload.get("metadata", {})
+        if isinstance(meta, dict):
+            # Extract nested structData typical in Vertex AI exports/chunks
+            struct_data = meta.get("structData", meta)
+            if isinstance(struct_data, dict):
+                for k, v in struct_data.items():
+                    if k not in payload:
+                        payload[k] = v
+        try:
+            return RetrievedDoc.model_validate(payload)
+        except Exception as e:
+            logger.debug("Failed to validate RetrievedDoc from payload: %s", e)
+
+    # Legacy fallback for old envelopes that had a direct 'content' property
     try:
         content = getattr(env, "content", None)
     except Exception:
         content = None
+
     if isinstance(content, RetrievedDoc):
         return content
     if isinstance(content, dict):
@@ -123,6 +143,7 @@ def coerce_doc_from_envelope(env: object) -> RetrievedDoc | None:
             logger.debug("Failed to validate RetrievedDoc from dict: %s", e)
     if isinstance(content, str) and content.strip():
         return RetrievedDoc(source_type="unknown", content=content)
+
     return None
 
 

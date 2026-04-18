@@ -4,7 +4,7 @@ import json
 
 from langchain_core.messages import HumanMessage
 
-from contextunity.router.cortex.graphs.rag_retrieval.intent import detect_intent
+from contextunity.router.cortex.graphs.compiler.platform_tools.intent import detect_intent
 from contextunity.router.modules.models.types import (
     ModelCapabilities,
     ModelRequest,
@@ -61,7 +61,7 @@ def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
 
     out = asyncio.run(detect_intent(state))
 
-    assert out["intent"] == "rag_and_web"
+    assert out["intent"] == "rag"
     assert out["intent_text"] == "What is the mastermind principle?"
     assert out["should_retrieve"] is True
     assert out["retrieval_queries"]
@@ -104,3 +104,51 @@ def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
 
     out = asyncio.run(detect_intent(state))
     assert out["intent"] == "identity"
+
+
+def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
+    fenced = "```json\n" + json.dumps({"intent": "sql"}) + "\n```"
+
+    class _SqlLLM:
+        @property
+        def capabilities(self):
+            return ModelCapabilities(supports_text=True, supports_image=False, supports_audio=False)
+
+        async def generate(self, request: ModelRequest, *, token=None) -> ModelResponse:
+            _ = request, token
+            return ModelResponse(
+                text=fenced,
+                raw_provider=ProviderInfo(
+                    provider="test", model_name="stub", model_key="test/stub"
+                ),
+            )
+
+        async def stream(self, request: ModelRequest, *, token=None):
+            _ = request, token
+            raise NotImplementedError
+
+        def get_token_count(self, text: str) -> int:
+            return max(1, len(text) // 4)
+
+    monkeypatch.setattr(
+        "contextunity.router.modules.models.registry.model_registry.create_llm",
+        lambda *_a, **_kw: _SqlLLM(),
+    )
+
+    from contextunity.router.cortex.state import AgentState
+
+    # Inject data_sources via config simulating retrieval_augmented schema
+    state: AgentState = {
+        "messages": [HumanMessage(content="how many patients were admitted last week in SQL?")],
+        "config": {
+            "data_sources": [
+                {"type": "vector", "binding": "router_retrieve"},
+                {"type": "sql", "binding": "router_sql_plan"},
+            ]
+        },
+    }
+    import asyncio
+
+    out = asyncio.run(detect_intent(state))
+    assert out["intent"] == "sql"
+    assert out["intent_route"] == "sql_analytics"

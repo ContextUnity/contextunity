@@ -85,4 +85,29 @@ service RouterService {
     // Security: Requires ContextToken with "tools:execute" permission.
     rpc ToolExecutorStream(stream contextunity.core.ContextUnit)
         returns (stream contextunity.core.ContextUnit);
+
+    // =========================================
+    // Graph Compiler — Node Execution (Phase 2)
+    // =========================================
+
+    // Execute a single compiled graph node by name.
+    // Enables Worker workflows to invoke Router nodes directly
+    // (e.g., synthesis workflow calling an LLM node for fact extraction).
+    //
+    // Request payload: {
+    //   tenant_id: string,
+    //   graph_name: string,         // Compiled graph identifier
+    //   node_name: string,          // Node to execute within the graph
+    //   state: {key: value, ...},   // Node input state
+    //   config_overrides?: {...}    // Optional per-call config
+    // }
+    //
+    // Response payload: {
+    //   output: {key: value, ...},  // Node execution output
+    //   node_name: string,
+    //   execution_ms: int
+    // }
+    //
+    // Security: Requires ContextToken with "graph:execute" permission.
+    rpc ExecuteNode(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 }

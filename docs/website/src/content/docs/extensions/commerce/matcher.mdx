@@ -143,20 +143,24 @@ Each match produces:
 
 ## Configuration
 
-The Matcher relies on the `rlm_bulk_matcher` node defined in the project manifest. The model and its secrets are explicitly bound in `contextunity.project.yaml`:
+The Matcher uses the `rlm_bulk_matcher` graph declared in the project manifest:
 
 ```yaml
-# contextunity.project.yaml
-graphs:
-  nodes:
-    - id: rlm_bulk_matcher
-      model: "mercury-2"
-      model_secret_ref: INCEPTION_API_KEY
+# contextunity.project.yaml — multi-graph manifest
+router:
+  graph:
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      nodes:
+        - name: "rlm_process"
+          model: "rlm/gpt-5-mini"
+          model_secret_ref: "CU_ROUTER_MATCHING_MODEL_KEY"
+      federated_tools:
+        rlm_bulk_match_node:
+          handler: "contextunity.commerce.mcp.tools.matcher.node.rlm_bulk_match_node"
 ```
 
-**API key resolution order:**
-1. ContextShield (project-scoped): `<tenant>/api_keys/inception`
-2. Router execution environment fallback: `INCEPTION_API_KEY`
+**Secret resolution:** Shield (enterprise) → encrypted Redis → env var fallback.
 
 ## Running Matcher
 
@@ -190,21 +194,20 @@ The PIM Matcher view at `/pim/matcher/` shows:
 ## File Locations
 
 ```
-# Router — matching graph
-cu/router/cortex/graphs/commerce/matcher/
-├── rlm_bulk/
-│   ├── matcher.py     # RLMBulkMatcher class
-│   ├── node.py        # LangGraph node entry point
-│   ├── prompts.py     # Prompt builder for RLM
-│   ├── parser.py      # Response parser + deduplication
-│   ├── fallback.py    # Chunked fallback if RLM unavailable
-│   └── types.py       # BulkMatchResult, MatchItem types
+# Commerce — matcher federated tools + MCP tools
+extensions/commerce/src/contextunity/commerce/
+├── mcp/tools/
+│   ├── matcher/
+│   │   ├── node.py              # rlm_bulk_match_node (@federated_tool)
+│   │   ├── handlers.py          # BiDi export/link handlers
+│   │   └── prompts.py           # RLM prompt builder
+│   └── matching/
+│       ├── query.py             # find_match_candidates, heuristic_semantic_match
+│       └── mutate.py            # link_products, unlink_product, bulk_link
+├── modules/matcher/workflow.py  # Matcher workflow orchestration
+└── pim/views/products/matcher.py  # PIM admin matcher UI
 
-# Commerce — MCP tools + UI
-cu/commerce/src/mcp/tools/
-├── matching/
-│   ├── query.py       # find_match_candidates, heuristic_semantic_match
-│   └── mutate.py      # link_products, unlink_product, bulk_link_products
-└── suppliers/
-    └── export.py      # export_unmatched_products
+# Router — RLM bulk matcher template
+services/router/src/contextunity/router/cortex/templates/
+└── rlm_bulk_matcher.yaml        # RLM processing pipeline
 ```

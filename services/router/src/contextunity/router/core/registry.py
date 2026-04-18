@@ -177,16 +177,16 @@ class Registry:
             raise KeyError(f"{self._name}: '{k}' already registered")
         self._items[k] = value
 
+    def unregister(self, key: str) -> bool:
+        """Remove a key from the registry. Returns True if removed."""
+        k = key.strip()
+        return self._items.pop(k, None) is not None
 
-# Initialize graph registry after Registry class is defined
-graph_registry = Registry(
-    name="graphs",
-    builtin_map={
-        "commerce": "contextunity.router.cortex.graphs.commerce.graph:build_commerce_graph",
-        "commerce_product_enricher": "contextunity.router.cortex.graphs.commerce.enricher.graph:build_enricher_graph",
-        "commerce_product_writer": "contextunity.router.cortex.graphs.commerce.writer.graph:build_writer_graph",
-    },
-)
+
+# Initialize graph registry after Registry class is defined.
+# All domain graphs are now YAML-template-driven
+# and registered dynamically via RegisterManifest — no builtin_map needed.
+graph_registry = Registry(name="graphs")
 
 # ---- Component Registration (Dynamic Registries) ----
 
@@ -266,13 +266,7 @@ def select_transformer(name: str, **kwargs: Any) -> Any:
 # ---- Agent Registry ----
 # Essential for cortex agent hot-swapping and dynamic graph assembly
 
-BUILTIN_AGENTS: dict[str, str] = {
-    "extract_query": "contextunity.router.cortex.graphs.rag_retrieval.agents.ExtractQueryAgent",
-    "detect_intent": "contextunity.router.cortex.graphs.rag_retrieval.agents.DetectIntentAgent",
-    "retrieve": "contextunity.router.cortex.graphs.rag_retrieval.agents.RetrieveAgent",
-    "suggest": "contextunity.router.cortex.graphs.rag_retrieval.agents.SuggestAgent",
-    "generate": "contextunity.router.cortex.graphs.rag_retrieval.agents.GenerateAgent",
-}
+BUILTIN_AGENTS: dict[str, str] = {}
 
 agent_registry: Registry = Registry(name="agents", builtin_map=BUILTIN_AGENTS)
 

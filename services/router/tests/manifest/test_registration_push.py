@@ -12,6 +12,7 @@ class DummyService(RegistrationMixin):
         self._project_graphs = {}
         self._project_configs = {}
         self._stream_secrets = {}
+        self._project_router_callbacks = {}
         from threading import Lock
 
         self._stream_secrets_lock = Lock()
@@ -36,20 +37,14 @@ def test_bundle() -> dict:
     return {
         "project_id": "tenant_a",
         "tenant_id": "tenant_a",
-        "graph": {
-            "id": "tenant_a",
-            "template": "sql_analytics",
-            "config": {
-                "planner_prompt": "You are test analyst",
-            },
-        },
+        "default_graph": "my_graph",
+        "graph": {"my_graph": {"template": "custom"}},
         "tools": [
             {
                 "name": "execute_test_sql",
                 "type": "sql",
                 "description": "Execute SQL on medical DB",
-                "config": {"read_only": True},
-                "execution": "federated",
+                "config": {"read_only": True, "execution": "federated"},
             }
         ],
         "policy": {
@@ -110,7 +105,7 @@ async def test_register_manifest_success(test_bundle):
 
         assert payload_dict["status"] == "ok"
         assert payload_dict["hash_matched"] is False
-        assert payload_dict["graph"] == "tenant_a"
+        assert payload_dict["graph"] == "my_graph"
         assert "execute_test_sql" in payload_dict["registered_tools"]
         assert "execute_test_sql" in service._project_tools["tenant_a"]
 
@@ -179,7 +174,7 @@ async def test_register_manifest_rejects_bundle_with_project_secret():
         mock_context = _make_context()
         await service.RegisterManifest(request=MagicMock(), context=mock_context)
 
-    # grpc_error_handler should set INTERNAL (ValueError is wrapped)
+    # grpc_error_handler should set error code (SecurityError for secret leakage)
     mock_context.set_code.assert_called()
 
 

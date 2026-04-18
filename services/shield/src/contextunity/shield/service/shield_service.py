@@ -16,16 +16,18 @@ ContextUnit = contextunit_pb2.ContextUnit
 
 def _validate_tenant_access(context, tenant_id: str) -> None:
     """Validate that the caller token has access to the requested tenant."""
-    if not tenant_id:
-        return
-
     auth_ctx = get_auth_context()
     token = auth_ctx.token if auth_ctx else None
 
     if not token:
         # If no token, we assume ServicePermissionInterceptor already denied it unless security is OFF.
         # But if security is OFF, token is None, so we pass. If it's ON and we have a token, we check.
-        # Actually safer to check if token exists and has can_access_tenant:
+        return
+
+    if not tenant_id:
+        import grpc
+
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, "Missing tenant_id in production mode.")
         return
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
@@ -278,25 +280,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
     async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
         return await self.secrets.decrypt(request)
 
-    # --- Other RPCs (Stubs) ---
-
-    async def EvaluatePolicy(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({"error": "NotImplemented"})
-
-    async def CheckCompliance(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({"error": "NotImplemented"})
-
-    async def RecordAudit(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({"recorded": True})
-
-    async def MintToken(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({"error": "NotImplemented"})
-
-    async def VerifyToken(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({"valid": True})
-
-    async def RevokeToken(self, request: ContextUnit, context) -> ContextUnit:
-        return make_response({"error": "NotImplemented"})
+    # --- GetStats ---
 
     async def GetStats(self, request: ContextUnit, context) -> ContextUnit:
         return make_response(

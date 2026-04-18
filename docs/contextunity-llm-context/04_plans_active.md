@@ -805,7 +805,7 @@ Phase 4 (Observability) ──────────────────�
 
 # Flat Memory Architecture — ContextBrain as Shared Cognitive Space
 
-**Status**: 📋 Planning
+**Status**: 🚧 In Progress (Phase A blackboard infra done)
 **Priority**: High
 **Blast Radius**: High (Brain, Router, Worker, Core)
 **Date**: 2026-04-13
@@ -1460,9 +1460,9 @@ Available memory operations:
 
 ### Phase A: Blackboard Infrastructure
 *Depends on: Brain schema migrations*
-- [ ] **A.1** Create `blackboard_records` as **UNLOGGED** table + indexes (scope_path LTREE, TTL index). UNLOGGED eliminates WAL overhead for ephemeral scratch data
-- [ ] **A.2** Implement `WriteBlackboard` / `ReadBlackboard` gRPC RPCs. `ReadBlackboard` is strictly batched (`ids: [UUID, ...]`). Router maintains per-graph-run in-memory UUID cache to prevent N+1
-- [ ] **A.3** Add `blackboard_records` to RLS policies
+- [x] **A.1** Create `blackboard_records` as **UNLOGGED** table + indexes (scope_path LTREE, TTL index). UNLOGGED eliminates WAL overhead for ephemeral scratch data
+- [x] **A.2** Implement `WriteBlackboard` / `ReadBlackboard` gRPC RPCs. `ReadBlackboard` is strictly batched (`ids: [UUID, ...]`). Router maintains per-graph-run in-memory UUID cache to prevent N+1
+- [x] **A.3** Add `blackboard_records` to RLS policies
 - [ ] **A.4** Implement TTL expiration — **two-layer defense-in-depth**: (1) `pg_cron` job runs `DELETE FROM blackboard_records WHERE ttl_until < now()` every 60s — autonomous, zero dependency on Worker; (2) Worker synthesis workflow (Phase D.5) runs the same prune with metrics/logging. If Worker is down, pg_cron guarantees cleanup independently
 - [ ] **A.5** Register `brain_blackboard_write` / `brain_blackboard_read` in PlatformToolRegistry
 - [ ] **A.6** Tests for blackboard CRUD + RLS + TTL (including pg_cron fallback verification)
@@ -1781,7 +1781,338 @@ PostgreSQL on minimal hardware will effortlessly support the Flat Memory pattern
 
 
 # ==========================================================================
-# FILE: docs/plans/commerce/lexicon-content-generation.md
+# FILE: docs/plans/_extensions/commerce/high_manifest_integration.md
+# ==========================================================================
+
+# Commerce Manifest Integration — Declarative Graph Migration
+
+**Initiative**: extensions/commerce → manifest-driven integration
+**Priority**: High
+**Status**: 🟢 Phases 1–3 Complete (Phase 4 Worker deferred)
+
+**Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
+
+(See [Graph Compiler](../../router/done/high_graph_compiler.md) §2.2 for the Worker↔Router callback architecture.)
+
+**Related Plans:**
+- [Router: Unified Graph Compiler](../../router/done/high_graph_compiler.md) — Unified manifest-driven graph compiler with `router_*` platform tools (✅ all phases complete)
+- [News Engine: Manifest Integration](../news/done/high_manifest_integration.md) — Analogous migration for news_engine (✅ Option B — extension removed)
+- [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
+- [Manifest-Driven Federated Execution](../../_platform/done/high_manifest_federated_execution.md) — BiDi execution model
+
+## 1. Context & Goal
+
+Commerce extension currently contains `router_graph/` — imperative LangGraph Python code (gardener, enricher, writer, matcher) with **40+ direct imports from `contextunity.router.*`**. This makes `contextunity-ext-commerce` dependent on the full Router service package (~40MB with LangGraph/LangChain).
+
+**Goal**: Migrate commerce to manifest-driven integration with Router via `contextunity.project.yaml`. Commerce must have zero dependency on `contextunity-router` as a pip package.
+
+**Rationale**:
+- Consumer projects install `contextunity-ext-commerce` — they only need Django PIM, not the entire Router
+- Router already has `compiler/builder.py` (manifest graph compiler) that compiles graphs from YAML nodes/edges/config
+- Manifest `contextunity.project.yaml` is the canonical project connection contract (per `unified_project_manifest` plan)
+- BiDi federated execution is already implemented (tools execute on the project side via gRPC stream)
+
+**End state**: Commerce is a Django package with zero Router dependencies. It integrates into the ecosystem through the manifest.
+
+## 2. Boundaries & Invariants
+
+### Files affected
+- `extensions/commerce/pyproject.toml` — remove `contextunity-router`, `langgraph`, `langchain`
+- `extensions/commerce/src/contextunity/commerce/router_graph/` — refactor or remove
+- Consumer project `contextunity.project.yaml` — switch to `template: custom`
+- `services/router/src/contextunity/router/cortex/graphs/compiler/builder.py` — production-ready enhancements (see [Router: Unified Graph Compiler](../../router/high_graph_compiler.md))
+
+### Must NOT break
+- `compiler/builder.py` — changes are additive only
+- BiDi tool execution — already works, preserve the contract
+- Django PIM — admin, harvester, MCP tools remain unchanged
+- Router core — zero domain-specific imports
+
+### Key invariant
+Commerce `router_graph/` currently contains 3 types of code:
+1. **Domain logic** (normalizer, deterministic pass, prompt preparation) — STAYS in commerce as federated tool handlers
+2. **Router internals** (model_registry, config_resolution, stream_executors) — MOVES to manifest + Router generic nodes
+3. **BiDi clients** (GardenerBiDi, EnricherBiDi) — already abstracted, but import `stream_executors` directly. Will transition to SDK-based execution.
+
+## 3. Current Graph Analysis
+
+### Gardener (`fetch_and_prepare → normalize → write_results`)
+| Node | What it does | Router imports | Manifest equivalent |
+|:-----|:------------|:--------------|:-------------------|
+| `fetch_and_prepare` | BiDi: export taxonomy + products | `stream_executors` | `type: federated`, `tool_binding: export_products` |
+| `normalize` | Deterministic pass + LLM call | `model_registry`, `config_resolution`, `OpenAIBatchClient` | `type: platform`, `tool_binding: router_classify_product` (LLM) + `type: federated`, `tool_binding: run_deterministic_pass` (domain logic) |
+| `write_results` | BiDi: update_normalized_products | `stream_executors` | `type: federated`, `tool_binding: update_normalized` |
+
+**Challenge**: The `normalize` node is complex. It contains:
+- Deterministic pass (color/size resolution) — domain logic → federated tool
+- LLM pass (classification) — Router capability → `router_classify_product` platform tool
+- Batch API flow (submit/status/import) — see §6 (Worker)
+
+### Enricher (`prepare → enrich → review`)
+| Node | Router imports | Manifest mapping |
+|:-----|:--------------|:----------------|
+| prepare | `stream_executors` | `type: federated` |
+| enrich | `model_registry`, `config_resolution`, `language_tool` | `type: platform`, `tool_binding: router_enrich_product` |
+| review | `model_registry` | `type: platform`, `tool_binding: router_enrich_product` (review pass) |
+
+### Writer (`generate_uk → generate_en → postprocess`)
+| Node | Router imports | Manifest mapping |
+|:-----|:--------------|:----------------|
+| generate | `model_registry`, `config_resolution` | `type: platform`, `tool_binding: router_generate_description` |
+| postprocess | `language_tool` | `type: platform`, `tool_binding: language_tool` (already registered) |
+
+### Matcher (`fetch_brands → iterate_brands → aggregate_results`)
+
+The matcher is the most complex graph — it uses **RLM** (Recursive Language Models) for deep product matching against 50k+ item catalogues. RLM wraps a base LLM with a Python REPL, storing products as variables instead of prompt text.
+
+| Node | What it does | Router imports | Manifest equivalent |
+|:-----|:------------|:--------------|:-------------------|
+| fetch_brands | BiDi: export matchable brands | `stream_executors` | `type: federated`, `tool_binding: export_matcher_brands` |
+| iterate_brands | Per-brand: fetch products + exact/normalized stages + RLM | `model_registry`, `stream_executors`, `RLMBulkMatcher` | `type: federated`, `tool_binding: run_brand_matching_loop` (orchestrator) |
+| aggregate_results | BiDi: report stats | `stream_executors` | `type: federated`, `tool_binding: report_final_stats` |
+
+**RLM Migration (Phase 5d):**
+- `router_rlm_process` platform tool (Router-side) wraps `model_registry.create_llm("rlm/...")` — task-agnostic, zero commerce imports
+- `rlm_bulk_matcher.yaml` template (Router-side) orchestrates the federated + platform node flow
+- Commerce keeps domain logic: BiDi client, deterministic stages (EAN/SKU/Gardener matching), matching prompts, response parsing
+- The brand-by-brand loop becomes a federated tool handler (`run_brand_matching_loop`)
+- See [Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) for the detailed 3-stage migration plan
+
+## 4. Dependency: Router Platform Tools (Phase 5) + Multi-Graph (Phase 8)
+
+All Router-side dependencies are complete:
+1. [Router: Unified Graph Compiler Phase 5b](../../router/done/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅
+2. [Router: Unified Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅
+3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha3) ✅
+
+Required Router-side capabilities — all delivered:
+- Real LLM call via `model_registry.create_llm()` ✔️
+- `prompt_ref` resolution ✔️
+- `response_format` support (structured JSON output) ✔️
+- Federated tool execution via `make_federated_node()` (BiDi stream) ✔️
+- `router_*` platform tool adapter (Phase 5) ✔️
+- Built-in templates: `gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml` ✔️
+- Multi-graph manifest with per-graph federated tool scoping (Phase 8) ✔️
+
+### Phase 1: Multi-Graph Manifest Migration ✅
+- [x] **1.1** Update consumer project `contextunity.project.yaml` to use `router.graph` as a map of graph entries (multi-graph format).
+- [x] **1.2** Gardener graph: `template: "yaml:gardener"` with overrides + scoped federated tools.
+- [x] **1.3** Enricher graph: `template: "yaml:enricher"` with overrides + scoped federated tools.
+- [x] **1.4** Writer graph: `template: "yaml:enricher"` with `task: description_generation` config + enricher's federated tools.
+- [x] **1.5** Matcher graph: `template: "yaml:rlm_bulk_matcher"` with scoped federated tools (see Phase 5d in Graph Compiler).
+- [x] **1.6** RAG chat graph: `template: "yaml:retrieval_augmented"` with catalog search federated tool.
+- [x] **1.7** Validation: all 5 graphs compile — `test_manifest_all_graphs_resolve_to_templates()` confirms each template resolves via `load_template()`.
+
+### Phase 2: Commerce Federated Tool Handlers
+- [x] **2.1** Extract BiDi clients into federated tool handler functions (`run_deterministic_pass`, `export_product_for_enrichment`, `update_enriched_product`, `export_products_for_normalization`, `update_normalized_products`).
+- [x] **2.2** Register handlers via `@federated_tool` decorator in `mcp/tools/gardener.py` + `mcp/tools/enrichment.py`.
+- [x] **2.3** Deterministic pass logic (`run_deterministic_pass`) extracted as federated handler calling `pim.normalization`.
+- [x] **2.4** RLM matcher: `run_brand_matching_loop` handler registered, calls `router_rlm_process` for LLM execution.
+- [ ] **2.5** Validation for each graph: federated tools execute correctly via BiDi.
+
+### Phase 3: Cleanup commerce package
+- [x] **3.1** Remove `router_graph/` from commerce (graphs are now YAML templates in Router)
+- [x] **3.2** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
+- [x] **3.3** Domain helpers (`run_deterministic_pass`) remain in `mcp/tools/gardener.py` as federated handlers.
+- [x] **3.4** Validated: `contextunity-router`, `langgraph`, `langchain` absent from `pyproject.toml` dependencies.
+
+### Phase 4: Worker integration
+- [ ] **4.1** Manifest registers workflows in Worker instead of local Huey
+- [ ] **4.2** Commerce Worker workflows (gardener schedule, enrichment schedule) — via manifest `worker:` section
+- [ ] **4.3** Remove `contextunity-worker` from commerce hard dependencies (becomes manifest-driven).
+
+### Phase 5: RLM bulk templates (future)
+*Moved from [Graph Compiler 5d.16–5d.17](../../router/high_graph_compiler.md)*
+- [ ] **5.1** Taxonomy classification template: `bulk_classifier.yaml` using `router_rlm_process` + `RLMContextHandler.prepare_taxonomy_classification_prompt()`. Bulk-classify products into taxonomy via RLM REPL session (50k+ items).
+- [ ] **5.2** Entity deduplication template: `entity_dedup.yaml` using `router_rlm_process` with custom dedup prompts. Find near-duplicate brands/products/technologies across large catalogs.
+
+## 6. Worker Integration — Durable LLM Workflows & Sandbox
+
+Commerce uses Worker for two distinct purposes:
+1. **Durable workflows** (`worker_start_workflow`) — batch normalization, scheduled enrichment. These workflows call back Router for LLM execution (see [Graph Compiler §2.2](../../router/high_graph_compiler.md)).
+2. **Sandbox code execution** (`worker_execute_code`) — data transforms that need isolation.
+
+### 6.1 Batch Normalization Flow
+
+Batch API (OpenAI Batch) is currently inline in gardener's `normalize` node. In the manifest model, it becomes a durable Worker workflow:
+
+```
+Consumer requests: "normalize 500 products"
+     │
+     ▼
+Router graph:
+     [fetch_products: federated] → export500 products via BiDi
+     │
+     [batch_normalize: platform / worker_start_workflow]
+     │   workflow_type: gardener_batch
+     │
+  ┌──┴──────────────────────────────────────────────┐
+  │  Temporal Workflow: gardener_batch (Worker)       │
+  │                                                   │
+  │  1. submit OpenAI batch job                       │
+  │     (Worker has batch API key via its own config)  │
+  │  2. poll until completed (activity with retry)    │
+  │  3. for each result:                              │
+  │     ┌──────────────────────────────────────────┐  │
+  │     │ gRPC: Router.ExecuteNode(                │  │
+  │     │   type: llm,                             │  │  ← Router callback
+  │     │   model: openai/gpt-5-mini,              │  │     for classification
+  │     │   prompt_ref: gardener_classify,          │  │     and verification
+  │     │   state: {product, batch_result}          │  │
+  │     │ ) → classification                       │  │
+  │     └──────────────────────────────────────────┘  │
+  │     checkpoint(product.id, classification)         │
+  │                                                   │
+  │  return {items: [...classified products]}         │
+  └──┬──────────────────────────────────────────────┘
+     │
+     [write_results: federated] → update via BiDi
+```
+
+### 6.2 Full Manifest Example (Multi-Graph)
+
+```yaml
+apiVersion: "contextunity/v1alpha1"
+kind: "ContextUnityProject"
+project:
+  id: "my_commerce"
+  tenant: "my_tenant"
+
+services:
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: true }
+  zero: { enabled: true }
+  worker: { enabled: true }
+
+router:
+  default_graph: retrieval_augmented
+
+  graphs:
+    # ── Product Normalization ──
+    gardener:
+      template: "yaml:gardener"
+      overrides:
+        defaults:
+          model: vertex/gemini-2.5-flash
+      federated_tools:
+        export_products_for_normalization:
+          handler: "commerce.gardener.export_products"
+        run_deterministic_pass:
+          handler: "commerce.gardener.deterministic_normalize"
+        update_normalized_products:
+          handler: "commerce.gardener.update_products"
+
+    # ── Product Enrichment ──
+    enricher:
+      template: "yaml:enricher"
+      overrides:
+        defaults:
+          model: openai/gpt-4o
+        nodes:
+          review:
+            model: anthropic/claude-sonnet-4
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "commerce.enricher.export_context"
+        update_enriched_product:
+          handler: "commerce.enricher.update_product"
+
+    # ── RLM Bulk Matcher ──
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
+        nodes:
+          iterate_brands:
+            config:
+              max_timeout: 300
+      federated_tools:
+        export_matcher_brands:
+          handler: "commerce.matcher.export_matcher_brands"
+        run_brand_matching_loop:
+          handler: "commerce.matcher.brand_matching_loop"
+        report_final_stats:
+          handler: "commerce.matcher.report_stats"
+
+    # ── RAG Chat ──
+    retrieval_augmented:
+      template: "yaml:retrieval_augmented"
+      federated_tools:
+        search_catalog:
+          handler: "commerce.search.catalog_search"
+
+  worker:
+    mode: "durable-orchestrator"
+    workflows:
+      - workflow_type: "gardener_batch"
+        task_queue: "commerce-gardener"
+        trigger: "manual"
+        router_callbacks:
+          - node_type: "llm"
+            model: "openai/gpt-5-mini"
+            model_secret_ref: "CU_ROUTER_GARDENER_KEY"
+            prompt_ref: "gardener_classify"
+            response_format: "json"
+            max_calls: 5000
+            required_scope: "router:execute_node"
+
+    schedules:
+      - id: "gardener-batch-poll"
+        workflow_type: "gardener_batch_poll"
+        cron: "*/15 * * * *"
+        timezone: "Europe/Kyiv"
+
+    execution_policy:
+      retries: 3
+      timeouts:
+        run: 3600
+        task: 300
+```
+
+### 6.3 Three Execution Modes for Commerce
+
+| Mode | When | Manifest mapping | LLM calls |
+|:-----|:-----|:----------------|:----------|
+| **Sync graph** | ≤50 products, real-time | `type: llm` in graph nodes | Router direct |
+| **Batch workflow** | >50 products, background | `worker_start_workflow` → Temporal | Worker → Router callback |
+| **Code sandbox** | Custom data transforms | `worker_execute_code` | None (pure compute) |
+
+The choice between sync and batch is made by the consumer project **before** invoking the graph. Small sets go through the sync graph directly; large sets are routed to the Worker workflow. The Router's role is identical in both cases — it provides LLM execution, whether called directly (sync) or via callback (batch).
+
+## 7. Alignment with Canonical Contract
+
+| Canonical concept | Implementation |
+|:---|:---|
+| `archetype: commerce-overlay` | ✅ Consumer project connects via manifest with commerce + router sections |
+| `router.graph.mode: template` | ✅ Using `template: custom` with declarative nodes/edges |
+| `router.tools[*].execution: federated` | ✅ Commerce tools (taxonomy, products) execute via BiDi |
+| `worker.mode: durable-orchestrator` | ✅ Batch API becomes Worker workflow |
+| `commerce.overlay_mode` | ✅ Commerce describes overlays, not Python imports |
+| SDK `register_and_start()` + `tool_handler` | ✅ Consumer project registers and provides tool_handler callback |
+| Zero-Knowledge Execution | ✅ Router never holds consumer DSN/secrets |
+
+## 8. User Review Required
+
+> [!NOTE]
+> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha3) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
+
+> [!IMPORTANT]
+> **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools.
+
+> [!IMPORTANT]
+> **RLM Matcher**: The matcher uses `router_rlm_process` platform tool via `rlm_bulk_matcher.yaml` template. Commerce keeps all domain logic (BiDi, staging, prompts, parsing). Only the LLM execution moves to the platform layer.
+
+> [!IMPORTANT]
+> **Batch API → Worker**. Instead of inline batch mode in graph nodes, batch operations become Worker workflows per the `durable-orchestrator` pattern.
+
+> [!WARNING]
+> **Gardener deterministic pass**. Currently `run_deterministic_pass()` executes as part of a graph node. In the manifest model, this becomes a federated tool — Commerce executes deterministic pass locally, returns results via BiDi, Router then supplements with LLM.
+
+
+# ==========================================================================
+# FILE: docs/plans/_extensions/commerce/lexicon-content-generation.md
 # ==========================================================================
 
 # Lexicon: AI Content Generation for Products
@@ -1874,7 +2205,7 @@ class LexiconState(TypedDict):
 
 
 # ==========================================================================
-# FILE: docs/plans/commerce/price_list_manager.md
+# FILE: docs/plans/_extensions/commerce/price_list_manager.md
 # ==========================================================================
 
 # Price List Manager (contextunity.commerce PIM)
@@ -1973,7 +2304,7 @@ To automatically download prices, background tasks must be implemented (using `H
 
 
 # ==========================================================================
-# FILE: docs/plans/commerce/product_creation_graph.md
+# FILE: docs/plans/_extensions/commerce/product_creation_graph.md
 # ==========================================================================
 
 # Product Creation Graph & Matcher Pipeline (ContextCommerce x ContextRouter)
@@ -2113,488 +2444,75 @@ Result must strictly match the scheme:
 
 
 # ==========================================================================
-# FILE: docs/plans/_extensions/commerce/high_manifest_integration.md
+# FILE: docs/plans/_extensions/news/news_engine.md
 # ==========================================================================
 
-# Commerce Manifest Integration — Declarative Graph Migration
+Create a packake in `_extensions/news_engine` that will provide a news engine on demand.
 
-**Initiative**: extensions/commerce → manifest-driven integration
+Core functionality:
+- telegram bot integration for news publication
+- easy to use API for news publication
+- can be plugged into project easily
+- prompts, personas and news field can be configured in project yaml
+
+
+# ==========================================================================
+# FILE: docs/plans/_extensions/rag/high_agnostic_upload_pipeline.md
+# ==========================================================================
+
+# RAG Agnostic Upload & Ingestion Pipeline
+**Initiative**: `extensions/rag`
 **Priority**: High
 **Status**: 📋 Planning
 
-**Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
-
-**Related Plans:**
-- [Router: Declarative YAML Plugin Architecture](../../router/high_router_plugin_system.md) — Plugin manifest system that provides graph capabilities
-- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with internal_tool support
-- [News Engine: Manifest Integration](../news_engine/high_manifest_integration.md) — Analogous migration for news_engine
-- [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
-- [Manifest-Driven Federated Execution](../../_platform/done/high_manifest_federated_execution.md) — BiDi execution model
-
 ## 1. Context & Goal
-
-Commerce extension currently contains `router_graph/` — imperative LangGraph Python code (gardener, enricher, writer, matcher) with **40+ direct imports from `contextunity.router.*`**. This makes `contextunity-ext-commerce` dependent on the full Router service package (~40MB with LangGraph/LangChain).
-
-**Goal**: Migrate commerce to manifest-driven integration with Router via `contextunity.project.yaml`. Commerce must have zero dependency on `contextunity-router` as a pip package.
-
-**Rationale**:
-- Consumer projects install `contextunity-ext-commerce` — they only need Django PIM, not the entire Router
-- Router already has `custom/builder.py` (manifest graph compiler) that compiles graphs from YAML nodes/edges/config
-- Manifest `contextunity.project.yaml` is the canonical project connection contract (per `unified_project_manifest` plan)
-- BiDi federated execution is already implemented (tools execute on the project side via gRPC stream)
-
-**End state**: Commerce is a Django package with zero Router dependencies. It integrates into the ecosystem through the manifest.
+- **What are we building or modifying?**: An agnostic file upload pipeline. End-users upload context (books, videos, documents) via the `extensions/rag` API, which gets parsed by `ContextRouter` and persisted to `ContextBrain`.
+- **Rationale & Impact (MANDATORY)**: `ContextBrain` is pure storage. Ingestion (chunking, format detection, LLM extraction) is an orchestration task that natively belongs in `ContextRouter` as a set of platform tools (universal parser). Because `ContextUnity RAG Extension` serves strictly as the HTTP gateway, it should not be burdened with document splitting or semantic operations. This keeps boundaries clean and highly scalable.
 
 ## 2. Boundaries & Invariants
+- **Agnostic RAG Gateway**: `ContextUnity RAG Extension` MUST NOT import anything from `contextunity.brain.ingestion.*`. It has zero responsibility for splitting a PDF into semantic chunks.
+- **Workflow Delegate**: `ContextUnity RAG Extension` relies on `ContextWorker` (Temporal) or `ContextRouter` to asynchronously process uploaded files. It must not block the main FastAPI HTTP thread.
+- **Shared Network Storage**: Uploaded files will be temporarily written to the `APP_DATA/assets/ingestion/source/<type>/` directory to match `ContextBrain`'s expected ingress layout.
 
-### Files affected
-- `extensions/commerce/pyproject.toml` — remove `contextunity-router`, `langgraph`, `langchain`
-- `extensions/commerce/src/contextunity/commerce/router_graph/` — refactor or remove
-- Consumer project `contextunity.project.yaml` — switch to `template: custom`
-- `services/router/src/contextunity/router/cortex/graphs/custom/builder.py` — production-ready enhancements (see [Router: Unified Graph Compiler](../../router/high_graph_compiler.md))
+## 3. Execution Steps (Embedded ToDo)
+- [ ] **Phase 1: RAG Upload API** Implement `POST /api/v1/context/upload` in `contextunity.rag/api/routers/context.py`. Validate file types and schemas (e.g. enforcing that `type="video"` requires `video_id` metadata), and securely drop files into the shared asset volume.
+- [ ] **Phase 2: RAG API ↔ Orchestration Integration** Use `WorkerClient` to dispatch an asynchronously executing ingestion job whenever a new batch of files is uploaded. Alternatively, trigger a `ContextRouter` graph that wraps the task.
+- [ ] **Phase 3: Universal Parser in Router** Repackage the legacy `ContextBrain` ingestion plugins (splitting text, extracting taxonomies) into `contextunity.router` as `platform_tools` (universal parsers). The new pipeline is: UI uploads file > triggers Router graph > Router runs platform parsers + LLM tasks > Router executes `BrainClient.upsert()`.
+- [ ] **Phase 4: Manifest Integrations** Add `worker: { enabled: true }` back to `contextunity.project.yaml` in any project utilizing the RAG Extension for file uploads, configuring the corresponding Temporal workflow bindings.
 
-### Must NOT break
-- `custom/builder.py` — changes are additive only
-- BiDi tool execution — already works, preserve the contract
-- Django PIM — admin, harvester, MCP tools remain unchanged
-- Router core — zero domain-specific imports
-
-### Key invariant
-Commerce `router_graph/` currently contains 3 types of code:
-1. **Domain logic** (normalizer, deterministic pass, prompt preparation) — STAYS in commerce as federated tool handlers
-2. **Router internals** (model_registry, config_resolution, stream_executors) — MOVES to manifest + Router generic nodes
-3. **BiDi clients** (GardenerBiDi, EnricherBiDi) — already abstracted, but import `stream_executors` directly. Will transition to SDK-based execution.
-
-## 3. Current Graph Analysis
-
-### Gardener (`fetch_and_prepare → normalize → write_results`)
-| Node | What it does | Router imports | Manifest equivalent |
-|:-----|:------------|:--------------|:-------------------|
-| `fetch_and_prepare` | BiDi: export taxonomy + products | `stream_executors` | `tool` node → federated `export_taxonomy`, `export_products` |
-| `normalize` | Deterministic pass + LLM call | `model_registry`, `config_resolution`, `OpenAIBatchClient` | `llm` node → Router executes LLM call with prompt |
-| `write_results` | BiDi: update_normalized_products | `stream_executors` | `tool` node → federated `update_normalized` |
-
-**Challenge**: The `normalize` node is complex. It contains:
-- Deterministic pass (color/size resolution) — domain logic → federated tool
-- LLM pass (classification) — Router responsibility → manifest `llm` node
-- Batch API flow (submit/status/import) — see §6 (Worker)
-
-### Enricher (`prepare → enrich → review`)
-| Node | Router imports | Manifest mapping |
-|:-----|:--------------|:----------------|
-| prepare | `stream_executors` | federated tool |
-| enrich | `model_registry`, `config_resolution`, `language_tool` | `llm` node |
-| review | `model_registry` | `llm` node |
-
-### Writer (`generate_uk → generate_en → postprocess`)
-| Node | Router imports | Manifest mapping |
-|:-----|:--------------|:----------------|
-| generate | `model_registry`, `config_resolution` | `llm` node |
-| postprocess | `language_tool` | generic text processing (Router capability) |
-
-### Matcher (`fetch → compute_trigrams → llm_rerank → write`)
-| Node | Router imports | Manifest mapping |
-|:-----|:--------------|:----------------|
-| fetch | `stream_executors`, `brain_token` | federated tool |
-| compute_trigrams | none (pure domain logic) | federated tool (runs in consumer process) |
-| llm_rerank | `model_registry`, `shield_client` | `llm` node |
-| write | `stream_executors` | federated tool |
-
-## 4. Dependency: Production-Ready Custom Builder
-
-This plan depends on [Router: Unified Graph Compiler](../../router/high_graph_compiler.md).
-
-Current `make_llm_node()` in `custom/builder.py` is a **mock**. It must become a real LLM executor before any extension can migrate to manifest-driven graphs.
-
-Required Router-side capabilities:
-- Real LLM call via `model_registry.create_llm()`
-- `prompt_ref` resolution (prompt content transmitted via manifest)
-- `response_format` support (structured JSON output)
-- Federated tool execution via `make_federated_node()` (BiDi stream)
-
-## 5. Execution Steps (Embedded ToDo)
-
-### Phase 1: Manifest for Gardener (pilot)
-*Blocked by: [Unified Graph Compiler](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Switch consumer project `contextunity.project.yaml` to `template: custom` with nodes/edges for gardener pipeline.
-- [ ] **1.2** Prompts (system prompt for normalization) — transmitted as `prompt_ref` or via manifest `config`.
-- [ ] **1.3** Federated tools (already exist as MCP tools):
-  - `export_taxonomy`
-  - `export_products_for_normalization`
-  - `update_normalized_products`
-  - `run_deterministic_pass` (new — domain logic runs locally in consumer process)
-- [ ] **1.4** Validation: gardener works via manifest identically to old imperative code.
-
-### Phase 2: Manifest for Enricher, Writer, Matcher
-- [ ] **2.1** Enricher → nodes/edges/tools in manifest
-- [ ] **2.2** Writer → nodes/edges/tools in manifest
-- [ ] **2.3** Matcher → nodes/edges/tools in manifest
-- [ ] **2.4** Validation for each.
-
-### Phase 3: Cleanup commerce package
-- [ ] **3.1** Move domain-specific helpers (normalizer, deterministic_pass, prompt_preparation) to `commerce/ai/` (remain as federated tools / MCP tools)
-- [ ] **3.2** Remove `router_graph/` from commerce (or convert to federated tool handlers only)
-- [ ] **3.3** Remove `contextunity-router`, `langgraph`, `langchain` from `pyproject.toml` dependencies
-- [ ] **3.4** Final validation: `pip install contextunity-ext-commerce` without Router.
-
-### Phase 4: Worker integration
-- [ ] **4.1** Manifest registers workflows in Worker instead of local Huey
-- [ ] **4.2** Commerce Worker workflows (gardener schedule, enrichment schedule) — via manifest `worker:` section
-- [ ] **4.3** Remove `contextunity-worker` from commerce hard dependencies (becomes manifest-driven).
-
-## 6. Worker Integration — Durable LLM Workflows & Sandbox
-
-Commerce uses Worker for two distinct purposes:
-1. **Durable workflows** (`worker_start_workflow`) — batch normalization, scheduled enrichment. These workflows call back Router for LLM execution (see [Graph Compiler §2.2](../../router/high_graph_compiler.md)).
-2. **Sandbox code execution** (`worker_execute_code`) — data transforms that need isolation.
-
-### 6.1 Batch Normalization Flow
-
-Batch API (OpenAI Batch) is currently inline in gardener's `normalize` node. In the manifest model, it becomes a durable Worker workflow:
-
-```
-Consumer requests: "normalize 500 products"
-     │
-     ▼
-Router graph:
-     [fetch_products: federated] → export500 products via BiDi
-     │
-     [batch_normalize: platform / worker_start_workflow]
-     │   workflow_type: gardener_batch
-     │
-  ┌──┴──────────────────────────────────────────────┐
-  │  Temporal Workflow: gardener_batch (Worker)       │
-  │                                                   │
-  │  1. submit OpenAI batch job                       │
-  │     (Worker has batch API key via its own config)  │
-  │  2. poll until completed (activity with retry)    │
-  │  3. for each result:                              │
-  │     ┌──────────────────────────────────────────┐  │
-  │     │ gRPC: Router.ExecuteNode(                │  │
-  │     │   type: llm,                             │  │  ← Router callback
-  │     │   model: openai/gpt-5-mini,              │  │     for classification
-  │     │   prompt_ref: gardener_classify,          │  │     and verification
-  │     │   state: {product, batch_result}          │  │
-  │     │ ) → classification                       │  │
-  │     └──────────────────────────────────────────┘  │
-  │     checkpoint(product.id, classification)         │
-  │                                                   │
-  │  return {items: [...classified products]}         │
-  └──┬──────────────────────────────────────────────┘
-     │
-     [write_results: federated] → update via BiDi
-```
-
-### 6.2 Full Manifest Example
-
-```yaml
-apiVersion: "contextunity/v1alpha1"
-kind: "ContextUnityProject"
-project:
-  id: "my_commerce"
-  tenant: "my_tenant"
-
-services:
-  router: { enabled: true }
-  brain: { enabled: true }
-  shield: { enabled: true }
-  zero: { enabled: true }
-  worker: { enabled: true }
-
-router:
-  graph:
-    id: "gardener"
-    template: "custom"
-    nodes:
-      # ── Sync graph: fetch → deterministic → classify → write ──
-      - name: "fetch_products"
-        type: "federated"
-        tool_binding: "export_products_for_normalization"
-        config:
-          state_output_key: "products"
-
-      - name: "deterministic_pass"
-        type: "federated"
-        tool_binding: "run_deterministic_pass"
-        config:
-          state_input_key: "products"
-          state_output_key: "deterministic_results"
-
-      - name: "classify"
-        type: "llm"
-        model: "openai/gpt-5-mini"
-        model_secret_ref: "CU_ROUTER_GARDENER_KEY"
-        prompt_ref: "gardener_classify"
-        response_format: "json"
-        pii_masking: false
-        config:
-          state_input_key: "deterministic_results"
-          state_output_key: "classified_products"
-
-      - name: "write_results"
-        type: "federated"
-        tool_binding: "update_normalized_products"
-        config:
-          state_input_key: "classified_products"
-
-    edges:
-      - from: "__start__"
-        to: "fetch_products"
-      - from: "fetch_products"
-        to: "deterministic_pass"
-      - from: "deterministic_pass"
-        to: "classify"
-      - from: "classify"
-        to: "write_results"
-      - from: "write_results"
-        to: "__end__"
-
-  tools:
-    - name: "export_products_for_normalization"
-      type: "export"
-      execution: "federated"
-    - name: "run_deterministic_pass"
-      type: "transform"
-      execution: "federated"
-    - name: "update_normalized_products"
-      type: "import"
-      execution: "federated"
-
-  worker:
-    mode: "durable-orchestrator"
-    workflows:
-      # Batch normalization (large sets — submit OpenAI batch → poll → classify via Router callback)
-      - workflow_type: "gardener_batch"
-        task_queue: "commerce-gardener"
-        trigger: "manual"
-
-        # Worker callback config: which Router nodes can this workflow invoke?
-        router_callbacks:
-          - node_type: "llm"
-            model: "openai/gpt-5-mini"
-            model_secret_ref: "CU_ROUTER_GARDENER_KEY"
-            prompt_ref: "gardener_classify"
-            response_format: "json"
-            max_calls: 5000          # budget limit per workflow run
-            required_scope: "router:execute_node"
-
-      # Periodic batch status polling
-      - workflow_type: "gardener_batch_poll"
-        task_queue: "commerce-gardener"
-        trigger: "schedule"
-
-    schedules:
-      - id: "gardener-batch-poll"
-        workflow_type: "gardener_batch_poll"
-        cron: "*/15 * * * *"
-        timezone: "Europe/Kyiv"
-
-    execution_policy:
-      retries: 3
-      timeouts:
-        run: 3600     # 1 hour max workflow
-        task: 300      # 5 min per activity
-```
-
-### 6.3 Three Execution Modes for Commerce
-
-| Mode | When | Manifest mapping | LLM calls |
-|:-----|:-----|:----------------|:----------|
-| **Sync graph** | ≤50 products, real-time | `type: llm` in graph nodes | Router direct |
-| **Batch workflow** | >50 products, background | `worker_start_workflow` → Temporal | Worker → Router callback |
-| **Code sandbox** | Custom data transforms | `worker_execute_code` | None (pure compute) |
-
-The choice between sync and batch is made by the consumer project **before** invoking the graph. Small sets go through the sync graph directly; large sets are routed to the Worker workflow. The Router's role is identical in both cases — it provides LLM execution, whether called directly (sync) or via callback (batch).
-
-## 7. Alignment with Canonical Contract
-
-| Canonical concept | Implementation |
-|:---|:---|
-| `archetype: commerce-overlay` | ✅ Consumer project connects via manifest with commerce + router sections |
-| `router.graph.mode: template` | ✅ Using `template: custom` with declarative nodes/edges |
-| `router.tools[*].execution: federated` | ✅ Commerce tools (taxonomy, products) execute via BiDi |
-| `worker.mode: durable-orchestrator` | ✅ Batch API becomes Worker workflow |
-| `commerce.overlay_mode` | ✅ Commerce describes overlays, not Python imports |
-| SDK `register_and_start()` + `tool_handler` | ✅ Consumer project registers and provides tool_handler callback |
-| Zero-Knowledge Execution | ✅ Router never holds consumer DSN/secrets |
-
-## 8. User Review Required
-
+## 4. User Review Required
 > [!IMPORTANT]
-> **Dependency**: This plan is blocked by [Unified Graph Compiler](../../router/high_graph_compiler.md). `make_llm_node()` must become production-ready before commerce can migrate.
-
-> [!IMPORTANT]
-> **Batch API → Worker**. Instead of inline batch mode in graph nodes, batch operations become Worker workflows per the `durable-orchestrator` pattern.
-
-> [!WARNING]
-> **Gardener deterministic pass**. Currently `run_deterministic_pass()` executes as part of a graph node. In the manifest model, this becomes a federated tool — Commerce executes deterministic pass locally, returns results via BiDi, Router then supplements with LLM.
+> This represents a final architectural shift: **Ingestion is an orchestration problem**. The parsing, semantic chunking, and LLM summary routines will be refactored out of `ContextBrain` and implemented as universal parsing `platform_tools` in `ContextRouter`. `ContextUnity RAG Extension` will solely handle the raw file upload and immediately delegate execution.
 
 
 # ==========================================================================
-# FILE: docs/plans/_extensions/news_engine/high_manifest_integration.md
+# FILE: docs/plans/_extensions/rag/high_dynamic_content_types.md
 # ==========================================================================
 
-# News Engine Manifest Integration — Declarative Graph Migration
-
-**Initiative**: extensions/news_engine → manifest-driven integration
+# Dynamic Content Types API & UI
+**Initiative**: `extensions/rag`
 **Priority**: High
 **Status**: 📋 Planning
 
-**Master Plan:** [Unified Graph Architecture](../../router/high_unified_graph_architecture.md) — Coordination roadmap
-
-**Related Plans:**
-- [Commerce: Manifest Integration](../commerce/high_manifest_integration.md) — Analogous migration for commerce (same architectural pattern)
-- [Router: Declarative YAML Plugin Architecture](../../router/high_router_plugin_system.md) — Plugin manifest system that provides graph capabilities
-- [Router: Unified Graph Compiler](../../router/high_graph_compiler.md) — Unified manifest-driven graph compiler with internal_tool support
-- [Unified Project Manifest](../../_platform/done/unified_project_manifest.md) — Canonical project connection contract
-
 ## 1. Context & Goal
-
-News Engine extension (`extensions/news_engine`) is a **pure Router graph** — it contains zero Django models, zero project-side code. The entire package is `router_graph/` with LangGraph nodes (harvest, showrunner, archivist) that import `contextunity.router.*` internals.
-
-Unlike commerce (which has both PIM and graphs), news_engine is **100% graph code**. This makes it a fundamentally different case:
-- Commerce: needs package separation (PIM stays, graphs migrate to manifest)
-- News Engine: the entire extension becomes unnecessary once consumer projects are manifest-driven
-
-**Goal**: Consumer projects using news_engine graphs should connect via `contextunity.project.yaml` with `template: custom`. The news_engine extension either becomes a manifest plugin within the Router itself (per [YAML Plugin Architecture](../../router/high_router_plugin_system.md)) or is eliminated entirely once the custom builder is production-ready.
-
-**Rationale**:
-- News_engine has zero domain infrastructure — no Django models, no DB, no harvester
-- Consumer projects already use `template: custom` with declarative nodes/edges
-- `custom/builder.py` already compiles graphs from YAML — this is the news_engine use case exactly
-- News_engine dependency on `contextunity-router` creates circular coupling: Router extension depends on Router
-
-**End state**: News_engine extension is either:
-- **Option A**: Absorbed into Router as an internal manifest plugin (per [YAML Plugin Architecture Phase 3](../../router/high_router_plugin_system.md))
-- **Option B**: Eliminated entirely — consumer projects describe their news pipeline declaratively through `contextunity.project.yaml`
+- **What are we building or modifying?**: Eliminating hardcoded knowledge domains (e.g., `video`, `book`, `web`) from the UI and API, substituting them with a dynamic `content_configs` architectural strategy.
+- **Rationale & Impact (MANDATORY)**: Because ContextUnity RAG Extension is an agnostic frontend gateway, it should not dictate or know about specific ontologies. Hardcoded fields (like `max_books`) violate platform boundaries. We are building a universal configuration bridge where the UI can dynamically draw limit sliders for any `knowledge_domain` defined in the Consumer project's `contextunity.project.yaml` manifest.
 
 ## 2. Boundaries & Invariants
+- **API Boundary**: The `/agui` and `/settings` endpoints must rely strictly on standard Pydantic models with `extra="forbid"`.
+- **UI Boundary**: Nuxt 3 components must iterate gracefully through arrays of settings, avoiding hard failures if a new unknown telemetry type is provided by the backend.
+- **Security**: Configurations must be loaded and saved under strict ContextToken identity checks.
 
-### Current structure
-```
-extensions/news_engine/
-  pyproject.toml              ← depends on contextunity-router
-  src/contextunity/news_engine/
-    router_graph/
-      agents/                 ← language_tool (re-exported from shared module)
-      harvest/                ← LLM nodes for content harvesting
-      showrunner/             ← LLM nodes for content generation
-      archivist/              ← LLM nodes for archival/storage
-      graph.py                ← build_news_engine_graph()
-      state.py                ← NewsEngineState TypedDict
-```
+## 3. Execution Steps (Embedded ToDo)
+- [ ] **Phase 1: Dynamic Backend Models (`core/models.py`)** Update incoming and outgoing request models to swap explicit keys (`max_books`) with a list-based `content_configs` Pydantic model structure (e.g. `domain: str, max_results: int`).
+- [ ] **Phase 2: Settings API Restoration (`api/routers/users.py`)** Ensure `GET /settings` falls back to the `knowledge_domains` registered in the bootstrapper's active manifest if the user has no persisted JSON settings yet.
+- [ ] **Phase 3: Router Streaming Payload** Update the `/agui` proxy payload logic so that any `content_configs` provided by the UI are intelligently passed downstream into the ContextRouter `stream_agent`'s config namespace.
+- [ ] **Phase 4: Nuxt 3 Types Refactor (`ui/schemas/api.ts`)** Standardize Zod validation and TypeScript interfaces to strictly expect an array of dynamic configuration objects rather than sparse records.
+- [ ] **Phase 5: Vue Component Rewrite (`ui/components/`)** Refactor the Settings dialog to use `v-for` directives over the `content_configs` array, dynamically rendering sliders and limit inputs.
 
-### Key observation
-Every node in news_engine follows the same pattern:
-1. Load prompt from config
-2. Call LLM via `model_registry`
-3. Return structured result
-4. Optionally call a federated tool (BiDi)
-
-This is **exactly** what `custom/builder.py`'s `make_llm_node()` and `make_federated_node()` are designed to handle. The news_engine graph is the canonical use case for the custom builder.
-
-### Must NOT break
-- Consumer projects using `template: news_engine` graph — migration must be backward-compatible
-- `language_tool` shared module — already migrated to `contextunity.router.modules.text`
-- BiDi tool execution — `store_news_results` federated tool contract
-
-## 3. Option Analysis
-
-### Option A: Router Internal Plugin
-
-Convert news_engine to a Router plugin (per [YAML Plugin Architecture Phase 3](../../router/high_router_plugin_system.md)):
-
-```
-services/router/plugins/news_engine/
-  plugin.yaml
-  plugin.py                    ← on_load(ctx): ctx.register_graph("news_engine", build_fn)
-  graph.py                     ← build_news_engine_graph()
-  nodes/                       ← harvest, showrunner, archivist nodes
-```
-
-**Pros**: Graph stays as imperative Python code with full Router access. Simple migration.
-**Cons**: Router process still carries domain-specific code. Violates the principle of Router as generic cognition orchestrator.
-
-### Option B: Full Manifest Migration (Recommended)
-
-Consumer projects describe the news pipeline entirely through `contextunity.project.yaml`:
-
-```yaml
-router:
-  graph:
-    template: custom
-    nodes:
-      - name: harvester
-        type: llm
-        model: openai/gpt-5-mini
-        model_secret_ref: CU_ROUTER_HARVESTER_KEY
-        prompt_ref: harvest_prompt
-        response_format: json
-      - name: reporter
-        type: llm
-        model: openai/gpt-5-mini
-        model_secret_ref: CU_ROUTER_REPORTER_KEY
-        prompt_ref: reporter_prompt
-      - name: store_results
-        type: federated
-        tool_binding: store_news_results
-    edges:
-      - from: __start__
-        to: harvester
-      - from: harvester
-        to: reporter
-      - from: reporter
-        to: store_results
-      - from: store_results
-        to: __end__
-  tools:
-    - name: store_news_results
-      execution: federated
-```
-
-**Pros**: Zero domain code in Router. Consumer projects own their pipeline configuration. Most flexible.
-**Cons**: Requires production-ready custom builder. Complex graph logic (conditional edges, retries) must be expressible in YAML.
-
-## 4. Dependency: Production-Ready Custom Builder
-
-Both options depend on [Router: Unified Graph Compiler](../../router/high_graph_compiler.md):
-- `make_llm_node()` must execute real LLM calls
-- `make_federated_node()` must execute real BiDi federated tools
-- `response_format` support for structured JSON output
-- `prompt_ref` resolution from manifest config
-
-Option B additionally requires the custom builder to handle the full graph complexity that news_engine currently has (conditional edges, multi-category iteration, etc.).
-
-## 5. Execution Steps (Embedded ToDo)
-
-### Phase 1: Validate custom builder covers news_engine patterns
-*Blocked by: [Unified Graph Compiler](../../router/high_graph_compiler.md)*
-- [ ] **1.1** Audit all news_engine nodes — confirm each maps to `make_llm_node()` or `make_federated_node()`.
-- [ ] **1.2** Identify any news_engine-specific patterns that cannot be expressed via manifest YAML (e.g., iteration over categories, retry logic).
-- [ ] **1.3** If gaps found → extend custom builder or fall back to Option A (Router plugin).
-
-### Phase 2: Migrate consumer project manifest
-- [ ] **2.1** Switch consumer project `contextunity.project.yaml` from `template: news_engine` to `template: custom` with equivalent nodes/edges.
-- [ ] **2.2** Prompts — transmit via manifest `config` or `prompt_ref`.
-- [ ] **2.3** `store_news_results` federated tool — already registered via BiDi, no changes needed.
-- [ ] **2.4** Validation: pipeline produces identical output.
-
-### Phase 3: Cleanup
-- [ ] **3.1** Decision: Option A (keep as Router plugin) or Option B (remove entirely).
-- [ ] **3.2** If Option B: remove `extensions/news_engine/` from monorepo.
-- [ ] **3.3** If Option A: move to `services/router/plugins/news_engine/` per [YAML Plugin Architecture](../../router/high_router_plugin_system.md).
-- [ ] **3.4** Remove `contextunity-ext-newsengine` from consumer project dependencies.
-
-## 6. User Review Required
-
+## 4. User Review Required
 > [!IMPORTANT]
-> **Option A vs Option B**. News_engine is 100% graph code. Should it become a Router internal plugin (Option A — simpler, keeps imperative Python) or be fully replaced by manifest YAML (Option B — cleaner, zero domain code in Router)?
-
-> [!IMPORTANT]
-> **Dependency**: This plan is blocked by [Unified Graph Compiler](../../router/high_graph_compiler.md). The custom builder must handle real LLM calls before migration can begin.
-
-> [!WARNING]
-> **Graph complexity**. News_engine has iteration patterns (10 categories × reporters). Need to verify the custom builder can express this, or if it needs extending for loop/fan-out semantics.
+> This eliminates legacy client-specific business logic entirely. By ensuring ContextUnity RAG Extension relies 100% on dynamic mapping, projects can introduce new `knowledge_domains` (like `medical_records` or `audits`) exclusively via their `contextunity.project.yaml` manifest, and the UI will automatically adapt without code changes to the Gateway.
 
 
 # ==========================================================================
@@ -5389,7 +5307,7 @@ A feature implementation plan to add local development vector storage using `sql
 ## Objective
 1. Make the ContextUnity local developer experience frictionless by enabling vector search natively through SQLite.
 2. Abstract the Brain service's vector logic so it can transparently switch between `pgvector` (production) and `sqlite-vec` (local dev).
-3. Provide a robust Typer CLI tool (`cu brain export-vectors`) to migrate successfully embedded knowledge graphs and vectors from a local developer's machine to the staging/production PostgreSQL cluster.
+3. Provide a robust CLI tool (`python -m contextunity.brain.cli export-vectors`) to migrate successfully embedded knowledge graphs and vectors from a local developer's machine to the staging/production PostgreSQL cluster.
 
 ---
 
@@ -5419,9 +5337,9 @@ Currently, the ContextBrain assumes a PostgreSQL connection string.
    - Handle the case where `POSTGRES_URL` is omitted and automatically spin up the `sqlite-vec` engine into `brain.sqlite3`.
    - On startup, log clearly: `[Brain] Running in Local Development mode (SQLite-Vec)`.
 
-### Phase 3: Export Utility (`cu brain export-vectors`)
+### Phase 3: Export Utility (`python -m contextunity.brain.cli export-vectors`)
 1. **[NEW] `services/brain/src/contextunity/brain/cli/export.py`**:
-   - Create a new Typer command: `cu brain export-vectors`.
+   - Create a new CLI command: `python -m contextunity.brain.cli export-vectors`.
    - **Arguments**: 
      - `--target` (DSN to the production Postgres database, required).
      - `--tenant-id` (Optional, to export a specific tenant's knowledge).
@@ -5441,8 +5359,8 @@ Currently, the ContextBrain assumes a PostgreSQL connection string.
    - A unit test for the `export-vectors` command logic mapping data properly to a mocked SQLAlchemy postgres session.
 
 ### Manual Verification
-1. Run `cu brain start` with an empty `.env` and verify the RAG pipeline stores vectors locally in `brain.sqlite3`.
-2. Run `cu brain export-vectors --target postgresql://...` and verify the remote database correctly inserts the embeddings without duplication errors.
+1. Run `python -m contextunity.brain` with an empty `.env` and verify the RAG pipeline stores vectors locally in `brain.sqlite3`.
+2. Run `python -m contextunity.brain.cli export-vectors --target postgresql://...` and verify the remote database correctly inserts the embeddings without duplication errors.
 
 
 # ==========================================================================
@@ -5545,63 +5463,116 @@ nano = ["sqlite-vec", "sentence-transformers", "fastmcp"]
 
 > **Status**: ACTIVE
 > **Purpose**: Global roadmap mapping all pending architectural plans by execution phases.
-> **Last Updated**: 2026-04-13
+> **Last Updated**: 2026-04-14
+> **Current Focus**: Router Graph Compiler + Brain Flat Memory + Worker prerequisites
+> **Phase 1A Progress**: Compiler Phase 1 core executors done (llm, federated, platform). Dead graphs cleaned (analytics, self_healing, tool_executor). `custom/` → `compiler/` rename done.
 
 ---
 
-## Phase 1: Router Architecture, Security & Extension Integration
-**Current Focus (Branch `feature/router-unified-graph-architecture`)**: Transitioning ContextRouter to a manifest-driven, "security-by-construction" compiler architecture, establishing strict extension boundaries, and hardening execution capabilities.
+## Phase 1: Router Graph Compiler (Core Bundle)
 
-### 1A: Router Unified Architecture
-- [`router/high_unified_graph_architecture.md`](./router/high_unified_graph_architecture.md) — Core vision and system design for the compiler.
-- [`router/high_graph_compiler.md`](./router/high_graph_compiler.md) — Implementation details for building dynamic LangGraph states from YAML manifests.
-- [`router/high_router_plugin_system.md`](./router/high_router_plugin_system.md) — Enforcing plugin sandboxing and capability attenuation.
-- [`router/high_autonomous_graph_generation.md`](./router/high_autonomous_graph_generation.md) — Allowing swarms and agents to generate and execute graphs safely.
+> **Branch**: `feature/router-unified-graph-architecture`
+> **Status**: IN PROGRESS
 
-### 1B: Extension & Integration Boundaries
-- [`_extensions/commerce/high_manifest_integration.md`](./_extensions/commerce/high_manifest_integration.md) — Connecting detached commerce graphs back as YAML manifests/plugins.
-- [`_extensions/news_engine/high_manifest_integration.md`](./_extensions/news_engine/high_manifest_integration.md) — Connecting detached news engine graphs.
+These plans are **tightly coupled** and must ship together — the compiler needs Brain RPCs for platform tools, and Brain needs the compiler's node system for memory auto-injection.
+
+### 1A: Graph Compiler Phases 1–3
+
+Build the declarative compiler that turns YAML manifests into LangGraph `StateGraph` objects. Security items from the [absorbed Security Mitigation plan](./router/done/high_security_mitigation.md) are tracked as per-phase DoD gates **inside** the compiler spec.
+
+- [`router/high_unified_graph_architecture.md`](./router/high_unified_graph_architecture.md) — Master coordination, governing principles, decision matrix
+- [`router/high_graph_compiler.md`](./router/high_graph_compiler.md) — **Core spec** — node types, `PlatformToolRegistry`, config hierarchy, templates, security DoD (Phases 1–6)
+
+### 1B: Brain Flat Memory — Phases A–B
+
+Blackboard records and experience memory that the Graph Compiler's `PlatformToolRegistry` depends on (`brain_blackboard_*`, `brain_experience_*` tools). Q-value credit assignment for agent learning.
+
+- [`brain/high_flat_memory_architecture.md`](./brain/high_flat_memory_architecture.md) — Blackboard, Q-values, episodic/semantic/procedural/working memory
+
+### 1C: Worker Prerequisites
+
+The Worker services needed for Flat Memory TTL pruning, synthesis workflows, and `worker_execute_code` sandbox:
+
+- [`worker/high_worker_sandboxes.md`](./worker/high_worker_sandboxes.md) — `ExecuteCode` sandbox (nsjail/bubblewrap) for safe code execution
+- [`worker/high_project_migration_overlay.md`](./worker/high_project_migration_overlay.md) — Cross-version migration tooling
+
+### 1D: Extension Migration (Blocked by Compiler Phase 4)
+
+> ⚠️ **Dependency**: Domain graphs (`commerce/`, `news_engine/`, `rag_retrieval/`, `sql_analytics/`) currently live inside Router at `cortex/graphs/`. They **cannot be removed** until the compiler's template system (Phase 4) can load and compile their manifest equivalents. The extension plans describe the full migration path.
+
+- [`_extensions/commerce/high_manifest_integration.md`](./_extensions/commerce/high_manifest_integration.md) — Commerce graphs → manifest templates
+- [`_extensions/news_engine/high_manifest_integration.md`](./_extensions/news_engine/high_manifest_integration.md) — News Engine graphs → manifest templates
+
+### Implementation Order (within Phase 1)
+
+```
+1. ✅ Compiler Phase 1 (Core Node Executors)    ←── DONE: llm, federated, platform executors
+   + ✅ Brain Phase A (Blackboard + RPCs)        ←── DONE: WriteBlackboard, ReadBlackboard, RLS
+   ↓
+2. Compiler Phase 2 (PlatformToolRegistry)      ←── registers Brain/Shield/Zero/Worker tools
+   + Brain Phase B (Experience Memory)           ←── brain_experience_query/record
+   ↓
+3. Compiler Phase 3 (Config + State Routing)
+   + Brain Phase C (Compiler Memory Injection)   ←── pipeline: memory: true
+   ↓
+4. Compiler Phase 4 (Template System)            ←── UNLOCK: extension manifest migration
+   + Extension Manifest Migration                ←── commerce + news → YAML templates
+   + DELETE cortex/graphs/{commerce,news_engine}  ←── Router no longer owns domain graphs
+   ↓
+5. Compiler Phase 5 (Internal Graph Migration)   ←── rag_retrieval + sql_analytics → templates
+   + DELETE cortex/graphs/{rag_retrieval,sql_analytics}
+```
 
 ---
 
 ## Phase 2: Core Platform & Infrastructure Hardening
-**Focus**: Deployment stability, testing observability, systemic configuration pipelines.
+
+**Focus**: Deployment stability, testing, configuration pipelines. Can proceed in parallel with Phase 1 where independent.
 
 - [`_platform/high_deployment_orchestration.md`](./_platform/high_deployment_orchestration.md)
-- [`_platform/high_systemd_deployment_architecture.md`](./_platform/high_systemd_deployment_architecture.md) — Unified 3-Tier Configuration, Idempotent Deploys, Graceful Shutdown.
+- [`_platform/high_systemd_deployment_architecture.md`](./_platform/high_systemd_deployment_architecture.md) — Unified 3-Tier Configuration, Idempotent Deploys
 - [`_platform/mid_git_culture.md`](./_platform/mid_git_culture.md)
 - [`_platform/high_ecosystem_integration_tests.md`](./_platform/high_ecosystem_integration_tests.md)
 - [`_platform/high_service_mesh_tailscale.md`](./_platform/high_service_mesh_tailscale.md)
 
 ---
 
-## Phase 3: Service-Specific Enhancements
-### 3A: Core Service Improvements
-**Focus**: Increasing performance bounds and adding specialized sub-systems for active services.
+## Phase 3: Independent Enhancement Tracks
 
-- [`brain/duckdb_analytical_engine.md`](./brain/duckdb_analytical_engine.md) — Embedded columnar analytics via DuckDB.
-- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Expanding epistemic knowledge graph capabilities.
-- [`brain/high_flat_memory_architecture.md`](./brain/high_flat_memory_architecture.md) — Flat Memory: unified episodic, semantic, procedural, working memory with Q-values.
-- [`shield/high_rust_pyo3_performance_core.md`](./shield/high_rust_pyo3_performance_core.md) — Replacing high-throughput validation bottlenecks with Rust extensions.
-- [`worker/high_project_migration_overlay.md`](./worker/high_project_migration_overlay.md) — Cross-version migration tools in the worker layer.
-- [`router/high_drop_langchain.md`](./router/high_drop_langchain.md) — Reducing dependency footprint from heavy Langchain core structures.
-- [`router/high_autonomous_model_distillation.md`](./router/high_autonomous_model_distillation.md) — Teacher-Student LoRA distillation, vLLM hot-swap, autonomous model training.
+Can be executed in parallel or after Phase 1 — no blocking dependencies.
 
-### 3B: Security Mitigations & Hardening
-- [`router/high_security_mitigation.md`](./router/high_security_mitigation.md) — Mitigations for router execution (token enforcement, RAG injection, rate limits).
-- [`shield/high_security_mitigation.md`](./shield/high_security_mitigation.md) — Core token, secret, and policy mitigations.
+### 3A: Router Enhancements (Independent)
+
+- [`router/high_drop_langchain.md`](./router/high_drop_langchain.md) — Remove langchain-core, keep langgraph. **No blocking dependencies** — can ship anytime.
+
+### 3B: Brain Enhancements
+
+- [`brain/duckdb_analytical_engine.md`](./brain/duckdb_analytical_engine.md) — Embedded columnar analytics via DuckDB. Offloads OLAP from hot Postgres.
+- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Implementation reference for Flat Memory phases (retained for code patterns).
+
+### 3C: Service Security Hardening
+
+- [`shield/high_security_mitigation.md`](./shield/high_security_mitigation.md) — Core token, secret, and policy mitigations
+- [`shield/high_rust_pyo3_performance_core.md`](./shield/high_rust_pyo3_performance_core.md) — Replacing bottlenecks with Rust extensions
+- [`shield/high_secrets_vault_and_encryption.md`](./shield/high_secrets_vault_and_encryption.md) — Centralized secrets proxy
 - [`_platform/high_postgres_production_hardening.md`](./_platform/high_postgres_production_hardening.md)
-- [`view/high_view_security_mitigation.md`](./view/high_view_security_mitigation.md) — UI and dashboard authentication mitigations.
-- [`zero/high_security_mitigation.md`](./zero/high_security_mitigation.md) — Data masking and privacy mitigation plans.
-- [`worker/high_worker_sandboxes.md`](./worker/high_worker_sandboxes.md) — Implementation of `ExecuteCode` sandbox (Nsjail/bubblewrap) for unsafe code.
-- [`shield/high_secrets_vault_and_encryption.md`](./shield/high_secrets_vault_and_encryption.md) — Centralized secrets proxy mechanism.
-- [`zero/high_zero_trust_egress_proxy.md`](./zero/high_zero_trust_egress_proxy.md) — Isolating agent egress traffic.
-- [`_platform/high_platform_security_and_licensing.md`](./_platform/high_platform_security_and_licensing.md) — Ecosystem-wide protection policies.
+- [`view/high_view_security_mitigation.md`](./view/high_view_security_mitigation.md) — Dashboard authentication
+- [`zero/high_security_mitigation.md`](./zero/high_security_mitigation.md) — Data masking and privacy
+- [`zero/high_zero_trust_egress_proxy.md`](./zero/high_zero_trust_egress_proxy.md) — Agent egress isolation
+- [`_platform/high_platform_security_and_licensing.md`](./_platform/high_platform_security_and_licensing.md)
 
 ---
 
-## Phase 4: Developer Experience (DX), View & Tooling
-**Focus**: Expanding user interfaces, context control, local development, and distribution.
+## Phase 4: Deferred (Blocked by Phase 1)
+
+These require a working compiler + Flat Memory before they can start.
+
+- [`router/high_autonomous_graph_generation.md`](./router/high_autonomous_graph_generation.md) — Self-evolving agents, Phase 7 of compiler. **Blocked by**: Compiler Phases 1–3
+- [`router/high_autonomous_model_distillation.md`](./router/high_autonomous_model_distillation.md) — Teacher-Student LoRA pipeline. **Blocked by**: Flat Memory Phase B (Q-values as training signal)
+
+---
+
+## Phase 5: Developer Experience, View & Tooling
 
 - [`view/high_autonomous_control_panel.md`](./view/high_autonomous_control_panel.md)
 - [`view/high_enterprise_analytics_platform.md`](./view/high_enterprise_analytics_platform.md)
@@ -5610,13 +5581,12 @@ nano = ["sqlite-vec", "sentence-transformers", "fastmcp"]
 - [`workshop/high_pipeline_factory_and_compiler.md`](./workshop/high_pipeline_factory_and_compiler.md)
 - [`workshop/high_project_registration_and_sync.md`](./workshop/high_project_registration_and_sync.md)
 - [`workshop/high_rag_settings_evaluation_framework.md`](./workshop/high_rag_settings_evaluation_framework.md)
-- [`_platform/high_graceful_degradation.md`](./_platform/high_graceful_degradation.md) — **Local Supervisor**: local dev mode, SQLite-vec, purely asyncio worker, single-binary (Nano).
-- [`_platform/unified_cli.md`](./_platform/unified_cli.md) — Unified CLI (`contextunity`) for platform and local dev orchestration.
+- [`_platform/high_graceful_degradation.md`](./_platform/high_graceful_degradation.md) — Local Supervisor, SQLite-vec, Nano mode
+- [`_platform/unified_cli.md`](./_platform/unified_cli.md) — Unified CLI (`contextunity`)
 
 ---
 
-## Phase 5: Future Domains & Legacy Capabilities
-**Focus**: Long-term R&D, spatial intelligence, voice interfaces, and extended domain features.
+## Phase 6: Future Domains & Extended Capabilities
 
 - [`_platform/high_openfang_a2a_bridge.md`](./_platform/high_openfang_a2a_bridge.md)
 - [`spatial/concept_geospatial_intelligence.md`](./spatial/concept_geospatial_intelligence.md)
@@ -5665,7 +5635,7 @@ User Goal (natural language)
 Meta-Agent (Planner)
     ├── Decomposes goal into task DAG (open-multi-agent pattern)
     ├── Generates manifest YAML for each sub-graph
-    ├── Discovers available tools/plugins from InternalToolRegistry + PluginRegistry
+    ├── Discovers available tools/plugins from PlatformToolRegistry + PluginRegistry
     ├── If capability missing → synthesizes ephemeral plugin
     ↓
 Graph Compiler (existing `build_custom_graph()`)
@@ -5861,7 +5831,7 @@ execution:
 | Phase | Capability | Why needed |
 |:------|:-----------|:-----------|
 | P1 | `make_llm_node()` production-ready | Generated graphs must execute real LLM calls |
-| P2 | `InternalToolRegistry` | Agent needs a catalog of available capabilities to compose from |
+| P2 | `PlatformToolRegistry` | Agent needs a catalog of available capabilities to compose from |
 | P2 | Per-tenant tool scoping | Agent-generated graphs must only use tools the tenant has access to |
 | P3 | Config resolution + state routing | Generated graphs need workable state management |
 | P4 | Template system | L1 autonomy (template selection) requires the template loader |
@@ -6584,7 +6554,7 @@ async def deploy_adapter(adapter: TrainedAdapter, graph_name: str, node_name: st
     manifest = await workshop.read_project_manifest(adapter.tenant_id)
     
     # 2. Find target node in graph
-    graph = manifest.router.graphs[graph_name]
+    graph = manifest.router.graph[graph_name]
     node = next(n for n in graph.nodes if n.name == node_name)
     
     # 3. Update node config
@@ -6896,1011 +6866,132 @@ By implementing native LLM SDK interactions we gain direct access to latest feat
 
 
 # ==========================================================================
-# FILE: docs/plans/router/high_graph_compiler.md
+# FILE: docs/plans/router/high_search_data_source.md
 # ==========================================================================
 
-# Unified Graph Compiler — Production Readiness
+# Search Data Source Re-architecture
 
-**Initiative**: services/router → unified manifest-driven graph architecture
+**Initiative**: Modularize Web Search as a distinct Data Source type
 **Priority**: High
 **Status**: 📋 Planning
 
-**Master Plan:** [Unified Graph Architecture](./high_unified_graph_architecture.md) — Coordination roadmap
+## 1. Context & Goal
 
-**Related Plans:**
-- [Commerce: Manifest Integration](../_extensions/commerce/high_manifest_integration.md) — Blocked by this plan
-- [News Engine: Manifest Integration](../_extensions/news_engine/high_manifest_integration.md) — Blocked by this plan
-- [Router: Declarative YAML Plugin Architecture](./high_router_plugin_system.md) — Plugin system providing graph capabilities
-- [Unified Project Manifest](../_platform/done/unified_project_manifest.md) — Canonical project connection contract
-- [Brain: Flat Memory Architecture](../brain/high_flat_memory_architecture.md) — Memory infrastructure for `pipeline: memory` and experience-based learning
+Currently, web search in the Router graph is hardcoded as an *intent* (`rag_and_web`, `web_search`) and implemented as a singleton node (`router_web_search`) reading directly from its own `node.config`.
+This violates the new universal fan-out architecture where retrievers are defined dynamically via `config.data_sources` (e.g., `vector`, `sql`), allowing multiple retrievers of the same type (e.g. multiple vector DBs) to run in parallel.
 
-**Absorbed:** ~~mid_rag_manifest_migration.md~~ — RAG template content inlined into Phase 4–5 below
+**Goal**: Split RAG intent from web search execution. Web Search becomes just another `data_source` of type `web`. The `router_web_search` platform tool must be refactored to read its provider configuration locally from its specific data source binding, exactly like `router_retrieve` does.
+
+## 2. Invariants & Migration Path
+
+### Intent Separation
+1. Remove `rag_and_web` and `web_search` specific intents entirely from `detect_intent`.
+2. The user query conveys a generic "need for information" (`rag`).
+3. The LLM `detect_intent` uses the `selected_sources` mechanism to choose the appropriate active data source (whether it is an internal vector DB or an external web search).
+
+### Data Source Configuration
+The user should be able to define web search within `data_sources` in the graph manifest:
+```yaml
+config:
+  data_sources:
+    - binding: "company_wiki"
+      type: "vector"
+    - binding: "google_global_search"
+      type: "web"
+      provider: "google"
+      max_results: 5
+    - binding: "searchapi_stub"
+      type: "web"
+      provider: "serper"
+```
+The node will then evaluate `__source_binding__` inside the `Send` payload to read the correct source dictionary during fan-out.
+
+### Platform Tool Node Refactoring (`platform_tools/web_search.py`)
+1. Read the `__source_binding__` from state (passed by `Send` fan-out).
+2. Look up the specific data source configuration in `state["config"]["data_sources"]`.
+3. Extract `provider`, `max_results`, and `search_kwargs` dynamically from the source config, instead of the static `node_config`.
+4. Make execution flexible and pluggable: keep the `google` implementation (using `langchain_google_community`), and implement stubs for others (e.g., `serper`, `duckduckgo`).
+5. Ensure the resulting string output is appended to the fan-out aggregate (`fanout_outputs`) to merge gracefully with vector and sql results in the `synthesizer` and `reflect` nodes.
+
+## 3. Configuration Contract
+
+The expected `WebSearchDataSourceConfig` embedded within the graph's `data_sources` array:
+- `type`: Must be `"web"`
+- `binding`: Unique string identifier (used by LLM for source selection)
+- `description`: Textual context provided to the LLM (e.g., "Use this to search the live internet for recent news.")
+- `provider`: `"google" | "serper" | "duckduckgo"` (others are stubs)
+- `max_results`: integer indicating how many links to synthesize.
+
+## 4. Graph Adjustments (`retrieval_augmented.yaml`)
+
+**Before:**
+`web: web_search` condition routing static intent to static node.
+
+**After:**
+The `condition_map` within `builder.py` and the `retrieval_augmented.yaml` template continues mapping the `web` data source type to the `web_search` node via `Send`.
+No edge changes are required, just removing the intent override.
+
+
+
+# ==========================================================================
+# FILE: docs/plans/router/high_security_hardening.md
+# ==========================================================================
+
+# ContextRouter — Security Hardening
+
+**Initiative**: `services/router/`
+**Priority**: Medium
+**Status**: 📋 Planning
+**Date**: 2026-04-17
+**Source**: Security scan verification (2026-04-17)
 
 ## 1. Context & Goal
 
-Router already has `custom/builder.py` — a manifest graph compiler that builds LangGraph `StateGraph` from declarative YAML `nodes` and `edges`. However, it's currently a minimal implementation with **mock executors** and a rigid state schema. All other graphs (RAG, sql_analytics, commerce, news_engine) are written as imperative Python code with direct Router internal imports.
+Address security findings in the Router service: SQL validation weakness in the analytics pipeline and the fail-open Shield integration pattern. The Router is the primary user-facing entry point — input validation and security posture directly affect the attack surface.
 
-**Goal**: Make `custom/builder.py` the **single graph compiler** for the entire Router. All graphs — RAG, sql_analytics, commerce, news_engine — become manifest configurations compiled by the same engine. Then unify RAG and SQL Analytics into a single `retrieval_augmented` template with pluggable data sources.
+**Rationale**: While SQL injection risk is contained (read-only replica) and fail-open is intentional for availability, these represent defense-in-depth gaps that should be systematically hardened.
 
-**Rationale**:
-- Graphs are configuration, not code. Each node is: "call LLM with prompt" or "call tool with args"
-- Router provides **modules** (model_registry, Brain client, retrieval pipeline, Shield). Graphs compose these modules declaratively
-- One compiler reduces maintenance surface, ensures consistency, enables template-based customization
-- Extensions (commerce, news_engine) can integrate without importing Router internals
-- Consumer projects can fine-tune graph behavior entirely through manifest config
-- RAG and SQL Analytics are the same pattern (understand → fetch → synthesize → verify → format) with different data sources
+## 2. Boundaries & Invariants
 
-**End state**: 
+- All changes in `services/router/src/contextunity/router/`
+- Must not break 717 existing tests
+- SQL validation must not reject legitimate LLM-generated analytical queries
+- Fail-open/fail-closed is a _config_ change, not a code removal
 
-```
-custom/builder.py compiles ALL graphs from manifest:
+## 3. Execution Steps (Embedded ToDo)
 
-  type: llm            → model_registry.create_llm() → real LLM call
-  type: federated      → BiDi stream → execution in consumer project
-  type: platform       → platform service (Brain, Shield, Zero, Worker)
+### Phase 1: SQL Analytics Hardening
+*Low risk (read-only replica) but defense-in-depth needed.*
 
-One universal template (retrieval_augmented) with pluggable data sources replaces
-separate rag_retrieval and sql_analytics templates.
-```
+- [ ] **1.1** Add SQL keyword blocklist to `validate_sql_syntax()` in `platform_tools/sql/helpers.py`:
+  - Block: `DROP`, `TRUNCATE`, `ALTER`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `GRANT`, `REVOKE`
+  - Case-insensitive, word-boundary matching
+- [ ] **1.2** Add SQL query length limit (configurable, default 10,000 chars)
+- [ ] **1.3** Consider optional `sqlglot` AST validation for structural safety (research feasibility)
+- [ ] **1.4** Tests: verify blocklist catches mutations, allows valid SELECT/WITH/CTE queries
 
-## 2. Node Type Taxonomy
+### Phase 2: Shield Integration Mode
+*Depends on: [Shield Phase 6](../shield/high_service_hardening.md)*
 
-### `type: llm` — LLM Invocation
-Uses `model_registry.create_llm()` to call a language model. The workhorse node.
+- [ ] **2.1** Add `SHIELD_CHECK_MODE` config option: `fail_open` (default) | `fail_closed`
+- [ ] **2.2** In `shield_check.py`: when `fail_closed`, Shield RPC failure → `ShieldCheckResult(blocked=True, reason="Shield unavailable")`
+- [ ] **2.3** Add health check: Router startup verifies Shield is reachable when `fail_closed` mode is configured
+- [ ] **2.4** Update AGENTS.md with config option documentation
+- [ ] **2.5** Tests: fail-open allows on error, fail-closed blocks on error
 
-```yaml
-- name: classifier
-  type: llm
-  model: openai/gpt-5-mini
-  model_secret_ref: CU_ROUTER_CLASSIFIER_KEY    # Shield secret resolution
-  prompt_ref: gardener_classify                  # resolved from config
-  response_format: json                          # structured output
-  config:
-    temperature: 0.1
-    max_tokens: 2000
-    reasoning_effort: low                        # provider-specific
-    state_input_key: products                    # which state key to read
-    state_output_key: classification_results     # where to write results
-```
+### Phase 3: Exception Hygiene (Deferred — systematic)
+*171 bare `except Exception` blocks across the codebase. Not a single fix.*
 
-### `type: federated` — Federated Execution (BiDi)
-Executes a tool in the consumer project's process via BiDi gRPC stream. Router never sees the actual data — zero-knowledge execution.
+- [ ] **3.1** Audit `except Exception` blocks in Router — categorize as intentional resilience vs silent swallowing
+- [ ] **3.2** Replace silent swallowing with at minimum `logger.exception()` calls
+- [ ] **3.3** For gRPC stream handlers: keep broad catches but ensure `grpc_stream_error_handler` wrapper is used
 
-```yaml
-- name: fetch_products
-  type: federated
-  tool_binding: export_products_for_normalization    # registered by project
-  config:
-    timeout: 60
-    state_input_key: query_params       # what to pass as tool args
-    state_output_key: products          # where to store results
-```
-
-### `type: platform` — Platform Service Call
-Executes a call to a ContextUnity platform service (Brain, Shield, Zero, Worker) via gRPC from within the Router process. Each platform tool maps to a specific gRPC RPC and has its own validated config schema. The `tool_binding` prefix determines the target service.
-
-```yaml
-# Knowledge search (Brain)
-- name: search_knowledge
-  type: platform
-  tool_binding: brain_search
-  config:
-    top_k: 10
-    similarity_threshold: 0.7
-    collection: default
-    rerank: true
-    rerank_model: cohere/rerank-v3.5
-    state_input_key: query
-    state_output_key: retrieved_documents
-
-# Durable workflow (Worker)
-- name: batch_import
-  type: platform
-  tool_binding: worker_start_workflow
-  config:
-    workflow_type: gardener_batch
-    task_queue: ${tenant_id}-tasks
-    timeout: 300
-    state_input_key: products
-    state_output_key: workflow_result
-
-# Sandboxed code execution (Worker)
-- name: custom_transform
-  type: platform
-  tool_binding: worker_execute_code
-  config:
-    language: python
-    timeout: 30
-    state_input_key: raw_data
-    state_output_key: transformed_data
-```
-
-### `pii_masking` — Zero Service Integration (per-node)
-Not a separate node type — an annotation on any `llm` node. When `pii_masking: true`, the compiler wraps the node to:
-1. **Pre-LLM**: Call `Zero.Anonymize()` on the input (replaces PII with tokens)
-2. **LLM execution**: LLM sees anonymized text only
-3. **Post-LLM**: Call `Zero.Deanonymize()` on the output (restores real values)
-
-```yaml
-- name: medical_generator
-  type: llm
-  model: openai/gpt-5-mini
-  pii_masking: true                           # ← Zero.Anonymize/Deanonymize
-  prompt_ref: generate_medical_report
-  config:
-    state_input_key: patient_context           # Contains PII → anonymized before LLM
-    state_output_key: report                   # Deanonymized after LLM
-```
-
-Token scopes granted: `zero:anonymize`, `zero:deanonymize`, `zero:check_pii`. Already implemented in `make_secure_node()`.
-
-**Compiler validation**: If any node declares `pii_masking: true` but the project manifest has `services.zero.enabled: false` (or zero is absent), the compiler rejects the manifest at registration time with an explicit error. Fail-closed — no silent fallback to unmasked execution.
-
-#### Platform Tool Catalog
-
-**ContextBrain** (Knowledge & Memory):
-
-| Tool Binding | gRPC RPC | Config Parameters | Token scope |
-|:------------|:---------|:-----------------|:------------|
-| `brain_search` | Brain vector search | `top_k`, `similarity_threshold`, `collection`, `rerank`, `rerank_model`, `filter_metadata` | `brain:read` |
-| `brain_memory_read` | Brain episodic read | `last_n`, `memory_scope` (conversation / session / global) | `memory:read` |
-| `brain_memory_write` | Brain episodic write | `memory_scope`, `ttl` | `memory:write` |
-| `brain_kg_query` | Brain KG query | `entity`, `direction` (outgoing / incoming / both), `depth` | `brain:read` |
-| `brain_upsert` | Brain document upsert | `collection`, `metadata_schema` | `brain:write` |
-
-**ContextShield** (Security & Policy):
-
-| Tool Binding | gRPC RPC | Config Parameters | Token scope |
-|:------------|:---------|:-----------------|:------------|
-| `shield_scan` | `Shield.Scan` | `categories` (toxicity / violence / hate_speech) | `shield:scan` |
-| `shield_evaluate_policy` | `Shield.EvaluatePolicy` | `policy_ref`, `action` (validate / classify / redact) | `shield:policy` |
-| `shield_check_compliance` | `Shield.CheckCompliance` | `regulation` (gdpr / hipaa / ccpa), `data_types` | `shield:compliance` |
-| `shield_record_audit` | `Shield.RecordAudit` | `event_type`, `severity` | `shield:audit` |
-| `shield_encrypt` | `Shield.Encrypt` | `algorithm`, `key_ref` | `shield:crypto` |
-| `shield_decrypt` | `Shield.Decrypt` | `key_ref` | `shield:crypto` |
-
-**ContextZero** (Privacy & PII):
-
-| Tool Binding | gRPC RPC | Config Parameters | Token scope |
-|:------------|:---------|:-----------------|:------------|
-| `zero_anonymize` | `Zero.Anonymize` | `entity_types` (name / address / phone / email), `strategy` (mask / hash / synthetic) | `zero:anonymize` |
-| `zero_deanonymize` | `Zero.Deanonymize` | `session_id` | `zero:deanonymize` |
-| `zero_scan_pii` | `Zero.ScanPII` | `sensitivity_threshold`, `entity_types` | `zero:check_pii` |
-| `zero_process_prompt` | `Zero.ProcessPrompt` | `mode` (anonymize / redact / synthetic), `preserve_format` | `zero:anonymize` |
-
-**ContextWorker** (Execution & Durability):
-
-| Tool Binding | gRPC RPC | Config Parameters | Token scope |
-|:------------|:---------|:-----------------|:------------|
-| `worker_start_workflow` | `Worker.StartWorkflow` | `workflow_type`, `task_queue`, `timeout`, `args` | `worker:execute` |
-| `worker_get_status` | `Worker.GetTaskStatus` | `workflow_id` | `worker:read` |
-| `worker_execute_code` | `Worker.ExecuteCode` | `code`, `language`, `timeout` | `worker:execute` |
-| `worker_register_schedules` | `Worker.RegisterSchedules` | `schedules[]`, `project_id` | `worker:execute` |
-
-**Text Utilities** (Router-internal, no gRPC):
-
-| Tool Binding | Module | Config Parameters | Token scope |
-|:------------|:-------|:-----------------|:------------|
-| `language_tool` | `modules.text` | `language` (uk / en), `rules` (grammar / spelling / style), `auto_fix` | — (local) |
-
-Each platform tool is a **registered capability** with a validated config schema. Router validates config at manifest registration time — if a project requests `brain_search` with invalid `top_k`, registration fails with a clear error. Token scopes are attenuated automatically by `make_secure_node()`.
-
-New platform tools are added by:
-1. Implementing the executor function in the appropriate Router module
-2. Registering it in the `PlatformToolRegistry` with its config schema and required token scope
-3. No graph code changes needed — the compiler discovers it automatically
-
-### 2.2 Worker ↔ Router Callback Pattern
-
-When a graph node delegates work to Worker (`worker_start_workflow`), the Worker workflow may itself need LLM capabilities. Worker does **not** have its own LLM provider — it calls back Router via gRPC.
-
-**Principle**: Router = LLM orchestration monopoly. Worker = durable execution + compute isolation.
-
-```
-Graph execution (Router)
-    │
-    ▼
-[platform: worker_start_workflow]
-    │ gRPC: Worker.StartWorkflow(workflow_type, token)
-    │
-┌───┴──────────────────────────────────────┐
-│  Temporal Workflow (Worker process)        │
-│                                           │
-│  for item in batch:                       │
-│    ┌────────────────────────────────────┐ │
-│    │ gRPC: Router.ExecuteNode(          │ │  ← callback
-│    │   node_config: {type: llm, ...},   │ │
-│    │   state: {item_data},              │ │
-│    │   token: attenuated                │ │
-│    │ ) → result                         │ │
-│    └────────────────────────────────────┘ │
-│    checkpoint(item.id, result)            │  ← Temporal persistence
-│                                           │
-│  return aggregated_results                │
-└───┬──────────────────────────────────────┘
-    │
-    ▼ results → state["workflow_result"]
-[next node in Router graph]
-```
-
-**Router.ExecuteNode gRPC endpoint** (new):
-- Accepts: `node_config` (same schema as manifest node), `state` (input data), `token`
-- Validates: token scope, tenant isolation, node config schema
-- Executes: single node through the same compiler pipeline (`make_llm_node` / `make_platform_node`)
-- Returns: node output
-- **Security**: token must have `router:execute_node` scope. Worker requests are treated as internal — same `make_secure_node()` wrapping applies.
-
-**Three execution tiers** (when to use which):
-
-| Tier | Node type | Use case | Durability | LLM calls |
-|:-----|:---------|:---------|:-----------|:----------|
-| **Synchronous** | `type: llm` | Single LLM call within graph | None (in-request) | Router direct |
-| **Sandbox** | `type: platform` / `worker_execute_code` | Data transform, aggregation | None (fire-and-forget) | None (pure compute) |
-| **Durable** | `type: platform` / `worker_start_workflow` | Batch LLM, long-running, retryable | Temporal checkpointing | Worker → Router callback |
-
-**Token flow for callbacks**:
-1. Graph node gets attenuated token: `worker:execute`
-2. Worker receives this token, further attenuates for callback: `router:execute_node` + original tenant binding
-3. Router validates callback token — ensures it was issued by this Router instance (provenance chain)
-4. Each callback LLM call is rate-limited under the original tenant's quotas
-
-## 3. Config Architecture
-
-### Three-level config hierarchy
-
-```yaml
-router:
-  graph:
-    template: retrieval_augmented    # Built-in template (expands to nodes/edges)
-
-    # Level 1: Graph-wide defaults
-    config:
-      max_retries: 2
-      timeout: 300
-      default_model: openai/gpt-5-mini
-      default_model_secret_ref: CU_ROUTER_DEFAULT_KEY
-
-    # Level 2: Per-node definitions (inline or from template)
-    nodes:
-      - name: generator
-        type: llm
-        model: anthropic/claude-sonnet-4-20250514    # overrides default_model
-        prompt_ref: custom_generate_prompt
-        config:                              # Level 3: Per-node config
-          temperature: 0.7
-          max_tokens: 4000
-          state_input_key: context
-          state_output_key: response
-
-    # Level 2: Edge definitions (inline or from template)
-    edges:
-      - from: __start__
-        to: intent_classifier
-      - from: generator
-        to: __end__
-```
-
-### Config resolution order
-
-```
-Per-node config  →  Graph-wide config  →  Template defaults  →  Router defaults
-(most specific)                                                  (least specific)
-```
-
-Example: `model` resolution:
-1. Node specifies `model: anthropic/claude-sonnet-4-20250514` → use it
-2. Node doesn't specify model → check `config.default_model`
-3. No default_model → check template default
-4. No template → Router global default from `RouterConfig`
-
-### Template override mechanism
-
-Built-in templates expand to full node/edge definitions. Consumer projects can override individual nodes **without redefining the entire graph**:
-
-```yaml
-router:
-  graph:
-    template: retrieval_augmented
-    overrides:
-      # Override only the generator node — keep everything else from template
-      generator:
-        model: anthropic/claude-sonnet-4-20250514
-        config:
-          temperature: 0.9
-      # Override retriever config
-      retriever:
-        config:
-          top_k: 20
-          rerank: false
-```
-
-The compiler:
-1. Loads the template's default nodes/edges
-2. Applies overrides (deep merge per-node)
-3. Compiles the merged result
-
-### State routing config
-
-Every node defines how it reads from and writes to state:
-
-```yaml
-config:
-  state_input_key: products           # read state["products"] as input
-  state_output_key: results           # write output to state["results"]
-  state_input_mapping:                # or fine-grained mapping
-    query: "state.user_query"
-    context: "state.retrieved_docs"
-  state_append: true                  # append to list vs replace
-```
-
-This replaces hardcoded `CustomGraphState` keys. State becomes a generic dict with keys defined by the manifest.
-
-## 4. Template Evolution: Separate → Unified
-
-### Phase A (current plan): Separate templates
-
-Initially, RAG and SQL Analytics migrate as separate templates to validate the compiler:
-
-**`rag_retrieval` template:**
-```
-intent(llm) → retrieve(internal:brain_search) → ground(llm)
-  → generate(llm) → reflect(llm) → [retry | done]
-  → suggest(llm) → memory_save(internal:brain_memory) → __end__
-```
-
-**`sql_analytics` template:**
-```
-plan(llm) → execute(tool:federated_sql) → verify(llm)
-  → [retry | success] → visualize(llm) → __end__
-```
-
-### Phase B (target state): Unified `retrieval_augmented`
-
-Once separate templates work, merge into a single universal template with pluggable data sources.
-
-**Key insight**: RAG and SQL Analytics are the same abstract pipeline:
-
-```
-understand_intent → fetch_data(source[]) → validate → synthesize → verify → format
-```
-
-| Step | RAG today | SQL today | Unified |
-|:-----|:---------|:---------|:--------|
-| Understand | intent classifier | SQL planner | **`intent_analyzer`** — determines which sources to query and how |
-| Fetch | brain_search (vector) | execute_sql (federated) | **`data_sources[]`** — pluggable, parallel |
-| Validate | grounding | query verification | **`validator`** — configurable per source type |
-| Synthesize | — | — | **`synthesizer`** — merges results from multiple sources |
-| Generate | generator | — | **`generator`** — produces final response |
-| Verify | reflector | verifier | **`verifier`** — quality check with retry loop |
-| Format | suggestion | visualizer | **`formatter`** — adaptive output (markdown / chart / table / JSON) |
-
-#### Unified template manifest
-
-```yaml
-router:
-  graph:
-    template: retrieval_augmented
-
-    # Pluggable data sources — agent decides which to query based on intent
-    data_sources:
-      - name: knowledge_base
-        type: platform
-        tool_binding: brain_search
-        description: "Semantic search over project knowledge base"
-        config:
-          top_k: 10
-          similarity_threshold: 0.7
-          collection: default
-          rerank: true
-
-      - name: operational_data
-        type: federated                    # federated — SQL runs in consumer project
-        tool_binding: execute_sql
-        description: "Query operational database for analytics"
-        config:
-          read_only: true
-          max_rows: 500
-          schema_description_ref: db_schema
-
-      - name: product_catalog
-        type: federated
-        tool_binding: search_products
-        description: "Search product catalog by filters"
-        config:
-          timeout: 30
-
-      - name: knowledge_graph
-        type: platform
-        tool_binding: brain_kg_query
-        description: "Entity relationship queries"
-        config:
-          depth: 2
-
-    # Pipeline feature toggles
-    pipeline:
-      memory: true                    # conversation context (brain_memory_read/write)
-      intent_classification: true     # determine which sources to query
-      multi_source: true              # fan-out to multiple sources + synthesize
-      reflection: true                # retry with refined query if insufficient
-      verification: true              # verify response quality
-      suggestions: true               # follow-up question suggestions
-      visualization: auto             # auto | always | disabled | per_source
-
-    # Output
-    output:
-      format: adaptive                # adaptive | markdown | json | structured
-      include_sources: true           # cite which data sources contributed
-      include_confidence: false       # show confidence scores
-```
-
-#### How multi-source works
-
-1. **Intent analysis**: LLM determines which `data_sources` to query based on user message + source descriptions:
-   ```
-   User: "How many patients with diagnosis X visited last month, 
-          and what does the protocol say about this diagnosis?"
-   
-   Agent intent: 
-     → operational_data (SQL query for visit stats)
-     → knowledge_base (protocol document search)
-   ```
-
-2. **Parallel fan-out**: Compiler generates a `Send()` fan-out to selected sources. Each source runs independently (federated SQL goes to project via BiDi, Brain search runs internally).
-
-3. **Synthesize**: LLM receives results from all sources, merges into unified response. Handles cases where sources give conflicting information.
-
-4. **Format**: Adapts output — tabular data gets table/chart formatting, text gets markdown, mixed gets both.
-
-#### Fan-out/fan-in implementation
-
-LangGraph natively supports this via `Send()`:
-```python
-# Compiler generates this from data_sources config
-def route_to_sources(state):
-    intent = state["intent"]
-    selected = intent["selected_sources"]  # from intent_analyzer
-    return [Send(source_name, state) for source_name in selected]
-```
-
-Each data source is a separate node. Results collected via `state_append: true` into `state["source_results"]`. Synthesizer reads all results.
-
-#### Consumer project examples
-
-**Only knowledge base (simple RAG):**
-```yaml
-data_sources:
-  - name: docs
-    type: platform
-    tool_binding: brain_search
-pipeline:
-  multi_source: false
-  visualization: disabled
-```
-
-**SQL + knowledge base (analytics + context):**
-```yaml
-data_sources:
-  - name: database
-    type: federated
-    tool_binding: execute_sql
-  - name: docs
-    type: platform
-    tool_binding: brain_search
-pipeline:
-  visualization: auto
-```
-
-**Full commerce integration (products + knowledge + federated catalog):**
-```yaml
-data_sources:
-  - name: product_knowledge
-    type: platform
-    tool_binding: brain_search
-    config:
-      collection: products
-  - name: catalog
-    type: federated
-    tool_binding: search_products
-  - name: analytics
-    type: federated
-    tool_binding: execute_sql
-pipeline:
-  visualization: auto
-  suggestions: true
-```
-
-## 5. Execution Steps (Embedded ToDo)
-
-> [!CAUTION]
-> **Security by Construction**: The compiler is physically incapable of producing an unsecured graph. `build_custom_graph()` wraps **every** node with `make_secure_node()` unconditionally — there is no code path, flag, or configuration that bypasses this. Token attenuation, provenance tracking, and prompt integrity verification are not opt-in features; they are structural properties of graph compilation. A graph or plugin that exists in the system is, by definition, secured.
-
-### Phase 1: Core Node Executors
-- [ ] **1.1** `make_llm_node()` — real LLM call via `model_registry.create_llm()`. Config: model, prompt_ref, response_format, temperature, max_tokens, state_input_key, state_output_key. Token attenuated to `shield:secrets:read:{tenant}/api_keys/{ref}`.
-- [ ] **1.2** `make_federated_node()` — real federated tool call via `stream_executor_manager.execute()`. Config: tool_binding, timeout, state_input_key, state_output_key. Token attenuated to `tool:{binding}` with shortened TTL.
-- [ ] **1.3** `make_platform_node()` — platform service call. Dispatches to registered platform tool executor based on `tool_binding` prefix (`brain_*`, `shield_*`, `zero_*`, `worker_*`). Token attenuated to the tool's declared scope (e.g. `brain:read` for `brain_search`, `worker:execute` for `worker_start_workflow`). Config: per-tool validated schema.
-- [ ] **1.4** **AG-UI event emission**: All compiled node executors emit standard `BrainEvent` events — `node_start` before execution, `node_end` after. `make_federated_node` additionally emits `tool_start`/`tool_end`/`tool_error`. No new event types — reuse existing event protocol.
-- [ ] **1.5** **Langfuse callback injection**: Compiled graphs receive LangGraph `callbacks` at `invoke()` time via the graph runner. Unified callback injection — no per-graph custom code. Same `get_langfuse_callbacks()` as imperative graphs.
-- [ ] **1.6** **Zero session cleanup**: Graphs with any `pii_masking: true` node register a `finally` cleanup handler that calls `Zero.DestroySession(session_id)`. Executes on both success and failure — prevents PII mapping session leaks.
-- [ ] **1.7** **Error contracts per node type**: Define typed exception hierarchy — `LLMExecutionError`, `FederatedToolTimeout`, `PlatformServiceError` (all under `ContextUnityError`). All compiled node failures propagate as typed exceptions — never silently swallowed.
-- [ ] **1.8** **Security invariant test**: Assert that `build_custom_graph()` with ANY valid manifest always produces nodes wrapped by `make_secure_node()`. No unwrapped node can exist.
-- [ ] **1.9** Tests: RED → GREEN for each node type, including token attenuation verification, event emission, and error propagation.
-
-**Security DoD (Phase 1)**: M1.1 ✅ M1.2 ✅ M1.3 ✅ M3.1 ✅ | M2.6 (federated output tagging), M3.3 (tenant-scoped secrets), M3.5 (service dependency validation), M3.6 (federated binding cross-ref), M3.7 (unique node names), M3.8 (edge integrity), M10.1 (gRPC entry rate limit), M10.2 (per-token rate limit), M10.6 (BiDi federated call rate limit). See [Security Mitigation](./high_security_mitigation.md).
-
-### Phase 2: Platform Tool Registry
-- [ ] **2.1** Create `PlatformToolRegistry` — maps `tool_binding` → `(executor_fn, config_schema: BaseModel, required_scopes: list[str])`. Each registration includes its token scope.
-- [ ] **2.2** Register Brain tools:
-  - `brain_search` — vector search. Scope: `brain:read`. Config: `top_k`, `similarity_threshold`, `collection`, `rerank`, `rerank_model`, `filter_metadata`.
-  - `brain_memory_read` / `brain_memory_write` — episodic memory. Scope: `memory:read` / `memory:write`. Config: `last_n`, `memory_scope`, `ttl`.
-  - `brain_blackboard_write` / `brain_blackboard_read` — shared state ([Flat Memory §3.1](../brain/high_flat_memory_architecture.md#31-pass-by-reference-protocol)). Scope: `brain:write` / `brain:read`. Config: `scope_path`, `ttl_seconds`.
-  - `brain_experience_query` — Q-value ranked past experiences ([Flat Memory §3.2](../brain/high_flat_memory_architecture.md#32-experience-memory--q-values-openexp-pattern)). Scope: `memory:read`. Config: `min_q`, `action_type`, `limit`.
-  - `brain_experience_record` — record action outcome. Scope: `memory:write`. Config: `action_type`, `q_action`, `q_hypothesis`, `q_relevance`.
-  - `brain_kg_query` — knowledge graph. Scope: `brain:read`. Config: `entity`, `direction`, `depth`.
-  - `brain_upsert` — document upsert. Scope: `brain:write`. Config: `collection`, `metadata_schema`.
-- [ ] **2.3** Register Shield tools:
-  - `shield_scan` — content safety. Scope: `shield:scan`. Config: `categories`.
-  - `shield_evaluate_policy` — policy enforcement. Scope: `shield:policy`. Config: `policy_ref`, `action`.
-  - `shield_check_compliance` — regulatory compliance. Scope: `shield:compliance`. Config: `regulation`, `data_types`.
-  - `shield_record_audit` — audit logging. Scope: `shield:audit`. Config: `event_type`, `severity`.
-  - `shield_encrypt` / `shield_decrypt` — field-level crypto. Scope: `shield:crypto`. Config: `algorithm`, `key_ref`.
-- [ ] **2.4** Register Zero tools:
-  - `zero_anonymize` — PII masking. Scope: `zero:anonymize`. Config: `entity_types`, `strategy`.
-  - `zero_deanonymize` — unmask PII. Scope: `zero:deanonymize`. Config: `session_id`.
-  - `zero_scan_pii` — PII detection. Scope: `zero:check_pii`. Config: `sensitivity_threshold`, `entity_types`.
-  - `zero_process_prompt` — prompt sanitization. Scope: `zero:anonymize`. Config: `mode`, `preserve_format`.
-- [ ] **2.5** Register Worker tools:
-  - `worker_start_workflow` — durable workflows. Scope: `worker:execute`. Config: `workflow_type`, `task_queue`, `timeout`, `args`.
-  - `worker_get_status` — check status. Scope: `worker:read`. Config: `workflow_id`.
-  - `worker_execute_code` — sandboxed code. Scope: `worker:execute`. Config: `code`, `language`, `timeout`.
-  - `worker_register_schedules` — schedule management. Scope: `worker:execute`. Config: `schedules[]`, `project_id`.
-- [ ] **2.6** Register `language_tool` — text utilities (local, no gRPC). No token scope required. Config: `language`, `rules`, `auto_fix`.
-- [ ] **2.7** Implement `Router.ExecuteNode` gRPC endpoint — allows Worker workflows to call back Router for LLM execution (see §2.2). Scope: `router:execute_node`. Validates: token provenance, tenant binding, node config schema. Rate-limited under original tenant quotas.
-- [ ] **2.8** Implement `router_callbacks` manifest support — workflow definitions can declare which Router node configs they're allowed to invoke. Validated at registration time.
-- [ ] **2.9** Config validation at registration time — Pydantic schema enforcement with clear error messages. If tool config is invalid, graph compilation fails (fail-closed).
-- [ ] **2.10** Tests for each platform tool with config edge cases and token scope verification.
-- [ ] **2.11** **Proto: `Router.ExecuteNode` RPC** — add `rpc ExecuteNode(ContextUnit) returns (ContextUnit)` to `router.proto`. Accepts `node_config` (manifest node schema), `state` (input data), `token`. Requires `router:execute_node` scope. Rebuild stubs via `uv run scripts/build_protos.py`.
-
-**Security DoD (Phase 2)**: M3.2 (tool_binding allowlist), M5.1 (Brain tenant prefix), M5.2 (KG tenant scoping), M5.3 (memory isolation), M10.7 (Brain write rate limit). See [Security Mitigation](./high_security_mitigation.md).
-
-### Phase 3: Config Resolution & State Routing
-- [ ] **3.1** Implement 3-level config hierarchy: per-node → graph-wide → Router defaults.
-- [ ] **3.2** Implement `state_input_key` / `state_output_key` routing — replace hardcoded `CustomGraphState`.
-- [ ] **3.3** Make state a generic `dict[str, Any]` with optional Pydantic runtime validation.
-- [ ] **3.4** Implement `state_input_mapping` for fine-grained multi-key input to nodes.
-- [ ] **3.5** **Atomic graph hot reload**: Compile new graph first → swap in `graph_registry` only on success → deregister old only after swap. Compilation failure must not affect running graph.
-- [ ] **3.6** Tests for config resolution, state routing, validation, and atomic swap.
-
-**Security DoD (Phase 3)**: M1.4 (provenance HMAC signing). See [Security Mitigation](./high_security_mitigation.md).
-
-### Phase 4: Template System (Separate Templates)
-- [ ] **4.1** Create `templates/` directory with YAML template definitions.
-- [ ] **4.2** Implement template loading and expansion in `build_custom_graph()`.
-- [ ] **4.3** Implement `overrides` deep-merge mechanism.
-- [ ] **4.4** Create `rag_retrieval.yaml` template — see §5.1 RAG Node Analysis below.
-- [ ] **4.5** Create `sql_analytics.yaml` template — equivalent to current imperative sql_analytics.
-- [ ] **4.6** Bundle default RAG prompts as Router resources (extracted from Python code).
-- [ ] **4.7** **Auto-inject `_trace` terminal node**: Compiler appends a `_trace` node before `__end__` that calls `Brain.LogTrace()` with aggregated `token_usage`, `timing_ms`, `tool_calls`, `security_flags`. Always-on for all compiled graphs.
-- [ ] **4.8** Tests for template expansion, override merging, and trace injection.
-
-**Security DoD (Phase 4)**: M3.4 (ManifestGraphSchema Pydantic), M8.1 (immutable node flag), M8.2 (mandatory edge flag), M8.3 (policy-enforced PII). See [Security Mitigation](./high_security_mitigation.md).
-
-### Phase 5: Internal Graph Migration
-- [ ] **5.1** Migrate RAG graph: replace imperative Python with `rag_retrieval.yaml` template. Validate identical behavior (see §5.1).
-- [ ] **5.2** Run both graphs (imperative vs template-compiled) on same inputs — confirm identical intent classification, retrieval, generation.
-- [ ] **5.3** Confirm override mechanism: model swap, retrieval config change, prompt override.
-- [ ] **5.4** Migrate sql_analytics graph: replace imperative Python with `sql_analytics.yaml` template.
-- [ ] **5.5** Remove old imperative graph code from `cortex/graphs/rag_retrieval/` (13 modules, ~1,588 LOC) and `cortex/graphs/analytics/`.
-- [ ] **5.6** Remove hardcoded template cases from `_register_graph()` — all templates resolve through template loader.
-- [ ] **5.7** **View dashboard visibility**: Ensure View admin dashboard can visualize compiled graph topology from stored manifest metadata (`_project_configs[project_id]["nodes"]`). Expose via Admin gRPC.
-- [ ] **5.8** Full Router test suite passes.
-- [ ] **5.9** Architectural isolation test confirms zero imperative graph code for RAG.
-
-**Security DoD (Phase 5)**: M2.1 (untrusted context tags), M2.2 (input guard), M2.3 (output guard), M2.4 (security observability), M2.5 (RAGContextValidator), M7.4 (max_llm_calls budget), M10.3 (LLM call budget per execution). See [Security Mitigation](./high_security_mitigation.md).
-
-### Phase 6: Unified `retrieval_augmented` Template
-- [ ] **6.1** Design `data_sources[]` schema — array of pluggable data source definitions with per-source config.
-- [ ] **6.2** Implement `intent_analyzer` node — LLM receives user query + data source descriptions → outputs `selected_sources[]`.
-- [ ] **6.3** Implement fan-out compiler — generates LangGraph `Send()` calls for parallel source execution.
-- [ ] **6.4** Implement `synthesizer` node — LLM merges results from multiple data sources into unified response.
-- [ ] **6.5** Implement `pipeline` feature toggles — `memory` (auto-inject `memory_load`/`memory_save` nodes per [Flat Memory §4.1](../brain/high_flat_memory_architecture.md#41-pipeline-memory-true--concrete-implementation)), `reflection`, `verification`, `visualization`, `suggestions` as configurable pipeline stages.
-- [ ] **6.6** Implement `formatter` node — adaptive output formatting based on data types (table/chart for tabular, markdown for text, mixed for both).
-- [ ] **6.7** Create `retrieval_augmented.yaml` template — replaces both `rag_retrieval.yaml` and `sql_analytics.yaml`.
-- [ ] **6.8** Deprecate `rag_retrieval` and `sql_analytics` templates — keep as aliases that expand to `retrieval_augmented` with appropriate defaults:
-  - `rag_retrieval` → `data_sources: [brain_search]`, `visualization: disabled`
-  - `sql_analytics` → `data_sources: [federated_sql]`, `visualization: auto`
-- [ ] **6.9** Migrate existing consumer projects to unified template.
-- [ ] **6.10** Validation: multi-source queries return synthesized results from parallel data sources.
-- [ ] **6.11** Tests for fan-out, synthesis, adaptive formatting, and source selection.
-
-**Security DoD (Phase 6)**: M7.3 (max_concurrent_sends limit for fan-out). See [Security Mitigation](./high_security_mitigation.md).
-
----
-
-## 5.1 RAG Retrieval — Detailed Node Analysis
-
-*(Inlined from former `mid_rag_manifest_migration.md`)*
-
-RAG retrieval graph (`cortex/graphs/rag_retrieval/`) is currently 1,588 LOC of imperative Python code across 13 modules. Despite its size, the actual pattern per node is uniform: `read state → call LLM with prompt (or call Brain service) → write state`.
-
-### Current Node → Template Mapping
-
-| Node | Type | LOC | What it does | Template equivalent |
-|:-----|:-----|:----|:------------|:-------------------|
-| intent | `llm` | 240 | Classifies user intent (knowledge / chitchat / clarification) | `type: llm`, `prompt_ref: rag_intent`, `response_format: json` |
-| routing | conditional edge | 57 | Routes based on intent classification | `condition_key: intent_type`, `condition_map: {...}` |
-| retrieve | `internal_tool` | 46 | Vector search in Brain | `tool_binding: brain_search`, `config: {top_k, threshold}` |
-| grounding | `llm` | 229 | Grounds answer in retrieved context | `type: llm`, `prompt_ref: rag_grounding` |
-| generate | `llm` | 261 | Generates final response | `type: llm`, `prompt_ref: rag_generate` |
-| reflect | `llm` | 159 | Self-reflection on response quality | `type: llm`, `prompt_ref: rag_reflect`, `response_format: json` |
-| suggest | `llm` | 133 | Generates follow-up suggestions | `type: llm`, `prompt_ref: rag_suggest` |
-| extract | `llm` | 48 | Entity extraction from query | `type: llm`, `prompt_ref: rag_extract`, `response_format: json` |
-| memory | `internal_tool` | 23 | Read/write conversation memory | `tool_binding: brain_memory_read` / `brain_memory_write` |
-| no_results | `llm` | 94 | Empathetic no-results response | `type: llm`, `prompt_ref: rag_no_results` |
-
-**Score**: 8 LLM nodes + 2 internal_tool nodes + conditional edges. Zero nodes require imperative Python.
-
-### Target: `rag_retrieval.yaml` Template
-
-```yaml
-# services/router/src/contextunity/router/cortex/templates/rag_retrieval.yaml
-name: rag_retrieval
-version: "1.0.0"
-description: "RAG retrieval pipeline — intent → retrieve → generate → reflect"
-
-defaults:
-  model: openai/gpt-5-mini
-  model_secret_ref: CU_ROUTER_DEFAULT_KEY
-
-nodes:
-  - name: memory_load
-    type: platform
-    tool_binding: brain_memory_read
-    config:
-      last_n: 5
-      memory_scope: conversation
-      state_output_key: conversation_history
-
-  - name: intent_classifier
-    type: llm
-    prompt_ref: rag_intent
-    response_format: json
-    config:
-      temperature: 0.1
-      max_tokens: 500
-      state_input_key: user_query
-      state_output_key: intent
-
-  - name: entity_extractor
-    type: llm
-    prompt_ref: rag_extract
-    response_format: json
-    config:
-      temperature: 0.0
-      state_input_key: user_query
-      state_output_key: entities
-
-  - name: retriever
-    type: platform
-    tool_binding: brain_search
-    config:
-      top_k: 10
-      similarity_threshold: 0.7
-      collection: default
-      rerank: true
-      rerank_model: cohere/rerank-v3.5
-      state_input_key: user_query
-      state_output_key: retrieved_documents
-
-  - name: grounder
-    type: llm
-    prompt_ref: rag_grounding
-    config:
-      temperature: 0.2
-      state_input_key: retrieved_documents
-      state_output_key: grounded_context
-
-  - name: generator
-    type: llm
-    prompt_ref: rag_generate
-    config:
-      temperature: 0.7
-      max_tokens: 4000
-      state_input_key: grounded_context
-      state_output_key: response
-
-  - name: reflector
-    type: llm
-    prompt_ref: rag_reflect
-    response_format: json
-    config:
-      temperature: 0.1
-      state_input_key: response
-      state_output_key: reflection
-
-  - name: no_results_handler
-    type: llm
-    prompt_ref: rag_no_results
-    config:
-      temperature: 0.8
-      state_output_key: response
-
-  - name: suggester
-    type: llm
-    prompt_ref: rag_suggest
-    config:
-      temperature: 0.6
-      max_tokens: 500
-      state_output_key: suggestions
-
-  - name: memory_save
-    type: platform
-    tool_binding: brain_memory_write
-    config:
-      memory_scope: conversation
-      state_input_key: response
-
-edges:
-  - from: __start__
-    to: memory_load
-  - from: memory_load
-    to: intent_classifier
-  - from: intent_classifier
-    to: entity_extractor
-  - from: entity_extractor
-    to: retriever
-  - from: retriever
-    to: grounder
-    condition_key: has_results
-    condition_value: "true"
-  - from: retriever
-    to: no_results_handler
-    condition_key: has_results
-    condition_value: "false"
-  - from: grounder
-    to: generator
-  - from: generator
-    to: reflector
-  - from: reflector
-    to: retriever
-    condition_key: needs_retry
-    condition_value: "true"
-  - from: reflector
-    to: suggester
-    condition_key: needs_retry
-    condition_value: "false"
-  - from: no_results_handler
-    to: suggester
-  - from: suggester
-    to: memory_save
-  - from: memory_save
-    to: __end__
-
-config:
-  max_retries: 2
-  timeout: 120
-```
-
-### Consumer Project Customization Examples
-
-**Minimal — just use the template:**
-```yaml
-router:
-  graph:
-    template: rag_retrieval
-```
-
-**Override model globally:**
-```yaml
-router:
-  graph:
-    template: rag_retrieval
-    config:
-      default_model: anthropic/claude-sonnet-4-20250514
-```
-
-**Override specific nodes:**
-```yaml
-router:
-  graph:
-    template: rag_retrieval
-    overrides:
-      generator:
-        model: anthropic/claude-sonnet-4-20250514
-        config:
-          temperature: 0.9
-          max_tokens: 8000
-      retriever:
-        config:
-          top_k: 20
-          rerank: false
-          collection: specialized_docs
-```
-
-### RAG → Unified Template Transition (Phase 6)
-
-After Phase 6, `rag_retrieval` becomes a convenience alias:
-```yaml
-# rag_retrieval.yaml (final form)
-extends: retrieval_augmented
-data_sources:
-  - name: knowledge_base
-    type: platform
-    tool_binding: brain_search
-    config:
-      top_k: 10
-      similarity_threshold: 0.7
-      rerank: true
-pipeline:
-  visualization: disabled
-  suggestions: true
-  memory: true
-```
-
-Projects using `template: rag_retrieval` automatically benefit from improvements to the unified `retrieval_augmented` template without manifest changes.
-
----
-
-## 6. Impact on Extension Plans
-
-This plan is the **single blocker** for all downstream migrations:
-
-| Phase | What it unblocks |
-|:------|:----------------|
-| **Phase 1-3** | Extensions (commerce, news_engine) can define graphs as manifest `template: custom` |
-| **Phase 4-5** | Internal graphs (RAG, sql_analytics) migrate from Python code to YAML templates |
-| **Phase 6** | Universal `retrieval_augmented` template replaces separate rag/sql templates; consumer projects can combine multiple data sources in one pipeline |
-
-**Unblocking order**: Phase 1-3 unblock extensions (immediate value). Phase 4-5 clean up Router internals. Phase 6 is the architectural end-state.
-
-### Security Enforcement (mandatory, all phases)
-
-The compiler enforces platform-native security at every step. This is not a separate phase — it is embedded in every phase above.
-
-| Rule | Mechanism | Where enforced |
-|:-----|:----------|:---------------|
-| **Every node is security-wrapped** | `make_secure_node()` on ALL compiled nodes — no exceptions | `build_custom_graph()` (Phase 1) |
-| **Token attenuation per node** | `TokenBuilder.attenuate(permissions=node.required_permissions, agent_id=node.name)` | Node executor (Phase 1) |
-| **Federated nodes get attenuated tokens** | BiDi stream receives a token scoped to `tool_binding` only, with shortened TTL | `make_federated_node()` (Phase 1) |
-| **Platform nodes get scoped tokens** | `attenuate(permissions=[\"brain:read\"])` for read-only tools, etc. | `make_platform_node()` (Phase 1) |
-| **Tenant isolation at compile time** | `allowed_tenants` from parent token inherited, immutable — graph cannot access other tenants | Template expansion (Phase 4) |
-| **Secret references resolved via Shield** | `model_secret_ref` → Shield gRPC `GetSecret()` — Router never stores secrets in memory | `model_registry.create_llm()` (Phase 1) |
-| **Provenance chain** | Every token.provenance records `[*user, >dispatcher, >rag_intent, >brain_search]` — full audit trail | All node executors |
-| **Config validation at registration** | Invalid tool config → registration rejected, graph not compiled | `PlatformToolRegistry` (Phase 2) |
-
-## 7. User Review Required
+## 4. User Review Required
 
 > [!IMPORTANT]
-> **This is a significant architectural change.** Every graph in Router will eventually be compiled by the same engine. Imperative Python graph code becomes YAML configuration. The complexity shifts from "code per graph" to "one compiler, many templates."
-
-> [!IMPORTANT]
-> **Unified template (Phase 6)** merges RAG and SQL Analytics into one `retrieval_augmented` template with pluggable data sources. Consumer projects declare which sources they need — agent decides which to query per request. This requires fan-out/fan-in support in the compiler.
-
-> [!WARNING]
-> **Fan-out complexity.** Parallel data source execution requires careful state management. Each source writes to `state["source_results"][source_name]`. Synthesizer must handle partial failures (one source times out, others succeed).
-
-> [!WARNING]
-> **State flexibility vs safety.** Moving from typed `CustomGraphState` to generic `dict[str, Any]` gives flexibility but loses compile-time safety. Mitigation: optional Pydantic runtime schema validation referenced in manifest.
-
-> [!IMPORTANT]
-> **Template override granularity.** The `overrides` mechanism allows per-node config changes. Adding/removing nodes and edges requires `template: custom` with full definition. The `pipeline` feature toggles (memory, reflection, etc.) control which nodes are included.
-
-
-# ==========================================================================
-# FILE: docs/plans/router/high_security_mitigation.md
-# ==========================================================================
-
-# ContextRouter Security Mitigation Overlay
-
-> **Status**: IN PROGRESS
-> **Priority**: CRITICAL
-> **Service**: ContextRouter
-
-## Goal
-Secure the LLM routing graphs against prompt injection and data exfiltration.
-
-## Open Mitigations
-
-- [ ] **M2.1: Untrusted Context Labeling**: Enforce `[UNTRUSTED CONTEXT]` boundary tags in all RAG prompts (especially `rag_retrieval` and `dispatcher`) to prevent prompt injection from retrieved documents.
-- [ ] **M2.2: Input Guard Node**: Implement a `guard_input` LangGraph node at the entrypoint of conversational graphs to pre-filter malicious system prompt overrides.
-- [ ] **M2.3: Output Guard Node**: Implement a post-generation scan node to prevent data exfiltration.
-- [ ] **M2.4: Security Observability**: Emit `security:blocked` Langfuse metadata tags for any traces halted by the input/output guards.
-- [ ] **M2.5: Enforce RAGContextValidator**: Enable `RAGContextValidator` by default across all ContextRouter LLM invocations.
-- [ ] **M2.6: BiDi Tool Output Tagging**: ALL federated tool outputs wrapped in `[UNTRUSTED_TOOL_OUTPUT]...[/UNTRUSTED_TOOL_OUTPUT]` before inclusion in LLM prompts. Tool output size limit: 100KB default. *→ DoD for Phase 1 (`make_federated_node`)*
-
-## M3: Manifest Schema Validation
-
-*→ DoD for Phase 1 (Core Node Executors) and Phase 2 (Internal Tool Registry)*
-
-- [x] **M3.1: `model_secret_ref` path traversal prevention**: Secret references validated against `^[a-zA-Z0-9_-]+$` — no path separators. *(Implemented in `builder.py` `_validate_manifest_security()`)*
-- [ ] **M3.2: `tool_binding` allowlist**: Binding must match `PlatformToolRegistry.keys()` — unknown bindings rejected at schema validation time. *→ DoD for Phase 2 (Platform Tool Registry)*
-- [ ] **M3.3: Tenant-scoped secret resolution**: `Shield.GetSecret()` enforces `{token.allowed_tenants[0]}/` prefix — prevents cross-tenant secret access. *→ DoD for Phase 1 (`make_llm_node`)*
-- [ ] **M3.4: `ManifestGraphSchema` (Pydantic)**: Full Pydantic schema for manifest YAML validation before compilation. *→ DoD for Phase 4 (Template System)*
-- [ ] **M3.5: Service dependency validation**: Platform nodes require their target service enabled in `services:`. `brain_*` → `brain: enabled: true`, `shield_*` → `shield: enabled: true`, `zero_*` → `zero: enabled: true`, `worker_*` → `worker: enabled: true`. `pii_masking: true` → `zero: enabled: true`. `model_secret_ref` → `shield: enabled: true`. Fail-closed — registration rejected with explicit error naming the missing service. *→ DoD for Phase 1*
-- [ ] **M3.6: Federated tool binding cross-reference**: Every `type: federated` node's `tool_binding` must match a tool declared in `router.tools[]`. Unresolvable binding → registration rejected. *→ DoD for Phase 1 (`make_federated_node`)*
-- [ ] **M3.7: Unique node names**: Duplicate `name:` within a graph → registration rejected. *→ DoD for Phase 1*
-- [ ] **M3.8: Edge integrity**: Every `from:` / `to:` in `edges[]` must reference an existing node name (or `__start__` / `__end__`). Dangling edge → registration rejected. *→ DoD for Phase 1*
-- [ ] **M3.9: Cycle guard**: Back-edges (edges pointing to a previously visited node) require `config.max_retries` on the graph. Cycle without guard → registration rejected. *→ DoD for Phase 3*
-
-## M4: Worker Sandbox Hardening
-
-*→ DoD for Worker `ExecuteCode` implementation (not a compiler phase)*
-
-- [ ] **M4.1: Namespace isolation**: `ExecuteCode` uses `nsjail` or `bubblewrap` — Linux namespace isolation (no network, no filesystem except `/tmp`, no environment variables).
-- [ ] **M4.2: Python import restriction**: `importlib` hook blocking `os`, `sys`, `subprocess`, `ctypes`, `socket`, `shutil`, `pathlib`. Allowlist: `json`, `re`, `math`, `datetime`, `collections`, `typing`.
-- [ ] **M4.3: Resource limits**: `max_memory_mb: 256`, `max_cpu_seconds: 30`, `max_output_bytes: 1MB`.
-- [ ] **M4.4: Zero environment**: Worker zeroes all environment variables for sandboxed execution — no env var leakage.
-- [ ] **M4.5: Network namespace isolation**: No outbound connections from sandboxed code.
-
-## M5: Cross-Tenant Isolation
-
-*→ DoD for Phase 2 (Internal Tool Registry — Brain/Shield tool executors)*
-
-- [ ] **M5.1: Brain tenant prefix**: Brain service prefixes all collection access with `{token.allowed_tenants[0]}_` server-side — client cannot override.
-- [ ] **M5.2: KG tenant scoping**: Knowledge graph queries scoped by tenant metadata filter.
-- [ ] **M5.3: Memory isolation**: Memory read/write scoped by tenant + session.
-
-## M6: Plugin Security
-
-*→ DoD for Plugin System Phase 2 (Capability Mediation)*
-
-- [ ] **M6.1: Platform registry priority**: `PlatformToolRegistry` checked FIRST — plugin tools CANNOT shadow platform tools.
-- [ ] **M6.2: Plugin namespace**: Plugin tool names prefixed with `plugin:{plugin_name}:` — no namespace collision.
-- [ ] **M6.3: Plugin import restriction**: `on_load()` runs in restricted context — no import of Router internals.
-
-## M7: Graph Execution Limits
-
-- [x] **M7.1: `max_nodes: 50`**: Compiler-enforced limit per compiled graph (configurable via `max_nodes` parameter). *(Implemented in `builder.py` `_validate_manifest_security()`)*
-- [x] **M7.2: Duplicate node detection**: Same node name cannot appear twice — prevents state collision. *(Implemented in `builder.py`)*
-- [ ] **M7.3: `max_concurrent_sends: 5`**: Fan-out limited at runtime. *→ DoD for Phase 6 (Unified Template — fan-out)*
-- [ ] **M7.4: `max_llm_calls: 20`**: Per-invocation budget tracked in state, hard-stopped. *→ DoD for Phase 5 (Internal Graph Migration)*
-- [ ] **M7.5: Anomaly detection**: If an agent generates > 3 rejected graphs in a session, halt and flag for human review. *→ DoD for Phase 7 (Autonomous Generation)*
-
-## M8: Template Integrity
-
-*→ DoD for Phase 4 (Template System)*
-
-- [ ] **M8.1: `immutable` node flag**: Templates can mark nodes as `immutable: true` — overrides rejected.
-- [ ] **M8.2: `mandatory` edge flag**: Guard nodes cannot be bypassed through edge overrides.
-- [ ] **M8.3: Policy-enforced PII**: `pii_masking` can be set at project level by Shield policy — individual node override rejected if policy requires it.
-
-## M9: Autonomous Generation Safeguards
-
-*→ DoD for Phase 7 (Autonomous Graph Generation)*
-
-- [ ] **M9.1: Swarm memory isolation**: Swarm agents get isolated memory scopes — Agent A cannot read Agent B's memory.
-- [ ] **M9.2: Error message sanitization**: No stack traces, no file paths, no internal exception names in agent-visible output.
-- [ ] **M9.3: Generated artifact audit**: Shield records ALL generated YAML and code for forensic analysis.
-
-## M10: Rate Limiting
-
-> `RateLimiter` (Redis sliding window) exists in `modules/providers/rate_limiter.py` but is **not integrated** beyond reactive LLM provider 429 handling.
-
-*→ Integration points across multiple phases*
-
-- [ ] **M10.1: gRPC entry rate limit**: `RouterService.Execute()` / `ExecuteStream()` enforces per-tenant request rate via `RateLimiter.check_or_raise(f"tenant:{token.allowed_tenants[0]}", limit=N, window=60)`. Limit configurable per project. *→ DoD for Phase 1*
-- [ ] **M10.2: Per-token rate limit**: Individual token (user/session) rate limit to prevent single-user abuse even within tenant quota. *→ DoD for Phase 1*
-- [ ] **M10.3: LLM call budget per graph execution**: `max_llm_calls` tracked in graph state. Prevents runaway loops and cost explosion. Overlaps with M7.4. *→ DoD for Phase 5*
-- [ ] **M10.4: Graph compilation rate limit**: Limit manifest compilation to N/min per tenant — prevents brute-force probing of compiler validation. *→ DoD for Phase 7 (Autonomous Generation)*
-- [ ] **M10.5: Worker execution rate limit**: `ExecuteCode` limited per tenant — prevents sandbox resource exhaustion. *→ DoD for Worker ExecuteCode*
-- [ ] **M10.6: BiDi tool call rate limit**: Federated tool invocations limited per node per execution — prevents tool-call amplification. *→ DoD for Phase 1 (`make_federated_node`)*
-- [ ] **M10.7: Brain write rate limit**: `brain_upsert` / `brain_memory_write` limited per tenant — prevents storage abuse. *→ DoD for Phase 2 (Internal Tool Registry)*
-
----
-
-
-## Phase → Security DoD Mapping
-
-| Phase | Security DoD (must pass before phase is complete) |
-|:------|:--------------------------------------------------|
-| **Phase 1: Core Node Executors** | M1.1 ✅, M1.2 ✅, M1.3 ✅, M2.6, M3.1 ✅, M3.3, M10.1, M10.2, M10.6 |
-| **Phase 2: Internal Tool Registry** | M3.2, M5.1, M5.2, M5.3, M10.7 |
-| **Phase 3: Config Resolution** | M1.4 |
-| **Phase 4: Template System** | M3.4, M8.1, M8.2, M8.3 |
-| **Phase 5: Internal Graph Migration** | M2.1, M2.2, M2.3, M2.4, M2.5, M7.4, M10.3 |
-| **Phase 6: Unified Template** | M7.3 |
-| **Phase 7: Autonomous Generation** | M7.5, M9.1, M9.2, M9.3, M10.4 |
-| **Plugin System** | M6.1, M6.2, M6.3 |
-| **Worker ExecuteCode** | M4.1, M4.2, M4.3, M4.4, M4.5, M10.5 |
+> - Phase 1 (SQL) is self-contained and safe to implement standalone
+> - Phase 2 depends on Shield having real `VerifyToken` — currently the fail-closed mode would block all requests since `VerifyToken` always returns True anyway
+> - Phase 3 is a systematc debt cleanup — scope separately if needed
 
 
 # ==========================================================================
@@ -7909,29 +7000,13 @@ Secure the LLM routing graphs against prompt injection and data exfiltration.
 
 # Unified Graph Architecture — Master Coordination Plan
 
-> **Status**: ACTIVE — Master Plan
+> **Status**: ✅ COMPLETE — Core Architecture Delivered
 > **Created**: 2026-04-13
+> **Completed**: 2026-04-17
 > **Priority**: HIGH
 > **Scope**: ContextRouter Graph Architecture
 
-This is the **coordination plan** for the Router's transition to a fully manifest-driven graph architecture. It defines governing principles, links subordinate plans, and tracks the overall execution order.
-
-For detailed specifications — node types, config hierarchy, internal tool catalog, template YAML examples, and phased ToDo checklists — refer to the [Graph Compiler](./high_graph_compiler.md).
-
-**Subordinate Plans:**
-- [Router: Graph Compiler](./high_graph_compiler.md) — Core compiler specification (Phases 1–6, node types, config, templates, security DoD)
-- [Router: Plugin System](./high_router_plugin_system.md) — Plugin sandboxing, capability attenuation, `PluginContext`
-- [Router: Autonomous Graph Generation](./high_autonomous_graph_generation.md) — Self-evolving agents, dynamic graph synthesis (Phase 7)
-- [Router: Drop LangChain](./high_drop_langchain.md) — Native SDK migration (deferred, independent track)
-- [Router: Security Overlay](./high_security_mitigation.md) — Prompt injection mitigation (parallel track)
-- [Commerce: Manifest Integration](../_extensions/commerce/high_manifest_integration.md) — Commerce extension migration
-- [News Engine: Manifest Integration](../_extensions/news_engine/high_manifest_integration.md) — News Engine extension migration
-- [Brain: Flat Memory Architecture](../brain/high_flat_memory_architecture.md) — Shared cognitive space, Q-learning, Blackboard pattern
-- [Router: Autonomous Model Distillation](./high_autonomous_model_distillation.md) — Teacher-Student LoRA pipeline, vLLM hot-swap, experience-driven fine-tuning
-
-**Absorbed Plans:**
-- ~~[mid_manifest_graph_selection.md](./done/mid_manifest_graph_selection.md)~~ — Dynamic Sub-Graph Injection (content merged here, §2.2)
-- ~~[mid_rag_manifest_migration.md](.)~~ — RAG Template Migration (content inlined into [Graph Compiler](./high_graph_compiler.md) Phase 4–5)
+This plan coordinated the Router's transition to a fully manifest-driven graph architecture. All core phases (1–8) are complete. Remaining work lives in subordinate plans (extension migrations, autonomous generation, LangChain removal).
 
 ---
 
@@ -7949,39 +7024,41 @@ A graph or plugin that exists in the system is, by definition, secured by all pl
 
 > **Manifest YAML defines graphs. Plugins extend Router capabilities.**
 
-These are two complementary layers with **zero overlap**. See [Plugin System](./high_router_plugin_system.md) for plugin architecture, [Graph Compiler §2](./high_graph_compiler.md) for manifest node types.
+These are two complementary layers with **zero overlap**. The plugin system is implemented in `core/plugins.py` (`PluginManifest`, `PluginContext`, capability-mediated access). See [Plugin Architecture](./done/high_yaml_plugins_migration.md) for history.
 
 | Question | Answer |
 |:---------|:-------|
 | Need a new graph pipeline? | → Manifest YAML in `contextunity.project.yaml` |
-| Need a new LLM provider? | → Plugin with `providers` capability |
-| Need a new internal tool for graphs? | → Plugin with `tools` capability, or register in `InternalToolRegistry` |
+| Need a new LLM provider? | → Plugin with `providers` capability (`plugin.yaml` + `on_load(ctx)`) |
+| Need a new internal tool for graphs? | → Register in `PlatformToolRegistry` |
+| Need a new external tool from a plugin? | → Plugin with `tools` capability |
 | Need to customize an existing graph template? | → `overrides:` section in project manifest |
 | Need async/durable operations? | → Worker workflow via manifest `worker:` section |
 | Need domain-specific graph (e.g., commerce)? | → Manifest YAML owned by the extension/project, **never** a plugin |
 
 ### 1.2 Manifest Compatibility Guarantee
 
-Consumer projects that already define `router.graph` in their `contextunity.project.yaml` are in the **target format**. The compiler transition is transparent:
+Consumer projects define `router.graph` as a **map of named graph entries** in their `contextunity.project.yaml`. The compiler transition was transparent:
 
-- **Before compiler**: Router resolves `template: sql_analytics` → launches imperative Python-coded graph. Manifest `nodes:` and `edges:` serve as a declarative contract only.
-- **After compiler** (Phase 1–3): `build_custom_graph()` compiles `nodes:` and `edges:` directly from YAML → `StateGraph`. Templates become YAML files, `nodes:` become overrides.
+- **Before compiler**: Router resolved `template: sql_analytics` → launched imperative Python-coded graph.
+- **After compiler** (Phase 1–8): `build_custom_graph()` compiles `nodes:` and `edges:` directly from YAML → `StateGraph`. Templates are YAML files, `overrides:` deep-merge onto defaults.
 
-**No manifest changes required.** The `bootstrap_django()` / `bootstrap_standalone()` SDK entry points and `SyncRouterClient` / `AsyncRouterClient` remain unchanged. Projects continue to use the same `contextunity.project.yaml` schema.
+**No manifest breaking changes.** The `bootstrap_django()` / `bootstrap_standalone()` SDK entry points and `SyncRouterClient` / `AsyncRouterClient` remain unchanged.
 
 ### 1.3 Manifest Versioning
 
 Manifests declare their schema version via `apiVersion`:
 
 ```yaml
-apiVersion: "contextunity/v1alpha1"
+apiVersion: "contextunity/v1alpha3"
 kind: "ContextUnityProject"
 ```
 
-**Rules:**
-- **`v1alpha1`** — current development schema. Breaking changes permitted with migration notes.
-- **`v1beta1`** — schema stabilized after compiler Phase 3. Backward-compatible additions only.
-- **`v1`** — GA. No breaking changes. New fields additive only. Old fields deprecated with 2-version grace period.
+**Current state:**
+- **`v1alpha1`** — original development schema. Single-graph format (backward compat preserved).
+- **`v1alpha3`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
+- **`v1beta1`** — next milestone: schema stabilization. Backward-compatible additions only.
+- **`v1`** — GA. No breaking changes. New fields additive only.
 
 The compiler validates `apiVersion` at registration time. Unknown versions → registration rejected (fail-closed).
 
@@ -7993,14 +7070,10 @@ The compiler supports **three node types** and **one annotation**:
 |:-----|:-------------|:-----------------|:--------|
 | `llm` | Router → LLM API | `make_llm_node()` | `model_registry.create_llm()` |
 | `federated` | Consumer project (BiDi gRPC) | `make_federated_node()` | execute_sql, export_products |
-| `platform` | Platform service (gRPC) | `make_platform_node()` | brain_search, shield_scan, zero_anonymize, worker_start_workflow |
+| `platform` | Platform service (gRPC) or Router capability | `make_platform_node()` | brain_search, shield_scan, zero_anonymize, worker_start_workflow, **router_detect_intent, router_retrieve, router_generate** |
 
 **Annotation** (not a separate type):
 - `pii_masking: true` on any `llm` node → compiler wraps the node with Zero.Anonymize (pre-LLM) and Zero.Deanonymize (post-LLM). This is a compile-time wrapper, not an independent node in the graph.
-
-**Rename rationale:**
-- `tool` → **`federated`**: "tool" is generic; `federated` immediately communicates that execution happens on the project side via BiDi stream.
-- `internal_tool` + `worker` → **`platform`**: Both are calls to ContextUnity platform services via gRPC. The `tool_binding` prefix disambiguates: `brain_*`, `shield_*`, `zero_*`, `worker_*`. One compiler code path, one registry (`PlatformToolRegistry`).
 
 ---
 
@@ -8013,15 +7086,15 @@ contextunity.project.yaml          Router Core                     Platform Serv
 ─────────────────────────          ───────────                     ─────────────────
 router:                            ┌─────────────────┐
   graph:                     ──►   │ Graph Compiler   │            ┌──────────────────┐
-    template: rag_retrieval        │ (builder.py)     │       ──►  │ Brain (gRPC)     │
-    overrides:                     │                  │            │  search, memory,  │
-      generator:                   │ Resolves:        │            │  KG, upsert       │
-        model: anthropic/...       │  - templates     │            └──────────────────┘
-        pii_masking: true          │  - plugins       │            ┌──────────────────┐
-                                   │  - platform tools│       ──►  │ Shield (gRPC)    │
-  tools:                           │  - state routing │            │  scan, policy,    │
-    - name: execute_sql            │  - security      │            │  secrets, crypto  │
-      execution: federated         │    (make_secure_ │            └──────────────────┘
+    gardener:                      │ (builder.py)     │       ──►  │ Brain (gRPC)     │
+      template: yaml:gardener      │                  │            │  search, memory,  │
+    enricher:                      │ Resolves:        │            │  KG, upsert       │
+      template: yaml:enricher     │  - templates     │            └──────────────────┘
+                                   │  - plugins       │            ┌──────────────────┐
+  tools:                           │  - platform tools│       ──►  │ Shield (gRPC)    │
+    - name: execute_sql            │  - state routing │            │  scan, policy,    │
+      execution: federated         │  - security      │            │  secrets, crypto  │
+                                   │    (make_secure_ │            └──────────────────┘
                                    │     node on ALL) │            ┌──────────────────┐
                                    └─────────────────┘       ──►  │ Zero (gRPC)      │
                                           │                        │  anonymize, PII   │
@@ -8036,7 +7109,7 @@ router:                            ┌──────────────
                                                                    └──────────────────┘
 ```
 
-For node type taxonomy, internal tool catalog, config hierarchy, and template YAML examples — see [Graph Compiler §2–4](./high_graph_compiler.md).
+For node type taxonomy, internal tool catalog, config hierarchy, and template YAML examples — see [Graph Compiler §2–4](./done/high_graph_compiler.md).
 
 ### 2.2 RegisterManifest Flow (SDK → Compiler → Dispatcher)
 
@@ -8058,113 +7131,195 @@ RegisterManifest gRPC call → Router
     ▼
 Router receives ManifestBundle
     ├── 1. apiVersion validation (fail-closed on unknown)
-    ├── 2. Template resolution (template name → loads YAML from templates/)
-    ├── 3. Override merge (deep-merge consumer overrides onto template)
-    ├── 4. Plugin resolution (internal_tool bindings → InternalToolRegistry)
-    ├── 5. Schema validation (ManifestGraphSchema Pydantic, fail-closed)
-    ├── 6. Security validation (reserved names, node limits, secret refs)
-    ├── 7. Compilation (build_custom_graph() → LangGraph StateGraph)
-    ├── 8. Security wrapping (make_secure_node() on EVERY node)
+    ├── 2. Multi-graph iteration (dict[str, GraphEntry])
+    ├── 3. Per-graph: Template resolution (template name → loads YAML from templates/)
+    ├── 4. Per-graph: Override merge (deep-merge consumer overrides onto template)
+    ├── 5. Per-graph: Federated binding validation (template nodes ↔ declared handlers)
+    ├── 6. Per-graph: Schema validation (Pydantic, fail-closed)
+    ├── 7. Per-graph: Compilation (build_from_template() → LangGraph StateGraph)
+    ├── 8. Per-graph: Security wrapping (make_secure_node() on EVERY node)
     │
     ▼
-Dispatcher registers compiled graph as routing target
+Dispatcher registers all compiled graphs as routing targets
     └── Token permissions (graph:{graph_id}) gate access
 ```
 
-### 2.3 Hot Reload (planned)
+### 2.3 Hot Reload
 
-When a project re-registers with an updated manifest (e.g., after config change):
+When a project re-registers with an updated manifest:
 
-1. Router receives new `RegisterManifest` call for an already-registered `tenant:graph_id`.
-2. Validates and compiles the new graph (same pipeline as above).
-3. Atomically swaps the old compiled graph for the new one in the Dispatcher registry.
-4. In-flight executions on the old graph complete naturally; new requests use the new graph.
-5. Old graph is dereferenced and garbage-collected.
+1. Router receives new `RegisterManifest` call for an already-registered `tenant`.
+2. Deregisters all existing graphs and tools for that project.
+3. Validates and compiles each new graph (same pipeline as above).
+4. Atomically swaps: compile-first-then-register. If compilation fails, old registry untouched.
+5. Hash idempotency: if manifest hash matches, skip re-registration entirely.
 
-No Router restart required. This is the target state for Phase 4+.
+No Router restart required. Implemented and production-ready.
 
 ---
 
-## 3. Phase Execution Order
+## 3. Delivered Architecture
+
+### 3.1 YAML Templates (8 production templates)
+
+| Template | File | Purpose |
+|:---------|:-----|:--------|
+| `retrieval_augmented` | `retrieval_augmented.yaml` | RAG pipeline (intent → retrieve → ground → generate → reflect → suggest) |
+| `gardener` | `gardener.yaml` | Product normalization (fetch → deterministic + LLM classify → write) |
+| `enricher` | `enricher.yaml` | Product enrichment (prepare → enrich → review) |
+| `news_pipeline` | `news_pipeline.yaml` | Content harvesting + generation pipeline |
+| `rlm_bulk_matcher` | `rlm_bulk_matcher.yaml` | RLM-powered bulk product matching |
+
+Both `rag_retrieval` and `sql_analytics` template aliases resolve to `retrieval_augmented`.
+
+### 3.2 Platform Tools (30+ registered tools)
+
+Self-contained platform tool files in `compiler/platform_tools/`:
+
+| Domain | Tools | Files |
+|:-------|:------|:------|
+| **Router (universal)** | extract, intent, retrieve, generate, ground, reflect, suggest, no_results, visualize, rlm, content (7 content tools), synthesizer, formatter | Top-level `.py` files |
+| **Router (SQL)** | sql_plan, sql_verify | `sql/` subdirectory |
+| **Brain** | search, memory_read/write, blackboard_read/write, kg_query, upsert | `brain.py` |
+| **Shield** | scan, evaluate_policy, check_compliance, record_audit, encrypt, decrypt | `shield.py` |
+| **Zero** | anonymize, deanonymize, scan_pii, process_prompt | `zero.py` |
+| **Worker** | start_workflow, get_status, execute_code, register_schedules | `worker.py` |
+| **Text** | language_tool | `language.py` |
+| **Web** | web_search | `web_search.py` |
+
+### 3.3 Test Coverage
+
+609 unit tests passing, 1 skipped (as of 2026-04-17). Zero regressions across all refactoring phases.
+
+---
+
+## 4. Phase Execution Summary
 
 ```mermaid
 graph TD
-    P1["Phase 1: Core Node Executors<br/>make_llm_node, make_federated_node, make_platform_node"]
-    P2["Phase 2: Platform Tool Registry + Plugin System<br/>PlatformToolRegistry, PluginContext, capability mediation"]
-    P3["Phase 3: Config Resolution & State Routing<br/>3-level hierarchy, state_input_key/output_key"]
-    P4["Phase 4: Template System + RAG Migration<br/>rag_retrieval.yaml, sql_analytics.yaml — replace imperative code"]
-    P5["Phase 5: Extension Migration<br/>Commerce → manifest, News Engine → manifest or eliminated"]
-    P6["Phase 6: Unified retrieval_augmented<br/>Multi-source fan-out, pluggable data_sources"]
-    P7["Phase 7: Autonomous Graph Generation<br/>Meta-planner, task DAG, swarm, plugin synthesis"]
-    S["Security Overlay<br/>(parallel track)"]
-    LC["Drop LangChain<br/>(deferred, independent)"]
+    P1["Phase 1: Core Node Executors ✅"]
+    P2["Phase 2: Platform Tool Registry ✅"]
+    P3["Phase 3: Config Resolution & State Routing ✅"]
+    P4["Phase 4: Template System ✅"]
+    P5["Phase 5: Router Platform Tools ✅"]
+    P5b["Phase 5b: Universal Content Tools ✅"]
+    P5c["Phase 5c: Domain Internal Refactoring ✅"]
+    P5d["Phase 5d: RLM Platform Tool ✅"]
+    P5e["Phase 5e: Platform Tools Restructuring ✅"]
+    P6["Phase 6: Unified retrieval_augmented ✅"]
+    P7["Phase 7: Documentation ✅"]
+    P8["Phase 8: Multi-Graph Manifest ✅"]
+    EXT["Extension Migration ⭕"]
+    P9["Phase 9: Autonomous Graph Generation"]
+    LC["Drop LangChain (deferred)"]
 
     P1 --> P2
     P2 --> P3
     P3 --> P4
     P4 --> P5
-    P4 --> P6
-    P6 --> P7
-    S -.->|parallel| P4
+    P5 --> P5b
+    P5b --> P5c
+    P5b --> P5d
+    P5d --> P5e
+    P5c --> EXT
+    P5e --> EXT
+    P8 --> EXT
+    P5 --> P6
+    P6 --> P9
+    P5b --> P7
+    P5b --> P8
 
-    style P1 fill:#aed6f1
-    style P2 fill:#aed6f1
-    style P3 fill:#aed6f1
+    style P1 fill:#a9dfbf
+    style P2 fill:#a9dfbf
+    style P3 fill:#a9dfbf
     style P4 fill:#a9dfbf
-    style P5 fill:#d7bde2
-    style P6 fill:#d7bde2
-    style P7 fill:#f7dc6f
-    style S fill:#f5b7b1
+    style P5 fill:#a9dfbf
+    style P5b fill:#a9dfbf
+    style P5c fill:#a9dfbf
+    style P5d fill:#a9dfbf
+    style P5e fill:#a9dfbf
+    style P6 fill:#a9dfbf
+    style P7 fill:#a9dfbf
+    style P8 fill:#a9dfbf
+    style EXT fill:#f9e79f
+    style P9 fill:#f7dc6f
     style LC fill:#f9e79f
 ```
 
-| Phase | Detailed Plan | Summary |
-|:------|:-------------|:--------|
-| **1–3** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 1–3 | Core node executors, platform tool registry, config resolution |
-| **4–5** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 4–5 | Template system, RAG/SQL migration, extension migration |
-| **5** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news_engine/high_manifest_integration.md) | Domain extensions → manifest-driven |
-| **6** | [Graph Compiler](./high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template |
-| **7** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm |
-| **∥** | [Security Overlay](./high_security_mitigation.md) | Parallel: prompt injection, rate limits |
-| **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track |
+| Phase | Plan | Summary | Status |
+|:------|:-----|:--------|:-------|
+| **1–3** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 1–3 | Core node executors, platform tool registry, config resolution | ✅ |
+| **4** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 4 | Template system (loader, override merge, prompt resolver) | ✅ |
+| **5** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5 | Router platform tools (`router_*`), RAG/SQL YAML templates | ✅ |
+| **5b** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5b | Universal content tools (7 tools) + domain YAML templates | ✅ |
+| **5c** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5c | Wiring cleanup — YAML-first resolution, stale agent removal | ✅ |
+| **5d** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5d | RLM platform tool (`router_rlm_process`) + `rlm_bulk_matcher.yaml` | ✅ |
+| **5e** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation | ✅ |
+| **6** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template (RAG + SQL aliases) | ✅ |
+| **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) | ✅ |
+| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha3) | ✅ |
+| **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news/done/high_manifest_integration.md) | Domain extensions → manifest-driven | ⭕ |
+| **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm | Planned |
+| **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track | Deferred |
 
 ---
 
-## 4. Current State & Immediate Tasks
+## 5. Remaining Work (Owned by Subordinate Plans)
 
-The previous session (2026-04-12) extracted domain graphs (`commerce`, `news_engine`) from Router to `extensions/`. The audit revealed broken imports, hardcoded template mappings, and cross-extension dependencies.
+### 5.1 Commerce Extension Migration ⭕
 
-**These issues are addressed by this roadmap**: Phase 1–3 create the compiler that makes hardcoded imports unnecessary. Phase 4 replaces imperative code with templates. Phase 5 completes extension migration.
+**Owner**: [Commerce: Manifest Integration](../_extensions/commerce/high_manifest_integration.md)
 
-**Immediate cleanup tasks** (pre-Phase 1):
-- [ ] Fix broken imports in Router core (remove dead references to moved code)
-- [ ] Move `language_tool` to `contextunity.router.modules.text` (shared utility)
-- [ ] Remove hardcoded `elif template ==` blocks from `registration.py`
+- Phases 1–3 complete: multi-graph manifest, federated tool handlers, `router_graph/` removed, zero Router deps.
+- **Remaining**:
+  - [ ] **2.5** Integration validation: federated tools execute correctly end-to-end via BiDi (needs live services).
+  - [ ] **Phase 4** Worker workflows via manifest (gardener/enricher/matcher schedules → Temporal).
+
+### 5.2 News Engine Migration ✅
+
+**Owner**: [News Engine: Manifest Integration](../_extensions/news/done/high_manifest_integration.md)
+
+- Option B chosen and executed: extension removed from monorepo. Content tools wired as Router platform tools. Consumer migration → Pink Pony project.
+- **Remaining** (Pink Pony project scope):
+  - [ ] Switch `pinkpony` manifest from imperative to `template: yaml:news_pipeline`.
+  - [ ] Remove `contextunity-ext-newsengine` from project dependencies.
+
+### 5.3 Autonomous Graph Generation
+
+**Owner**: [Autonomous Graph Generation](./high_autonomous_graph_generation.md)
+
+Meta-planner, task DAG, dynamic graph synthesis. Future roadmap.
+
+### 5.4 Drop LangChain
+
+**Owner**: [Drop LangChain](./high_drop_langchain.md)
+
+Native SDK migration. Deferred, independent track.
 
 ---
 
-## 5. Alignment with Canonical Contract
+## 6. Alignment with Canonical Contract
 
-This roadmap is fully aligned with the [Unified Project Manifest](../_platform/done/unified_project_manifest.md):
+This architecture is fully aligned with the [Unified Project Manifest](../_platform/done/unified_project_manifest.md):
 
 | Manifest concept | Implementation |
 |:---|:---|
-| `router.graph.template` | Compiler resolves template → nodes/edges → StateGraph |
-| `router.graph.overrides` | Deep-merge per-node config onto template defaults |
-| `router.graph.nodes[]` / `edges[]` | `template: custom` — project defines full graph topology |
-| `router.tools[*].execution: federated` | `make_federated_node()` → BiDi stream execution |
+| `router.graph.<name>.template` | Compiler resolves template → nodes/edges → StateGraph |
+| `router.graph.<name>.overrides` | Deep-merge per-node config onto template defaults |
+| `router.graph.<name>.federated_tools` | Scoped per-graph tool bindings (compile-time validated) |
+| `template: custom` with `nodes[]` / `edges[]` | Project defines full graph topology |
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |
 | SDK `register_and_start()` | Manifest compilation → bundle → RegisterManifest gRPC |
 
-### Project Integration Example
+### Project Integration Example (v1alpha3 Multi-Graph)
 
-A typical consumer project using `sql_analytics` template with custom nodes:
+A commerce project using multiple graph templates:
 
 ```yaml
-apiVersion: "contextunity/v1alpha1"
+apiVersion: "contextunity/v1alpha3"
 kind: "ContextUnityProject"
 project:
-  id: "my_project"
+  id: "my_commerce"
   tenant: "my_tenant"
 
 services:
@@ -8172,193 +7327,90 @@ services:
   brain: { enabled: true }
   shield: { enabled: true }
   zero: { enabled: true }
+  worker: { enabled: true }
 
 router:
+  default_graph: cu-rag
+
   graph:
-    id: "analytics"
-    template: "sql_analytics"
-    nodes:
-      - name: "planner"
-        type: "llm"
-        model: "openai/gpt-5-mini"
-        model_secret_ref: "CU_ROUTER_PLANNER_MODEL_KEY"
-        prompt_ref: "src/prompts/planner.py::PLANNER_PROMPT"
-        pii_masking: true
+    # ── Product Normalization ──
+    gardener:
+      template: "yaml:gardener"
+      overrides:
+        defaults:
+          model: vertex/gemini-2.5-flash
+      federated_tools:
+        export_products_for_normalization:
+          handler: "commerce.gardener.export_products"
+        run_deterministic_pass:
+          handler: "commerce.gardener.deterministic_normalize"
+        update_normalized_products:
+          handler: "commerce.gardener.update_products"
 
-      - name: "tool_execution"
-        type: "federated"
-        tool_binding: "project_sql:execute"
+    # ── Product Enrichment ──
+    enricher:
+      template: "yaml:enricher"
+      overrides:
+        defaults:
+          model: openai/gpt-4o
+        nodes:
+          review:
+            model: anthropic/claude-sonnet-4
+      federated_tools:
+        export_product_for_enrichment:
+          handler: "commerce.enricher.export_context"
+        update_enriched_product:
+          handler: "commerce.enricher.update_product"
 
-      - name: "verifier"
-        type: "llm"
-        model: "inception/mercury-2"
-        model_secret_ref: "CU_ROUTER_VERIFIER_MODEL_KEY"
-        pii_masking: true
+    # ── RLM Bulk Matcher ──
+    rlm-matcher:
+      template: "yaml:rlm_bulk_matcher"
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
+      federated_tools:
+        export_matcher_brands:
+          handler: "commerce.matcher.export_matcher_brands"
+        run_brand_matching_loop:
+          handler: "commerce.matcher.brand_matching_loop"
+        report_final_stats:
+          handler: "commerce.matcher.report_stats"
 
-    edges:
-      - from: "planner"
-        to: "tool_execution"
-      - from: "tool_execution"
-        to: "verifier"
-      - from: "verifier"
-        condition_key: "status"
-        condition_map:
-          "success": "__end__"
-          "retry": "planner"
+    # ── RAG Chat ──
+    cu-rag:
+      template: "yaml:retrieval_augmented"
+      federated_tools:
+        search_catalog:
+          handler: "commerce.search.catalog_search"
 
-    config:
-      max_retries: 2
-
-  tools:
-    - name: "project_sql"
-      type: "sql"
-      execution: "federated"
-      config:
-        read_only: true
-        max_rows: 500
+    # ── SQL Analytics ──
+    analytics:
+      template: sql_analytics
+      federated_tools:
+        execute_sql:
+          handler: "commerce.analytics.run_sql"
 ```
 
-This manifest works **identically** before and after the compiler transition. The only difference is that after Phase 1–3, the Router compiles `nodes:` and `edges:` directly into a `StateGraph` instead of mapping `template: sql_analytics` to imperative Python code.
-
-
-# ==========================================================================
-# FILE: docs/plans/router/high_yaml_plugins_migration.md
-# ==========================================================================
-
-# Declarative YAML Plugin Architecture
-
-> **Status**: ACTIVE PLAN
-> **Created**: 2026-04-01
-> **Priority**: HIGH
-> **Scope**: ContextRouter Extensibility
+Each graph is independently compiled, secured, and registered. The `default_graph` determines which graph handles requests when no explicit graph ID is specified.
 
 ---
 
-## 1. Executive Summary
+## 7. Subordinate Plans Index
 
-ContextRouter incorporates a declarative plugin architecture engineered to separate custom capabilities (extra graphs, specialized tools, connectors) from the core routing logic. This aligns the Router extension pattern with the Manifest-First pattern utilized on the project side.
+| Plan | Status | Location |
+|:-----|:-------|:---------|
+| Graph Compiler (Phases 1–8) | ✅ Done | [done/high_graph_compiler.md](./done/high_graph_compiler.md) |
+| Commerce Manifest Integration | ⭕ Phase 4 pending | [_extensions/commerce/high_manifest_integration.md](../_extensions/commerce/high_manifest_integration.md) |
+| News Engine Manifest Integration | ✅ Done (Option B) | [_extensions/news/done/high_manifest_integration.md](../_extensions/news/done/high_manifest_integration.md) |
+| Autonomous Graph Generation | Planned | [high_autonomous_graph_generation.md](./high_autonomous_graph_generation.md) |
+| Autonomous Model Distillation | Planned | [high_autonomous_model_distillation.md](./high_autonomous_model_distillation.md) |
+| Brain: Flat Memory Architecture | Active | [brain/high_flat_memory_architecture.md](../brain/high_flat_memory_architecture.md) |
+| Drop LangChain | Deferred | [high_drop_langchain.md](./high_drop_langchain.md) |
 
-This architecture explicitly replaces hardcoded Python tool discovery with a strict, metadata-driven `plugin.yaml` manifest. Core graphs (like the `dispatcher`) remain securely embedded within the Router core, while domain-specific capabilities are injected declaratively, creating a robust boundary between the kernel and the extensions.
-
----
-
-## 2. Rationale & Use Cases
-
-- **Strict Decoupling**: Projects use `contextunity.project.yaml` to declare what capabilities they consume. The Router uses `plugin.yaml` to declare what capabilities it can provide.
-- **Zero-Modification Extension**: Adding a generic graph template (e.g., `seo_optimizer`) only requires dropping a folder with a YAML definition and its Python implementation into the `plugins/` directory, without touching the core `registration.py`.
-- **Capability-Based Security**: Plugins run with restricted privileges, obtaining access to core ContextRouter services only through explicitly requested capabilities defined in their manifest.
-
----
-
-## 3. Architecture Design
-
-### 3.1 Plugin Manifest (`plugin.yaml`)
-
-Every plugin must define its metadata and required capabilities before the Router will load it. The schema is structurally enforced at application startup.
-
-```yaml
-name: "contextmed_sql_analytics"
-version: "1.0.0"
-description: "Specialized medical SQL analytics graph"
-requires:
-  contextrouter: ">=0.9.0"
-capabilities:
-  - graphs
-entry_point: "plugin.py"
-```
-
-### 3.2 Plugin Isolation & Context Mediation
-
-Plugins do not receive ambient access to global ContextUnity variables, databases, or secrets. Instead, they interact via a mediated `PluginContext`. 
-
-If a plugin manifest requests the `- graphs` capability, the `PluginContext` injected at startup exposes the `register_graph()` method. If a plugin attempts to register a tool without the `- tools` capability, the action is denied by the Context boundary.
-
-### 3.3 Lifecycle Hooks
-
-Plugins are strictly managed. The entry point must expose conventional `on_load(ctx)` and configurable `on_unload()` hooks to ensure graceful integration and teardown. This lays the groundwork for future hot-reloading capabilities without requiring full Router restarts.
-
----
-
-## 4. Implementation Steps
-
-### Phase 1: Core Schema & Scanner Evolution
-1. Define a robust Pydantic schema for `PluginManifest` validating the `plugin.yaml` structure.
-2. Refactor the existing primitive `scan()` function (which previously just searched for `.py` files) to mandate the presence of a valid `plugin.yaml`.
-3. Implement dependency and version compatibility checks before loading the target `entry_point`.
-
-### Phase 2: Capability Mediation
-1. Introduce the `PluginContext` class.
-2. Ensure the context enforces the capabilities block of the manifest.
-3. Update all existing load mechanisms to pass the `PluginContext` to the plugin rather than allowing direct imports of internal registries.
-
-### Phase 3: Migration of Existing Graphs
-Migrate domain-specific graphs out of the monolithic `registration.py` and package them into standalone plugins:
-- `sql_analytics` -> `plugins/sql_analytics/plugin.yaml`
-- `gardener` -> `plugins/gardener/plugin.yaml`
-- `rag_retrieval` -> `plugins/rag_retrieval/plugin.yaml`
-
-*(Note: Meta-graphs like the core `dispatcher` remain inside the core source code.)*
-
-### Phase 4: Dynamic Resolution
-Update the `RegisterManifest` gRPC handler logic. When a project manifest asks the Router to load specific graphs or tools, the Router resolves this request by querying both its internal core registry and the newly loaded `RouterPlugin` registry dynamically.
-
----
-
-## 5. Future Considerations
-
-- **Distribution**: Evolving the architecture to support PyPI-based external plugin installation and signature verification for production environments.
-- **Sandboxing**: Applying strict execution time limits to plugin-registered tools to prevent external code from halting the async event loop.
-
-
-# ==========================================================================
-# FILE: docs/plans/router/mid_manifest_graph_selection.md
-# ==========================================================================
-
-# Dynamic Sub-Graph Injection & Manifest Extension
-
-> **Status**: PLANNED (Extracted from Core Backlog)
-> **Updated**: 2026-04-02
-> **Scope**: Router, Core SDK
-
----
-
-## 1. The Goal: Dispatcher as an Extensible Gateway
-
-Initially, the concept was that an Agent could independently pick and invoke different top-level graphs (e.g., calling `graph:medical` or `graph:rag`). However, architecturally, it makes more sense for the Agent to always talk to **one** entrypoint — the `Dispatcher` graph. 
-
-The new goal is to **dynamically inject specific sub-graphs and tools into the Dispatcher** based on the project's requirements. This allows the Dispatcher to act as a universal routing layer that adapts its capabilities (which sub-graphs it can route the user to) based on the specific tenant's manifest configuration.
-
-## 2. Manifest Schema Evolution
-
-Currently, `contextunity.project.yaml` uses the `nodes:` block to define models and basic tools. We will extend the schema so projects can explicitly request entire sub-graphs.
-
-### 2.1 Project Manifest Updates
-The `project.yaml` natively supports requesting sub-graphs:
-```yaml
-graphs:
-  - name: "medical_analytics"
-    execution: "router" # Loaded inside the Router
-  - name: "product_writer"
-    execution: "router"
-nodes:
-  - name: "harvester_tool"
-    execution: "federated" # Loaded inside the local project
-```
-
-## 3. Router-Side Integration & The Plugins Link
-
-When the Router receives this `RegisterManifest` payload via gRPC:
-
-1. **Plugin Resolution**: The Router checks its available capabilities. The sub-graphs (like `medical_analytics`) are physically provided by the Router's plugin system (see [`high_yaml_plugins_migration.md`](file:///home/oleksii/Projects/contextunity/plans/router/high_yaml_plugins_migration.md)).
-2. **Dispatcher Injection**: The `compile_dispatcher_graph()` function becomes dynamic. Instead of a hardcoded set of edges, the Router builds the Dispatcher graph conditionally for that tenant. It injects the `medical_analytics` sub-graph as a callable node/edge within the Dispatcher itself.
-3. **Execution Rights**: The `security_guard_node` inside the Dispatcher natively verifies that the incoming `ContextToken` has the `graph:medical_analytics` permission before routing traffic to the injected sub-graph.
-
-## 4. Implementation Steps
-
-- [ ] **Core SDK**: Extend the Manifest Python schema (`contextunity.project.yaml`) to parse and serialize `graphs:` blocks.
-- [ ] **AdminService / Registry**: Update the Router's `RegisterManifest` gRPC handler to map requested graphs to locally installed Router Plugins.
-- [ ] **Dispatcher Builder**: Modify `compile_dispatcher_graph()` in `builder.py` to accept a list of requested sub-graph implementations and dynamically add them as Sub-Graph nodes.
-- [ ] **Security Enforcement**: Ensure token-based permissions intersect with manifest-declared graphs. An agent cannot route to a sub-graph that isn't declared in its project manifest, even if its token allows it.
+**Absorbed Plans (archived in `done/`):**
+- ~~high_security_mitigation.md~~ — Security items absorbed as per-phase Security DoD in Graph Compiler
+- ~~mid_manifest_graph_selection.md~~ — Dynamic Sub-Graph Injection merged into §2.2
+- ~~high_yaml_plugins_migration.md~~ — Plugin architecture superseded by manifest templates
 
 
 # ==========================================================================
@@ -9758,10 +8810,12 @@ give access — the attacker must breach ALL layers simultaneously.
 # ContextShield Security Mitigation Strategy
 
 > **Status**: IN PROGRESS
-> **Updated**: 2026-04-02
+> **Updated**: 2026-04-17
 > **Note**: **🚧 UNDER DEVELOPMENT 🚧** — contextunity.shield is currently under active development. The mitigation systems described here (dynamic threat response, firewall policies) are architectural blueprints and are **NOT YET** active in the production environment.
 > 
 > **Production Secret Deployment**: During production deployment, secrets (like `SHIELD_MASTER_KEY` or `CU_PROJECT_SECRET`) will NOT be stored in standard project `.env` files. Following Linux best practices, they will be stored in highly restricted `/etc/contextunity/services/` systemd environment files, readable **ONLY by the root user**. See `plans/infra/high_systemd_env_files.md`. Note that in isolated production environments with pure root access, internal TLS may be optionally omitted if physical network isolation is guaranteed.
+
+**Related**: [Service Hardening Plan](./high_service_hardening.md) — tracks stub RPC implementation (`VerifyToken`, `EvaluatePolicy`, `CheckCompliance`, `MintToken`), input validation hardening, and fail-closed enterprise mode.
 
 ## Goal
 Oversee foundational platform encryption and deployment cryptography.
@@ -9778,6 +8832,158 @@ Oversee foundational platform encryption and deployment cryptography.
 ## Federated Project Mitigations
 - [ ] **M6.1: Least Privilege DSN**: Ensure projects using federated SQL execution (like CONTEXTMED) provision a strictly **Read-Only** database user for the `DATABASE_URL` stream connection.
 - [ ] **M6.2: Transaction Fallback**: Add `SET default_transaction_read_only = TRUE` to the project-side SQL executor session parameters as a defense-in-depth fallback.
+
+
+# ==========================================================================
+# FILE: docs/plans/shield/high_service_hardening.md
+# ==========================================================================
+
+# ContextShield — Service Hardening
+
+**Initiative**: `services/shield/`
+**Priority**: High
+**Status**: 📋 Planning
+**Date**: 2026-04-17
+**Source**: Security scan verification (2026-04-17)
+
+## 1. Context & Goal
+
+Resolve input validation gaps and configuration hardening issues discovered during security review. Stub RPCs have been removed (gRPC returns `UNIMPLEMENTED` automatically). Future Enterprise RPCs are tracked separately in [low_future_enterprise_rpcs.md](./low_future_enterprise_rpcs.md).
+
+## 2. Boundaries & Invariants
+
+- All changes in `services/shield/src/contextunity/shield/`
+- Must not break existing production RPCs (`Scan`, `PutSecret`, `GetSecret`, etc.)
+- Proto definitions are preserved (append-only stability rule)
+
+## 3. Execution Steps (Embedded ToDo)
+
+### Phase 1: Input Validation Hardening
+
+- [ ] **1.1** Add path validation to `GetSecret`: reject `..`, restrict chars to `[a-zA-Z0-9/_.-]`, enforce max depth 4
+- [ ] **1.2** Add `tenant_id` validation to `_validate_tenant_access`: reject empty `tenant_id` in production mode (when security config is active). Continue accepting empty in dev mode for backwards compatibility
+- [ ] **1.3** Tests for path traversal rejection and empty tenant rejection
+
+### Phase 2: Fail-Closed Enterprise Mode
+*Cross-service: requires Router config change.*
+
+- [ ] **2.1** Add `shield_check_mode` config option to Router: `fail_open` (default, open-source) vs `fail_closed` (enterprise)
+- [ ] **2.2** When `fail_closed`: Shield RPC failure → block request with `503 Shield Unavailable`
+- [ ] **2.3** Document in Router AGENTS.md and Shield AGENTS.md
+
+## 4. Completed (2026-04-17)
+
+- [x] **Removed 6 stub RPCs** from `shield_service.py` (`VerifyToken`, `MintToken`, `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `RevokeToken`) — gRPC auto-returns `UNIMPLEMENTED`
+- [x] **Removed dead entries** from `RPC_PERMISSION_MAP` in interceptors
+- [x] **Updated AGENTS.md** — gRPC table shows only production RPCs, unimplemented RPCs documented with roadmap link
+- [x] **Created roadmap** — `low_future_enterprise_rpcs.md` with proto definitions, intended use cases, and backing code for each future RPC
+
+
+# ==========================================================================
+# FILE: docs/plans/shield/low_future_enterprise_rpcs.md
+# ==========================================================================
+
+# Shield — Future Enterprise RPCs
+
+**Initiative**: `services/shield/`
+**Priority**: Low
+**Status**: 📋 Roadmap
+**Date**: 2026-04-17
+
+## Context
+
+Shield's `shield.proto` defines 6 RPCs that have no production implementation. They were added as proto stubs during initial service scaffolding. The proto definitions are **retained** (proto stability rule: append-only, never delete) but the Python stub implementations have been removed — gRPC auto-returns `UNIMPLEMENTED` for any caller.
+
+This plan documents their intended future use cases.
+
+## RPC Catalog
+
+### EvaluatePolicy *(Planned — Platform Tool)*
+
+**Proto definition** (shield.proto:21-24):
+```protobuf
+rpc EvaluatePolicy(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+// Request: {token_id, permissions, tenant_id, operation, resource, context?: {...}}
+// Response: {allowed, reason, matched_policy, evaluation_ms}
+```
+
+**Planned usage**: Router platform tool `shield_evaluate_policy` (documented in `plans/router/done/high_graph_compiler.md:155`). Would allow LangGraph agents to request authorization decisions from Shield's `PolicyEngine` during graph execution.
+
+**Backing code**: `shield/policy.py` (PolicyEngine, BaseCondition), `shield/delegation.py` (DelegationChain).
+
+### CheckCompliance *(Planned — Platform Tool)*
+
+**Proto definition** (shield.proto:26-29):
+```protobuf
+rpc CheckCompliance(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+// Request: {standards?: ["soc2","gdpr","hipaa","pci_dss"]}
+// Response: {passed, score, findings: [...], summary}
+```
+
+**Planned usage**: Router platform tool `shield_check_compliance` (documented in `plans/router/done/high_graph_compiler.md:156`). Would run posture validation against compliance frameworks.
+
+**Backing code**: `shield/compliance.py` (SOC2, GDPR, HIPAA, PCI DSS framework stubs).
+
+### RecordAudit *(Future — Audit Trail)*
+
+**Proto definition** (shield.proto:31-34):
+```protobuf
+rpc RecordAudit(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+// Request: {event_type, description, actor?, tenant?, metadata?: {...}}
+// Response: {recorded: true, event_id}
+```
+
+**Intended usage**: Centralized audit event recording from any service. Would write to `shield/audit.py` (AuditTrail, JSON-lines events).
+
+**Backing code**: `shield/audit.py` exists but is not wired to the RPC.
+
+### MintToken *(Future — Centralized Minting)*
+
+**Proto definition** (shield.proto:36-39):
+```protobuf
+rpc MintToken(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+// Request: {permissions: [...], tenant_ids?: [...], ttl_s, user_ctx?: {...}}
+// Response: {token_id, permissions, allowed_tenants, exp_unix, revocation_id}
+```
+
+**Current reality**: Token minting is fully local via `contextunity.core.tokens.TokenBuilder.mint_root()`. No service calls Shield for minting.
+
+**Future use case**: Enterprise centralized token authority — Shield as the single minting point with policy-based permission grants and audit logging. Would eliminate the need for per-service `CU_PROJECT_SECRET`.
+
+### VerifyToken *(Superseded — Local Verification)*
+
+**Proto definition** (shield.proto:41-44):
+```protobuf
+rpc VerifyToken(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+// Request: {token_id, required_permission, tenant_id?}
+// Response: {valid, reason?}
+```
+
+**Current reality**: Token verification is 100% local. Every service runs `verify_token_string()` from `contextunity.core.token_utils` using the signing backend. Public keys are distributed via Redis. **Zero callers** in the codebase use this RPC.
+
+**Future use case**: Enterprise centralized validation with revocation list checking + real-time audit. Only needed if local verification proves insufficient (e.g., instant revocation propagation < Redis poll interval).
+
+### RevokeToken *(Future — Centralized Revocation)*
+
+**Proto definition** (shield.proto:46-49):
+```protobuf
+rpc RevokeToken(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+// Request: {revocation_id}
+// Response: {revoked: true}
+```
+
+**Backing code**: `shield/revocation.py` (RevocationStore with Redis O(1) lookup) exists but is not wired to the RPC.
+
+**Future use case**: Remote revocation API — allow any authorized service to immediately revoke a token via gRPC instead of directly writing to Redis.
+
+## Implementation Priority
+
+When Enterprise features are needed:
+1. `EvaluatePolicy` + `CheckCompliance` — highest priority (already planned as platform tools)
+2. `RecordAudit` — moderate (audit trail infra exists)
+3. `RevokeToken` — moderate (RevocationStore exists, just needs wiring)
+4. `MintToken` — low (local minting works fine)
+5. `VerifyToken` — lowest (local verification is architecturally superior for latency)
 
 
 # ==========================================================================
@@ -11517,6 +10723,7 @@ New total: **12 MCP tools** (7 existing + 5 new)
 - [ ] 1.4 Add **tenant picker dropdown** to dashboard header (SuperAdmin only)
 - [ ] 1.5 Wire `request.context_token` into all dashboard views
 - [ ] 1.6 Tests: tenant isolation (user A can't see user B data)
+- [ ] 1.7 **Graph topology dashboard**: display compiled graph topology from stored manifest metadata. Expose via Admin gRPC. *(Moved from [Graph Compiler 5.13](../router/high_graph_compiler.md))*
 - Files: `models.py`, `middleware/token_middleware.py`, `data/brain_db.py`, `views/*.py`
 - Risk: **High** — must not break existing admin access
 - Depends on: `token-enforcement-plan.md` Phase 1

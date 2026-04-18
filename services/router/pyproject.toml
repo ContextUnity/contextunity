@@ -82,7 +82,7 @@ integrations = [
     "google-auth>=2.25.0,<3.0.0",
     "google-auth-oauthlib>=1.2.0,<2.0.0",
 ]
-# Ingestion capabilities moved to cu.brain
+# Ingestion capabilities moved to contextunity.brain
 # Observability
 observability = [
     "langfuse>=2.0.0",

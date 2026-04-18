@@ -84,19 +84,23 @@ class TestProtoCompilationAll:
             assert hasattr(servicer, rpc), f"WorkerService missing RPC: {rpc}"
 
     def test_shield_proto_rpcs(self):
-        """shield.proto: ShieldService with 8 RPCs."""
+        """shield.proto: ShieldService production RPCs."""
         from contextunity.core import shield_pb2_grpc
 
         servicer = shield_pb2_grpc.ShieldServiceServicer()
         expected = [
             "Scan",
-            "EvaluatePolicy",
-            "CheckCompliance",
-            "RecordAudit",
-            "MintToken",
-            "VerifyToken",
-            "RevokeToken",
             "GetStats",
+            "GetSecret",
+            "PutSecret",
+            "ListSecrets",
+            "RotateSecret",
+            "Encrypt",
+            "Decrypt",
+            "SyncProjectPolicy",
+            "IssueSessionToken",
+            "GetProjectPublicKey",
+            "RotateProjectKey",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"ShieldService missing RPC: {rpc}"
@@ -814,16 +818,18 @@ class TestRouterPayloadContract:
         assert payload.allowed_tools == []
         assert payload.denied_tools == []
 
-    def test_execute_dispatcher_ignores_tenant_id(self):
-        """Sending tenant_id in payload should be silently ignored (not raise)."""
+    def test_execute_dispatcher_rejects_tenant_id(self):
+        """Sending tenant_id in payload must be rejected (extra='forbid')."""
+        from pydantic import ValidationError
+
         from contextunity.router.service.payloads import ExecuteDispatcherPayload
 
-        # Legacy callers may still send tenant_id — it must be silently dropped
-        _payload = ExecuteDispatcherPayload(
-            tenant_id="should_be_ignored",
-            messages=[{"role": "user", "content": "hello"}],
-        )
-        assert "tenant_id" not in ExecuteDispatcherPayload.model_fields
+        # extra='forbid' rejects unknown fields — defense-in-depth
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            ExecuteDispatcherPayload(
+                tenant_id="should_be_rejected",
+                messages=[{"role": "user", "content": "hello"}],
+            )
 
     def test_execute_dispatcher_validates_max_iterations(self):
         """max_iterations must be 1-50."""
@@ -1126,3 +1132,209 @@ class TestTokenSPOTContract:
 
         token = ContextToken(token_id="admin", allowed_tenants=())
         assert token.can_access_tenant("any_tenant") is True
+
+
+# ============================================================================
+# Manifest v1alpha3: Graph id auto-population
+# ============================================================================
+
+
+class TestManifestV1Alpha3:
+    """Manifest v1alpha3 contract tests.
+
+    Phase 1.4 manifest cleanup:
+    - graph `id` is auto-set from map key if omitted
+    - explicit `id` that matches key is accepted (backward compat)
+    - explicit `id` that conflicts with key raises ConfigurationError
+    - apiVersion: contextunity/v1alpha3 is accepted
+    """
+
+    def test_graph_entry_id_auto_populated_from_key_when_omitted(self):
+        """GraphEntry with no id should have id auto-set to the map key during registration."""
+
+        from contextunity.router.service.payloads import GraphEntry
+
+        # GraphEntry without id
+        entry = GraphEntry(template="retrieval_augmented")
+        assert entry.id is None  # Not yet populated — happens at registration time
+
+        # Simulate registration normalizing the id from key
+        normalized = entry.model_copy(update={"id": "my-graph"})
+        assert normalized.id == "my-graph"
+
+    def test_graph_entry_validates_id_matches_key(self):
+        """Registration must reject a GraphEntry where explicit id ≠ map key."""
+        from contextunity.core.exceptions import ConfigurationError
+
+        # This test verifies the REGISTRATION logic, not just the Pydantic model.
+        # We'll test via the registration helper directly.
+        from contextunity.router.service.mixins.registration import _validate_graph_id_consistency
+
+        # id matches key → no exception
+        _validate_graph_id_consistency(graph_key="my-graph", entry_id="my-graph")
+
+        # id is None → no exception (auto-populate case)
+        _validate_graph_id_consistency(graph_key="my-graph", entry_id=None)
+
+        # id conflicts with key → ConfigurationError
+        with pytest.raises(ConfigurationError, match="does not match"):
+            _validate_graph_id_consistency(graph_key="my-graph", entry_id="other-name")
+
+    def test_manifest_v1alpha3_apiversion_accepted(self):
+        """Manifest with apiVersion: contextunity/v1alpha3 must parse successfully."""
+        from contextunity.core.manifest.models import ContextUnityProject
+
+        manifest_data = {
+            "apiVersion": "contextunity/v1alpha3",
+            "kind": "ContextUnityProject",
+            "project": {"id": "test", "name": "Test", "tenant": "test"},
+            "services": {"router": {"enabled": True}},
+            "router": {
+                "graph": {"main": {"template": "retrieval_augmented"}},
+                "policy": {"ai_model_policy": {"default_ai_model": "vertex/gemini-2.5-flash"}},
+            },
+        }
+        project = ContextUnityProject.model_validate(manifest_data)
+        assert project.apiVersion == "contextunity/v1alpha3"
+
+    def test_manifest_v1alpha3_graph_id_auto_resolved_from_key(self):
+        """RouterGraph id field should be auto-set to map key via model_validator."""
+        from contextunity.core.manifest.models import RouterGraph
+
+        # No id provided
+        graph = RouterGraph(template="retrieval_augmented")
+        # After populate_id_from_key validator (to be added), id stays None at model level
+        # The key-based auto-id is done at RouterSection level or at registration
+        assert graph.id is None  # bare model has no key context — no validator needed here
+
+    def test_router_section_auto_sets_graph_ids_from_keys(self):
+        """RouterSection must auto-populate RouterGraph.id from the dict key when id is None."""
+        from contextunity.core.manifest.models import RouterSection
+
+        section = RouterSection.model_validate(
+            {
+                "graph": {
+                    "rag-graph": {"template": "retrieval_augmented"},
+                    "sql-graph": {"template": "sql_analytics"},
+                },
+                "policy": {"ai_model_policy": {"default_ai_model": "vertex/gemini-2.5-flash"}},
+            }
+        )
+        # After v1alpha3: each graph's id auto-set from its key
+        assert section.graph["rag-graph"].id == "rag-graph"
+        assert section.graph["sql-graph"].id == "sql-graph"
+
+
+# ============================================================================
+# Manifest v1alpha3: RouterGraph federated_tools field (5d.13)
+# ============================================================================
+
+
+class TestRouterGraphFederatedTools:
+    """RouterGraph must support federated_tools in the manifest model.
+
+    5d.13: Commerce manifest needs rlm_bulk_matcher graph entry with
+    scoped federated_tools. The RouterGraph Pydantic model must accept
+    this field — currently it has extra='forbid' and no federated_tools field,
+    causing validation to fail.
+    """
+
+    def test_router_graph_accepts_federated_tools_field(self):
+        """RouterGraph.model_validate() must NOT raise when federated_tools is present.
+
+        Currently raises: 'Extra inputs are not permitted' due to extra='forbid'.
+        Fix: add federated_tools field to RouterGraph in models.py.
+        """
+        from contextunity.core.manifest.models import RouterGraph
+
+        graph = RouterGraph.model_validate(
+            {
+                "template": "yaml:rlm_bulk_matcher",
+                "router_callbacks": ["rlm_process", "run_brand_matching_loop"],
+                "federated_tools": {
+                    "run_brand_matching_loop": {
+                        "handler": "contextunity.commerce.modules.matcher.rlm_bulk.handlers.run_brand_matching_loop"
+                    },
+                },
+            }
+        )
+        assert graph.federated_tools is not None
+        assert "run_brand_matching_loop" in graph.federated_tools
+
+    def test_router_graph_federated_tools_handler_preserved(self):
+        """federated_tools handler strings must be preserved exactly as declared."""
+        from contextunity.core.manifest.models import RouterGraph
+
+        graph = RouterGraph.model_validate(
+            {
+                "template": "yaml:rlm_bulk_matcher",
+                "federated_tools": {
+                    "export_matcher_brands": {"handler": "commerce.matcher.export_brands"},
+                    "run_brand_matching_loop": {"handler": "commerce.matcher.brand_loop"},
+                },
+            }
+        )
+        assert (
+            graph.federated_tools["export_matcher_brands"].handler
+            == "commerce.matcher.export_brands"
+        )
+        assert (
+            graph.federated_tools["run_brand_matching_loop"].handler
+            == "commerce.matcher.brand_loop"
+        )
+
+    def test_router_graph_federated_tools_defaults_to_empty(self):
+        """RouterGraph without federated_tools should default to empty dict (not None)."""
+        from contextunity.core.manifest.models import RouterGraph
+
+        graph = RouterGraph(template="yaml:retrieval_augmented")
+        # Must be a dict (empty), not None — consistent with GraphEntry schema
+        assert graph.federated_tools is not None
+        assert isinstance(graph.federated_tools, dict)
+        assert len(graph.federated_tools) == 0
+
+    def test_commerce_manifest_file_parses_without_errors(self):
+        """The actual commerce contextunity.project.yaml must parse via ContextUnityProject.
+
+        This is an end-to-end manifest validation test. If RouterGraph.federated_tools
+        is missing, this will fail with 'Extra inputs are not permitted'.
+        """
+        import os
+
+        import yaml
+        from contextunity.core.manifest.models import ContextUnityProject
+
+        manifest_path = os.path.join(
+            os.path.dirname(__file__),
+            "../../../../../../../../extensions/commerce/contextunity.project.yaml",
+        )
+        manifest_path = os.path.normpath(manifest_path)
+
+        # Skip if file not accessible from test location — integration concern
+        if not os.path.exists(manifest_path):
+            pytest.skip(f"Commerce manifest not found at: {manifest_path}")
+
+        with open(manifest_path) as f:
+            data = yaml.safe_load(f)
+
+        # Must not raise — previously failed with 'Extra inputs are not permitted'
+        project = ContextUnityProject.model_validate(data)
+        assert project.project.id == "commerce"
+
+        # rlm_bulk_matcher graph must be present and correct
+        rlm = project.router.graph.get("rlm_bulk_matcher")
+        assert rlm is not None, "rlm_bulk_matcher graph must be in router.graph"
+        assert rlm.template == "yaml:rlm_bulk_matcher"
+        assert "run_brand_matching_loop" in (rlm.federated_tools or {})
+
+    def test_router_graph_router_callbacks_preserved(self):
+        """router_callbacks list must survive round-trip through RouterGraph model."""
+        from contextunity.core.manifest.models import RouterGraph
+
+        graph = RouterGraph.model_validate(
+            {
+                "template": "yaml:rlm_bulk_matcher",
+                "router_callbacks": ["rlm_process", "run_brand_matching_loop"],
+            }
+        )
+        assert graph.router_callbacks == ["rlm_process", "run_brand_matching_loop"]

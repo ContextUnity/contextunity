@@ -46,6 +46,7 @@ class TestRPCPermissionMap:
             "StreamAgent",
             "ExecuteDispatcher",
             "StreamDispatcher",
+            "ExecuteNode",
             "RegisterManifest",
             "ToolExecutorStream",
         }

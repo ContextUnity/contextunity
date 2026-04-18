@@ -1,63 +1,110 @@
 ---
 title: Tool System
-description: LLM function calling tools and bi-directional tool execution streams.
+description: Platform tools, bi-directional tool execution, and the federated tool registry.
 ---
 
-ContextRouter exposes tools for LLM function calling. Tools allow agents to interact with Brain (search), Commerce (products), databases, and external services.
+ContextRouter's tool system is built on two complementary patterns: **platform tools** for internal LLM capabilities, and **federated tools** for secure bi-directional execution on consumer projects.
 
-## Built-in Tools
+## Platform Tools
 
-| Tool | Module | Description |
-|------|--------|-------------|
-| Brain Search | `modules/tools/` | Query Brain knowledge store |
-| Commerce Products | `modules/tools/` | Search/update product catalog |
-| Web Connector | `modules/connectors/web.py` | Web search via Google CSE |
-| RSS Connector | `modules/connectors/rss.py` | RSS feed ingestion |
-| File Connector | `modules/connectors/file.py` | Local file reading |
-| API Connector | `modules/connectors/api.py` | Generic HTTP API calls |
+Platform tools are atomic, domain-agnostic LLM capabilities registered in the `PlatformToolRegistry`. They are the building blocks that YAML graph templates compose into pipelines.
 
-## ToolExecutorStream (Bi-Directional Binding)
+Each platform tool:
+- Has a **Pydantic config schema** (`frozen=True`, `extra="forbid"`)
+- Requires **`router:execute` token scope**
+- Wraps exceptions in **`PlatformServiceError`**
+- Has **zero domain imports** — pure LLM capability
 
-In typical LLM applications, the orchestrator (Router) needs direct access to databases or APIs to execute tools. This creates a massive security liability, as the central Mind would need the passwords for every connected project (the Confused Deputy problem).
+### Registry Architecture
 
-To solve this, ContextRouter introduced the **Bi-Directional Tool Binding** via the `ToolExecutorStream`.
-External projects connect to the Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `sql_query`, the Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes the query securely inside its own VPC, and streams the result back up to the LLM.
-
-*See also: [ContextUnity Security Scope](../../core/security-scope/)*
-
-![router-tools](../../../assets/diagrams/router-tools.svg)
-
-### Client-Side Implementation
+All 29 platform tool bindings are registered at startup via `register_all_platform_tools()`:
 
 ```python
-from contextunity.core import ContextUnit, create_channel_sync, contextunit_pb2
-from contextunity.core import router_pb2_grpc
-
-async def tool_executor():
-    channel = create_channel_sync("router:50052")
-    stub = router_pb2_grpc.RouterServiceStub(channel)
-
-    async for message_pb in stub.ToolExecutorStream(request_stream()):
-        message = ContextUnit.from_protobuf(message_pb)
-        # Execute tool locally
-        tool_name = message.payload.get("tool_name")
-        if tool_name == "sql_query":
-            result = await run_sql(message.payload["arguments"]["query"])
-            response = ContextUnit(
-                payload={"result": result, "tool_call_id": message.payload["tool_call_id"]},
-            )
-            yield response.to_protobuf(contextunit_pb2)
+# cortex/graphs/compiler/platform_tools/__init__.py
+def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
+    """Wire all platform tool modules into the registry."""
+    register_rag_tools(registry)          # 8 RAG pipeline tools
+    register_sql_tools(registry)          # 4 SQL analytics tools
+    register_router_content_tools(registry)  # 7 universal content tools
+    register_rlm_tools(registry)          # 1 RLM processing tool
+    register_language_tools(registry)     # 1 grammar/spelling tool
+    register_brain_tools(registry)        # 3 Brain integration tools
+    register_shield_tools(registry)       # 1 Shield scanning tool
+    register_worker_tools(registry)       # 2 Worker workflow tools
+    register_zero_tools(registry)         # 1 Zero privacy tool
 ```
 
-## Tool Registration
+### Tool Categories
 
-Tools are registered via the `ToolFactory`:
+See [Graph Compiler — Platform Tools](/router/graph-compiler/#platform-tools) for the complete binding reference.
+
+## Federated Tools (Bi-Directional Execution)
+
+In typical LLM applications, the orchestrator needs direct access to databases or APIs to execute tools. This creates a massive security liability — the central Mind would need credentials for every connected project (the Confused Deputy problem).
+
+ContextRouter solves this with **Bi-Directional Tool Binding** via the `ToolExecutorStream`. External projects connect to Router which acts purely as a "Cognition Provider". When the LLM decides to run a tool like `export_products`, Router does *not* execute it. Instead, it streams the tool request back down the persistent connection to the client project. The client executes locally inside its own VPC, and streams the result back up to the LLM.
+
+*See also: [ContextUnity Security Scope](/core/security-scope/), [BiDi Execution](/router/bidi-execution/)*
+
+### How it works
+
+```
+Consumer Project                    Router (Cognition Provider)
+     │                                    │
+     │  RegisterManifest(yaml)           │
+     │  ──────────────────────────────▶  │  Compile graphs + validate tools
+     │                                    │
+     │  ToolExecutorStream()             │
+     │  ◀─────────────────────────────── │  Graph node needs federated tool
+     │                                    │
+     │  Execute locally (own DB/API)     │
+     │  ──────────────────────────────▶  │  Return result to graph
+     │                                    │
+```
+
+### Declaring Federated Tools in Manifest
+
+Consumer projects declare federated tools per-graph in `contextunity.project.yaml`:
+
+```yaml
+router:
+  graph:
+    gardener:
+      template: "yaml:gardener"
+      federated_tools:
+        export_products_for_normalization:
+          handler: "contextunity.commerce.mcp.tools.gardener.export_products_for_normalization"
+        run_deterministic_pass:
+          handler: "contextunity.commerce.mcp.tools.gardener.run_deterministic_pass"
+```
+
+**Tool isolation**: Federated tools declared in the `gardener` graph are NOT available in the `enricher` graph. Each graph's security boundary is self-contained.
+
+### Implementing a Federated Tool
 
 ```python
-from contextunity.router.service.tool_factory import ToolFactory
+from contextunity.core.sdk.tools import federated_tool
 
-factory = ToolFactory(config)
-tools = factory.build_tools(agent_config)
+@federated_tool("export_products_for_normalization")
+async def export_products_for_normalization(state: dict) -> dict:
+    """Export products from the consumer's catalogue for normalisation."""
+    products = await fetch_products_from_local_db(state.get("filters", {}))
+    return {"products": products}
 ```
 
-The factory reads agent configuration to determine which tools are available for each agent, enforcing the principle of least privilege.
+The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At `RegisterManifest` time, Router validates that every `type: federated` node in the template has a matching declared handler.
+
+## Tool Registration Flow
+
+```
+1. Consumer sends RegisterManifest(yaml) via gRPC
+2. Router parses manifest → loads template → validates:
+   a. All federated tool_bindings have declared handlers ✓
+   b. All platform tool_bindings exist in PlatformToolRegistry ✓
+   c. DAG is valid (no cycles, no phantom nodes) ✓
+3. Graph compiled and cached by (tenant_id, graph_name)
+4. Consumer opens ToolExecutorStream() — persistent BiDi connection
+5. On ExecuteAgent(graph="gardener"):
+   - Platform nodes execute locally in Router
+   - Federated nodes stream requests to consumer via BiDi
+```

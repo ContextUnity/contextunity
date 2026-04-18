@@ -1,36 +1,18 @@
 wing: contextunity
 rooms:
+- name: backend
+  description: Files from services/
 - name: documentation
   description: Files from docs/
-- name: plans
-  description: Files from plans/
-- name: rules
-  description: Files from rules/
 - name: testing
   description: Files from tests/
 - name: configuration
   description: Files from infrastructure/
 - name: scripts
   description: Files from scripts/
+- name: extensions
+  description: Files from extensions/
 - name: packages
   description: Files from packages/
 - name: general
   description: Files that don't fit other rooms
-- name: contextunity.router
-  description: Files from services/router
-- name: contextunity.brain
-  description: Files from services/brain
-- name: contextunity.worker
-  description: Files from services/worker
-- name: contextunity.shield
-  description: Files from services/shield
-- name: contextunity.zero
-  description: Files from services/zero
-- name: contextunity.spatial
-  description: Files from services/spatial
-- name: contextunity.workshop
-  description: Files from services/workshop
-- name: contextunity.view
-  description: Files from services/view
-- name: contextunity.commerce
-  description: Files from packages/commerce

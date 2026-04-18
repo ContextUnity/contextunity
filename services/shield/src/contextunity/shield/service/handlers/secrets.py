@@ -7,9 +7,14 @@ Secret values are NEVER logged.
 
 from __future__ import annotations
 
+import re
+
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.logging import safe_log_value
 from contextunity.shield.secrets.backend import SecretBackend
+
+PATH_VALIDATION_PATTERN = re.compile(r"^[a-zA-Z0-9/_.-]+$")
 
 logger = get_contextunit_logger(__name__)
 
@@ -29,6 +34,13 @@ class SecretsHandler:
         if not path:
             request.payload = {"error": "validation", "message": "Missing 'path'"}
             return request
+
+        if ".." in path:
+            raise SecurityError(code="validation_failed", message="Invalid path: traversal detected.")
+        if not PATH_VALIDATION_PATTERN.match(path):
+            raise SecurityError(code="validation_failed", message="Invalid characters in path.")
+        if len([p for p in path.split("/") if p]) > 4:
+            raise SecurityError(code="validation_failed", message="Path depth exceeds maximum allowed depth.")
 
         logger.info("GetSecret path=%s tenant=%s", path, tenant_id)
 

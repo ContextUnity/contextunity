@@ -165,6 +165,44 @@ class RouterClient:
         response = ContextUnit.from_protobuf(response_pb)
         return dict(response.payload)
 
+    async def execute_node(
+        self,
+        graph_name: str,
+        node_name: str,
+        state: dict[str, Any],
+        tenant_id: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Execute a specific graph node via Router.
+
+        Args:
+            graph_name: Name of the compiled graph (e.g., "rlm_bulk_matcher").
+            node_name: Node to execute (must be in router_callbacks).
+            state: State dictionary to pass to the node.
+            tenant_id: Tenant identifier.
+            metadata: Additional metadata.
+
+        Returns:
+            Updated state dict after node execution.
+        """
+        input_payload = {
+            "graph_name": graph_name,
+            "node_name": node_name,
+            "state": state,
+        }
+        if tenant_id:
+            input_payload["tenant_id"] = tenant_id
+
+        unit = ContextUnit(
+            payload=input_payload,
+            provenance=["sdk:router_client:execute_node"],
+        )
+        req = unit.to_protobuf(contextunit_pb2)
+        grpc_metadata = self._get_metadata(metadata)
+        response_pb = await self._stub.ExecuteNode(req, metadata=grpc_metadata)
+        response = ContextUnit.from_protobuf(response_pb)
+        return dict(response.payload)
+
     async def execute_agent(
         self,
         graph_name: str,
@@ -357,6 +395,43 @@ class SyncRouterClient:
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
         response_pb = self._stub.ExecuteAgent(req, metadata=grpc_metadata, timeout=120)
+        wall_ms = (time.monotonic() - t0) * 1000
+
+        response = ContextUnit.from_protobuf(response_pb)
+        res = dict(response.payload)
+        metrics = response.metrics
+        if metrics and not metrics.latency_ms:
+            metrics.latency_ms = int(wall_ms)
+
+        return res, metrics
+
+    def execute_node(
+        self,
+        graph_name: str,
+        node_name: str,
+        state: dict[str, Any],
+        tenant_id: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], Any]:
+        """Execute a specific graph node synchronously. Returns (state, metrics)."""
+        import time
+
+        input_payload = {
+            "graph_name": graph_name,
+            "node_name": node_name,
+            "state": state,
+        }
+        if tenant_id:
+            input_payload["tenant_id"] = tenant_id
+
+        unit = ContextUnit(
+            payload=input_payload,
+            provenance=["sdk:sync_router_client:execute_node"],
+        )
+        req = unit.to_protobuf(contextunit_pb2)
+        grpc_metadata = self._get_metadata(metadata)
+        t0 = time.monotonic()
+        response_pb = self._stub.ExecuteNode(req, metadata=grpc_metadata, timeout=120)
         wall_ms = (time.monotonic() - t0) * 1000
 
         response = ContextUnit.from_protobuf(response_pb)

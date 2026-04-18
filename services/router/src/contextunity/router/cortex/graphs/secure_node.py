@@ -7,7 +7,9 @@ from typing import Any, Callable, TypeVar
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.tokens import TokenBuilder
+from langchain_core.callbacks import dispatch_custom_event
 
+from contextunity.router.cortex.events import BrainEvent
 from contextunity.router.cortex.runtime_context import (
     get_current_access_token,
     reset_current_access_token,
@@ -222,7 +224,21 @@ def make_secure_node(
             _check_prompt_integrity(state)
 
             try:
-                return await node_func(state, *args, **kwargs)
+                dispatch_custom_event(
+                    "brain_event", {"event": BrainEvent(type="node_start", node=node_name)}
+                )
+            except RuntimeError:
+                pass
+
+            try:
+                result = await node_func(state, *args, **kwargs)
+                try:
+                    dispatch_custom_event(
+                        "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}
+                    )
+                except RuntimeError:
+                    pass
+                return result
             finally:
                 reset_current_access_token(token_ref)
 
@@ -250,7 +266,21 @@ def make_secure_node(
         _check_prompt_integrity(state)
 
         try:
-            return node_func(state, *args, **kwargs)
+            dispatch_custom_event(
+                "brain_event", {"event": BrainEvent(type="node_start", node=node_name)}
+            )
+        except RuntimeError:
+            pass
+
+        try:
+            result = node_func(state, *args, **kwargs)
+            try:
+                dispatch_custom_event(
+                    "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}
+                )
+            except RuntimeError:
+                pass
+            return result
         finally:
             reset_current_access_token(token_ref)
 

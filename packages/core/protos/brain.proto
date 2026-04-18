@@ -98,6 +98,20 @@ service BrainService {
     rpc GetTaxonomy(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
 
     // =========================================
+    // Blackboard Operations (Flat Memory)
+    // =========================================
+
+    // Write arbitrary data to the blackboard, return UUID
+    // Request payload: {tenant_id, scope_path, content, metadata?, ttl_seconds?, created_by?}
+    // Response payload: {id, scope_path, created_at}
+    rpc WriteBlackboard(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+
+    // Read one or more records by UUID(s) — STRICTLY BATCHED
+    // Request payload: {ids: [UUID, ...]}
+    // Response payload: {records: [{id, content, metadata, scope_path, created_at}]}
+    rpc ReadBlackboard(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+
+    // =========================================
     // DuckDB Operations
     // =========================================
 

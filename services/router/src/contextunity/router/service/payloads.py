@@ -5,7 +5,7 @@ All payloads follow the ContextUnit protocol pattern.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,7 +17,7 @@ class MessagePayload(BaseModel):
     content: str = Field(..., description="Message content")
 
 
-class ExecuteDispatcherPayload(BaseModel):
+class ExecuteDispatcherPayload(BaseModel, extra="forbid"):
     """Payload for ExecuteDispatcher RPC.
 
     tenant_id is derived from the ContextToken (single point of truth).
@@ -89,7 +89,7 @@ class StreamDispatcherEventPayload(BaseModel):
     timestamp: str | None = Field(None, description="Event timestamp")
 
 
-class ExecuteAgentPayload(BaseModel):
+class ExecuteAgentPayload(BaseModel, extra="forbid"):
     """Payload for ExecuteAgent RPC.
 
     Execute a specific named graph/agent.
@@ -108,53 +108,154 @@ class ExecuteAgentPayload(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
 
 
-class ToolConfig(BaseModel):
+class ExecuteNodePayload(BaseModel, extra="forbid"):
+    """Payload for ExecuteNode RPC.
+
+    Execute a single isolated node within a compiled graph.
+    tenant_id is derived from ContextToken.
+
+    Request payload structure:
+    {
+        "graph_name": "retrieval_augmented",
+        "node_name": "router_generate",
+        "state": {"messages": [...]},
+        "config_overrides": {"configurable": {...}}
+    }
+    """
+
+    graph_name: str = Field(..., description="Compiled graph identifier")
+    node_name: str = Field(..., description="Node to execute within the graph")
+    state: dict[str, Any] = Field(..., description="Input state for the node")
+    config_overrides: dict[str, Any] = Field(
+        default_factory=dict, description="Optional per-call config"
+    )
+
+
+class ToolConfig(BaseModel, extra="forbid"):
     """Configuration for a project tool to register in Router.
 
     The ``config`` dict carries type-specific settings.
     For ``type="sql"``, expected keys:
         database_url, schema_description, read_only, max_rows, statement_timeout_ms
+
+    Security: ``extra='forbid'`` prevents payload injection via unexpected fields.
     """
 
-    name: str = Field(..., min_length=1, description="Unique tool name")
-    type: str = Field(..., description="Tool type: sql, search, custom")
-    description: str = Field(default="", description="Human-readable tool description")
+    name: str = Field(..., min_length=1, max_length=128, description="Unique tool name")
+    type: Literal["sql", "search", "custom"] = Field(..., description="Tool type")
+    description: str = Field(
+        default="", max_length=1024, description="Human-readable tool description"
+    )
     config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
 
 
-class GraphConfig(BaseModel):
+class FederatedToolBinding(BaseModel, extra="forbid"):
+    """Binding declaration for a federated BiDi tool."""
+
+    handler: str = Field(..., description="Project-side tool handler path or identifier")
+
+
+class GraphConfig(BaseModel, extra="forbid"):
     """Graph configuration for a project.
 
-    v1alpha runtime supports template graphs only: provide ``template`` + ``config``
-    to use a built-in graph builder in Router.
+    v1alpha runtime supports template graphs and custom manifests.
+    Use ``template='yaml:<name>'`` for YAML template routing or
+    ``template='custom'`` for dynamic graph manifests.
+
+    Security: ``extra='forbid'`` prevents payload injection.
     """
 
-    name: str = Field(..., min_length=1, description="Graph name (used as registry key)")
-    template: str = Field(..., description="Built-in template name OR 'custom' for dynamic graph.")
+    name: str = Field(
+        ..., min_length=1, max_length=128, description="Graph name (used as registry key)"
+    )
+    template: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
+    )
     config: dict[str, Any] = Field(
-        default_factory=dict, description="Template config (prompts, tool_bindings, etc.)"
+        default_factory=dict, description="Configuration injected to nodes matching their keys."
+    )
+    overrides: dict[str, dict[str, Any]] | None = Field(
+        None,
+        description="Per-node override map used natively for templates.",
+    )
+    federated_tools: dict[str, FederatedToolBinding] | None = Field(
+        None,
+        description="Scoped federated tool handlers bound to this graph.",
+    )
+    nodes: list[dict[str, Any]] | None = Field(
+        None, description="Declarative graph nodes (for template='custom')"
+    )
+    edges: list[dict[str, Any]] | None = Field(
+        None, description="Declarative graph edges (for template='custom')"
+    )
+
+
+class GraphEntry(BaseModel, extra="forbid"):
+    """Declarative definition of a graph execution context.
+
+    Used inside the multi-graph manifest (router.graph map).
+    """
+
+    id: str | None = Field(None, max_length=128, description="Graph ID from manifest")
+    template: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
+    )
+    overrides: dict[str, dict[str, Any]] | None = Field(
+        None,
+        description="Per-node override dict for yaml templates.",
+    )
+    federated_tools: dict[str, FederatedToolBinding] = Field(
+        default_factory=dict,
+        description="Scoped federated tool handlers specifically bound to this graph.",
+    )
+    config_ref: str | None = Field(
+        None,
+        max_length=256,
+        pattern=r"^[a-zA-Z0-9_/.\-]+$",
+        description="Reference to external config file",
+    )
+    config: dict[str, Any] = Field(
+        default_factory=dict, description="Configuration injected to nodes"
+    )
+    router_callbacks: list[str] | None = Field(
+        None, description="Nodes allowed to be called directly"
     )
     nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
     edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
 
 
-class RegisterManifestPayload(BaseModel):
+class RegisterManifestPayload(BaseModel, extra="forbid"):
     """Payload for RegisterManifest RPC.
 
     Expects a pre-compiled bundle from ArtifactGenerator (contextunity.core.manifest).
     Bundle is compiled project-side with secrets resolved from project's os.environ.
 
-    {
-        "bundle": {
-            "project_id": "my-project",
-            "tenant_id": "my-project",
-            "graph": {...},
-            "tools": [...],
-            "policy": {...},
-            "secrets": {"openai": "sk-..."}  // present when Shield unavailable
-        },
-        "hash": "a1b2c3d4..."
-    }
+    Security: ``extra='forbid'`` prevents payload injection.
+    ``bundle`` MUST NOT contain ``project_secret`` — secrets are resolved from env.
+
+    ::
+
+        {
+            "bundle": {
+                "project_id": "my-project",
+                "tenant_id": "my-project",
+                "default_graph": "main",
+                "graph": {
+                    "main": {"template": "yaml:retrieval_augmented"},
+                    "gardener": {"template": "yaml:gardener"}
+                },
+                "tools": [...],
+                "policy": {...},
+                "secrets": {"openai": "sk-..."}  // present when Shield unavailable
+            },
+            "hash": "a1b2c3d4..."
+        }
     """
 
     bundle: dict[str, Any] | None = Field(None, description="Pre-compiled registration bundle")
@@ -166,7 +267,11 @@ __all__ = [
     "ExecuteDispatcherPayload",
     "DispatcherResponsePayload",
     "StreamDispatcherEventPayload",
+    "ExecuteAgentPayload",
+    "ExecuteNodePayload",
     "ToolConfig",
     "GraphConfig",
+    "GraphEntry",
+    "FederatedToolBinding",
     "RegisterManifestPayload",
 ]
