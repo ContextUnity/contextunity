@@ -54,6 +54,24 @@ class ServicesSection(BaseModel):
 # -----------------------------------------------------------------------------
 
 
+class ToolkitOverride(BaseModel):
+    """Per-tool config override within a toolkit reference."""
+
+    model_config = ConfigDict(extra="forbid")
+    timeout: int | None = None
+    retries: int | None = None
+    retry_policy: Literal["exponential", "linear", "none"] | None = None
+
+
+class ToolkitRef(BaseModel):
+    """Reference to a FederatedToolkit class with optional overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=1, max_length=128)
+    exclude: list[str] | None = None
+    overrides: dict[str, ToolkitOverride] | None = None
+
+
 class RouterNode(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
@@ -115,6 +133,9 @@ class RouterGraph(BaseModel):
     edges: list[RouterEdge] | None = None
     config_ref: str | None = None
     config: dict | None = None
+    toolkits: list[str | ToolkitRef] | None = Field(
+        None, description="List of Toolkit class names attached to this graph"
+    )
     router_callbacks: list[str] | None = Field(
         None, description="List of nodes allowed to be executed externally via ExecuteNode RPC"
     )
@@ -229,6 +250,9 @@ class RouterPolicy(BaseModel):
 class RouterSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     default_graph: str | None = None
+    toolkits: list[str | ToolkitRef] | None = Field(
+        None, description="Global Toolkit class names attached to all graphs"
+    )
     graph: dict[str, RouterGraph]
     tools: list[RouterToolGroup | RouterTool] | None = None
     policy: RouterPolicy

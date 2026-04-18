@@ -3208,6 +3208,45 @@ Instead of passing sensitive credentials (like database DSNs) directly into the 
 - **Blast Radius Control**: Validation and execution happen natively within your process. If necessary, you can establish fallback read-only database connections or human-in-the-loop manual approval gates.
 - **Enterprise On-Premise**: Deploy lightweight local containers into strict corporate networks that open outbound gRPC streams to ContextRouter without fighting complex inbound firewall exceptions.
 
+## Federated Toolkits (v2)
+
+To manage growing numbers of federated tools cleanly, projects use **Federated Toolkits**, a class-based approach grouping state and logic under strict Pydantic execution bounds.
+
+Instead of writing dozens of standalone functions, toolkits provide modularity:
+
+```python
+from contextunity.core.sdk.toolkit import FederatedToolkit, tool
+import aiosqlite
+
+class DatabaseToolkit(FederatedToolkit, stateful=True):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.db = aiosqlite.connect("file.db")
+
+    @tool(timeout=120, retries=3)
+    async def run_query(self, query: str):
+        # self.ctx Contains the FederatedToolCallContext!
+        return await self.db.execute(query)
+```
+
+Toolkits are bound at configuration time in the consumer project's manifest (`contextunity.project.yaml`):
+
+```yaml
+router:
+  toolkits:
+    - name: GlobalDefaultsToolkit  # Applies to all graphs
+  graph:
+    commerce_pipeline:
+      toolkits:
+        - name: DatabaseToolkit
+          exclude: ["destructive_query"]
+          overrides:
+            run_query:
+              timeout: 600
+```
+
+ContextUnity SDK manages singleton sharing (when `stateful=True`), transparent context injection, runtime retries via the BiDi loop, and graph-specific inclusion parameters automatically.
+
 
 # ==========================================================================
 # FILE: docs/website/src/content/docs/router/configuration.md

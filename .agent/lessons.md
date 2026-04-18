@@ -169,3 +169,27 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Context**: After platform_tools modularization (22 files) and commerce dir deletion, 6 doc files still referenced `router.py`, `router_sql.py`, `services.py`, `cortex/graphs/commerce/`, `cu/router/`, and old manifest formats.
 - **Rule**: After any major refactoring, run `grep -rn` for old paths/filenames across `docs/website/`, `README.md`, and `AGENTS.md` before declaring done. Never trust existing docs — verify against `find`/`ls` first.
 - **Affected**: All `AGENTS.md`, `README.md`, and Astro site pages
+
+### [SECURITY] grpc.aio context.abort() does NOT stop execution
+- **Date**: 2026-04-18
+- **Context**: Calling `context.abort()` in a gRPC service method didn't prevent the next lines from executing.
+- **Root Cause**: In `grpc.aio`, `context.abort()` signals abortion but does not halt Python control flow in the current frame unless explicitly handled or awaited. Execution falls through.
+- **Rule**: ALWAYS add a `return` statement immediately after calling `context.abort(...)`.
+- **Affected**: gRPC service methods
+- **Skill**: `.agent/skills/code_quality/SKILL.md`
+
+### [ARCH] Pydantic Hardening Mandate (extra="forbid")
+- **Date**: 2026-04-18
+- **Context**: Newly created configuration models (`ToolConfig`, `ToolDefinition`) lacked `extra="forbid"`, which was flagged during later review.
+- **Root Cause**: Forgot to apply project-wide Pydantic standards outlined in `code_quality` skill.
+- **Rule**: All Pydantic models MUST include `model_config = ConfigDict(extra="forbid")` unless explicitly handling arbitrary dynamic attributes.
+- **Affected**: Pydantic BaseModel definitions
+- **Skill**: `.agent/skills/code_quality/SKILL.md`
+
+### [SECURITY] Top-level Imports and Semantic Exceptions
+- **Date**: 2026-04-18
+- **Context**: Security validator in `secrets.py` used `__import__("re")` inline and raised generic `ContextUnityError` for a path traversal attack.
+- **Root Cause**: Bypassing module-level imports hides dependencies from static analysis. Raising generic exceptions defeats semantic protocol mapping.
+- **Rule**: 1. Always use top-level `import re` and precompile regexes. 2. Always use a semantically accurate exception subclass (e.g., `SecurityError`).
+- **Affected**: All security validation logic
+- **Skill**: `.agent/skills/code_quality/SKILL.md`

@@ -395,10 +395,17 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 5. Add the parent directory to `[plugins].paths` in `settings.toml`
 6. Tests: use `reset_plugins()` to clean registry between tests
 
-### Adding a Tool
+### Adding a Core Router Tool
 1. Create tool function in `modules/tools/`
 2. Register via `@tool_registry.register`
 3. Ensure `SecureTool` wrapping with proper permissions
+
+### Adding a Federated Toolkit (External Projects)
+1. Subclass `FederatedToolkit` (`from contextunity.core.sdk.toolkit import FederatedToolkit`)
+2. Decorate async methods with `@tool(timeout=x, retries=y)`
+3. For singleton DB connections, use `class MyToolkit(FederatedToolkit, stateful=True):`
+4. Access BiDi runtime context inside methods via `self.ctx`
+5. Attach to `contextunity.project.yaml` via `router.toolkits` or `router.graph.<name>.toolkits`
 
 ## Agent Wrapper Contract
 - Node functions MUST return `dict` (partial state update)

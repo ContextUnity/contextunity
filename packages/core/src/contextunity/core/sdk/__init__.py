@@ -15,6 +15,7 @@ from .clients.brain import BrainClient
 from .contextunit import ContextUnit
 from .models import CotStep, SearchResult, SecurityScopes, UnitMetrics
 from .streaming import FederatedToolCallContext
+from .toolkit import FederatedToolkit, ToolConfig, ToolkitResolutionError, tool
 from .tools import ToolRegistry, federated_tool
 
 __all__ = [
@@ -36,4 +37,9 @@ __all__ = [
     # Tool decorator
     "federated_tool",
     "ToolRegistry",
+    # Toolkits
+    "FederatedToolkit",
+    "tool",
+    "ToolConfig",
+    "ToolkitResolutionError",
 ]

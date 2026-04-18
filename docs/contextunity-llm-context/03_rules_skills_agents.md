@@ -1668,6 +1668,27 @@ services/router/src/contextunity.router/
     └── commands/                  # CLI subcommands
 ```
 
+## Federated Toolkits (v2)
+
+Federated Toolkits (defined in `contextunity.core.sdk.toolkit`) are the foundational pattern for implementing external tools in client projects.
+
+### How they work:
+1. Projects create classes inheriting from `FederatedToolkit` and use the `@tool` decorator.
+2. `stateful=True` creates a singleton instantiation per session (e.g. reused DB connection).
+3. The context (`FederatedToolCallContext`) is bound dynamically via `self.ctx` on every invocation.
+4. Bound methods are resolved by `ContextRouter` over BiDi streams securely.
+
+**Configuration in Manifest (`contextunity.project.yaml`):**
+```yaml
+router:
+  toolkits:
+    - name: MyToolkit
+      exclude: ["unsafe_tool"]
+      overrides:
+        run_query:
+          timeout: 120
+```
+
 ## Model Registry (MANDATORY)
 
 All LLM usage in `cortex/graphs/` MUST go through `model_registry`:
@@ -4525,10 +4546,17 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 5. Add the parent directory to `[plugins].paths` in `settings.toml`
 6. Tests: use `reset_plugins()` to clean registry between tests
 
-### Adding a Tool
+### Adding a Core Router Tool
 1. Create tool function in `modules/tools/`
 2. Register via `@tool_registry.register`
 3. Ensure `SecureTool` wrapping with proper permissions
+
+### Adding a Federated Toolkit (External Projects)
+1. Subclass `FederatedToolkit` (`from contextunity.core.sdk.toolkit import FederatedToolkit`)
+2. Decorate async methods with `@tool(timeout=x, retries=y)`
+3. For singleton DB connections, use `class MyToolkit(FederatedToolkit, stateful=True):`
+4. Access BiDi runtime context inside methods via `self.ctx`
+5. Attach to `contextunity.project.yaml` via `router.toolkits` or `router.graph.<name>.toolkits`
 
 ## Agent Wrapper Contract
 - Node functions MUST return `dict` (partial state update)

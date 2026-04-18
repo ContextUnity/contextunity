@@ -115,6 +115,24 @@ All tools enforce `frozen=True` + `extra="forbid"` Pydantic configs and require 
 
 ---
 
+## Federated Toolkits
+
+Projects handle custom side-effects (e.g. database execution) by declaring `FederatedToolkit` classes in their SDK, which the Router invokes over a secure bidirectional gRPC stream. No credentials ever leave your infrastructure. 
+
+```yaml
+# In project's contextunity.project.yaml
+router:
+  toolkits:
+    - name: DatabaseToolkit
+  graph:
+    commerce_pipeline:
+      toolkits:
+        - name: ContentToolkit
+          exclude: ["destructive_tool"]
+```
+
+---
+
 ## Plugin System
 
 ContextRouter can be extended with **declarative YAML plugins** — self-contained directories that register custom tools, LLM providers, data connectors, or transformers without modifying core code.

@@ -115,6 +115,8 @@ def _register_and_start_impl(
 
         raise ConfigurationError(f"Manifest validation failed: {str(e)}") from e
 
+    _resolve_toolkits(manifest)
+
     try:
         config.validate_service_urls(manifest)
     except ValueError as e:
@@ -198,3 +200,81 @@ def _register_and_start_impl(
     else:
         _bootstrap_loop(*bootstrap_args)
         return None
+
+
+def _resolve_toolkits(manifest) -> None:
+    """Read toolkits from manifest and instantiate them, registering bound methods as tools."""
+    if not manifest.router:
+        return
+
+    from contextunity.core.manifest.models import ManifestFederatedToolBinding
+    from contextunity.core.sdk.toolkit import FederatedToolkit, ToolkitResolutionError
+    from contextunity.core.sdk.tools import ToolRegistry
+
+    # Collect global toolkit refs
+    global_refs = manifest.router.toolkits or []
+
+    for graph_key, graph in manifest.router.graph.items():
+        # Merge global and per-graph toolkits
+        graph_refs = global_refs + (graph.toolkits or [])
+        if not graph_refs:
+            continue
+
+        resolved_graph_tools = {}
+
+        for tk_ref_or_str in graph_refs:
+            # Normalize to ToolkitRef-like structure
+            if isinstance(tk_ref_or_str, str):
+                tk_name = tk_ref_or_str
+                exclude = set()
+                overrides = {}
+            else:
+                tk_name = tk_ref_or_str.name
+                exclude = set(tk_ref_or_str.exclude or [])
+                overrides = tk_ref_or_str.overrides or {}
+
+            try:
+                tk_class = FederatedToolkit.resolve(tk_name)
+            except ToolkitResolutionError as e:
+                # Fail-closed semantic
+                raise ToolkitResolutionError(
+                    f"Failed to resolve toolkit '{tk_name}' for graph '{graph_key}': {e}"
+                ) from e
+
+            # Discover all methods
+            discovered = tk_class.discover_tools()
+
+            for defn in discovered.values():
+                if defn.name in exclude:
+                    continue
+
+                # Prepare the flat global name
+                global_tool_name = defn.name
+
+                # Apply overrides natively to the definition if present
+                override = overrides.get(defn.name)
+                if override:
+                    # Update config fields
+                    cfg_update = override.model_dump(exclude_none=True)
+                    if cfg_update:
+                        defn.config = defn.config.model_copy(update=cfg_update)
+                        # We use a graph-specific name to store overridden variants to prevent global scope pollution
+                        global_tool_name = f"{defn.name}_{graph_key}"
+
+                resolved_graph_tools[defn.name] = global_tool_name
+
+                # Register in the global ToolRegistry using the (possibly graph-specific) name
+                try:
+                    # Inject configuration overrides dynamically to the execution
+                    # To strictly respect the override at execution time, we attach the modified config
+                    defn.fn._tool_config = defn.config
+                    ToolRegistry.register(global_tool_name, defn.fn)
+                    logger.debug("Registered federated tool '%s' from toolkit '%s'", global_tool_name, tk_name)
+                except ValueError:
+                    # If it's already registered globally, we can silently skip since the handler is reused
+                    pass
+
+        # Populate the manifest structure for the downstream Router registration bundle
+        for tool_name, handler_name in resolved_graph_tools.items():
+            binding = ManifestFederatedToolBinding(handler=f"auto:toolkit:{handler_name}")
+            graph.federated_tools[tool_name] = binding

@@ -15,6 +15,11 @@ Collects and compiles `.md` documentation files from the ContextUnity monorepo i
 ./scripts/collect-llm-context.sh
 ```
 
+2. **MANDATORY**: Run MemPalace sync to ensure any moved or deleted documentation files (e.g. plans moved to done) are properly updated in the vector datastore:
+```bash
+python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
+```
+
 ## Output
 
 - **Directory**: `docs/contextunity-llm-context/`
