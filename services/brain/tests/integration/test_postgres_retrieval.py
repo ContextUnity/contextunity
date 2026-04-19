@@ -8,8 +8,9 @@ from psycopg_pool import AsyncConnectionPool
 from contextunity.brain.storage.postgres.schema import build_schema_sql
 from contextunity.brain.storage.postgres.store import PostgresKnowledgeStore
 
+pytestmark = [pytest.mark.asyncio, pytest.mark.integration_live]
 
-@pytest.mark.asyncio
+
 async def test_postgres_hybrid_search_vector():
     dsn = os.getenv("POSTGRES_DSN")
     if not dsn:
@@ -56,7 +57,6 @@ async def test_postgres_hybrid_search_vector():
     assert results[0].node.id == "n1"
 
 
-@pytest.mark.asyncio
 async def test_postgres_poison_pill_embedding_dimension():
     dsn = os.getenv("POSTGRES_DSN")
     if not dsn:

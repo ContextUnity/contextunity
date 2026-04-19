@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import pytest
 from contextunity.core import LogLevel, SharedConfig, load_shared_config_from_env
+from contextunity.core.manifest.models import ContextUnityProject
+from contextunity.core.sdk.config import ProjectBootstrapConfig
 
 
 class TestSharedConfig:
@@ -21,6 +23,11 @@ class TestSharedConfig:
         assert config.otel_endpoint is None
         assert config.service_name is None
         assert config.service_version is None
+        assert config.router_url == "localhost:50050"
+        assert config.brain_url == "localhost:50051"
+        assert config.worker_url == "localhost:50052"
+        assert config.shield_url == "localhost:50054"
+        assert config.zero_url == "localhost:50055"
 
     def test_create_custom_config(self) -> None:
         """Test creating a SharedConfig with custom values."""
@@ -92,6 +99,9 @@ class TestLoadSharedConfigFromEnv:
         assert config.log_level == LogLevel.INFO
         assert config.redis_url is None
         assert config.otel_enabled is False
+        assert config.router_url == "localhost:50050"
+        assert config.brain_url == "localhost:50051"
+        assert config.worker_url == "localhost:50052"
 
     @patch.dict(
         os.environ,
@@ -129,3 +139,88 @@ class TestLoadSharedConfigFromEnv:
         """Test OTEL_ENABLED false values."""
         config = load_shared_config_from_env()
         assert config.otel_enabled is False
+
+
+class TestProjectBootstrapConfig:
+    """Contract tests for SDK bootstrap config helpers."""
+
+    @staticmethod
+    def _manifest_with_node_secrets() -> ContextUnityProject:
+        return ContextUnityProject.model_validate(
+            {
+                "apiVersion": "contextunity/v1alpha3",
+                "kind": "ContextUnityProject",
+                "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
+                "services": {"router": {"enabled": True}},
+                "router": {
+                    "default_graph": "demo",
+                    "graph": {
+                        "demo": {
+                            "template": "yaml:demo",
+                            "nodes": [
+                                {
+                                    "name": "planner",
+                                    "type": "llm",
+                                    "model": "openai/gpt-5-mini",
+                                    "model_secret_ref": "OPENAI_KEY",
+                                }
+                            ],
+                        }
+                    },
+                    "policy": {"ai_model_policy": {"default_ai_model": "openai/gpt-5-mini"}},
+                },
+            }
+        )
+
+    def test_resolve_secrets_uses_secure_node_path_contract(self, monkeypatch) -> None:
+        manifest = self._manifest_with_node_secrets()
+        monkeypatch.setenv("OPENAI_KEY", "secret-value")
+
+        secrets = ProjectBootstrapConfig().resolve_secrets(manifest)
+
+        assert secrets == {"planner/model_secret_ref": "secret-value"}
+
+    def test_resolve_secrets_warns_on_node_name_collision(self, monkeypatch, caplog) -> None:
+        manifest = ContextUnityProject.model_validate(
+            {
+                "apiVersion": "contextunity/v1alpha3",
+                "kind": "ContextUnityProject",
+                "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
+                "services": {"router": {"enabled": True}},
+                "router": {
+                    "default_graph": "g1",
+                    "graph": {
+                        "g1": {
+                            "template": "yaml:demo",
+                            "nodes": [
+                                {
+                                    "name": "planner",
+                                    "type": "llm",
+                                    "model": "openai/gpt-5-mini",
+                                    "model_secret_ref": "OPENAI_KEY_A",
+                                }
+                            ],
+                        },
+                        "g2": {
+                            "template": "yaml:demo",
+                            "nodes": [
+                                {
+                                    "name": "planner",
+                                    "type": "llm",
+                                    "model": "openai/gpt-5-mini",
+                                    "model_secret_ref": "OPENAI_KEY_B",
+                                }
+                            ],
+                        },
+                    },
+                    "policy": {"ai_model_policy": {"default_ai_model": "openai/gpt-5-mini"}},
+                },
+            }
+        )
+        monkeypatch.setenv("OPENAI_KEY_A", "secret-a")
+        monkeypatch.setenv("OPENAI_KEY_B", "secret-b")
+
+        secrets = ProjectBootstrapConfig().resolve_secrets(manifest)
+
+        assert secrets["planner/model_secret_ref"] == "secret-b"
+        assert "Per-node secret collision at planner/model_secret_ref" in caplog.text

@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.contract
+
 # Root of the monorepo
 MONOREPO_ROOT = Path(__file__).parent.parent
 SERVICES_DIR = MONOREPO_ROOT / "services"

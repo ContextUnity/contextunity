@@ -92,11 +92,6 @@ def test_brain_tool_registered(registry: PlatformToolRegistry, binding: str):
 
 _SHIELD_BINDINGS = [
     "shield_scan",
-    "shield_evaluate_policy",
-    "shield_check_compliance",
-    "shield_record_audit",
-    "shield_encrypt",
-    "shield_decrypt",
 ]
 
 

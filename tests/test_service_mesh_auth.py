@@ -28,6 +28,8 @@ from contextunity.core.security import ServicePermissionInterceptor
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import serialize_token
 
+pytestmark = pytest.mark.contract
+
 # ── Shared test signing backend ──────────────────────────────
 
 TEST_PROJECT_ID = "test-project"

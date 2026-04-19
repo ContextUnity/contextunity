@@ -161,6 +161,34 @@ class TestToolRegistryHandler:
         assert handler("tool_b", {}, _make_ctx("tool_b")) == {"tool": "b"}
 
 
+class TestToolRegistryExecute:
+    """Test async-safe ToolRegistry.execute()."""
+
+    @pytest.mark.asyncio
+    async def test_executes_sync_tool_inside_event_loop(self):
+        @federated_tool("sync_tool")
+        def sync_tool(value: int, *, ctx: FederatedToolCallContext) -> dict:
+            return {"value": value, "tenant": ctx.caller_tenant}
+
+        result = await ToolRegistry.execute("sync_tool", {"value": 3}, _make_ctx("sync_tool"))
+        assert result == {"value": 3, "tenant": "test-tenant"}
+
+    @pytest.mark.asyncio
+    async def test_executes_async_tool_inside_event_loop(self):
+        @federated_tool("async_tool")
+        async def async_tool(value: int) -> dict:
+            await asyncio.sleep(0)
+            return {"value": value}
+
+        result = await ToolRegistry.execute("async_tool", {"value": 5}, _make_ctx("async_tool"))
+        assert result == {"value": 5}
+
+    @pytest.mark.asyncio
+    async def test_execute_unknown_tool_raises(self):
+        with pytest.raises(ValueError, match="Unknown federated tool.*'missing_tool'"):
+            await ToolRegistry.execute("missing_tool", {}, _make_ctx("missing_tool"))
+
+
 class TestToolRegistryMeta:
     """Test registry metadata methods."""
 

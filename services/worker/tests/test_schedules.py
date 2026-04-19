@@ -44,27 +44,9 @@ class TestScheduleConfig:
 class TestDefaultSchedules:
     """Test DEFAULT_SCHEDULES configuration."""
 
-    def test_default_schedules_exist(self):
-        """Verify default schedules are defined."""
-        assert len(DEFAULT_SCHEDULES) >= 2
-
-    def test_harvester_schedule_exists(self):
-        """Verify harvester schedule is defined."""
-        harvester = next((s for s in DEFAULT_SCHEDULES if s.schedule_id == "harvester-daily"), None)
-        assert harvester is not None
-        assert harvester.workflow_name == "HarvestWorkflow"
-        assert harvester.task_queue == "harvest-tasks"
-
-    def test_gardener_schedule_exists(self):
-        """Verify gardener schedule is defined."""
-        gardener = next(
-            (s for s in DEFAULT_SCHEDULES if s.schedule_id == "gardener-every-5min"),
-            None,
-        )
-        assert gardener is not None
-        assert gardener.workflow_name == "GardenerWorkflow"
-        assert gardener.task_queue == "gardener-tasks"
-        assert gardener.cron == "*/5 * * * *"
+    def test_default_schedules_are_empty(self):
+        """Verify worker ships without domain-specific schedules."""
+        assert DEFAULT_SCHEDULES == []
 
     def test_all_schedules_have_valid_cron(self):
         """Verify all schedules have valid cron expressions."""

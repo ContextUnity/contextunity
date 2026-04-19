@@ -33,25 +33,23 @@ class TestShieldToolRegistration:
 
     def test_shield_evaluate_policy_registered(self):
         reg = self._registry()
-        assert reg.has("shield_evaluate_policy")
-        tool = reg.get("shield_evaluate_policy")
-        assert "shield:policy" in tool.required_scopes
+        assert not reg.has("shield_evaluate_policy")
 
     def test_shield_check_compliance_registered(self):
         reg = self._registry()
-        assert reg.has("shield_check_compliance")
+        assert not reg.has("shield_check_compliance")
 
     def test_shield_record_audit_registered(self):
         reg = self._registry()
-        assert reg.has("shield_record_audit")
+        assert not reg.has("shield_record_audit")
 
     def test_shield_encrypt_registered(self):
         reg = self._registry()
-        assert reg.has("shield_encrypt")
+        assert not reg.has("shield_encrypt")
 
     def test_shield_decrypt_registered(self):
         reg = self._registry()
-        assert reg.has("shield_decrypt")
+        assert not reg.has("shield_decrypt")
 
 
 # ── Zero Tools ──────────────────────────────────────────────────────

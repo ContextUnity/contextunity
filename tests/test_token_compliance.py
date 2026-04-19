@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.contract
+
 # Root of the monorepo
 MONOREPO_ROOT = Path(__file__).parent.parent
 SERVICES_DIR = MONOREPO_ROOT / "services"
@@ -459,10 +461,14 @@ class TestRPCPermissionMapCompleteness:
         """Brain RPC map must cover all RPCs the service actually implements."""
         pytest.importorskip("contextunity.brain")
         from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP
+        from contextunity.core import brain_pb2_grpc
 
         mapped_rpcs = set(RPC_PERMISSION_MAP.keys())
-        # The map must not be empty
-        assert len(mapped_rpcs) >= 10, f"Brain RPC_PERMISSION_MAP looks too small: {len(mapped_rpcs)} entries."
+        implemented_rpcs = self._get_proto_rpcs(brain_pb2_grpc.BrainServiceServicer())
+        missing = implemented_rpcs - mapped_rpcs
+        phantom = mapped_rpcs - implemented_rpcs
+        assert not missing, f"Brain RPCs missing from RPC_PERMISSION_MAP: {missing}"
+        assert not phantom, f"Brain RPC_PERMISSION_MAP has phantom RPCs: {phantom}"
         # Every mapped RPC must have a non-empty permission
         for rpc, perm in RPC_PERMISSION_MAP.items():
             assert perm, f"Brain RPC {rpc} has empty permission string"
@@ -479,6 +485,7 @@ class TestRPCPermissionMapCompleteness:
             "StreamDispatcher",
             "RegisterManifest",
             "ToolExecutorStream",
+            "ExecuteNode",
         }
         mapped = set(RPC_PERMISSION_MAP.keys())
         missing = expected - mapped
@@ -488,7 +495,7 @@ class TestRPCPermissionMapCompleteness:
         """Worker RPC map must cover all known Worker RPCs."""
         from contextunity.worker.interceptors import RPC_PERMISSION_MAP
 
-        expected = {"StartWorkflow", "GetTaskStatus", "ExecuteCode"}
+        expected = {"StartWorkflow", "GetTaskStatus", "ExecuteCode", "RegisterSchedules"}
         mapped = set(RPC_PERMISSION_MAP.keys())
         missing = expected - mapped
         assert not missing, f"Worker RPCs missing from RPC_PERMISSION_MAP: {missing}"

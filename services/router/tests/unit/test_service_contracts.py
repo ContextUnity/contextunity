@@ -40,14 +40,14 @@ class TestProtoCompilationAll:
         assert unit.unit_id == "test-1"
         assert hasattr(unit, "payload")
         assert hasattr(unit, "trace_id")
-        assert not hasattr(unit, "provenance")
+        assert hasattr(unit, "provenance")
         assert hasattr(unit, "chain_of_thought")
         assert hasattr(unit, "metrics")
         assert hasattr(unit, "security")
         assert hasattr(unit, "created_at")
 
     def test_brain_proto_rpcs(self):
-        """brain.proto: BrainService with 12 RPCs."""
+        """brain.proto: BrainService exposes the full knowledge/memory surface."""
         from contextunity.core import brain_pb2_grpc
 
         servicer = brain_pb2_grpc.BrainServiceServicer()
@@ -58,19 +58,36 @@ class TestProtoCompilationAll:
             "Upsert",
             "QueryMemory",
             "AddEpisode",
+            "GetRecentEpisodes",
             "UpsertFact",
+            "GetUserFacts",
+            "GetEpisodeStats",
+            "RetentionCleanup",
+            "LogTrace",
+            "GetTraces",
             "UpsertTaxonomy",
             "GetTaxonomy",
+            "WriteBlackboard",
+            "ReadBlackboard",
+            "MatchDuckDB",
         ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"BrainService missing RPC: {rpc}"
 
     def test_router_proto_rpcs(self):
-        """router.proto: RouterService with 4 RPCs."""
+        """router.proto: RouterService exposes execution, registration, and callbacks."""
         from contextunity.core import router_pb2_grpc
 
         servicer = router_pb2_grpc.RouterServiceServicer()
-        expected = ["ExecuteAgent", "StreamAgent", "ExecuteDispatcher", "StreamDispatcher"]
+        expected = [
+            "ExecuteAgent",
+            "StreamAgent",
+            "ExecuteDispatcher",
+            "StreamDispatcher",
+            "RegisterManifest",
+            "ToolExecutorStream",
+            "ExecuteNode",
+        ]
         for rpc in expected:
             assert hasattr(servicer, rpc), f"RouterService missing RPC: {rpc}"
 
@@ -174,6 +191,7 @@ class TestContextUnitProtobufRoundtrip:
 
         original = ContextUnit(
             payload={"tenant_id": "tenant_a", "query": "test", "count": 42},
+            provenance=["sdk:test", "router:test"],
             security=SecurityScopes(read=["sql:select"], write=["product:patch"]),
         )
 
@@ -181,6 +199,7 @@ class TestContextUnitProtobufRoundtrip:
         pb = original.to_protobuf(contextunit_pb2)
         assert pb.unit_id == str(original.unit_id)
         assert pb.payload["tenant_id"] == "tenant_a"
+        assert list(pb.provenance) == ["sdk:test", "router:test"]
         assert list(pb.security.read) == ["sql:select"]
         assert list(pb.security.write) == ["product:patch"]
 
@@ -188,6 +207,7 @@ class TestContextUnitProtobufRoundtrip:
         restored = ContextUnit.from_protobuf(pb)
         assert restored.unit_id == original.unit_id
         assert restored.payload["tenant_id"] == "tenant_a"
+        assert restored.provenance == ["sdk:test", "router:test"]
         assert restored.payload["count"] == 42
         assert restored.security.read == original.security.read
         assert restored.security.write == original.security.write
@@ -841,6 +861,23 @@ class TestRouterPayloadContract:
             ExecuteDispatcherPayload(messages=[], max_iterations=0)
         with pytest.raises(ValidationError):
             ExecuteDispatcherPayload(messages=[], max_iterations=100)
+
+    def test_message_payload_rejects_extra_fields(self):
+        """Nested dispatcher messages must reject unknown fields."""
+        from pydantic import ValidationError
+
+        from contextunity.router.service.payloads import ExecuteDispatcherPayload
+
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            ExecuteDispatcherPayload(
+                messages=[
+                    {
+                        "role": "user",
+                        "content": "hello",
+                        "tenant_id": "spoofed",
+                    }
+                ],
+            )
 
     def test_dispatcher_response_payload(self):
         """DispatcherResponsePayload must have messages, session_id, metadata."""

@@ -341,3 +341,130 @@ class TestServicePermissionInterceptor:
         details = _make_handler_call_details("/test.Service/Search", metadata)
         result = await interceptor.intercept_service(_continuation, details)
         assert result == "handler"
+
+    @pytest.mark.asyncio
+    async def test_unverified_x_context_token_is_ignored(self, monkeypatch):
+        """Dual-header flow must not trust x-context-token without verification."""
+        import base64
+        import json
+
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        def _make_wire_token(kid: str, payload: dict) -> str:
+            payload_b64 = base64.b64encode(json.dumps(payload).encode()).decode()
+            return f"{kid}.{payload_b64}.sig"
+
+        auth_token_str = _make_wire_token(
+            "test_proj:session-v1",
+            {
+                "token_id": "session-token",
+                "permissions": [Permissions.BRAIN_READ],
+                "allowed_tenants": ["tenant-a"],
+            },
+        )
+        forged_user_token = _make_wire_token(
+            "test_proj:hmac-v1",
+            {
+                "token_id": "forged-user",
+                "permissions": [Permissions.BRAIN_READ],
+                "allowed_tenants": ["tenant-a"],
+                "user_id": "attacker@example.com",
+            },
+        )
+
+        class _Backend:
+            def __init__(self, payload: dict):
+                self._payload = json.dumps(payload).encode()
+
+            def verify(self, token_str: str):
+                return self._payload
+
+        async def _build_backend(token_str: str):
+            if token_str == auth_token_str:
+                return _Backend(
+                    {
+                        "token_id": "session-token",
+                        "permissions": [Permissions.BRAIN_READ],
+                        "allowed_tenants": ["tenant-a"],
+                    }
+                )
+            return None
+
+        monkeypatch.setattr(interceptor, "_build_verifier_backend", _build_backend)
+
+        captured: dict[str, object] = {}
+
+        def _fake_from_token(token, token_str, project_id=None):
+            captured["token"] = token
+            return token
+
+        def _fake_set_auth_context(ctx):
+            captured["ctx"] = ctx
+
+        monkeypatch.setattr(
+            "contextunity.core.authz.context.VerifiedAuthContext.from_token",
+            _fake_from_token,
+        )
+        monkeypatch.setattr(
+            "contextunity.core.authz.context.set_auth_context",
+            _fake_set_auth_context,
+        )
+
+        details = _make_handler_call_details(
+            "/test.Service/Search",
+            [
+                ("authorization", f"Bearer {auth_token_str}"),
+                ("x-context-token", forged_user_token),
+            ],
+        )
+
+        async def _continuation(details):
+            return "handler"
+
+        result = await interceptor.intercept_service(_continuation, details)
+        assert result == "handler"
+        effective_token = captured["token"]
+        assert isinstance(effective_token, ContextToken)
+        assert effective_token.user_id is None
+
+    @pytest.mark.asyncio
+    async def test_revoked_token_denied(self, monkeypatch):
+        """Revoked tokens must be rejected before permission checks."""
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        class _FakeRedis:
+            async def exists(self, key: str):
+                return 1
+
+            async def aclose(self):
+                return None
+
+        monkeypatch.setattr(
+            "redis.asyncio.from_url",
+            lambda *args, **kwargs: _FakeRedis(),
+        )
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config, "redis_url", "redis://localhost:6379/0")
+
+        token = ContextToken(
+            token_id="revoked",
+            permissions=(Permissions.BRAIN_READ,),
+            revocation_id="rev-123",
+        )
+        metadata = _make_token_metadata(token)
+
+        async def _continuation(details):
+            return "handler"
+
+        details = _make_handler_call_details("/test.Service/Search", metadata)
+        result = await interceptor.intercept_service(_continuation, details)
+        assert result is not None
+        assert result != "handler"

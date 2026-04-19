@@ -84,7 +84,7 @@ async def test_execute_node_success(mock_server, monkeypatch):
     monkeypatch.setattr(
         node_module,
         "validate_dispatcher_access",
-        lambda unit, context, additional_scopes: "fake-token",
+        lambda unit, context, permission=None, rpc_name=None: "fake-token",
     )
 
     payload = ExecuteNodePayload(
@@ -115,7 +115,7 @@ async def test_execute_node_hidden_node_raises_security_error(mock_server, monke
     monkeypatch.setattr(
         node_module,
         "validate_dispatcher_access",
-        lambda unit, context, additional_scopes: "fake-token",
+        lambda unit, context, permission=None, rpc_name=None: "fake-token",
     )
 
     payload = ExecuteNodePayload(
@@ -144,7 +144,7 @@ async def test_execute_node_no_callbacks_registered(mock_server, monkeypatch):
     monkeypatch.setattr(
         node_module,
         "validate_dispatcher_access",
-        lambda unit, context, additional_scopes: "fake-token",
+        lambda unit, context, permission=None, rpc_name=None: "fake-token",
     )
 
     payload = ExecuteNodePayload(

@@ -1,4 +1,4 @@
-"""Shared fixtures for cross-service integration tests."""
+"""Shared fixtures for contract smoke tests (no live services)."""
 
 from __future__ import annotations
 
@@ -10,29 +10,26 @@ from contextunity.core import ContextToken, TokenBuilder
 
 @pytest.fixture(autouse=True)
 def auth_env(monkeypatch):
-    """Set default Open Source auth environment for integration tests.
-    Also initializes the global signing backend so clients can pick it up.
-    """
+    """Open-source auth: HMAC backend + project identity for signed metadata."""
+    from contextunity.core import config as core_config_module
     from contextunity.core.config import get_core_config
     from contextunity.core.sdk.identity import set_project_identity
     from contextunity.core.signing import HmacBackend, set_signing_backend
 
+    monkeypatch.setattr(core_config_module, "_core_config", None)
+    monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
+
     config = get_core_config()
     monkeypatch.setattr(config.security, "project_secret", "test-secret-1234")
     monkeypatch.setattr(config, "shield_url", "")
-    monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
 
-    # Set project identity (normally set by bootstrap from manifest)
     set_project_identity(project_id="test-project", tenant_id="test-project")
-
-    # Set up global backend for clients created in tests
-    backend = HmacBackend("test-project", "test-secret-1234")
-    set_signing_backend(backend)
+    set_signing_backend(HmacBackend("test-project", "test-secret-1234"))
 
 
 @pytest.fixture
 def test_token() -> ContextToken:
-    """Create a test token with permissions for worker and brain."""
+    """Token with common dev scopes (metadata + permission strings only)."""
     builder = TokenBuilder()
     return builder.mint_root(
         user_ctx={},
@@ -48,5 +45,4 @@ def test_token() -> ContextToken:
 
 @pytest.fixture
 def test_trace_id() -> str:
-    """Generate a test trace ID."""
     return str(uuid.uuid4())

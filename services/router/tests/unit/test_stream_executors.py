@@ -1,10 +1,13 @@
 """Unit tests for StreamExecutorManager and bidi tool execution."""
 
 import asyncio
+import threading
 from unittest.mock import MagicMock
 
 import pytest
+from contextunity.core import ContextUnit, contextunit_pb2
 
+from contextunity.router.service.mixins.stream import StreamMixin
 from contextunity.router.service.stream_executors import StreamExecutorManager
 
 
@@ -116,3 +119,78 @@ class TestStreamExecutorExecution:
         """Resolving a result for an unknown request gracefully ignores it."""
         # This shouldn't raise any error
         manager.resolve_result("test_project", "unknown_req", {})
+
+
+class _AsyncIterator:
+    def __init__(self, messages):
+        self._messages = list(messages)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self._messages:
+            raise StopAsyncIteration
+        return self._messages.pop(0)
+
+
+@pytest.mark.asyncio
+class TestToolExecutorStreamHandshake:
+    def _build_mixin(self):
+        mixin = StreamMixin.__new__(StreamMixin)
+        mixin._stream_secrets = {}
+        mixin._stream_secrets_lock = threading.Lock()
+        return mixin
+
+    async def test_stream_reader_registers_project_on_valid_secret(self):
+        manager = StreamExecutorManager()
+        mixin = self._build_mixin()
+        mixin._stream_secrets["proj-1"] = "secret-1"
+        send_queue = asyncio.Queue()
+        request_iterator = _AsyncIterator(
+            [
+                ContextUnit(
+                    payload={
+                        "action": "ready",
+                        "project_id": "proj-1",
+                        "tools": ["tool_A"],
+                        "stream_secret": "secret-1",
+                    }
+                ).to_protobuf(contextunit_pb2)
+            ]
+        )
+
+        await mixin._stream_reader(request_iterator, manager, send_queue)
+
+        executor = manager.get_executor("proj-1")
+        assert executor is not None
+        assert executor.tool_names == ["tool_A"]
+        assert "proj-1" not in mixin._stream_secrets
+        assert await send_queue.get() == {"action": "_registered", "project_id": "proj-1"}
+        assert await send_queue.get() is None
+
+    async def test_stream_reader_rejects_invalid_secret(self):
+        manager = StreamExecutorManager()
+        mixin = self._build_mixin()
+        mixin._stream_secrets["proj-1"] = "secret-1"
+        send_queue = asyncio.Queue()
+        request_iterator = _AsyncIterator(
+            [
+                ContextUnit(
+                    payload={
+                        "action": "ready",
+                        "project_id": "proj-1",
+                        "tools": ["tool_A"],
+                        "stream_secret": "wrong-secret",
+                    }
+                ).to_protobuf(contextunit_pb2)
+            ]
+        )
+
+        await mixin._stream_reader(request_iterator, manager, send_queue)
+
+        assert manager.get_executor("proj-1") is None
+        message = await send_queue.get()
+        assert message["action"] == "error"
+        assert "Invalid stream_secret" in message["error"]
+        assert await send_queue.get() is None

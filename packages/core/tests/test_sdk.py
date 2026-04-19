@@ -19,6 +19,7 @@ class TestContextUnit:
         assert unit.parent_unit_id is None
         assert unit.modality == "text"
         assert unit.payload == {}
+        assert unit.provenance == []
         assert unit.chain_of_thought == []
         assert isinstance(unit.metrics, UnitMetrics)
         assert isinstance(unit.security, SecurityScopes)
@@ -33,11 +34,13 @@ class TestContextUnit:
             unit_id=unit_id,
             trace_id=trace_id,
             payload=payload,
+            provenance=["sdk:test"],
         )
 
         assert unit.unit_id == unit_id
         assert unit.trace_id == trace_id
         assert unit.payload == payload
+        assert unit.provenance == ["sdk:test"]
 
     def test_chain_of_thought(self) -> None:
         """Test chain of thought steps."""

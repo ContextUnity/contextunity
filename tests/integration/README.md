@@ -1,21 +1,12 @@
-# Cross-service integration tests
+# Legacy `tests/integration/` directory
 
-Tests that span Router, Worker, Brain, and token/trace propagation. Unit tests remain in each service under `services/<service>/tests/`.
+Cross-service tests that previously lived here only asserted **client metadata**
+and in-memory `ContextUnit` fields — they did not perform real gRPC round-trips.
 
-## Running
+That coverage has moved to:
 
-From repo root (with `cu.core` and deps installed):
+- [`../contracts/`](../contracts/) — fast contract smoke (`@pytest.mark.contract`)
+- [`../integration_inproc/`](../integration_inproc/) — strict in-process gRPC
+  integration (`@pytest.mark.inproc`)
 
-```bash
-uv run pytest tests/integration/ -v -m integration
-```
-
-Or run a single file:
-
-```bash
-uv run pytest tests/integration/test_token_trace_propagation.py -v
-```
-
-## Fixtures
-
-Shared fixtures (e.g. `test_token`, `test_trace_id`) are in `conftest.py`. These tests may require running services (Brain, Router, Worker) for full E2E; some tests only verify client/metadata setup without a live gRPC call.
+Do not add new “fake integration” tests here; pick one of the layers above.
