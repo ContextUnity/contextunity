@@ -4,8 +4,6 @@ import logging
 from typing import Any
 
 from contextunity.core import ContextUnit
-from contextunity.core.exceptions import SecurityError
-from contextunity.core.security import validate_safe_url
 
 from .base import BaseTaskEngine
 
@@ -39,32 +37,13 @@ class TemporalEngine(BaseTaskEngine):
         """Start a durable workflow in Temporal."""
         client = await self._get_client()
 
-        if workflow_type == "harvest":
-            from contextunity.worker.workflows import HarvesterImportWorkflow
-
-            raw_url = unit.payload.get("url")
-            if not raw_url:
-                raise ValueError("url is required for harvest workflow")
-
-            try:
-                url = validate_safe_url(raw_url, allow_local=False)
-            except SecurityError as e:
-                raise ValueError(str(e))
-
-            handle = await client.start_workflow(
-                HarvesterImportWorkflow.run,
-                url,
-                id=f"harvest-{unit.unit_id}",
-                task_queue="harvester-tasks",
-            )
-        else:
-            logger.info(f"Starting generic workflow '{workflow_type}' on queue '{task_queue}' via Temporal")
-            handle = await client.start_workflow(
-                workflow_type,
-                args=workflow_args,
-                id=f"{workflow_type}-{unit.unit_id}",
-                task_queue=task_queue,
-            )
+        logger.info(f"Starting workflow '{workflow_type}' on queue '{task_queue}' via Temporal")
+        handle = await client.start_workflow(
+            workflow_type,
+            args=workflow_args,
+            id=f"{workflow_type}-{unit.unit_id}",
+            task_queue=task_queue,
+        )
 
         return {
             "workflow_id": handle.id,

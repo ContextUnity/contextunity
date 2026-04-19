@@ -1,8 +1,8 @@
 """RouterClient - SDK client for contextunity.router service.
 
 Uses ContextUnit protocol for all gRPC communication.
-Provides execute_tool() and execute_agent() for calling
-Router-managed tools and LangGraph agents remotely.
+Provides execute_agent()/stream_agent()/execute_node() for calling
+Router-managed graphs and callbacks remotely.
 """
 
 from __future__ import annotations
@@ -41,19 +41,13 @@ def _ensure_protos():
 class RouterClient:
     """Client for interacting with contextunity.router using ContextUnit protocol.
 
-    Provides methods to execute tools (via BiDi-registered services)
-    and LangGraph agents remotely, without importing any Router code.
+    Provides methods to execute Router-managed graphs and callbacks remotely,
+    without importing any Router code.
 
     Example:
         async with RouterClient(token=my_token) as client:
-            result = await client.execute_tool(
-                "export_catalogs_as_parquet",
-                {"dealer": "abris"},
-                target_project="traverse",
-            )
-
             result = await client.execute_agent(
-                "matcher",
+                "rlm_bulk_matcher",
                 {"intent": "match", "unmatched_products": [...]},
             )
     """
@@ -127,44 +121,6 @@ class RouterClient:
 
         return meta
 
-    async def execute_tool(
-        self,
-        tool_name: str,
-        args: dict[str, Any] | None = None,
-        target_project: str = "",
-    ) -> dict[str, Any]:
-        """Execute a BiDi-registered tool via Router.
-
-        Router dispatches the call to the service that registered
-        the tool (e.g., Commerce via ToolExecutorStream).
-
-        Args:
-            tool_name: Name of the tool to execute.
-            args: Tool arguments.
-            target_project: Project/tenant to route the tool call to.
-
-        Returns:
-            Tool execution result as a dict.
-        """
-        # ExecuteAgentPayload: {agent_id, input, config}
-        unit = ContextUnit(
-            payload={
-                "agent_id": "tool_executor",
-                "input": {
-                    "tool": tool_name,
-                    "args": args or {},
-                    "target_project": target_project,
-                },
-            },
-            provenance=["sdk:router_client:execute_tool"],
-        )
-
-        req = unit.to_protobuf(contextunit_pb2)
-        metadata = self._get_metadata()
-        response_pb = await self._stub.ExecuteAgent(req, metadata=metadata)
-        response = ContextUnit.from_protobuf(response_pb)
-        return dict(response.payload)
-
     async def execute_node(
         self,
         graph_name: str,
@@ -179,7 +135,7 @@ class RouterClient:
             graph_name: Name of the compiled graph (e.g., "rlm_bulk_matcher").
             node_name: Node to execute (must be in router_callbacks).
             state: State dictionary to pass to the node.
-            tenant_id: Tenant identifier.
+            tenant_id: Deprecated. Tenant identity now comes from ContextToken.
             metadata: Additional metadata.
 
         Returns:
@@ -190,8 +146,6 @@ class RouterClient:
             "node_name": node_name,
             "state": state,
         }
-        if tenant_id:
-            input_payload["tenant_id"] = tenant_id
 
         unit = ContextUnit(
             payload=input_payload,
@@ -213,9 +167,9 @@ class RouterClient:
         """Execute a LangGraph agent via Router.
 
         Args:
-            graph_name: Name of the registered graph (e.g., "matcher", "commerce").
+            graph_name: Name of the registered graph (e.g., "rlm_bulk_matcher", "gardener").
             payload: Graph input state (becomes the "input" field).
-            tenant_id: Tenant identifier.
+            tenant_id: Deprecated. Tenant identity now comes from ContextToken.
             metadata: Key-value pairs merged into input.metadata on the Router side.
                       Use this to pass per-call settings such as ``langfuse_enabled``,
                       ``langfuse_project_id``, etc.  The caller is responsible for
@@ -421,8 +375,6 @@ class SyncRouterClient:
             "node_name": node_name,
             "state": state,
         }
-        if tenant_id:
-            input_payload["tenant_id"] = tenant_id
 
         unit = ContextUnit(
             payload=input_payload,

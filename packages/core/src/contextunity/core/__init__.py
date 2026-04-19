@@ -106,8 +106,10 @@ from .sdk import (
     RouterClient,
     SearchResult,
     SecurityScopes,
+    ShieldClient,
     UnitMetrics,
     WorkerClient,
+    ZeroClient,
 )
 from .sdk.prompt_integrity import (
     compute_prompt_version,
@@ -157,7 +159,9 @@ __all__ = [
     "ContextUnit",
     "BrainClient",
     "RouterClient",
+    "ShieldClient",
     "WorkerClient",
+    "ZeroClient",
     "SecurityScopes",
     "CotStep",
     "UnitMetrics",

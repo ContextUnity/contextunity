@@ -1,8 +1,11 @@
-"""
-Generic Orchestration Workflows for contextunity.worker.
+"""Durable orchestration workflows for contextunity.worker.
 
-These workflows provide platform-agnostic execution of Router Graphs and Federated Tools.
-They are triggered by the schedules defined in project manifests.
+The orchestrator runs two execution patterns:
+- registered federated tools and Toolkit methods inside the Worker process;
+- Router graphs through the Router gRPC client.
+
+Projects can schedule these workflows through manifest-driven configuration or
+invoke them explicitly through the Worker service.
 """
 
 from __future__ import annotations
@@ -10,7 +13,9 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 from typing import Any, Dict
+from uuid import uuid4
 
+from contextunity.core.sdk import FederatedToolCallContext, ToolRegistry
 from contextunity.core.sdk.clients.router import RouterClient
 from temporalio import activity, workflow
 
@@ -20,58 +25,64 @@ with workflow.unsafe.imports_passed_through():
 
 @activity.defn(name="contextunity.worker.execute_federated_tool")
 async def execute_federated_tool(tool_name: str, args: Dict[str, Any], tenant_id: str) -> Dict[str, Any]:
-    """Execute a federated tool generically via contextunity.router."""
+    """Execute a registered tool inside the Worker runtime for one tenant."""
     activity_logger = logging.getLogger("temporal.activity")
-    activity_logger.info(f"Executing federated tool '{tool_name}' for tenant '{tenant_id}'")
+    activity_logger.info("Executing federated tool '%s' for tenant '%s'", tool_name, tenant_id)
+
+    auth_ctx = FederatedToolCallContext(
+        project_id=tenant_id,
+        tool_name=tool_name,
+        request_id=str(uuid4())[:8],
+        caller_tenant=tenant_id,
+        user_id=None,
+    )
+
+    try:
+        result = await ToolRegistry.execute(tool_name=tool_name, args=args or {}, auth_ctx=auth_ctx)
+        activity_logger.info("Successfully executed tool '%s'", tool_name)
+        return result if isinstance(result, dict) else {"result": result}
+    except Exception as e:
+        activity_logger.error("Failed tool execution '%s': %s", tool_name, str(e))
+        raise
+
+
+@activity.defn(name="contextunity.worker.execute_router_graph")
+async def execute_router_graph(graph_name: str, payload: Dict[str, Any], tenant_id: str) -> Dict[str, Any]:
+    """Execute a compiled Router graph for one tenant."""
+    activity_logger = logging.getLogger("temporal.activity")
+    activity_logger.info(f"Executing router graph '{graph_name}' for tenant '{tenant_id}'")
 
     router = RouterClient()
     try:
-        result = await router.execute_tool(tool_name=tool_name, args=args, target_project=tenant_id)
-        activity_logger.info(f"Successfully executed tool '{tool_name}'")
-        return result if isinstance(result, dict) else {"result": result}
+        response = await router.execute_agent(graph_name=graph_name, payload=payload, tenant_id=tenant_id)
+        activity_logger.info(f"Successfully executed graph '{graph_name}'")
+        return response if isinstance(response, dict) else {}
     except Exception as e:
-        activity_logger.error(f"Failed tool execution '{tool_name}': {str(e)}")
+        activity_logger.error(f"Failed graph execution '{graph_name}': {str(e)}")
         raise
 
 
 @workflow.defn(name="ExecuteToolWorkflow")
 class ExecuteToolWorkflow:
-    """Generic workflow to execute a tool (useful for cron polling)."""
+    """Temporal workflow that durably executes one registered tool call."""
 
     @workflow.run
     async def run(self, tool_name: str, tenant_id: str, args: Dict[str, Any] | None = None) -> Dict[str, Any]:
         workflow.logger.info(f"Started ExecuteToolWorkflow for tool: {tool_name} (tenant: {tenant_id})")
 
         args = args or {}
-        # Execute the wrapper activity
         result = await workflow.execute_activity(
             execute_federated_tool,
             args=[tool_name, args, tenant_id],
             start_to_close_timeout=timedelta(minutes=10),
-            retry_policy=None,  # Do not retry indefinitely for scheduled runs
+            retry_policy=None,
         )
         return result
 
 
-@activity.defn(name="contextunity.worker.execute_router_graph")
-async def execute_router_graph(graph_name: str, payload: Dict[str, Any], tenant_id: str) -> Dict[str, Any]:
-    """Execute a LangGraph agent generically via contextunity.router."""
-    activity_logger = logging.getLogger("temporal.activity")
-    activity_logger.info(f"Executing router graph '{graph_name}' for tenant '{tenant_id}'")
-
-    router = RouterClient()
-    try:
-        response = await router.execute_agent(agent_id=graph_name, payload=payload, tenant_id=tenant_id)
-        activity_logger.info(f"Successfully executed graph '{graph_name}'")
-        return response.payload if response and hasattr(response, "payload") else {}
-    except Exception as e:
-        activity_logger.error(f"Failed graph execution '{graph_name}': {str(e)}")
-        raise
-
-
 @workflow.defn(name="ExecuteGraphWorkflow")
 class ExecuteGraphWorkflow:
-    """Generic workflow to execute an entire router graph (useful for daily scheduled tasks)."""
+    """Temporal workflow that durably executes one Router graph run."""
 
     @workflow.run
     async def run(self, graph_name: str, tenant_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:

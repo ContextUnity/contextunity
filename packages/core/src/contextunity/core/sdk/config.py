@@ -42,9 +42,9 @@ logger = get_contextunit_logger(__name__)
 # Service → (canonical_env_var, default_url)
 # Canonical: CU_ROUTER_GRPC_URL, CU_BRAIN_GRPC_URL, etc. (uniform *_GRPC_URL suffix)
 _SERVICE_ENV: dict[str, tuple[str, str]] = {
-    "router": ("CU_ROUTER_GRPC_URL", "localhost:50051"),
-    "brain": ("CU_BRAIN_GRPC_URL", "localhost:50052"),
-    "worker": ("CU_WORKER_GRPC_URL", "localhost:50053"),
+    "router": ("CU_ROUTER_GRPC_URL", "localhost:50050"),
+    "brain": ("CU_BRAIN_GRPC_URL", "localhost:50051"),
+    "worker": ("CU_WORKER_GRPC_URL", "localhost:50052"),
     "shield": ("CU_SHIELD_GRPC_URL", "localhost:50054"),
     "zero": ("CU_ZERO_GRPC_URL", "localhost:50055"),
     "commerce": ("CU_COMMERCE_GRPC_URL", "localhost:50056"),
@@ -143,9 +143,14 @@ class ProjectBootstrapConfig(BaseModel):
 
         Path convention:
           - Top-level secrets:                    ``{env_var_name}``
-          - Per-node (has ``model_secret_ref``):  ``{node_name}/{env_var_name}``
+          - Per-node (has ``model_secret_ref``):  ``{node_name}/model_secret_ref``
           - Default model (policy):               ``{provider}/{model}`` (= model key)
           - Fallback models (policy):             ``{provider}/{model}`` (= model key)
+
+        Note:
+          Per-node secrets are keyed only by ``node_name`` today because Router's
+          secure-node runtime expects ``{tenant}/api_keys/{node_name}/model_secret_ref``.
+          If multiple graphs reuse the same node name, the later secret wins and we log it.
         """
         secrets: dict[str, str] = {}
         missing: list[str] = []
@@ -162,7 +167,7 @@ class ProjectBootstrapConfig(BaseModel):
                             secrets[key] = value
 
         if manifest.router:
-            # 2. Per-node secrets: path = {graph_name}/{node_name}/model_secret_ref
+            # 2. Per-node secrets: path = {node_name}/model_secret_ref
             #    router.graph is dict[str, RouterGraph] — iterate all graphs
             if manifest.router.graph:
                 for graph_name, graph_def in manifest.router.graph.items():
@@ -175,7 +180,16 @@ class ProjectBootstrapConfig(BaseModel):
                         if not value:
                             missing.append(f"{node.model_secret_ref} (graph={graph_name}, node={node.name})")
                         else:
-                            secrets[f"{node.name}/model_secret_ref"] = value
+                            key = f"{node.name}/model_secret_ref"
+                            previous = secrets.get(key)
+                            if previous and previous != value:
+                                logger.warning(
+                                    "Per-node secret collision at %s; graph=%s node=%s overrides earlier value",
+                                    key,
+                                    graph_name,
+                                    node.name,
+                                )
+                            secrets[key] = value
 
             # 3. Default model secret: path = {provider}/{model} (= default_ai_model)
             policy = manifest.router.policy

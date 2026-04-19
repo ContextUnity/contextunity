@@ -270,12 +270,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - name: Run integration tests
+      - name: Root tests (contract + inproc + guards)
         run: |
           if [ -d "tests" ]; then
-            uv run pytest tests/ -v --tb=short -k "not audit" || true
+            uv run pytest tests/contracts tests/integration_inproc \
+              tests/test_service_mesh_auth.py tests/test_token_compliance.py tests/test_architecture_conformance.py \
+              -v --tb=short --strict-markers -k "not audit"
           else
-            echo "No integration tests directory — skipping"
+            echo "No tests directory — skipping"
           fi
 
   # ═══════════════════════════════════════════════

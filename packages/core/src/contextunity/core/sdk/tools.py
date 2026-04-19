@@ -1,15 +1,14 @@
-"""ContextUnity SDK — Federated Tool Decorator & Registry.
+"""ContextUnity SDK — Federated Tool Registration and Dispatch.
 
-Eliminates boilerplate if/elif dispatch in project tool handlers.
-Projects register tools with ``@federated_tool("name")`` and the SDK
-builds the unified ``tool_handler`` callback automatically.
+Projects register tools with ``@federated_tool("name")`` and the SDK builds
+the unified ``tool_handler`` callback automatically.
 
 Usage in project code::
 
     from contextunity.core.sdk.tools import federated_tool
 
     @federated_tool("medical_sql")
-    def execute_medical_sql(sql: str, *, ctx: ToolCallContext) -> dict:
+    def execute_medical_sql(sql: str, *, ctx: FederatedToolCallContext) -> dict:
         '''All tools execute within your project process.
         The SDK automatically connects them to the Router via gRPC BiDi stream.
         '''
@@ -17,13 +16,13 @@ Usage in project code::
         return execute_safe_query(sql)
 
     @federated_tool("store_news_results")
-    async def store_news(posts: list[dict], *, ctx: ToolCallContext) -> dict:
-        # Async tools are wrapped in asyncio.run() automatically.
+    async def store_news(posts: list[dict], *, ctx: FederatedToolCallContext) -> dict:
         ...
         return {"status": "stored", "count": len(posts)}
 
-The registry is consumed by ``register_and_start()`` as a fallback when
-no explicit ``tool_handler`` is provided.
+The registry is consumed by ``register_and_start()`` as a fallback when no
+explicit ``tool_handler`` is provided. ``ToolRegistry.execute()`` exposes the
+same dispatch contract for in-process callers such as durable workflows.
 """
 
 from __future__ import annotations
@@ -51,8 +50,10 @@ class _ToolEntry:
         self.name = name
         self.fn = fn
         self.is_async = is_async
-        # Cache parameter names for arg injection
-        self.sig_params = set(inspect.signature(fn).parameters.keys())
+        # Cache parameter names for arg injection.
+        # follow_wrapped=False preserves the runtime wrapper signature used by
+        # Toolkit bridge functions (ctx injection happens there).
+        self.sig_params = set(inspect.signature(fn, follow_wrapped=False).parameters.keys())
 
 
 class ToolRegistry:
@@ -87,6 +88,52 @@ class ToolRegistry:
         return list(cls._tools.keys())
 
     @classmethod
+    def _build_call_kwargs(
+        cls,
+        entry: _ToolEntry,
+        args: dict[str, Any],
+        auth_ctx: "FederatedToolCallContext",
+    ) -> dict[str, Any]:
+        """Build keyword arguments for a registered tool call."""
+        call_kwargs: dict[str, Any] = {}
+        for key, value in args.items():
+            if key in entry.sig_params:
+                call_kwargs[key] = value
+
+        if "ctx" in entry.sig_params:
+            call_kwargs["ctx"] = auth_ctx
+
+        has_var_keyword = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in inspect.signature(entry.fn, follow_wrapped=False).parameters.values()
+        )
+        if has_var_keyword:
+            for key, value in args.items():
+                if key not in call_kwargs:
+                    call_kwargs[key] = value
+
+        return call_kwargs
+
+    @classmethod
+    async def execute(
+        cls,
+        tool_name: str,
+        args: dict[str, Any],
+        auth_ctx: "FederatedToolCallContext",
+    ) -> dict[str, Any]:
+        """Execute a registered tool inside an existing event loop."""
+        entry = cls._tools.get(tool_name)
+        if entry is None:
+            registered = ", ".join(sorted(cls._tools.keys()))
+            raise ValueError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
+
+        call_kwargs = cls._build_call_kwargs(entry, args, auth_ctx)
+        if entry.is_async:
+            return await entry.fn(**call_kwargs)
+
+        return entry.fn(**call_kwargs)
+
+    @classmethod
     def build_handler(cls) -> ToolHandlerFn | None:
         """Build a unified tool_handler callback from all registered tools.
 
@@ -110,25 +157,7 @@ class ToolRegistry:
                 registered = ", ".join(sorted(tools.keys()))
                 raise ValueError(f"Unknown federated tool: '{tool_name}'. Registered: [{registered}]")
 
-            # Build kwargs: pass only what the function accepts
-            call_kwargs: dict[str, Any] = {}
-            for key, value in args.items():
-                if key in entry.sig_params:
-                    call_kwargs[key] = value
-
-            # Inject ctx if the function declares it
-            if "ctx" in entry.sig_params:
-                call_kwargs["ctx"] = auth_ctx
-
-            # If the function accepts **kwargs, pass everything
-            has_var_keyword = any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in inspect.signature(entry.fn).parameters.values()
-            )
-            if has_var_keyword:
-                # Merge remaining args that weren't matched
-                for key, value in args.items():
-                    if key not in call_kwargs:
-                        call_kwargs[key] = value
+            call_kwargs = cls._build_call_kwargs(entry, args, auth_ctx)
 
             if entry.is_async:
                 return asyncio.run(entry.fn(**call_kwargs))

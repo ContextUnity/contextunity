@@ -41,7 +41,7 @@ Structure:
     cortex/utils/
     └── pii.py                # PiiSession — LLM call middleware (Zero anonymization)
 
-All domain graphs (commerce, news, etc.) are now compiled via YAML templates
+All domain graphs are now compiled via YAML templates
 or custom manifests registered through the multi-graph manifest protocol.
 
 Usage:

@@ -160,15 +160,5 @@ class SecretsHandler:
         }
         return request
 
-    async def encrypt(self, request: ContextUnit) -> ContextUnit:
-        """Encrypt — general-purpose encryption (Phase 2)."""
-        request.payload = {"error": "NotImplemented", "message": "Encrypt not yet available"}
-        return request
-
-    async def decrypt(self, request: ContextUnit) -> ContextUnit:
-        """Decrypt — general-purpose decryption (Phase 2)."""
-        request.payload = {"error": "NotImplemented", "message": "Decrypt not yet available"}
-        return request
-
 
 __all__ = ["SecretsHandler"]

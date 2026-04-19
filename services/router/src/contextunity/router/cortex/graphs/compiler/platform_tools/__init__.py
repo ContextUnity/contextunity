@@ -190,8 +190,7 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
     register_brain_tools(registry)
 
     # ── Shield service tools ────────────────────────────────────────
-    # shield_scan, shield_evaluate_policy, shield_check_compliance,
-    # shield_record_audit, shield_encrypt, shield_decrypt
+    # shield_scan
     from contextunity.router.cortex.graphs.compiler.platform_tools.shield import (
         register_shield_tools,
     )

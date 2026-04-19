@@ -91,7 +91,8 @@ def mint_client_token(
 
     Automatically grants sensible defaults for a project backend making
     requests on behalf of a user within the project's own tenant boundary:
-    (ROUTER_EXECUTE, GRAPH_ALL, TOOL_ALL, BRAIN_READ/WRITE, TRACE_WRITE, ZERO_ALL).
+    (ROUTER_EXECUTE, GRAPH_ALL, TOOL_ALL, MEMORY_WRITE, TRACE_WRITE, ZERO_ALL,
+    SHIELD_SECRETS_READ).
 
     Args:
         user_id: The ID/email of the user initiating the request.

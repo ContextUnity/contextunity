@@ -48,3 +48,12 @@ uv.lock
 docs/contextunity-llm-context/
 shield.db
 *.sqlite3
+
+# Node & Frontend
+node_modules/
+.next/
+dist/
+build/
+.cache/
+.nuxt/
+.output/

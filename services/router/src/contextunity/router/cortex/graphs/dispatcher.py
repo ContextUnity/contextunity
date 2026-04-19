@@ -5,20 +5,19 @@ This module dispatches to the correct graph based on configuration.
 Graphs can be:
 1. Registered via @register_graph decorator
 2. Overridden via router.override_path config
-3. Built-in (rag_retrieval, commerce)
+3. Built-in templates/graphs (rag_retrieval, rlm_bulk_matcher, dispatcher)
 
 Usage:
     # Get compiled graph based on config
     graph = compile_graph()
     result = await graph.ainvoke({...})
 
-    # Or build specific graph directly
-    from .commerce import build_commerce_graph
-    commerce = build_commerce_graph()
+    # Or build a specific built-in graph directly
+    graph = compile_graph("rlm_bulk_matcher")
 
 Configuration:
     # In config or environment
-    router.graph = "commerce"      # Use commerce graph
+    router.graph = "rlm_bulk_matcher" # Use built-in matcher template
     router.graph = "rag_retrieval" # Use RAG graph (default)
     router.override_path = "myapp.graphs:custom_builder"  # Custom graph
 """
@@ -49,8 +48,6 @@ def build_graph(graph_name: str | None = None):
     Returns:
         Uncompiled StateGraph
     """
-    from .commerce import build_commerce_graph
-    from .commerce.matcher import create_matcher_subgraph, create_rlm_bulk_matcher_subgraph
     from .compiler.builder import build_from_template
 
     cfg = get_core_config()
@@ -90,11 +87,9 @@ def build_graph(graph_name: str | None = None):
         "enricher": lambda: build_from_template("enricher"),
         "news_pipeline": lambda: build_from_template("news_pipeline"),
         "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
-        # Imperative graphs (stay until domain migration — Commerce/News Engine Plans)
-        "commerce": build_commerce_graph,
+        # Backward-compatible alias for older callers/examples.
+        "matcher": lambda: build_from_template("rlm_bulk_matcher"),
         "dispatcher": build_dispatcher_graph,
-        "matcher": create_rlm_bulk_matcher_subgraph,
-        "matcher_incremental": create_matcher_subgraph,
     }
 
     # Optional: contextunity.zero privacy proxy graph

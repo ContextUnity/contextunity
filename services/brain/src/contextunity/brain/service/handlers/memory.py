@@ -8,6 +8,7 @@ from contextunity.core.permissions import Permissions
 
 from ...payloads import (
     AddEpisodePayload,
+    GetEpisodeStatsPayload,
     GetRecentEpisodesPayload,
     GetUserFactsPayload,
     RetentionCleanupPayload,
@@ -168,16 +169,16 @@ class MemoryHandlersMixin:
         unit = parse_unit(request)
         token = extract_token_from_context(context)
         validate_token_for_read(unit, token, context, required_permission=Permissions.MEMORY_READ)
-        tenant_id = unit.payload.get("tenant_id", "default")
-        validate_tenant_access(token, tenant_id, context)
+        params = GetEpisodeStatsPayload(**unit.payload)
+        validate_tenant_access(token, params.tenant_id, context)
 
-        stats = await self.storage.count_episodes(tenant_id=tenant_id)
+        stats = await self.storage.count_episodes(tenant_id=params.tenant_id)
         return make_response(
             payload={
                 "total": stats.get("total", 0),
                 "oldest": str(stats.get("oldest", "")),
                 "newest": str(stats.get("newest", "")),
-                "tenant_id": tenant_id,
+                "tenant_id": params.tenant_id,
             },
             parent_unit=unit,
         )

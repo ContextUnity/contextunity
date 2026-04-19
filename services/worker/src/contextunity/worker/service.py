@@ -76,7 +76,8 @@ def _authorize_worker(context, token, *, permission: str, rpc_name: str, tenant_
 class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
     """gRPC service for contextunity.worker.
 
-    Handles workflow triggers and sub-agent execution via ContextUnit protocol.
+    Handles workflow triggers, status queries, schedule registration, and code
+    execution requests via the ContextUnit protocol.
 
     Authorization is enforced at two layers:
     1. ``WorkerPermissionInterceptor`` — RPC-level permission check
@@ -88,7 +89,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         Args:
             temporal_host: Temporal server host (default: localhost:7233)
-            brain_endpoint: Brain gRPC endpoint (default: brain.contextunity.ts.net:50051)
+            brain_endpoint: Brain gRPC endpoint override. When omitted, uses
+                the resolved Worker configuration value.
         """
         cfg = get_config()
         self.brain_endpoint = brain_endpoint or cfg.brain_endpoint
@@ -109,9 +111,10 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         """Start a durable workflow via Temporal or Huey.
 
         Request payload:
-            - workflow_type: "harvest", "gardener", "sync", etc.
+            - workflow_type: registered workflow name
             - tenant_id: Tenant identifier
-            - Additional workflow-specific parameters
+            - args: workflow arguments
+            - task_queue: target Temporal/Huey queue
 
         Response payload:
             - workflow_id: Temporal workflow ID
@@ -181,6 +184,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         Request payload:
             - workflow_id: Temporal/Huey workflow ID
+            - tenant_id: Tenant identifier
 
         Response payload:
             - status: "running", "completed", "failed"
@@ -190,12 +194,14 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         try:
             unit = parse_unit(request)
             token = _get_verified_token(context)
+            tenant_id = unit.payload.get("tenant_id")
 
             _authorize_worker(
                 context,
                 token,
                 permission="worker:read",
                 rpc_name="GetTaskStatus",
+                tenant_id=tenant_id,
             )
 
             # Unit-level scope check
@@ -206,8 +212,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 )
 
             workflow_id = unit.payload.get("workflow_id")
-            if not workflow_id:
-                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "workflow_id is required")
+            if not workflow_id or not tenant_id:
+                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "workflow_id and tenant_id are required")
 
             payload = await self.engine.get_task_status(workflow_id)
 
@@ -256,6 +262,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 token,
                 permission="worker:execute",
                 rpc_name="RegisterSchedules",
+                tenant_id=unit.payload.get("tenant_id"),
             )
 
             project_id = unit.payload.get("project_id")

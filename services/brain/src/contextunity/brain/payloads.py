@@ -14,14 +14,21 @@ Example usage in service:
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StrictPayloadModel(BaseModel):
+    """Base model for Brain payload contracts."""
+
+    model_config = ConfigDict(extra="forbid")
+
 
 # =====================================================
 # Core Knowledge Operations
 # =====================================================
 
 
-class SearchPayload(BaseModel):
+class SearchPayload(StrictPayloadModel):
     """Payload for Search RPC."""
 
     tenant_id: str
@@ -32,7 +39,7 @@ class SearchPayload(BaseModel):
     source_types: list[str] = Field(default_factory=list)
 
 
-class GraphSearchPayload(BaseModel):
+class GraphSearchPayload(StrictPayloadModel):
     """Payload for GraphSearch RPC.
 
     Structural graph traversal starting from known entity IDs,
@@ -47,7 +54,7 @@ class GraphSearchPayload(BaseModel):
     max_results: int = Field(default=200, ge=1, le=1000)
 
 
-class CreateKGRelationPayload(BaseModel):
+class CreateKGRelationPayload(StrictPayloadModel):
     """Payload for CreateKGRelation RPC."""
 
     tenant_id: str
@@ -59,7 +66,7 @@ class CreateKGRelationPayload(BaseModel):
     target_id: str
 
 
-class UpsertPayload(BaseModel):
+class UpsertPayload(StrictPayloadModel):
     """Payload for Upsert RPC."""
 
     tenant_id: str
@@ -69,10 +76,10 @@ class UpsertPayload(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class QueryMemoryPayload(BaseModel):
+class QueryMemoryPayload(StrictPayloadModel):
     """Payload for QueryMemory RPC."""
 
-    tenant_id: str = "default"
+    tenant_id: str
     user_id: Optional[str] = None
     content: str
     filters: dict[str, Any] = Field(default_factory=dict)
@@ -82,48 +89,54 @@ class QueryMemoryPayload(BaseModel):
 # =====================================================
 
 
-class AddEpisodePayload(BaseModel):
+class AddEpisodePayload(StrictPayloadModel):
     """Payload for AddEpisode RPC."""
 
     user_id: str = "anonymous"
-    tenant_id: str = "default"
+    tenant_id: str
     session_id: Optional[str] = None
     content: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class UpsertFactPayload(BaseModel):
+class UpsertFactPayload(StrictPayloadModel):
     """Payload for UpsertFact RPC."""
 
     user_id: str
-    tenant_id: str = "default"
+    tenant_id: str
     key: str
     value: Any
     confidence: float = 1.0
     source_id: Optional[str] = None
 
 
-class GetRecentEpisodesPayload(BaseModel):
+class GetRecentEpisodesPayload(StrictPayloadModel):
     """Payload for GetRecentEpisodes RPC."""
 
-    tenant_id: str = "default"
+    tenant_id: str
     user_id: str
     limit: int = 5
 
 
-class GetUserFactsPayload(BaseModel):
+class GetUserFactsPayload(StrictPayloadModel):
     """Payload for GetUserFacts RPC."""
 
-    tenant_id: str = "default"
+    tenant_id: str
     user_id: str
 
 
-class RetentionCleanupPayload(BaseModel):
+class RetentionCleanupPayload(StrictPayloadModel):
     """Payload for RetentionCleanup RPC."""
 
-    tenant_id: str = "default"
+    tenant_id: str
     older_than_days: int = 30
     episode_ids: list[str] | None = None
+
+
+class GetEpisodeStatsPayload(StrictPayloadModel):
+    """Payload for GetEpisodeStats RPC."""
+
+    tenant_id: str
 
 
 # =====================================================
@@ -131,7 +144,7 @@ class RetentionCleanupPayload(BaseModel):
 # =====================================================
 
 
-class LogTracePayload(BaseModel):
+class LogTracePayload(StrictPayloadModel):
     """Payload for LogTrace RPC."""
 
     tenant_id: str
@@ -147,7 +160,7 @@ class LogTracePayload(BaseModel):
     provenance: list[str] = Field(default_factory=list)
 
 
-class GetTracesPayload(BaseModel):
+class GetTracesPayload(StrictPayloadModel):
     """Payload for GetTraces RPC."""
 
     tenant_id: str
@@ -163,10 +176,10 @@ class GetTracesPayload(BaseModel):
 # =====================================================
 
 
-class UpsertTaxonomyPayload(BaseModel):
+class UpsertTaxonomyPayload(StrictPayloadModel):
     """Payload for UpsertTaxonomy RPC."""
 
-    tenant_id: str = "default"
+    tenant_id: str
     domain: str = "general"
     name: str
     path: Optional[str] = None
@@ -174,10 +187,10 @@ class UpsertTaxonomyPayload(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class GetTaxonomyPayload(BaseModel):
+class GetTaxonomyPayload(StrictPayloadModel):
     """Payload for GetTaxonomy RPC."""
 
-    tenant_id: str = "default"
+    tenant_id: str
     domain: Optional[str] = None
 
 
@@ -186,7 +199,7 @@ class GetTaxonomyPayload(BaseModel):
 # =====================================================
 
 
-class WriteBlackboardPayload(BaseModel):
+class WriteBlackboardPayload(StrictPayloadModel):
     """Payload for WriteBlackboard RPC."""
 
     tenant_id: str
@@ -197,7 +210,7 @@ class WriteBlackboardPayload(BaseModel):
     created_by: Optional[str] = None
 
 
-class ReadBlackboardPayload(BaseModel):
+class ReadBlackboardPayload(StrictPayloadModel):
     """Payload for ReadBlackboard RPC."""
 
     ids: list[str]  # UUID strings
@@ -208,14 +221,14 @@ class ReadBlackboardPayload(BaseModel):
 # =====================================================
 
 
-class GetProductsPayload(BaseModel):
+class GetProductsPayload(StrictPayloadModel):
     """Payload for GetProducts RPC."""
 
     tenant_id: str
     product_ids: list[int]
 
 
-class UpsertDealerProductPayload(BaseModel):
+class UpsertDealerProductPayload(StrictPayloadModel):
     """Payload for UpsertDealerProduct RPC."""
 
     tenant_id: str
@@ -233,7 +246,7 @@ class UpsertDealerProductPayload(BaseModel):
     trace_id: Optional[str] = None
 
 
-class UpdateEnrichmentPayload(BaseModel):
+class UpdateEnrichmentPayload(StrictPayloadModel):
     """Payload for UpdateEnrichment RPC."""
 
     tenant_id: str
@@ -248,14 +261,14 @@ class UpdateEnrichmentPayload(BaseModel):
 # =====================================================
 
 
-class GetPendingPayload(BaseModel):
+class GetPendingPayload(StrictPayloadModel):
     """Payload for GetPendingVerifications RPC."""
 
     tenant_id: str
     limit: int = 50
 
 
-class SubmitVerificationPayload(BaseModel):
+class SubmitVerificationPayload(StrictPayloadModel):
     """Payload for SubmitVerification RPC."""
 
     id: str
@@ -267,7 +280,7 @@ class SubmitVerificationPayload(BaseModel):
 # =====================================================
 
 
-class RecordExperiencePayload(BaseModel):
+class RecordExperiencePayload(StrictPayloadModel):
     """Payload for RecordExperience RPC."""
 
     tenant_id: str
@@ -285,7 +298,7 @@ class RecordExperiencePayload(BaseModel):
     q_relevance: float = 0.5
 
 
-class QueryExperiencesPayload(BaseModel):
+class QueryExperiencesPayload(StrictPayloadModel):
     """Payload for QueryExperiences RPC."""
 
     tenant_id: str
@@ -298,7 +311,7 @@ class QueryExperiencesPayload(BaseModel):
     scope_path: Optional[str] = None
 
 
-class UpdateExperienceQPayload(BaseModel):
+class UpdateExperienceQPayload(StrictPayloadModel):
     """Payload for UpdateExperienceQ RPC."""
 
     experience_id: str

@@ -20,10 +20,11 @@ from contextunity.core.security import (
 RPC_PERMISSION_MAP: dict[str, str] = {
     # Knowledge
     "Search": Permissions.BRAIN_READ,
-    "IngestDocument": Permissions.BRAIN_WRITE,
     "GraphSearch": Permissions.BRAIN_READ,
+    "CreateKGRelation": Permissions.BRAIN_WRITE,
+    "Upsert": Permissions.BRAIN_WRITE,
+    "QueryMemory": Permissions.BRAIN_READ,
     "GetTaxonomy": Permissions.BRAIN_READ,
-    "DeleteDocument": Permissions.BRAIN_WRITE,
     # Memory
     "AddEpisode": Permissions.MEMORY_WRITE,
     "GetRecentEpisodes": Permissions.MEMORY_READ,
@@ -31,12 +32,13 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "GetUserFacts": Permissions.MEMORY_READ,
     "RetentionCleanup": Permissions.MEMORY_WRITE,
     "GetEpisodeStats": Permissions.MEMORY_READ,
+    "WriteBlackboard": Permissions.MEMORY_WRITE,
+    "ReadBlackboard": Permissions.MEMORY_READ,
     # Traces
     "LogTrace": Permissions.TRACE_WRITE,
     "GetTraces": Permissions.TRACE_READ,
     # Taxonomy
     "UpsertTaxonomy": Permissions.BRAIN_WRITE,
-    "CreateKGRelation": Permissions.BRAIN_WRITE,
     # Other
     "MatchDuckDB": Permissions.BRAIN_READ,
 }

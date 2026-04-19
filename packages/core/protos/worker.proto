@@ -18,7 +18,7 @@ service WorkerService {
     rpc StartWorkflow(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
     // Get status of a running workflow/task
-    // Request payload: {workflow_id}
+    // Request payload: {workflow_id, tenant_id}
     // Response payload: {status, result?, error?}
     rpc GetTaskStatus(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 

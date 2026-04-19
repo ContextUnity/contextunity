@@ -99,6 +99,18 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.GetEpisodeStats = channel.unary_unary(
+            "/contextunity.brain.BrainService/GetEpisodeStats",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.RetentionCleanup = channel.unary_unary(
+            "/contextunity.brain.BrainService/RetentionCleanup",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
         self.LogTrace = channel.unary_unary(
             "/contextunity.brain.BrainService/LogTrace",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -243,6 +255,24 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def GetEpisodeStats(self, request, context):
+        """Get episode count and date range for a tenant
+        Request payload: {tenant_id}
+        Response payload: {total, oldest, newest, tenant_id}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def RetentionCleanup(self, request, context):
+        """Delete old episodes for a tenant, optionally restricted to explicit IDs
+        Request payload: {tenant_id, older_than_days, episode_ids?}
+        Response payload: {deleted_count}
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def LogTrace(self, request, context):
         """=========================================
         Agent Traces
@@ -368,6 +398,16 @@ def add_BrainServiceServicer_to_server(servicer, server):
         ),
         "GetUserFacts": grpc.unary_stream_rpc_method_handler(
             servicer.GetUserFacts,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "GetEpisodeStats": grpc.unary_unary_rpc_method_handler(
+            servicer.GetEpisodeStats,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "RetentionCleanup": grpc.unary_unary_rpc_method_handler(
+            servicer.RetentionCleanup,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -683,6 +723,66 @@ class BrainService(object):
             request,
             target,
             "/contextunity.brain.BrainService/GetUserFacts",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def GetEpisodeStats(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/GetEpisodeStats",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def RetentionCleanup(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/RetentionCleanup",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

@@ -30,10 +30,10 @@ async def get_worker_client(token: Optional[ContextToken] = None) -> WorkerClien
     if token:
         # Always return a fresh client for token-specific requests to avoid
         # cross-contamination and race conditions under concurrent execution.
-        return WorkerClient(host=worker_url, mode="grpc", token=token)
+        return WorkerClient(host=worker_url, token=token)
 
     if _worker_client is None:
-        _worker_client = WorkerClient(host=worker_url, mode="grpc", token=None)
+        _worker_client = WorkerClient(host=worker_url, token=None)
 
     return _worker_client
 

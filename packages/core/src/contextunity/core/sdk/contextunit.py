@@ -22,6 +22,19 @@ from pydantic import BaseModel, Field
 
 from .models import CotStep, SecurityScopes, UnitMetrics
 
+_MODALITY_TO_PROTO = {
+    "text": "TEXT",
+    "audio": "AUDIO",
+    "spatial": "SPATIAL",
+    "image": "IMAGE",
+}
+_PROTO_TO_MODALITY = {
+    0: "text",
+    1: "audio",
+    2: "spatial",
+    3: "image",
+}
+
 
 def _sanitize_for_protobuf(obj: Any) -> Any:
     """Recursively convert payload values to protobuf Struct-safe types.
@@ -53,6 +66,25 @@ def _sanitize_for_protobuf(obj: Any) -> Any:
     return str(obj)
 
 
+def _modality_to_proto_value(modality: str, pb_module) -> int:
+    """Map wire-safe modality strings to the generated protobuf enum value."""
+    enum_name = _MODALITY_TO_PROTO.get((modality or "text").lower(), "TEXT")
+    return int(getattr(pb_module, enum_name))
+
+
+def _modality_from_proto_value(value: int) -> str:
+    """Convert protobuf enum value back to the SDK's lowercase modality string."""
+    return _PROTO_TO_MODALITY.get(int(value), "text")
+
+
+def _timestamp_from_protobuf(value) -> datetime:
+    """Convert protobuf Timestamp to an aware datetime when the field is set."""
+    dt = value.ToDatetime()
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 class ContextUnit(BaseModel):
     """Core data structure for ContextUnity protocol - universal data contract.
 
@@ -73,6 +105,7 @@ class ContextUnit(BaseModel):
 
     modality: str = "text"
     payload: dict[str, Any] = Field(default_factory=dict)
+    provenance: list[str] = Field(default_factory=list)
 
     chain_of_thought: list[CotStep] = Field(default_factory=list)
 
@@ -123,8 +156,9 @@ class ContextUnit(BaseModel):
             unit_id=str(self.unit_id),
             trace_id=str(self.trace_id),
             parent_unit_id=str(self.parent_unit_id) if self.parent_unit_id else "",
-            modality=0,  # Need mapping for enum
+            modality=_modality_to_proto_value(self.modality, pb_module),
             payload=payload_struct,
+            provenance=list(self.provenance),
             chain_of_thought=cot_steps,
             metrics=metrics_pb,
             security=security_pb,
@@ -143,7 +177,7 @@ class ContextUnit(BaseModel):
                     agent=step_pb.agent,
                     action=step_pb.action,
                     status=step_pb.status,
-                    timestamp=step_pb.timestamp.ToDatetime(),
+                    timestamp=_timestamp_from_protobuf(step_pb.timestamp),
                 )
             )
 
@@ -175,9 +209,15 @@ class ContextUnit(BaseModel):
             "unit_id": UUID(unit_pb.unit_id) if unit_pb.unit_id else uuid4(),
             "trace_id": UUID(unit_pb.trace_id) if unit_pb.trace_id else uuid4(),
             "parent_unit_id": UUID(unit_pb.parent_unit_id) if unit_pb.parent_unit_id else None,
+            "modality": _modality_from_proto_value(unit_pb.modality),
             "payload": payload,
+            "provenance": list(getattr(unit_pb, "provenance", [])),
             "chain_of_thought": cot_steps,
-            "created_at": unit_pb.created_at.ToDatetime() if unit_pb.created_at.seconds else datetime.now(timezone.utc),
+            "created_at": (
+                _timestamp_from_protobuf(unit_pb.created_at)
+                if unit_pb.HasField("created_at")
+                else datetime.now(timezone.utc)
+            ),
         }
 
         if metrics is not None:

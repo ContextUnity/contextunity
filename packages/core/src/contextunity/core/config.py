@@ -167,7 +167,7 @@ class SharedConfig(BaseModel):
 
     # Service endpoints (resolved via env → Redis discovery → defaults)
     router_url: str = Field(
-        default="localhost:50051",
+        default="localhost:50050",
         description="contextunity.router gRPC endpoint",
     )
     brain_url: str = Field(
@@ -178,6 +178,10 @@ class SharedConfig(BaseModel):
         default="localhost:50054",
         description="contextunity.shield gRPC endpoint",
     )
+    zero_url: str = Field(
+        default="localhost:50055",
+        description="contextunity.zero gRPC endpoint",
+    )
     worker_url: str = Field(
         default="localhost:50052",
         description="contextunity.worker gRPC endpoint",
@@ -185,10 +189,6 @@ class SharedConfig(BaseModel):
     brain_mode: str = Field(
         default="grpc",
         description="contextunity.brain execution mode",
-    )
-    worker_mode: str = Field(
-        default="grpc",
-        description="contextunity.worker execution mode",
     )
     temporal_host: str = Field(
         default="localhost:7233",
@@ -302,12 +302,12 @@ def load_shared_config_from_env() -> SharedConfig:
         tls_server_key=os.getenv("GRPC_TLS_SERVER_KEY"),
         tls_require_client_auth=os.getenv("GRPC_TLS_REQUIRE_CLIENT_AUTH", "true").lower() not in ("false", "0", "no"),
         grpc_host=os.getenv("GRPC_HOST", "localhost"),
-        router_url=os.getenv("CU_ROUTER_GRPC_URL", "localhost:50051"),
+        router_url=os.getenv("CU_ROUTER_GRPC_URL", "localhost:50050"),
         brain_url=os.getenv("CU_BRAIN_GRPC_URL", "localhost:50051"),
         shield_url=os.getenv("CU_SHIELD_GRPC_URL", "localhost:50054"),
+        zero_url=os.getenv("CU_ZERO_GRPC_URL", "localhost:50055"),
         worker_url=os.getenv("CU_WORKER_GRPC_URL", "localhost:50052"),
         brain_mode=os.getenv("CU_BRAIN_MODE", "grpc"),
-        worker_mode=os.getenv("CU_WORKER_MODE", "grpc"),
         temporal_host=os.getenv("TEMPORAL_HOST", "localhost:7233"),
         manifest_path=os.getenv("CU_MANIFEST_PATH", ""),
         security=security,

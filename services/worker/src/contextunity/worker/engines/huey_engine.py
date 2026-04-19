@@ -69,7 +69,7 @@ class HueyEngine(BaseTaskEngine):
         workflow_id = f"{workflow_type}-{unit.unit_id}-{uuid.uuid4().hex[:8]}"
 
         # Since Huey runs Python functions directly, and ContextUnity workflows
-        # are currently tied to Temporal classes (like HarvesterImportWorkflow.run),
+        # are currently modeled as Temporal workflow entrypoints,
         # local Huey execution essentially functions as a stub for CLI dev environments
         # or dispatches to synchronous/async runner layers if mapped.
         # For now, we simulate success for local debugging.

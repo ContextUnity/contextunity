@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, Field
 
 logger = get_contextunit_logger(__name__)
@@ -81,12 +81,22 @@ async def _worker_start_workflow_executor(
 
     client = _get_worker_client(tenant_id)
     result = await client.start_workflow(
-        workflow_type=config.workflow_type,
-        task_queue=config.task_queue,
-        timeout_seconds=config.timeout_seconds,
-        args=config.args,
+        ContextUnit(
+            payload={
+                "workflow_type": config.workflow_type,
+                "tenant_id": tenant_id,
+                "task_queue": config.task_queue,
+                "args": [config.args] if config.args else [],
+                "timeout_seconds": config.timeout_seconds,
+            },
+            provenance=["router:platform_tool:worker_start_workflow"],
+        )
     )
-    return {"workflow_id": result.get("workflow_id", ""), "started": True}
+    payload = dict(result.payload)
+    return {
+        "workflow_id": payload.get("workflow_id", ""),
+        "started": payload.get("status") == "started",
+    }
 
 
 async def _worker_get_status_executor(
@@ -102,8 +112,8 @@ async def _worker_get_status_executor(
     workflow_id = config.workflow_id or state.get("workflow_id", "")
 
     client = _get_worker_client(tenant_id)
-    result = await client.get_status(workflow_id=workflow_id)
-    return {"status": result}
+    result = await client.get_task_status(workflow_id=workflow_id, tenant_id=tenant_id)
+    return dict(result.payload)
 
 
 async def _worker_execute_code_executor(
@@ -125,7 +135,7 @@ async def _worker_execute_code_executor(
         timeout_seconds=config.timeout_seconds,
         sandbox=config.sandbox,
     )
-    return {"execution_result": result}
+    return dict(result.payload)
 
 
 async def _worker_register_schedules_executor(
@@ -140,12 +150,29 @@ async def _worker_register_schedules_executor(
     )
 
     client = _get_worker_client(tenant_id)
-    result = await client.register_schedule(
-        schedule_name=config.schedule_name,
-        cron_expression=config.cron_expression,
-        workflow_type=config.workflow_type,
+    result = await client.register_schedules(
+        ContextUnit(
+            payload={
+                "project_id": tenant_id,
+                "tenant_id": tenant_id,
+                "schedules": [
+                    {
+                        "schedule_id": config.schedule_name,
+                        "workflow_name": config.workflow_type,
+                        "workflow_class": None,
+                        "task_queue": f"{tenant_id}-tasks",
+                        "cron": config.cron_expression,
+                    }
+                ],
+            },
+            provenance=["router:platform_tool:worker_register_schedules"],
+        )
     )
-    return {"schedule_id": result.get("schedule_id", ""), "registered": True}
+    payload = dict(result.payload)
+    return {
+        "registered": payload.get("status") == "ok",
+        "registered_count": payload.get("registered_count", 0),
+    }
 
 
 # ── Registration ────────────────────────────────────────────────────
@@ -172,7 +199,7 @@ def register_worker_tools(registry) -> None:
         "worker_register_schedules",
         _worker_register_schedules_executor,
         WorkerRegisterSchedulesConfig,
-        ["worker:admin"],
+        ["worker:execute"],
     )
 
 

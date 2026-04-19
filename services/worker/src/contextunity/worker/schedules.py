@@ -13,10 +13,10 @@ Usage:
 
     await create_schedule(
         client=client,
-        schedule_id="harvest-daily",
-        workflow=HarvestWorkflow.run,
-        args=["vysota"],
-        task_queue="commerce-tasks",
+        schedule_id="sync-daily",
+        workflow=SyncWorkflow.run,
+        args=["tenant-a"],
+        task_queue="tenant-a-tasks",
         cron="0 6 * * *",
     )
 """
@@ -51,41 +51,8 @@ class ScheduleConfig:
     description: str = ""
 
 
-# Default schedule definitions — consumed by worker bootstrap
-DEFAULT_SCHEDULES: List[ScheduleConfig] = [
-    ScheduleConfig(
-        schedule_id="harvester-daily",
-        workflow_name="HarvestWorkflow",
-        workflow_class=None,
-        task_queue="harvest-tasks",
-        cron="0 6 * * *",
-        description="Daily product harvest at 06:00 UTC",
-    ),
-    ScheduleConfig(
-        schedule_id="gardener-every-5min",
-        workflow_name="GardenerWorkflow",
-        workflow_class=None,
-        task_queue="gardener-tasks",
-        cron="*/5 * * * *",
-        description="Product enrichment every 5 minutes",
-    ),
-    ScheduleConfig(
-        schedule_id="retention-daily",
-        workflow_name="RetentionWorkflow",
-        workflow_class=None,
-        task_queue="retention-tasks",
-        cron="0 3 * * *",
-        description="Daily episodic memory retention cleanup at 03:00 UTC",
-    ),
-    ScheduleConfig(
-        schedule_id="scrum-master-daily",
-        workflow_name="ScrumMasterWorkflow",
-        workflow_class=None,
-        task_queue="scrum-master-tasks",
-        cron="0 9 * * *",
-        description="Daily project summary via contextunity.router and Plane issues",
-    ),
-]
+# Worker stays agnostic: projects register schedules explicitly via manifests/RPC.
+DEFAULT_SCHEDULES: List[ScheduleConfig] = []
 
 
 async def get_temporal_client(host: str = None) -> Client:

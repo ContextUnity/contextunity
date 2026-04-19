@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 
+import grpc
 from contextunity.core import contextunit_pb2, get_contextunit_logger, shield_pb2_grpc
 from contextunity.core.authz.context import get_auth_context
 from contextunity.shield.config import ShieldConfig
@@ -275,10 +276,10 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
 
     async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
-        return await self.secrets.encrypt(request)
+        context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
 
     async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
-        return await self.secrets.decrypt(request)
+        context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
 
     # --- GetStats ---
 

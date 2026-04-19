@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.permissions import Permissions
 
 logger = get_contextunit_logger(__name__)
 
@@ -31,6 +32,9 @@ def sanitize_for_struct(obj: object) -> object:
 def validate_dispatcher_access(
     unit: ContextUnit,
     context,
+    *,
+    permission: str = Permissions.ROUTER_EXECUTE,
+    rpc_name: str = "ExecuteDispatcher",
 ) -> object | None:
     """Validate dispatcher access token, scopes, and unit access.
 
@@ -56,9 +60,9 @@ def validate_dispatcher_access(
     # Use canonical authorize() engine
     decision = authorize(
         auth_ctx if auth_ctx is not None else token,
-        permission="router:execute",
+        permission=permission,
         service="router",
-        rpc_name="ExecuteDispatcher",
+        rpc_name=rpc_name,
     )
     if decision.denied:
         raise SecurityError(decision.reason)

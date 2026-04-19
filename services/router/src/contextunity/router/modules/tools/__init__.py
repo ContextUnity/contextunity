@@ -188,8 +188,7 @@ def discover_all_tools() -> list[SecureTool]:
     Sources:
     1. Registered tools in _tool_registry
     2. Tools from connector modules
-    3. Tools from commerce modules
-    4. Tools from other registered modules
+    3. Tools from other registered modules
 
     Returns:
         List of SecureTool instances
@@ -215,43 +214,6 @@ def discover_all_tools() -> list[SecureTool]:
                         logger.debug("Could not instantiate tool %s: %s", name, e)
     except ImportError as e:
         logger.debug("Could not import connector modules: %s", e)
-
-    # Discover tools from commerce modules
-    try:
-        from contextunity.router.cortex.graphs.commerce import tools as commerce_tools
-
-        # Look for @tool decorated functions
-        for name in dir(commerce_tools):
-            obj = getattr(commerce_tools, name)
-            if inspect.isfunction(obj) and hasattr(obj, "__wrapped__"):
-                # Check if it's a tool
-                if isinstance(obj, BaseTool):
-                    tools.append(obj)
-    except ImportError:
-        pass
-
-    # Discover tools from news_engine
-    try:
-        from contextunity.router.cortex.graphs.news_engine.agents import language_tool
-
-        if hasattr(language_tool, "apply_language_tool"):
-            # Create a tool wrapper for language tool
-            @tool
-            async def language_correction(text: str, auto_correct: bool = True) -> str:
-                """Correct and improve text using language tool.
-
-                Args:
-                    text: Text to correct
-                    auto_correct: Whether to auto-correct errors
-
-                Returns:
-                    Corrected text
-                """
-                return await language_tool.apply_language_tool(text, auto_correct)
-
-            tools.append(language_correction)
-    except ImportError:
-        pass
 
     # Discover sub-agent tools
     try:

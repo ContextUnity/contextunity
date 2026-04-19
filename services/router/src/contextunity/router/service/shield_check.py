@@ -17,7 +17,7 @@ logger = get_contextunit_logger(__name__)
 
 _shield_url: str | None = None
 _shield_url_resolved = False
-_NOT_CONFIGURED_SENTINEL = "localhost:50054"
+_DEFAULT_LOCAL_SHIELD_URL = "localhost:50054"
 
 
 def _get_shield_url() -> str:
@@ -29,8 +29,8 @@ def _get_shield_url() -> str:
 
     from contextunity.core.config import get_core_config
 
-    url = get_core_config().shield_url
-    if url and url != _NOT_CONFIGURED_SENTINEL:
+    url = (get_core_config().shield_url or "").strip()
+    if url:
         _shield_url = url
         logger.info("Shield firewall enabled for inline checks: %s", url)
     else:
@@ -119,10 +119,20 @@ async def check_user_input(
         return ShieldCheckResult(blocked=bool(blocked), reason=str(reason))
 
     except Exception as e:
+        req = request_id[:12] if request_id else "?"
+        if shield_url != _DEFAULT_LOCAL_SHIELD_URL:
+            logger.error(
+                "Shield Scan RPC failed (blocking request): %s | req=%s url=%s",
+                e,
+                req,
+                shield_url,
+            )
+            return ShieldCheckResult(blocked=True, reason="Shield unavailable")
+
         logger.warning(
-            "Shield Scan RPC failed (allowing request): %s | req=%s",
+            "Shield Scan RPC failed on default local endpoint (allowing request): %s | req=%s",
             e,
-            request_id[:12] if request_id else "?",
+            req,
         )
-        # Fail-open: if Shield is down, don't block the user
+        # Local default keeps dev flow unblocked when Shield is not running.
         return ShieldCheckResult()

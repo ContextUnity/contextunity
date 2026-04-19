@@ -68,6 +68,16 @@ service BrainService {
     // Response payload: {fact_key, fact_value, confidence, updated_at}
     rpc GetUserFacts(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
 
+    // Get episode count and date range for a tenant
+    // Request payload: {tenant_id}
+    // Response payload: {total, oldest, newest, tenant_id}
+    rpc GetEpisodeStats(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+
+    // Delete old episodes for a tenant, optionally restricted to explicit IDs
+    // Request payload: {tenant_id, older_than_days, episode_ids?}
+    // Response payload: {deleted_count}
+    rpc RetentionCleanup(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+
     // =========================================
     // Agent Traces
     // =========================================

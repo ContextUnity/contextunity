@@ -89,7 +89,7 @@ class WorkerServiceServicer(object):
 
     def GetTaskStatus(self, request, context):
         """Get status of a running workflow/task
-        Request payload: {workflow_id}
+        Request payload: {workflow_id, tenant_id}
         Response payload: {status, result?, error?}
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)

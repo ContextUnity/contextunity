@@ -2,7 +2,7 @@
 Worker Module Registry.
 
 Handles registration and discovery of worker modules.
-Modules are discovered from installed packages (e.g., contextunity.commerce).
+Modules are discovered from configured or built-in Python packages.
 """
 
 from __future__ import annotations
@@ -96,8 +96,7 @@ class WorkerRegistry:
 
         Discovery sources (in order):
         1. WORKER_MODULES env var — comma-separated Python import paths
-        2. contextunity.commerce.modules — if contextunity.commerce is installed
-        3. contextunity.worker.jobs — native Worker jobs
+        2. contextunity.worker.jobs — built-in platform workflows
         """
         if self._discovered:
             return
@@ -106,8 +105,7 @@ class WorkerRegistry:
 
         # Base packages — only real importable Python packages
         KNOWN_PACKAGES = [
-            "contextunity.commerce.modules",  # Commerce modules (pip/uv installed)
-            "contextunity.worker.jobs",  # Native Worker jobs
+            "contextunity.worker.jobs",  # Built-in platform jobs
         ]
 
         # Prepend dynamic modules from env (highest priority)
@@ -132,9 +130,7 @@ class WorkerRegistry:
                 continue
 
         if not discovered_any:
-            logger.warning(
-                "No module packages found. Add contextunity.commerce to Worker's dependencies or set WORKER_MODULES env var."
-            )
+            logger.warning("No worker modules discovered. Register built-ins or set WORKER_MODULES.")
 
 
 # Global registry instance

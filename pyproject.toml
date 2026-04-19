@@ -56,7 +56,10 @@ python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
 addopts = ["--import-mode=importlib"]
 markers = [
-    "integration: cross-service integration tests (deps: contextcore, optional live services)",
+    "contract: fast deterministic contract / smoke tests (no real service TCP)",
+    "inproc: strict in-process gRPC (real servicer + interceptor + SDK on localhost:0)",
+    "integration: optional cross-process or legacy integration (prefer contract/inproc)",
+    "integration_live: requires Postgres, Redis, or other real infra — not a default CI gate",
 ]
 
 [tool.ruff]

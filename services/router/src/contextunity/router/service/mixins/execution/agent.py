@@ -42,7 +42,8 @@ class AgentExecutionMixin:
     async def ExecuteAgent(self, request, context):
         """Execute a specific named agent/graph.
 
-        Request payload: ExecuteAgentPayload (tenant_id, agent_id, input, config)
+        Request payload: ExecuteAgentPayload (agent_id, input, config).
+        Tenant/user identity comes exclusively from ContextToken.
         """
         unit = parse_unit(request)
 

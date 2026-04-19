@@ -81,6 +81,7 @@ class ContextUnit(_message.Message):
         "metrics",
         "security",
         "created_at",
+        "provenance",
     )
     UNIT_ID_FIELD_NUMBER: _ClassVar[int]
     TRACE_ID_FIELD_NUMBER: _ClassVar[int]
@@ -91,6 +92,7 @@ class ContextUnit(_message.Message):
     METRICS_FIELD_NUMBER: _ClassVar[int]
     SECURITY_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
+    PROVENANCE_FIELD_NUMBER: _ClassVar[int]
     unit_id: str
     trace_id: str
     parent_unit_id: str
@@ -100,6 +102,7 @@ class ContextUnit(_message.Message):
     metrics: UnitMetrics
     security: SecurityScopes
     created_at: _timestamp_pb2.Timestamp
+    provenance: _containers.RepeatedScalarFieldContainer[str]
     def __init__(
         self,
         unit_id: _Optional[str] = ...,
@@ -111,4 +114,5 @@ class ContextUnit(_message.Message):
         metrics: _Optional[_Union[UnitMetrics, _Mapping]] = ...,
         security: _Optional[_Union[SecurityScopes, _Mapping]] = ...,
         created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...,
+        provenance: _Optional[_Iterable[str]] = ...,
     ) -> None: ...

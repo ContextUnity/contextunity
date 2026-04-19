@@ -38,19 +38,16 @@ def _ensure_protos():
 class WorkerClient:
     """Client for interacting with contextunity.worker using ContextUnit protocol.
 
-    Supports 'grpc' (network) and 'local' (direct Temporal client) modes.
-
     Example:
         client = WorkerClient(host="localhost:50052", token=my_token)
         result = await client.start_workflow(ContextUnit(
-            payload={"workflow_type": "harvest", "supplier_code": "xyz"}
+            payload={"workflow_type": "sync", "args": ["tenant-a"]}
         ))
     """
 
     def __init__(
         self,
         host: str | None = None,
-        mode: str | None = None,
         token: "ContextToken | None" = None,
         tenant_id: str | None = None,
     ):
@@ -58,7 +55,6 @@ class WorkerClient:
 
         Args:
             host: Specific Worker gRPC endpoint (bypasses discovery)
-            mode: "grpc" or "local"
             token: Optional ContextToken for authorization
             tenant_id: Explicit tenant to discover Worker for
         """
@@ -66,26 +62,23 @@ class WorkerClient:
         from contextunity.core.config import get_core_config
 
         config = get_core_config()
-        self.mode = mode or config.worker_mode
-        self.temporal_host = config.temporal_host
         self.token = token
         self._stub = None
         self.channel = None
         self.host = host
 
-        if self.mode == "grpc":
-            from contextunity.core.discovery import resolve_service_endpoint
-            from contextunity.core.sdk.identity import get_tenant_id
+        from contextunity.core.discovery import resolve_service_endpoint
+        from contextunity.core.sdk.identity import get_tenant_id
 
-            t_id = tenant_id or get_tenant_id()
-            self.host = host or resolve_service_endpoint(
-                "worker", configured_host=config.worker_url, default_host="localhost:50052", tenant_id=t_id
-            )
-            _ensure_protos()
-            from contextunity.core.grpc_utils import create_channel
+        t_id = tenant_id or get_tenant_id()
+        self.host = host or resolve_service_endpoint(
+            "worker", configured_host=config.worker_url, default_host="localhost:50052", tenant_id=t_id
+        )
+        _ensure_protos()
+        from contextunity.core.grpc_utils import create_channel
 
-            self.channel = create_channel(self.host)
-            self._stub = worker_pb2_grpc.WorkerServiceStub(self.channel)
+        self.channel = create_channel(self.host)
+        self._stub = worker_pb2_grpc.WorkerServiceStub(self.channel)
 
     def _get_metadata(self) -> list[tuple[str, str]]:
         """Get gRPC metadata with token for requests.
@@ -109,9 +102,9 @@ class WorkerClient:
         Args:
             unit: ContextUnit with workflow_type and parameters in payload.
                   Expected payload keys:
-                  - workflow_type: "harvest", "gardener", "sync", etc.
+                  - workflow_type: registered workflow name
                   - tenant_id: Tenant identifier.
-                  - Additional workflow-specific parameters.
+                  - args: Additional workflow-specific parameters.
 
         Returns:
             ContextUnit with workflow_id and run_id in payload.
@@ -119,25 +112,10 @@ class WorkerClient:
         # Add provenance (create new list to avoid mutating caller's data)
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:start_workflow"]
 
-        if self.mode == "grpc":
-            req = unit.to_protobuf(contextunit_pb2)
-            metadata = self._get_metadata()  # Include token in metadata
-            response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
-            return ContextUnit.from_protobuf(response_pb)
-        else:
-            from contextunity.worker.workflows import HarvesterImportWorkflow
-            from temporalio.client import Client
-
-            client = await Client.connect(self.temporal_host)
-            url = unit.payload.get("url")
-            handle = await client.start_workflow(
-                HarvesterImportWorkflow.run,
-                url,
-                id=f"harvest-{unit.unit_id}",
-                task_queue="harvester-tasks",
-            )
-            unit.payload["workflow_id"] = handle.id
-            return unit
+        req = unit.to_protobuf(contextunit_pb2)
+        metadata = self._get_metadata()  # Include token in metadata
+        response_pb = await self._stub.StartWorkflow(req, metadata=metadata)
+        return ContextUnit.from_protobuf(response_pb)
 
     async def register_schedules(self, unit: ContextUnit) -> ContextUnit:
         """Register schedules via contextunity.worker.
@@ -150,50 +128,54 @@ class WorkerClient:
         """
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
 
-        if self.mode == "grpc":
-            req = unit.to_protobuf(contextunit_pb2)
-            metadata = self._get_metadata()
-            response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
-            return ContextUnit.from_protobuf(response_pb)
-        else:
-            from contextunity.worker.schedules import ScheduleConfig, create_schedule
-            from temporalio.client import Client
+        req = unit.to_protobuf(contextunit_pb2)
+        metadata = self._get_metadata()
+        response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
+        return ContextUnit.from_protobuf(response_pb)
 
-            client = await Client.connect(self.temporal_host)
-            schedules = unit.payload.get("schedules", [])
-            tenant_id = unit.payload.get("tenant_id")
-
-            registered_count = 0
-            for sched_data in schedules:
-                config = ScheduleConfig(**sched_data)
-                await create_schedule(client, config, tenant_id=tenant_id)
-                registered_count += 1
-
-            unit.payload["registered_count"] = registered_count
-            unit.payload["status"] = "ok"
-            return unit
-
-    async def get_task_status(self, workflow_id: str) -> ContextUnit:
+    async def get_task_status(self, workflow_id: str, tenant_id: str) -> ContextUnit:
         """Get status of a running workflow.
 
         Args:
             workflow_id: Workflow identifier.
+            tenant_id: Tenant identifier for authorization binding.
 
         Returns:
             ContextUnit with status, result, or error in payload.
         """
         unit = ContextUnit(
-            payload={"workflow_id": workflow_id},
+            payload={"workflow_id": workflow_id, "tenant_id": tenant_id},
             provenance=["sdk:worker_client:get_task_status"],
         )
 
-        if self.mode == "grpc":
-            req = unit.to_protobuf(contextunit_pb2)
-            metadata = self._get_metadata()  # Include token in metadata
-            response_pb = await self._stub.GetTaskStatus(req, metadata=metadata)
-            return ContextUnit.from_protobuf(response_pb)
-        else:
-            raise NotImplementedError("Local mode get_task_status not implemented")
+        req = unit.to_protobuf(contextunit_pb2)
+        metadata = self._get_metadata()  # Include token in metadata
+        response_pb = await self._stub.GetTaskStatus(req, metadata=metadata)
+        return ContextUnit.from_protobuf(response_pb)
+
+    async def execute_code(
+        self,
+        *,
+        code: str,
+        language: str = "python",
+        timeout_seconds: int = 30,
+        sandbox: bool = True,
+    ) -> ContextUnit:
+        """Execute code via contextunity.worker."""
+        unit = ContextUnit(
+            payload={
+                "code": code,
+                "language": language,
+                "timeout": timeout_seconds,
+                "sandbox": sandbox,
+            },
+            provenance=["sdk:worker_client:execute_code"],
+        )
+
+        req = unit.to_protobuf(contextunit_pb2)
+        metadata = self._get_metadata()
+        response_pb = await self._stub.ExecuteCode(req, metadata=metadata)
+        return ContextUnit.from_protobuf(response_pb)
 
 
 __all__ = ["WorkerClient"]

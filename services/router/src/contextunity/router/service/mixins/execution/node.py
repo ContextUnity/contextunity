@@ -6,6 +6,7 @@ import time
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.permissions import Permissions
 
 from contextunity.router.cortex.runtime_context import (
     get_accumulated_provenance,
@@ -64,7 +65,12 @@ class NodeExecutionMixin:
                 message=f"Invalid ExecuteNode payload: {e}",
             ) from e
 
-        token = validate_dispatcher_access(unit, context, additional_scopes=["graph:execute"])
+        token = validate_dispatcher_access(
+            unit,
+            context,
+            permission=Permissions.ROUTER_EXECUTE_NODE,
+            rpc_name="ExecuteNode",
+        )
         tenant_id = _resolve_tenant_id(token)
 
         graph_name, graph = resolve_graph(params.graph_name, tenant_id, self._project_graphs)

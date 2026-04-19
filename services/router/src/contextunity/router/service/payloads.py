@@ -7,17 +7,23 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class MessagePayload(BaseModel):
+class StrictPayloadModel(BaseModel):
+    """Base model for Router payload contracts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class MessagePayload(StrictPayloadModel):
     """Message in conversation."""
 
     role: str = Field(..., description="Message role (user, assistant, system)")
     content: str = Field(..., description="Message content")
 
 
-class ExecuteDispatcherPayload(BaseModel, extra="forbid"):
+class ExecuteDispatcherPayload(StrictPayloadModel):
     """Payload for ExecuteDispatcher RPC.
 
     tenant_id is derived from the ContextToken (single point of truth).
@@ -53,7 +59,7 @@ class ExecuteDispatcherPayload(BaseModel, extra="forbid"):
     )
 
 
-class DispatcherResponsePayload(BaseModel):
+class DispatcherResponsePayload(StrictPayloadModel):
     """Payload for dispatcher response.
 
     Response payload structure:
@@ -73,7 +79,7 @@ class DispatcherResponsePayload(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict, description="Execution metadata")
 
 
-class StreamDispatcherEventPayload(BaseModel):
+class StreamDispatcherEventPayload(StrictPayloadModel):
     """Payload for streaming dispatcher events.
 
     Event payload structure:
@@ -89,7 +95,7 @@ class StreamDispatcherEventPayload(BaseModel):
     timestamp: str | None = Field(None, description="Event timestamp")
 
 
-class ExecuteAgentPayload(BaseModel, extra="forbid"):
+class ExecuteAgentPayload(StrictPayloadModel):
     """Payload for ExecuteAgent RPC.
 
     Execute a specific named graph/agent.
@@ -108,7 +114,7 @@ class ExecuteAgentPayload(BaseModel, extra="forbid"):
     config: dict[str, Any] = Field(default_factory=dict, description="Runtime configuration")
 
 
-class ExecuteNodePayload(BaseModel, extra="forbid"):
+class ExecuteNodePayload(StrictPayloadModel):
     """Payload for ExecuteNode RPC.
 
     Execute a single isolated node within a compiled graph.
@@ -131,7 +137,7 @@ class ExecuteNodePayload(BaseModel, extra="forbid"):
     )
 
 
-class ToolConfig(BaseModel, extra="forbid"):
+class ToolConfig(StrictPayloadModel):
     """Configuration for a project tool to register in Router.
 
     The ``config`` dict carries type-specific settings.
@@ -149,13 +155,13 @@ class ToolConfig(BaseModel, extra="forbid"):
     config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
 
 
-class FederatedToolBinding(BaseModel, extra="forbid"):
+class FederatedToolBinding(StrictPayloadModel):
     """Binding declaration for a federated BiDi tool."""
 
     handler: str = Field(..., description="Project-side tool handler path or identifier")
 
 
-class GraphConfig(BaseModel, extra="forbid"):
+class GraphConfig(StrictPayloadModel):
     """Graph configuration for a project.
 
     v1alpha runtime supports template graphs and custom manifests.
@@ -193,7 +199,7 @@ class GraphConfig(BaseModel, extra="forbid"):
     )
 
 
-class GraphEntry(BaseModel, extra="forbid"):
+class GraphEntry(StrictPayloadModel):
     """Declarative definition of a graph execution context.
 
     Used inside the multi-graph manifest (router.graph map).
@@ -230,7 +236,7 @@ class GraphEntry(BaseModel, extra="forbid"):
     edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
 
 
-class RegisterManifestPayload(BaseModel, extra="forbid"):
+class RegisterManifestPayload(StrictPayloadModel):
     """Payload for RegisterManifest RPC.
 
     Expects a pre-compiled bundle from ArtifactGenerator (contextunity.core.manifest).

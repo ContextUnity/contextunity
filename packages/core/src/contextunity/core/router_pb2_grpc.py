@@ -98,8 +98,9 @@ class RouterServiceServicer(object):
 
     def ExecuteAgent(self, request, context):
         """Execute a single turn of an agent
-        Request payload: {tenant_id, agent_id, input_text, context?: {...}}
-        Response payload: {output_text, tool_calls?: {...}, metadata?: {...}}
+        Request payload: {agent_id, input, config?}
+        Tenant/user identity is derived from ContextToken (SPOT).
+        Response payload: {output, wall_ms?, langfuse_trace_id?, langfuse_trace_url?}
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -107,8 +108,9 @@ class RouterServiceServicer(object):
 
     def StreamAgent(self, request, context):
         """Stream agent execution (for UI with real-time output)
-        Request payload: {tenant_id, agent_id, input_text, context?: {...}}
-        Response payload: {output_text, tool_calls?: {...}, metadata?: {...}}
+        Request payload: {agent_id, input, config?}
+        Tenant/user identity is derived from ContextToken (SPOT).
+        Response payload: streaming ContextUnit events (progress/result/etc.)
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -120,7 +122,8 @@ class RouterServiceServicer(object):
         =========================================
 
         Execute dispatcher agent (always-active agent with all tools)
-        Request payload: {tenant_id, messages: [{role, content}], session_id?, platform?, max_iterations?}
+        Request payload: {messages: [{role, content}], session_id?, platform?, max_iterations?}
+        Tenant/user identity is derived from ContextToken (SPOT).
         Response payload: {messages: [...], session_id, metadata: {...}}
         Security: Uses SecurityScopes from ContextUnit for access control
         """
@@ -130,7 +133,8 @@ class RouterServiceServicer(object):
 
     def StreamDispatcher(self, request, context):
         """Stream dispatcher agent execution
-        Request payload: {tenant_id, messages: [{role, content}], session_id?, platform?, max_iterations?}
+        Request payload: {messages: [{role, content}], session_id?, platform?, max_iterations?}
+        Tenant/user identity is derived from ContextToken (SPOT).
         Response payload: {event_type, data: {...}} (streaming events)
         Security: Uses SecurityScopes from ContextUnit for access control
         """
@@ -187,7 +191,7 @@ class RouterServiceServicer(object):
         Project → Router: {"action": "error", "request_id": "abc",
         "error": "timeout"}
 
-        Security: Requires ContextToken with "tools:execute" permission.
+        Security: Requires ContextToken with "tools:register" permission.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -203,12 +207,12 @@ class RouterServiceServicer(object):
         (e.g., synthesis workflow calling an LLM node for fact extraction).
 
         Request payload: {
-        tenant_id: string,
         graph_name: string,         // Compiled graph identifier
         node_name: string,          // Node to execute within the graph
         state: {key: value, ...},   // Node input state
         config_overrides?: {...}    // Optional per-call config
         }
+        Tenant/user identity is derived from ContextToken (SPOT).
 
         Response payload: {
         output: {key: value, ...},  // Node execution output
@@ -216,7 +220,7 @@ class RouterServiceServicer(object):
         execution_ms: int
         }
 
-        Security: Requires ContextToken with "graph:execute" permission.
+        Security: Requires ContextToken with "router:execute_node" permission.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")

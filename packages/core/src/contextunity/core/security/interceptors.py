@@ -104,6 +104,38 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         self._shield_url = shield_url
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
+    async def _is_token_revoked(self, token: ContextToken) -> bool:
+        """Check token revocation against the shared Redis revocation store."""
+        if not token.revocation_id:
+            return False
+
+        from ..config import get_core_config
+
+        redis_url = get_core_config().redis_url
+        if not redis_url:
+            return False
+
+        try:
+            import redis.asyncio as aioredis
+        except ImportError:
+            logger.warning(
+                "%s: redis[async] not installed, cannot enforce revocation for token '%s'",
+                self._service_name,
+                token.token_id,
+            )
+            return False
+
+        client = aioredis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_connect_timeout=5,
+        )
+        try:
+            key = f"contextunity:revoked:{token.revocation_id}"
+            return await client.exists(key) > 0
+        finally:
+            await client.aclose()
+
     async def _build_verifier_backend(self, token_str: str) -> "AuthBackend | None":
         """Parse the kid and build the appropriate verifier backend.
 
@@ -343,6 +375,9 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         elif token.is_expired():
             deny_reason = f"token expired (token '{token.token_id}')"
             deny_code = grpc.StatusCode.UNAUTHENTICATED
+        elif await self._is_token_revoked(token):
+            deny_reason = f"token revoked (token '{token.token_id}')"
+            deny_code = grpc.StatusCode.UNAUTHENTICATED
         else:
             perm_denial = check_permission(token, required_permission)
             if perm_denial:
@@ -399,51 +434,35 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         )
 
         # ── User identity enrichment from x-context-token ─────────
-        # In dual-header mode (Enterprise), the primary token (SessionToken)
-        # has no user_id. If x-context-token is present and different from
-        # the auth token, verify it and extract user identity.
+        # Secondary user tokens are advisory until they are independently
+        # verified. Never trust x-context-token transitively.
         user_identity_token: ContextToken | None = None
         if token is not None and user_token_str and auth_token_str and user_token_str != auth_token_str:
             user_id_from_auth = getattr(token, "user_id", None)
             if not user_id_from_auth or user_id_from_auth == "system":
-                # Detect Enterprise mode: primary token was Ed25519 session token.
-                # In this mode, Router doesn't have the project's HMAC secret,
-                # so we can't verify x-context-token cryptographically.
-                # Instead, trust it transitively — project identity was already
-                # proven by the Ed25519 session token, so the HMAC user token
-                # it attached is trusted.
-                primary_kid = auth_token_str.rsplit(".", 2)[0] if "." in auth_token_str else ""
-                is_enterprise = "session" in primary_kid
+                from ..token_utils import verify_token_string
 
-                if is_enterprise:
-                    from ..token_utils import parse_token_string
-
-                    user_identity_token = parse_token_string(user_token_str)
-                    if user_identity_token and user_identity_token.user_id:
-                        logger.debug(
-                            "%s: extracted user identity from x-context-token (Enterprise, transitive trust): user_id=%s",
+                user_backend = await self._build_verifier_backend(user_token_str)
+                if user_backend:
+                    try:
+                        user_identity_token = verify_token_string(user_token_str, user_backend)
+                        if user_identity_token and user_identity_token.user_id:
+                            logger.debug(
+                                "%s: enriched user identity from verified x-context-token: user_id=%s",
+                                self._service_name,
+                                user_identity_token.user_id,
+                            )
+                    except Exception as e:
+                        logger.warning(
+                            "%s: failed to verify x-context-token for user identity: %s",
                             self._service_name,
-                            user_identity_token.user_id,
+                            e,
                         )
                 else:
-                    from ..token_utils import verify_token_string
-
-                    user_backend = await self._build_verifier_backend(user_token_str)
-                    if user_backend:
-                        try:
-                            user_identity_token = verify_token_string(user_token_str, user_backend)
-                            if user_identity_token and user_identity_token.user_id:
-                                logger.debug(
-                                    "%s: enriched user identity from x-context-token: user_id=%s",
-                                    self._service_name,
-                                    user_identity_token.user_id,
-                                )
-                        except Exception as e:
-                            logger.warning(
-                                "%s: failed to verify x-context-token for user identity: %s",
-                                self._service_name,
-                                e,
-                            )
+                    logger.warning(
+                        "%s: ignoring x-context-token because no verifier backend is available",
+                        self._service_name,
+                    )
 
         # ── Set verified auth context for downstream handlers ─────
         if token is not None and token_str:
