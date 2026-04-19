@@ -11,15 +11,9 @@ Business logic lives in:
 ```
 graphs/
 ├── dispatcher.py         # Central graph selection (by config/registry)
-├── rag_retrieval.py      # RAG pipeline (retrieve → generate)
-│
-└── commerce/             # Commerce domain (subgraph architecture)
-    ├── graph.py          # CommerceGraph (main entry)
-    ├── state.py          # CommerceState
-    ├── chat/             # LLM intent detection
-    ├── gardener/         # Taxonomy enrichment
-    ├── lexicon/          # Content generation
-    └── matcher/          # Product matching
+├── dispatcher_agent/     # Intent router across registered graphs
+├── compiler/             # YAML/template graph compiler
+└── states/               # Shared state schemas
 ```
 
 ## `dispatcher.py` (central graph selection)
@@ -33,38 +27,13 @@ from contextunity.router.cortex.graphs import compile_graph
 graph = compile_graph()
 
 # Or explicit graph
-graph = compile_graph("commerce")
+graph = compile_graph("rlm_bulk_matcher")
 ```
 
 **Priority:**
 1. `router.override_path` — custom Python path (power-user)
 2. `graph_registry` — registered via `@register_graph`
-3. Built-in: `rag_retrieval`, `commerce`
-
-## `commerce/` (Commerce domain)
-
-Commerce graphs use subgraph architecture:
-
-```python
-from contextunity.router.cortex.graphs.commerce import build_commerce_graph
-
-# Programmatic access
-graph = build_commerce_graph()
-result = await graph.ainvoke({"intent": "enrich", ...})
-
-# Chat mode (LLM intent detection)
-from contextunity.router.cortex.graphs.commerce import invoke_chat
-result = await invoke_chat("Classify products from Vysota")
-```
-
-### Subgraphs
-
-| Subgraph | Intent | Purpose |
-|----------|--------|---------|
-| `gardener` | `enrich` | Taxonomy, NER, KG enrichment |
-| `lexicon` | `generate_content` | AI content generation |
-| `matcher` | `match_products` | Product deduplication |
-| `chat` | (wrapper) | LLM intent detection |
+3. Built-in: `rag_retrieval`, `rlm_bulk_matcher`, `dispatcher`
 
 ## `rag_retrieval.py` (RAG pipeline)
 

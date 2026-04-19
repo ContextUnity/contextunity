@@ -52,6 +52,7 @@ src/contextunity/brain/
 - **No Naked SQL**: All PostgreSQL access through `storage/` abstraction layer. Never raw SQL in handlers.
 - **Security Non-Negotiable**: `BrainPermissionInterceptor` must be active. All handlers validate tokens via `validate_token_for_read/write`.
 - **Tenant Isolation**: `tenant_id` is physically enforced via PostgreSQL RLS. Every query sets `SET LOCAL app.current_tenant`.
+- **Strict Payloads**: Brain payload models use Pydantic `extra="forbid"` and require explicit `tenant_id` for tenant-scoped RPCs.
 - **Exception Hierarchy**: All exceptions extend `ContextUnityError`. Use `@grpc_error_handler` / `@grpc_stream_error_handler`.
 
 ## gRPC Interface
@@ -60,7 +61,7 @@ Proto definitions: `packages/core/protos/brain.proto`
 | Handler | Methods | Location |
 |---------|---------|----------|
 | Knowledge | Search, Upsert, GraphSearch, CreateKGRelation | `handlers/knowledge.py` |
-| Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts | `handlers/memory.py` |
+| Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts, GetEpisodeStats | `handlers/memory.py` |
 | Taxonomy | GetTaxonomy, SyncTaxonomy, UpsertTaxonomy | `handlers/taxonomy.py` |
 | Commerce | GetProducts, UpdateEnrichment | `handlers/commerce.py` |
 | Blackboard | WriteBlackboard, ReadBlackboard | `handlers/blackboard.py` |
@@ -82,7 +83,9 @@ Two-layer defense:
 from contextunity.brain.service.helpers import validate_token_for_read
 
 async def Search(self, request, context):
-    token = validate_token_for_read(context, params.tenant_id)
+    unit = parse_unit(request)
+    token = extract_token_from_context(context)
+    validate_token_for_read(unit, token, context)
 ```
 
 ## Configuration
@@ -115,7 +118,7 @@ All config accessed via `contextunity.brain.core.get_core_config()`. No `os.gete
 
 ### ContextUnit Protocol
 - Always populate `unit.provenance` with transformation context
-- Always enforce `unit.payload.tenant_id` — isolation is query-level
+- Always require and enforce `unit.payload.tenant_id` for tenant-scoped RPCs
 
 ## Further Reading
 - [Astro Docs: ContextBrain](../../docs/website/src/content/docs/brain/)

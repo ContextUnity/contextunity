@@ -193,3 +193,10 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Rule**: 1. Always use top-level `import re` and precompile regexes. 2. Always use a semantically accurate exception subclass (e.g., `SecurityError`).
 - **Affected**: All security validation logic
 - **Skill**: `.agent/skills/code_quality/SKILL.md`
+
+### [PROCESS] MemPalace sync + memos on every structural file change
+- **Date**: 2026-04-19
+- **Context**: User requested sync run automatically and memos updated; stale drawers referenced deleted `tests/integration/*` and `commerce.py` runner.
+- **Root Cause**: Palace indexes `source_file`; ghosts persist until `mempalace_sync.py` deletes missing paths; new layout was not filed into drawers.
+- **Rule**: End of any turn that adds/moves/deletes under `docs/`, `tests/`, `packages/`, `services/`, `extensions/`: (1) run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` (2) `mempalace_add_drawer` for new high-signal READMEs (3) append this file or `mempalace_diary_write`. See `AGENTS.md` MEMPALACE HYGIENE and `.agent/todo.md` pre-flight.
+- **Affected**: All agents; canonical paths: `tests/contracts/`, `tests/integration_inproc/`, `tests/LIVE_INFRA.md`, legacy `tests/integration/README.md` only.

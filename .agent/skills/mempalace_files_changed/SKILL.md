@@ -27,7 +27,7 @@ python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
 The sync script strictly **deletes** obsolete files. It does not automatically index new content. 
 If you **moved** a file, or if you **created a completely new file** (like a new plan, documentation, or code module), you MUST manually file it into the palace so other agents can discover it.
 
-Use your MCP server tool (`mcp_mempalace_mempalace_add_drawer`) to insert the raw verbatim text of the new document immediately after creating or moving it.
+Use the MemPalace MCP tool `mempalace_add_drawer` to insert the raw verbatim text of the new document immediately after creating or moving it. After boundary-changing work, also append `.agent/lessons.md` or call `mempalace_diary_write` so memos stay aligned with the palace.
 
 ## When to Use This Skill
 - You completely rewrote and moved an `X-fulldoc.md` into `docs/website/`.

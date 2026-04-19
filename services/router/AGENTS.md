@@ -156,8 +156,8 @@ builtin_graphs = {
     "enricher": lambda: build_from_template("enricher"),
     "news_pipeline": lambda: build_from_template("news_pipeline"),
     "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
+    "matcher": lambda: build_from_template("rlm_bulk_matcher"),
     "dispatcher": build_dispatcher_graph,
-    # NOTE: "commerce" entry exists but references deleted code — tech debt (dead import)
 }
 ```
 

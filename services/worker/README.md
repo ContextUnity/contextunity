@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 [![Temporal](https://img.shields.io/badge/workflows-Temporal-purple.svg)](https://temporal.io/)
 
-ContextWorker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on [Temporal](https://temporal.io/), it provides durable workflows, scheduled jobs, and sub-agent execution.
+ContextWorker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on [Temporal](https://temporal.io/), it provides durable workflows, schedule registration, and orchestration for registered tools and Router graphs.
 
 > **Worker contains NO business logic.** It provides infrastructure only.
 
@@ -13,9 +13,9 @@ ContextWorker is the **Background Processing Engine** of the [ContextUnity](http
 ## What is it for?
 
 - **Durable Workflows** — Temporal processes that survive restarts and failures
-- **Scheduled Jobs** — cron-based recurring tasks (harvesting, enrichment, sync)
+- **Scheduled Jobs** — cron-based recurring tasks registered by project manifests or plugins
 - **gRPC Service** — trigger workflows from other services via ContextUnit protocol
-- **Sub-Agent System** — isolated execution environments with Brain recording
+- **Orchestration** — durable execution of registered tools and Router graphs
 
 ---
 
@@ -29,8 +29,8 @@ uv run python -m contextunity.worker
 # Start Temporal worker
 uv run python -m contextunity.worker --temporal
 
-# Manage schedules
-uv run python -m contextunity.worker.schedules create --tenant-id myproject
+# Inspect schedules
+uv run python -m contextunity.worker.schedules list
 
 # Run tests
 uv run --package contextunity-worker pytest
@@ -45,18 +45,22 @@ src/contextunity/worker/
 ├── __main__.py              # Entrypoint
 ├── cli.py                   # CLI commands (Typer)
 ├── config.py                # WorkerConfig (Pydantic)
-├── service.py               # gRPC WorkerService (3 RPCs)
+├── service.py               # gRPC WorkerService (4 RPCs)
+├── server.py                # gRPC server bootstrap
+├── schemas.py               # Shared payload schemas
+├── interceptors.py          # Worker permission interceptor
 ├── schedules.py             # Temporal schedule management
 ├── core/
 │   ├── registry.py          # WorkerRegistry, plugin discovery
-│   └── worker.py            # Temporal client setup
+│   ├── worker.py            # Temporal client setup
+│   ├── worker_sdk.py        # Worker-side helper utilities
+│   └── brain_token.py       # Brain token helpers
 ├── engines/                 # Pluggable execution backends
 │   ├── temporal_engine.py   # Temporal engine
 │   └── huey_engine.py       # Huey engine
 └── jobs/
-    ├── orchestrator.py      # Job orchestration
-    ├── retention.py         # Data retention policies
-    └── scrum_master.py      # Automated task management
+    ├── orchestrator.py      # Generic local-tool / Router-graph orchestration
+    └── retention.py         # Retention helpers (invoked explicitly)
 ```
 
 ---
@@ -67,8 +71,10 @@ src/contextunity/worker/
 |----------|---------|-------------|
 | `TEMPORAL_HOST` | `localhost:7233` | Temporal server address |
 | `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
-| `WORKER_PORT` | `50053` | gRPC server port |
-| `BRAIN_ENDPOINT` | `localhost:50051` | Brain gRPC endpoint |
+| `WORKER_PORT` | `50052` | gRPC server port |
+| `CU_BRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
+| `WORKER_MODULES` | `` | Extra worker module import paths |
+| `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`) |
 | `LOG_LEVEL` | `INFO` | Log level |
 
 ---

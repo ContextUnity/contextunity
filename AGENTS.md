@@ -41,9 +41,10 @@ All extended architectural and technical documentation is maintained in the cano
 
 - **CRITICAL PLANNING OVERRIDE**: If the user asks you to "create a plan", "plan a task", or implies a multi-step execution, you MUST explicitly read `.agent/skills/planning/SKILL.md` before taking any action. Never skip this.
 - **CRITICAL LESSONS OVERRIDE**: You MUST ALWAYS read `.agent/lessons.md` manually at the start of any significant session. You will forget otherwise.
-- **MEMPALACE HYGIENE**: If you move, rename, or delete documentation or code files, you MUST:
-  1. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to auto-purge the dead paths.
-  2. Use the `mcp_mempalace_mempalace_add_drawer` tool to re-file the newly created or moved content back into the palace.
+- **MEMPALACE HYGIENE (always on handoff)**: Whenever you **add, move, rename, or delete** any documentation or code file under `docs/`, `tests/`, `packages/`, `services/`, or `extensions/`, you MUST before ending the turn or declaring the task done:
+  1. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` (idempotent; purges palace drawers whose `source_file` no longer exists). **Cursor also runs this automatically** on each agent `stop` and on `sessionEnd` via `.cursor/hooks.json` → `.cursor/hooks/mempalace-sync*.sh` (fail-open; requires local `python3` + `~/.mempalace/palace` for Chroma).
+  2. Use the MemPalace MCP tool `mempalace_add_drawer` to file **verbatim** text for each new or materially moved high-signal doc (plans, test-layer READMEs, boundary docs). Hooks do **not** add drawers — agents still must file new content.
+  3. Update memos: append a dated `[PROCESS]` line to `.agent/lessons.md` **or** write a short `mempalace_diary_write` entry when canonical paths or CI test layout change, so the next session inherits the map.
 
 - `skills/`: Standard Operational Procedures (how to do X). Use `view_file` to read `SKILL.md` when relevant.
 - `todo.md`: Active task plans (created per-task). Add future/roadmap tasks here.

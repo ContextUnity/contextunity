@@ -2,6 +2,7 @@
 
 ## Discovery & Pre-flight
 - [ ] Review `code_quality/SKILL.md` before executing new code logic
+- [ ] If this session touched paths under `docs/`, `tests/`, `packages/`, `services/`, or `extensions/`: run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py`, file new docs with MemPalace `mempalace_add_drawer`, update `.agent/lessons.md` or diary (see `AGENTS.md` → MEMPALACE HYGIENE)
 
 ## Open Work (Priority Grouped)
 

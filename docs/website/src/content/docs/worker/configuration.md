@@ -7,31 +7,32 @@ description: Environment variables and settings for ContextWorker.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `WORKER_PORT` | `50053` | gRPC server port |
+| `WORKER_PORT` | `50052` | gRPC server port |
 | `TEMPORAL_HOST` | `localhost:7233` | Temporal server address |
 | `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
-| `TEMPORAL_TASK_QUEUE` | `contextunity.worker` | Temporal task queue name |
-| `BRAIN_HOST` | `localhost:50051` | ContextBrain gRPC address |
-| `ROUTER_HOST` | `localhost:50052` | ContextRouter gRPC address |
+| `CU_BRAIN_GRPC_URL` | `localhost:50051` | ContextBrain gRPC address |
+| `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`) |
+| `WORKER_MODULES` | `` | Extra worker module import paths |
+| `WORKER_INSTANCE_NAME` | `default` | Service discovery instance name |
+| `WORKER_TENANTS` | `` | Comma-separated tenant list for discovery |
 
 ## Running
 
 ```bash
 # Mode 1: gRPC service (receives workflow triggers)
-uv run python -m contextworker
+uv run python -m contextunity.worker
 
 # Mode 2: Temporal worker (executes workflows)
-uv run python -m contextworker --temporal
+uv run python -m contextunity.worker --temporal
 
 # Mode 2 with specific modules
-uv run python -m contextworker --temporal --modules harvest gardener
+uv run python -m contextunity.worker --temporal --modules orchestrator
 ```
 
 ## Prerequisites
 
 - [Temporal Server](https://temporal.io/) running locally or in the cloud
-- PostgreSQL (for Brain integration)
-- ContextBrain service (for step recording)
+- ContextBrain service when your workflows depend on Brain-backed helpers
 
 ### Quick Temporal Setup
 
