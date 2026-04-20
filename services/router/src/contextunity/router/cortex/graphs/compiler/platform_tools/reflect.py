@@ -19,6 +19,9 @@ from pydantic import BaseModel
 from contextunity.router.core import get_core_config
 from contextunity.router.core.memory import MemoryManager
 from contextunity.router.cortex import AgentState
+from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+    resolve_tenant_from_state,
+)
 
 
 class ReflectConfig(BaseModel, frozen=True):
@@ -81,7 +84,7 @@ async def reflect_interaction(state: AgentState) -> dict:
     manager = MemoryManager(config)
 
     user_id = state.get("metadata", {}).get("user_id", "anonymous")
-    tenant_id = state.get("metadata", {}).get("tenant_id", "default")
+    tenant_id = resolve_tenant_from_state(state, binding="router_reflect")
     session_id = state.get("session_id", "")
     platform = state.get("platform", "")
 
@@ -141,7 +144,9 @@ async def reflect_interaction(state: AgentState) -> dict:
     graph_name = "rag_retrieval"  # Default; dispatcher will pass its own
 
     try:
-        brain_host = getattr(config.providers, "brain_host", "localhost:50051")
+        from contextunity.core.config import get_core_config as _get_shared_config
+
+        brain_host = _get_shared_config().brain_url
 
         from contextunity.router.core.brain_token import get_brain_service_token
 

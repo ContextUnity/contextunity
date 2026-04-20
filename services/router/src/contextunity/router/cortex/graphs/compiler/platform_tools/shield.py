@@ -10,6 +10,10 @@ from typing import Any
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+    resolve_tenant_from_state,
+)
+
 logger = get_contextunit_logger(__name__)
 
 
@@ -24,7 +28,7 @@ class ShieldScanConfig(BaseModel, frozen=True):
 # ── Executor Functions ──────────────────────────────────────────────
 
 
-def _get_shield_client(tenant_id: str = "default"):
+def _get_shield_client(tenant_id: str):
     """Get ShieldClient for a tenant."""
     from contextunity.core.sdk import ShieldClient
 
@@ -35,12 +39,7 @@ def _get_shield_client(tenant_id: str = "default"):
 
 async def _shield_scan_executor(state: dict[str, Any], config: ShieldScanConfig) -> dict[str, Any]:
     """Scan content for safety violations."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="shield_scan")
     content = state.get("final_output", "")
     if isinstance(content, dict):
         content = str(content)

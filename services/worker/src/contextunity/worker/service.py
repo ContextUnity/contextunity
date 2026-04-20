@@ -46,6 +46,40 @@ def _get_verified_token(context):
     )
 
 
+def _resolve_tenant_id(context, token, payload_tenant_id: str | None) -> str:
+    """Derive the canonical tenant_id from the token (SPOT).
+
+    The ``ContextToken`` is the single source of truth. ``payload_tenant_id``
+    is a legacy/back-compat field: if provided, it MUST match the token's
+    ``allowed_tenants`` — otherwise the RPC is rejected.
+
+    Args:
+        context: gRPC servicer context (for abort).
+        token: Verified ContextToken.
+        payload_tenant_id: Optional legacy tenant_id from the payload.
+
+    Returns:
+        Canonical tenant_id string.
+    """
+    allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
+
+    if payload_tenant_id:
+        if allowed and payload_tenant_id not in allowed:
+            context.abort(
+                grpc.StatusCode.PERMISSION_DENIED,
+                (f"Payload tenant_id '{payload_tenant_id}' not in token allowed_tenants={allowed} (SPOT violation)"),
+            )
+        return payload_tenant_id
+
+    if allowed:
+        return allowed[0]
+
+    context.abort(
+        grpc.StatusCode.PERMISSION_DENIED,
+        "Cannot resolve tenant_id: token has no allowed_tenants and payload did not supply one.",
+    )
+
+
 def _authorize_worker(context, token, *, permission: str, rpc_name: str, tenant_id: str | None = None):
     """Run canonical authorization check for a Worker RPC.
 
@@ -112,9 +146,11 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         Request payload:
             - workflow_type: registered workflow name
-            - tenant_id: Tenant identifier
             - args: workflow arguments
             - task_queue: target Temporal/Huey queue
+
+        Tenant identity is derived from the ContextToken (SPOT). A legacy
+        ``tenant_id`` in payload is accepted but MUST match the token.
 
         Response payload:
             - workflow_id: Temporal workflow ID
@@ -125,7 +161,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             unit = parse_unit(request)
             token = _get_verified_token(context)
 
-            tenant_id = unit.payload.get("tenant_id", "default")
+            tenant_id = _resolve_tenant_id(context, token, unit.payload.get("tenant_id") or None)
             _authorize_worker(
                 context,
                 token,
@@ -184,7 +220,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         Request payload:
             - workflow_id: Temporal/Huey workflow ID
-            - tenant_id: Tenant identifier
+
+        Tenant identity is derived from the ContextToken (SPOT).
 
         Response payload:
             - status: "running", "completed", "failed"
@@ -194,7 +231,7 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
         try:
             unit = parse_unit(request)
             token = _get_verified_token(context)
-            tenant_id = unit.payload.get("tenant_id")
+            tenant_id = _resolve_tenant_id(context, token, unit.payload.get("tenant_id") or None)
 
             _authorize_worker(
                 context,
@@ -212,8 +249,8 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
                 )
 
             workflow_id = unit.payload.get("workflow_id")
-            if not workflow_id or not tenant_id:
-                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "workflow_id and tenant_id are required")
+            if not workflow_id:
+                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "workflow_id is required")
 
             payload = await self.engine.get_task_status(workflow_id)
 
@@ -246,8 +283,9 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         Request payload:
             - project_id: Project identifier
-            - tenant_id: Tenant identifier
             - schedules: List of schedule dictionaries
+
+        Tenant identity is derived from the ContextToken (SPOT).
 
         Response payload:
             - status: "ok"
@@ -257,20 +295,20 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             unit = parse_unit(request)
             token = _get_verified_token(context)
 
+            tenant_id = _resolve_tenant_id(context, token, unit.payload.get("tenant_id") or None)
             _authorize_worker(
                 context,
                 token,
                 permission="worker:execute",
                 rpc_name="RegisterSchedules",
-                tenant_id=unit.payload.get("tenant_id"),
+                tenant_id=tenant_id,
             )
 
             project_id = unit.payload.get("project_id")
-            tenant_id = unit.payload.get("tenant_id")
             schedules = unit.payload.get("schedules", [])
 
-            if not project_id or not tenant_id:
-                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "project_id and tenant_id are required")
+            if not project_id:
+                context.abort(grpc.StatusCode.INVALID_ARGUMENT, "project_id is required")
 
             registered_count = await self.engine.register_schedules(
                 project_id=project_id, tenant_id=tenant_id, schedules=schedules

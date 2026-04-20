@@ -156,7 +156,6 @@ builtin_graphs = {
     "enricher": lambda: build_from_template("enricher"),
     "news_pipeline": lambda: build_from_template("news_pipeline"),
     "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
-    "matcher": lambda: build_from_template("rlm_bulk_matcher"),
     "dispatcher": build_dispatcher_graph,
 }
 ```
@@ -345,7 +344,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 
 | Variable | Description |
 |----------|-------------|
-| `ROUTER_PORT` | gRPC server port (default 50052) |
+| `ROUTER_PORT` | gRPC server port (default 50050) |
 | `REDIS_URL` | Service discovery and persistence |
 | `CU_ROUTER_DEFAULT_LLM` | Baseline LLM (e.g. `openai/gpt-5-mini`) |
 | `CU_ROUTER_FALLBACK_LLMS` | Comma-separated global fallback chain |

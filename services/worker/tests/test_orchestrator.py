@@ -73,7 +73,6 @@ class TestExecuteGraphActivity:
         router.execute_agent.assert_awaited_once_with(
             graph_name="graph-a",
             payload={"x": 1},
-            tenant_id="tenant-a",
         )
 
 

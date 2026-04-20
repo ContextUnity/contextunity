@@ -7,29 +7,44 @@ from contextunity.shield.service.shield_service import _validate_tenant_access
 
 
 class MockContext:
+    """Async-shaped abort mirroring ``grpc.aio.ServicerContext``."""
+
     def __init__(self):
         self.aborted = False
         self.code = None
         self.details = None
 
-    def abort(self, code, details):
+    async def abort(self, code, details):
         self.aborted = True
         self.code = code
         self.details = details
         raise grpc.RpcError(details)
 
 
-def test_validate_tenant_access_allows_empty_tenant_without_token():
-    # Dev mode: no token
+@pytest.mark.asyncio
+async def test_validate_tenant_access_rejects_missing_token():
+    """Fail-closed: no verified auth token must raise UNAUTHENTICATED."""
     set_auth_context(None)
     ctx = MockContext()
-    # Should safely return without aborting
-    _validate_tenant_access(ctx, "")
-    assert not ctx.aborted
+    with pytest.raises(grpc.RpcError, match="Missing or invalid ContextToken"):
+        await _validate_tenant_access(ctx, "")
+
+    assert ctx.aborted
+    assert ctx.code == grpc.StatusCode.UNAUTHENTICATED
 
 
-def test_validate_tenant_access_rejects_empty_tenant_with_token():
-    # Prod mode: token is present
+@pytest.mark.asyncio
+async def test_validate_tenant_access_rejects_missing_token_even_with_tenant():
+    set_auth_context(None)
+    ctx = MockContext()
+    with pytest.raises(grpc.RpcError, match="Missing or invalid ContextToken"):
+        await _validate_tenant_access(ctx, "project1")
+
+    assert ctx.code == grpc.StatusCode.UNAUTHENTICATED
+
+
+@pytest.mark.asyncio
+async def test_validate_tenant_access_rejects_empty_tenant_with_token():
     mock_ctx = MagicMock(spec=VerifiedAuthContext)
     mock_ctx.token = MagicMock()
     mock_ctx.token.can_access_tenant.return_value = True
@@ -37,24 +52,26 @@ def test_validate_tenant_access_rejects_empty_tenant_with_token():
 
     ctx = MockContext()
     with pytest.raises(grpc.RpcError, match="Missing tenant_id"):
-        _validate_tenant_access(ctx, "")
+        await _validate_tenant_access(ctx, "")
 
     assert ctx.aborted
     assert ctx.code == grpc.StatusCode.PERMISSION_DENIED
 
 
-def test_validate_tenant_access_allows_valid_tenant_with_token():
+@pytest.mark.asyncio
+async def test_validate_tenant_access_allows_valid_tenant_with_token():
     mock_ctx = MagicMock(spec=VerifiedAuthContext)
     mock_ctx.token = MagicMock()
     mock_ctx.token.can_access_tenant.return_value = True
     set_auth_context(mock_ctx)
 
     ctx = MockContext()
-    _validate_tenant_access(ctx, "project1")
+    await _validate_tenant_access(ctx, "project1")
     assert not ctx.aborted
 
 
-def test_validate_tenant_access_rejects_invalid_tenant_with_token():
+@pytest.mark.asyncio
+async def test_validate_tenant_access_rejects_invalid_tenant_with_token():
     mock_ctx = MagicMock(spec=VerifiedAuthContext)
     mock_ctx.token = MagicMock()
     mock_ctx.token.can_access_tenant.return_value = False
@@ -62,7 +79,7 @@ def test_validate_tenant_access_rejects_invalid_tenant_with_token():
 
     ctx = MockContext()
     with pytest.raises(grpc.RpcError, match="Tenant access denied"):
-        _validate_tenant_access(ctx, "project1")
+        await _validate_tenant_access(ctx, "project1")
 
     assert ctx.aborted
     assert ctx.code == grpc.StatusCode.PERMISSION_DENIED

@@ -266,7 +266,7 @@ The same capability is available as a platform tool (`router_rlm_process`) in YA
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ROUTER_PORT` | `50052` | gRPC server port |
+| `ROUTER_PORT` | `50050` | gRPC server port |
 | `REDIS_URL` | — | Service discovery and persistence |
 | `CU_ROUTER_DEFAULT_LLM` | `openai/gpt-5-mini` | Baseline LLM |
 | `CU_ROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain |

@@ -13,13 +13,17 @@ from typing import Any, Literal
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+    resolve_tenant_from_state,
+)
+
 logger = get_contextunit_logger(__name__)
 
 # Per-tenant BrainClient cache — same pattern as modules/tools/brain_memory_tools.py
 _brain_clients: dict[str, object] = {}
 
 
-def _get_brain_client(tenant_id: str = "default"):
+def _get_brain_client(tenant_id: str):
     """Get or create BrainClient for a specific tenant."""
     if tenant_id not in _brain_clients:
         from contextunity.core.sdk import BrainClient
@@ -113,12 +117,7 @@ async def _brain_search_executor(
     state: dict[str, Any], config: BrainSearchConfig
 ) -> dict[str, Any]:
     """Execute brain vector search."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_search")
 
     client = _get_brain_client(tenant_id)
 
@@ -154,12 +153,7 @@ async def _brain_memory_read_executor(
     state: dict[str, Any], config: BrainMemoryReadConfig
 ) -> dict[str, Any]:
     """Read episodic memory and user facts."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_memory_read")
     user_id = config.user_id or state.get("user_id", "anonymous")
 
     client = _get_brain_client(tenant_id)
@@ -186,12 +180,7 @@ async def _brain_memory_write_executor(
     state: dict[str, Any], config: BrainMemoryWriteConfig
 ) -> dict[str, Any]:
     """Write episodic memory."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_memory_write")
     user_id = config.user_id or state.get("user_id", "anonymous")
     session_id = state.get("session_id", "")
 
@@ -223,12 +212,7 @@ async def _brain_blackboard_write_executor(
     state: dict[str, Any], config: BrainBlackboardWriteConfig
 ) -> dict[str, Any]:
     """Write data to the blackboard (pass-by-reference)."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_blackboard_write")
 
     # Collect content from state — try input key, fallback to full state snapshot
     content = {}
@@ -261,12 +245,7 @@ async def _brain_blackboard_read_executor(
     state: dict[str, Any], config: BrainBlackboardReadConfig
 ) -> dict[str, Any]:
     """Read blackboard records by UUID."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_blackboard_read")
 
     client = _get_brain_client(tenant_id)
 
@@ -282,12 +261,7 @@ async def _brain_kg_query_executor(
     state: dict[str, Any], config: BrainKGQueryConfig
 ) -> dict[str, Any]:
     """Query the knowledge graph."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_kg_query")
 
     entity = config.entity or state.get("entity", "")
 
@@ -307,12 +281,7 @@ async def _brain_upsert_executor(
     state: dict[str, Any], config: BrainUpsertConfig
 ) -> dict[str, Any]:
     """Upsert a document into Brain."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="brain_upsert")
 
     content = state.get("final_output", "")
     if isinstance(content, dict):

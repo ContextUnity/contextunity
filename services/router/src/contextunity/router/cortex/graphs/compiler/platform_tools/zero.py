@@ -11,6 +11,10 @@ from typing import Any, Literal
 from contextunity.core import get_contextunit_logger
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+    resolve_tenant_from_state,
+)
+
 logger = get_contextunit_logger(__name__)
 
 
@@ -55,7 +59,7 @@ class ZeroProcessPromptConfig(BaseModel, frozen=True):
 # ── Executor Functions ──────────────────────────────────────────────
 
 
-def _get_zero_client(tenant_id: str = "default"):
+def _get_zero_client(tenant_id: str):
     """Get ZeroClient for a tenant."""
     from contextunity.core.sdk import ZeroClient
 
@@ -68,12 +72,7 @@ async def _zero_anonymize_executor(
     state: dict[str, Any], config: ZeroAnonymizeConfig
 ) -> dict[str, Any]:
     """Anonymize PII in content."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="zero_anonymize")
     content = state.get("final_output", "")
     if isinstance(content, dict):
         content = str(content)
@@ -89,12 +88,7 @@ async def _zero_deanonymize_executor(
     state: dict[str, Any], config: ZeroDeanonymizeConfig
 ) -> dict[str, Any]:
     """Restore anonymized content."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="zero_deanonymize")
     content = state.get("anonymized_content", "")
     session_id = config.session_id or state.get("session_id", "")
 
@@ -107,12 +101,7 @@ async def _zero_scan_pii_executor(
     state: dict[str, Any], config: ZeroScanPiiConfig
 ) -> dict[str, Any]:
     """Scan for PII without modifying content."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="zero_scan_pii")
     content = state.get("final_output", "")
 
     client = _get_zero_client(tenant_id)
@@ -128,12 +117,7 @@ async def _zero_process_prompt_executor(
     state: dict[str, Any], config: ZeroProcessPromptConfig
 ) -> dict[str, Any]:
     """Sanitize a prompt for PII before LLM submission."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="zero_process_prompt")
     messages = state.get("messages", [])
     prompt = ""
     if messages:

@@ -94,7 +94,7 @@ src/contextunity/shield/
 
 > **Unimplemented RPCs**: `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See [Future Enterprise RPCs](../../docs/plans/shield/low_future_enterprise_rpcs.md).
 
-> **Security note**: `_validate_tenant_access()` silently passes on empty `tenant_id` (dev/platform-level contexts). Production callers MUST always supply `tenant_id`.
+> **Security note**: `_validate_tenant_access()` is **fail-closed** and MUST be awaited — it is async because `grpc.aio` `context.abort()` returns a coroutine. Missing token → `UNAUTHENTICATED`; missing or unauthorized `tenant_id` → `PERMISSION_DENIED`.
 
 ## Admin Token Architecture
 Admin tokens decouple project operations from `SHIELD_MASTER_KEY`:

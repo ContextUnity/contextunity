@@ -87,8 +87,6 @@ def build_graph(graph_name: str | None = None):
         "enricher": lambda: build_from_template("enricher"),
         "news_pipeline": lambda: build_from_template("news_pipeline"),
         "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
-        # Backward-compatible alias for older callers/examples.
-        "matcher": lambda: build_from_template("rlm_bulk_matcher"),
         "dispatcher": build_dispatcher_graph,
     }
 

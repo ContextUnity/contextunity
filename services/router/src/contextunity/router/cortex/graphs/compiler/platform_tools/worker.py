@@ -11,6 +11,10 @@ from typing import Any, Literal
 from contextunity.core import ContextUnit, get_contextunit_logger
 from pydantic import BaseModel, Field
 
+from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+    resolve_tenant_from_state,
+)
+
 logger = get_contextunit_logger(__name__)
 
 
@@ -59,7 +63,7 @@ class WorkerRegisterSchedulesConfig(BaseModel, frozen=True):
 # ── Executor Functions ──────────────────────────────────────────────
 
 
-def _get_worker_client(tenant_id: str = "default"):
+def _get_worker_client(tenant_id: str):
     """Get WorkerClient for a tenant."""
     from contextunity.core.sdk import WorkerClient
 
@@ -72,12 +76,7 @@ async def _worker_start_workflow_executor(
     state: dict[str, Any], config: WorkerStartWorkflowConfig
 ) -> dict[str, Any]:
     """Start a Temporal workflow."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="worker_start_workflow")
 
     client = _get_worker_client(tenant_id)
     result = await client.start_workflow(
@@ -103,16 +102,11 @@ async def _worker_get_status_executor(
     state: dict[str, Any], config: WorkerGetStatusConfig
 ) -> dict[str, Any]:
     """Get workflow execution status."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="worker_get_status")
     workflow_id = config.workflow_id or state.get("workflow_id", "")
 
     client = _get_worker_client(tenant_id)
-    result = await client.get_task_status(workflow_id=workflow_id, tenant_id=tenant_id)
+    result = await client.get_task_status(workflow_id=workflow_id)
     return dict(result.payload)
 
 
@@ -120,12 +114,7 @@ async def _worker_execute_code_executor(
     state: dict[str, Any], config: WorkerExecuteCodeConfig
 ) -> dict[str, Any]:
     """Execute code in a sandboxed environment."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="worker_execute_code")
     code = state.get("code", state.get("final_output", ""))
 
     client = _get_worker_client(tenant_id)
@@ -142,12 +131,7 @@ async def _worker_register_schedules_executor(
     state: dict[str, Any], config: WorkerRegisterSchedulesConfig
 ) -> dict[str, Any]:
     """Register a recurring workflow schedule."""
-    token = state.get("__token__")
-    tenant_id = (
-        token.allowed_tenants[0]
-        if token and hasattr(token, "allowed_tenants") and token.allowed_tenants
-        else state.get("tenant_id", "default")
-    )
+    tenant_id = resolve_tenant_from_state(state, binding="worker_register_schedules")
 
     client = _get_worker_client(tenant_id)
     result = await client.register_schedules(

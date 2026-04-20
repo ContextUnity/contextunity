@@ -15,30 +15,50 @@ logger = get_contextunit_logger(__name__)
 ContextUnit = contextunit_pb2.ContextUnit
 
 
-def _validate_tenant_access(context, tenant_id: str) -> None:
-    """Validate that the caller token has access to the requested tenant."""
+async def _validate_tenant_access(context, tenant_id: str) -> None:
+    """Validate that the caller token has access to the requested tenant.
+
+    Fail-closed: security is always-on per grpc_utils.bind_grpc_server.
+    - No token present → UNAUTHENTICATED (interceptor should already have denied;
+      this is a defense-in-depth check).
+    - Empty tenant_id → PERMISSION_DENIED (no implicit tenant in production).
+    - Token cannot access tenant_id → PERMISSION_DENIED.
+
+    NOTE: Must be awaited by caller because ``grpc.aio`` ``context.abort()``
+    is a coroutine. Previous sync version silently skipped all validation.
+    """
     auth_ctx = get_auth_context()
     token = auth_ctx.token if auth_ctx else None
 
     if not token:
-        # If no token, we assume ServicePermissionInterceptor already denied it unless security is OFF.
-        # But if security is OFF, token is None, so we pass. If it's ON and we have a token, we check.
+        logger.warning("Shield: request rejected — no verified auth token in context")
+        await context.abort(
+            grpc.StatusCode.UNAUTHENTICATED,
+            "Missing or invalid ContextToken.",
+        )
         return
 
     if not tenant_id:
-        import grpc
-
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, "Missing tenant_id in production mode.")
+        await context.abort(
+            grpc.StatusCode.PERMISSION_DENIED,
+            "Missing tenant_id in production mode.",
+        )
         return
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
-        import grpc
+        await context.abort(
+            grpc.StatusCode.PERMISSION_DENIED,
+            f"Tenant access denied: {tenant_id}",
+        )
 
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Tenant access denied: {tenant_id}")
 
+async def _validate_secret_path_access(context, requested_path: str) -> None:
+    """Validate if token has path-restricted access to this exact secret.
 
-def _validate_secret_path_access(context, requested_path: str) -> None:
-    """Validate if token has path-restricted access to this exact secret."""
+    Fail-closed path-scope enforcement. Relies on interceptor for base
+    ``shield:secrets:read`` gate; here we further restrict to narrowed paths
+    if the token was attenuated with ``shield:secrets:read:<path>`` claims.
+    """
     from contextunity.core.authz.context import get_auth_context
 
     auth_ctx = get_auth_context()
@@ -49,32 +69,28 @@ def _validate_secret_path_access(context, requested_path: str) -> None:
 
     permissions = getattr(token, "permissions", ())
 
-    # If the token has unrestricted read access, allow immediately
-    if "shield:secrets:read" in permissions:
-        return
-
-    # Check for specifically scoped paths
-    # Because interceptor demands "shield:secrets:read" we now do NOT drop it in Router,
-    # Wait, Router DOES inject "shield:secrets:read" + "shield:secrets:read:<path>".
-    # Therefore, if "shield:secrets:read" exists, it passes.
-    # We must RE-EVALUATE: if "shield:secrets:read:" with any path exists, we must restrict to it!
-    # If the token contains ANY narrowed paths, it MUST match one of them.
-
     narrowed_paths = [
         p.replace("shield:secrets:read:", "") for p in permissions if p.startswith("shield:secrets:read:")
     ]
 
-    # If there are narrowed path constraints, they override the generic read access
     if narrowed_paths and requested_path not in narrowed_paths:
-        import grpc
-
         logger.warning(
             "Token provenance %s attempted to read '%s' but is restricted to %s",
             getattr(token, "provenance", []),
             requested_path,
             narrowed_paths,
         )
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, f"Token scope restricts reading secret: {requested_path}")
+        await context.abort(
+            grpc.StatusCode.PERMISSION_DENIED,
+            f"Token scope restricts reading secret: {requested_path}",
+        )
+        return
+
+    if narrowed_paths:
+        return
+
+    if "shield:secrets:read" in permissions:
+        return
 
 
 def make_response(payload: dict, original_unit: ContextUnit = None) -> ContextUnit:
@@ -172,8 +188,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         if not path:
             return make_response({"error": "validation", "message": "Missing 'path'"})
 
-        _validate_tenant_access(context, tenant_id)
-        _validate_secret_path_access(context, path)
+        await _validate_tenant_access(context, tenant_id)
+        await _validate_secret_path_access(context, path)
 
         secret = await self.secrets._backend.get(path, version=version, tenant_id=tenant_id)
         if secret is None:
@@ -203,7 +219,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         if not path or not value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
 
-        _validate_tenant_access(context, tenant_id)
+        await _validate_tenant_access(context, tenant_id)
 
         logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
 
@@ -230,7 +246,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         prefix = payload.get("prefix", "")
         tenant_id = payload.get("tenant_id", "")
 
-        _validate_tenant_access(context, tenant_id)
+        await _validate_tenant_access(context, tenant_id)
 
         metas = await self.secrets._backend.list(prefix, tenant_id=tenant_id)
         return make_response(
@@ -258,7 +274,7 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         if not path or not new_value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
 
-        _validate_tenant_access(context, tenant_id)
+        await _validate_tenant_access(context, tenant_id)
 
         old_ver, new_ver = await self.secrets._backend.rotate(
             path,

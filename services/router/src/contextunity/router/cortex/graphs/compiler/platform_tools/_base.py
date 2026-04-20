@@ -10,8 +10,42 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Callable
 
-from contextunity.core.exceptions import PlatformServiceError
+from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from pydantic import BaseModel
+
+
+def resolve_tenant_from_state(state: dict[str, Any], *, binding: str = "") -> str:
+    """Derive tenant_id from ``state['__token__']`` — token is SPOT.
+
+    Platform tools must NEVER trust ``state['tenant_id']`` (or any
+    other state-provided identity field): those are client-writable
+    and bypass tenant isolation. The only authoritative source is the
+    signed ``ContextToken`` placed into ``state['__token__']`` by the
+    graph compiler's platform node executor.
+
+    Raises:
+        SecurityError: If no token is present or it carries no
+            ``allowed_tenants`` — fail-closed, no ``"default"`` fallback.
+    """
+    token = state.get("__token__")
+    if token is None:
+        raise SecurityError(
+            message=(
+                f"Platform tool{f' {binding!r}' if binding else ''} requires a valid "
+                "token. No token in state."
+            ),
+            tool_binding=binding,
+        )
+    allowed = tuple(getattr(token, "allowed_tenants", ()) or ())
+    if not allowed:
+        raise SecurityError(
+            message=(
+                f"Token has no allowed_tenants; cannot resolve tenant for "
+                f"tool{f' {binding!r}' if binding else ''}."
+            ),
+            tool_binding=binding,
+        )
+    return allowed[0]
 
 
 def inject_config_into_state(state: dict[str, Any], config: BaseModel) -> dict[str, Any]:
@@ -99,4 +133,5 @@ __all__ = [
     "inject_config_into_state",
     "inject_sql_config_into_state",
     "make_platform_executor",
+    "resolve_tenant_from_state",
 ]

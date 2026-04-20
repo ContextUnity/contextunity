@@ -132,23 +132,49 @@ def validate_tenant_access(
     """Validate the token grants access to the specified tenant.
 
     Args:
-        token: The ContextToken to validate.
-        tenant_id: Tenant identifier from the request payload.
+        token: The ContextToken to validate (SPOT for tenant identity).
+        tenant_id: Legacy tenant identifier from the request payload. MUST
+            be empty OR match the token's ``allowed_tenants`` — new
+            callers SHOULD omit it and let the token decide.
         context: gRPC servicer context.
 
     Raises:
-        grpc.RpcError with PERMISSION_DENIED if tenant access denied.
+        ContextUnityError with PERMISSION_DENIED if tenant access is denied
+        or if payload tenant_id contradicts the token (cross-tenant
+        escalation attempt).
     """
-    # Security is always enforced.
 
     if token is None:
-        return  # No token → handled by validate_token_for_*
+        return  # Missing token is handled by validate_token_for_*.
+
+    if not tenant_id:
+        return  # Token-only mode: server derives tenant from the token.
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
         raise ContextUnityError(
             code="PERMISSION_DENIED",
             message=f"Tenant access denied: {tenant_id}",
         )
+
+
+def resolve_tenant_id(
+    token: Optional[ContextToken],
+    payload_tenant_id: str | None = None,
+) -> str:
+    """Derive the canonical tenant_id for this RPC.
+
+    SPOT rule: the ``ContextToken`` is the single source of truth. A
+    ``payload_tenant_id`` — if provided — is only used as a fallback for
+    legacy callers that haven't migrated yet. If both are present and
+    disagree, ``validate_tenant_access`` will reject the request before
+    this helper is consulted.
+    """
+    if token is not None and getattr(token, "allowed_tenants", None):
+        allowed = token.allowed_tenants
+        if payload_tenant_id and payload_tenant_id in allowed:
+            return payload_tenant_id
+        return allowed[0]
+    return payload_tenant_id or "default"
 
 
 def validate_user_access(

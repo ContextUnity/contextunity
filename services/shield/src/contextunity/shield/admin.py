@@ -131,16 +131,24 @@ class AdminClient:
             stub = contextunit_pb2_grpc.ShieldPKIStub(channel)
             metadata = (("authorization", f"Bearer {self.admin_token}"),)
 
+            from contextunity.core.exceptions import ContextUnityError
+
             try:
                 response = stub.SyncProjectPolicy(request, metadata=metadata)
             except grpc.RpcError as e:
-                raise Exception(f"gRPC Error: {e.details()}")
+                raise ContextUnityError(
+                    message=f"gRPC Error: {e.details()}",
+                    code="SHIELD_ADMIN_RPC_ERROR",
+                ) from e
 
             from google.protobuf.json_format import MessageToDict
 
             resp_dict = MessageToDict(response.payload)
             if "error" in resp_dict:
-                raise Exception(f"{resp_dict.get('error')}: {resp_dict.get('message', '')}")
+                raise ContextUnityError(
+                    message=f"{resp_dict.get('error')}: {resp_dict.get('message', '')}",
+                    code="SHIELD_ADMIN_SYNC_FAILED",
+                )
             return resp_dict
         finally:
             channel.close()

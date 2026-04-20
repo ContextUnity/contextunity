@@ -124,9 +124,7 @@ async def test_worker_get_status_executor_uses_token_tenant_and_state_workflow_i
             WorkerGetStatusConfig(),
         )
 
-    mock_client.get_task_status.assert_awaited_once_with(
-        workflow_id="wf-2", tenant_id="token-tenant"
-    )
+    mock_client.get_task_status.assert_awaited_once_with(workflow_id="wf-2")
     assert result == {"status": "running"}
 
 

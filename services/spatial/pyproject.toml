@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-spatial"
-version = "0.2.0"
+version = "0.2.1"
 description = "Geospatial Intelligence for ContextUnity — location-aware search, spatial indexing, and map-based data enrichment"
 readme = "README.md"
 requires-python = "==3.13.*"
@@ -17,7 +17,7 @@ classifiers = [
 ]
 dependencies = [
     "pydantic>=2.6.0",
-    "contextunity-core",
+    "contextunity-core>=0.7.0",
 ]
 
 [project.urls]
@@ -41,7 +41,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-contextunity-core = { workspace = true }
+contextunity-core = { path = "../../packages/core" }
 
 [tool.ruff]
 target-version = "py313"

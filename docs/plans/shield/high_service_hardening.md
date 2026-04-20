@@ -21,8 +21,8 @@ Resolve input validation gaps and configuration hardening issues discovered duri
 ### Phase 1: Input Validation Hardening
 
 - [ ] **1.1** Add path validation to `GetSecret`: reject `..`, restrict chars to `[a-zA-Z0-9/_.-]`, enforce max depth 4
-- [ ] **1.2** Add `tenant_id` validation to `_validate_tenant_access`: reject empty `tenant_id` in production mode (when security config is active). Continue accepting empty in dev mode for backwards compatibility
-- [ ] **1.3** Tests for path traversal rejection and empty tenant rejection
+- [x] **1.2** `_validate_tenant_access` is now async + fail-closed: missing token → `UNAUTHENTICATED`, missing/mismatched `tenant_id` → `PERMISSION_DENIED`. No silent passthrough remains. *(2026-04-19, see `services/shield/src/contextunity/shield/service/shield_service.py`)*
+- [x] **1.3** Tenant access tests cover `UNAUTHENTICATED` and mismatch paths (`services/shield/tests/test_tenant_access.py`). Path traversal tests still pending under **1.1**.
 
 ### Phase 2: Fail-Closed Enterprise Mode
 *Cross-service: requires Router config change.*
