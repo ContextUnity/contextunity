@@ -7,7 +7,7 @@ description: Environment variables and settings for contextunity.router.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ROUTER_PORT` | `50052` | gRPC server port |
+| `ROUTER_PORT` | `50050` | gRPC server port |
 | `REDIS_URL` | `redis://localhost:6379/0` | Service discovery and persistence (auto-registers Router) |
 | `REDIS_SECRET_KEY` | — | Encryption key for discovery registry |
 | `CU_BRAIN_GRPC_URL` | — | Optional override for contextunity.brain host |

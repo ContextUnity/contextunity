@@ -1,123 +1,148 @@
 ---
 title: Quick Start
-description: Install ContextUnity services and run your first agent.
+description: Bootstrap the open-source ContextUnity stack from GitHub (Core, Brain, Router, Worker) using uv.
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+## What this covers
+
+This guide is for the **open-source** services that ship as separate Git repositories under the [ContextUnity](https://github.com/ContextUnity) organization:
+
+| Component | GitHub repository | Installable package name (PyPI) |
+|-----------|-------------------|----------------------------------|
+| **ContextUnity Core** | [`ContextUnity/contextunity-core`](https://github.com/ContextUnity/contextunity-core) | `contextunity-core` *(coming to PyPI)* |
+| **ContextBrain** | [`ContextUnity/contextbrain`](https://github.com/ContextUnity/contextbrain) | `contextunity-brain` *(coming to PyPI)* |
+| **ContextRouter** | [`ContextUnity/contextrouter`](https://github.com/ContextUnity/contextrouter) | `contextunity-router` *(coming to PyPI)* |
+| **ContextWorker** | [`ContextUnity/contextworker`](https://github.com/ContextUnity/contextworker) | `contextunity-worker` *(coming to PyPI)* |
+
+**Today:** clone the repositories and install with **[uv](https://docs.astral.sh/uv/)**, wiring **Core** into the other three via a **local path** source (below). **PyPI-only** installs for the same package names are planned; when they land, you will be able to `uv add contextunity-core` (and peers) without cloning Core first.
+
+---
 
 ## Prerequisites
 
-- Python **3.13+**
-- PostgreSQL **16+** with `vector` and `ltree` extensions
-- [uv](https://docs.astral.sh/uv/) package manager
-- [Temporal Server](https://temporal.io/) (for ContextWorker)
+- **Python 3.13+**
+- **[uv](https://docs.astral.sh/uv/)**
+- **PostgreSQL 16+** with `vector` and `ltree` extensions (Brain)
+- **Redis** (Router — typical local setup)
+- **Temporal** in dev mode (Worker — `temporal server start-dev`, or your own cluster)
 
-## 1. Install ContextCore
+---
 
-ContextCore is the shared kernel — install it first.
+## 1. Clone the four repositories
 
-```bash
-pip install contextcore
-```
-
-Or add as a dependency in your project:
+Use a **sibling directory layout** so each service can reference Core with a short relative path:
 
 ```bash
-uv add contextcore
-```
+mkdir contextunity && cd contextunity
 
-## 2. Set Up ContextBrain
-
-ContextBrain provides the knowledge store.
-
-```bash
-# Clone and install
+git clone https://github.com/ContextUnity/contextunity-core.git
 git clone https://github.com/ContextUnity/contextbrain.git
-cd contextbrain
+git clone https://github.com/ContextUnity/contextrouter.git
+git clone https://github.com/ContextUnity/contextworker.git
+```
+
+---
+
+## 2. ContextUnity Core (kernel)
+
+**Repository:** [github.com/ContextUnity/contextunity-core](https://github.com/ContextUnity/contextunity-core)
+
+```bash
+cd contextunity-core
+uv sync
+uv run pytest
+```
+
+- **CLI:** `contextunity-core` (see `--help` after install).
+- **Imports:** `contextunity.core` (types, gRPC stubs, `RouterClient` / `BrainClient`, tokens).
+
+---
+
+## 3. Point Brain, Router, and Worker at your Core clone
+
+Until `contextunity-core` is consumed from PyPI alone, add a **path source** in each service repository’s `pyproject.toml` (paths assume the sibling layout from step 1):
+
+```toml
+[tool.uv.sources]
+contextunity-core = { path = "../contextunity-core" }
+```
+
+Adjust `../contextunity-core` if your directories differ. Then run `uv sync` in each service checkout so the resolver picks up the local kernel.
+
+---
+
+## 4. ContextBrain
+
+**Repository:** [github.com/ContextUnity/contextbrain](https://github.com/ContextUnity/contextbrain)
+
+```bash
+cd ../contextbrain
 uv sync
 
-# Create database
 createdb brain
 psql brain -c "CREATE EXTENSION IF NOT EXISTS vector;"
 psql brain -c "CREATE EXTENSION IF NOT EXISTS ltree;"
+uv run alembic upgrade head
 
-# Configure
-export BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"
-export BRAIN_PORT=50051
-export EMBEDDER_TYPE="openai"       # or "local" for SentenceTransformers
-export OPENAI_API_KEY="sk-..."      # required for OpenAI embeddings
-export PGVECTOR_DIM=1536            # 1536 for OpenAI, 768 for local
+export BRAIN_DATABASE_URL="postgresql://USER:PASS@localhost:5432/brain"
+export EMBEDDER_TYPE="openai"
+export OPENAI_API_KEY="sk-..."   # when using OpenAI embeddings
 
-# Initialize schema and start
-uv run python scripts/init_db.py
-uv run python -m contextbrain
+uv run python -m contextunity.brain
+# equivalent: uv run contextbrain
 ```
 
-## 3. Set Up ContextRouter
+Defaults and full tables of environment variables are in the **ContextBrain** repository `README.md`.
 
-ContextRouter is the agent gateway.
+---
+
+## 5. ContextRouter
+
+**Repository:** [github.com/ContextUnity/contextrouter](https://github.com/ContextUnity/contextrouter)
 
 ```bash
-git clone https://github.com/ContextUnity/contextrouter.git
-cd contextrouter
+cd ../contextrouter
 uv sync
 
-# Configure
-export ROUTER_PORT=50052
-export BRAIN_HOST="localhost:50051"
+export REDIS_URL="redis://localhost:6379/0"
+export CU_BRAIN_GRPC_URL="localhost:50051"
+export CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
 export OPENAI_API_KEY="sk-..."
 
-# Start
-uv run python -m contextrouter
+uv run python -m contextunity.router
+# equivalent: uv run contextrouter
 ```
 
-## 4. Your First Query
+Clients (and Core’s defaults) typically use **`CU_ROUTER_GRPC_URL`** (for example `localhost:50050`) to reach the Router gRPC endpoint. Match that to the address and port your Router process listens on; see the **ContextRouter** `README.md` and [Router configuration](/router/configuration/).
 
-Once Brain and Router are running, connect from any Python script:
+---
 
-```python
-from contextunity.core import ContextUnit, create_channel_sync
-from contextunity.core import router_pb2, router_pb2_grpc
+## 6. ContextWorker (optional)
 
-# Connect to Router
-channel = create_channel_sync("localhost:50052")
-stub = router_pb2_grpc.RouterServiceStub(channel)
-
-# Send a query
-unit = ContextUnit(
-    payload={"query": "What is retrieval-augmented generation?"},
-    provenance=["client:quickstart"],
-)
-
-response = stub.Route(unit.to_protobuf(router_pb2))
-print(response)
-```
-
-## 5. Add ContextWorker (Optional)
-
-For background jobs and scheduled tasks:
+**Repository:** [github.com/ContextUnity/contextworker](https://github.com/ContextUnity/contextworker)
 
 ```bash
-# Install and start Temporal (if not running)
-temporal server start-dev
-
-# Clone and install Worker
-git clone https://github.com/ContextUnity/contextworker.git
-cd contextworker
+cd ../contextworker
 uv sync
 
-# Configure
-export WORKER_PORT=50053
 export TEMPORAL_HOST="localhost:7233"
 
-# Start
-uv run python -m contextworker
+uv run python -m contextunity.worker
+# Temporal worker loop, if you use the CLI flags from the Worker README:
+# uv run python -m contextunity.worker --temporal
 ```
 
-## What's Next?
+Use **`contextworker`** for Typer-based CLI entrypoints where documented in the Worker repository.
 
-- [Architecture](/architecture/) — understand how services communicate
-- [ContextUnit Protocol](/concepts/contextunit/) — the universal data envelope
-- [ContextToken Security](/concepts/contexttoken/) — capability-based authorization
-- [ContextRouter Agents](/router/agents/) — build multi-step reasoning agents
-- [ContextBrain RAG](/brain/rag/) — configure retrieval-augmented generation
+---
+
+## 7. Next steps
+
+- [Architecture](/architecture/) — how the pieces fit together
+- [ContextUnit](/concepts/contextunit/) — request envelope
+- [ContextToken](/concepts/contexttoken/) — capabilities and auth
+- [ContextUnity Core](/core/) — SDK and gRPC contracts
+- [ContextRouter](/router/) — agents and graphs
+- [ContextBrain](/brain/) — memory and RAG backends
+
+To call Router from Python after it is running, configure **`CU_ROUTER_GRPC_URL`** and use **`RouterClient`** / **`SyncRouterClient`** from `contextunity.core` as described in [Core SDK](/core/sdk/).
