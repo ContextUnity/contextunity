@@ -15,7 +15,7 @@ from contextunity.router.core import (
     ContextToken,
     get_core_config,
 )
-from contextunity.router.cortex.state import AgentState, get_last_user_query
+from contextunity.router.cortex.core_state import AgentState, get_last_user_query
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .citations import build_citations

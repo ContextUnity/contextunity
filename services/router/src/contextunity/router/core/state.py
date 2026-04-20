@@ -1,6 +1,6 @@
 """Core (vendor-agnostic) agent state models.
 
-During migration, `contextunity.router.cortex.state` continues to define the LangGraph
+During migration, `contextunity.router.cortex.core_state` continues to define the LangGraph
 TypedDict state used in production. This module introduces Pydantic-based state
 models to support stronger validation and deterministic normalization in the new
 framework layout.
@@ -13,7 +13,7 @@ from typing import Any, Sequence
 from langchain_core.messages import BaseMessage, HumanMessage
 from pydantic import BaseModel, ConfigDict, Field
 
-from contextunity.router.cortex.models import Citation, RetrievedDoc
+from contextunity.router.modules.retrieval.rag.models import Citation, RetrievedDoc
 
 
 def get_last_user_query(messages: Sequence[BaseMessage]) -> str:

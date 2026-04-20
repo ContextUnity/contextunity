@@ -7,8 +7,8 @@ from typing import List
 
 from contextunity.core import get_contextunit_logger
 
+from contextunity.router.cortex.core_state import AgentState
 from contextunity.router.cortex.services import get_graph_service
-from contextunity.router.cortex.state import AgentState
 
 from .models import RetrievedDoc
 from .settings import RagRetrievalSettings

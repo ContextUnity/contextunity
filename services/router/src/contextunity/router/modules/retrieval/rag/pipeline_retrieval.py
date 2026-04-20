@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from contextunity.core import get_contextunit_logger
 
 from contextunity.router.core import ContextToken
-from contextunity.router.cortex.state import AgentState
+from contextunity.router.cortex.core_state import AgentState
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
 from .models import RetrievedDoc

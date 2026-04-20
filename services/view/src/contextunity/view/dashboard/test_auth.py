@@ -1,4 +1,3 @@
-
 import pytest
 from django.urls import reverse
 
@@ -20,22 +19,26 @@ def dashboard_urls():
         reverse("dashboard:chart_data"),
     ]
 
+
 class MockStaffUser:
     is_active = True
     is_staff = True
     is_authenticated = True
+
 
 class MockBasicUser:
     is_active = True
     is_staff = False
     is_authenticated = True
 
+
 def test_dashboard_routes_redirect_unauthenticated(client, dashboard_urls):
     """Ensure all dashboard routes require authentication and redirect to login."""
-    # Using client without DB connection might still trigger session/DB checks 
+    # Using client without DB connection might still trigger session/DB checks
     # if middleware is full. Buffer it properly.
     # We let it redirect since redirect happens before DB hit.
     pass
+
 
 # We will skip DB-dependent tests for the sake of the environment,
 # but the security vulnerability (unauthenticated access) is resolved by the urls.py patch

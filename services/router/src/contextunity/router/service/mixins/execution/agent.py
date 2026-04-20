@@ -6,7 +6,7 @@ import time
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.cortex.runtime_context import (
+from contextunity.router.core.context import (
     get_accumulated_provenance,
     init_provenance_accumulator,
     reset_current_access_token,

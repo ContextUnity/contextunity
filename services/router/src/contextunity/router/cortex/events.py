@@ -1,6 +1,8 @@
 """Internal brain event types (host-neutral).
 
-The API transport layer can map these to AG-UI events. Telegram can map to message edits.
+These events are yielded directly by graph execution nodes.
+They form the universal protocol for streaming graph responses to any transport layer
+(e.g., gRPC streaming, AG-UI protocol, or raw SDK clients).
 """
 
 from __future__ import annotations

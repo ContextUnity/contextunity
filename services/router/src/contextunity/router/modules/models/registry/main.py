@@ -79,7 +79,7 @@ class ModelRegistry:
             # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
             if not shield_key_name:
                 try:
-                    from contextunity.router.cortex.runtime_context import get_current_access_token
+                    from contextunity.router.core.context import get_current_access_token
 
                     ctx_token = get_current_access_token()
                     if ctx_token:

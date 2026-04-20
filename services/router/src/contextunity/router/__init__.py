@@ -1,11 +1,8 @@
-"""contextunity.router - shared LangGraph brain.
+"""contextunity.router - Distributed AI routing layer.
 
-This package is the single "agent brain" used by:
-- Web chat (AG-UI streaming via the API service)
-- Telegram bot (webhook via the API service)
-
-It contains the LangGraph graph and nodes, tool wrappers, and shared
-brain-side utilities.
+This package provides the central LangGraph-based workflow execution engine.
+It manages dynamic configuration, state routing, and streaming execution decoupled
+from any specific transport mechanism or user interface.
 """
 
 from __future__ import annotations

@@ -80,23 +80,23 @@ async def store_memory(
 ) -> DataToolResult:
     """Store a value in Redis memory for later retrieval.
 
-    This tool allows the agent to store information in memory that persists
-    across tool calls within a session. Use this for:
-    - Storing user preferences
-    - Caching intermediate results
-    - Remembering context from previous interactions
+    This tool is available for YOU (the AI Agent) to explicitly memorize context,
+    user preferences, and facts that need to persist across the current conversation.
+    It functions as your short-term scratchpad memory.
 
-    IMPORTANT: Follow ContextUnit governance:
-    - Only store data you have permission to store
-    - Respect tenant isolation (use tenant_id when available)
-    - Set appropriate TTL to avoid stale data
-    - Never store sensitive credentials or tokens
+    Use this for:
+    - Storing user preferences mentioned during the chat.
+    - Caching intermediate thoughts or calculation results.
+    - Remembering workflow state between your responses.
+
+    (System arguments like session_id and tenant_id are automatically injected
+    by the ContextUnity runtime and do not need to be provided).
 
     Args:
         key: Unique key for the memory entry
         value: Value to store (will be JSON-serialized)
-        session_id: Session identifier for isolation
-        tenant_id: Optional tenant identifier for multi-tenant isolation
+        session_id: Automatically injected session identifier.
+        tenant_id: Automatically injected tenant identifier.
         ttl_seconds: Time-to-live in seconds (default: 3600 = 1 hour)
 
     Returns:

@@ -61,6 +61,11 @@ def build_execution_token(
         clean_platform = platform if not platform.startswith("agent:") else platform[6:]
         token = dataclasses.replace(token, provenance=(clean_platform,))
 
+    # If the token lacks a user identity (e.g. Server-to-Server Project Key),
+    # we enforce a sandboxed identity to prevent Prompt Injection IDOR.
+    if getattr(token, "user_id", None) is None:
+        token = dataclasses.replace(token, user_id="ghost-in-the-shell")
+
     if effective_agent_id:
         return TokenBuilder().attenuate(
             token,

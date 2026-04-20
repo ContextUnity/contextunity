@@ -1,7 +1,7 @@
 import pytest
 from contextunity.core import ContextToken
 
-from contextunity.router.cortex.runtime_context import (
+from contextunity.router.core.context import (
     reset_current_access_token,
     set_current_access_token,
 )

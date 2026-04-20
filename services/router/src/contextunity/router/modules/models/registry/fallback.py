@@ -80,7 +80,7 @@ class FallbackModel(BaseModel):
             tenant_id = self._kwargs.get("tenant_id")
             if not tenant_id:
                 try:
-                    from contextunity.router.cortex.runtime_context import get_current_access_token
+                    from contextunity.router.core.context import get_current_access_token
 
                     ctx_token = get_current_access_token()
                     if ctx_token and getattr(ctx_token, "allowed_tenants", ()):

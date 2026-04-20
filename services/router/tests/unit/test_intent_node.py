@@ -4,7 +4,7 @@ import json
 
 from langchain_core.messages import HumanMessage
 
-from contextunity.router.cortex.graphs.compiler.platform_tools.intent import detect_intent
+from contextunity.router.cortex.compiler.platform_tools.intent import detect_intent
 from contextunity.router.modules.models.types import (
     ModelCapabilities,
     ModelRequest,
@@ -51,7 +51,7 @@ def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
         lambda *_a, **_kw: _StubLLM(payload),
     )
 
-    from contextunity.router.cortex.state import AgentState
+    from contextunity.router.cortex.core_state import AgentState
 
     state: AgentState = {
         "messages": [HumanMessage(content="What is the mastermind principle?")],
@@ -97,7 +97,7 @@ def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
         lambda *_a, **_kw: _FencedLLM(),
     )
 
-    from contextunity.router.cortex.state import AgentState
+    from contextunity.router.cortex.core_state import AgentState
 
     state: AgentState = {"messages": [HumanMessage(content="Who are you?")]}
     import asyncio
@@ -135,7 +135,7 @@ def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
         lambda *_a, **_kw: _SqlLLM(),
     )
 
-    from contextunity.router.cortex.state import AgentState
+    from contextunity.router.cortex.core_state import AgentState
 
     # Inject data_sources via config simulating retrieval_augmented schema
     state: AgentState = {

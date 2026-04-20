@@ -175,7 +175,7 @@ class SubAgentSpawner:
         """
         try:
             if token is None:
-                from contextunity.router.cortex.runtime_context import get_current_access_token
+                from contextunity.router.core.context import get_current_access_token
 
                 token = get_current_access_token()
 

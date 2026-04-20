@@ -58,7 +58,7 @@ def _validate_federated_bindings(
     Raises:
         ConfigurationError: If any required federated binding is missing.
     """
-    from contextunity.router.cortex.graphs.compiler.template_loader import load_template
+    from contextunity.router.cortex.compiler.template_loader import load_template
 
     template = load_template(template_name)
 
@@ -470,7 +470,7 @@ class RegistrationMixin:
                 # Atomic hot-reload: compile first, swap on success.
                 # If compilation fails, the existing graph stays untouched.
                 try:
-                    from contextunity.router.cortex.graphs.compiler.builder import (
+                    from contextunity.router.cortex.compiler.builder import (
                         build_from_template,
                     )
 
@@ -526,7 +526,7 @@ class RegistrationMixin:
                 )
 
                 try:
-                    from contextunity.router.cortex.graphs.compiler.builder import (
+                    from contextunity.router.cortex.compiler.builder import (
                         build_from_template,
                     )
 
@@ -562,7 +562,7 @@ class RegistrationMixin:
                 return name
 
             elif template == "dispatcher":
-                from contextunity.router.cortex.graphs.dispatcher_agent import (
+                from contextunity.router.cortex.dispatcher_agent import (
                     build_dispatcher_graph,
                 )
 
@@ -593,7 +593,7 @@ class RegistrationMixin:
             # Compile eagerly to catch errors before touching the registry.
             # If compilation fails, the existing graph stays untouched.
             try:
-                from contextunity.router.cortex.graphs.compiler.builder import (
+                from contextunity.router.cortex.compiler.builder import (
                     build_custom_graph,
                 )
 

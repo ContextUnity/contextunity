@@ -105,7 +105,7 @@ class SecureTool(BaseTool):
         if self.skip_auth:
             return
 
-        from contextunity.router.cortex.runtime_context import get_current_access_token
+        from contextunity.router.core.context import get_current_access_token
 
         token = get_current_access_token()
         if token is None:
@@ -159,7 +159,7 @@ class SecureTool(BaseTool):
         if self.skip_auth:
             return kwargs
 
-        from contextunity.router.cortex.runtime_context import get_current_access_token
+        from contextunity.router.core.context import get_current_access_token
 
         token = get_current_access_token()
         if not token:
@@ -229,7 +229,7 @@ class SecureTool(BaseTool):
         """
         from contextunity.core.tokens import TokenBuilder
 
-        from contextunity.router.cortex.runtime_context import (
+        from contextunity.router.core.context import (
             append_provenance,
             get_current_access_token,
             set_current_access_token,
@@ -275,7 +275,7 @@ class SecureTool(BaseTool):
         **kwargs: Any,
     ) -> Any:
         """Synchronous execution with permission enforcement."""
-        from contextunity.router.cortex.runtime_context import reset_current_access_token
+        from contextunity.router.core.context import reset_current_access_token
 
         secure_kwargs, token_ref = self._prepare_execution(kwargs)
 
@@ -308,7 +308,7 @@ class SecureTool(BaseTool):
         **kwargs: Any,
     ) -> Any:
         """Async execution with permission enforcement."""
-        from contextunity.router.cortex.runtime_context import reset_current_access_token
+        from contextunity.router.core.context import reset_current_access_token
 
         secure_kwargs, token_ref = self._prepare_execution(kwargs)
 

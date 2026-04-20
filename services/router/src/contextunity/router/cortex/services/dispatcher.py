@@ -8,7 +8,7 @@ from typing import Any
 from contextunity.core import ContextToken, get_contextunit_logger
 
 from contextunity.router.core import get_core_config
-from contextunity.router.cortex.graphs.dispatcher_agent import compile_dispatcher_graph
+from contextunity.router.cortex.dispatcher_agent import compile_dispatcher_graph
 from contextunity.router.modules.observability import (
     LangfuseRequestCtx,
     get_langfuse_callbacks,
@@ -19,7 +19,7 @@ logger = get_contextunit_logger(__name__)
 
 # Try to import checkpointing (optional — requires Redis)
 try:
-    from contextunity.router.cortex.checkpointing.redis_saver import RedisCheckpointSaver
+    from contextunity.router.cortex.services.redis_saver import RedisCheckpointSaver
 
     CHECKPOINTING_AVAILABLE = True
 except ImportError:

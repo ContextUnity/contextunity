@@ -80,7 +80,7 @@ async def spawn_subagent(
         tenant_id = tenant_id or "default"
         from contextunity.core.tokens import TokenBuilder
 
-        from contextunity.router.cortex.runtime_context import get_current_access_token
+        from contextunity.router.core.context import get_current_access_token
 
         current_token = get_current_access_token()
         attenuated_token = None

@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import pytest
 
-from contextunity.router.cortex.graphs.compiler.platform_registry import PlatformToolRegistry
+from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
 
 
 @pytest.fixture()
 def registry() -> PlatformToolRegistry:
     """Fresh registry with all tools registered."""
     r = PlatformToolRegistry()
-    from contextunity.router.cortex.graphs.compiler.platform_tools import (
+    from contextunity.router.cortex.compiler.platform_tools import (
         register_all_platform_tools,
     )
 

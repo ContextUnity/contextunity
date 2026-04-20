@@ -78,6 +78,7 @@ async def test_policy_escalation_blocked(db, handler):
     )
     assert res.payload.get("error") == "forbidden"
 
+
 @pytest.mark.asyncio
 async def test_session_token_tenant_isolation(db, handler):
     """Verify issued project session tokens remain tenant-scoped."""
@@ -89,10 +90,11 @@ async def test_session_token_tenant_isolation(db, handler):
     )
     # Manually configure the DB directly bypassing validation to simulate a policy that *has* elevated permissions
     import time
+
     conn = db._conn()
     conn.execute(
         "UPDATE project_policies SET allowed_permissions = ?, updated_at = ? WHERE project_id = ?",
-        (json.dumps([Permissions.ADMIN_READ, Permissions.SHIELD_SESSION_TOKEN_ISSUE]), time.time(), project_id)
+        (json.dumps([Permissions.ADMIN_READ, Permissions.SHIELD_SESSION_TOKEN_ISSUE]), time.time(), project_id),
     )
     conn.commit()
     conn.close()

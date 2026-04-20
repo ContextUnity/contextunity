@@ -73,9 +73,7 @@ class TestStreamExecutorExecution:
     def mock_auth_token(self):
         from unittest.mock import patch
 
-        with patch(
-            "contextunity.router.cortex.runtime_context.get_current_access_token"
-        ) as mock_get:
+        with patch("contextunity.router.core.context.get_current_access_token") as mock_get:
             mock_token = MagicMock()
             mock_token.allowed_tenants = ["test_tenant"]
             mock_token.user_id = "test_user"

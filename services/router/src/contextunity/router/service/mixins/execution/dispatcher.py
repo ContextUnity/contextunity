@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
 
-from contextunity.router.cortex.runners.dispatcher import invoke_dispatcher, stream_dispatcher
-from contextunity.router.cortex.runtime_context import (
+from contextunity.router.core.context import (
     reset_current_access_token,
     set_current_access_token,
 )
+from contextunity.router.cortex.dispatcher import invoke_dispatcher, stream_dispatcher
 from contextunity.router.service.decorators import grpc_error_handler, grpc_stream_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.payloads import (

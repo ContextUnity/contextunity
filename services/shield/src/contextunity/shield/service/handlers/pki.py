@@ -216,7 +216,10 @@ class PKIHandler:
                     for p in perms
                 ):
                     return self._respond(
-                        {"error": "forbidden", "message": "Project admin token cannot grant reserved administrative permissions"}
+                        {
+                            "error": "forbidden",
+                            "message": "Project admin token cannot grant reserved administrative permissions",
+                        }
                     )
                 policy = self._db.update_policy(project_id, only_permissions=perms)
                 return self._respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})

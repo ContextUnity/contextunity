@@ -64,14 +64,14 @@ def secure_wrapped(raw_tool):
 
 def _set_token(token):
     """Helper: set access token in runtime context."""
-    from contextunity.router.cortex.runtime_context import set_current_access_token
+    from contextunity.router.core.context import set_current_access_token
 
     return set_current_access_token(token)
 
 
 def _reset_token(ref):
     """Helper: reset access token."""
-    from contextunity.router.cortex.runtime_context import reset_current_access_token
+    from contextunity.router.core.context import reset_current_access_token
 
     reset_current_access_token(ref)
 
@@ -181,7 +181,7 @@ class TestPermissionEnforcement:
 
     def test_tool_execution_logs_provenance(self, secure_wrapped):
         """Execution appends flat provenance trail (prefix:name:mode) via runtime_context."""
-        from contextunity.router.cortex.runtime_context import (
+        from contextunity.router.core.context import (
             get_accumulated_provenance,
             init_provenance_accumulator,
             reset_provenance_accumulator,
@@ -208,7 +208,7 @@ class TestPermissionEnforcement:
 
     def test_tool_execution_logs_federated_provenance(self, raw_tool):
         """Execution appends federated provenance if federated tag is present."""
-        from contextunity.router.cortex.runtime_context import (
+        from contextunity.router.core.context import (
             get_accumulated_provenance,
             init_provenance_accumulator,
             reset_provenance_accumulator,

@@ -246,76 +246,9 @@ def create_sql_tools(config: SQLToolConfig) -> list:
     return [validate_sql_tool, execute_sql_tool]
 
 
-# ── Column label translation helper ─────────────────────────────────
-
-DEFAULT_COLUMN_LABELS: dict[str, str] = {
-    "doctor_name": "Лікар",
-    "department_name": "Відділення",
-    "rejections": "Кількість відмов",
-    "rejection_count": "Кількість відмов",
-    "package_number": "Пакет",
-    "package_name": "Назва пакету",
-    "tariff": "Тариф (грн)",
-    "total_tariff": "Сума тарифу (грн)",
-    "total_loss": "Втрати (грн)",
-    "inclusion_status": "Статус",
-    "diagnosis_code": "Код діагнозу",
-    "diagnosis_name": "Діагноз",
-    "patient_code": "Код пацієнта",
-    "doctor_id": "ID лікаря",
-    "department_id": "ID відділення",
-    "cnt": "Кількість",
-    "count": "Кількість",
-    "doctor_count": "Кількість лікарів",
-    "patient_records_count": "Кількість записів",
-    "error_comment": "Причина відхилення",
-}
-
-HIDDEN_COLUMNS = {"rn", "row_number", "rank", "sub", "row_num"}
-
-
-def humanize_columns(
-    query_result: dict[str, Any],
-    *,
-    labels: dict[str, str] | None = None,
-    hidden: set[str] | None = None,
-) -> DataToolResult:
-    """Translate column keys to human labels and hide service columns.
-
-    Args:
-        query_result: Dict with 'columns' and 'rows' keys.
-        labels: Column key → label mapping. Defaults to DEFAULT_COLUMN_LABELS.
-        hidden: Column keys to hide. Defaults to HIDDEN_COLUMNS.
-
-    Returns:
-        Dict with translated 'columns' list and filtered 'rows'.
-    """
-    _labels = labels or DEFAULT_COLUMN_LABELS
-    _hidden = hidden or HIDDEN_COLUMNS
-
-    columns = [
-        {"key": c, "label": _labels.get(c, c)}
-        for c in query_result.get("columns", [])
-        if c not in _hidden
-    ]
-    visible_keys = {col["key"] for col in columns}
-    rows = [
-        {k: v for k, v in row.items() if k in visible_keys} for row in query_result.get("rows", [])
-    ]
-
-    return {
-        **query_result,
-        "columns": columns,
-        "rows": rows,
-    }
-
-
 __all__ = [
     "SQLToolConfig",
     "validate_sql",
     "execute_sql",
     "create_sql_tools",
-    "humanize_columns",
-    "DEFAULT_COLUMN_LABELS",
-    "HIDDEN_COLUMNS",
 ]

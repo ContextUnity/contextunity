@@ -157,7 +157,7 @@ class StreamExecutorManager:
         caller_tenant = ""
         user_id = ""
         try:
-            from contextunity.router.cortex.runtime_context import get_current_access_token
+            from contextunity.router.core.context import get_current_access_token
 
             token = get_current_access_token()
             if token:
