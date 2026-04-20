@@ -468,3 +468,120 @@ class TestServicePermissionInterceptor:
         result = await interceptor.intercept_service(_continuation, details)
         assert result is not None
         assert result != "handler"
+
+    @pytest.mark.asyncio
+    async def test_revocation_fails_closed_without_redis_url(self, monkeypatch):
+        """Tokens with revocation_id must be denied if redis_url is unset.
+
+        Revocation is a security primitive; an unconfigured store is an
+        operator error, not a licence to bypass the check.
+        """
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config, "redis_url", None)
+
+        token = ContextToken(
+            token_id="revocable",
+            permissions=(Permissions.BRAIN_READ,),
+            revocation_id="rev-missing-redis",
+        )
+        assert await interceptor._is_token_revoked(token) is True
+
+    @pytest.mark.asyncio
+    async def test_revocation_fails_closed_on_redis_error(self, monkeypatch):
+        """Redis errors (connection refused, transport) must fail closed."""
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        class _BrokenRedis:
+            async def exists(self, key: str):
+                raise ConnectionError("redis unreachable")
+
+            async def aclose(self):
+                return None
+
+        monkeypatch.setattr(
+            "redis.asyncio.from_url",
+            lambda *args, **kwargs: _BrokenRedis(),
+        )
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config, "redis_url", "redis://localhost:6379/0")
+
+        token = ContextToken(
+            token_id="revocable",
+            permissions=(Permissions.BRAIN_READ,),
+            revocation_id="rev-redis-down",
+        )
+        assert await interceptor._is_token_revoked(token) is True
+
+    @pytest.mark.asyncio
+    async def test_revocation_fails_closed_on_timeout(self, monkeypatch):
+        """Revocation store timeouts must fail closed (prefer deny over allow)."""
+        import asyncio as _asyncio
+
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        class _HangingRedis:
+            async def exists(self, key: str):
+                await _asyncio.sleep(10)
+                return 0
+
+            async def aclose(self):
+                return None
+
+        monkeypatch.setattr(
+            "redis.asyncio.from_url",
+            lambda *args, **kwargs: _HangingRedis(),
+        )
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config, "redis_url", "redis://localhost:6379/0")
+
+        token = ContextToken(
+            token_id="revocable",
+            permissions=(Permissions.BRAIN_READ,),
+            revocation_id="rev-timeout",
+        )
+
+        async def _fast_wait_for(coro, timeout):
+            if hasattr(coro, "close"):
+                coro.close()
+            raise _asyncio.TimeoutError()
+
+        monkeypatch.setattr("asyncio.wait_for", _fast_wait_for)
+
+        assert await interceptor._is_token_revoked(token) is True
+
+    @pytest.mark.asyncio
+    async def test_revocation_skips_tokens_without_revocation_id(self, monkeypatch):
+        """Tokens without revocation_id are non-revocable and must pass."""
+        interceptor = ServicePermissionInterceptor(
+            _TEST_RPC_MAP,
+            service_name="Test",
+        )
+
+        from contextunity.core.config import get_core_config
+
+        config = get_core_config()
+        monkeypatch.setattr(config, "redis_url", None)
+
+        token = ContextToken(
+            token_id="non-revocable",
+            permissions=(Permissions.BRAIN_READ,),
+            revocation_id=None,
+        )
+        assert await interceptor._is_token_revoked(token) is False

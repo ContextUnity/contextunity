@@ -73,14 +73,14 @@ When the Planner Agent triggers code execution, the ContextToken is attenuated a
 User Request (root token: all project permissions, TTL: 1h)
     ↓
 Router → Planner Agent
-    attenuate(permissions=["graph:execute", "worker:execute"], TTL: 10min, agent_id: "planner")
+    attenuate(permissions=["router:execute_node", "worker:execute"], TTL: 10min, agent_id: "planner")
     ↓
 Planner → Worker.ExecuteCode()
     attenuate(permissions=["worker:execute"], TTL: 60s, agent_id: "sandbox_executor")
     ↓
 Worker sandbox (isolated process)
     ├── Token has: worker:execute ONLY
-    ├── Token cannot: brain:write, router:execute, admin:* — permissions stripped
+    ├── Token cannot: brain:write, router:execute_node, admin:* — permissions stripped
     ├── Token expires: 60 seconds
     ├── Process has: /tmp filesystem, no network, CPU/memory limits
     └── Provenance: [*user_123, >planner, >sandbox_executor] — full audit trail

@@ -105,36 +105,85 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         logger.info("%s interceptor initialized (enforce mode, shield_url=%s)", self._service_name, self._shield_url)
 
     async def _is_token_revoked(self, token: ContextToken) -> bool:
-        """Check token revocation against the shared Redis revocation store."""
+        """Check token revocation against the shared Redis revocation store.
+
+        **Fail-closed semantics.** When the token declares a
+        ``revocation_id``, the revocation store *must* be reachable. Any
+        failure — Redis not configured, client library missing,
+        connection refused, timeout, or transport error — causes the
+        token to be treated as revoked. This trades availability for
+        security: during a Redis outage the service denies requests with
+        revocable tokens rather than silently honouring them.
+
+        Tokens without ``revocation_id`` are non-revocable by design and
+        always pass this check.
+        """
         if not token.revocation_id:
             return False
+
+        import asyncio
 
         from ..config import get_core_config
 
         redis_url = get_core_config().redis_url
         if not redis_url:
-            return False
+            logger.error(
+                "%s: token '%s' has revocation_id=%s but redis_url is not "
+                "configured; failing closed (treating as revoked). Configure "
+                "redis_url in the shared core config to enable revocation.",
+                self._service_name,
+                token.token_id,
+                token.revocation_id,
+            )
+            return True
 
         try:
             import redis.asyncio as aioredis
         except ImportError:
-            logger.warning(
-                "%s: redis[async] not installed, cannot enforce revocation for token '%s'",
+            logger.error(
+                "%s: redis[async] is not installed; cannot enforce revocation "
+                "for token '%s' (revocation_id=%s); failing closed. Install "
+                "with: pip install 'redis[async]'",
                 self._service_name,
                 token.token_id,
+                token.revocation_id,
             )
-            return False
+            return True
 
         client = aioredis.from_url(
             redis_url,
             decode_responses=True,
-            socket_connect_timeout=5,
+            socket_connect_timeout=2,
+            socket_timeout=2,
         )
         try:
             key = f"contextunity:revoked:{token.revocation_id}"
-            return await client.exists(key) > 0
+            exists = await asyncio.wait_for(client.exists(key), timeout=3.0)
+            return exists > 0
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            logger.error(
+                "%s: revocation check timed out for token '%s' "
+                "(revocation_id=%s); failing closed (treating as revoked)",
+                self._service_name,
+                token.token_id,
+                token.revocation_id,
+            )
+            return True
+        except Exception as exc:
+            logger.error(
+                "%s: revocation check failed for token '%s' "
+                "(revocation_id=%s): %s; failing closed (treating as revoked)",
+                self._service_name,
+                token.token_id,
+                token.revocation_id,
+                exc,
+            )
+            return True
         finally:
-            await client.aclose()
+            try:
+                await client.aclose()
+            except Exception:
+                pass
 
     async def _build_verifier_backend(self, token_str: str) -> "AuthBackend | None":
         """Parse the kid and build the appropriate verifier backend.

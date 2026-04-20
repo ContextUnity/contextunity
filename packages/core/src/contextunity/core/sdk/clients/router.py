@@ -25,9 +25,14 @@ router_pb2_grpc = None
 
 
 def _ensure_protos():
-    """Lazy load proto modules."""
+    """Lazy load proto modules.
+
+    Both module-level globals are checked — partial assignment by tests
+    (e.g. patching only ``contextunit_pb2``) must not short-circuit
+    loading of the gRPC stub module.
+    """
     global contextunit_pb2, router_pb2_grpc
-    if contextunit_pb2 is None:
+    if contextunit_pb2 is None or router_pb2_grpc is None:
         try:
             from contextunity.core import contextunit_pb2 as cu_pb2
             from contextunity.core import router_pb2_grpc as router_grpc
@@ -126,7 +131,6 @@ class RouterClient:
         graph_name: str,
         node_name: str,
         state: dict[str, Any],
-        tenant_id: str = "",
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Execute a specific graph node via Router.
@@ -135,8 +139,8 @@ class RouterClient:
             graph_name: Name of the compiled graph (e.g., "rlm_bulk_matcher").
             node_name: Node to execute (must be in router_callbacks).
             state: State dictionary to pass to the node.
-            tenant_id: Deprecated. Tenant identity now comes from ContextToken.
-            metadata: Additional metadata.
+            metadata: Additional metadata. Tenant identity is derived from
+                the ContextToken on the server — never passed in-band.
 
         Returns:
             Updated state dict after node execution.
@@ -161,7 +165,6 @@ class RouterClient:
         self,
         graph_name: str,
         payload: dict[str, Any] | None = None,
-        tenant_id: str = "",
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Execute a LangGraph agent via Router.
@@ -169,11 +172,11 @@ class RouterClient:
         Args:
             graph_name: Name of the registered graph (e.g., "rlm_bulk_matcher", "gardener").
             payload: Graph input state (becomes the "input" field).
-            tenant_id: Deprecated. Tenant identity now comes from ContextToken.
             metadata: Key-value pairs merged into input.metadata on the Router side.
                       Use this to pass per-call settings such as ``langfuse_enabled``,
                       ``langfuse_project_id``, etc.  The caller is responsible for
-                      reading these from its own config layer.
+                      reading these from its own config layer. Tenant identity is
+                      derived from the ContextToken — never passed in-band.
 
         Returns:
             Graph execution result as a dict.
@@ -206,7 +209,6 @@ class RouterClient:
         self,
         graph_name: str,
         payload: dict[str, Any] | None = None,
-        tenant_id: str = "",
         metadata: dict[str, Any] | None = None,
     ):
         """Stream a LangGraph agent via Router.
@@ -364,7 +366,6 @@ class SyncRouterClient:
         graph_name: str,
         node_name: str,
         state: dict[str, Any],
-        tenant_id: str = "",
         metadata: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], Any]:
         """Execute a specific graph node synchronously. Returns (state, metrics)."""

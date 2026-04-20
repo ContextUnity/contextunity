@@ -25,16 +25,32 @@ pytestmark = pytest.mark.contract
 # Root of the monorepo
 MONOREPO_ROOT = Path(__file__).parent.parent
 SERVICES_DIR = MONOREPO_ROOT / "services"
+EXTENSIONS_DIR = MONOREPO_ROOT / "extensions"
+PACKAGES_DIR = MONOREPO_ROOT / "packages"
 
-# Services to scan
+# Services to scan (directory names under services/)
 SERVICE_NAMES = [
-    "contextunity.brain",
-    "ContextCommerce",
-    "contextunity.core",
-    "contextunity.router",
-    "contextunity.shield",
-    "contextunity.view",
-    "contextunity.worker",
+    "brain",
+    "router",
+    "shield",
+    "view",
+    "worker",
+    "zero",
+    "spatial",
+    "workshop",
+]
+
+# Extensions to scan (directory names under extensions/)
+EXTENSION_NAMES = [
+    "commerce",
+    "rag",
+    "django-grid",
+]
+
+# Packages to scan (directory names under packages/)
+PACKAGE_NAMES = [
+    "core",
+    "cli",
 ]
 
 # Env vars that MUST come from config, never direct os.getenv
@@ -51,6 +67,18 @@ CONFIG_ALLOWLIST = {
     "guard.py",  # BOOTSTRAP EXCEPTION for CU_SHIELD_ENABLED
     "base.py",  # Pydantic base config classes
     "env_store.py",  # contextunity.shield secret resolution
+    "app_settings.py",  # RAG pydantic-settings loader
+}
+
+# Bootstrap-only exceptions: specific file paths (relative to monorepo root)
+# where limited os.environ access is allowed for process bootstrap (dotenv
+# loading) OR for code-generation templates where the
+# emitted (not executed) code contains ``os.getenv`` calls.
+BOOTSTRAP_FILE_ALLOWLIST = {
+    # Shield CLI: inline .env bootstrap loader.
+    "services/shield/src/contextunity/shield/cli.py",
+    # Workshop: Jinja templates that *emit* generated code containing os.getenv.
+    "services/workshop/src/contextunity/workshop/compiler/codegen.py",
 }
 
 # Patterns that indicate hardcoded secrets
@@ -70,12 +98,11 @@ EXCLUDE_PATTERNS = {
 }
 
 
-def _get_python_files(service_name: str) -> list[Path]:
-    """Get all Python files for a service (src only, not tests)."""
-    src_dir = SERVICES_DIR / service_name / "src"
+def _collect_python_files(src_dir: Path) -> list[Path]:
+    """Recursively collect non-generated Python files under src_dir."""
     if not src_dir.exists():
         return []
-    files = []
+    files: list[Path] = []
     for path in src_dir.rglob("*.py"):
         if any(excl in str(path) for excl in EXCLUDE_PATTERNS):
             continue
@@ -83,11 +110,20 @@ def _get_python_files(service_name: str) -> list[Path]:
     return files
 
 
+def _get_python_files(service_name: str) -> list[Path]:
+    """Get all Python files for a service (src only, not tests)."""
+    return _collect_python_files(SERVICES_DIR / service_name / "src")
+
+
 def _get_all_python_files() -> list[Path]:
-    """Get all Python source files across all services."""
-    all_files = []
+    """Get all Python source files across services, extensions, and packages."""
+    all_files: list[Path] = []
     for service in SERVICE_NAMES:
         all_files.extend(_get_python_files(service))
+    for ext in EXTENSION_NAMES:
+        all_files.extend(_collect_python_files(EXTENSIONS_DIR / ext / "src"))
+    for pkg in PACKAGE_NAMES:
+        all_files.extend(_collect_python_files(PACKAGES_DIR / pkg / "src"))
     return all_files
 
 
@@ -101,7 +137,7 @@ class TestNoDirectOsGetenv:
 
     @pytest.fixture
     def violations(self) -> list[tuple[str, int, str]]:
-        """Find all os.getenv violations across services."""
+        """Find all os.getenv violations across services, extensions, packages."""
         results = []
         for filepath in _get_all_python_files():
             # Skip config files (they're allowed to read env)
@@ -112,6 +148,14 @@ class TestNoDirectOsGetenv:
             if "test" in filepath.name or "tests" in filepath.parts:
                 continue
 
+            # Skip bootstrap-only allowlisted entrypoints
+            try:
+                rel_path = str(filepath.relative_to(MONOREPO_ROOT))
+            except ValueError:
+                rel_path = str(filepath)
+            if rel_path in BOOTSTRAP_FILE_ALLOWLIST:
+                continue
+
             content = filepath.read_text(encoding="utf-8", errors="replace")
             for line_num, line in enumerate(content.split("\n"), 1):
                 # Skip comments and explicit bypasses
@@ -120,8 +164,7 @@ class TestNoDirectOsGetenv:
                     continue
                 for pattern in FORBIDDEN_GETENV_PATTERNS:
                     if re.search(pattern, line):
-                        rel = filepath.relative_to(MONOREPO_ROOT)
-                        results.append((str(rel), line_num, stripped))
+                        results.append((rel_path, line_num, stripped))
         return results
 
     def test_no_forbidden_getenv(self, violations):
@@ -130,7 +173,10 @@ class TestNoDirectOsGetenv:
             msg = "Direct os.getenv for managed settings found:\n"
             for filepath, line_num, line in violations:
                 msg += f"  {filepath}:{line_num}: {line}\n"
-            msg += "\nUse SharedConfig or service-specific config instead. See contextunity.core-rules.md #4."
+            msg += (
+                "\nUse SharedConfig or service/extension-specific config instead. "
+                "See contextunity.core-rules.md #4 and AGENTS.md."
+            )
             pytest.fail(msg)
 
 
@@ -158,11 +204,15 @@ class TestNoSecurityConfigDuplication:
         """No service should clone SharedSecurityConfig fields."""
         violations = []
         for filepath in _get_all_python_files():
+            try:
+                rel_str = str(filepath.relative_to(MONOREPO_ROOT))
+            except ValueError:
+                rel_str = str(filepath)
             # Skip contextunity.core (it defines the bases)
-            if "contextunity.core" in filepath.parts:
+            if rel_str.startswith("packages/core/"):
                 continue
             # Skip contextunity.brain's domain-specific security config
-            if "contextunity.brain" in filepath.parts and filepath.name == "security.py":
+            if rel_str.startswith("services/brain/") and filepath.name == "security.py":
                 continue
 
             content = filepath.read_text(encoding="utf-8", errors="replace")
@@ -339,12 +389,27 @@ class TestNoHardcodedSecrets:
 class TestTokenHandlingCentralized:
     """Ensure token handling goes through contextunity.core.token_utils."""
 
+    # Non-token-handling HMAC usages (e.g. graph structural integrity) are
+    # allowed — add their relative paths here.
+    HMAC_NON_TOKEN_ALLOWLIST = {
+        # Graph provenance HMAC: seals compiled graph structure, unrelated to
+        # ContextToken signing.
+        "services/router/src/contextunity/router/cortex/graphs/compiler/provenance.py",
+    }
+
     def test_no_inline_hmac_in_services(self):
         """Services should not have inline HMAC token code."""
         violations = []
         for filepath in _get_all_python_files():
-            # Skip contextunity.core itself
-            if "contextunity.core" in filepath.parts:
+            # Skip the canonical signing module under packages/core
+            if filepath.name == "signing.py" and "core" in filepath.parts:
+                continue
+
+            try:
+                rel = str(filepath.relative_to(MONOREPO_ROOT))
+            except ValueError:
+                rel = str(filepath)
+            if rel in self.HMAC_NON_TOKEN_ALLOWLIST:
                 continue
 
             content = filepath.read_text(encoding="utf-8", errors="replace")
@@ -353,8 +418,7 @@ class TestTokenHandlingCentralized:
             if "hmac.new(" in content or "hmac.HMAC(" in content:
                 # Check if it's imported from contextunity.core
                 if "from contextunity.core" not in content:
-                    rel = filepath.relative_to(MONOREPO_ROOT)
-                    violations.append(str(rel))
+                    violations.append(rel)
 
         if violations:
             msg = "Inline HMAC token code found (should use contextunity.core.token_utils):\n"
@@ -377,7 +441,11 @@ class TestGrpcProtosFromCore:
         violations = []
         for filepath in _get_all_python_files():
             # Skip contextunity.core itself (it defines the protos)
-            if "contextunity.core" in filepath.parts:
+            try:
+                rel = filepath.relative_to(MONOREPO_ROOT)
+            except ValueError:
+                rel = filepath
+            if str(rel).startswith("packages/core/"):
                 continue
 
             content = filepath.read_text(encoding="utf-8", errors="replace")

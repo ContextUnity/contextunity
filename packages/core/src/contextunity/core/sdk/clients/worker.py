@@ -22,9 +22,14 @@ worker_pb2_grpc = None
 
 
 def _ensure_protos():
-    """Lazy load proto modules."""
+    """Lazy load proto modules.
+
+    Both module-level globals are checked — partial assignment by tests
+    (e.g. patching only ``contextunit_pb2``) must not short-circuit
+    loading of the gRPC stub module.
+    """
     global contextunit_pb2, worker_pb2_grpc
-    if contextunit_pb2 is None:
+    if contextunit_pb2 is None or worker_pb2_grpc is None:
         try:
             from contextunity.core import contextunit_pb2 as cu_pb2
             from contextunity.core import worker_pb2_grpc as worker_grpc
@@ -103,8 +108,11 @@ class WorkerClient:
             unit: ContextUnit with workflow_type and parameters in payload.
                   Expected payload keys:
                   - workflow_type: registered workflow name
-                  - tenant_id: Tenant identifier.
                   - args: Additional workflow-specific parameters.
+
+        Tenant identity is carried by the ``ContextToken`` — never passed
+        in payload (SPOT). Legacy ``tenant_id`` in payload is accepted for
+        back-compat but MUST match the token.
 
         Returns:
             ContextUnit with workflow_id and run_id in payload.
@@ -124,7 +132,9 @@ class WorkerClient:
             unit: ContextUnit with schedules data in payload
                   - schedules: list of schedule dicts
                   - project_id: string
-                  - tenant_id: string
+
+        Tenant identity is carried by the ``ContextToken`` — never passed
+        in payload (SPOT).
         """
         unit.provenance = list(unit.provenance) + ["sdk:worker_client:register_schedules"]
 
@@ -133,18 +143,19 @@ class WorkerClient:
         response_pb = await self._stub.RegisterSchedules(req, metadata=metadata)
         return ContextUnit.from_protobuf(response_pb)
 
-    async def get_task_status(self, workflow_id: str, tenant_id: str) -> ContextUnit:
+    async def get_task_status(self, workflow_id: str) -> ContextUnit:
         """Get status of a running workflow.
+
+        Tenant identity is carried by the ``ContextToken`` — not an argument.
 
         Args:
             workflow_id: Workflow identifier.
-            tenant_id: Tenant identifier for authorization binding.
 
         Returns:
             ContextUnit with status, result, or error in payload.
         """
         unit = ContextUnit(
-            payload={"workflow_id": workflow_id, "tenant_id": tenant_id},
+            payload={"workflow_id": workflow_id},
             provenance=["sdk:worker_client:get_task_status"],
         )
 

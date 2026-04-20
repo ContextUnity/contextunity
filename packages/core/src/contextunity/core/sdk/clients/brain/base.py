@@ -18,9 +18,14 @@ commerce_pb2_grpc = None
 
 
 def _ensure_protos():
-    """Lazy load proto modules."""
+    """Lazy load proto modules.
+
+    Both module-level globals are checked — partial assignment by tests
+    (e.g. patching only ``contextunit_pb2``) must not short-circuit
+    loading of the gRPC stub module.
+    """
     global contextunit_pb2, brain_pb2_grpc, commerce_pb2_grpc
-    if contextunit_pb2 is None:
+    if contextunit_pb2 is None or brain_pb2_grpc is None:
         try:
             from .... import brain_pb2_grpc as brain_grpc
             from .... import contextunit_pb2 as cu_pb2

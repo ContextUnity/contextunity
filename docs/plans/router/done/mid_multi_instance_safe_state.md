@@ -12,7 +12,7 @@ When running multiple instances, any per-instance memory becomes:
 ### A. Shared backends for state
 
 - Prefer shared stores for cross-instance state:
-  - Firestore (lowest infra lift)
+  - Postgres or SQLite with durable storage (same ``DatabaseSettings`` as sessions/users)
   - Redis / Memorystore (lower latency, optional upgrade)
 
 ### B. Operational guardrails

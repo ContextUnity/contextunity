@@ -19,7 +19,7 @@ zero_pb2_grpc = None
 
 def _ensure_protos():
     global contextunit_pb2, zero_pb2_grpc
-    if contextunit_pb2 is None:
+    if contextunit_pb2 is None or zero_pb2_grpc is None:
         try:
             from contextunity.core import contextunit_pb2 as cu_pb2
             from contextunity.core import zero_pb2_grpc as zero_grpc

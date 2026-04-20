@@ -27,10 +27,10 @@ jobs:
       contextbrain: ${{ steps.filter.outputs.contextbrain }}
       contextrouter: ${{ steps.filter.outputs.contextrouter }}
       contextworker: ${{ steps.filter.outputs.contextworker }}
-      contextcommerce: ${{ steps.filter.outputs.contextcommerce }}
       contextshield: ${{ steps.filter.outputs.contextshield }}
       contextzero: ${{ steps.filter.outputs.contextzero }}
       contextview: ${{ steps.filter.outputs.contextview }}
+      contextworkshop: ${{ steps.filter.outputs.contextworkshop }}
       any_service: ${{ steps.aggregate.outputs.any_service }}
       any_open_source: ${{ steps.aggregate.outputs.any_open_source }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -54,9 +54,6 @@ jobs:
             contextworker:
               - 'services/worker/**'
               - 'packages/core/**'
-            contextcommerce:
-              - 'packages/ext-commerce/**'
-              - 'packages/core/**'
             contextshield:
               - 'services/shield/**'
               - 'packages/core/**'
@@ -65,6 +62,9 @@ jobs:
               - 'packages/core/**'
             contextview:
               - 'services/view/**'
+              - 'packages/core/**'
+            contextworkshop:
+              - 'services/workshop/**'
               - 'packages/core/**'
             docs:
               - 'docs/website/**'
@@ -76,10 +76,10 @@ jobs:
                 "${{ steps.filter.outputs.contextbrain }}" == "true" || \
                 "${{ steps.filter.outputs.contextrouter }}" == "true" || \
                 "${{ steps.filter.outputs.contextworker }}" == "true" || \
-                "${{ steps.filter.outputs.contextcommerce }}" == "true" || \
                 "${{ steps.filter.outputs.contextshield }}" == "true" || \
                 "${{ steps.filter.outputs.contextzero }}" == "true" || \
-                "${{ steps.filter.outputs.contextview }}" == "true" ]]; then
+                "${{ steps.filter.outputs.contextview }}" == "true" || \
+                "${{ steps.filter.outputs.contextworkshop }}" == "true" ]]; then
             echo "any_service=true" >> "$GITHUB_OUTPUT"
           else
             echo "any_service=false" >> "$GITHUB_OUTPUT"
@@ -178,36 +178,6 @@ jobs:
             uv run pytest services/worker/tests/ -v --tb=short
           fi
 
-  build-contextcommerce:
-    name: build (contextcommerce)
-    needs: [changes, lint]
-    if: needs.changes.outputs.contextcommerce == 'true'
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test_commerce
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-env
-      - run: uv build --package contextunity-ext-commerce
-      - name: Test
-        run: |
-          cd packages/ext-commerce
-          uv run pytest -v --tb=short 2>&1 || true
-        env:
-          DJANGO_SETTINGS_MODULE: test_settings
-          SECRET_KEY: ci-test-key
-
   build-contextshield:
     name: build (contextshield)
     needs: [changes, lint]
@@ -247,6 +217,26 @@ jobs:
           SECRET_KEY: ci-test-key
           DATABASE_URL: sqlite:///tmp/ci_test.db
           CU_BRAIN_GRPC_URL: localhost:50051
+      - name: Test
+        run: |
+          if [ -d "services/view/tests" ]; then
+            uv run pytest services/view/tests/ -v --tb=short
+          fi
+
+  build-contextworkshop:
+    name: build (contextworkshop)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextworkshop == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextunity-workshop
+      - name: Test
+        run: |
+          if [ -d "services/workshop/tests" ]; then
+            uv run pytest services/workshop/tests/ -v --tb=short
+          fi
 
   # ═══════════════════════════════════════════════
   # Stage 4: Integration tests (only when services changed)
@@ -259,10 +249,10 @@ jobs:
       - build-contextbrain
       - build-contextrouter
       - build-contextworker
-      - build-contextcommerce
       - build-contextshield
       - build-contextzero
       - build-contextview
+      - build-contextworkshop
     if: >-
       always() && !cancelled() &&
       needs.changes.outputs.any_service == 'true'
@@ -270,15 +260,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - name: Root tests (contract + inproc + guards)
+
+      - name: Root tests (contract + inproc + guards + conformance)
         run: |
-          if [ -d "tests" ]; then
-            uv run pytest tests/contracts tests/integration_inproc \
-              tests/test_service_mesh_auth.py tests/test_token_compliance.py tests/test_architecture_conformance.py \
-              -v --tb=short --strict-markers -k "not audit"
-          else
-            echo "No tests directory — skipping"
-          fi
+          uv run --all-packages pytest \
+            tests/contracts \
+            tests/integration_inproc \
+            tests/test_service_mesh_auth.py \
+            tests/test_token_compliance.py \
+            tests/test_architecture_conformance.py \
+            -v --tb=short --strict-markers -k "not audit"
+
+      - name: Full monorepo test matrix
+        run: |
+          uv run --all-packages pytest \
+            packages/*/tests/ \
+            services/*/tests/ \
+            extensions/*/tests/ \
+            --ignore=extensions/rag/tests \
+            --ignore=extensions/commerce/tests \
+            --ignore=services/spatial/tests \
+            -v --tb=short
 
   # ═══════════════════════════════════════════════
   # Stage 5a: Deploy docs (independent, only when docs changed)

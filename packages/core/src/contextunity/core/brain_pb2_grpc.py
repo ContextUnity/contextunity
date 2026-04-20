@@ -32,6 +32,13 @@ class BrainServiceStub(object):
     =====================================================
     All methods use ContextUnit as input/output.
     Domain-specific data is passed via payload field.
+
+    SPOT: Tenant identity is carried by ``ContextToken`` metadata — never
+    by in-band payload. Legacy ``tenant_id`` fields in payloads are
+    accepted for backward compatibility but MUST be consistent with the
+    token's ``allowed_tenants`` or the request is rejected with
+    PERMISSION_DENIED. New callers SHOULD omit ``tenant_id`` from payload
+    and rely on the token.
     =====================================================
 
     =========================================
@@ -161,6 +168,13 @@ class BrainServiceServicer(object):
     =====================================================
     All methods use ContextUnit as input/output.
     Domain-specific data is passed via payload field.
+
+    SPOT: Tenant identity is carried by ``ContextToken`` metadata — never
+    by in-band payload. Legacy ``tenant_id`` fields in payloads are
+    accepted for backward compatibility but MUST be consistent with the
+    token's ``allowed_tenants`` or the request is rejected with
+    PERMISSION_DENIED. New callers SHOULD omit ``tenant_id`` from payload
+    and rely on the token.
     =====================================================
 
     =========================================
@@ -459,6 +473,13 @@ class BrainService(object):
     =====================================================
     All methods use ContextUnit as input/output.
     Domain-specific data is passed via payload field.
+
+    SPOT: Tenant identity is carried by ``ContextToken`` metadata — never
+    by in-band payload. Legacy ``tenant_id`` fields in payloads are
+    accepted for backward compatibility but MUST be consistent with the
+    token's ``allowed_tenants`` or the request is rejected with
+    PERMISSION_DENIED. New callers SHOULD omit ``tenant_id`` from payload
+    and rely on the token.
     =====================================================
 
     =========================================

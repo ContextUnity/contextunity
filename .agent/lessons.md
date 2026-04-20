@@ -200,3 +200,9 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Root Cause**: Palace indexes `source_file`; ghosts persist until `mempalace_sync.py` deletes missing paths; new layout was not filed into drawers.
 - **Rule**: End of any turn that adds/moves/deletes under `docs/`, `tests/`, `packages/`, `services/`, `extensions/`: (1) run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` (2) `mempalace_add_drawer` for new high-signal READMEs (3) append this file or `mempalace_diary_write`. See `AGENTS.md` MEMPALACE HYGIENE and `.agent/todo.md` pre-flight.
 - **Affected**: All agents; canonical paths: `tests/contracts/`, `tests/integration_inproc/`, `tests/LIVE_INFRA.md`, legacy `tests/integration/README.md` only.
+
+### [PROCESS] RAG/commerce/spatial out of root workspace + CI gate
+- **Date**: 2026-04-19
+- **Context**: Root `pyproject.toml` workspace no longer lists `extensions/rag`, `extensions/commerce`, or `services/spatial`; CI build jobs and pre-push pytest exclude their test trees; those packages use `contextunity-core = { path = "../../packages/core" }` in their own `pyproject.toml`.
+- **Rule**: Run RAG/commerce/spatial tests from their package directory (`uv sync` + `uv run pytest`) when working on them; default monorepo gate uses `--ignore=extensions/rag/tests` (and commerce/spatial).
+- **Affected**: `pyproject.toml`, `.github/workflows/ci.yml`, `scripts/hooks/pre-push`, `extensions/rag/pyproject.toml`, `extensions/commerce/pyproject.toml`, `services/spatial/pyproject.toml`

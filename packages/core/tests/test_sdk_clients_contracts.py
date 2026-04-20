@@ -35,7 +35,7 @@ async def test_router_client_has_no_dead_execute_tool_wrapper():
 
 
 @pytest.mark.asyncio
-async def test_router_execute_node_does_not_send_tenant_id():
+async def test_router_execute_node_omits_tenant_id_in_payload():
     captured: dict[str, object] = {}
 
     class _Stub:
@@ -53,7 +53,6 @@ async def test_router_execute_node_does_not_send_tenant_id():
         graph_name="graph-a",
         node_name="node-a",
         state={"value": 1},
-        tenant_id="tenant-a",
     )
 
     assert result == {"ok": True}
@@ -64,7 +63,20 @@ async def test_router_execute_node_does_not_send_tenant_id():
     }
 
 
-def test_sync_router_execute_node_does_not_send_tenant_id():
+def test_router_execute_node_rejects_removed_tenant_id_kwarg():
+    """Deprecated ``tenant_id`` kwarg has been removed from the SDK surface
+    — callers attempting to pass it must fail loudly (SPOT enforcement)."""
+    client = router_module.RouterClient.__new__(router_module.RouterClient)
+    with pytest.raises(TypeError):
+        client.execute_node(  # type: ignore[call-arg]
+            graph_name="graph-a",
+            node_name="node-a",
+            state={},
+            tenant_id="tenant-a",
+        )
+
+
+def test_sync_router_execute_node_omits_tenant_id_in_payload():
     captured: dict[str, object] = {}
 
     class _Stub:
@@ -82,7 +94,6 @@ def test_sync_router_execute_node_does_not_send_tenant_id():
         graph_name="graph-a",
         node_name="node-a",
         state={"value": 1},
-        tenant_id="tenant-a",
     )
 
     assert result == {"ok": True}
@@ -99,7 +110,8 @@ def test_worker_client_has_no_dead_local_mode():
 
 
 @pytest.mark.asyncio
-async def test_worker_client_get_status_includes_tenant_id():
+async def test_worker_client_get_status_omits_tenant_id_payload():
+    """SPOT: tenant flows via ContextToken, never in payload."""
     client = WorkerClient.__new__(WorkerClient)
     client._get_metadata = lambda: []
     client._stub = type(
@@ -116,14 +128,19 @@ async def test_worker_client_get_status_includes_tenant_id():
 
     worker_module.contextunit_pb2 = contextunit_pb2
 
-    result = await client.get_task_status("wf-123", "tenant-a")
+    result = await client.get_task_status("wf-123")
     assert result.payload["status"] == "running"
 
     sent_req = client._stub.GetTaskStatus.await_args.args[0]
-    assert MessageToDict(sent_req.payload) == {
-        "workflow_id": "wf-123",
-        "tenant_id": "tenant-a",
-    }
+    assert MessageToDict(sent_req.payload) == {"workflow_id": "wf-123"}
+
+
+def test_worker_client_get_status_rejects_removed_tenant_id_kwarg():
+    """Deprecated ``tenant_id`` positional/kwarg has been removed from the
+    SDK — callers attempting to pass it must fail loudly."""
+    client = WorkerClient.__new__(WorkerClient)
+    with pytest.raises(TypeError):
+        client.get_task_status("wf-123", "tenant-a")  # type: ignore[call-arg]
 
 
 def test_toolkit_resolution_preserves_bidi_tool_path():

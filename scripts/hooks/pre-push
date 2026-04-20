@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
-# ContextUnity pre-push hook — full monorepo lint + tests for changed services.
+# ContextUnity pre-push hook — full monorepo lint + ALL tests.
 # Mirrors the GitHub Actions CI pipeline:
 #   1. ruff check .           (full monorepo)
 #   2. ruff format --check .  (full monorepo)
-#   3. pytest per service     (only changed services)
+#   3. pytest                 (ALL tests across packages/services/extensions)
 #
 # Installed by: scripts/install-hooks.sh
 # Skip: git push --no-verify
 
 set -euo pipefail
 
+# ── Environment isolation ─────────────────────────────────────────────
+# Resolve repo root reliably (works from any cwd / hook location)
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+# Strip project-specific env vars that leak across workspaces
+unset DJANGO_SETTINGS_MODULE 2>/dev/null || true
+unset DJANGO_CONFIGURATION  2>/dev/null || true
+
+# ── Colors ────────────────────────────────────────────────────────────
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -18,130 +27,69 @@ NC='\033[0m'
 
 FAILED=0
 
-# ── Phase 1: Full monorepo lint (mirrors CI "Lint" job) ───────────────
-
-RUFF=""
-if [ -x ".venv/bin/ruff" ]; then
-    RUFF=".venv/bin/ruff"
-elif command -v ruff &>/dev/null; then
-    RUFF="ruff"
-fi
-
-if [ -n "$RUFF" ]; then
-    echo -e "${CYAN}🔍 Pre-push: full monorepo lint (mirrors CI)...${NC}"
-
-    echo -n "  ruff check . ... "
-    if $RUFF check . >/dev/null 2>&1; then
-        echo -e "${GREEN}✓${NC}"
-    else
-        echo -e "${RED}✗${NC}"
-        $RUFF check . 2>&1 | head -20
-        FAILED=1
-    fi
-
-    echo -n "  ruff format --check . ... "
-    if $RUFF format --check . >/dev/null 2>&1; then
-        echo -e "${GREEN}✓${NC}"
-    else
-        echo -e "${RED}✗${NC}"
-        $RUFF format --check . 2>&1 | head -10
-        FAILED=1
-    fi
-
-    if [ $FAILED -ne 0 ]; then
-        echo ""
-        echo -e "${RED}❌ Push blocked — lint/format errors${NC}"
-        echo -e "  Auto-fix: ${GREEN}uv run ruff check --fix . && uv run ruff format .${NC}"
-        echo -e "  Skip hook: ${YELLOW}git push --no-verify${NC}"
-        exit 1
-    fi
+# ── Tool resolution (absolute paths) ─────────────────────────────────
+if [ -x "$REPO_ROOT/.venv/bin/uv" ]; then
+    UV="$REPO_ROOT/.venv/bin/uv run"
+elif command -v uv &>/dev/null; then
+    UV="$(command -v uv) run"
 else
-    echo -e "${YELLOW}⚠ ruff not found, skipping lint checks${NC}"
+    echo -e "${RED}uv not found!${NC}"
+    exit 1
 fi
 
-# ── Phase 2: Tests for changed services ──────────────────────────────
+# ── Phase 1: Full monorepo lint ───────────────
+echo -e "${CYAN}🔍 Pre-push: full monorepo lint...${NC}"
 
-PYTEST=""
-if [ -x ".venv/bin/python" ]; then
-    PYTEST=".venv/bin/python -m pytest"
-elif command -v pytest &>/dev/null; then
-    PYTEST="pytest"
+echo -n "  ruff check . ... "
+if $UV ruff check "$REPO_ROOT" >/dev/null 2>&1; then
+    echo -e "${GREEN}✓${NC}"
+else
+    echo -e "${RED}✗${NC}"
+    $UV ruff check "$REPO_ROOT" 2>&1 | head -20
+    FAILED=1
 fi
 
-if [ -z "$PYTEST" ]; then
-    echo -e "${YELLOW}⚠ pytest not found, skipping tests${NC}"
-    exit 0
+echo -n "  ruff format --check . ... "
+if $UV ruff format --check "$REPO_ROOT" >/dev/null 2>&1; then
+    echo -e "${GREEN}✓${NC}"
+else
+    echo -e "${RED}✗${NC}"
+    $UV ruff format --check "$REPO_ROOT" 2>&1 | head -10
+    FAILED=1
 fi
 
-# Read push info from stdin (provided by git)
-CHANGED=""
-while read local_ref local_oid remote_ref remote_oid; do
-    if [ "$remote_oid" = "0000000000000000000000000000000000000000" ]; then
-        CHANGED=$(git diff --name-only main..."$local_oid" 2>/dev/null || echo "")
-    else
-        CHANGED=$(git diff --name-only "$remote_oid"..."$local_oid" 2>/dev/null || echo "")
-    fi
-done
-
-if [ -z "${CHANGED:-}" ]; then
-    echo -e "${GREEN}✅ All checks passed${NC}"
-    exit 0
+if [ $FAILED -ne 0 ]; then
+    echo ""
+    echo -e "${RED}❌ Push blocked — lint/format errors${NC}"
+    echo -e "  Auto-fix: ${GREEN}uv run ruff check --fix . && uv run ruff format .${NC}"
+    echo -e "  Skip hook: ${YELLOW}git push --no-verify${NC}"
+    exit 1
 fi
 
-echo -e "${CYAN}🧪 Pre-push: running tests for changed services...${NC}"
+# ── Phase 2: FULL Test Suite ──────────────────────────────
+echo -e "${CYAN}🧪 Pre-push: running ALL tests...${NC}"
 
-# Map changed paths to service names
-SERVICE_LIST=""
-HAS_CORE=0
-
-for file in $CHANGED; do
-    case "$file" in
-        packages/core/*)   SERVICE_LIST="$SERVICE_LIST core"; HAS_CORE=1 ;;
-        services/brain/*)  SERVICE_LIST="$SERVICE_LIST brain" ;;
-        services/router/*) SERVICE_LIST="$SERVICE_LIST router" ;;
-        services/worker/*) SERVICE_LIST="$SERVICE_LIST worker" ;;
-        services/shield/*) SERVICE_LIST="$SERVICE_LIST shield" ;;
-        services/zero/*)   SERVICE_LIST="$SERVICE_LIST zero" ;;
-        services/view/*)   SERVICE_LIST="$SERVICE_LIST view" ;;
-    esac
-done
-
-# core changes affect everything
-if [ "$HAS_CORE" -eq 1 ]; then
-    for svc in brain router worker shield zero; do
-        SERVICE_LIST="$SERVICE_LIST $svc"
-    done
+cd "$REPO_ROOT"
+echo -n "  pytest ... "
+# --all-packages ensures every workspace member has its dependencies installed.
+# Excludes extensions/rag, extensions/commerce, and services/spatial (not workspace members).
+# RAG, commerce, and spatial are not root workspace members — exclude their test trees from the default gate.
+if $UV --all-packages pytest \
+    tests/ \
+    packages/*/tests/ \
+    services/*/tests/ \
+    extensions/*/tests/ \
+    --ignore=extensions/rag/tests \
+    --ignore=extensions/commerce/tests \
+    --ignore=services/spatial/tests \
+    -q --tb=line > /tmp/pre-push-tests.log 2>&1; then
+    echo -e "${GREEN}✓${NC}"
+else
+    echo -e "${RED}✗${NC}"
+    echo -e "${RED}  Failed tests:${NC}"
+    cat /tmp/pre-push-tests.log | grep -E "^FAILED|^ERROR" | tail -15
+    FAILED=1
 fi
-
-# Deduplicate
-SERVICE_LIST=$(echo "$SERVICE_LIST" | tr ' ' '\n' | sort -u | tr '\n' ' ')
-
-if [ -z "$(echo "$SERVICE_LIST" | tr -d ' ')" ]; then
-    echo -e "${GREEN}No service changes detected, skipping tests${NC}"
-    echo -e "${GREEN}✅ All checks passed${NC}"
-    exit 0
-fi
-
-for svc in $SERVICE_LIST; do
-    if [ "$svc" = "core" ]; then
-        test_dir="packages/core/tests/"
-    else
-        test_dir="services/$svc/tests/"
-    fi
-    if [ ! -d "$test_dir" ]; then
-        continue
-    fi
-
-    echo -n "  $svc ... "
-    if $PYTEST "$test_dir" -x -q --tb=line 2>&1 | tail -1 | grep -qE "passed|no tests ran"; then
-        echo -e "${GREEN}✓${NC}"
-    else
-        echo -e "${RED}✗${NC}"
-        echo -e "${RED}  Failed tests in $svc:${NC}"
-        $PYTEST "$test_dir" -x -q --tb=short 2>&1 | tail -15
-        FAILED=1
-    fi
-done
 
 if [ $FAILED -ne 0 ]; then
     echo ""

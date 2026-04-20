@@ -174,7 +174,11 @@ async def fetch_secret_node(state: ZeroState) -> dict[str, Any]:
     if state.get("error"):
         return {}
 
-    tenant_id = state.get("tenant_id", "default")
+    from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+        resolve_tenant_from_state,
+    )
+
+    tenant_id = resolve_tenant_from_state(state, binding="zero_fetch_secret")
     provider = state["egress_provider"]
     secret_path = f"{tenant_id}/api_keys/{provider}"
 
