@@ -14,7 +14,6 @@ def create_project_services(config: Config) -> dict[str, projects.Service]:
         "secretmanager.googleapis.com",
         "aiplatform.googleapis.com",
         "discoveryengine.googleapis.com",
-        "firestore.googleapis.com",
         "compute.googleapis.com",
         "vpcaccess.googleapis.com",
         "iamcredentials.googleapis.com",

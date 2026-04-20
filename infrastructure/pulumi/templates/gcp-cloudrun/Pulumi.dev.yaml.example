@@ -1,0 +1,4 @@
+config:
+  gcp-cloudrun-template:project_id: "your-project-id"
+  gcp-cloudrun-template:region: "us-central1"
+  gcp-cloudrun-template:environment_name: "production"
