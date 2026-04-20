@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import time
 
+from contextunity.core.exceptions import SecurityError
+
 from .core import ShieldDBCore
 from .models import ProjectPolicy
 
@@ -86,14 +88,26 @@ class ShieldDBPolicyMixin(ShieldDBCore):
             )
 
         if only_permissions is not None:
+            normalized = [str(p).strip() for p in only_permissions if str(p).strip()]
+            if any(
+                p.startswith("admin:") or p.startswith("shield:policy:") or p.startswith("shield:project_key:")
+                for p in normalized
+            ):
+                raise SecurityError("Project policy cannot grant reserved administrative permissions")
             conn.execute(
                 "UPDATE project_policies SET allowed_permissions = ?, updated_at = ? WHERE project_id = ?",
-                (json.dumps(only_permissions), now, project_id),
+                (json.dumps(normalized), now, project_id),
             )
         elif add_allow or remove_allow:
             allowed = list(policy.allowed_permissions)
             if add_allow:
-                for a in add_allow:
+                normalized_add = [str(a).strip() for a in add_allow if str(a).strip()]
+                if any(
+                    a.startswith("admin:") or a.startswith("shield:policy:") or a.startswith("shield:project_key:")
+                    for a in normalized_add
+                ):
+                    raise SecurityError("Project policy cannot grant reserved administrative permissions")
+                for a in normalized_add:
                     if a not in allowed:
                         allowed.append(a)
             if remove_allow:

@@ -18,7 +18,7 @@ from contextunity.core import (
     ContextUnit,
     contextunit_pb2,
 )
-from contextunity.core.exceptions import ContextUnityError
+from contextunity.core.exceptions import ContextUnityError, SecurityError
 
 
 def parse_unit(request) -> ContextUnit:
@@ -76,7 +76,7 @@ def validate_token_for_read(
         service="brain",
     )
     if decision.denied:
-        raise ContextUnityError(code="PERMISSION_DENIED", message=decision.reason)
+        raise SecurityError(message=decision.reason)
 
 
 def validate_token_for_write(
@@ -121,7 +121,7 @@ def validate_token_for_write(
         service="brain",
     )
     if decision.denied:
-        raise ContextUnityError(code="PERMISSION_DENIED", message=decision.reason)
+        raise SecurityError(message=decision.reason)
 
 
 def validate_tenant_access(
@@ -151,8 +151,7 @@ def validate_tenant_access(
         return  # Token-only mode: server derives tenant from the token.
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
-        raise ContextUnityError(
-            code="PERMISSION_DENIED",
+        raise SecurityError(
             message=f"Tenant access denied: {tenant_id}",
         )
 
@@ -197,17 +196,21 @@ def validate_user_access(
     if token is None:
         return  # No token → handled by validate_token_for_*
 
-    if hasattr(token, "user_id") and token.user_id is not None:
-        if user_id is None:
-            raise ContextUnityError(
-                code="PERMISSION_DENIED",
-                message="Tenant-wide access denied for user-bound token. Must specify matching user_id.",
+    if getattr(token, "user_id", None) is None:
+        if user_id is not None:
+            raise SecurityError(
+                message="User-scoped access requires a user-bound token.",
             )
-        if token.user_id != user_id:
-            raise ContextUnityError(
-                code="PERMISSION_DENIED",
-                message=f"Cross-user access denied. Token user: {token.user_id}, Requested: {user_id}",
-            )
+        return
+
+    if user_id is None:
+        raise SecurityError(
+            message="Tenant-wide access denied for user-bound token. Must specify matching user_id.",
+        )
+    if token.user_id != user_id:
+        raise SecurityError(
+            message=f"Cross-user access denied. Token user: {token.user_id}, Requested: {user_id}",
+        )
 
 
 def make_response(

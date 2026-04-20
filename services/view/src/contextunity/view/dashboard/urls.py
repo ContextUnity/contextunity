@@ -1,5 +1,6 @@
 """Dashboard URLs."""
 
+from django.contrib.admin.views.decorators import staff_member_required
 from django.urls import path
 
 from . import views
@@ -24,3 +25,7 @@ urlpatterns = [
     path("traces/<str:trace_id>/", views.trace_detail, name="trace_detail"),
     path("api/chart-data/", views.chart_data, name="chart_data"),
 ]
+
+# Enforce staff_member_required for all dashboard routes
+for url_pattern in urlpatterns:
+    url_pattern.callback = staff_member_required(url_pattern.callback)

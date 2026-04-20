@@ -7,6 +7,7 @@ import json
 
 import pytest
 from contextunity.core.ed25519 import Ed25519Backend
+from contextunity.core.exceptions import SecurityError
 from contextunity.shield.db import ShieldDB
 
 # ── ShieldDB Tests ──────────────────────────────────────────────
@@ -154,6 +155,19 @@ class TestShieldDB:
 
         updated = db.update_policy("only-project", only_permissions=["brain:read"])
         assert updated.allowed_permissions == ("brain:read",)
+
+    def test_update_policy_blocks_admin_permissions(self, db):
+        """Test that update_policy blocks assigning reserved administrative permissions."""
+        db.create_project("sec-project")
+
+        with pytest.raises(SecurityError, match="reserved administrative"):
+            db.update_policy("sec-project", only_permissions=["admin:read"])
+
+        with pytest.raises(SecurityError, match="reserved administrative"):
+            db.update_policy("sec-project", add_allow=["shield:policy:write"])
+
+        with pytest.raises(SecurityError, match="reserved administrative"):
+            db.update_policy("sec-project", only_permissions=["shield:project_key:rotate"])
 
     def test_revoke_project_tokens(self, db):
         """Test token revocation."""

@@ -125,9 +125,9 @@ class PKIHandler:
         now = time.time()
         expires_at = now + max_ttl
 
-        # Determine if project has administrative access (empty allowed_tenants = all tenants)
-        is_admin = "admin:read" in permissions or "admin:write" in permissions
-        allowed_tenants = [] if is_admin else [project_id]
+        # Session tokens issued from a project bootstrap proof must remain bound to that project.
+        # Cross-tenant scope must only be minted by a separate platform-admin workflow.
+        allowed_tenants = [project_id]
 
         # Build ContextToken-compatible payload and sign with project's Ed25519 key
         token_payload = json.dumps(
@@ -210,7 +210,14 @@ class PKIHandler:
 
         match action:
             case "set_permissions":
-                perms = payload.get("permissions", [])
+                perms = [str(p).strip() for p in payload.get("permissions", []) if str(p).strip()]
+                if any(
+                    p.startswith("admin:") or p.startswith("shield:policy:") or p.startswith("shield:project_key:")
+                    for p in perms
+                ):
+                    return self._respond(
+                        {"error": "forbidden", "message": "Project admin token cannot grant reserved administrative permissions"}
+                    )
                 policy = self._db.update_policy(project_id, only_permissions=perms)
                 return self._respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
             case "reset_hmac":
