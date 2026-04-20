@@ -126,15 +126,15 @@ class TestServiceDependencyValidation:
         assert graph is not None
 
 
-class TestFederatedBindingCrossReference:
-    """M3.6: Federated node's tool_binding must exist in router.tools[]."""
+class TestFederatedBindingNamespace:
+    """M3.6: Local federated/tool nodes require namespaced tool_binding."""
 
     def _build(self, nodes, edges, config=None):
         from contextunity.router.cortex.compiler.builder import build_custom_graph
 
         return build_custom_graph(nodes, edges, config or {})
 
-    def test_federated_binding_not_in_tools_rejected(self):
+    def test_federated_binding_without_namespace_rejected(self):
         nodes = [
             {
                 "name": "fetch_data",
@@ -146,23 +146,22 @@ class TestFederatedBindingCrossReference:
             {"from": "__start__", "to": "fetch_data"},
             {"from": "fetch_data", "to": "__end__"},
         ]
-        # No tools registered → binding unresolvable → rejected
-        config = {"tools": []}
-        with pytest.raises(GraphBuilderError, match="export_products"):
+        config = {"require_namespaced_bindings": True}
+        with pytest.raises(GraphBuilderError, match="must be namespaced"):
             self._build(nodes, edges, config=config)
 
-    def test_federated_binding_in_tools_passes(self):
+    def test_federated_binding_with_namespace_passes(self):
         nodes = [
             {
                 "name": "fetch_data",
                 "type": "federated",
-                "tool_binding": "export_products",
+                "tool_binding": "federated:export_products",
             }
         ]
         edges = [
             {"from": "__start__", "to": "fetch_data"},
             {"from": "fetch_data", "to": "__end__"},
         ]
-        config = {"tools": ["export_products"]}
+        config = {"require_namespaced_bindings": True}
         graph = self._build(nodes, edges, config=config)
         assert graph is not None

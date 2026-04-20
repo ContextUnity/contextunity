@@ -183,7 +183,7 @@ def federated_tool(name: str) -> Callable:
 
     Args:
         name: Tool name as declared in ``contextunity.project.yaml`` under
-              ``router.tools[].name``.
+              ``router.graph.<id>.nodes[*].tool_binding: federated:<name>``.
 
     Example::
 

@@ -126,7 +126,7 @@ Add a manifest to your project to configure exactly how your downstream `retriev
 
 ```yaml
 # contextunity.project.yaml
-apiVersion: "contextunity/v1alpha3"
+apiVersion: "contextunity/v1alpha4"
 kind: "ContextUnityProject"
 
 project:
@@ -134,7 +134,6 @@ project:
   name: "My Internal RAG Portal"
   tenant: "my_company"
 
-# Declare requirements for ContextUnity bootstrapping
 services:
   router: { enabled: true }
   brain: { enabled: true }
@@ -142,31 +141,26 @@ services:
 
 router:
   graph:
-    id: "my-rag-project"
-    mode: "template"
-    template: "retrieval_augmented" # The canonical ContextUnity RAG template
-
-    config:
-      max_retries: 2
-      knowledge_domains: ["internal_docs", "hr_policy"]
-      model: "openai/gpt-4o"
-
-    # Explicit node overrides for specific tasks within the RAG pipeline
-    overrides:
-      - name: "detect_intent"
-        config:
-          model: "openai/gpt-4o-mini"
-          model_secret_ref: "OPENAI_API_KEY"
+    my-rag-project:
+      template: "retrieval_augmented"
+      config:
+        max_retries: 2
+        knowledge_domains: ["internal_docs", "hr_policy"]
+        model: "openai/gpt-4o"
 
   policy:
-    tracing_enabled: true
+    ai_model_policy:
+      default_ai_model: "openai/gpt-4o"
+    langfuse:
+      tracing_enabled: true
+      # public_key_ref: LANGFUSE_PUBLIC_KEY
+      # secret_key_ref: LANGFUSE_SECRET_KEY
 
 secrets:
   - owner: "contextunity"
     resolver: "env"
     keys:
       - "OPENAI_API_KEY"
-      - "POSTGRES_DSN"
 ```
 
 ### Step 2: Client Integration (AG-UI)

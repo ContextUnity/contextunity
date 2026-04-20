@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+import yaml
 from contextunity.core.manifest import ContextUnityMigrationOverlay, ContextUnityProject
 from pydantic import ValidationError
 
@@ -6,7 +9,7 @@ from pydantic import ValidationError
 @pytest.fixture
 def minimal_nszu_payload() -> dict:
     return {
-        "apiVersion": "contextunity/v1alpha1",
+        "apiVersion": "contextunity/v1alpha4",
         "kind": "ContextUnityProject",
         "project": {
             "id": "tenant_a",
@@ -30,20 +33,11 @@ def minimal_nszu_payload() -> dict:
                     "config_ref": "router/sql_analytics.yaml",
                 }
             },
-            "tools": [
-                {
-                    "name": "execute_test_sql",
-                    "type": "sql",
-                    "execution": "federated",
-                    "description": "SQL Tool",
-                    "config_ref": "router/tools/execute_test_sql.yaml",
-                }
-            ],
             "policy": {
                 "allowed_tools": ["execute_test_sql"],
                 "ai_model_policy_ref": "router/ai_models.yaml",
                 "prompts_ref": "router/prompts/",
-                "langfuse_tracing_enabled": True,
+                "langfuse": {"tracing_enabled": True},
             },
         },
         "brain": {
@@ -57,7 +51,7 @@ def minimal_nszu_payload() -> dict:
             "registration": {"mode": "generated_bundle", "output": "build/router-registration.json"},
             "env": {"output": "build/.env.example"},
         },
-        "secrets": [{"keys": ["openai_api_key"], "owner": "project", "resolver": "shield"}],
+        "secrets": [{"keys": ["openai_api_key"], "owner": "contextunity", "resolver": "env"}],
     }
 
 
@@ -75,6 +69,26 @@ def test_reject_extra_fields(minimal_nszu_payload):
     with pytest.raises(ValidationError) as exc:
         ContextUnityProject(**minimal_nszu_payload)
     assert "Extra inputs are not permitted" in str(exc.value)
+
+
+def test_secret_group_accepts_project_owner(minimal_nszu_payload):
+    """``owner`` on ``secrets`` groups is metadata; project-scoped groups validate."""
+    minimal_nszu_payload["secrets"] = [
+        {"keys": ["DATABASE_URL"], "owner": "project", "resolver": "env"},
+    ]
+    project = ContextUnityProject(**minimal_nszu_payload)
+    assert project.secrets is not None
+    assert project.secrets[0].owner == "project"
+
+
+def test_secret_group_defaults_resolver_to_env(minimal_nszu_payload):
+    """``secrets`` may omit resolver — defaults to ``env``."""
+    minimal_nszu_payload["secrets"] = [
+        {"keys": ["openai_api_key"], "owner": "contextunity"},
+    ]
+    project = ContextUnityProject(**minimal_nszu_payload)
+    assert project.secrets is not None
+    assert project.secrets[0].resolver == "env"
 
 
 def test_reject_unqualified_ai_model(minimal_nszu_payload):
@@ -132,26 +146,74 @@ def test_reject_worker_trigger_without_workflows(minimal_nszu_payload):
 # Removed test_reject_commerce_overlay_missing_section as constraint was updated
 
 
-def test_valid_commerce_tool_group(minimal_nszu_payload):
-    """Positive: Test replacing tools with grouped definitions."""
-    minimal_nszu_payload["router"]["tools"] = [
-        {
-            "group": "commerce-matcher",
-            "source": "commerce",
-            "execution": "federated",
-            "tools": [{"name": "bulk_link_products", "execution": "federated"}],
-        }
+def test_reject_removed_graph_federated_tools(minimal_nszu_payload):
+    """Breaking change: graph-level federated_tools is no longer accepted."""
+    minimal_nszu_payload["router"]["graph"]["main"]["federated_tools"] = {
+        "medical_sql": {"handler": "nszu.chat.tools.execute_safe_query"}
+    }
+
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityProject(**minimal_nszu_payload)
+
+    assert "Extra inputs are not permitted" in str(exc.value)
+
+
+def test_router_node_type_inferred_from_tool_binding(minimal_nszu_payload):
+    """Node type defaults to 'tool' when tool_binding is present."""
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [{"name": "tool_exec", "tool_binding": "medical_sql"}]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "tool_exec"},
+        {"from": "tool_exec", "to": "__end__"},
     ]
 
     project = ContextUnityProject(**minimal_nszu_payload)
-    assert project.router.tools[0].group == "commerce-matcher"
-    assert project.router.tools[0].tools[0].name == "bulk_link_products"
+    assert project.router.graph["main"].nodes[0].type == "tool"
+
+
+def test_graph_federated_bindings_strip_known_prefixes(minimal_nszu_payload):
+    """Node tool_binding keeps explicit namespaces."""
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {"name": "tool_exec", "tool_binding": "federated:medical_sql"}
+    ]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "tool_exec"},
+        {"from": "tool_exec", "to": "__end__"},
+    ]
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    assert project.router.graph["main"].nodes[0].tool_binding == "federated:medical_sql"
+
+
+def test_router_node_meta_fields(minimal_nszu_payload):
+    """Node meta supports handler/source/toolkit contract."""
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {
+            "name": "tool_exec",
+            "tool_binding": "federated:medical_sql",
+            "meta": {
+                "handler": "nszu.chat.tools.execute_safe_query",
+                "source": "toolkit",
+                "toolkit": "MedSqlToolkit",
+            },
+        }
+    ]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "tool_exec"},
+        {"from": "tool_exec", "to": "__end__"},
+    ]
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    node_meta = project.router.graph["main"].nodes[0].meta
+    assert node_meta is not None
+    assert node_meta.handler == "nszu.chat.tools.execute_safe_query"
+    assert node_meta.source == "toolkit"
+    assert node_meta.toolkit == "MedSqlToolkit"
 
 
 def test_overlay_reference_coupling():
     """Positive: valid migration overlay."""
     payload = {
-        "apiVersion": "contextunity/v1alpha1",
+        "apiVersion": "contextunity/v1alpha4",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -181,7 +243,7 @@ def test_overlay_reference_coupling():
 def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
     """Negative: If a legacy bridge is true, there must be gaps documenting it."""
     payload = {
-        "apiVersion": "contextunity/v1alpha1",
+        "apiVersion": "contextunity/v1alpha4",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -203,7 +265,7 @@ def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
 def test_reject_blocking_gap_no_phases():
     """Negative: Blocking gaps must have at least one migration phase defined."""
     payload = {
-        "apiVersion": "contextunity/v1alpha1",
+        "apiVersion": "contextunity/v1alpha4",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -229,3 +291,14 @@ def test_reject_blocking_gap_no_phases():
         ContextUnityMigrationOverlay(**payload)
 
     assert "but no migration phases are defined" in str(exc.value)
+
+
+def test_commerce_extension_manifest_validates():
+    """extensions/commerce/contextunity.project.yaml matches ContextUnityProject (strict router section)."""
+    repo_root = Path(__file__).resolve().parents[4]
+    path = repo_root / "extensions" / "commerce" / "contextunity.project.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    project = ContextUnityProject.model_validate(raw)
+    assert project.router is not None
+    assert "gardener" in project.router.graph
+    assert project.router.graph["rlm_bulk_matcher"].toolkits is not None

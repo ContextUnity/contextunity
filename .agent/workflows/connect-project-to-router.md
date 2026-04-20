@@ -64,7 +64,7 @@ Provider Mode requires a manifest. Create `contextunity.project.yaml` in your pr
 > - `:execute`: Grants the actual `tool:*` permissions to execute the tool during runtime.
 
 ```yaml
-apiVersion: "contextunity/v1alpha1"
+apiVersion: "contextunity/v1alpha4"
 kind: "ContextUnityProject"
 
 project:

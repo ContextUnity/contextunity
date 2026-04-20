@@ -284,21 +284,17 @@ nodes:
       max_timeout: 300
 ```
 
-**In multi-graph manifest** (consumer project):
+**In multi-graph manifest** (consumer project), attach toolkit classes and optional per-graph overrides — federated handlers come from templates + toolkits, not a graph-level map:
 ```yaml
-graphs:
-  rlm_bulk_matcher:
-    template: "yaml:rlm_bulk_matcher"
-    overrides:
-      defaults:
-        model: rlm/gpt-5-mini
-    federated_tools:
-      export_unmatched_products:
-        handler: "commerce.matcher.export_unmatched"
-      export_site_products:
-        handler: "commerce.matcher.export_site"
-      bulk_link_products:
-        handler: "commerce.matcher.bulk_link"
+router:
+  graph:
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      toolkits:
+        - MatcherTools
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
 ```
 
 ## Security Architecture

@@ -27,7 +27,6 @@ def _load_manifest(manifest_path: str) -> dict[str, Any] | None:
 def _resolve_prompt_refs(
     manifest_dict: dict[str, Any],
     prompt_map: dict[str, Any],
-    project_id: str,
 ) -> None:
     """Resolve prompt_ref and config refs in-place inside the manifest dict."""
     router = manifest_dict.get("router", {})
@@ -48,16 +47,6 @@ def _resolve_prompt_refs(
         variants_ref = node.get("prompt_variants_ref")
         if variants_ref and variants_ref in prompt_map:
             graph["config"][f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
-
-    for tool in router.get("tools", []):
-        tool_config = tool.get("config", {})
-        ref_keys = [k for k in tool_config if k.endswith("_ref")]
-        for ref_key in ref_keys:
-            ref_value = tool_config.pop(ref_key)
-            if ref_value in prompt_map:
-                target_key = ref_key[:-4]
-                tool_config[target_key] = prompt_map[ref_value]
-        tool_config["project_id"] = project_id
 
 
 def _auto_resolve_prompt_refs(
@@ -83,9 +72,7 @@ def _auto_resolve_prompt_refs(
     router = manifest_dict.get("router", {})
     graph = router.get("graph", {})
     nodes = graph.get("nodes", [])
-    tools = router.get("tools", [])
-
-    if not nodes and not tools:
+    if not nodes:
         return {}
 
     # Collect all refs that need resolving
@@ -95,11 +82,6 @@ def _auto_resolve_prompt_refs(
             refs.append(pr)
         if vr := node.get("prompt_variants_ref"):
             refs.append(vr)
-    for tool in tools:
-        for key, val in (tool.get("config") or {}).items():
-            if key.endswith("_ref") and isinstance(val, str):
-                refs.append(val)
-
     if not refs:
         return {}
 

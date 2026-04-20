@@ -5,6 +5,12 @@ and validates the ContextToken carries that permission.
 
 Delegates to ``contextunity.core.security.ServicePermissionInterceptor``
 for unified enforcement logic. Router only owns the RPC_PERMISSION_MAP.
+
+Convention:
+    ``""`` (empty string) = identity-verified only.  The interceptor still
+    validates the token (crypto, expiry, revocation) but does **not** require
+    a specific permission.  The RPC handler is responsible for its own
+    authorization.
 """
 
 from __future__ import annotations
@@ -22,10 +28,11 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "StreamDispatcher": Permissions.ROUTER_EXECUTE,
     # Node Execution (Worker → Router callback)
     "ExecuteNode": Permissions.ROUTER_EXECUTE_NODE,
-    # Tool Registration (project ↔ router binding)
-    "RegisterManifest": Permissions.TOOLS_REGISTER,
-    # BiDi Stream (federated tool execution)
-    "ToolExecutorStream": Permissions.TOOLS_REGISTER,
+    # Registration & federated execution: handler-managed auth.
+    # Every project must register — tools:register is not a privilege, it's a
+    # prerequisite.  Handlers verify token identity + project ownership.
+    "RegisterManifest": "",
+    "ToolExecutorStream": "",
 }
 
 

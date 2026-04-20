@@ -311,7 +311,7 @@ The contract is considered correct if:
 Below is not the final standard, but a working draft of the schema taxonomy, close enough to what needs to be formalized in `ContextCore`/`Workshop`.
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityProject
 
 project:
@@ -841,7 +841,7 @@ This schema does NOT describe:
 ### Top-level object
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityProject
 
 project: {}
@@ -1300,7 +1300,7 @@ Rules:
 ### Artifact shape
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityMigrationOverlay
 
 target_ref: contextunity.project.yaml
@@ -2028,7 +2028,7 @@ Below, 4 reference manifests are needed not as final production files, but as a 
 ### 1. Remote Router reference manifest
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityProject
 
 project:
@@ -2096,7 +2096,7 @@ What it verifies:
 ### 2. Commerce Overlay reference manifest
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityProject
 
 project:
@@ -2167,7 +2167,7 @@ What it verifies:
 ### 3. Durable Orchestrator reference manifest
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityProject
 
 project:
@@ -2218,7 +2218,7 @@ What it verifies:
 ### 4. Simple Remote Assistant reference manifest
 
 ```yaml
-apiVersion: contextunity/v1alpha1
+apiVersion: contextunity/v1alpha4
 kind: ContextUnityProject
 
 project:

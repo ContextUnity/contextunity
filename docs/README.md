@@ -14,6 +14,7 @@
   - `docs/architecture.md` — service mesh, protocols, design principles
   - `docs/deployment.md` — local startup, endpoints, infrastructure
   - `docs/website/` — unified docs site (Security, ContextToken, etc.)
+- Router manifest contract (local graphs, namespaced `tool_binding`, no graph-level `federated_tools`): `docs/plans/router/high_manifest_tools_contract.md`
 
 ## Documentation Sites
 

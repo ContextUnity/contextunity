@@ -64,21 +64,24 @@ Consumer Project                    Router (Cognition Provider)
 
 ### Declaring Federated Tools in Manifest
 
-Consumer projects declare federated tools per-graph in `contextunity.project.yaml`:
+Consumer projects do **not** declare a graph-level `federated_tools` map. Federated BiDi tools are discovered from:
+
+1. **`toolkits:`** on the router or per-graph — toolkit classes register `@federated_tool` handlers.
+2. **Template nodes** — YAML templates list `type: federated` nodes with `tool_binding` (often `federated:<tool_name>` after namespacing).
+3. **`template: local`** graphs — each federated node must use a namespaced binding, e.g. `tool_binding: federated:medical_sql`, with optional `meta` (`handler`, `source`, `toolkit`).
 
 ```yaml
 router:
+  toolkits:
+    - GardenerTools
   graph:
     gardener:
       template: "yaml:gardener"
-      federated_tools:
-        export_products_for_normalization:
-          handler: "contextunity.commerce.mcp.tools.gardener.export_products_for_normalization"
-        run_deterministic_pass:
-          handler: "contextunity.commerce.mcp.tools.gardener.run_deterministic_pass"
+      config:
+        taxonomy_version: "v2"
 ```
 
-**Tool isolation**: Federated tools declared in the `gardener` graph are NOT available in the `enricher` graph. Each graph's security boundary is self-contained.
+**Tool isolation**: Tools attached via a graph’s template + toolkits apply only to that compiled graph. Router derives the BiDi tool list from `federated:*` node bindings for registration.
 
 ### Implementing a Federated Tool
 
@@ -107,4 +110,5 @@ The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At 
 5. On ExecuteAgent(graph="gardener"):
    - Platform nodes execute locally in Router
    - Federated nodes stream requests to consumer via BiDi
+6. Both kinds emit a unified `tool_result` trace event (`status`, `duration_ms`, `handler`, `source`, `toolkit`, `error`)
 ```

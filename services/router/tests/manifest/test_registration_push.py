@@ -38,7 +38,7 @@ def test_bundle() -> dict:
         "project_id": "tenant_a",
         "tenant_id": "tenant_a",
         "default_graph": "my_graph",
-        "graph": {"my_graph": {"template": "custom"}},
+        "graph": {"my_graph": {"template": "local"}},
         "tools": [
             {
                 "name": "execute_test_sql",

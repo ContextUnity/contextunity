@@ -63,6 +63,8 @@ Services provide infrastructure, protocols, and raw AI capabilities.
 ### Projects (`cu-projects/`)
 Project repositories (external to this monorepo) integrate with the ContextUnity core through isolated manifests. Keep all deployment behavior, project-specific business logic, and custom taxonomy content in the client repositories.
 
+**Manifests** use strict Pydantic (`ContextUnityProject`): project-authored graphs use `template: local` with namespaced `tool_binding` values (`federated:…`, `platform:…`); federated BiDi tools are registered from template nodes plus `toolkits:`, not from a removed graph-level `federated_tools` block. See `docs/plans/router/high_manifest_tools_contract.md` and the docs site Router pages.
+
 ## Execution & Communication
 
 All services communicate strictly via **gRPC** using the **ContextUnit** protocol.

@@ -36,8 +36,8 @@ class TestRPCPermissionMap:
     def test_stream_dispatcher_mapped(self):
         assert RPC_PERMISSION_MAP["StreamDispatcher"] == Permissions.ROUTER_EXECUTE
 
-    def test_tool_executor_stream_mapped(self):
-        assert RPC_PERMISSION_MAP["ToolExecutorStream"] == Permissions.TOOLS_REGISTER
+    def test_tool_executor_stream_identity_only(self):
+        assert RPC_PERMISSION_MAP["ToolExecutorStream"] == ""
 
     def test_all_rpcs_covered(self):
         """Every Router RPC must be in the map."""
@@ -61,12 +61,12 @@ class TestRPCPermissionMap:
                 f"{rpc} should require invoke/execute, got {perm}"
             )
 
-    def test_registration_rpcs_require_register(self):
-        """Registration RPCs should require register permission."""
+    def test_registration_rpcs_are_identity_only(self):
+        """Registration RPCs should be identity-only (handler-managed auth)."""
         reg_rpcs = ["RegisterManifest", "ToolExecutorStream"]
         for rpc in reg_rpcs:
             perm = RPC_PERMISSION_MAP[rpc]
-            assert ":register" in perm, f"{rpc} should require register, got {perm}"
+            assert perm == "", f"{rpc} should be identity-only (''), got {perm!r}"
 
 
 # ── Proto-driven coverage ────────────────────────────────────────

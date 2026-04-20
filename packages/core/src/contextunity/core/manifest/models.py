@@ -72,6 +72,30 @@ class ToolkitRef(BaseModel):
     overrides: dict[str, ToolkitOverride] | None = None
 
 
+class RouterNodeMeta(BaseModel):
+    """Optional resolver metadata for tool-bound nodes."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    handler: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=512,
+        description="Resolved handler identifier/path used for tool dispatch.",
+    )
+    source: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Resolver source identifier (e.g. toolkit, registry).",
+    )
+    toolkit: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description="Toolkit class or logical toolkit identifier for federated tools.",
+    )
+
+
 class RouterNode(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     name: str
@@ -85,7 +109,19 @@ class RouterNode(BaseModel):
     prompt_variants_versions: dict[str, str] | None = None
     pii_masking: bool | None = None
     tool_binding: str | list[str] | None = None
+    meta: RouterNodeMeta | None = None
     description: str | None = None
+
+    @model_validator(mode="after")
+    def infer_node_type(self) -> Self:
+        """Infer node type when omitted in manifest for better DX."""
+        if self.type is not None:
+            return self
+        if self.tool_binding:
+            self.type = "tool"
+            return self
+        self.type = "llm"
+        return self
 
 
 class RouterEdge(BaseModel):
@@ -104,27 +140,6 @@ class RouterEdge(BaseModel):
         return self
 
 
-class ManifestFederatedToolBinding(BaseModel):
-    """Scoped federated tool binding declared in the manifest.
-
-    Mirrors ``FederatedToolBinding`` from the Router service payloads layer
-    but lives in ``core.manifest`` to avoid a cross-layer import dependency.
-    The ``handler`` string is a Python import path or an opaque identifier
-    resolved by the consumer project's BiDi registration.
-
-    Security: ``extra='forbid'`` prevents payload injection through the manifest
-    loading pipeline (YAML → Pydantic → RegisterManifest RPC).
-    """
-
-    model_config = ConfigDict(extra="forbid")
-    handler: str = Field(
-        ...,
-        min_length=1,
-        max_length=512,
-        description="Project-side tool handler path or identifier",
-    )
-
-
 class RouterGraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str | None = None
@@ -139,39 +154,12 @@ class RouterGraph(BaseModel):
     router_callbacks: list[str] | None = Field(
         None, description="List of nodes allowed to be executed externally via ExecuteNode RPC"
     )
-    federated_tools: dict[str, ManifestFederatedToolBinding] = Field(
-        default_factory=dict,
-        description=(
-            "Scoped federated tool handlers bound to this graph. "
-            "Keys are tool_binding names declared in the graph template; "
-            "values identify the project-side handler. "
-            "Validated at RegisterManifest time via _validate_federated_bindings()."
-        ),
-    )
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
-        if self.template == "custom" and (not self.nodes or not self.edges):
-            raise ValueError("router.graph with template='custom' requires both 'nodes' and 'edges'")
+        if self.template == "local" and (not self.nodes or not self.edges):
+            raise ValueError("router.graph with template='local' requires both 'nodes' and 'edges'")
         return self
-
-
-class RouterTool(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    name: str
-    type: str | None = None
-    execution: Literal["federated", "router-local", "worker-trigger"]
-    description: str | None = None
-    config_ref: str | None = None
-    config: dict | None = None
-
-
-class RouterToolGroup(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    group: str
-    source: str
-    execution: Literal["federated", "router-local", "worker-trigger"]
-    tools: list[RouterTool]
 
 
 class AiModelPolicy(BaseModel):
@@ -213,6 +201,21 @@ class AiModelPolicy(BaseModel):
         return self
 
 
+class RouterLangfusePolicy(BaseModel):
+    """Langfuse observability: toggle tracing and env var names for credentials.
+
+    Values are read from ``os.environ`` at bootstrap (and synced to Shield when enabled),
+    using the same path convention as other manifest secret refs (env var name = path suffix).
+    Runtime access still requires ``ContextToken`` scopes with path attenuation.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    tracing_enabled: bool | None = None
+    public_key_ref: str | None = None
+    secret_key_ref: str | None = None
+    host_ref: str | None = None
+
+
 class RouterAuthzPolicy(BaseModel):
     """Project-level authorization defaults for the Router.
 
@@ -235,7 +238,7 @@ class RouterPolicy(BaseModel):
     ai_model_policy_ref: str | None = None
     ai_model_policy: AiModelPolicy | None = None
     prompts_ref: str | None = None
-    langfuse_tracing_enabled: bool | None = None
+    langfuse: RouterLangfusePolicy | None = None
     authz: RouterAuthzPolicy | None = None
 
     @model_validator(mode="after")
@@ -254,7 +257,6 @@ class RouterSection(BaseModel):
         None, description="Global Toolkit class names attached to all graphs"
     )
     graph: dict[str, RouterGraph]
-    tools: list[RouterToolGroup | RouterTool] | None = None
     policy: RouterPolicy
 
     @model_validator(mode="after")
@@ -396,6 +398,9 @@ class CommerceSection(BaseModel):
 # Integration & Secrets
 # -----------------------------------------------------------------------------
 
+SecretResolver = Literal["env"]
+"""How ``secrets`` keys are resolved. Only ``env`` is implemented (``os.environ``)."""
+
 
 class IntegrationRegistration(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -434,9 +439,19 @@ class IntegrationSection(BaseModel):
 
 
 class SecretGroup(BaseModel):
+    """Env keys listed for bootstrap resolution (read from ``os.environ``, optionally synced to Shield).
+
+    ``owner`` groups keys for documentation and overlays; bootstrap merges every listed key.
+    What actually gets *used* at runtime is governed by Router manifests (policy, nodes)
+    and token attenuation on ``shield:secrets:read`` paths—not by omitting keys here.
+    """
+
     model_config = ConfigDict(extra="forbid")
     owner: Literal["project", "contextunity", "shared"]
-    resolver: str
+    resolver: SecretResolver = Field(
+        default="env",
+        description="Resolve keys from process environment (same names as listed).",
+    )
     keys: list[str]
 
 
@@ -451,7 +466,7 @@ class ContextUnityProject(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha1", "contextunity/v1alpha3"]
+    apiVersion: Literal["contextunity/v1alpha4"]
     kind: Literal["ContextUnityProject"]
 
     project: ProjectSection
@@ -549,7 +564,7 @@ class ContextUnityMigrationOverlay(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    apiVersion: Literal["contextunity/v1alpha1", "contextunity/v1alpha3"]
+    apiVersion: Literal["contextunity/v1alpha4"]
     kind: Literal["ContextUnityMigrationOverlay"]
     target_ref: str
     project: OverlayProject

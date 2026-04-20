@@ -265,7 +265,6 @@ class RegistrationMixin:
         )
         decision = authorize(
             auth_ctx,
-            registration_project_id=project_id,
             tenant_id=tenant_id,
             service="router",
             rpc_name="RegisterManifest",
@@ -450,7 +449,7 @@ class RegistrationMixin:
         original_name = graph_config.name
         name = f"project:{project_id}:{original_name}"
 
-        if graph_config.template and graph_config.template != "custom":
+        if graph_config.template and graph_config.template != "local":
             template = graph_config.template
             config = graph_config.config
 
@@ -586,7 +585,7 @@ class RegistrationMixin:
             )
             return name
 
-        elif graph_config.template == "custom":
+        elif graph_config.template == "local":
             name = f"project:{project_id}:{graph_config.name}"
 
             # ── Atomic hot-reload: compile first, swap on success ──
@@ -597,8 +596,12 @@ class RegistrationMixin:
                     build_custom_graph,
                 )
 
+                # Wrap in {"config": ...} to match the nesting convention
+                # expected by validate_manifest_security (config.config.max_retries)
+                compiler_config = {"config": graph_config.config}
+
                 compiled_graph = build_custom_graph(
-                    graph_config.nodes or [], graph_config.edges or [], graph_config.config
+                    graph_config.nodes or [], graph_config.edges or [], compiler_config
                 )
             except (GraphBuilderError, SecurityError):
                 logger.exception(
@@ -617,12 +620,12 @@ class RegistrationMixin:
 
             graph_registry.register(name, builder, overwrite=True)
 
-            logger.info("Registered custom graph '%s' for project '%s' (atomic)", name, project_id)
+            logger.info("Registered local graph '%s' for project '%s' (atomic)", name, project_id)
             return name
 
         else:
             raise ConfigurationError(
-                message="Graph config must have either template=<name> or template='custom'"
+                message="Graph config must have either template=<name> or template='local'"
             )
 
     def _deregister_project(self, project_id: str) -> list[str]:

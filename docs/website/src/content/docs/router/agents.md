@@ -11,6 +11,12 @@ contextunity.router never hardcodes LLM provider clients (like `openai.ChatCompl
 
 This registry ensures high availability. If the primary model (e.g., `openai/gpt-5-mini`) experiences a rate limit or a 500 error from the provider, the registry automatically retries against the configured `fallback_keys` (e.g., Anthropic or Vertex) without failing the user request.
 
+### Policy: models and Langfuse
+
+Model keys belong next to **`router.policy.ai_model_policy`** (`default_ai_model`, `default_model_secret_ref`, fallbacks). Langfuse belongs only under **`router.policy.langfuse`**: optional **`tracing_enabled`**, and **`public_key_ref` / `secret_key_ref`** (optional **`host_ref`**) whose values are **env var names** (same convention as `model_secret_ref` on nodes). Do not use a top-level `langfuse_tracing_enabled` field on `policy` — it is not part of the schema and will fail validation.
+
+Bootstrap resolves those env var names from the process environment and can sync values to Shield; runtime tracing still follows Router and token rules.
+
 **Project Fallbacks:**
 Projects specify their own `fallback_keys` array when defining an LLM node in the `contextunity.project.yaml` manifest. The Router then automatically handles rate limits or provider outages by cycling through the node's explicit fallback constraints.
 
@@ -47,70 +53,58 @@ response = await model.generate(request)
 
 ## Agent Graphs (State Machines)
 
-To handle complex, multi-step workflows (like verifying news, parsing catalogs, or resolving medical anomalies), contextunity.router represents processes as Directed Acyclic Graphs (DAGs).
+ContextRouter executes agent workflows as LangGraph state machines. Projects register graph topology declaratively via `contextunity.project.yaml`; Router compiles and caches each graph per tenant.
 
-These Agent graphs are defined in `cortex/graphs/` using LangGraph's `StateGraph`. This allows agents to:
-1. Have a defined, immutable state at each step.
-2. Route conditionally (e.g., if a tool fails, route back to the LLM to fix the arguments).
-3. Produce deterministic execution traces for the [contextunity.view](../concepts/glossary/#contextunity.view) dashboard.
+This provides:
+1. Deterministic state transitions per node.
+2. Conditional routing via `condition_key` / `condition_map`.
+3. Typed execution telemetry (`tool_result`) for observability.
 
 ![router-agents](../../../assets/diagrams/router-agents.svg)
 
-### Built-in Graphs
+### Manifest-Driven Graph Registration
 
-| Graph | Purpose | Location |
-|-------|---------|----------|
-| **Dispatcher** | Central request routing | `graphs/dispatcher.py` |
-| **RAG Retrieval** | Knowledge retrieval pipeline | `graphs/rag_retrieval/` |
-| **Gardener** | Product taxonomy classification | `graphs/commerce/gardener/` |
-| **Matcher** | Product linking (RLM-based) | `graphs/commerce/matcher/` |
-| **News Engine** | Multi-stage news pipeline | `graphs/news_engine/` |
-| **Analytics** | Data analytics pipeline | `graphs/analytics/` |
-| **Self-healing** | Auto-recovery logic | `graphs/self_healing/` |
+Project manifests use a graph map under `router.graph`:
 
-## Plugin Architecture & Manifest Assembly
-
-Because contextunity.router acts as the central brain for multiple distinct projects, it does not contain hardcoded project-specific pipelines. Instead, Graph Architecture is **manifest-driven** and assembled dynamically when a project connects.
-
-Projects register their graphs in two ways using `contextunity.project.yaml`:
-
-### 1. Template Instantiation 
-Used for standardized topologies (like RAG or Medical SQL Analyst). The project references a predefined `template` and provides `nodes` just to pass configuration (like prompts and model keys). The `type` and `description` fields of nodes are ignored for templates.
 ```yaml
 router:
+  # Optional fallback graph when caller omits graph id
+  default_graph: "analytics"
   graph:
-    id: "contextmed_analyst"
-    template: "sql_analytics"
-    nodes:
-      - name: "planner"
-        model: "openai/gpt-5-mini"
+    analytics:
+      template: "yaml:retrieval_augmented"
+      overrides:
+        defaults:
+          model: "openai/gpt-5-mini"
 ```
 
-### 2. Custom Dynamic Assembly
-Used when a project needs a unique topology (like Pink Pony). If `template` isn't provided, or is explicitly set to `custom` (without quotes), contextunity.router dynamically compiles a StateGraph from the declarative `nodes` and `edges`.
+### Project-Authored Local Graphs
+
+For project-specific topology, use `template: local` with explicit nodes and edges:
 
 ```yaml
 router:
   graph:
-    id: "my-project"
-    template: custom # Or simply omit template
-    nodes:
-      - name: "tech_reporter"
-        type: "llm"  # Required for custom
-        model: "openai/gpt-5-mini"
-      - name: "store_outputs"
-        type: "tool"
-    edges:
-      - from: "__start__"
-        to: "tech_reporter"
-      # Conditional routing (Agentic Loops)
-      - from: "tech_reporter"
-        condition_key: "agent_action"
-        condition_map:
-          "call_tool": "store_outputs"
-          "finish": "__end__"
+    newsroom:
+      template: "local"
+      nodes:
+        - name: "planner"
+          type: "llm"
+          model: "openai/gpt-5-mini"
+        - name: "store"
+          tool_binding: "federated:store_outputs"
+      edges:
+        - from: "__start__"
+          to: "planner"
+        - from: "planner"
+          to: "store"
 ```
-contextunity.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
+
+Tool bindings are namespaced:
+- `platform:<tool_name>`
+- `federated:<tool_name>`
+
+See [Graph Compiler & Templates](/router/graph-compiler/) for the full compiler contract.
 
 
 ## Plugin System

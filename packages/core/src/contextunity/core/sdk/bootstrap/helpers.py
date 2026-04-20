@@ -89,7 +89,6 @@ def _build_prompt_map(
     router = manifest_dict.get("router", {})
     graph = router.get("graph", {})
     nodes = graph.get("nodes", [])
-    tools = router.get("tools", [])
 
     full_map: dict[str, Any] = {}
 
@@ -110,16 +109,6 @@ def _build_prompt_map(
             full_map[variants_ref] = prompts[sub_key]
 
     # Tool config refs: match by stripped ref key name
-    for tool in tools:
-        tool_config = tool.get("config", {})
-        for ref_key in tool_config:
-            if ref_key.endswith("_ref"):
-                ref_value = tool_config[ref_key]
-                # Try matching by the config field name without _ref suffix
-                short_name = ref_key[:-4]  # e.g., "schema_description_ref" → "schema_description"
-                if short_name in prompts:
-                    full_map[ref_value] = prompts[short_name]
-
     if not full_map:
         logger.warning("Short-key prompt map produced no matches — check keys vs manifest node names")
         return prompts

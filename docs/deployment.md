@@ -90,7 +90,7 @@ infrastructure/
 ## References
 
 - Architecture: `docs/architecture.md`
-- Projects: `docs/projects.md`
-- Security: `docs/security_architecture.md`
-- Plans: `plans/readme.md`
+- Security scope: `docs/website/src/content/docs/core/security-scope.md`
+- Documentation index: `docs/README.md`
+- Plans: `docs/plans/`
 

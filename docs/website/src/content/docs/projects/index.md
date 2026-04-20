@@ -20,48 +20,45 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 Every project starts with `contextunity.project.yaml` at the project root:
 
 ```yaml
-apiVersion: "contextunity/v1alpha1"
+apiVersion: "contextunity/v1alpha4"
 kind: "ContextUnityProject"
 
 project:
-  id: "my-project"       # Unique ID (namespace in Router)
-  name: "My Project"     # Human-readable
-  tenant: "my-project"   # Tenant ID for data isolation
+  id: "my-project"
+  name: "My Project"
+  tenant: "my-project"
 
 services:
-  router: { enabled: true }   # Required: LLM orchestration
-  brain: { enabled: true }    # Traces, episodic memory, knowledge search
-  shield: { enabled: true }   # Secret management, compliance
-  zero: { enabled: true }     # PII anonymization
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: true }
+  zero: { enabled: true }
 
 router:
   graph:
-    id: "my-project"
-    template: "sql_analytics"  # Built-in: sql_analytics, gardener, dispatcher, rag_retrieval
-    nodes:
-      - name: "planner"
-        type: "llm"
-        model: "openai/gpt-5-mini"
-        model_secret_ref: "MY_API_KEY"     # Env var with API key
-        prompt_ref: "src/app/prompts.py::SYSTEM_PROMPT"
-        pii_masking: true
-
-      - name: "tool_execution"
-        type: "tool"
-        tool_binding: "my_sql_tool"
-
-  tools:
-    - name: "my_sql_tool"
-      type: "sql"
-      execution: "federated"           # Runs in YOUR process, not Router
-
+    my-project:
+      template: "local"
+      nodes:
+        - name: "planner"
+          model: "openai/gpt-5-mini"
+          model_secret_ref: "MY_API_KEY"
+          prompt_ref: "src/app/prompts.py::SYSTEM_PROMPT"
+        - name: "run_tool"
+          tool_binding: "federated:my_sql_tool"
+      edges:
+        - from: "planner"
+          to: "run_tool"
+      config: {}
   policy:
     ai_model_policy:
       default_ai_model: "openai/gpt-5-mini"
-    tracing_enabled: true
+    langfuse:
+      tracing_enabled: false
 ```
 
-> **Full manifest reference:** `packages/core/src/cu.core/manifest/examples/contextunity.project.yaml`
+`router.graph` is a **map** of graph id → graph definition. Tools are defined in Python (`@federated_tool`) and referenced as `federated:<name>`. Langfuse and model policy live under `router.policy`.
+
+> **Full validated example:** `packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml` in the monorepo.
 
 ### 2. Bootstrap in One Call
 
@@ -96,8 +93,8 @@ The `import chat.tools` line ensures that Python evaluates your tool modules, tr
 from contextunity.core.sdk.tools import federated_tool
 from contextunity.core.sdk import FederatedToolCallContext
 
-@federated_tool("patient_sql_tool")
-async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> dict:
+@federated_tool("my_sql_tool")
+async def execute_my_sql(query: str, ctx: FederatedToolCallContext) -> dict:
     """All tools execute within your project process.
     The SDK automatically connects them to the Router via gRPC BiDi stream.
     """

@@ -20,12 +20,12 @@ When a new project is provisioned (usually via the ContextView admin dashboard),
 ```python
 from contextunity.core import register_project
 
-# Binds the "contextmed_portal" project to the "tenant_contextmed_auth" identity.
+# Binds the "project_portal" project to the "tenant_project_ops" identity.
 # It also declares exactly which external tools this project is allowed to host.
 register_project(
-    project_id="contextmed_portal",
-    owner_tenant="tenant_contextmed_auth",
-    tools=["search_medical_records", "create_patient"],
+    project_id="project_portal",
+    owner_tenant="tenant_project_ops",
+    tools=["search_records", "create_record"],
 )
 ```
 
@@ -49,7 +49,7 @@ if not is_owner:
     raise SecurityError("Tenant spoofing detected: Token does not own this project.")
 ```
 
-If the token belongs to `tenant_malicious`, the `verify_project_owner` function checks Redis, sees that `contextmed_portal` belongs to `tenant_contextmed_auth`, and immediately terminates the connection.
+If the token belongs to `tenant_malicious`, the `verify_project_owner` function checks Redis, sees that `project_portal` belongs to `tenant_project_ops`, and immediately terminates the connection.
 
 ---
 
@@ -112,7 +112,7 @@ ContextUnity is explicitly designed for a painless local development experience.
 If ContextCore attempts to register a project or verify an owner, and `redis` is missing (or fails to connect), the system **degrades gracefully**:
 
 1. **Logs a Warning**: The system prints a debug/warning log:
-   > *"Project registry: redis not installed — ownership enforcement DISABLED for 'contextmed_portal'. Install redis to enable project hijack protection."*
+   > *"Project registry: redis not installed — ownership enforcement DISABLED for 'project_portal'. Install redis to enable project hijack protection."*
 2. **Fails Open**: `verify_project_owner()` will automatically return `True`.
 
 **Why Fail-Open?**

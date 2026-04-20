@@ -151,13 +151,12 @@ router:
   graph:
     rlm_bulk_matcher:
       template: "yaml:rlm_bulk_matcher"
+      toolkits:
+        - MatcherTools
       nodes:
         - name: "rlm_process"
           model: "rlm/gpt-5-mini"
           model_secret_ref: "CU_ROUTER_MATCHING_MODEL_KEY"
-      federated_tools:
-        rlm_bulk_match_node:
-          handler: "contextunity.commerce.mcp.tools.matcher.node.rlm_bulk_match_node"
 ```
 
 **Secret resolution:** Shield (enterprise) → encrypted Redis → env var fallback.

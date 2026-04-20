@@ -16,7 +16,7 @@ ContextUnity has **two complementary extension mechanisms** with zero overlap:
 | New external tool | → **Plugin** with `tools` capability |
 | New data source connector | → **Plugin** with `connectors` capability |
 | New processing transformer | → **Plugin** with `transformers` capability |
-| Custom graph topology | → `overrides:` or `template: custom` in project manifest |
+| Custom graph topology | → `template: local` (project-authored graph) or template `overrides:` in project manifest |
 | Domain-specific graph (commerce, analytics) | → Manifest YAML owned by the project, **never** a plugin |
 
 **Rule of thumb**: Manifests define *what graphs to run*. Plugins define *what capabilities the Router has*.

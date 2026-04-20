@@ -38,7 +38,7 @@ class TestExecuteFederatedToolActivity:
 
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha3",
+                "apiVersion": "contextunity/v1alpha4",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},

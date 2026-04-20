@@ -107,16 +107,6 @@ class TestBuildPromptMap:
                             },
                         ],
                     },
-                    "tools": [
-                        {
-                            "name": "test_sql",
-                            "type": "sql",
-                            "execution": "federated",
-                            "config": {
-                                "schema_description_ref": "src/prompts.py::SCHEMA",
-                            },
-                        }
-                    ],
                 },
             },
         )
@@ -125,7 +115,6 @@ class TestBuildPromptMap:
             "planner": "You are a planner.",
             "visualizer": "Make charts.",
             "visualizer_sub_prompts": {"chart": "Chart sub-prompt"},
-            "schema_description": "CREATE TABLE records ...",
         }
         result = _build_prompt_map(prompts, str(manifest))
 
@@ -133,7 +122,6 @@ class TestBuildPromptMap:
         assert result["src/prompts.py::PLAN"] == "You are a planner."
         assert result["src/prompts.py::VIS"] == "Make charts."
         assert result["src/prompts.py::VIS_SUBS"] == {"chart": "Chart sub-prompt"}
-        assert result["src/prompts.py::SCHEMA"] == "CREATE TABLE records ..."
 
     def test_missing_manifest_returns_original(self, tmp_path):
         """If manifest can't be read, return original prompts dict."""

@@ -33,6 +33,8 @@ Enrichment tasks use dedicated LLM models configured per-graph in `contextunity.
 ```yaml
 # contextunity.project.yaml — multi-graph manifest
 router:
+  toolkits:
+    - EnrichmentTools
   graph:
     enricher:
       template: "yaml:enricher"
@@ -42,11 +44,6 @@ router:
         - name: "enrich"
           model: "openai/gpt-5-mini"
           model_secret_ref: "CU_ROUTER_GENERATION_MODEL_KEY"
-      federated_tools:
-        export_product_for_enrichment:
-          handler: "contextunity.commerce.mcp.tools.enrichment.export_product_for_enrichment"
-        update_enriched_product:
-          handler: "contextunity.commerce.mcp.tools.enrichment.update_enriched_product"
 
     writer:
       template: "yaml:enricher"           # Same template, different prompts
@@ -57,11 +54,6 @@ router:
         - name: "enrich"
           model: "openai/gpt-5-mini"
           model_secret_ref: "CU_ROUTER_GENERATION_MODEL_KEY"
-      federated_tools:
-        export_product_for_enrichment:
-          handler: "contextunity.commerce.mcp.tools.enrichment.export_product_for_enrichment"
-        update_enriched_product:
-          handler: "contextunity.commerce.mcp.tools.enrichment.update_enriched_product"
 ```
 
 The **enricher** and **writer** graphs both use the `enricher` YAML template but with different `task` configs. Enricher handles NER and attribute extraction; writer handles description generation.

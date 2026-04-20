@@ -6,7 +6,7 @@ Security by Construction:
 - Node names are validated to prevent provenance forgery
 - Edge integrity: dangling from:/to: references rejected (M3.8)
 - Service dependencies: platform tools require their service enabled (M3.5)
-- Federated bindings: must exist in registered tools list (M3.6)
+- Federated bindings: must exist in graph federated bindings list (M3.6)
 - Cycle detection: back-edges require config.max_retries (M3.9)
 """
 
@@ -128,10 +128,10 @@ def validate_manifest_security(
             tool_binding = node_spec.get("tool_binding", "")
             _validate_service_dependency(tool_binding, name, config)
 
-        # M3.6: Federated binding cross-reference — must exist in tools list
-        if node_type == "federated":
+        # M3.6: Tool node binding must use namespaced binding.
+        if node_type in ("federated", "tool") and bool(config.get("require_namespaced_bindings")):
             tool_binding = node_spec.get("tool_binding", "")
-            _validate_federated_binding(tool_binding, name, config)
+            _validate_tool_binding_namespace(tool_binding, name)
 
     # M3.8: Edge integrity — every from:/to: references existing node or __start__/__end__
     _validate_edge_integrity(edges, seen_names)
@@ -175,15 +175,20 @@ def _validate_service_dependency(tool_binding: str, node_name: str, config: dict
     )
 
 
-def _validate_federated_binding(tool_binding: str, node_name: str, config: dict) -> None:
-    """M3.6: Federated node's tool_binding must exist in router.tools[]."""
-    registered_tools = config.get("tools", [])
-    if tool_binding not in registered_tools:
+def _validate_tool_binding_namespace(tool_binding: str, node_name: str) -> None:
+    """M3.6: Tool/federated nodes must use explicit binding namespace."""
+    if not isinstance(tool_binding, str) or not tool_binding:
         raise GraphBuilderError(
             message=(
-                f"Federated node '{node_name}' references tool '{tool_binding}' "
-                f"which is not registered in the project tools list. "
-                f"Available tools: {registered_tools}"
+                f"Node '{node_name}' has invalid tool_binding. "
+                "Expected 'federated:<name>' or 'platform:<name>'."
+            ),
+        )
+    if not (tool_binding.startswith("federated:") or tool_binding.startswith("platform:")):
+        raise GraphBuilderError(
+            message=(
+                f"Node '{node_name}' tool_binding '{tool_binding}' must be namespaced as "
+                "'federated:<name>' or 'platform:<name>'."
             ),
         )
 

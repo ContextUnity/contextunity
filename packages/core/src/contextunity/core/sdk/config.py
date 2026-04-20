@@ -142,10 +142,14 @@ class ProjectBootstrapConfig(BaseModel):
         ``{tenant}/api_keys/`` to form the full Shield storage path.
 
         Path convention:
-          - Top-level secrets:                    ``{env_var_name}``
-          - Per-node (has ``model_secret_ref``):  ``{node_name}/model_secret_ref``
-          - Default model (policy):               ``{provider}/{model}`` (= model key)
-          - Fallback models (policy):             ``{provider}/{model}`` (= model key)
+          - Top-level (``manifest.secrets``):                         ``{env_var_name}``
+          - Policy Langfuse (``public_key_ref`` / etc.):              ``{env_var_name}``
+          - Per-node (``model_secret_ref``):                         ``{node_name}/model_secret_ref``
+          - Default model (policy):                                   ``{provider}/{model}``
+          - Fallback models (policy):                                 ``{provider}/{model}``
+
+        Bootstrap may sync listed values to Shield; runtime use is still gated by
+        ``ContextToken`` scopes and path attenuation.
 
         Note:
           Per-node secrets are keyed only by ``node_name`` today because Router's
@@ -155,16 +159,17 @@ class ProjectBootstrapConfig(BaseModel):
         secrets: dict[str, str] = {}
         missing: list[str] = []
 
-        # 1. Top-level project secrets: path = {key}
+        # 1. Top-level manifest secrets (env resolver) → Shield path suffix = env var name
         if manifest.secrets:
             for group in manifest.secrets:
-                if group.resolver == "env":
-                    for key in group.keys:
-                        value = os.environ.get(key, "")
-                        if not value:
-                            missing.append(f"{key} (group {group.owner})")
-                        else:
-                            secrets[key] = value
+                if group.resolver != "env":
+                    continue
+                for key in group.keys:
+                    value = os.environ.get(key, "")
+                    if not value:
+                        missing.append(f"{key} (group {group.owner})")
+                    else:
+                        secrets[key] = value
 
         if manifest.router:
             # 2. Per-node secrets: path = {node_name}/model_secret_ref
@@ -209,6 +214,22 @@ class ProjectBootstrapConfig(BaseModel):
                         missing.append(f"{ref} (fallback {model})")
                     else:
                         secrets[model] = value
+
+            # 5. Langfuse (policy.langfuse): path suffix = env var name from each ref
+            lf_pol = policy.langfuse if policy else None
+            if lf_pol and lf_pol.tracing_enabled is not False:
+                for label, ref in (
+                    ("langfuse public_key_ref", lf_pol.public_key_ref),
+                    ("langfuse secret_key_ref", lf_pol.secret_key_ref),
+                    ("langfuse host_ref", lf_pol.host_ref),
+                ):
+                    if not ref:
+                        continue
+                    value = os.environ.get(ref, "")
+                    if not value:
+                        missing.append(f"{ref} ({label})")
+                    else:
+                        secrets[ref] = value
 
         if missing:
             logger.warning(

@@ -44,7 +44,7 @@ class ArtifactGenerator:
                 included in the bundle under "secrets" key.
 
         Returns:
-            dict with keys: project_id, tenant_id, graph, tools, policy[, secrets]
+            dict with keys: project_id, tenant_id, graph, policy[, secrets]
         """
         router = self.manifest.router
         if not router:
@@ -86,29 +86,26 @@ class ArtifactGenerator:
             if "fallback_keys" not in graph_config and router.policy and router.policy.ai_model_policy:
                 graph_config["fallback_keys"] = router.policy.ai_model_policy.fallback_ai_models or []
 
-            graphs_dict[graph_key] = {
-                "id": graph_model.id,
-                "template": graph_model.template,
-                "nodes": [n.model_dump(exclude_none=True) for n in graph_model.nodes] if graph_model.nodes else None,
-                "edges": [e.model_dump(by_alias=True, exclude_none=True) for e in graph_model.edges]
-                if graph_model.edges
-                else None,
-                "config_ref": graph_model.config_ref,
-                "config": graph_config,
-            }
+            # Serialize via Pydantic — strict, no None leaks
+            entry = graph_model.model_dump(exclude_none=True, by_alias=True)
+            # Replace raw config with the enriched version (model_key, fallback, PII, bindings)
+            entry["config"] = graph_config
+
+            graphs_dict[graph_key] = entry
 
         bundle: dict[str, Any] = {
             "project_id": self.manifest.project.id,
             "tenant_id": self.manifest.project.tenant,
             "default_graph": router.default_graph,
             "graph": graphs_dict,
-            "tools": [],
             "policy": {
                 "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),
                 "ai_model_policy_ref": (router.policy.ai_model_policy_ref if router.policy else None),
                 "prompts_ref": (router.policy.prompts_ref if router.policy else None),
-                "langfuse_tracing_enabled": (
-                    router.policy.langfuse_tracing_enabled or False if router.policy else False
+                "langfuse": (
+                    router.policy.langfuse.model_dump(exclude_none=True)
+                    if router.policy and router.policy.langfuse
+                    else None
                 ),
             },
         }
@@ -124,23 +121,6 @@ class ArtifactGenerator:
         # Compile authorization policy from manifest
         if router.policy and router.policy.authz:
             bundle["policy"]["authz"] = router.policy.authz.model_dump(exclude_none=True)
-
-        # Flatten tools
-        if router.tools:
-            from contextunity.core.manifest.models import RouterTool, RouterToolGroup
-
-            for item in router.tools:
-                if isinstance(item, RouterToolGroup):
-                    for subtool in item.tools:
-                        bundle["tools"].append(
-                            self._dump_tool(
-                                subtool,
-                                group=item.group,
-                                source=item.source,
-                            )
-                        )
-                elif isinstance(item, RouterTool):
-                    bundle["tools"].append(self._dump_tool(item))
 
         return bundle
 
@@ -158,16 +138,3 @@ class ArtifactGenerator:
                 worker.execution_policy.model_dump(exclude_none=True) if worker.execution_policy else None
             ),
         }
-
-    def _dump_tool(
-        self,
-        tool,
-        group: str | None = None,
-        source: str | None = None,
-    ) -> dict[str, Any]:
-        data = tool.model_dump(exclude_none=True)
-        if group:
-            data["group"] = group
-        if source:
-            data["source"] = source
-        return data

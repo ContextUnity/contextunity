@@ -278,11 +278,14 @@ Register a dedicated RLM graph for the consumer project:
 ```yaml
 # contextunity.project.yaml
 router:
+  # Optional: used when caller does not provide graph id
   default_graph: retrieval_augmented
 
   graph:
     rlm_bulk_matcher:
       template: "yaml:rlm_bulk_matcher"
+      toolkits:
+        - MatcherTools
       overrides:
         defaults:
           model: rlm/gpt-5-mini
@@ -291,15 +294,6 @@ router:
             config:
               rlm_environment: docker
               max_iterations: 15
-      federated_tools:
-        export_unmatched_products:
-          handler: "commerce.matcher.export_unmatched"
-        export_site_products:
-          handler: "commerce.matcher.export_site"
-        export_taxonomies:
-          handler: "commerce.matcher.export_taxonomies"
-        bulk_link_products:
-          handler: "commerce.matcher.bulk_link"
 ```
 
 Then trigger from the UI or API:
@@ -434,7 +428,7 @@ nodes:
 
   - name: export
     type: federated
-    tool_binding: my_export_tool
+    tool_binding: federated:my_export_tool
     config:
       output_mode: direct
 
@@ -476,14 +470,15 @@ When a consumer project connects via `contextunity.project.yaml` with a single g
 ```yaml
 router:
   graph:
-    template: "yaml:retrieval_augmented"
-    overrides:
-      defaults:
-        model: "anthropic/claude-sonnet-4"
-      nodes:
-        detect_intent:
-          config:
-            temperature: 0.1
+    main:
+      template: "yaml:retrieval_augmented"
+      overrides:
+        defaults:
+          model: "anthropic/claude-sonnet-4"
+        nodes:
+          detect_intent:
+            config:
+              temperature: 0.1
 ```
 
 Overrides are merged at compile time. The template's `frozen` config schemas validate the final merged result — unknown fields are rejected.
@@ -494,7 +489,11 @@ Projects requiring multiple entry points (e.g., commerce with gardener, enricher
 
 ```yaml
 router:
+  # Optional: used when caller does not provide graph id
   default_graph: retrieval_augmented
+  toolkits:
+    - GardenerTools
+    - EnrichmentTools
 
   graph:
     gardener:
@@ -502,44 +501,36 @@ router:
       overrides:
         defaults:
           model: "vertex/gemini-2.5-flash"
-      federated_tools:
-        export_products_for_normalization:
-          handler: "commerce.gardener.export_products"
-        run_deterministic_pass:
-          handler: "commerce.gardener.deterministic_normalize"
-        update_normalized_products:
-          handler: "commerce.gardener.update_products"
 
     enricher:
       template: "yaml:enricher"
-      federated_tools:
-        export_product_for_enrichment:
-          handler: "commerce.enricher.export_context"
+      toolkits:
+        - EnrichmentTools
 
     retrieval_augmented:
       template: "yaml:retrieval_augmented"
-      federated_tools:
-        search_catalog:
-          handler: "commerce.search.catalog_search"
 ```
 
 **Key properties:**
 
 | Property | Meaning |
 |:---------|:--------|
-| `default_graph` | Graph used by `StreamDispatcher()` when caller doesn't specify |
+| `default_graph` | Optional fallback graph used when caller doesn't specify graph id |
 | `graph.<name>.template` | YAML template to compile |
 | `graph.<name>.overrides` | Per-graph config overrides (merged at compile time) |
-| `graph.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
+| `graph.<name>.toolkits` | Toolkit classes whose `@federated_tool` handlers satisfy template federated nodes |
+| `router.toolkits` | Default toolkits merged into every graph when not overridden |
 
 **How it works:**
 
-1. At `RegisterTools`, Router loads each graph's template and validates that all `type: federated` tool bindings have matching handler declarations — **fail-fast on mismatch**
+1. At registration, Router loads each graph's template and resolves federated nodes against registered toolkit handlers — **fail-fast on mismatch**
 2. Each graph is compiled independently with its own overrides
 3. Consumer calls `ExecuteAgent(graph="gardener")` or `ExecuteAgent(graph="enricher")` — Router resolves the pre-compiled graph by `(tenant_id, graph_name)`
-4. `StreamDispatcher()` uses the `default_graph`
+4. `StreamDispatcher()` uses `default_graph` if configured
 
-**Tool isolation:** Federated tools in the gardener graph are NOT available in the enricher graph. This prevents accidental cross-graph tool leakage and ensures each graph's security boundary is self-contained.
+**Tool isolation:** Federated tools used by one graph's template are not implicitly available in another graph unless the same toolkit + template wiring applies. Each graph is compiled with its own topology and toolkit list.
+
+**Project-authored graphs** use `template: local` with explicit `tool_binding: federated:...` / `platform:...` and optional `meta` — see [Tool System](/router/tools/).
 
 ## Security Model
 

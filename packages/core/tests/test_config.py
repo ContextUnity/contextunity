@@ -148,7 +148,7 @@ class TestProjectBootstrapConfig:
     def _manifest_with_node_secrets() -> ContextUnityProject:
         return ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha3",
+                "apiVersion": "contextunity/v1alpha4",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},
@@ -183,7 +183,7 @@ class TestProjectBootstrapConfig:
     def test_resolve_secrets_warns_on_node_name_collision(self, monkeypatch, caplog) -> None:
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha3",
+                "apiVersion": "contextunity/v1alpha4",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},
@@ -224,3 +224,63 @@ class TestProjectBootstrapConfig:
 
         assert secrets["planner/model_secret_ref"] == "secret-b"
         assert "Per-node secret collision at planner/model_secret_ref" in caplog.text
+
+    def test_resolve_secrets_includes_policy_langfuse_refs(self, monkeypatch) -> None:
+        manifest = ContextUnityProject.model_validate(
+            {
+                "apiVersion": "contextunity/v1alpha4",
+                "kind": "ContextUnityProject",
+                "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
+                "services": {"router": {"enabled": True}},
+                "router": {
+                    "default_graph": "g1",
+                    "graph": {
+                        "g1": {
+                            "template": "yaml:demo",
+                            "nodes": [],
+                        },
+                    },
+                    "policy": {
+                        "ai_model_policy": {"default_ai_model": "openai/gpt-5-mini"},
+                        "langfuse": {
+                            "tracing_enabled": True,
+                            "public_key_ref": "LF_PUB",
+                            "secret_key_ref": "LF_SEC",
+                        },
+                    },
+                },
+            }
+        )
+        monkeypatch.setenv("LF_PUB", "pk-test")
+        monkeypatch.setenv("LF_SEC", "sk-test")
+
+        secrets = ProjectBootstrapConfig().resolve_secrets(manifest)
+
+        assert secrets["LF_PUB"] == "pk-test"
+        assert secrets["LF_SEC"] == "sk-test"
+
+    def test_resolve_secrets_skips_langfuse_when_tracing_disabled(self, monkeypatch) -> None:
+        manifest = ContextUnityProject.model_validate(
+            {
+                "apiVersion": "contextunity/v1alpha4",
+                "kind": "ContextUnityProject",
+                "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
+                "services": {"router": {"enabled": True}},
+                "router": {
+                    "default_graph": "g1",
+                    "graph": {"g1": {"template": "yaml:demo", "nodes": []}},
+                    "policy": {
+                        "ai_model_policy": {"default_ai_model": "openai/gpt-5-mini"},
+                        "langfuse": {
+                            "tracing_enabled": False,
+                            "public_key_ref": "LF_PUB",
+                        },
+                    },
+                },
+            }
+        )
+        monkeypatch.delenv("LF_PUB", raising=False)
+
+        secrets = ProjectBootstrapConfig().resolve_secrets(manifest)
+
+        assert "LF_PUB" not in secrets

@@ -15,7 +15,7 @@ This model is built-in to the open-source `contextunity.core` package and requir
 
 1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextunity.core.cli.mint hmac`.
 2. **Bootstrap**: On startup, `contextunity.core.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
-3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router. The bundle includes the `project_secret`, which the Router stores **encrypted** in Redis (via `REDIS_SECRET_KEY`).
+3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router **without** embedding `project_secret` in the bundle. Project signing material is resolved from secure runtime configuration (`CU_PROJECT_SECRET`) and discovery/Shield state.
 4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
 5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, fetches the project's encrypted secret from Redis via `get_project_key()`, builds an `HmacBackend`, and verifies the signature.
 
@@ -82,6 +82,14 @@ To interact with the Secrets API, a service must present a `ContextToken` carryi
 - `shield:secrets:write` — required to modify (`PutSecret`, `RotateSecret`)
 
 Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly scoped to a `tenant_id`, the Secrets API guarantees that **Tenant A can never read Tenant B's API keys**.
+
+### Manifest vs. runtime access
+
+Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.** Runtime reads still require a `ContextToken` whose permissions are **attenuated** to the paths the Router grants for that project (for example `shield:secrets:read:<tenant>/api_keys/<suffix>` derived from the registered manifest). Unreferenced paths are not readable even if they exist in the vault. Declare Langfuse only as nested `router.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
+
+### Router gRPC: session token vs. per-request token (SDK bootstrap)
+
+When Shield is enabled, clients send **two** headers: `authorization` carries the Shield **session** token (project authentication), and `x-context-token` carries an **HMAC** `ContextToken` minted for the RPC (e.g. `tools:register` for `RegisterManifest`). The Router treats the session as the project identity and, if the session token does not list a granular permission, **falls back to the HMAC token** for permission checks. So `RegisterManifest` succeeds when the HMAC leg includes `tools:register` even if the session token does not repeat that scope.
 
 ### How Shield Manages Secrets
 

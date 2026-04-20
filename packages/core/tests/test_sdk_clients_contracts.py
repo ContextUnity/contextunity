@@ -153,7 +153,7 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
 
     manifest = ContextUnityProject.model_validate(
         {
-            "apiVersion": "contextunity/v1alpha3",
+            "apiVersion": "contextunity/v1alpha4",
             "kind": "ContextUnityProject",
             "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
             "services": {"router": {"enabled": True}},
@@ -168,9 +168,6 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
 
     try:
         _resolve_toolkits(manifest)
-
-        assert manifest.router is not None
-        assert manifest.router.graph["demo"].federated_tools["summarize"].handler == "auto:toolkit:summarize"
 
         handler = ToolRegistry.build_handler()
         assert handler is not None

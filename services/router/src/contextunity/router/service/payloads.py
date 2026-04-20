@@ -5,7 +5,7 @@ All payloads follow the ContextUnit protocol pattern.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -137,36 +137,31 @@ class ExecuteNodePayload(StrictPayloadModel):
     )
 
 
-class ToolConfig(StrictPayloadModel):
-    """Configuration for a project tool to register in Router.
-
-    The ``config`` dict carries type-specific settings.
-    For ``type="sql"``, expected keys:
-        database_url, schema_description, read_only, max_rows, statement_timeout_ms
-
-    Security: ``extra='forbid'`` prevents payload injection via unexpected fields.
-    """
-
-    name: str = Field(..., min_length=1, max_length=128, description="Unique tool name")
-    type: Literal["sql", "search", "custom"] = Field(..., description="Tool type")
-    description: str = Field(
-        default="", max_length=1024, description="Human-readable tool description"
-    )
-    config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
-
-
 class FederatedToolBinding(StrictPayloadModel):
-    """Binding declaration for a federated BiDi tool."""
+    """Declared handler for a federated tool (YAML template validation)."""
 
-    handler: str = Field(..., description="Project-side tool handler path or identifier")
+    handler: str = Field(
+        ...,
+        min_length=1,
+        description="Handler path (e.g. module:Callable or auto:Toolkit.method).",
+    )
+
+
+class ToolConfig(StrictPayloadModel):
+    """Inline tool registration entry in a manifest bundle."""
+
+    name: str = Field(..., min_length=1)
+    type: str = Field(..., min_length=1, description="Tool type: sql, bidi, commerce, …")
+    description: str = Field(default="", description="Human-readable summary")
+    config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
 
 
 class GraphConfig(StrictPayloadModel):
     """Graph configuration for a project.
 
-    v1alpha runtime supports template graphs and custom manifests.
+    v1alpha runtime supports template graphs and local manifests.
     Use ``template='yaml:<name>'`` for YAML template routing or
-    ``template='custom'`` for dynamic graph manifests.
+    ``template='local'`` for project-authored dynamic graph manifests.
 
     Security: ``extra='forbid'`` prevents payload injection.
     """
@@ -178,7 +173,7 @@ class GraphConfig(StrictPayloadModel):
         ...,
         min_length=1,
         max_length=128,
-        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
+        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'local'.",
     )
     config: dict[str, Any] = Field(
         default_factory=dict, description="Configuration injected to nodes matching their keys."
@@ -187,15 +182,15 @@ class GraphConfig(StrictPayloadModel):
         None,
         description="Per-node override map used natively for templates.",
     )
-    federated_tools: dict[str, FederatedToolBinding] | None = Field(
-        None,
-        description="Scoped federated tool handlers bound to this graph.",
-    )
     nodes: list[dict[str, Any]] | None = Field(
-        None, description="Declarative graph nodes (for template='custom')"
+        None, description="Declarative graph nodes (for template='local')"
     )
     edges: list[dict[str, Any]] | None = Field(
-        None, description="Declarative graph edges (for template='custom')"
+        None, description="Declarative graph edges (for template='local')"
+    )
+    federated_tools: dict[str, FederatedToolBinding] | None = Field(
+        None,
+        description="Federated tool declarations for yaml:* template binding validation.",
     )
 
 
@@ -210,15 +205,11 @@ class GraphEntry(StrictPayloadModel):
         ...,
         min_length=1,
         max_length=128,
-        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'custom'.",
+        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'local'.",
     )
     overrides: dict[str, dict[str, Any]] | None = Field(
         None,
         description="Per-node override dict for yaml templates.",
-    )
-    federated_tools: dict[str, FederatedToolBinding] = Field(
-        default_factory=dict,
-        description="Scoped federated tool handlers specifically bound to this graph.",
     )
     config_ref: str | None = Field(
         None,
@@ -234,6 +225,10 @@ class GraphEntry(StrictPayloadModel):
     )
     nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
     edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
+    federated_tools: dict[str, FederatedToolBinding] | None = Field(
+        None,
+        description="Federated tool declarations for yaml:* template binding validation.",
+    )
 
 
 class RegisterManifestPayload(StrictPayloadModel):
@@ -275,9 +270,9 @@ __all__ = [
     "StreamDispatcherEventPayload",
     "ExecuteAgentPayload",
     "ExecuteNodePayload",
+    "FederatedToolBinding",
     "ToolConfig",
     "GraphConfig",
     "GraphEntry",
-    "FederatedToolBinding",
     "RegisterManifestPayload",
 ]

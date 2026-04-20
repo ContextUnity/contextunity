@@ -81,7 +81,7 @@ async def test_federated_node_executor():
         output = result["products"]
         # Output MUST be tagged as untrusted
         assert output.get("__untrusted__") is True
-        assert output.get("__source__") == "federated:user_custom_tool"
+        assert output.get("__source__") == "user_custom_tool"
         assert output.get("fetched") == 123
 
 
@@ -162,12 +162,15 @@ async def test_federated_node_non_timeout_error():
 
 
 @pytest.mark.asyncio
-async def test_platform_executor_emits_tool_start_event():
-    """Platform executor must emit tool_start BrainEvent before execution."""
+async def test_platform_executor_emits_tool_result_ok_event():
+    """Platform executor emits unified tool_result event on success."""
     node_spec = {
         "name": "search_brain",
         "type": "platform",
-        "tool_binding": "brain_search",
+        "tool_binding": "platform:brain_search",
+        "tool_name": "brain_search",
+        "tool_kind": "platform",
+        "meta": {"handler": "brain_search", "source": "platform_registry"},
         "config": {},
     }
 
@@ -195,18 +198,29 @@ async def test_platform_executor_emits_tool_start_event():
         executor = make_platform_node(node_spec, {})
         await executor(_make_state())
 
-    tool_start_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_start"]
-    assert len(tool_start_events) == 1, f"Expected 1 tool_start event, got {len(tool_start_events)}"
-    assert tool_start_events[0][1]["event"].node == "search_brain"
+    result_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_result"]
+    assert len(result_events) == 1, f"Expected 1 tool_result event, got {len(result_events)}"
+    event = result_events[0][1]["event"]
+    assert event.node == "search_brain"
+    assert event.data.get("status") == "ok"
+    assert event.data.get("tool_binding") == "platform:brain_search"
+    assert isinstance(event.data.get("duration_ms"), int)
 
 
 @pytest.mark.asyncio
-async def test_platform_executor_emits_tool_end_event():
-    """Platform executor must emit tool_end BrainEvent after successful execution."""
+async def test_platform_executor_tool_result_contains_runtime_metadata():
+    """tool_result includes handler/source/toolkit fields for traces."""
     node_spec = {
         "name": "search_brain",
         "type": "platform",
-        "tool_binding": "brain_search",
+        "tool_binding": "platform:brain_search",
+        "tool_name": "brain_search",
+        "tool_kind": "platform",
+        "meta": {
+            "handler": "brain_search",
+            "source": "platform_registry",
+            "toolkit": "PlatformBuiltin",
+        },
         "config": {},
     }
 
@@ -234,17 +248,23 @@ async def test_platform_executor_emits_tool_end_event():
         executor = make_platform_node(node_spec, {})
         await executor(_make_state())
 
-    tool_end_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_end"]
-    assert len(tool_end_events) == 1, f"Expected 1 tool_end event, got {len(tool_end_events)}"
+    result_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_result"]
+    assert len(result_events) == 1, f"Expected 1 tool_result event, got {len(result_events)}"
+    data = result_events[0][1]["event"].data
+    assert data.get("handler") == "brain_search"
+    assert data.get("source") == "platform_registry"
+    assert data.get("toolkit") == "PlatformBuiltin"
 
 
 @pytest.mark.asyncio
 async def test_platform_executor_emits_tool_error_on_failure():
-    """Platform executor must emit tool_error BrainEvent when execution fails."""
+    """Platform executor must emit tool_result(error) BrainEvent on failure."""
     node_spec = {
         "name": "broken_platform",
         "type": "platform",
-        "tool_binding": "brain_search",
+        "tool_binding": "platform:brain_search",
+        "tool_name": "brain_search",
+        "tool_kind": "platform",
         "config": {},
     }
 
@@ -277,9 +297,12 @@ async def test_platform_executor_emits_tool_error_on_failure():
         with pytest.raises(PlatformServiceError):
             await executor(_make_state())
 
-    tool_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_error"]
-    assert len(tool_error_events) == 1, f"Expected 1 tool_error event, got {len(tool_error_events)}"
-    assert tool_error_events[0][1]["event"].node == "broken_platform"
+    result_events = [e for e in dispatched_events if e[1].get("event", {}).type == "tool_result"]
+    assert len(result_events) == 1, f"Expected 1 tool_result event, got {len(result_events)}"
+    event = result_events[0][1]["event"]
+    assert event.node == "broken_platform"
+    assert event.data.get("status") == "error"
+    assert event.data.get("error", {}).get("code") == "platform_service_error"
 
 
 @pytest.mark.asyncio

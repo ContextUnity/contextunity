@@ -14,10 +14,11 @@ Dispatch flow:
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import PlatformServiceError
+from contextunity.core.exceptions import ContextUnityError, PlatformServiceError
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.cortex.events import BrainEvent
@@ -52,7 +53,14 @@ def make_platform_node(node_spec: dict, config: dict):
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
+    tool_name = node_spec.get("tool_name", tool_binding)
+    tool_kind = node_spec.get("tool_kind", "platform")
     node_config = node_spec.get("config", {})
+    node_meta = node_spec.get("meta", {}) if isinstance(node_spec.get("meta"), dict) else {}
+    if isinstance(tool_name, str) and tool_name.startswith("platform:"):
+        tool_name = tool_name[len("platform:") :]
+    elif isinstance(tool_name, str) and tool_name.startswith("federated:"):
+        tool_name = tool_name[len("federated:") :]
 
     # Extract routing keys from config
     state_output_key = node_config.get("state_output_key", "final_output")
@@ -67,86 +75,105 @@ def make_platform_node(node_spec: dict, config: dict):
         logger.info("Executing Platform Node: %s -> %s", node_name, tool_binding)
 
         # 1. Lookup tool in registry (raises PlatformServiceError if unknown)
-        registration = registry.get(tool_binding)
+        registration = registry.get(tool_name)
 
         # 2. Check token scopes (raises SecurityError if missing)
         token = state.get("__token__")
-        registry.check_scopes(tool_binding, token)
+        registry.check_scopes(tool_name, token)
 
         # 3. Validate config against tool's Pydantic schema
         # Strip routing keys — they're not part of tool config
         tool_config_dict = {k: v for k, v in node_config.items() if k not in _ROUTING_KEYS}
-        validated_config = registry.validate_config(tool_binding, tool_config_dict)
-
-        # Phase 1.4: Emit tool_start event
-        try:
-            dispatch_custom_event(
-                "brain_event",
-                {
-                    "event": BrainEvent(
-                        type="tool_start",
-                        node=node_name,
-                        data={"tool_binding": tool_binding},
-                    )
-                },
-            )
-        except RuntimeError:
-            pass
+        validated_config = registry.validate_config(tool_name, tool_config_dict)
+        started_at = time.perf_counter()
 
         # 4. Execute tool
         try:
             result = await registration.executor(state, validated_config)
-        except PlatformServiceError:
+            duration_ms = int((time.perf_counter() - started_at) * 1000)
+            payload = {
+                "status": "ok",
+                "duration_ms": duration_ms,
+                "tool_kind": tool_kind,
+                "tool_binding": tool_binding,
+                "handler": node_meta.get("handler", tool_name),
+                "source": node_meta.get("source", "platform_registry"),
+                "toolkit": node_meta.get("toolkit"),
+                "error": None,
+            }
+            try:
+                dispatch_custom_event(
+                    "brain_event",
+                    {"event": BrainEvent(type="tool_result", node=node_name, data=payload)},
+                )
+            except RuntimeError:
+                pass
+        except PlatformServiceError as e:
+            duration_ms = int((time.perf_counter() - started_at) * 1000)
             # Phase 1.4: Emit tool_error event
             try:
                 dispatch_custom_event(
                     "brain_event",
                     {
                         "event": BrainEvent(
-                            type="tool_error",
+                            type="tool_result",
                             node=node_name,
-                            data={"tool_binding": tool_binding, "error": "platform_service_error"},
+                            data={
+                                "status": "error",
+                                "duration_ms": duration_ms,
+                                "tool_kind": tool_kind,
+                                "tool_binding": tool_binding,
+                                "handler": node_meta.get("handler", tool_name),
+                                "source": node_meta.get("source", "platform_registry"),
+                                "toolkit": node_meta.get("toolkit"),
+                                "error": {
+                                    "code": "platform_service_error",
+                                    "message": e.message,
+                                    "retryable": False,
+                                },
+                            },
                         )
                     },
                 )
             except RuntimeError:
                 pass
             raise
+        except ContextUnityError:
+            raise
         except Exception as e:
+            duration_ms = int((time.perf_counter() - started_at) * 1000)
             # Phase 1.4: Emit tool_error event
             try:
                 dispatch_custom_event(
                     "brain_event",
                     {
                         "event": BrainEvent(
-                            type="tool_error",
+                            type="tool_result",
                             node=node_name,
-                            data={"tool_binding": tool_binding, "error": "unexpected_error"},
+                            data={
+                                "status": "error",
+                                "duration_ms": duration_ms,
+                                "tool_kind": tool_kind,
+                                "tool_binding": tool_binding,
+                                "handler": node_meta.get("handler", tool_name),
+                                "source": node_meta.get("source", "platform_registry"),
+                                "toolkit": node_meta.get("toolkit"),
+                                "error": {
+                                    "code": "execution_error",
+                                    "message": str(e),
+                                    "retryable": False,
+                                },
+                            },
                         )
                     },
                 )
             except RuntimeError:
                 pass
             raise PlatformServiceError(
-                message=(f"Platform tool '{tool_binding}' execution failed on node '{node_name}'"),
+                message=(f"Platform tool '{tool_name}' execution failed on node '{node_name}'"),
                 node_name=node_name,
-                tool_binding=tool_binding,
+                tool_binding=tool_name,
             ) from e
-
-        # Phase 1.4: Emit tool_end event
-        try:
-            dispatch_custom_event(
-                "brain_event",
-                {
-                    "event": BrainEvent(
-                        type="tool_end",
-                        node=node_name,
-                        data={"tool_binding": tool_binding},
-                    )
-                },
-            )
-        except RuntimeError:
-            pass
 
         # 5. Route output — direct mode for router_* tools (state field updates),
         #    wrapped mode (default) for brain/shield/worker/zero tools.

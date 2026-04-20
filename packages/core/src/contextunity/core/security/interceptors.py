@@ -245,7 +245,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                     return None
             # Fallback: CU_PROJECT_SECRET env var (dev/testing, or single-project setup)
 
-            from contextunity.core.config import get_core_config
+            from ..config import get_core_config
 
             secret = get_core_config().security.project_secret
             if secret:
@@ -416,7 +416,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             deny_reason = "RPC not mapped to permission"
             deny_code = grpc.StatusCode.PERMISSION_DENIED
         elif not token_str:
-            deny_reason = f"no token (requires {required_permission})"
+            deny_reason = f"no token (requires {required_permission or 'identity'})"
             deny_code = grpc.StatusCode.UNAUTHENTICATED
         elif token is None:
             deny_reason = "invalid token (cryptographic verification failed)"
@@ -427,7 +427,10 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         elif await self._is_token_revoked(token):
             deny_reason = f"token revoked (token '{token.token_id}')"
             deny_code = grpc.StatusCode.UNAUTHENTICATED
-        else:
+        elif required_permission:
+            # Non-empty permission string — enforce it.
+            # Empty string ("") means identity-only: the RPC handler manages
+            # its own authorization (e.g. RegisterManifest).
             perm_denial = check_permission(token, required_permission)
             if perm_denial:
                 deny_reason = f"{perm_denial} (token '{token.token_id}')"

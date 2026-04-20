@@ -10,7 +10,7 @@ Security by Construction:
 - Node names are validated to prevent provenance forgery
 - Edge integrity: dangling from:/to: references rejected
 - Service dependencies: platform tools require their service enabled
-- Federated bindings: must exist in registered tools list
+- Tool bindings: namespaced for local graph tool/federated nodes
 """
 
 import logging
@@ -33,6 +33,50 @@ logger = logging.getLogger(__name__)
 
 # Re-export for backward-compat (tests import from builder)
 _validate_manifest_security = validate_manifest_security
+
+
+def _parse_binding(binding: str) -> tuple[str, str]:
+    value = binding.strip()
+    if value.startswith("federated:"):
+        return "federated", value[len("federated:") :]
+    if value.startswith("platform:"):
+        return "platform", value[len("platform:") :]
+    return "", value
+
+
+def _auto_complete_entry_exit_edges(nodes: list[dict], edges: list[dict]) -> list[dict]:
+    """Auto-inject __start__/__end__ edges for local graphs when omitted."""
+    if not nodes:
+        return edges
+    updated_edges = [dict(edge) for edge in edges]
+    node_names = [str(node.get("name")) for node in nodes if node.get("name")]
+    if not node_names:
+        return updated_edges
+
+    has_start = any(edge.get("from") == "__start__" for edge in updated_edges)
+    if not has_start:
+        updated_edges.insert(0, {"from": "__start__", "to": node_names[0]})
+
+    has_end = any(edge.get("to") == "__end__" for edge in updated_edges)
+    if has_end:
+        return updated_edges
+
+    outgoing: set[str] = set()
+    for edge in updated_edges:
+        from_node = edge.get("from")
+        if isinstance(from_node, str):
+            outgoing.add(from_node)
+        cond_map = edge.get("condition_map")
+        if isinstance(cond_map, dict):
+            # conditional edges still originate from "from"
+            pass
+
+    terminals = [name for name in node_names if name not in outgoing]
+    if not terminals:
+        terminals = [node_names[-1]]
+    for terminal in terminals:
+        updated_edges.append({"from": terminal, "to": "__end__"})
+    return updated_edges
 
 
 class CustomGraphState(TypedDict):
@@ -119,6 +163,9 @@ def build_custom_graph(
       per-node → graph-wide → Router defaults
     - Model and secret ref resolution follows the same chain
     """
+    # Auto-complete entry/exit edges for local manifests when omitted.
+    edges = _auto_complete_entry_exit_edges(nodes, edges)
+
     # ── Pre-compilation security validation ──
     _validate_manifest_security(nodes, edges, config, max_nodes=max_nodes)
 
@@ -144,7 +191,7 @@ def build_custom_graph(
 
     nodes, edges = inject_trace_node(nodes, edges, config)
 
-    logger.info("🔧 Compiling Dynamic Custom Graph (%d nodes)...", len(nodes))
+    logger.info("🔧 Compiling Dynamic Local Graph (%d nodes)...", len(nodes))
     graph = StateGraph(CustomGraphState)
 
     # ── Config resolution imports ──
@@ -173,6 +220,25 @@ def build_custom_graph(
         if resolved_secret_ref:
             resolved_node_spec["model_secret_ref"] = resolved_secret_ref
 
+        binding_kind = ""
+        binding_name = ""
+        if type_ in ("tool", "federated", "platform"):
+            binding_value = resolved_node_spec.get("tool_binding")
+            if isinstance(binding_value, str) and binding_value:
+                parsed_kind, parsed_name = _parse_binding(binding_value)
+                if type_ == "platform":
+                    binding_kind = "platform"
+                    binding_name = parsed_name or binding_value
+                elif parsed_kind == "platform":
+                    binding_kind = "platform"
+                    binding_name = parsed_name
+                else:
+                    binding_kind = "federated"
+                    binding_name = parsed_name or binding_value
+                resolved_node_spec["tool_binding"] = f"{binding_kind}:{binding_name}"
+                resolved_node_spec["tool_name"] = binding_name
+                resolved_node_spec["tool_kind"] = binding_kind
+
         from contextunity.router.cortex.secure_node import make_secure_node
 
         model_ref = resolved_secret_ref
@@ -180,10 +246,13 @@ def build_custom_graph(
 
         # Collect tool bindings for secure_node scope resolution
         execute_tools = list(node_spec.get("tools", []))
-        if type_ in ("tool", "federated") and node_spec.get("tool_binding"):
-            binding = node_spec.get("tool_binding")
-            if binding not in execute_tools:
-                execute_tools.append(binding)
+        if (
+            type_ in ("tool", "federated", "platform")
+            and isinstance(binding_name, str)
+            and binding_name
+        ):
+            if binding_name not in execute_tools:
+                execute_tools.append(binding_name)
 
         if type_ == "llm":
             node_func = make_secure_node(
@@ -194,8 +263,19 @@ def build_custom_graph(
                 execute_tools=execute_tools or None,
             )
             graph.add_node(name, node_func)
-        elif type_ in ("tool", "federated"):
-            # 'type: tool' is legacy alias for 'type: federated' — use the real executor
+        elif type_ in ("tool", "federated", "platform"):
+            if binding_kind == "platform":
+                node_func = make_secure_node(
+                    name,
+                    make_platform_node(resolved_node_spec, config),
+                    pii_masking=pii,
+                    model_secret_ref=model_ref,
+                    requires_llm=False,
+                    execute_tools=execute_tools or None,
+                )
+                graph.add_node(name, node_func)
+                continue
+
             from contextunity.router.cortex.compiler.node_executors.federated import (
                 make_federated_node,
             )
@@ -207,14 +287,6 @@ def build_custom_graph(
                 model_secret_ref=model_ref,
                 requires_llm=False,
                 execute_tools=execute_tools or None,
-            )
-            graph.add_node(name, node_func)
-        elif type_ == "platform":
-            node_func = make_secure_node(
-                name,
-                make_platform_node(resolved_node_spec, config),
-                pii_masking=pii,
-                requires_llm=False,
             )
             graph.add_node(name, node_func)
         else:

@@ -29,7 +29,7 @@ def _do_register(
 
     token = ContextToken(
         token_id=f"{project_id}-service",
-        permissions=("tools:register", f"tools:register:{project_id}"),
+        permissions=(),
         allowed_tenants=(project_id,),
         exp_unix=time.time() + _TOKEN_TTL_REGISTER,
     )

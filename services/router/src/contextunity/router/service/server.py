@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+import contextunity.core.config as _cu_core_config
 import grpc
 from contextunity.core import (
     get_contextunit_logger,
@@ -26,6 +27,7 @@ async def serve():
     set_core_config(cfg)
 
     config = load_shared_config_from_env()
+    _cu_core_config._core_config = config
     setup_logging(config=config, service_name="contextunity.router")
 
     # Silence chatty third-party loggers
