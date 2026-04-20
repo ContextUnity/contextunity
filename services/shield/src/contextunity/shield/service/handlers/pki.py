@@ -86,10 +86,25 @@ class PKIHandler:
 
         return verified_token, None
 
+    # Predefined map of service → permissions. Same as Shield CLI project-create.
+    # Only these permissions can be auto-provisioned via manifest services.
+    _SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
+        "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
+        "router": ["router:execute"],
+        "worker": ["worker:execute", "worker:schedule"],
+        "zero": ["zero:*"],
+        "shield": ["shield:secrets:read", "shield:secrets:write", "shield:session_token:issue"],
+    }
+
     async def issue_session_token(self, request: ContextUnit, context) -> ContextUnit:
         """Authenticate project and issue Ed25519-signed session token.
 
-        Request payload: { project_id, hmac_proof }
+        Request payload: { project_id, required_services? }
+
+        If ``required_services`` is provided (e.g. ``{"router": true, "brain": true}``),
+        Shield auto-provisions the corresponding permissions into the project policy
+        using ``_SERVICE_PERMISSIONS_MAP``. This is additive-only and limited to
+        predefined service permissions — no arbitrary escalation.
         """
         payload = _parse(request)
         project_id = payload.get("projectId") or payload.get("project_id", "")
@@ -112,7 +127,27 @@ class PKIHandler:
         if not private_key:
             return self._respond({"error": "not_found", "message": f"Project '{project_id}' not found"})
 
-        # Get policy for permission constraints
+        # Auto-provision service permissions from manifest (additive-only)
+        required_services = payload.get("requiredServices") or payload.get("required_services")
+        if required_services and isinstance(required_services, dict):
+            needed: set[str] = set()
+            for svc, enabled in required_services.items():
+                if enabled and svc in self._SERVICE_PERMISSIONS_MAP:
+                    needed.update(self._SERVICE_PERMISSIONS_MAP[svc])
+            if needed:
+                policy = self._db.get_policy(project_id)
+                existing = set(policy.allowed_permissions) if policy else set()
+                missing = needed - existing
+                if missing:
+                    merged = sorted(existing | missing)
+                    self._db.update_policy(project_id, only_permissions=merged)
+                    logger.info(
+                        "Auto-provisioned permissions for '%s': %s",
+                        project_id,
+                        ", ".join(sorted(missing)),
+                    )
+
+        # Get policy for permission constraints (re-read after possible update)
         policy = self._db.get_policy(project_id)
         permissions = list(policy.allowed_permissions) if policy else []
         max_ttl = policy.max_ttl_seconds if policy else 86400

@@ -36,6 +36,7 @@ _lock = threading.Lock()
 _project_id: str = ""
 _tenant_id: str = ""
 _worker_bindings: dict = {}
+_required_services: dict[str, bool] = {}
 
 
 def set_project_identity(*, project_id: str, tenant_id: str) -> None:
@@ -59,6 +60,18 @@ def get_worker_bindings() -> dict:
     return dict(_worker_bindings)
 
 
+def set_required_services(services: dict[str, bool] | None) -> None:
+    """Cache enabled service flags from manifest for Shield auto-provisioning."""
+    global _required_services
+    with _lock:
+        _required_services = dict(services or {})
+
+
+def get_required_services() -> dict[str, bool]:
+    """Get cached required services derived from manifest."""
+    return dict(_required_services)
+
+
 def get_project_id() -> str:
     """Get cached project ID (from manifest project.id).
 
@@ -77,11 +90,12 @@ def get_tenant_id() -> str:
 
 def _reset() -> None:
     """Reset identity — for testing only."""
-    global _project_id, _tenant_id, _worker_bindings
+    global _project_id, _tenant_id, _worker_bindings, _required_services
     with _lock:
         _project_id = ""
         _tenant_id = ""
         _worker_bindings = {}
+        _required_services = {}
 
 
 def mint_client_token(
@@ -148,7 +162,9 @@ __all__ = [
     "get_project_id",
     "get_tenant_id",
     "get_worker_bindings",
+    "get_required_services",
     "set_project_identity",
     "set_worker_bindings",
+    "set_required_services",
     "mint_client_token",
 ]

@@ -319,8 +319,17 @@ class HmacBackend:
 # =========================================
 
 
-def _request_session_token(project_id: str, shield_url: str, hmac_backend: HmacBackend) -> tuple[str, str, float]:
+def _request_session_token(
+    project_id: str,
+    shield_url: str,
+    hmac_backend: HmacBackend,
+    required_services: dict[str, bool] | None = None,
+) -> tuple[str, str, float]:
     """Request a signed session token from Shield via gRPC.
+
+    Args:
+        required_services: If provided, Shield auto-provisions the corresponding
+            permissions into the project policy (additive-only, predefined map).
 
     Returns:
         tuple of (session_token_str, kid, expires_at_unix)
@@ -338,8 +347,12 @@ def _request_session_token(project_id: str, shield_url: str, hmac_backend: HmacB
         from . import contextunit_pb2
         from .sdk.contextunit import ContextUnit as PydanticUnit
 
+        payload: dict = {"project_id": project_id}
+        if required_services:
+            payload["required_services"] = required_services
+
         unit = PydanticUnit(
-            payload={"project_id": project_id},
+            payload=payload,
             provenance=["core:issue_session_token"],
         )
         req = unit.to_protobuf(contextunit_pb2)
@@ -454,7 +467,15 @@ def get_signing_backend(
     # 2. Enterprise Mode (Shield-issued Session Tokens)
     if shield_url:
         hmac_backend = HmacBackend(project_id, project_secret)
-        token, kid, expires_at = _request_session_token(project_id, shield_url, hmac_backend)
+
+        # Derive required_services from cached manifest for auto-provisioning
+        from contextunity.core.sdk.identity import get_required_services
+
+        required_services = get_required_services()
+
+        token, kid, expires_at = _request_session_token(
+            project_id, shield_url, hmac_backend, required_services=required_services
+        )
         backend = SessionTokenBackend(
             project_id=project_id,
             session_token=token,

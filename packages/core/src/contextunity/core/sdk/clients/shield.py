@@ -142,8 +142,16 @@ class ShieldClient:
     async def decrypt(self, *, ciphertext_b64: str) -> dict[str, Any]:
         return await self._call("Decrypt", {"ciphertext_b64": ciphertext_b64})
 
-    async def issue_session_token(self, *, project_id: str) -> dict[str, Any]:
-        return await self._call("IssueSessionToken", {"project_id": project_id})
+    async def issue_session_token(
+        self,
+        *,
+        project_id: str,
+        required_services: dict[str, bool] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"project_id": project_id}
+        if required_services:
+            payload["required_services"] = required_services
+        return await self._call("IssueSessionToken", payload)
 
     async def get_project_public_key(self, *, project_id: str) -> dict[str, Any]:
         return await self._call("GetProjectPublicKey", {"project_id": project_id})
