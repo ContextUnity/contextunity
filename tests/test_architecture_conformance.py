@@ -394,6 +394,7 @@ class TestTokenHandlingCentralized:
     HMAC_NON_TOKEN_ALLOWLIST = {
         # Graph provenance HMAC: seals compiled graph structure, unrelated to
         # ContextToken signing.
+        "services/router/src/contextunity/router/cortex/graphs/compiler/provenance.py",
         "services/router/src/contextunity/router/cortex/compiler/provenance.py",
     }
 

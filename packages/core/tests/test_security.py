@@ -358,7 +358,7 @@ class TestServicePermissionInterceptor:
             return f"{kid}.{payload_b64}.sig"
 
         auth_token_str = _make_wire_token(
-            "test_proj:session-v1",
+            "test_proj:hmac-v1",
             {
                 "token_id": "session-token",
                 "permissions": [Permissions.BRAIN_READ],

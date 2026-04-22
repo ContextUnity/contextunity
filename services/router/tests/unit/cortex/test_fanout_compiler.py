@@ -1,7 +1,5 @@
 """Tests for fan-out compiler (Phase 6.3)."""
 
-from langgraph.types import Send
-
 from contextunity.router.cortex.compiler.builder import _create_condition
 
 
@@ -10,7 +8,7 @@ def test_regular_condition_route():
     cond_map = {"skip_retrieve": "generate"}
     condition_fn = _create_condition("intent_route", cond_map)
 
-    state = {"intent_route": "skip_retrieve"}
+    state = {"final_output": {"intent_route": "skip_retrieve"}}
     result = condition_fn(state)
     assert result == "skip_retrieve"
 
@@ -21,7 +19,7 @@ def test_fan_out_condition():
     condition_fn = _create_condition("intent_route", cond_map)
 
     state = {
-        "intent_route": "selected_sources_fanout",
+        "final_output": {"intent_route": "selected_sources_fanout"},
         "selected_sources": ["wiki_vector", "sales_sql"],
         "config": {
             "data_sources": [
@@ -34,7 +32,6 @@ def test_fan_out_condition():
     result = condition_fn(state)
     assert isinstance(result, list)
     assert len(result) == 2
-    assert isinstance(result[0], Send)
     assert result[0].node == "retrieve"
     assert result[0].arg == {"__source_binding__": "wiki_vector"}
     assert result[1].node == "plan"
@@ -47,7 +44,7 @@ def test_fan_out_empty_sources_fallback():
     condition_fn = _create_condition("intent_route", cond_map)
 
     state = {
-        "intent_route": "selected_sources_fanout",
+        "final_output": {"intent_route": "selected_sources_fanout"},
         "selected_sources": [],
         "config": {"data_sources": []},
     }

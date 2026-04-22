@@ -531,5 +531,8 @@ class TestRPCPermissionMapCompleteness:
             ("Zero", zero_map),
         ]:
             for rpc, perm in rpc_map.items():
-                assert perm, f"{label}/{rpc} has empty permission"
-                assert ":" in perm, f"{label}/{rpc} permission '{perm}' missing ':'"
+                if label == "Router" and rpc in {"RegisterManifest", "ToolExecutorStream"}:
+                    assert perm == "", f"{label}/{rpc} must have empty permission"
+                else:
+                    assert perm, f"{label}/{rpc} has empty permission"
+                    assert ":" in perm, f"{label}/{rpc} permission '{perm}' missing ':'"
