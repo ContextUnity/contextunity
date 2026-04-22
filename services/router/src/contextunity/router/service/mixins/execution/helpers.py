@@ -64,7 +64,9 @@ def build_execution_token(
     # If the token lacks a user identity (e.g. Server-to-Server Project Key),
     # we enforce a sandboxed identity to prevent Prompt Injection IDOR.
     if getattr(token, "user_id", None) is None:
-        token = dataclasses.replace(token, user_id="ghost-in-the-shell")
+        namespace = getattr(token, "user_namespace", "")
+        sandbox_id = "platform" if namespace == "system" else "anonym"
+        token = dataclasses.replace(token, user_id=sandbox_id)
 
     if effective_agent_id:
         return TokenBuilder().attenuate(
@@ -372,13 +374,19 @@ async def log_execution_trace(
             if error:
                 sec_flags["error"] = error
 
-        # Call the underlying coroutine directly — bypasses LangChain @tool
-        # schema validation which fails on TypedDict annotations.
+        # Brain trace is platform-level telemetry written by Router's
+        # service session token (no embedded user_id). Use "platform"
+        # for Brain's access control; real user_id goes into metadata
+        # for dashboard visibility.
+        trace_metadata = _clean_for_trace(metadata)
+        if effective_user_id:
+            trace_metadata["user_id"] = effective_user_id
+
         await _trace_fn.coroutine(
             tenant_id=tenant_id,
             agent_id=params.agent_id or "",
             session_id=metadata.get("session_id", ""),
-            user_id=effective_user_id or "",
+            user_id="platform",
             graph_name=graph_name,
             tool_calls=auto_tracer.get_tool_calls_summary(),
             token_usage=token_usage,
@@ -390,7 +398,7 @@ async def log_execution_trace(
             message_count=len(execution_input.get("messages", [])),
             user_query=last_user_msg,
             final_answer=answer_content,
-            metadata=_clean_for_trace(metadata),
+            metadata=trace_metadata,
             provenance=provenance_flat,
             security_flags=sec_flags,
         )

@@ -34,48 +34,128 @@ def make_llm_node(node_spec: dict, config: dict):
         state_output_key: Where to write LLM output (default: 'final_output')
         temperature: LLM temperature (optional)
         max_tokens: Max output tokens (optional)
-        response_format: 'json' for structured output (optional)
+        output_format: Output parsing — 'text' (default) or 'json'
     """
     node_name = node_spec.get("name", "unnamed_llm")
     model_name = node_spec.get("model", "")
     prompt_ref = node_spec.get("prompt_ref")
+    model_secret_ref = node_spec.get("model_secret_ref")
     node_config = node_spec.get("config", {})
 
     state_input_key = node_config.get("state_input_key", "messages")
     state_output_key = node_config.get("state_output_key", "final_output")
 
+    # Pre-compute Shield key path if model_secret_ref is declared.
+    # Matches SecureNode scope pattern: {node_name}/model_secret_ref
+    _shield_key_name = f"{node_name}/model_secret_ref" if model_secret_ref else None
+
     async def llm_executor(state: dict[str, Any]) -> dict[str, Any]:
         logger.info("Executing LLM Node: %s (model: %s)", node_name, model_name)
 
+        # Resolve tenant_id from ContextToken (SPOT: Token is Single Point of Truth).
+        # SecureNode has already attenuated the token with exact Shield scopes,
+        # so create_llm can auto-infer shield_key_name from token.permissions.
+        from contextunity.router.core.context import get_current_access_token
+
+        tenant_id = ""
+        ctx_token = get_current_access_token()
+        if ctx_token and ctx_token.allowed_tenants:
+            tenant_id = ctx_token.allowed_tenants[0]
+
+        logger.debug(
+            "LLM Node '%s': tenant_id=%s (from_token=%s)",
+            node_name, tenant_id, bool(ctx_token),
+        )
+
         try:
             registry = _get_model_registry()
-            llm = registry.create_llm(model_name, config=None)
+            create_kwargs: dict[str, Any] = {}
+            if tenant_id:
+                create_kwargs["tenant_id"] = tenant_id
+            # shield_key_name is auto-inferred from attenuated token permissions
+            # in create_llm (lines 80-98 of registry/main.py)
+            llm = registry.create_llm(model_name, config=None, **create_kwargs)
         except Exception as e:
+            logger.exception("Node '%s' failed to create LLM '%s'", node_name, model_name)
             raise LLMExecutionError(
-                message=f"Node '{node_name}' failed to create LLM '{model_name}'",
+                message=f"Node '{node_name}' failed to create LLM '{model_name}': {e}",
                 node_name=node_name,
                 model=model_name,
             ) from e
 
-        # Resolve prompt from config via prompt_ref
+        # Resolve prompt from config.
+        # _resolve_prompt_refs writes prompt text to entry["config"]["{node_name}_prompt"],
+        # which arrives here wrapped as config = {"config": {"{node_name}_prompt": text, ...}}
         system_prompt = None
         if prompt_ref:
-            system_prompt = config.get(f"{prompt_ref}_prompt")
+            inner_config = config.get("config", config)
+            system_prompt = inner_config.get(f"{node_name}_prompt")
 
         # Read input from state
         input_data = state.get(state_input_key, [])
 
-        # Build messages for LLM
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
+        # Build ModelRequest from state messages
+        from contextunity.router.modules.models.types import ModelRequest, TextPart
+
+        parts: list[TextPart] = []
 
         if isinstance(input_data, list):
-            messages.extend(input_data)
+            # Entry node: input_data is messages list
+            for msg in input_data:
+                role = msg.get("role", "user") if isinstance(msg, dict) else "user"
+                content = msg.get("content", "") if isinstance(msg, dict) else str(msg)
+                if role == "system":
+                    system_prompt = f"{system_prompt}\n\n{content}" if system_prompt else content
+                else:
+                    if content:
+                        parts.append(TextPart(text=content))
+        elif isinstance(input_data, dict):
+            # Downstream node: input_data is the direct predecessor's output
+            # (final_output by default) or intermediate_results if explicitly
+            # configured. User question is always prepended for LLM context.
+            import json
+
+            # Prepend user's original question for context
+            user_messages = state.get("messages", [])
+            for msg in user_messages:
+                if isinstance(msg, dict) and msg.get("role") == "user":
+                    user_content = msg.get("content", "")
+                    if user_content:
+                        parts.append(TextPart(text=f"User question: {user_content}"))
+                        break
+
+            if state_input_key == "intermediate_results":
+                # Format accumulated pipeline results with labels
+                sections: list[str] = []
+                for key, value in input_data.items():
+                    try:
+                        val_str = json.dumps(value, ensure_ascii=False, default=str)
+                    except (TypeError, ValueError):
+                        val_str = str(value)
+                    sections.append(f"--- {key} ---\n{val_str}")
+                if sections:
+                    parts.append(TextPart(text="\n\n".join(sections)))
+            else:
+                try:
+                    parts.append(TextPart(
+                        text=json.dumps(input_data, ensure_ascii=False, default=str),
+                    ))
+                except (TypeError, ValueError):
+                    parts.append(TextPart(text=str(input_data)))
         elif isinstance(input_data, str):
-            messages.append({"role": "user", "content": input_data})
+            parts.append(TextPart(text=input_data))
         else:
-            messages.append({"role": "user", "content": str(input_data)})
+            parts.append(TextPart(text=str(input_data)))
+
+        if not parts:
+            parts.append(TextPart(text=""))
+
+        model_request = ModelRequest(
+            parts=parts,
+            system=system_prompt,
+            temperature=node_config.get("temperature"),
+            max_output_tokens=node_config.get("max_tokens"),
+        )
 
         # Phase 1.4: Emit llm_start event
         try:
@@ -93,7 +173,7 @@ def make_llm_node(node_spec: dict, config: dict):
             pass
 
         try:
-            response = await llm.ainvoke(messages)
+            response = await llm.generate(model_request)
         except ModelError as e:
             # Phase 1.4: Emit llm_error event
             try:
@@ -109,8 +189,9 @@ def make_llm_node(node_spec: dict, config: dict):
                 )
             except RuntimeError:
                 pass
+            logger.exception("Node '%s' LLM invocation failed (model=%s)", node_name, model_name)
             raise LLMExecutionError(
-                message=f"Node '{node_name}' LLM invocation failed",
+                message=f"Node '{node_name}' LLM invocation failed: {e}",
                 node_name=node_name,
                 model=model_name,
             ) from e
@@ -129,13 +210,26 @@ def make_llm_node(node_spec: dict, config: dict):
                 )
             except RuntimeError:
                 pass
+            logger.exception("Node '%s' unexpected LLM error (model=%s)", node_name, model_name)
             raise LLMExecutionError(
-                message=f"Node '{node_name}' unexpected LLM error",
+                message=f"Node '{node_name}' unexpected LLM error: {e}",
                 node_name=node_name,
                 model=model_name,
             ) from e
 
-        # Phase 1.4: Emit llm_end event
+        # Phase 1.4: Emit llm_end event with usage data
+        usage_data: dict[str, str | int | float] = {"model": model_name}
+        if response.usage:
+            usage_data["input_tokens"] = response.usage.input_tokens or 0
+            usage_data["output_tokens"] = response.usage.output_tokens or 0
+            usage_data["total_cost"] = response.usage.total_cost or 0.0
+        else:
+            # Fallback: estimate tokens from text (~4 chars/token heuristic)
+            prompt_text = " ".join(p.text for p in parts if hasattr(p, "text"))
+            usage_data["input_tokens"] = max(1, len(prompt_text) // 4)
+            usage_data["output_tokens"] = max(1, len(content) // 4)
+            usage_data["total_cost"] = 0.0
+            usage_data["estimated"] = True
         try:
             dispatch_custom_event(
                 "brain_event",
@@ -143,17 +237,56 @@ def make_llm_node(node_spec: dict, config: dict):
                     "event": BrainEvent(
                         type="llm_end",
                         node=node_name,
-                        data={"model": model_name},
+                        data=usage_data,
                     )
                 },
             )
         except RuntimeError:
             pass
 
-        # Extract content from response
-        content = getattr(response, "content", str(response))
+        # Extract text from ModelResponse
+        content = response.text
 
-        return {state_output_key: content}
+        # output_format: "json" → parse LLM output as JSON dict.
+        # Data passthrough: merge upstream input with parsed LLM output.
+        # This way data flows forward through the pipeline — each node
+        # enriches it. Condition routing reads verdict keys (e.g. "valid"),
+        # downstream nodes read data keys (e.g. "rows").
+        output_format = node_config.get("output_format", "text")
+        if output_format == "json":
+            from contextunity.router.cortex.compiler.platform_tools.sql.helpers import extract_json
+
+            parsed = extract_json(content)
+            if parsed and isinstance(parsed, dict):
+                # Merge: upstream data + LLM verdict (LLM keys win on collision)
+                merged = {**input_data, **parsed} if isinstance(input_data, dict) else parsed
+                logger.info(
+                    "LLM Node '%s': parsed JSON keys=%s -> state['%s']",
+                    node_name, list(parsed.keys()), state_output_key,
+                )
+                return {
+                    state_output_key: merged,
+                    "intermediate_results": {node_name: parsed},
+                    "_last_node": node_name,
+                }
+            # JSON parse failed — preserve upstream data, pass raw text alongside.
+            logger.info(
+                "LLM Node '%s': JSON parse failed, passing raw text (%d chars)",
+                node_name, len(content),
+            )
+            if isinstance(input_data, dict):
+                fallback = {**input_data, "_raw_output": content}
+                return {
+                    state_output_key: fallback,
+                    "intermediate_results": {node_name: content},
+                    "_last_node": node_name,
+                }
+
+        return {
+            state_output_key: content,
+            "intermediate_results": {node_name: content},
+            "_last_node": node_name,
+        }
 
     return llm_executor
 

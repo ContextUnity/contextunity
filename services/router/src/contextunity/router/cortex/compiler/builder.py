@@ -79,29 +79,43 @@ def _auto_complete_entry_exit_edges(nodes: list[dict], edges: list[dict]) -> lis
     return updated_edges
 
 
+def _merge_dicts(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """Shallow merge reducer for intermediate_results accumulation."""
+    return {**a, **b}
+
+
 class CustomGraphState(TypedDict):
     """Generic State for Custom Graphs.
 
-    Core fields used by the graph compiler. Node executors read/write to
-    arbitrary state keys via state_input_key/state_output_key config.
+    Data flow:
+      ``final_output``          — current node result (overwritten each step).
+      ``intermediate_results``  — accumulated pipeline history (merge reducer).
+                                  Used for conditional routing and explicit access.
+      ``_last_node``            — which node last wrote the result.
+      ``messages``              — user input (append-only).
 
-    The 'dynamic' dict provides a flexible bucket for node I/O routing.
-    Nodes read/write to dynamic[key] via state_input_key/state_output_key.
-    Legacy keys (messages, final_output) remain for backward compatibility.
+    Builder auto-resolves state_input_key from topology:
+      - Entry nodes (from __start__)   → read ``messages``
+      - Downstream nodes (all types)   → read ``final_output``
+      Nodes can explicitly set ``state_input_key: intermediate_results``
+      in manifest config when they need full pipeline history.
     """
 
     tenant_id: str
     messages: Annotated[list[Any], operator.add]
-    intermediate_results: dict[str, Any]
+    intermediate_results: Annotated[dict[str, Any], _merge_dicts]
     final_output: dict[str, Any]
+    _last_node: str
     dynamic: dict[str, Any]
 
 
 def _create_condition(condition_key: str, cond_map: dict[str, str] | None = None):
     def _condition_func(state: CustomGraphState) -> Any:
-        val = state.get("intermediate_results", {}).get(condition_key)
-        if not val:
-            val = state.get(condition_key)
+        # SPOT: condition value comes from final_output only.
+        # The predecessor node writes its output to final_output,
+        # and the edge condition reads the key from there.
+        final = state.get("final_output")
+        val = final.get(condition_key) if isinstance(final, dict) else None
 
         if val == "selected_sources_fanout":
             from langgraph.types import Send
@@ -138,7 +152,37 @@ def _create_condition(condition_key: str, cond_map: dict[str, str] | None = None
 
             return sends if sends else "no_results"
 
-        return str(val) if val else "default"
+        # Normalize: bool True/False → "true"/"false" (lowercase, matches YAML keys)
+        if isinstance(val, bool):
+            resolved: str | None = str(val).lower()
+        elif val is not None:
+            resolved = str(val)
+        else:
+            resolved = None
+
+        # Validate that resolved value exists in condition_map.
+        # LangGraph raises KeyError if the returned value is not a valid key.
+        if cond_map and resolved and resolved in cond_map:
+            return resolved
+
+        # Fallback strategy when condition_key is missing or unknown:
+        # 1. Explicit 'default' key in condition_map (consumer-declared fallback)
+        # 2. 'success' key (forward-path convention, avoids retry loops)
+        # 3. Last key in condition_map (least likely to be a back-edge)
+        if cond_map:
+            fallback = (
+                "default" if "default" in cond_map
+                else "success" if "success" in cond_map
+                else list(cond_map.keys())[-1]
+            )
+            logger.warning(
+                "Condition '%s' resolved to '%s' which is not in condition_map %s. "
+                "Falling back to '%s'.",
+                condition_key, resolved, list(cond_map.keys()), fallback,
+            )
+            return fallback
+
+        return resolved or "default"
 
     return _condition_func
 
@@ -185,11 +229,9 @@ def build_custom_graph(
     nodes, edges = inject_memory_nodes(nodes, edges, config)
 
     # ── Phase 4: Trace injection (observability) ──
-    from contextunity.router.cortex.compiler.trace_injection import (
-        inject_trace_node,
-    )
-
-    nodes, edges = inject_trace_node(nodes, edges, config)
+    # Note: _trace node injection is deprecated. Traces are now logged 
+    # automatically by StreamAgent at the end of the execution via BrainClient.log_trace.
+    # nodes, edges = inject_trace_node(nodes, edges, config)
 
     logger.info("🔧 Compiling Dynamic Local Graph (%d nodes)...", len(nodes))
     graph = StateGraph(CustomGraphState)
@@ -201,11 +243,26 @@ def build_custom_graph(
         resolve_node_config,
     )
 
+    # ── Auto-resolve from topology ──
+    # Entry nodes (direct successors of __start__) read "messages" (user input).
+    # Nodes with conditional outgoing edges must produce JSON (for condition_key).
+    entry_nodes: set[str] = set()
+    json_required_nodes: set[str] = set()
+    for edge in edges:
+        if edge.get("from") == "__start__":
+            target = edge.get("to")
+            if isinstance(target, str):
+                entry_nodes.add(target)
+        if edge.get("condition_key"):
+            source = edge.get("from")
+            if isinstance(source, str) and source != "__start__":
+                json_required_nodes.add(source)
+
     # 1. Add Nodes — every node gets make_secure_node() unconditionally
     for node_spec in nodes:
         name = node_spec.get("name")
         type_ = node_spec.get("type", "llm")
-        logger.info("Adding custom node: %s (type: %s)", name, type_)
+        logger.debug("Adding custom node: %s (type: %s)", name, type_)
 
         # ── Resolve config hierarchy ──
         resolved_config = resolve_node_config(node_spec, config, router_defaults)
@@ -215,6 +272,20 @@ def build_custom_graph(
         # Build resolved node_spec for executor
         resolved_node_spec = dict(node_spec)
         resolved_node_spec["config"] = resolved_config
+
+        # Auto-resolve state_input_key from topology:
+        #   - Entry nodes keep default "messages" (user input)
+        #   - Downstream nodes → "final_output" (direct predecessor output)
+        # Edges define data flow. Each node receives its predecessor's output,
+        # not the entire pipeline history. intermediate_results is for
+        # conditional routing and explicit access only.
+        if name not in entry_nodes and "state_input_key" not in resolved_config:
+            resolved_config["state_input_key"] = "final_output"
+
+        # Nodes with conditional outgoing edges must produce JSON
+        if name in json_required_nodes and "output_format" not in resolved_config:
+            resolved_config["output_format"] = "json"
+
         if resolved_model:
             resolved_node_spec["model"] = resolved_model
         if resolved_secret_ref:
@@ -244,10 +315,16 @@ def build_custom_graph(
         model_ref = resolved_secret_ref
         pii = node_spec.get("pii_masking", False)
 
-        # Collect tool bindings for secure_node scope resolution
+        # Collect tool bindings for secure_node scope resolution.
+        # Platform-injected nodes (prefixed with '_', e.g. _trace, _memory_load)
+        # are internal infrastructure — they use service-level scopes (brain:write,
+        # memory:read) not tool-level scopes (tool:brain_upsert). Projects never
+        # have tool:* permissions for internal platform tools.
+        is_injected_node = isinstance(name, str) and name.startswith("_")
         execute_tools = list(node_spec.get("tools", []))
         if (
-            type_ in ("tool", "federated", "platform")
+            not is_injected_node
+            and type_ in ("tool", "federated", "platform")
             and isinstance(binding_name, str)
             and binding_name
         ):
@@ -265,15 +342,28 @@ def build_custom_graph(
             graph.add_node(name, node_func)
         elif type_ in ("tool", "federated", "platform"):
             if binding_kind == "platform":
-                node_func = make_secure_node(
-                    name,
-                    make_platform_node(resolved_node_spec, config),
-                    pii_masking=pii,
-                    model_secret_ref=model_ref,
-                    requires_llm=False,
-                    execute_tools=execute_tools or None,
-                )
-                graph.add_node(name, node_func)
+                platform_executor = make_platform_node(resolved_node_spec, config)
+                if is_injected_node:
+                    # Injected nodes (_trace, _memory_*) are trusted platform
+                    # infrastructure — skip capability stripping but wrap in
+                    # SecureNode to ensure token context propagates.
+                    node_func = make_secure_node(
+                        name,
+                        platform_executor,
+                        requires_llm=False,
+                        pass_through_token=True,
+                    )
+                    graph.add_node(name, node_func)
+                else:
+                    node_func = make_secure_node(
+                        name,
+                        platform_executor,
+                        pii_masking=pii,
+                        model_secret_ref=model_ref,
+                        requires_llm=False,
+                        execute_tools=execute_tools or None,
+                    )
+                    graph.add_node(name, node_func)
                 continue
 
             from contextunity.router.cortex.compiler.node_executors.federated import (
@@ -306,7 +396,7 @@ def build_custom_graph(
             from_node = START
 
         if cond_key and cond_map:
-            logger.info("Adding custom conditional edge from %s (key: %s)", from_node, cond_key)
+            logger.debug("Adding custom conditional edge from %s (key: %s)", from_node, cond_key)
 
             # map internal __end__ and __start__ representation
             mapped_cond_map = {}
@@ -324,7 +414,7 @@ def build_custom_graph(
         elif to_node:
             if to_node == "__end__":
                 to_node = END
-            logger.info("Adding custom edge: %s -> %s", from_node, to_node)
+            logger.debug("Adding custom edge: %s -> %s", from_node, to_node)
             graph.add_edge(from_node, to_node)
         else:
             raise GraphBuilderError(

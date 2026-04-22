@@ -503,7 +503,12 @@ def update_project_public_key(
     *,
     redis_url: str | None = None,
 ) -> bool:
-    """Update public key for kid rotation."""
+    """Update (or create) public key cache for a project.
+
+    Called after fetching a key from Shield. If no Redis record exists yet
+    (e.g. first request before RegisterManifest persists), creates it —
+    otherwise every subsequent request would re-fetch from Shield via gRPC.
+    """
     try:
         import redis as redis_sync
     except ImportError:
@@ -521,8 +526,8 @@ def update_project_public_key(
         if existing:
             data = json.loads(existing)
         else:
-            r.close()
-            return False
+            # Bootstrap: create minimal record so future lookups hit cache
+            data = {"project_id": project_id}
 
         data["public_key_b64"] = public_key_b64
         data["public_key_kid"] = public_key_kid
@@ -733,7 +738,7 @@ def resolve_service_endpoint(
         services = discover_services(service_type=service_type, tenant_id=tenant_id)
         if services:
             endpoint = services[0].endpoint
-            logger.info(
+            logger.debug(
                 "Service '%s': auto-discovered via Redis → %s (instance=%s)",
                 service_type,
                 endpoint,
