@@ -77,7 +77,7 @@ async def log_execution_trace(
     tenant_id: str,
     agent_id: str,
     session_id: str,
-    user_id: str,
+    user_id: str | None,
     graph_name: str,
     tool_calls: list[ToolCallSummary],
     token_usage: TotalTokenUsage,
@@ -143,6 +143,7 @@ async def log_execution_trace(
             full_metadata["steps"] = steps
 
         brain = _get_brain_client(tenant_id)
+
         trace_id = await brain.log_trace(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -233,7 +234,7 @@ async def log_execution_trace(
 @tool
 async def record_execution_episode(
     tenant_id: str,
-    user_id: str,
+    user_id: str | None,
     session_id: str,
     agent_id: str,
     user_query: str,
@@ -273,12 +274,11 @@ async def record_execution_episode(
         brain = _get_brain_client(tenant_id)
         task_summary = (user_query[:500] + "...") if len(user_query) > 500 else user_query
         outcome_summary = (final_answer[:500] + "...") if len(final_answer) > 500 else final_answer
-        tc = tool_calls or []
 
         episode_content = (
             f"User Task: {task_summary or 'No human query found'}\n\n"
             f"Outcome: {outcome_summary or 'Agent completed with tool calls only'}\n\n"
-            f"Stats: {len(tc)} tool calls, {timing_ms}ms"
+            f"Stats: {len(tool_calls or [])} tool calls, {timing_ms}ms"
         )
 
         episode_id = await brain.add_episode(
@@ -293,7 +293,7 @@ async def record_execution_episode(
                 "status": "completed",
                 "user_query": user_query[:2000],
                 "final_answer": final_answer[:2000],
-                "tool_calls": tc,
+                "tool_calls": tool_calls or [],
                 "token_usage": token_usage or {},
                 "duration_ms": timing_ms,
                 "platform": platform,
