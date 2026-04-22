@@ -28,25 +28,41 @@ def _resolve_prompt_refs(
     manifest_dict: dict[str, Any],
     prompt_map: dict[str, Any],
 ) -> None:
-    """Resolve prompt_ref and config refs in-place inside the manifest dict."""
+    """Resolve prompt_ref and config refs in-place inside the manifest dict.
+
+    Supports both single-graph (router.graph.nodes) and multi-graph
+    (router.graph.{key}.nodes) manifest structures.
+    """
     router = manifest_dict.get("router", {})
     graph = router.get("graph", {})
 
-    if "config" not in graph or not graph["config"]:
-        graph["config"] = {}
+    # Collect all (graph_entry, nodes) pairs — handles both structures
+    graph_entries: list[dict] = []
+    if "nodes" in graph:
+        # Single-graph: router.graph.nodes
+        graph_entries.append(graph)
+    else:
+        # Multi-graph: router.graph.{key}.nodes
+        for entry in graph.values():
+            if isinstance(entry, dict) and "nodes" in entry:
+                graph_entries.append(entry)
 
-    for node in graph.get("nodes", []):
-        node_name = node.get("name")
-        if not node_name:
-            continue
+    for entry in graph_entries:
+        if "config" not in entry or not entry["config"]:
+            entry["config"] = {}
 
-        prompt_ref = node.get("prompt_ref")
-        if prompt_ref and prompt_ref in prompt_map:
-            graph["config"][f"{node_name}_prompt"] = prompt_map[prompt_ref]
+        for node in entry.get("nodes", []):
+            node_name = node.get("name")
+            if not node_name:
+                continue
 
-        variants_ref = node.get("prompt_variants_ref")
-        if variants_ref and variants_ref in prompt_map:
-            graph["config"][f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
+            prompt_ref = node.get("prompt_ref")
+            if prompt_ref and prompt_ref in prompt_map:
+                entry["config"][f"{node_name}_prompt"] = prompt_map[prompt_ref]
+
+            variants_ref = node.get("prompt_variants_ref")
+            if variants_ref and variants_ref in prompt_map:
+                entry["config"][f"{node_name}_sub_prompts"] = prompt_map[variants_ref]
 
 
 def _auto_resolve_prompt_refs(
@@ -71,7 +87,15 @@ def _auto_resolve_prompt_refs(
     """
     router = manifest_dict.get("router", {})
     graph = router.get("graph", {})
-    nodes = graph.get("nodes", [])
+
+    # Collect nodes from both single-graph and multi-graph structures
+    nodes: list[dict] = []
+    if "nodes" in graph:
+        nodes = graph.get("nodes", [])
+    else:
+        for entry in graph.values():
+            if isinstance(entry, dict):
+                nodes.extend(entry.get("nodes", []))
     if not nodes:
         return {}
 
@@ -227,10 +251,17 @@ def _sign_prompt_integrity(
 
     router = manifest_dict.get("router", {})
     graph = router.get("graph", {})
-    config = graph.get("config", {})
-    nodes = graph.get("nodes", [])
 
-    if not nodes:
+    # Collect (config, nodes) pairs — handles both single and multi-graph
+    graph_entries: list[tuple[dict, list]] = []
+    if "nodes" in graph:
+        graph_entries.append((graph.get("config", {}), graph.get("nodes", [])))
+    else:
+        for entry in graph.values():
+            if isinstance(entry, dict) and "nodes" in entry:
+                graph_entries.append((entry.get("config", {}), entry.get("nodes", [])))
+
+    if not graph_entries:
         return
 
     from contextunity.core.sdk.prompt_integrity import compute_prompt_version, sign_prompt
@@ -239,28 +270,29 @@ def _sign_prompt_integrity(
     backend = HmacBackend(project_id, project_secret)
     signed_count = 0
 
-    # Pre-compute hashes and signatures directly into the node object
-    for node in nodes:
-        node_name = node.get("name")
-        if not node_name:
-            continue
+    for config, nodes in graph_entries:
+        # Pre-compute hashes and signatures directly into the node object
+        for node in nodes:
+            node_name = node.get("name")
+            if not node_name:
+                continue
 
-        # Single prompts
-        prompt_key = f"{node_name}_prompt"
-        if prompt_key in config and isinstance(config[prompt_key], str):
-            prompt_val = config[prompt_key]
-            node["prompt_version"] = compute_prompt_version(prompt_val)
-            node["prompt_signature"] = sign_prompt(prompt_val, backend)
-            signed_count += 1
+            # Single prompts
+            prompt_key = f"{node_name}_prompt"
+            if prompt_key in config and isinstance(config[prompt_key], str):
+                prompt_val = config[prompt_key]
+                node["prompt_version"] = compute_prompt_version(prompt_val)
+                node["prompt_signature"] = sign_prompt(prompt_val, backend)
+                signed_count += 1
 
-        # Variants map
-        sub_prompts_key = f"{node_name}_sub_prompts"
-        if sub_prompts_key in config and isinstance(config[sub_prompts_key], dict):
-            node["prompt_variants_versions"] = {}
-            for sub_key, sub_text in config[sub_prompts_key].items():
-                if isinstance(sub_text, str):
-                    node["prompt_variants_versions"][sub_key] = compute_prompt_version(sub_text)
-                    signed_count += 1
+            # Variants map
+            sub_prompts_key = f"{node_name}_sub_prompts"
+            if sub_prompts_key in config and isinstance(config[sub_prompts_key], dict):
+                node["prompt_variants_versions"] = {}
+                for sub_key, sub_text in config[sub_prompts_key].items():
+                    if isinstance(sub_text, str):
+                        node["prompt_variants_versions"][sub_key] = compute_prompt_version(sub_text)
+                        signed_count += 1
 
     if signed_count:
         logger.info("Signed %d prompt(s) for project '%s'", signed_count, project_id)

@@ -110,6 +110,7 @@ class RouterNode(BaseModel):
     pii_masking: bool | None = None
     tool_binding: str | list[str] | None = None
     meta: RouterNodeMeta | None = None
+    config: dict | None = None
     description: str | None = None
 
     @model_validator(mode="after")

@@ -26,14 +26,31 @@ from contextunity.router.cortex.events import BrainEvent
 logger = get_contextunit_logger(__name__)
 
 
+_registry_initialized = False
+
+
 def _get_platform_registry():
     """Get the module-level PlatformToolRegistry singleton.
 
+    Lazy-initializes platform tools on first access. This ensures all
+    platform tools (brain_*, shield_*, zero_*, worker_*, router_*) are
+    registered before any platform node attempts to use them.
+
     Separate function enables test patching without import-time side effects.
     """
+    global _registry_initialized
+
     from contextunity.router.cortex.compiler.platform_registry import (
         platform_registry,
     )
+
+    if not _registry_initialized:
+        from contextunity.router.cortex.compiler.platform_tools import (
+            register_all_platform_tools,
+        )
+
+        register_all_platform_tools(platform_registry)
+        _registry_initialized = True
 
     return platform_registry
 
@@ -78,7 +95,9 @@ def make_platform_node(node_spec: dict, config: dict):
         registration = registry.get(tool_name)
 
         # 2. Check token scopes (raises SecurityError if missing)
-        token = state.get("__token__")
+        from contextunity.router.core.context import get_current_access_token
+
+        token = state.get("__token__") or get_current_access_token()
         registry.check_scopes(tool_name, token)
 
         # 3. Validate config against tool's Pydantic schema
@@ -178,8 +197,10 @@ def make_platform_node(node_spec: dict, config: dict):
         # 5. Route output — direct mode for router_* tools (state field updates),
         #    wrapped mode (default) for brain/shield/worker/zero tools.
         if output_mode == "direct":
+            if isinstance(result, dict):
+                result["_last_node"] = node_name
             return result
-        return {state_output_key: result}
+        return {state_output_key: result, "_last_node": node_name}
 
     return platform_executor
 

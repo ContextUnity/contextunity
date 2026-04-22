@@ -92,8 +92,8 @@ class QueryMemoryPayload(StrictPayloadModel):
 class AddEpisodePayload(StrictPayloadModel):
     """Payload for AddEpisode RPC."""
 
-    user_id: str = "anonymous"
     tenant_id: str
+    user_id: Optional[str] = None
     session_id: Optional[str] = None
     content: str
     metadata: dict[str, Any] = Field(default_factory=dict)

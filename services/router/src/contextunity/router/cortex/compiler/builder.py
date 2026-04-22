@@ -171,14 +171,19 @@ def _create_condition(condition_key: str, cond_map: dict[str, str] | None = None
         # 3. Last key in condition_map (least likely to be a back-edge)
         if cond_map:
             fallback = (
-                "default" if "default" in cond_map
-                else "success" if "success" in cond_map
+                "default"
+                if "default" in cond_map
+                else "success"
+                if "success" in cond_map
                 else list(cond_map.keys())[-1]
             )
             logger.warning(
                 "Condition '%s' resolved to '%s' which is not in condition_map %s. "
                 "Falling back to '%s'.",
-                condition_key, resolved, list(cond_map.keys()), fallback,
+                condition_key,
+                resolved,
+                list(cond_map.keys()),
+                fallback,
             )
             return fallback
 
@@ -229,7 +234,7 @@ def build_custom_graph(
     nodes, edges = inject_memory_nodes(nodes, edges, config)
 
     # ── Phase 4: Trace injection (observability) ──
-    # Note: _trace node injection is deprecated. Traces are now logged 
+    # Note: _trace node injection is deprecated. Traces are now logged
     # automatically by StreamAgent at the end of the execution via BrainClient.log_trace.
     # nodes, edges = inject_trace_node(nodes, edges, config)
 

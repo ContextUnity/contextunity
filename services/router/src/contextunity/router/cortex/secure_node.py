@@ -32,6 +32,7 @@ def make_secure_node(
     prompt_signature: str | None = None,
     schema_tools: list[str] | None = None,
     execute_tools: list[str] | None = None,
+    pass_through_token: bool = False,
 ) -> Callable[[StateT], ReturnT]:
     """Wrap a LangGraph node to strictly execute with narrowed permissions (Capability Stripping).
 
@@ -47,6 +48,7 @@ def make_secure_node(
         prompt_signature: Serialized HMAC signature for prompt tamper-proofing.
         schema_tools: List of tool names bound for schema reading only. No execution permissions granted.
         execute_tools: List of tool names bound for execution. Will grant 'tool:<name>'.
+        pass_through_token: If true, skips attenuation and passes the full token to the node (for platform nodes).
     """
 
     def execute_with_token(state: StateT, required_scopes: list[str]) -> tuple[Any, Any]:
@@ -60,6 +62,10 @@ def make_secure_node(
                 ),
                 node_name=node_name,
             )
+
+        if pass_through_token:
+            logger.debug("Node '%s' capability pass-through: preserving original token", node_name)
+            return set_current_access_token(token), token
 
         logger.debug("Node '%s' capability stripping: permissions=%s", node_name, required_scopes)
 

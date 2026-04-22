@@ -30,7 +30,7 @@ class MemoryMixin:
         self: BrainClientBase,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None = None,
         content: str,
         session_id: str | None = None,
         metadata: dict[str, Any] | None = None,
@@ -77,7 +77,7 @@ class MemoryMixin:
     async def _local_add_episode(
         self: BrainClientBase,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         content: str,
         session_id: str | None,
         metadata: dict | None,

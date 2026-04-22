@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError
+from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError, SecurityError
 
 from contextunity.router.cortex.compiler.node_executors.federated import (
     make_federated_node,
@@ -36,11 +36,18 @@ async def test_llm_node_executor():
         },
     }
 
+    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
     with patch(
         "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
     ) as mock_get_registry:
         mock_model = AsyncMock()
-        mock_model.ainvoke.return_value = MagicMock(content="result_content")
+        mock_model.generate.return_value = ModelResponse(
+            text="result_content",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
@@ -50,7 +57,7 @@ async def test_llm_node_executor():
         assert "classification" in result
         assert result["classification"] == "result_content"
         mock_get_registry.return_value.create_llm.assert_called_once()
-        mock_model.ainvoke.assert_called_once()
+        mock_model.generate.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -124,10 +131,10 @@ async def test_platform_node_executor():
 
     executor = make_platform_node(node_spec, {})
 
-    with pytest.raises(PlatformServiceError) as exc:
+    # With lazy-init, brain_blackboard_write IS registered.
+    # Without a token, the executor hits the scope check → SecurityError.
+    with pytest.raises(SecurityError):
         await executor(_make_state(classification="test payload"))
-
-    assert exc.value.details.get("tool_binding") == "brain_blackboard_write"
 
 
 @pytest.mark.asyncio
@@ -329,8 +336,15 @@ async def test_llm_executor_emits_llm_start_event():
             side_effect=capture_event,
         ),
     ):
+        from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
         mock_model = AsyncMock()
-        mock_model.ainvoke.return_value = MagicMock(content="classified")
+        mock_model.generate.return_value = ModelResponse(
+            text="classified",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
@@ -366,8 +380,15 @@ async def test_llm_executor_emits_llm_end_event():
             side_effect=capture_event,
         ),
     ):
+        from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
+
         mock_model = AsyncMock()
-        mock_model.ainvoke.return_value = MagicMock(content="result")
+        mock_model.generate.return_value = ModelResponse(
+            text="result",
+            raw_provider=ProviderInfo(
+                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
+            ),
+        )
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
@@ -404,7 +425,7 @@ async def test_llm_executor_emits_llm_error_on_failure():
         ),
     ):
         mock_model = AsyncMock()
-        mock_model.ainvoke.side_effect = Exception("LLM crashed")
+        mock_model.generate.side_effect = Exception("LLM crashed")
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})

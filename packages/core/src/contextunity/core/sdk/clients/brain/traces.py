@@ -63,7 +63,7 @@ class TraceMixin:
                 "tenant_id": tenant_id,
                 "agent_id": agent_id,
                 "session_id": session_id or "",
-                "user_id": user_id or "",
+                "user_id": user_id,
                 "graph_name": graph_name or "",
                 "tool_calls": tool_calls or [],
                 "token_usage": token_usage or {},

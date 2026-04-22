@@ -200,7 +200,13 @@ class PersistenceMixin:
 
                         default_graph_id = payload.get("default_graph")
                         if default_graph_id and default_graph_id in registered_graph_map:
+                            # Explicit default_graph declared in manifest
                             registered_graph_map["default"] = registered_graph_map[default_graph_id]
+                        elif len(registered_graph_map) == 1:
+                            # Single-graph manifest: implicitly the default
+                            registered_graph_map["default"] = next(
+                                iter(registered_graph_map.values())
+                            )
 
                         self._project_graphs[project_id] = registered_graph_map
                         self._project_router_callbacks[project_id] = callbacks_map

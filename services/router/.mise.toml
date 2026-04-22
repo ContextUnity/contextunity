@@ -54,6 +54,10 @@ run = "mise run lint && mise run security && mise run test-unit"
 description = "Start Router gRPC service"
 run = "uv run contextrouter serve"
 
+[tasks.router-debug]
+description = "Start Router gRPC service with DEBUG logging"
+run = "CU_ROUTER_LOG_LEVEL=DEBUG uv run contextrouter serve"
+
 [tasks.dev]
 description = "Start Router gRPC service in development mode"
 run = "uv run contextrouter serve"

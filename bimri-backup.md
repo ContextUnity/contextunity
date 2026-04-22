@@ -1,4 +1,4 @@
-<!-- BIMRI v1.0 | Last Maintained: 2026-04-20 | Sessions: 2 | Token Est: ~200 -->
+<!-- BIMRI v1.0 | Last Maintained: 2026-04-20 | Sessions: 3 | Token Est: ~200 -->
 <!-- Maintenance Due: After 15 sessions or when token estimate exceeds 15,000 -->
 
 # BIMRI: Memory File
@@ -29,6 +29,9 @@ Executed security fix for vuln-0004 (Shield project admin policy escalation bloc
 
 [IMPORTANCE:2] [TIMESTAMP:2026-04-20] [TAGS:router,persistence,pydantic] [WEIGHT:2.0]
 Clarified router loading error due to outdated ToolConfig schema vs Redis persistence for pinkpony and nszu projects.
+
+[IMPORTANCE:3] [TIMESTAMP:2026-04-20] [TAGS:router,fix,payloads,redis] [WEIGHT:3.0]
+Fixed ToolConfig schema to allow `bidi` and `commerce` types again, and implemented automatic deletion of invalid Redis registration payloads on failure during router startup.
 
 ## Tier 3: Pattern Recognition
 <!-- Derived insights. Max ~3,500 tokens. Confidence-scored. -->

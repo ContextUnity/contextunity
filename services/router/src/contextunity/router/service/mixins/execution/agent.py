@@ -162,7 +162,7 @@ class AgentExecutionMixin:
                 tenant_id=tenant_id,
                 params=params,
                 metadata=metadata,
-                effective_user_id=effective_user_id,
+                effective_user_id=getattr(execution_token, "user_id", None) or effective_user_id,
                 graph_name=graph_name,
                 wall_ms=wall_ms,
                 last_user_msg=last_user_msg,
@@ -274,6 +274,7 @@ class AgentExecutionMixin:
 
                 # astream_events: lifecycle visibility per node
                 graph_nodes = set(graph.nodes.keys()) if hasattr(graph, "nodes") else set()
+                token_usage_accum = {"input_tokens": 0, "output_tokens": 0, "total_cost": 0.0}
                 async for event in graph.astream_events(
                     execution_input, config=config, version="v2"
                 ):
@@ -284,6 +285,24 @@ class AgentExecutionMixin:
                         brain_event = event.get("data", {}).get("event")
                         if brain_event:
                             from dataclasses import asdict
+
+                            # Accumulate token usage from llm_end events
+                            if brain_event.type == "llm_end" and brain_event.data:
+                                in_t = brain_event.data.get("input_tokens", 0)
+                                out_t = brain_event.data.get("output_tokens", 0)
+                                cost = brain_event.data.get("total_cost", 0.0)
+                                token_usage_accum["input_tokens"] += in_t
+                                token_usage_accum["output_tokens"] += out_t
+                                token_usage_accum["total_cost"] += cost
+                                logger.debug(
+                                    "Token accum: node=%s +%d/%d (cost=%.4f) → total=%d/%d",
+                                    brain_event.node,
+                                    in_t,
+                                    out_t,
+                                    cost,
+                                    token_usage_accum["input_tokens"],
+                                    token_usage_accum["output_tokens"],
+                                )
 
                             yield make_response(
                                 payload=sanitize_for_struct(
@@ -381,6 +400,7 @@ class AgentExecutionMixin:
                 final_state["langfuse_trace_id"] = langfuse_trace_id
                 final_state["langfuse_trace_url"] = langfuse_trace_url
             final_state["wall_ms"] = wall_ms
+            final_state["_token_usage"] = token_usage_accum
             final_state = sanitize_for_struct(final_state)
 
         yield make_response(

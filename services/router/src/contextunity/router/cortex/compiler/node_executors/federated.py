@@ -62,6 +62,7 @@ def make_federated_node(node_spec: dict, config: dict):
     raw_timeout = node_config.get("timeout", 60)
     timeout = min(max(int(raw_timeout), 1), _MAX_FEDERATED_TIMEOUT)
     state_input_key = node_config.get("state_input_key", "messages")
+    state_input_fields = node_config.get("state_input_fields")
     state_output_key = node_config.get("state_output_key", "final_output")
 
     async def federated_executor(state: dict[str, Any]) -> dict[str, Any]:
@@ -73,16 +74,63 @@ def make_federated_node(node_spec: dict, config: dict):
         )
 
         manager = _get_stream_executor_manager()
-        tenant_id = state.get("tenant_id", "default")
-        input_data = state.get(state_input_key, {})
+
+        # Resolve project_id from ContextToken (SPOT: Token is Single Point of Truth)
+        from contextunity.router.core.context import get_current_access_token
+
+        project_id = "default"
+        ctx_token = get_current_access_token()
+        if ctx_token and ctx_token.allowed_tenants:
+            project_id = ctx_token.allowed_tenants[0]
+
+        # ── Build tool args from state ──
+        # Two modes:
+        #   state_input_fields: ["sql", "format"]  → args = {sql: state["sql"], format: state["format"]}
+        #   state_input_key: "messages"             → args = state["messages"] (legacy, dict passthrough)
+        if state_input_fields:
+            final_args = {}
+            for field in state_input_fields:
+                val = state.get(field)
+                if val is not None:
+                    final_args[field] = val
+            logger.debug(
+                "Federated %s: built args from state fields %s", node_name, list(final_args.keys())
+            )
+        else:
+            input_data = state.get(state_input_key, {})
+            if isinstance(input_data, dict):
+                final_args = input_data
+            else:
+                final_args = {"data": input_data}
+
+        # Skip execution if upstream set an error
+        # Check both state-level error (TypedDict) and error inside the input dict
+        # (from output_format=json failure: final_output = {"error": "..."})
+        upstream_error = state.get("error")
+        if not upstream_error and isinstance(final_args, dict):
+            upstream_error = final_args.get("error")
+        if upstream_error:
+            logger.info(
+                "Federated %s: skipping — upstream error: %s",
+                node_name,
+                str(upstream_error)[:200],
+            )
+            return {state_output_key: {"error": upstream_error, "__skipped__": True}}
+
+        logger.debug(
+            "Federated %s: sending args keys=%s to %s",
+            node_name,
+            list(final_args.keys()),
+            tool_name,
+        )
 
         started_at = time.perf_counter()
         try:
             result = await asyncio.wait_for(
                 manager.execute(
+                    project_id=project_id,
                     tool_name=tool_name,
-                    args=input_data if isinstance(input_data, dict) else {"data": input_data},
-                    target_project=tenant_id,
+                    args=final_args,
                 ),
                 timeout=timeout,
             )
@@ -245,7 +293,13 @@ def make_federated_node(node_spec: dict, config: dict):
         else:
             tagged_result["data"] = result
 
-        return {state_output_key: tagged_result}
+        # Write to both output key and intermediate_results (accumulated).
+        # Only node_name as key — no project-specific aliases in platform code.
+        return {
+            state_output_key: tagged_result,
+            "intermediate_results": {node_name: tagged_result},
+            "_last_node": node_name,
+        }
 
     return federated_executor
 

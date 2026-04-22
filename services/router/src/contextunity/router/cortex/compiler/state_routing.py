@@ -17,7 +17,7 @@ from typing import Any
 
 # Legacy top-level keys that bypass the dynamic bucket
 _LEGACY_STATE_KEYS: frozenset[str] = frozenset(
-    {"messages", "final_output", "intermediate_results", "tenant_id"}
+    {"messages", "final_output", "intermediate_results", "tenant_id", "_last_node"}
 )
 
 

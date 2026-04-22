@@ -66,7 +66,7 @@ class Ed25519Backend:
             logger.info("Ed25519Backend: loaded public key from file (VERIFIER mode), kid=%s", kid)
         elif public_key_b64:
             self._public_key = self._load_public_key_b64(public_key_b64)
-            logger.info("Ed25519Backend: loaded public key from b64 (VERIFIER mode), kid=%s", kid)
+            logger.debug("Ed25519Backend: loaded public key from b64 (VERIFIER mode), kid=%s", kid)
         else:
             raise ValueError(
                 "Ed25519Backend requires private_key_path (signer), "

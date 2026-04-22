@@ -64,7 +64,9 @@ def make_llm_node(node_spec: dict, config: dict):
 
         logger.debug(
             "LLM Node '%s': tenant_id=%s (from_token=%s)",
-            node_name, tenant_id, bool(ctx_token),
+            node_name,
+            tenant_id,
+            bool(ctx_token),
         )
 
         try:
@@ -137,9 +139,11 @@ def make_llm_node(node_spec: dict, config: dict):
                     parts.append(TextPart(text="\n\n".join(sections)))
             else:
                 try:
-                    parts.append(TextPart(
-                        text=json.dumps(input_data, ensure_ascii=False, default=str),
-                    ))
+                    parts.append(
+                        TextPart(
+                            text=json.dumps(input_data, ensure_ascii=False, default=str),
+                        )
+                    )
                 except (TypeError, ValueError):
                     parts.append(TextPart(text=str(input_data)))
         elif isinstance(input_data, str):
@@ -262,7 +266,9 @@ def make_llm_node(node_spec: dict, config: dict):
                 merged = {**input_data, **parsed} if isinstance(input_data, dict) else parsed
                 logger.info(
                     "LLM Node '%s': parsed JSON keys=%s -> state['%s']",
-                    node_name, list(parsed.keys()), state_output_key,
+                    node_name,
+                    list(parsed.keys()),
+                    state_output_key,
                 )
                 return {
                     state_output_key: merged,
@@ -272,7 +278,8 @@ def make_llm_node(node_spec: dict, config: dict):
             # JSON parse failed — preserve upstream data, pass raw text alongside.
             logger.info(
                 "LLM Node '%s': JSON parse failed, passing raw text (%d chars)",
-                node_name, len(content),
+                node_name,
+                len(content),
             )
             if isinstance(input_data, dict):
                 fallback = {**input_data, "_raw_output": content}

@@ -197,7 +197,7 @@ def validate_user_access(
         return  # No token → handled by validate_token_for_*
 
     if getattr(token, "user_id", None) is None:
-        if user_id is not None:
+        if user_id and user_id not in ("platform", "anonym"):
             raise SecurityError(
                 message="User-scoped access requires a user-bound token.",
             )
