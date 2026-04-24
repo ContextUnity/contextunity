@@ -125,13 +125,33 @@ def make_visualizer_node(
         state: SqlAnalyticsState, config: RunnableConfig
     ) -> SqlAnalyticsStateUpdate:
         sql_result = state.get("sql_result") or {}
+
+        # Compiled graphs (CustomGraphState) store tool results in
+        # intermediate_results or final_output, not a dedicated sql_result key.
+        # Fall back to these when sql_result is empty.
+        if not sql_result:
+            intermediate = state.get("intermediate_results") or {}
+            # Try tool_execution node first (standard NSZU topology)
+            for key in ("tool_execution", "execute_sql"):
+                candidate = intermediate.get(key)
+                if isinstance(candidate, dict) and candidate.get("rows"):
+                    sql_result = candidate
+                    break
+        if not sql_result:
+            # Last resort: final_output may contain the latest tool result
+            fo = state.get("final_output") or {}
+            if isinstance(fo, dict) and fo.get("rows"):
+                sql_result = fo
+
         rows = sql_result.get("rows", []) if isinstance(sql_result, dict) else []
         columns = sql_result.get("columns", []) if isinstance(sql_result, dict) else []
 
         if not visualizer_prompt and not use_parallel:
             col_objs = [{"key": c, "label": c} for c in columns] if columns else []
+            fallback = [{"type": "table", "columns": col_objs, "rows": rows[:200]}]
             return {
-                "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
+                "components": fallback,
+                "final_output": {"components": fallback},
             }
 
         metadata = state.get("metadata") or {}
@@ -195,13 +215,16 @@ def make_visualizer_node(
 
                 comps = await pii.reveal(comps)
 
+                result_payload = {"components": comps}
                 return {
                     "components": comps,
+                    # Also write to final_output for CustomGraphState compatibility
+                    "final_output": result_payload,
                     "messages": [
                         AIMessage(
-                            content=json.dumps(
-                                {"components": comps}, ensure_ascii=False, default=str
-                            )[:2000]
+                            content=json.dumps(result_payload, ensure_ascii=False, default=str)[
+                                :2000
+                            ]
                         )
                     ],
                     "_token_usage": acc_tokens(state, usage),
@@ -209,8 +232,10 @@ def make_visualizer_node(
             except Exception as e:
                 logger.error("Visualizer failed: %s", e)
                 col_objs = [{"key": c, "label": c} for c in columns] if columns else []
+                fallback = [{"type": "table", "columns": col_objs, "rows": rows[:200]}]
                 return {
-                    "components": [{"type": "table", "columns": col_objs, "rows": rows[:200]}],
+                    "components": fallback,
+                    "final_output": {"components": fallback},
                 }
 
     return visualizer_node

@@ -127,10 +127,7 @@ async def invoke_model(
     )
     run_manager = rms[0] if rms else None
 
-    if prompt_version:
-        from contextunity.router.core.context import append_provenance
-
-        append_provenance(f"prompt:{llm_name}:{prompt_version}")
+    # prompt_version is recorded on individual LLM spans, not in provenance
 
     response = await model.generate(request)
 

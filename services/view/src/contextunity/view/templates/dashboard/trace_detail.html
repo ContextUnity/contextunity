@@ -180,7 +180,9 @@
                                 icon = '⚡ ';
                                 displayStep = step.replace('zero_tool:', 'zero_tool:'); // Optional formatting
                             } else if (step.startsWith('prompt:')) {
-                                return;
+                                bClass = 'cu-badge-teal';
+                                icon = '📝 ';
+                                displayStep = step;
                             } else if (step.startsWith('tool:')) {
                                 bClass = 'cu-badge-zinc';
                                 icon = '🛠️ ';

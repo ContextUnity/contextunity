@@ -51,7 +51,7 @@ async def test_llm_node_executor():
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
-        result = await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+        result = await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
         # The output should route to the config-specified 'state_output_key'
         assert "classification" in result
@@ -348,7 +348,7 @@ async def test_llm_executor_emits_llm_start_event():
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
-        await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+        await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
     llm_start_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_start"]
     assert len(llm_start_events) == 1, f"Expected 1 llm_start event, got {len(llm_start_events)}"
@@ -392,7 +392,7 @@ async def test_llm_executor_emits_llm_end_event():
         mock_get_registry.return_value.create_llm.return_value = mock_model
 
         executor = make_llm_node(node_spec, {})
-        await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+        await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
     llm_end_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_end"]
     assert len(llm_end_events) == 1, f"Expected 1 llm_end event, got {len(llm_end_events)}"
@@ -430,7 +430,7 @@ async def test_llm_executor_emits_llm_error_on_failure():
 
         executor = make_llm_node(node_spec, {})
         with pytest.raises(LLMExecutionError):
-            await executor(_make_state(messages=[{"role": "user", "content": "test"}]))
+            await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
 
     llm_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_error"]
     assert len(llm_error_events) == 1, f"Expected 1 llm_error event, got {len(llm_error_events)}"

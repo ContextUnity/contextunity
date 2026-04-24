@@ -1,4 +1,4 @@
-<!-- BIMRI v1.0 | Last Maintained: 2026-04-21 | Sessions: 4 | Token Est: ~200 -->
+<!-- BIMRI v1.0 | Last Maintained: 2026-04-22 | Sessions: 5 | Token Est: ~200 -->
 <!-- Maintenance Due: After 15 sessions or when token estimate exceeds 15,000 -->
 
 # BIMRI: Memory File
@@ -33,8 +33,8 @@ Clarified router loading error due to outdated ToolConfig schema vs Redis persis
 [IMPORTANCE:3] [TIMESTAMP:2026-04-20] [TAGS:router,fix,payloads,redis] [WEIGHT:3.0]
 Fixed ToolConfig schema to allow `bidi` and `commerce` types again, and implemented automatic deletion of invalid Redis registration payloads on failure during router startup.
 
-[IMPORTANCE:1] [TIMESTAMP:2026-04-21] [TAGS:git,maintenance] [WEIGHT:1.0]
-Cleaned up local git branches older than a month and associated worktrees.
+[IMPORTANCE:4] [TIMESTAMP:2026-04-22] [TAGS:router,data-flow,auth,performance] [WEIGHT:4.0]
+Fixed Router data flow leakage by enforcing SPOT final_output routing. Eliminated 2x latency via Redis public key caching. Resolved Brain trace auth by using 'platform' service identity for telemetry.
 
 ## Tier 3: Pattern Recognition
 <!-- Derived insights. Max ~3,500 tokens. Confidence-scored. -->

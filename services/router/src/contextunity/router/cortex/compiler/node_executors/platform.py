@@ -118,6 +118,8 @@ def make_platform_node(node_spec: dict, config: dict):
                 "handler": node_meta.get("handler", tool_name),
                 "source": node_meta.get("source", "platform_registry"),
                 "toolkit": node_meta.get("toolkit"),
+                "args": state.get("args") if hasattr(state, "get") else None,
+                "result": result,
                 "error": None,
             }
             try:
@@ -145,6 +147,8 @@ def make_platform_node(node_spec: dict, config: dict):
                                 "handler": node_meta.get("handler", tool_name),
                                 "source": node_meta.get("source", "platform_registry"),
                                 "toolkit": node_meta.get("toolkit"),
+                                "args": state.get("args") if hasattr(state, "get") else None,
+                                "result": None,
                                 "error": {
                                     "code": "platform_service_error",
                                     "message": e.message,
@@ -177,6 +181,8 @@ def make_platform_node(node_spec: dict, config: dict):
                                 "handler": node_meta.get("handler", tool_name),
                                 "source": node_meta.get("source", "platform_registry"),
                                 "toolkit": node_meta.get("toolkit"),
+                                "args": state.get("args") if hasattr(state, "get") else None,
+                                "result": None,
                                 "error": {
                                     "code": "execution_error",
                                     "message": str(e),

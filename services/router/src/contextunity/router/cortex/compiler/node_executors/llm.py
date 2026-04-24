@@ -24,7 +24,7 @@ def _get_model_registry():
     return model_registry
 
 
-def make_llm_node(node_spec: dict, config: dict):
+def make_llm_node(node_spec: dict, manifest_config: dict):
     """Create a real LangGraph node for LLM invocation.
 
     Uses model_registry.create_llm() to call a language model.
@@ -49,7 +49,9 @@ def make_llm_node(node_spec: dict, config: dict):
     # Matches SecureNode scope pattern: {node_name}/model_secret_ref
     _shield_key_name = f"{node_name}/model_secret_ref" if model_secret_ref else None
 
-    async def llm_executor(state: dict[str, Any]) -> dict[str, Any]:
+    from langchain_core.runnables.config import RunnableConfig
+
+    async def llm_executor(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
         logger.info("Executing LLM Node: %s (model: %s)", node_name, model_name)
 
         # Resolve tenant_id from ContextToken (SPOT: Token is Single Point of Truth).
@@ -87,10 +89,10 @@ def make_llm_node(node_spec: dict, config: dict):
 
         # Resolve prompt from config.
         # _resolve_prompt_refs writes prompt text to entry["config"]["{node_name}_prompt"],
-        # which arrives here wrapped as config = {"config": {"{node_name}_prompt": text, ...}}
+        # which arrives here wrapped as manifest_config = {"config": {"{node_name}_prompt": text, ...}}
         system_prompt = None
         if prompt_ref:
-            inner_config = config.get("config", config)
+            inner_config = manifest_config.get("config", manifest_config)
             system_prompt = inner_config.get(f"{node_name}_prompt")
 
         # Read input from state
@@ -154,102 +156,163 @@ def make_llm_node(node_spec: dict, config: dict):
         if not parts:
             parts.append(TextPart(text=""))
 
-        model_request = ModelRequest(
-            parts=parts,
-            system=system_prompt,
-            temperature=node_config.get("temperature"),
-            max_output_tokens=node_config.get("max_tokens"),
-        )
+        pii_masking = node_spec.get("pii_masking", False)
 
-        # Phase 1.4: Emit llm_start event
-        try:
-            dispatch_custom_event(
-                "brain_event",
-                {
-                    "event": BrainEvent(
-                        type="llm_start",
-                        node=node_name,
-                        data={"model": model_name},
-                    )
-                },
+        metadata = state.get("metadata") or {}
+        session_id = metadata.get("session_id", "")
+        if pii_masking and not session_id:
+            import uuid
+
+            session_id = f"pii-{uuid.uuid4().hex[:12]}"
+            # We don't mutate state here, PII masking will use this temporary session_id
+            # if one wasn't provided upstream
+
+        anonymize_tool = None
+        deanonymize_tool = None
+        if pii_masking:
+            from contextunity.router.modules.tools import get_tool
+
+            anonymize_tool = get_tool("anonymize_text")
+            deanonymize_tool = get_tool("deanonymize_text")
+
+        from contextunity.router.cortex.utils.pii import PiiSession
+
+        async with PiiSession(
+            sub_steps=[],
+            session_id=session_id,
+            anonymize_tool=anonymize_tool,
+            deanonymize_tool=deanonymize_tool,
+            config=config,
+        ) as pii:
+            if system_prompt:
+                system_prompt = await pii.hide(system_prompt)
+
+            anonymized_parts = []
+            for part in parts:
+                if hasattr(part, "text"):
+                    anonymized_text = await pii.hide(part.text)
+                    anonymized_parts.append(TextPart(text=anonymized_text))
+                else:
+                    anonymized_parts.append(part)
+            parts = anonymized_parts
+
+            # Rebuild prompt_text for tracing AFTER anonymization so we see what LLM sees
+            prompt_text = ""
+            if system_prompt:
+                prompt_text += f"System: {system_prompt}\n\n"
+            for p in parts:
+                if hasattr(p, "text"):
+                    prompt_text += p.text + "\n"
+
+            model_request = ModelRequest(
+                parts=parts,
+                system=system_prompt,
+                temperature=node_config.get("temperature"),
+                max_output_tokens=node_config.get("max_tokens"),
             )
-        except RuntimeError:
-            pass
 
-        try:
-            response = await llm.generate(model_request)
-        except ModelError as e:
-            # Phase 1.4: Emit llm_error event
+            # Read prompt version from metadata
+            project_config = metadata.get("project_config", {})
+            from contextunity.router.cortex.config_resolution import get_node_attr
+
+            prompt_version = get_node_attr(project_config, node_name, "prompt_version")
+            if prompt_version:
+                from contextunity.router.core.context import append_provenance
+
+                append_provenance(f"prompt:{model_name}:{prompt_version}")
+
+            # Phase 1.4: Emit llm_start event
             try:
                 dispatch_custom_event(
                     "brain_event",
                     {
                         "event": BrainEvent(
-                            type="llm_error",
+                            type="llm_start",
                             node=node_name,
-                            data={"model": model_name, "error": "model_error"},
+                            data={"model": model_name, "args": prompt_text.strip()},
                         )
                     },
                 )
             except RuntimeError:
                 pass
-            logger.exception("Node '%s' LLM invocation failed (model=%s)", node_name, model_name)
-            raise LLMExecutionError(
-                message=f"Node '{node_name}' LLM invocation failed: {e}",
-                node_name=node_name,
-                model=model_name,
-            ) from e
-        except Exception as e:
-            # Phase 1.4: Emit llm_error event
+
+            try:
+                response = await llm.generate(model_request)
+            except ModelError as e:
+                # Phase 1.4: Emit llm_error event
+                try:
+                    dispatch_custom_event(
+                        "brain_event",
+                        {
+                            "event": BrainEvent(
+                                type="llm_error",
+                                node=node_name,
+                                data={"model": model_name, "error": "model_error"},
+                            )
+                        },
+                    )
+                except RuntimeError:
+                    pass
+                logger.exception(
+                    "Node '%s' LLM invocation failed (model=%s)", node_name, model_name
+                )
+                raise LLMExecutionError(
+                    message=f"Node '{node_name}' LLM invocation failed: {e}",
+                    node_name=node_name,
+                    model=model_name,
+                ) from e
+            except Exception as e:
+                # Phase 1.4: Emit llm_error event
+                try:
+                    dispatch_custom_event(
+                        "brain_event",
+                        {
+                            "event": BrainEvent(
+                                type="llm_error",
+                                node=node_name,
+                                data={"model": model_name, "error": "unexpected_error"},
+                            )
+                        },
+                    )
+                except RuntimeError:
+                    pass
+                logger.exception("Node '%s' unexpected LLM error (model=%s)", node_name, model_name)
+                raise LLMExecutionError(
+                    message=f"Node '{node_name}' unexpected LLM error: {e}",
+                    node_name=node_name,
+                    model=model_name,
+                ) from e
+
+            # Extract text from ModelResponse
+            content = response.text
+
+            # Deanonymize before parsing
+            content = await pii.reveal(content)
+
+            # Phase 1.4: Emit llm_end event with usage data
+            usage_data: dict[str, str | int | float] = {"model": model_name, "result": content}
+            if response.usage:
+                usage_data["input_tokens"] = response.usage.input_tokens or 0
+                usage_data["output_tokens"] = response.usage.output_tokens or 0
+                usage_data["total_cost"] = response.usage.total_cost or 0.0
+            else:
+                usage_data["input_tokens"] = max(1, len(prompt_text) // 4)
+                usage_data["output_tokens"] = max(1, len(content) // 4)
+                usage_data["total_cost"] = 0.0
+                usage_data["estimated"] = True
             try:
                 dispatch_custom_event(
                     "brain_event",
                     {
                         "event": BrainEvent(
-                            type="llm_error",
+                            type="llm_end",
                             node=node_name,
-                            data={"model": model_name, "error": "unexpected_error"},
+                            data=usage_data,
                         )
                     },
                 )
             except RuntimeError:
                 pass
-            logger.exception("Node '%s' unexpected LLM error (model=%s)", node_name, model_name)
-            raise LLMExecutionError(
-                message=f"Node '{node_name}' unexpected LLM error: {e}",
-                node_name=node_name,
-                model=model_name,
-            ) from e
-
-        # Phase 1.4: Emit llm_end event with usage data
-        usage_data: dict[str, str | int | float] = {"model": model_name}
-        if response.usage:
-            usage_data["input_tokens"] = response.usage.input_tokens or 0
-            usage_data["output_tokens"] = response.usage.output_tokens or 0
-            usage_data["total_cost"] = response.usage.total_cost or 0.0
-        else:
-            # Fallback: estimate tokens from text (~4 chars/token heuristic)
-            prompt_text = " ".join(p.text for p in parts if hasattr(p, "text"))
-            usage_data["input_tokens"] = max(1, len(prompt_text) // 4)
-            usage_data["output_tokens"] = max(1, len(content) // 4)
-            usage_data["total_cost"] = 0.0
-            usage_data["estimated"] = True
-        try:
-            dispatch_custom_event(
-                "brain_event",
-                {
-                    "event": BrainEvent(
-                        type="llm_end",
-                        node=node_name,
-                        data=usage_data,
-                    )
-                },
-            )
-        except RuntimeError:
-            pass
-
-        # Extract text from ModelResponse
-        content = response.text
 
         # output_format: "json" → parse LLM output as JSON dict.
         # Data passthrough: merge upstream input with parsed LLM output.

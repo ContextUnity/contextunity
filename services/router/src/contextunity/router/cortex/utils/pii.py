@@ -157,6 +157,18 @@ class PiiSession:
                         config=self.config,
                     )
                     res.append(masked)
+                elif isinstance(item, dict) and item.get("role") == "user":
+                    content = item.get("content", "")
+                    if content:
+                        masked = await pii_anonymize(
+                            content,
+                            tool=self.anonymize_tool,
+                            session_id=self.session_id,
+                            config=self.config,
+                        )
+                        res.append({**item, "content": masked})
+                    else:
+                        res.append(item)
                 else:
                     res.append(item)
             return res

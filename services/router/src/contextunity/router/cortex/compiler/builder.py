@@ -18,6 +18,7 @@ import operator
 from typing import Annotated, Any, TypedDict
 
 from contextunity.core.exceptions import GraphBuilderError
+from langchain_core.runnables.config import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 
 from contextunity.router.cortex.compiler.node_executors.llm import make_llm_node
@@ -102,6 +103,7 @@ class CustomGraphState(TypedDict):
     """
 
     tenant_id: str
+    metadata: dict[str, Any]
     messages: Annotated[list[Any], operator.add]
     intermediate_results: Annotated[dict[str, Any], _merge_dicts]
     final_output: dict[str, Any]
@@ -337,13 +339,77 @@ def build_custom_graph(
                 execute_tools.append(binding_name)
 
         if type_ == "llm":
-            node_func = make_secure_node(
-                name,
-                make_llm_node(resolved_node_spec, config),
-                pii_masking=pii,
-                model_secret_ref=model_ref,
-                execute_tools=execute_tools or None,
-            )
+            # Check if this node uses parallel sub-prompts (visualizer pattern).
+            # The SDK resolves prompt_variants_ref → config["{node_name}_sub_prompts"]
+            # at registration time.  When present, we route to the dedicated
+            # make_visualizer_node() factory which runs concurrent LLM calls for
+            # report/table/chart instead of a single-call make_llm_node().
+            inner_config = config.get("config", config)
+            sub_prompts = inner_config.get(f"{name}_sub_prompts")
+            single_prompt = inner_config.get(f"{name}_prompt")
+
+            if sub_prompts and isinstance(sub_prompts, dict):
+                from contextunity.router.cortex.compiler.platform_tools.visualize import (
+                    make_visualizer_node,
+                )
+
+                # Resolve PII tools if pii_masking is enabled
+                anonymize_tool = None
+                deanonymize_tool = None
+                if pii:
+                    from contextunity.router.modules.tools import get_tool
+
+                    anonymize_tool = get_tool("anonymize_text")
+                    deanonymize_tool = get_tool("deanonymize_text")
+
+                # Resolve Shield key path
+                _shield_key = f"{name}/model_secret_ref" if model_ref else None
+
+                _raw_viz = make_visualizer_node(
+                    visualizer_prompt=single_prompt,
+                    visualizer_sub_prompts=sub_prompts,
+                    default_model_key=resolved_model,
+                    shield_key_name=_shield_key,
+                    pii_masking=pii,
+                    anonymize_tool=anonymize_tool,
+                    deanonymize_tool=deanonymize_tool,
+                )
+
+                # Wrap in a type-neutral adapter.  make_visualizer_node returns
+                # a closure typed SqlAnalyticsState → SqlAnalyticsStateUpdate.
+                # LangGraph reads those annotations and tries to register
+                # 'messages' with add_messages reducer — conflicting with
+                # CustomGraphState's operator.add.  Plain dict annotations
+                # avoid the channel collision.
+                def _make_viz_wrapper(_inner_fn):
+                    async def viz_node(
+                        state: dict[str, Any], config: RunnableConfig
+                    ) -> dict[str, Any]:
+                        return await _inner_fn(state, config)
+
+                    return viz_node
+
+                viz_node = _make_viz_wrapper(_raw_viz)
+                node_func = make_secure_node(
+                    name,
+                    viz_node,
+                    pii_masking=pii,
+                    model_secret_ref=model_ref,
+                    execute_tools=execute_tools or None,
+                )
+                logger.info(
+                    "Node '%s': using visualizer parallel mode (sub-prompts: %s)",
+                    name,
+                    list(sub_prompts.keys()),
+                )
+            else:
+                node_func = make_secure_node(
+                    name,
+                    make_llm_node(resolved_node_spec, config),
+                    pii_masking=pii,
+                    model_secret_ref=model_ref,
+                    execute_tools=execute_tools or None,
+                )
             graph.add_node(name, node_func)
         elif type_ in ("tool", "federated", "platform"):
             if binding_kind == "platform":

@@ -218,13 +218,14 @@ def make_secure_node(
             # Record node execution step (flat string, not full token tuple)
             append_provenance(f"node:{node_name}")
 
-            # Only record infrastructural ACTIONS actually taken (fetching a specific LLM secret).
-            # We do NOT record zero: scopes here, because the provenance will naturally
-            # capture the internal zero_tool:anonymize_text:execute when the node actually runs it.
+            # Record infrastructural actions: Shield secret fetches and PII masking.
+            # Individual zero_tool:* calls are suppressed in SecureTool provenance
+            # to avoid N duplicate entries per node — one marker here is sufficient.
             for req in required_scopes:
                 if req.startswith("shield:secrets:read:") and req.count(":") >= 3:
-                    # Log the specific secret path accessed
                     append_provenance(req)
+                elif req == "zero:anonymize":
+                    append_provenance("zero:pii_applied")
 
             # Prompt integrity: verify signature before execution
             _check_prompt_integrity(state)
@@ -260,13 +261,12 @@ def make_secure_node(
         # Record node execution step (flat string, not full token tuple)
         append_provenance(f"node:{node_name}")
 
-        # Only record infrastructural ACTIONS actually taken (fetching a specific LLM secret).
-        # We do NOT record zero: scopes here, because the provenance will naturally
-        # capture the internal zero_tool:anonymize_text:execute when the node actually runs it.
+        # Record infrastructural actions: Shield secret fetches and PII masking.
         for req in required_scopes:
             if req.startswith("shield:secrets:read:") and req.count(":") >= 3:
-                # Log the specific secret path accessed
                 append_provenance(req)
+            elif req == "zero:anonymize":
+                append_provenance("zero:pii_applied")
 
         # Prompt integrity: verify signature before execution
         _check_prompt_integrity(state)

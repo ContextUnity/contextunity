@@ -137,9 +137,9 @@ class AgentExecutionMixin:
                 any_pii = False
                 project_cfg = metadata.get("project_config", {})
                 if isinstance(project_cfg, dict):
-                    nodes = project_cfg.get("nodes", {})
-                    if isinstance(nodes, dict):
-                        for n_cfg in nodes.values():
+                    nodes = project_cfg.get("nodes", [])
+                    if isinstance(nodes, list):
+                        for n_cfg in nodes:
                             if isinstance(n_cfg, dict) and n_cfg.get("pii_masking"):
                                 any_pii = True
                                 break
@@ -356,9 +356,9 @@ class AgentExecutionMixin:
                 any_pii = False
                 project_cfg = metadata.get("project_config", {})
                 if isinstance(project_cfg, dict):
-                    nodes = project_cfg.get("nodes", {})
-                    if isinstance(nodes, dict):
-                        for n_cfg in nodes.values():
+                    nodes = project_cfg.get("nodes", [])
+                    if isinstance(nodes, list):
+                        for n_cfg in nodes:
                             if isinstance(n_cfg, dict) and n_cfg.get("pii_masking"):
                                 any_pii = True
                                 break

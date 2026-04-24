@@ -404,6 +404,17 @@ class RegistrationMixin:
             self._project_configs[project_id]["policy"] = bundle.get("policy", {})
             self._project_configs[project_id]["tools"] = bundle.get("tools", [])
 
+            # Persist nodes array (with prompt_version hashes computed during
+            # bootstrap) so runtime config resolution works.  For multi-graph
+            # manifests, merge nodes from all graph entries — node names are
+            # unique per-project by manifest schema contract.
+            all_nodes = []
+            for _gk, raw_entry in graph_map.items():
+                entry_nodes = raw_entry.get("nodes") or []
+                all_nodes.extend(entry_nodes)
+            if all_nodes:
+                self._project_configs[project_id]["nodes"] = all_nodes
+
             graph_name = registered_graph_map.get("default", "")
 
         else:

@@ -153,6 +153,9 @@ def run_stream_loop(
                 session,
             )
             delay = RECONNECT_DELAY_MIN
+            # Graceful end — reconnect immediately without sleeping.
+            # The stream closed due to idle timeout, not an error.
+            continue
         except Exception as e:
             reason = format_grpc_error(e)
             logger.warning(

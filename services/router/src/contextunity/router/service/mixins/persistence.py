@@ -217,6 +217,14 @@ class PersistenceMixin:
                         self._project_configs[project_id]["policy"] = payload.get("policy", {})
                         self._project_configs[project_id]["tools"] = sorted(registered_tools)
 
+                        # Persist nodes (with prompt_version hashes) for runtime resolution
+                        all_nodes = []
+                        for _gk, raw_entry in graph_map.items():
+                            entry_nodes = raw_entry.get("nodes") or []
+                            all_nodes.extend(entry_nodes)
+                        if all_nodes:
+                            self._project_configs[project_id]["nodes"] = all_nodes
+
                     self._project_tools[project_id] = sorted(registered_tools)
 
                     logger.info(

@@ -25,6 +25,28 @@ logger = get_contextunit_logger(__name__)
 # Maximum allowed timeout for federated tools (seconds)
 _MAX_FEDERATED_TIMEOUT: int = 300
 
+# Connection retry: attempt a few times with delays before reporting failure.
+_CONN_RETRY_ATTEMPTS: int = 3
+_CONN_RETRY_DELAYS: tuple[float, ...] = (2.0, 4.0, 6.0)
+
+# Error messages that indicate a stream/connection-level failure
+# (as opposed to a data-level error like "invalid SQL syntax")
+_CONNECTION_ERROR_PATTERNS = (
+    "connection is closed",
+    "stream disconnected",
+    "stream not available",
+    "no active stream",
+    "connection reset",
+    "connection refused",
+    "broken pipe",
+)
+
+
+def _is_connection_error(error_msg: str) -> bool:
+    """Check if an error message indicates a connection-level failure."""
+    lower = error_msg.lower()
+    return any(p in lower for p in _CONNECTION_ERROR_PATTERNS)
+
 
 def _get_stream_executor_manager():
     """Lazy import to avoid circular dependencies at module level."""
@@ -126,14 +148,55 @@ def make_federated_node(node_spec: dict, config: dict):
 
         started_at = time.perf_counter()
         try:
-            result = await asyncio.wait_for(
-                manager.execute(
-                    project_id=project_id,
-                    tool_name=tool_name,
-                    args=final_args,
-                ),
-                timeout=timeout,
-            )
+            # Retry loop for connection-level errors.
+            # The project SDK reports stream failures (e.g. "the connection is closed")
+            # as {action: "error", error: "..."} which manager.resolve_result() delivers
+            # as a normal result dict.  Without retries the error silently flows into
+            # final_output, the verifier marks valid=false, and the graph loops forever.
+            last_conn_error = ""
+            for attempt in range(_CONN_RETRY_ATTEMPTS):
+                result = await asyncio.wait_for(
+                    manager.execute(
+                        project_id=project_id,
+                        tool_name=tool_name,
+                        args=final_args,
+                    ),
+                    timeout=timeout,
+                )
+
+                if isinstance(result, dict) and "error" in result and not result.get("rows"):
+                    error_msg = str(result["error"])
+                    if _is_connection_error(error_msg):
+                        last_conn_error = error_msg
+                        delay = _CONN_RETRY_DELAYS[min(attempt, len(_CONN_RETRY_DELAYS) - 1)]
+                        logger.warning(
+                            "Federated %s: connection error (attempt %d/%d): %s — "
+                            "retrying in %.0fs",
+                            node_name,
+                            attempt + 1,
+                            _CONN_RETRY_ATTEMPTS,
+                            error_msg,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+
+                # Success or non-connection error — break out
+                last_conn_error = ""
+                break
+            else:
+                # All retry attempts exhausted
+                raise PlatformServiceError(
+                    message=(
+                        f"Database connection unavailable. "
+                        f"Tool '{tool_binding}' failed after "
+                        f"{_CONN_RETRY_ATTEMPTS} attempts: {last_conn_error}. "
+                        f"Please check the project connection and retry."
+                    ),
+                    node_name=node_name,
+                    tool_binding=tool_binding,
+                )
+
             duration_ms = int((time.perf_counter() - started_at) * 1000)
             event_payload = {
                 "status": "ok",
@@ -143,6 +206,8 @@ def make_federated_node(node_spec: dict, config: dict):
                 "handler": node_meta.get("handler", tool_name),
                 "source": node_meta.get("source", "registry"),
                 "toolkit": node_meta.get("toolkit"),
+                "args": state.get("args") if hasattr(state, "get") else None,
+                "result": result,
                 "error": None,
             }
             try:
@@ -169,6 +234,8 @@ def make_federated_node(node_spec: dict, config: dict):
                                 "handler": node_meta.get("handler", tool_name),
                                 "source": node_meta.get("source", "registry"),
                                 "toolkit": node_meta.get("toolkit"),
+                                "args": state.get("args") if hasattr(state, "get") else None,
+                                "result": None,
                                 "error": {
                                     "code": "timeout",
                                     "message": f"Federated tool timed out after {timeout}s",
@@ -206,6 +273,8 @@ def make_federated_node(node_spec: dict, config: dict):
                                 "handler": node_meta.get("handler", tool_name),
                                 "source": node_meta.get("source", "registry"),
                                 "toolkit": node_meta.get("toolkit"),
+                                "args": state.get("args") if hasattr(state, "get") else None,
+                                "result": None,
                                 "error": {
                                     "code": "timeout",
                                     "message": "Federated tool timeout",
@@ -235,6 +304,8 @@ def make_federated_node(node_spec: dict, config: dict):
                                 "handler": node_meta.get("handler", tool_name),
                                 "source": node_meta.get("source", "registry"),
                                 "toolkit": node_meta.get("toolkit"),
+                                "args": state.get("args") if hasattr(state, "get") else None,
+                                "result": None,
                                 "error": {
                                     "code": "platform_service_error",
                                     "message": e.message,
@@ -266,6 +337,8 @@ def make_federated_node(node_spec: dict, config: dict):
                                 "handler": node_meta.get("handler", tool_name),
                                 "source": node_meta.get("source", "registry"),
                                 "toolkit": node_meta.get("toolkit"),
+                                "args": state.get("args") if hasattr(state, "get") else None,
+                                "result": None,
                                 "error": {
                                     "code": "execution_error",
                                     "message": str(e),

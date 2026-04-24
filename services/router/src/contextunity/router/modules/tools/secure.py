@@ -262,8 +262,11 @@ class SecureTool(BaseTool):
             except Exception as e:
                 logger.warning("Failed to attenuate token for tool '%s': %s", self.name, e)
 
-        # Record tool execution step (flat string for accumulator)
-        append_provenance(f"{prefix}:{self.name}:{mode}")
+        # Record tool execution step (flat string for accumulator).
+        # Skip zero_tool:* — PII tools are internal infrastructure; the node-level
+        # "zero:pii_applied" marker (from make_secure_node) provides one clean indicator.
+        if prefix != "zero_tool":
+            append_provenance(f"{prefix}:{self.name}:{mode}")
 
         return secure_kwargs, token_ref
 

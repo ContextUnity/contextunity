@@ -21,6 +21,9 @@ BrainEventType = Literal[
     "tool_end",
     "tool_error",
     "tool_result",
+    "llm_start",
+    "llm_end",
+    "llm_error",
     "error",
 ]
 
