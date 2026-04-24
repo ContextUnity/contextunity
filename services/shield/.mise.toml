@@ -42,8 +42,8 @@ description = "Start Shield gRPC service (port 50054)"
 run = "uv run contextshield serve"
 
 [tasks.dev]
-description = "Start Shield gRPC service in development mode"
-run = "uv run contextshield serve"
+description = "Start Shield gRPC service in development mode with autoreload"
+run = "uv run watchfiles --filter python 'uv run contextshield serve' src/"
 
 # =============================================================================
 # Security CLI (contextctl -> contextshield)

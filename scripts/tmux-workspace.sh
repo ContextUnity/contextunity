@@ -46,11 +46,13 @@ if ! tmux has-session -t CU-DEV 2>/dev/null; then
                 tmux new-window -t CU-DEV -n "$dir" -c "$PWD/$dir"
             fi
             
-            # Check if mise task exists for this directory name
-            if (cd "$dir" && mise tasks | grep -q "^$dir "); then
+            # Check if dev task exists for this directory, else fallback to dir name
+            if (cd "$dir" && mise tasks | grep -q "^dev "); then
+                tmux send-keys -t CU-DEV:"$dir" "mise run dev" C-m
+            elif (cd "$dir" && mise tasks | grep -q "^$dir "); then
                 tmux send-keys -t CU-DEV:"$dir" "mise run $dir" C-m
             else
-                echo "No specific mise task '$dir' found for $dir"
+                echo "No dev or specific mise task '$dir' found for $dir"
             fi
         done
     else

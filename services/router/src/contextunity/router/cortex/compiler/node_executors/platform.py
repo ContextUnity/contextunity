@@ -89,7 +89,7 @@ def make_platform_node(node_spec: dict, config: dict):
     async def platform_executor(state: dict[str, Any]) -> dict[str, Any]:
         registry = _get_platform_registry()
 
-        logger.info("Executing Platform Node: %s -> %s", node_name, tool_binding)
+        logger.debug("Executing Platform Node: %s -> %s", node_name, tool_binding)
 
         # 1. Lookup tool in registry (raises PlatformServiceError if unknown)
         registration = registry.get(tool_name)

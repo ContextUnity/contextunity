@@ -98,7 +98,7 @@ class StreamExecutorManager:
         if not project_ids:
             return
 
-        logger.info("Draining %s active stream(s): %s", len(project_ids), project_ids)
+        logger.debug("Draining %s active stream(s): %s", len(project_ids), project_ids)
         for project_id in project_ids:
             executor = self._executors.get(project_id)
             if executor:

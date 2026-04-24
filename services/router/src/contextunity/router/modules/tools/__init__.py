@@ -111,7 +111,7 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
             source_type="procedural",
             metadata=metadata,
         )
-        logger.info("Indexed tool %s in Brain Procedural Memory (id: %s)", tool_name, item_id)
+        logger.debug("Indexed tool %s in Brain Procedural Memory (id: %s)", tool_name, item_id)
 
     except Exception as e:
         logger.warning("Failed to index tool %s in Brain: %s", tool_instance.name, e, exc_info=True)
@@ -146,7 +146,7 @@ def register_tool(
             scope=scope,
             tenant=tenant,
         )
-        logger.info(
+        logger.debug(
             "Auto-wrapped tool '%s' → SecureTool (permission=%s, tenant=%s)",
             tool_instance.name,
             tool_instance.required_permission,
@@ -170,12 +170,34 @@ def register_tool(
                 f"by tenant '{existing_tenant or 'global'}'. Cannot overwrite from "
                 f"tenant '{new_tenant or 'global'}'."
             )
-        logger.info("Tool '%s' already registered by same tenant, overwriting", name)
+        logger.debug("Tool '%s' already registered by same tenant, overwriting", name)
     _tool_registry[name] = tool_instance
     logger.debug("Registered tool: %s", name)
 
     # Index tool in Brain Procedural Memory (async, non-blocking)
     _index_tool_in_brain(tool_instance)
+
+
+_privacy_tools_loaded = False
+
+
+def ensure_privacy_tools() -> None:
+    """Ensure contextunity.zero privacy tools are registered.
+
+    Idempotent — safe to call from any code path that needs PII tools.
+    The compiled graph path calls this when pii_masking=True, since
+    discover_all_tools() is only invoked by the dispatcher agent.
+    """
+    global _privacy_tools_loaded
+    if _privacy_tools_loaded:
+        return
+    try:
+        from contextunity.router.modules.tools import privacy_tools  # noqa: F401
+
+        logger.debug("Privacy tools registered (ensure_privacy_tools)")
+    except ImportError:
+        logger.warning("contextunity.zero not available — PII masking will be skipped")
+    _privacy_tools_loaded = True
 
 
 def discover_all_tools() -> list[SecureTool]:
@@ -282,14 +304,8 @@ def discover_all_tools() -> list[SecureTool]:
     except ImportError as e:
         logger.debug("Could not import SQL tools: %s", e)
 
-    # Discover contextunity.zero privacy tools (optional — requires contextunity.zero package)
-    try:
-        from contextunity.router.modules.tools import privacy_tools  # noqa: F401
-
-        # Tools are auto-registered when module is imported
-        logger.debug("contextunity.zero privacy tools loaded")
-    except ImportError:
-        logger.debug("contextunity.zero not installed — privacy tools unavailable")
+    # Discover contextunity.zero privacy tools (reuses ensure_privacy_tools for idempotency)
+    ensure_privacy_tools()
 
     # Discover contextunity.shield security tools (optional — requires contextunity.shield package)
     try:
@@ -392,6 +408,7 @@ __all__ = [
     "register_tool",
     "deregister_tool",
     "discover_all_tools",
+    "ensure_privacy_tools",
     "get_tool",
     "list_tools",
     "SecureTool",

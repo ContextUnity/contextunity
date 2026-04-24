@@ -27,7 +27,7 @@ _MAX_FEDERATED_TIMEOUT: int = 300
 
 # Connection retry: attempt a few times with delays before reporting failure.
 _CONN_RETRY_ATTEMPTS: int = 3
-_CONN_RETRY_DELAYS: tuple[float, ...] = (2.0, 4.0, 6.0)
+_CONN_RETRY_DELAYS: tuple[float, ...] = (3.0, 5.0, 8.0)
 
 # Error messages that indicate a stream/connection-level failure
 # (as opposed to a data-level error like "invalid SQL syntax")
@@ -88,7 +88,7 @@ def make_federated_node(node_spec: dict, config: dict):
     state_output_key = node_config.get("state_output_key", "final_output")
 
     async def federated_executor(state: dict[str, Any]) -> dict[str, Any]:
-        logger.info(
+        logger.debug(
             "Executing Federated Node: %s -> %s (timeout: %ds)",
             node_name,
             tool_binding,
@@ -149,43 +149,44 @@ def make_federated_node(node_spec: dict, config: dict):
         started_at = time.perf_counter()
         try:
             # Retry loop for connection-level errors.
-            # The project SDK reports stream failures (e.g. "the connection is closed")
-            # as {action: "error", error: "..."} which manager.resolve_result() delivers
-            # as a normal result dict.  Without retries the error silently flows into
-            # final_output, the verifier marks valid=false, and the graph loops forever.
+            # Two failure modes, unified into one path:
+            #   1. Exception: stream not registered yet (project reconnecting)
+            #   2. Dict result: SDK reports "{error: 'connection is closed'}"
             last_conn_error = ""
             for attempt in range(_CONN_RETRY_ATTEMPTS):
-                result = await asyncio.wait_for(
-                    manager.execute(
-                        project_id=project_id,
-                        tool_name=tool_name,
-                        args=final_args,
-                    ),
-                    timeout=timeout,
+                conn_error = ""
+                try:
+                    result = await asyncio.wait_for(
+                        manager.execute(
+                            project_id=project_id,
+                            tool_name=tool_name,
+                            args=final_args,
+                        ),
+                        timeout=timeout,
+                    )
+                    # Check for connection-level error in result dict
+                    if isinstance(result, dict) and "error" in result and not result.get("rows"):
+                        msg = str(result["error"])
+                        if _is_connection_error(msg):
+                            conn_error = msg
+                except (ConnectionError, PermissionError) as exc:
+                    conn_error = str(exc)
+
+                if not conn_error:
+                    break
+
+                last_conn_error = conn_error
+                delay = _CONN_RETRY_DELAYS[min(attempt, len(_CONN_RETRY_DELAYS) - 1)]
+                logger.warning(
+                    "Federated %s: connection error (attempt %d/%d): %s — retrying in %.0fs",
+                    node_name,
+                    attempt + 1,
+                    _CONN_RETRY_ATTEMPTS,
+                    conn_error,
+                    delay,
                 )
-
-                if isinstance(result, dict) and "error" in result and not result.get("rows"):
-                    error_msg = str(result["error"])
-                    if _is_connection_error(error_msg):
-                        last_conn_error = error_msg
-                        delay = _CONN_RETRY_DELAYS[min(attempt, len(_CONN_RETRY_DELAYS) - 1)]
-                        logger.warning(
-                            "Federated %s: connection error (attempt %d/%d): %s — "
-                            "retrying in %.0fs",
-                            node_name,
-                            attempt + 1,
-                            _CONN_RETRY_ATTEMPTS,
-                            error_msg,
-                            delay,
-                        )
-                        await asyncio.sleep(delay)
-                        continue
-
-                # Success or non-connection error — break out
-                last_conn_error = ""
-                break
+                await asyncio.sleep(delay)
             else:
-                # All retry attempts exhausted
                 raise PlatformServiceError(
                     message=(
                         f"Database connection unavailable. "

@@ -114,13 +114,6 @@ def make_visualizer_node(
         and "report" in visualizer_sub_prompts
     )
 
-    if use_parallel:
-        logger.info(
-            "Visualizer: parallel mode (sub-prompts: %s)", list(visualizer_sub_prompts.keys())
-        )
-    else:
-        logger.info("Visualizer: single-call mode")
-
     async def visualizer_node(
         state: SqlAnalyticsState, config: RunnableConfig
     ) -> SqlAnalyticsStateUpdate:

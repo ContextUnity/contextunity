@@ -52,7 +52,7 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
     from langchain_core.runnables.config import RunnableConfig
 
     async def llm_executor(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
-        logger.info("Executing LLM Node: %s (model: %s)", node_name, model_name)
+        logger.debug("Executing LLM Node: %s (model: %s)", node_name, model_name)
 
         # Resolve tenant_id from ContextToken (SPOT: Token is Single Point of Truth).
         # SecureNode has already attenuated the token with exact Shield scopes,
@@ -164,16 +164,29 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
             import uuid
 
             session_id = f"pii-{uuid.uuid4().hex[:12]}"
-            # We don't mutate state here, PII masking will use this temporary session_id
-            # if one wasn't provided upstream
 
         anonymize_tool = None
         deanonymize_tool = None
         if pii_masking:
-            from contextunity.router.modules.tools import get_tool
+            from contextunity.router.modules.tools import ensure_privacy_tools, get_tool
 
+            ensure_privacy_tools()
             anonymize_tool = get_tool("anonymize_text")
             deanonymize_tool = get_tool("deanonymize_text")
+            if not anonymize_tool or not deanonymize_tool:
+                logger.warning(
+                    "LLM_NODE %s: pii_masking=True but tools unavailable "
+                    "(anonymize=%s, deanonymize=%s)",
+                    node_name,
+                    anonymize_tool,
+                    deanonymize_tool,
+                )
+            else:
+                logger.info(
+                    "LLM_NODE %s: PII tools resolved (session=%s)",
+                    node_name,
+                    session_id[:16],
+                )
 
         from contextunity.router.cortex.utils.pii import PiiSession
 
@@ -210,16 +223,6 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
                 temperature=node_config.get("temperature"),
                 max_output_tokens=node_config.get("max_tokens"),
             )
-
-            # Read prompt version from metadata
-            project_config = metadata.get("project_config", {})
-            from contextunity.router.cortex.config_resolution import get_node_attr
-
-            prompt_version = get_node_attr(project_config, node_name, "prompt_version")
-            if prompt_version:
-                from contextunity.router.core.context import append_provenance
-
-                append_provenance(f"prompt:{model_name}:{prompt_version}")
 
             # Phase 1.4: Emit llm_start event
             try:

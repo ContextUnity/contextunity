@@ -42,7 +42,7 @@ def build_dispatcher_graph() -> StateGraph:
 
     tools = discover_all_tools()
     tool_names = [t.name for t in tools] if tools else []
-    logger.info("Building dispatcher graph with %d tools", len(tools))
+    logger.debug("Building dispatcher graph with %d tools", len(tools))
 
     tool_node = ToolNode(tools) if tools else None
 

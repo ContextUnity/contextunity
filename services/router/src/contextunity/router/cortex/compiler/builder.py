@@ -240,7 +240,7 @@ def build_custom_graph(
     # automatically by StreamAgent at the end of the execution via BrainClient.log_trace.
     # nodes, edges = inject_trace_node(nodes, edges, config)
 
-    logger.info("🔧 Compiling Dynamic Local Graph (%d nodes)...", len(nodes))
+    logger.debug("🔧 Compiling Dynamic Local Graph (%d nodes)...", len(nodes))
     graph = StateGraph(CustomGraphState)
 
     # ── Config resolution imports ──
@@ -357,8 +357,12 @@ def build_custom_graph(
                 anonymize_tool = None
                 deanonymize_tool = None
                 if pii:
-                    from contextunity.router.modules.tools import get_tool
+                    from contextunity.router.modules.tools import (
+                        ensure_privacy_tools,
+                        get_tool,
+                    )
 
+                    ensure_privacy_tools()
                     anonymize_tool = get_tool("anonymize_text")
                     deanonymize_tool = get_tool("deanonymize_text")
 
@@ -397,7 +401,7 @@ def build_custom_graph(
                     model_secret_ref=model_ref,
                     execute_tools=execute_tools or None,
                 )
-                logger.info(
+                logger.debug(
                     "Node '%s': using visualizer parallel mode (sub-prompts: %s)",
                     name,
                     list(sub_prompts.keys()),

@@ -233,7 +233,7 @@ def bind_server_port(
         instance_name: Optional instance identifier for log messages.
     """
     # Log security posture (security is always enabled fundamentally)
-    logger.info("Security: always-on")
+    logger.debug("Security: always-on")
 
     # Bind TLS or insecure
     tls_creds = create_server_credentials()
@@ -326,11 +326,11 @@ async def start_grpc_server(
             if peers:
                 peer_list = ", ".join(f"{p.service}={p.endpoint}" for p in peers if p.service != service_type)
                 if peer_list:
-                    logger.info("Service mesh: %s", peer_list)
+                    logger.debug("Service mesh: %s", peer_list)
                 else:
-                    logger.info("Service mesh: no other services registered yet")
+                    logger.debug("Service mesh: no other services registered yet")
             else:
-                logger.info("Service mesh: Redis reachable, no peers yet (normal on first start)")
+                logger.debug("Service mesh: Redis reachable, no peers yet (normal on first start)")
     except Exception:
         pass  # Don't fail startup over discovery logging
 

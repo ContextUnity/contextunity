@@ -99,7 +99,7 @@ class OpenAILLM(BaseModel):
             if hasattr(part, "text"):
                 input_text += "\n" + part.text
 
-        logger.info("OpenAI Responses API request with web_search (model=%s)", self._model_name)
+        logger.debug("OpenAI Responses API request with web_search (model=%s)", self._model_name)
 
         try:
             response = await self._openai_client.responses.create(
@@ -130,7 +130,7 @@ class OpenAILLM(BaseModel):
                         text = content.text
                         break
 
-        logger.info("OpenAI Responses API returned %s chars", len(text))
+        logger.debug("OpenAI Responses API returned %s chars", len(text))
 
         # Extract usage if available
         usage = None

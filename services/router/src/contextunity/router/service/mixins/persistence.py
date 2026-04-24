@@ -148,7 +148,7 @@ class PersistenceMixin:
                 keys.append(key)
 
             if not keys:
-                logger.info("No persisted registrations found in Redis")
+                logger.debug("No persisted registrations found in Redis")
                 return
 
             logger.info("Restoring %d project registration(s) from Redis...", len(keys))
@@ -227,7 +227,7 @@ class PersistenceMixin:
 
                     self._project_tools[project_id] = sorted(registered_tools)
 
-                    logger.info(
+                    logger.debug(
                         "Restored project '%s': %d tools, graph=%s",
                         project_id,
                         len(self._project_tools[project_id]),
