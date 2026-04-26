@@ -213,5 +213,13 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
 
     register_zero_tools(registry)
 
+    # ── Ingest / file download tools ────────────────────────────────
+    # router_file_download — generic HTTP file download for LangGraph agents
+    from contextunity.router.cortex.compiler.platform_tools.ingest import (
+        register_ingest_tools,
+    )
+
+    register_ingest_tools(registry)
+
 
 __all__ = ["register_all_platform_tools"]

@@ -55,3 +55,87 @@ Priority: medium
 Status: open
 Description: `path` parameter in `GetSecret` is not validated for path traversal characters (`../`). Backend uses parameterized SQL so exploitation is unlikely, but defense-in-depth requires input sanitization.
 Suggested fix: Validate path format: `re.fullmatch(r'[a-zA-Z0-9/_.-]+', path)` and reject `..` sequences.
+
+## Tech Debt: Fetcher extraction from Commerce (Phase 2)
+Date discovered: 2026-04-24
+Location: extensions/commerce/src/contextunity/commerce/harvester/fetchers/
+Priority: low
+Status: open (deferred — no second consumer)
+Description: 6 fetcher types (HTTP, IMAP, BasicAuth, ApiKey, FormLogin, CookieSession) are project-agnostic data acquisition infrastructure but live inside Commerce's harvester package. They work fine in Commerce for now. A standalone `router_file_download` platform tool was added to Router for LangGraph agent use. If other services need fetcher functionality, consider creating a shared base in Commerce that can be imported. Core MUST NOT contain file download logic — Core is kernel only (gRPC, types, tokens).
+Suggested fix: Keep fetchers in Commerce. Router has its own standalone tool. Only extract to a shared lib if 3+ consumers emerge.
+
+## Tech Debt: Harvest management command mixed concerns
+Date discovered: 2026-04-24
+Location: extensions/commerce/src/contextunity/commerce/harvester/management/commands/harvest.py
+Priority: medium
+Status: open
+Description: The harvest management command mixes orchestration logic (fetch+transform loop), legacy adapter code, and raw SQL upserts in a single ~500-line file. Should be split into orchestration (stays in management command) vs persistence (dedicated `persistence.py` service module).
+Suggested fix: Extract DB upsert logic to `harvester/persistence.py`, keep the management command as thin orchestration only.
+
+## Tech Debt: Hardcoded absolute path in admin/sync.py
+Date discovered: 2026-04-25
+Location: extensions/commerce/src/contextunity/commerce/harvester/admin/sync.py:20
+Priority: high
+Status: open
+Description: `sys.path.append("/home/oleksii/Projects/cu-projects/traverse")` — hardcoded absolute path to a developer's local machine. Platform Boundary violation + portability issue.
+Suggested fix: Remove sys.path manipulation entirely; use Django's installed apps or PYTHONPATH env var.
+
+## Tech Debt: Standard logging instead of get_context_unit_logger
+Date discovered: 2026-04-25
+Location: extensions/commerce/src/contextunity/commerce/harvester/ (all modules)
+Priority: low
+Status: open
+Description: All harvester modules use `logging.getLogger(__name__)` instead of `get_context_unit_logger`. This prevents trace_id propagation and safe_log_value redaction.
+Suggested fix: Migrate to `get_context_unit_logger` once the harvester is fully integrated with the ContextUnit runtime. Low priority — harvester runs as management command, not as a gRPC service.
+
+## Tech Debt: Pre-existing supplier name leaks in management command docstrings
+Date discovered: 2026-04-25
+Location: extensions/commerce/src/contextunity/commerce/harvester/management/commands/harvest.py:8, normalize.py:9, sync_images.py:18
+Priority: low
+Status: open
+Description: Docstrings reference specific project paths (`/path/to/traverse`) and supplier codes (`abris`, `gorgany`). The supplier codes as format examples are borderline acceptable, but project names should use generic placeholders.
+Suggested fix: Replace `/path/to/traverse` with `/path/to/project` in Usage docstrings.
+
+## Tech Debt: Currency-specific column names (price_retail_uah, price_sale_uah)
+Date discovered: 2026-04-25
+Location: extensions/commerce/src/contextunity/commerce/harvester/models/products.py:24-25, normalizer.py:87, product_save.py:107-108
+Priority: medium
+Status: open
+Description: `DealerProduct` has `price_retail_uah` and `price_sale_uah` DB columns — the `_uah` suffix bakes Ukrainian Hryvnia into the schema. Functionally the columns hold "display-currency retail/sale price" regardless of project currency, but the naming is misleading for non-UAH deployments.
+Suggested fix: Rename to `price_retail` / `price_sale` via migration + add an explicit `display_currency` field. Low urgency — the field is a generic decimal, no UAH-specific logic depends on the name. Requires coordinated migration across admin, normalizer, product_save, and tests.
+
+## Feature: Commerce Currency Architecture & FX Conversion
+Date discovered: 2026-04-25
+Location: extensions/commerce (harvester + PIM)
+Priority: high (next after stock migration)
+Status: open
+Description: |
+  The harvester pipeline has no universal FX conversion. Suppliers send prices in USD/EUR/UAH
+  and the system either stores them raw or relies on per-supplier hardcoded fx_rates in TOML.
+  The `price_retail_uah` / `price_sale_uah` columns assume a single display currency.
+
+  **Scope — three layers:**
+  1. **Commerce Currency Model**: A `Currency` table (code, symbol, is_default, rate, updated_at).
+     Evaluate Oscar's `oscar.apps.partner.models.StockRecord` currency field and
+     `django-oscar-currency` / `django-money` for reuse vs. custom.
+  2. **FX Conversion in Pipeline**: Generic transformer should auto-convert source currency
+     to the project's default display currency using rates from the Currency table.
+     Item-level `currencyId` (XML) or embedded-in-value currency (XLS "23,1 EUR") should
+     resolve automatically without per-supplier fx_rates config.
+  3. **price_retail / price_sale Refactoring**: Remove `_uah` suffix (see item above),
+     add `display_currency` FK to Currency. Prices always stored in display currency;
+     original source price/currency preserved in `params` JSONB.
+
+  **Design requirements:**
+  - Elegant, platform-level solution — not per-project hacks.
+  - Rate source: manual admin entry initially, with a hook for automated rate feeds later.
+  - Oscar integration: check if `oscar.core.prices.Price` or partner `StockRecord.price_currency`
+    can be leveraged for the storefront side.
+  - Multi-currency display: PIM should show prices in display currency with source currency reference.
+Suggested fix: |
+  1. Add `harvester_currency` model (code, name, symbol, rate_to_default, is_default, updated_at).
+  2. Add `Currency` admin with manual rate editing.
+  3. Refactor `normalizer.py` and `product_save.py` to resolve currency from Currency table.
+  4. Update generic transformers (tabular + XML) to auto-convert using Currency rates.
+  5. Rename `price_retail_uah` → `price_retail`, add `display_currency` FK.
+  6. Evaluate Oscar's `django-oscar-currency` for storefront-side unification.
