@@ -22,7 +22,6 @@ Uses stdlib urllib only — zero external dependencies.
 from __future__ import annotations
 
 import base64
-import logging
 import time
 import urllib.error
 import urllib.parse
@@ -102,10 +101,7 @@ async def _router_file_download_executor(
         url = state.get(config.url_key, "")
         if not url:
             raise PlatformServiceError(
-                message=(
-                    f"router_file_download: no URL found in "
-                    f"state['{config.url_key}']"
-                ),
+                message=(f"router_file_download: no URL found in state['{config.url_key}']"),
                 tool_binding="router_file_download",
             )
 
@@ -127,23 +123,17 @@ async def _router_file_download_executor(
             password = state.get(config.password_key, "")
             if username and password:
                 credentials = f"{username}:{password}"
-                encoded = base64.b64encode(
-                    credentials.encode("utf-8")
-                ).decode("utf-8")
+                encoded = base64.b64encode(credentials.encode("utf-8")).decode("utf-8")
                 request.add_header("Authorization", f"Basic {encoded}")
 
         elif config.auth_mode == "api_key":
             api_key = state.get(config.api_key_key, "")
             if api_key:
                 parsed = urllib.parse.urlparse(url)
-                query = urllib.parse.parse_qs(
-                    parsed.query, keep_blank_values=True
-                )
+                query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
                 query[config.api_key_param] = [api_key]
                 url = urllib.parse.urlunparse(
-                    parsed._replace(
-                        query=urllib.parse.urlencode(query, doseq=True)
-                    )
+                    parsed._replace(query=urllib.parse.urlencode(query, doseq=True))
                 )
                 request = urllib.request.Request(url)
                 request.add_header(
@@ -157,15 +147,11 @@ async def _router_file_download_executor(
         last_error: Exception | None = None
         for attempt in range(1, config.retries + 1):
             try:
-                with urllib.request.urlopen(
-                    request, timeout=config.timeout
-                ) as resp:
+                with urllib.request.urlopen(request, timeout=config.timeout) as resp:
                     data = resp.read(max_bytes + 1)
                     if len(data) > max_bytes:
                         raise PlatformServiceError(
-                            message=(
-                                f"File exceeds {config.max_size_mb}MB limit"
-                            ),
+                            message=(f"File exceeds {config.max_size_mb}MB limit"),
                             tool_binding="router_file_download",
                         )
 
@@ -175,9 +161,7 @@ async def _router_file_download_executor(
                     if cd:
                         msg = Message()
                         msg.add_header("Content-Disposition", cd)
-                        filename = msg.get_param(
-                            "filename", header="Content-Disposition"
-                        )
+                        filename = msg.get_param("filename", header="Content-Disposition")
 
                     content_type = resp.headers.get("Content-Type", "")
 
@@ -187,9 +171,7 @@ async def _router_file_download_executor(
                     else:
                         content = data.decode("utf-8", errors="replace")
 
-                    logger.info(
-                        "Downloaded %d bytes from %s", len(data), url
-                    )
+                    logger.info("Downloaded %d bytes from %s", len(data), url)
 
                     return {
                         config.output_key: content,
@@ -210,10 +192,7 @@ async def _router_file_download_executor(
                     continue
 
         raise PlatformServiceError(
-            message=(
-                f"Failed to download {url} after {config.retries} "
-                f"attempts: {last_error}"
-            ),
+            message=(f"Failed to download {url} after {config.retries} attempts: {last_error}"),
             tool_binding="router_file_download",
         )
 

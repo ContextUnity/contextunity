@@ -129,6 +129,10 @@ LANGUAGE_CODE = "uk"
 TIME_ZONE = "Europe/Kyiv"
 USE_I18N = True
 USE_TZ = True
+LOCALE_PATHS = [
+    BASE_DIR.parent.parent / "extensions" / "commerce" / "locale",
+    BASE_DIR.parent.parent / "extensions" / "django-grid" / "locale",
+]
 
 # ── Static files ─────────────────────────────────────────────────
 

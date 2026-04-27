@@ -206,3 +206,9 @@ Categories: `[ARCH]` Architecture | `[SYNTAX]` Syntax | `[LOGIC]` Logic | `[PROC
 - **Context**: Root `pyproject.toml` workspace no longer lists `extensions/rag`, `extensions/commerce`, or `services/spatial`; CI build jobs and pre-push pytest exclude their test trees; those packages use `contextunity-core = { path = "../../packages/core" }` in their own `pyproject.toml`.
 - **Rule**: Run RAG/commerce/spatial tests from their package directory (`uv sync` + `uv run pytest`) when working on them; default monorepo gate uses `--ignore=extensions/rag/tests` (and commerce/spatial).
 - **Affected**: `pyproject.toml`, `.github/workflows/ci.yml`, `scripts/hooks/pre-push`, `extensions/rag/pyproject.toml`, `extensions/commerce/pyproject.toml`, `services/spatial/pyproject.toml`
+### [PROCESS] Local graph tool contract migration must be end-to-end
+- **Date**: 2026-04-20
+- **Context**: Migrating to namespaced `tool_binding` (`federated:` / `platform:`), removing graph-level `federated_tools`, and renaming template mode to `local`.
+- **Rule**: Treat manifest/schema/runtime as one contract: update Core models + SDK bundle + Router payloads/registration/persistence + compiler executors + node executor tests in a single pass, then run both Core and Router targeted test suites.
+- **Affected**: `packages/core/src/contextunity/core/manifest/*`, `packages/core/src/contextunity/core/sdk/bootstrap/api.py`, `services/router/src/contextunity/router/service/*`, `services/router/src/contextunity/router/cortex/compiler/*`
+- [PROCESS] 2026-04-26: The PIM harvester price config (field_map.prices) often lacks explicit `"currency"` keys per column and relies on `label` or `original_name` (e.g. "RRP EUR", "Sale UAH"). Fallback detection from the label must be applied both in the UI (`dealers_list_view`, `dealer_edit_view`) and in the generic transformer pipeline (`get_price_currency_map` in `prices.py`) to prevent incorrect `UAH` fallbacks.
