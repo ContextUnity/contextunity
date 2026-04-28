@@ -87,9 +87,12 @@ Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly 
 
 Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.** Runtime reads still require a `ContextToken` whose permissions are **attenuated** to the paths the Router grants for that project (for example `shield:secrets:read:<tenant>/api_keys/<suffix>` derived from the registered manifest). Unreferenced paths are not readable even if they exist in the vault. Declare Langfuse only as nested `router.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
 
-### Router gRPC: session token vs. per-request token (SDK bootstrap)
+### Router gRPC authentication modes
 
-When Shield is enabled, clients send **two** headers: `authorization` carries the Shield **session** token (project authentication), and `x-context-token` carries an **HMAC** `ContextToken` minted for the RPC (e.g. `tools:register` for `RegisterManifest`). The Router treats the session as the project identity and, if the session token does not list a granular permission, **falls back to the HMAC token** for permission checks. So `RegisterManifest` succeeds when the HMAC leg includes `tools:register` even if the session token does not repeat that scope.
+Router accepts `authorization: Bearer <ContextToken>`.
+
+- **OpenSource mode**: the project sends an HMAC-signed `ContextToken` directly to Router.
+- **Enterprise Shield mode**: the project uses HMAC only to bootstrap/exchange with Shield; Shield issues an Ed25519-signed `ContextToken` carrying the required claims and permissions, and the project sends that token to Router.
 
 ### How Shield Manages Secrets
 

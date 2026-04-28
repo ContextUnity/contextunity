@@ -10,7 +10,7 @@
 
 Unify project-authored graph contracts around:
 
-- `template: local` for project-defined graph topology
+- inline graph source (`nodes`/`edges`, no `template` or `builtin`) for project-defined graph topology
 - `tool_binding` namespace prefixes for symmetry:
   - `federated:<tool_name>`
   - `platform:<tool_name>`
@@ -34,7 +34,7 @@ Primary outcome: make manifests smaller, remove duplicated tool declarations, an
 
 ### 3.1 Manifest Layer
 
-- `router.graph.<id>.template: local` replaces `custom` for project-authored graphs
+- `router.graph.<id>` omits `template` and `builtin` for project-authored inline graphs
 - `RouterGraph.federated_tools` removed
 - `RouterNode.tool_binding` uses explicit namespace:
   - `federated:medical_sql`
@@ -63,7 +63,7 @@ Unified payload (both federated and platform executors):
 
 - [x] Add `RouterNode.meta` model (`handler`, `source`, `toolkit`) in core manifest schema
 - [x] Remove `RouterGraph.federated_tools` and related normalizers
-- [x] Rename project-authored template keyword from `custom` to `local`
+- [x] Remove the project-authored template keyword; inline graphs are inferred from `nodes`/`edges`
 - [x] Update ArtifactGenerator bundle shape to drop per-graph `federated_tools`
 
 ### Phase 2 — SDK Bootstrap / Toolkit Resolution
@@ -76,7 +76,7 @@ Unified payload (both federated and platform executors):
 
 - [x] Remove payload/service dependency on `FederatedToolBinding`
 - [x] Derive registered project federated tools from local graph node bindings
-- [x] Accept `template: local` and route to custom graph compiler path
+- [x] Accept inline `nodes`/`edges` and route to local graph compiler path
 - [x] Persist/restore tool names from graph nodes, not graph-level federated map
 
 ### Phase 4 — Compiler and Executors
@@ -91,7 +91,7 @@ Unified payload (both federated and platform executors):
 ### Phase 5 — Project Migration + Tests
 
 - [x] Migrate consumer manifests (sample projects / extensions):
-  - `template: local` where project-authored
+  - inline `nodes`/`edges` where project-authored
   - namespaced `tool_binding` (`federated:` / `platform:`)
   - remove graph-level `federated_tools`
 - [x] Update unit tests in core/router for new schema and runtime events
@@ -100,7 +100,7 @@ Unified payload (both federated and platform executors):
 ## 5. Verification Matrix
 
 - Manifest validation:
-  - `ContextUnityProject.model_validate` accepts `template: local`
+  - `ContextUnityProject.model_validate` accepts inline `nodes`/`edges` without `template`
   - rejects removed graph-level `federated_tools`
 - Registration:
   - project tool list derives from `federated:*` bindings
@@ -112,7 +112,7 @@ Unified payload (both federated and platform executors):
 
 ## 6. Open Decisions (Resolved)
 
-- Template keyword: **`local`**
+- Inline source: **`nodes`/`edges` with no `template` or `builtin`**
 - Keep `source`: **yes**
 - Keep duration: **yes** (`duration_ms`)
 - Toolkit metadata field name: **`toolkit`**

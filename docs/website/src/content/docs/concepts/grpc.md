@@ -13,7 +13,6 @@ cu/core/protos/
 ├── brain.proto          # BrainService RPCs
 ├── router.proto         # RouterService RPCs
 ├── worker.proto         # WorkerService RPCs
-├── commerce.proto       # CommerceService RPCs
 ├── shield.proto         # ShieldService RPCs
 ├── admin.proto          # AdminService RPCs (ContextView)
 └── zero.proto           # ZeroService RPCs
@@ -127,20 +126,9 @@ service ZeroService {
 }
 ```
 
-### CommerceService
-
-```protobuf
-service CommerceService {
-    rpc GetProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateProduct(ContextUnit) returns (ContextUnit);
-    rpc GetProducts(ContextUnit) returns (stream ContextUnit);
-    rpc UpsertDealerProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateEnrichment(ContextUnit) returns (ContextUnit);
-    rpc TriggerHarvest(ContextUnit) returns (ContextUnit);
-    rpc GetPendingVerifications(ContextUnit) returns (stream ContextUnit);
-    rpc SubmitVerification(ContextUnit) returns (ContextUnit);
-}
-```
+:::note[Commerce Operations]
+`CommerceService` was decommissioned. Commerce matching operations (`MatchDuckDB`, `GetPendingVerifications`, `SubmitVerification`) are now handled as mixins on `BrainService`. Product CRUD operations live in the Commerce Django extension.
+:::
 
 ### AdminService (ContextView)
 

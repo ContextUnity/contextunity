@@ -7,13 +7,14 @@ The **Graph Compiler** is the engine that transforms declarative YAML templates 
 
 ## Why Templates?
 
-Graphs are **configuration, not code**. Each node does one of three things:
+Graphs are **configuration, not code**. Each node does one of four things:
 
 | Node Type | What it does | Example |
 |-----------|-------------|---------|
 | `platform` | Calls an internal Router capability (LLM, retrieval, classification) | `router_classify`, `router_generate` |
-| `federated` | Executes a tool on the consumer project side via BiDi gRPC | `export_products`, `store_news_results` |
+| `tool` | Executes a federated tool on the consumer project side via BiDi gRPC | `federated:export_products`, `federated:store_news_results` |
 | `llm` | Direct LLM invocation with prompt + model config | Custom classification prompt |
+| `agent` | Agent node with tool access and autonomous reasoning | Multi-tool agent with toolkits |
 
 By treating graphs as YAML configurations, we gain:
 - **Reproducibility** — same template produces identical graph topology
@@ -42,7 +43,7 @@ __start__ → extract_query → detect_intent
 - `router_generate` — multi-source prompt assembly with citation formatting
 - `router_sql_plan` / `router_sql_execute` / `router_sql_verify` / `router_sql_visualize` — SQL analytics path
 
-**Usage:** This is the default graph. In `contextunity.project.yaml`, set `router.graph.main.template: "rag_retrieval"` or `"sql_analytics"` — both resolve to this template with appropriate defaults.
+**Usage:** This is the default graph. In `contextunity.project.yaml`, set `router.graph.<id>.template: "yaml:retrieval_augmented"`. The template handles both RAG and SQL analytics paths via `detect_intent` routing.
 
 ### `gardener` (v1.0)
 
@@ -64,7 +65,7 @@ defaults:
   model: openai/gpt-4o              # graph default
 nodes:
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_classify
     config:
       model: vertex/gemini-2.5-flash  # cheap, fast — good for classification
@@ -179,14 +180,12 @@ graph:
   rlm_bulk_matcher:
     template: "yaml:rlm_bulk_matcher"
     overrides:
-      defaults:
-        model: rlm/gpt-5-mini            # default for all nodes
-      nodes:
-        rlm_process:
-          config:
-            rlm_environment: docker       # isolated REPL
-            max_iterations: 15
-            max_timeout: 300
+      iterate_brands:
+        config:
+          model: rlm/gpt-5-mini          # model for this platform node
+          rlm_environment: docker        # isolated REPL
+          max_iterations: 15
+          max_timeout: 300
 ```
 
 The `rlm/` prefix tells the model registry to wrap the base model (gpt-5-mini, claude-sonnet, gemini) with the RLM REPL layer. Any base model becomes RLM-capable.
@@ -243,11 +242,11 @@ defaults:
 
 nodes:
   - name: fetch_products
-    type: federated
-    tool_binding: export_products_for_classification
+    type: tool
+    tool_binding: federated:export_products_for_classification
 
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_rlm_process
     model: rlm/gpt-5-mini          # per-node override if needed
     config:
@@ -257,8 +256,8 @@ nodes:
       task_type: classification     # hint for prompt assembly
 
   - name: write_results
-    type: federated
-    tool_binding: update_classified_products
+    type: tool
+    tool_binding: federated:update_classified_products
 
 edges:
   - from: __start__
@@ -287,13 +286,11 @@ router:
       toolkits:
         - MatcherTools
       overrides:
-        defaults:
-          model: rlm/gpt-5-mini
-        nodes:
-          rlm_process:
-            config:
-              rlm_environment: docker
-              max_iterations: 15
+        iterate_brands:
+          config:
+            model: rlm/gpt-5-mini
+            rlm_environment: docker
+            max_iterations: 15
 ```
 
 Then trigger from the UI or API:
@@ -332,7 +329,7 @@ Override the model for a specific node:
 ```yaml
 nodes:
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_classify
     model: vertex/gemini-2.5-flash         # ← this node uses Gemini
 ```
@@ -362,23 +359,26 @@ graph:
   gardener:
     template: "yaml:gardener"
     overrides:
-      defaults:
-        model: vertex/gemini-2.5-flash      # fast + cheap for classification
+      classify:
+        config:
+          model: vertex/gemini-2.5-flash      # fast + cheap for classification
 
   enricher:
     template: "yaml:enricher"
     overrides:
-      defaults:
-        model: openai/gpt-4o               # quality for content generation
-      nodes:
-        review:
+      enrich:
+        config:
+          model: openai/gpt-4o               # quality for content generation
+      review:
+        config:
           model: anthropic/claude-sonnet-4  # Claude is strong at review
 
   rlm_bulk_matcher:
     template: "yaml:rlm_bulk_matcher"
     overrides:
-      defaults:
-        model: rlm/gpt-5-mini              # RLM wraps gpt-5-mini with REPL
+      iterate_brands:
+        config:
+          model: rlm/gpt-5-mini              # RLM wraps gpt-5-mini with REPL
 ```
 
 Each graph selects the best model for its workload. Within a graph, individual nodes can override further. The consumer never touches Router configuration — everything is in the manifest.
@@ -413,13 +413,13 @@ defaults:
 
 nodes:
   - name: extract
-    type: platform
+    type: tool
     tool_binding: router_extract_query
     config:
       output_mode: direct
 
   - name: process
-    type: platform
+    type: tool
     tool_binding: router_classify
     config:
       output_mode: direct
@@ -427,7 +427,7 @@ nodes:
       response_format: json
 
   - name: export
-    type: federated
+    type: tool
     tool_binding: federated:my_export_tool
     config:
       output_mode: direct
@@ -473,12 +473,12 @@ router:
     main:
       template: "yaml:retrieval_augmented"
       overrides:
-        defaults:
-          model: "anthropic/claude-sonnet-4"
-        nodes:
-          detect_intent:
-            config:
-              temperature: 0.1
+        detect_intent:
+          config:
+            temperature: 0.1
+        generate:
+          config:
+            model: "anthropic/claude-sonnet-4"
 ```
 
 Overrides are merged at compile time. The template's `frozen` config schemas validate the final merged result — unknown fields are rejected.
@@ -499,8 +499,9 @@ router:
     gardener:
       template: "yaml:gardener"
       overrides:
-        defaults:
-          model: "vertex/gemini-2.5-flash"
+        classify:
+          config:
+            model: "vertex/gemini-2.5-flash"
 
     enricher:
       template: "yaml:enricher"
@@ -523,14 +524,14 @@ router:
 
 **How it works:**
 
-1. At registration, Router loads each graph's template and resolves federated nodes against registered toolkit handlers — **fail-fast on mismatch**
+1. At registration, Router loads each graph's template and resolves `type: tool` + `federated:*` bindings against generated bundle tools from explicit graph bindings and toolkit handlers — **fail-fast on mismatch**
 2. Each graph is compiled independently with its own overrides
 3. Consumer calls `ExecuteAgent(graph="gardener")` or `ExecuteAgent(graph="enricher")` — Router resolves the pre-compiled graph by `(tenant_id, graph_name)`
 4. `StreamDispatcher()` uses `default_graph` if configured
 
 **Tool isolation:** Federated tools used by one graph's template are not implicitly available in another graph unless the same toolkit + template wiring applies. Each graph is compiled with its own topology and toolkit list.
 
-**Project-authored graphs** use `template: local` with explicit `tool_binding: federated:...` / `platform:...` and optional `meta` — see [Tool System](/router/tools/).
+**Project-authored graphs** omit `template` and `builtin` with explicit `type: llm`, `type: agent`, `type: tool`, or `type: tool`. Project tools use `tool_binding: federated:...`; internal platform tools use `type: tool` — see [Tool System](/router/tools/).
 
 ## Security Model
 
@@ -572,17 +573,32 @@ Template configs are validated through Pydantic models with:
 The compiler enforces:
 - **Cycle detection** — DAG validation prevents infinite loops
 - **Phantom node rejection** — edges cannot reference undefined nodes
-- **Type validation** — only `platform`, `federated`, and `llm` node types are accepted
+- **Type validation** — only `platform`, `tool`, `agent`, and `llm` node types are accepted
 - **Prefix validation** — tool bindings must start with a known service prefix
 
 ## File Layout
 
 ```
-cortex/graphs/compiler/
-├── builder.py              # build_from_template(), build_custom_graph()
+cortex/compiler/
+├── builder.py              # build_from_template(), build_local_graph()
 ├── template_loader.py      # YAML parsing, Pydantic validation
 ├── platform_registry.py    # PlatformToolRegistry singleton
 ├── validation.py           # DAG validation, cycle detection
+├── topology.py             # Edge auto-completion, tool ref parsing
+├── node_factory.py         # Node compilation dispatch (type → executor)
+├── state.py                # CustomGraphState TypedDict
+├── config_resolver.py      # Model/config 3-level resolution
+├── prompt_resolver.py      # prompt_ref → callable resolution
+├── state_routing.py        # Conditional edge routing
+├── memory_injection.py     # Brain memory injection per-node
+├── trace_injection.py      # Observability callback injection
+├── provenance.py           # Provenance tracking per-node
+├── node_executors/         # Per-type node execution logic
+│   ├── __init__.py         # Executor dispatch
+│   ├── llm.py              # LLM node executor
+│   ├── agent.py            # Agent node executor (tool loop)
+│   ├── platform.py         # Platform tool executor
+│   └── federated.py        # Federated tool executor
 ├── platform_tools/         # 22 individual modules (one per capability)
 │   ├── __init__.py         # register_all_platform_tools() — wires 29 bindings
 │   ├── extract.py          # router_extract_query

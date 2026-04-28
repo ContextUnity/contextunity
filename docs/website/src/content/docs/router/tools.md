@@ -67,8 +67,8 @@ Consumer Project                    Router (Cognition Provider)
 Consumer projects do **not** declare a graph-level `federated_tools` map. Federated BiDi tools are discovered from:
 
 1. **`toolkits:`** on the router or per-graph — toolkit classes register `@federated_tool` handlers.
-2. **Template nodes** — YAML templates list `type: federated` nodes with `tool_binding` (often `federated:<tool_name>` after namespacing).
-3. **`template: local`** graphs — each federated node must use a namespaced binding, e.g. `tool_binding: federated:medical_sql`, with optional `meta` (`handler`, `source`, `toolkit`).
+2. **Template nodes** — YAML templates list `type: tool` nodes with `tool_binding: federated:<tool_name>`.
+3. **Inline** graphs — each project tool node uses `type: tool` or inferred tool type with a namespaced binding, e.g. `tool_binding: federated:medical_sql`, with optional `meta` (`handler`, `source`, `toolkit`).
 
 ```yaml
 router:
@@ -95,14 +95,14 @@ async def export_products_for_normalization(state: dict) -> dict:
     return {"products": products}
 ```
 
-The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At `RegisterManifest` time, Router validates that every `type: federated` node in the template has a matching declared handler.
+The `@federated_tool` decorator registers the handler in the project `ToolRegistry`. At `RegisterManifest` time, Router validates that every template `type: tool` node with `tool_binding: federated:*` is satisfied by generated bundle tools from explicit graph bindings or `toolkits`.
 
 ## Tool Registration Flow
 
 ```
 1. Consumer sends RegisterManifest(yaml) via gRPC
 2. Router parses manifest → loads template → validates:
-   a. All federated tool_bindings have declared handlers ✓
+   a. All `federated:*` tool bindings have handlers from explicit bindings or toolkits ✓
    b. All platform tool_bindings exist in PlatformToolRegistry ✓
    c. DAG is valid (no cycles, no phantom nodes) ✓
 3. Graph compiled and cached by (tenant_id, graph_name)

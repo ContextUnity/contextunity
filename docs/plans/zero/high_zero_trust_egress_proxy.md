@@ -407,7 +407,7 @@ async def Egress(self, request, context):
     except Exception as e:
         logger.error("Egress failed: %s", e, exc_info=True)
         context.set_code(grpc.StatusCode.INTERNAL)
-        return self._build_error(str(e), "zero:egress:error", req_unit)
+        return self._build_error("Internal egress processing error", "zero:egress:error", req_unit)
 ```
 
 ## changes in ContextShield

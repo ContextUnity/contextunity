@@ -28,10 +28,10 @@ cu/router/cortex/graphs/commerce/lexicon/
 analyze_products → generate_content → validate_content → write_results → END
 ```
 
-1. **analyze** — Fetches products from Brain via `BrainClient.get_products()`, builds `ContentRequest` objects
+1. **analyze** — Fetches products from Commerce Django ORM (Oscar catalogue), builds `ContentRequest` objects
 2. **generate** — Calls LLM with product data, parses structured JSON response into `GeneratedContent`
 3. **validate** — Quality gates: title ≤ 80 chars, description ≥ 100 chars, features ≥ 2
-4. **write_results** — Writes validated content to Brain via `BrainClient.update_enrichment()`
+4. **write_results** — Writes validated content back to Commerce PIM via `enrich` API endpoint
 
 ### Integration Points
 

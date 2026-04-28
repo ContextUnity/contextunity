@@ -74,35 +74,51 @@ router:
     analytics:
       template: "yaml:retrieval_augmented"
       overrides:
-        defaults:
-          model: "openai/gpt-5-mini"
+        generate:
+          config:
+            model: "openai/gpt-5-mini"
 ```
 
 ### Project-Authored Local Graphs
 
-For project-specific topology, use `template: local` with explicit nodes and edges:
+For project-specific topology, define an inline graph with explicit nodes and edges:
 
 ```yaml
 router:
   graph:
     newsroom:
-      template: "local"
       nodes:
         - name: "planner"
           type: "llm"
           model: "openai/gpt-5-mini"
+        - name: "agent"
+          type: "agent"
+          model: "openai/gpt-5-mini"
+          tools:
+            - "federated:store_outputs"
+          config:
+            tool_choice: "auto"
+            max_tool_calls: 5
         - name: "store"
           tool_binding: "federated:store_outputs"
       edges:
         - from: "__start__"
           to: "planner"
         - from: "planner"
+          to: "agent"
+        - from: "agent"
           to: "store"
 ```
 
 Tool bindings are namespaced:
 - `platform:<tool_name>`
 - `federated:<tool_name>`
+
+Node types are explicit:
+- `llm` — one direct model call, no tool-calling loop
+- `agent` — model call with an explicit `tools` or `toolkits` allowlist
+- `tool` — deterministic execution of one `tool_binding`
+- `platform` — internal ContextUnity platform tool
 
 See [Graph Compiler & Templates](/router/graph-compiler/) for the full compiler contract.
 

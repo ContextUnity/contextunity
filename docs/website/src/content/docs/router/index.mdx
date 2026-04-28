@@ -40,22 +40,25 @@ src/contextunity/router/
 │   ├── graphs/                   # LangGraph agents
 │   │   ├── dispatcher.py         # Central graph router
 │   │   ├── compiler/             # ⭐ Graph Compiler Engine
-│   │   │   ├── builder.py        # build_from_template(), build_custom_graph()
+│   │   │   ├── builder.py        # build_from_template(), build_local_graph()
 │   │   │   ├── template_loader.py # YAML → Pydantic → TemplateDefinition
+│   │   │   ├── topology.py       # Edge auto-completion, tool ref parsing
+│   │   │   ├── node_factory.py   # Node compilation (type → executor)
 │   │   │   ├── platform_registry.py # PlatformToolRegistry
 │   │   │   └── platform_tools/   # Router, SQL, Content, Brain, Services
-│   │   ├── rag_retrieval/        # RAG node implementations
-│   │   ├── commerce/             # Commerce subgraphs
-│   │   └── news_engine/          # News pipeline subgraphs
+│   │   ├── dispatcher_agent/     # Multi-agent dispatcher
+│   │   └── states/               # Shared graph state schemas
 │   ├── templates/                # ⭐ YAML graph templates
 │   │   ├── retrieval_augmented.yaml  # Unified RAG + SQL
 │   │   ├── gardener.yaml             # Product normalisation
 │   │   ├── enricher.yaml             # Product enrichment
+│   │   ├── rlm_bulk_matcher.yaml     # RLM bulk matching
 │   │   └── news_pipeline.yaml        # News processing
 │   └── utils/                    # Shared utilities
 │
 ├── service/                      # gRPC service
 │   ├── dispatcher_service.py     # Dispatcher RPC handler
+│   ├── graph_registration.py     # Graph compilation and registry
 │   ├── stream_executors.py       # Bi-directional stream handling
 │   └── mixins/                   # execution, registration, stream, persistence
 │

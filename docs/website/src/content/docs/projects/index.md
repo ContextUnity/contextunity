@@ -20,7 +20,7 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 Every project starts with `contextunity.project.yaml` at the project root:
 
 ```yaml
-apiVersion: "contextunity/v1alpha4"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 
 project:
@@ -37,7 +37,6 @@ services:
 router:
   graph:
     my-project:
-      template: "local"
       nodes:
         - name: "planner"
           model: "openai/gpt-5-mini"

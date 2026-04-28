@@ -34,7 +34,7 @@ Meta-Agent (Planner)
     ├── Discovers available tools/plugins from PlatformToolRegistry + PluginRegistry
     ├── If capability missing → synthesizes ephemeral plugin
     ↓
-Graph Compiler (existing `build_custom_graph()`)
+Graph Compiler (existing `build_local_graph()`)
     ├── Validates generated YAML against schema (Pydantic)
     ├── Compiles to LangGraph StateGraph
     ├── Wraps with security nodes (ContextToken enforcement)
@@ -291,7 +291,7 @@ nodes:
 |:-----|:--------|
 | `list_available_capabilities` | Returns available templates, internal tools, plugins, federated tools for this tenant |
 | `validate_manifest_graph` | Validates generated YAML against `ManifestGraphSchema` + security constraints |
-| `compile_and_execute_graph` | Calls `build_custom_graph()` and executes the result within the current session context |
+| `compile_and_execute_graph` | Calls `build_local_graph()` and executes the result within the current session context |
 
 ### Phase 7.2: Task DAG Decomposition (open-multi-agent pattern)
 
@@ -403,7 +403,7 @@ This compiles to a graph with:
 
 | Requirement | Current support | Gap |
 |:-----------|:---------------|:----|
-| YAML graph definition | ✅ `build_custom_graph()` accepts `nodes[]` + `edges[]` | None |
+| YAML graph definition | ✅ `build_local_graph()` accepts `nodes[]` + `edges[]` | None |
 | Conditional edges | ✅ `condition_key` + `condition_map` | None |
 | Security wrapping | ✅ `make_secure_node()` on every node | None |
 | Plugin registry | ✅ `PluginManifest` + `PluginContext` | Need `list_capabilities()` API |

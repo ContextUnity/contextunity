@@ -16,7 +16,7 @@ This plan coordinated the Router's transition to a fully manifest-driven graph a
 
 > **The compiler cannot produce an unsecured graph.** Security is a structural property, not a configuration option.
 
-Every node compiled by `build_custom_graph()` is unconditionally wrapped with `make_secure_node()`. There is no code path, flag, or API that bypasses this. Token attenuation, provenance tracking, tenant isolation, and prompt integrity verification are embedded in the compilation process itself.
+Every node compiled by `build_local_graph()` is unconditionally wrapped with `make_secure_node()`. There is no code path, flag, or API that bypasses this. Token attenuation, provenance tracking, tenant isolation, and prompt integrity verification are embedded in the compilation process itself.
 
 A graph or plugin that exists in the system is, by definition, secured by all platform mechanisms: `ContextToken` (permissions + TTL + tenant + provenance), `Worker` (process isolation), `Shield` (policy enforcement + secrets), `Zero` (PII protection).
 
@@ -41,7 +41,7 @@ These are two complementary layers with **zero overlap**. The plugin system is i
 Consumer projects define `router.graph` as a **map of named graph entries** in their `contextunity.project.yaml`. The compiler transition was transparent:
 
 - **Before compiler**: Router resolved `template: sql_analytics` → launched imperative Python-coded graph.
-- **After compiler** (Phase 1–8): `build_custom_graph()` compiles `nodes:` and `edges:` directly from YAML → `StateGraph`. Templates are YAML files, `overrides:` deep-merge onto defaults.
+- **After compiler** (Phase 1–8): `build_local_graph()` compiles `nodes:` and `edges:` directly from YAML → `StateGraph`. Templates are YAML files, `overrides:` deep-merge onto defaults.
 
 **No manifest breaking changes.** The `bootstrap_django()` / `bootstrap_standalone()` SDK entry points and `SyncRouterClient` / `AsyncRouterClient` remain unchanged.
 
@@ -50,12 +50,12 @@ Consumer projects define `router.graph` as a **map of named graph entries** in t
 Manifests declare their schema version via `apiVersion`:
 
 ```yaml
-apiVersion: "contextunity/v1alpha4"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 ```
 
 **Current state:**
-- **`v1alpha4`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
+- **`v1alpha5`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
 - **`v1beta1`** — next milestone: schema stabilization. Backward-compatible additions only.
 - **`v1`** — GA. No breaking changes. New fields additive only.
 
@@ -256,7 +256,7 @@ graph TD
 | **5e** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation | ✅ |
 | **6** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template (RAG + SQL aliases) | ✅ |
 | **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) | ✅ |
-| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha4) | ✅ |
+| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha5) | ✅ |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news/done/high_manifest_integration.md) | Domain extensions → manifest-driven | ⭕ |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm | Planned |
 | **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track | Deferred |
@@ -303,19 +303,20 @@ This architecture is fully aligned with the [Unified Project Manifest](../_platf
 
 | Manifest concept | Implementation |
 |:---|:---|
-| `router.graph.<name>.template` | Compiler resolves template → nodes/edges → StateGraph |
+| `router.graph.<name>.template` | Compiler resolves YAML template → nodes/edges → StateGraph |
+| `router.graph.<name>.builtin` | Selects a platform-owned graph such as `dispatcher` |
 | `router.graph.<name>.overrides` | Deep-merge per-node config onto template defaults |
-| `router.graph.<name>.federated_tools` | Scoped per-graph tool bindings (compile-time validated) |
-| `template: custom` with `nodes[]` / `edges[]` | Project defines full graph topology |
+| `router.graph.<name>.toolkits` | Scoped toolkit bindings; generated bundle tools satisfy template `federated:*` nodes |
+| `nodes[]` / `edges[]` without `template` or `builtin` | Project defines full inline graph topology |
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |
 | SDK `register_and_start()` | Manifest compilation → bundle → RegisterManifest gRPC |
 
-### Project Integration Example (v1alpha4 Multi-Graph)
+### Project Integration Example (v1alpha5 Multi-Graph)
 
 A commerce project using multiple graph templates:
 
 ```yaml
-apiVersion: "contextunity/v1alpha4"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"
@@ -330,64 +331,54 @@ services:
 
 router:
   default_graph: cu-rag
+  toolkits:
+    - CommerceTools
 
   graph:
     # ── Product Normalization ──
     gardener:
       template: "yaml:gardener"
       overrides:
-        defaults:
-          model: vertex/gemini-2.5-flash
-      federated_tools:
-        export_products_for_normalization:
-          handler: "commerce.gardener.export_products"
-        run_deterministic_pass:
-          handler: "commerce.gardener.deterministic_normalize"
-        update_normalized_products:
-          handler: "commerce.gardener.update_products"
+        classify:
+          config:
+            model: vertex/gemini-2.5-flash
 
     # ── Product Enrichment ──
     enricher:
       template: "yaml:enricher"
       overrides:
-        defaults:
-          model: openai/gpt-4o
-        nodes:
-          review:
+        enrich:
+          config:
+            model: openai/gpt-4o
+        review:
+          config:
             model: anthropic/claude-sonnet-4
-      federated_tools:
-        export_product_for_enrichment:
-          handler: "commerce.enricher.export_context"
-        update_enriched_product:
-          handler: "commerce.enricher.update_product"
 
     # ── RLM Bulk Matcher ──
     rlm-matcher:
       template: "yaml:rlm_bulk_matcher"
       overrides:
-        defaults:
-          model: rlm/gpt-5-mini
-      federated_tools:
-        export_matcher_brands:
-          handler: "commerce.matcher.export_matcher_brands"
-        run_brand_matching_loop:
-          handler: "commerce.matcher.brand_matching_loop"
-        report_final_stats:
-          handler: "commerce.matcher.report_stats"
+        iterate_brands:
+          config:
+            model: rlm/gpt-5-mini
 
     # ── RAG Chat ──
     cu-rag:
       template: "yaml:retrieval_augmented"
-      federated_tools:
-        search_catalog:
-          handler: "commerce.search.catalog_search"
 
     # ── SQL Analytics ──
     analytics:
-      template: sql_analytics
-      federated_tools:
-        execute_sql:
-          handler: "commerce.analytics.run_sql"
+      nodes:
+        - name: sql_agent
+          type: agent
+          model: openai/gpt-5-mini
+          tools:
+            - federated:execute_sql
+      edges:
+        - from: __start__
+          to: sql_agent
+        - from: sql_agent
+          to: __end__
 ```
 
 Each graph is independently compiled, secured, and registered. The `default_graph` determines which graph handles requests when no explicit graph ID is specified.

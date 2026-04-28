@@ -48,20 +48,9 @@ service BrainService {
 }
 ```
 
-### commerce.proto — 8 RPCs
-
-```protobuf
-service CommerceService {
-    rpc GetProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateProduct(ContextUnit) returns (ContextUnit);
-    rpc GetProducts(ContextUnit) returns (stream ContextUnit);
-    rpc UpsertDealerProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateEnrichment(ContextUnit) returns (ContextUnit);
-    rpc TriggerHarvest(ContextUnit) returns (ContextUnit);
-    rpc GetPendingVerifications(ContextUnit) returns (stream ContextUnit);
-    rpc SubmitVerification(ContextUnit) returns (ContextUnit);
-}
-```
+:::note[Commerce Operations]
+`CommerceService` was decommissioned. Commerce matching operations (`MatchDuckDB`, `GetPendingVerifications`, `SubmitVerification`) are now handled as mixins on `BrainService`. Product CRUD operations live in the Commerce Django extension (Oscar/Wagtail).
+:::
 
 ### worker.proto — 3 RPCs
 

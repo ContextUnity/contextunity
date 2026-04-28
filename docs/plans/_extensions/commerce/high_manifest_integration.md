@@ -97,7 +97,7 @@ The matcher is the most complex graph — it uses **RLM** (Recursive Language Mo
 All Router-side dependencies are complete:
 1. [Router: Unified Graph Compiler Phase 5b](../../router/done/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅
 2. [Router: Unified Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅
-3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha4) ✅
+3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha5) ✅
 
 Required Router-side capabilities — all delivered:
 - Real LLM call via `model_registry.create_llm()` ✔️
@@ -186,7 +186,7 @@ Router graph:
 ### 6.2 Full Manifest Example (Multi-Graph)
 
 ```yaml
-apiVersion: "contextunity/v1alpha4"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"
@@ -310,7 +310,7 @@ The choice between sync and batch is made by the consumer project **before** inv
 ## 8. User Review Required
 
 > [!NOTE]
-> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha4) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
+> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha5) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
 
 > [!IMPORTANT]
 > **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools.

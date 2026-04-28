@@ -298,7 +298,7 @@ async def invoke(request: OpenFangRequest):
     except Exception as e:
         logger.exception("OpenFang invoke failed: %s", e)
         error = OpenFangError(
-            error=str(e),
+            error="Internal dispatcher error",
             error_code="DISPATCHER_ERROR",
         )
         raise HTTPException(status_code=500, detail=error.model_dump()) from e

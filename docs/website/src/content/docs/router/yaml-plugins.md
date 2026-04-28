@@ -16,7 +16,7 @@ ContextUnity has **two complementary extension mechanisms** with zero overlap:
 | New external tool | → **Plugin** with `tools` capability |
 | New data source connector | → **Plugin** with `connectors` capability |
 | New processing transformer | → **Plugin** with `transformers` capability |
-| Custom graph topology | → `template: local` (project-authored graph) or template `overrides:` in project manifest |
+| Custom graph topology | → inline graph (project-authored `nodes`/`edges`) or template `overrides:` in project manifest |
 | Domain-specific graph (commerce, analytics) | → Manifest YAML owned by the project, **never** a plugin |
 
 **Rule of thumb**: Manifests define *what graphs to run*. Plugins define *what capabilities the Router has*.
@@ -66,7 +66,7 @@ Capabilities control what a plugin can register. A plugin that declares `capabil
 | Capability | Grants Access To | Use Case |
 |:-----------|:----------------|:---------|
 | `tools` | `ctx.register_tool(instance)` | Custom LLM function-calling tools |
-| `graphs` | `ctx.register_graph(name, builder)` | Custom graph state machines |
+| `graphs` | `ctx.register_graph(name, builder)` | Project graph state machines |
 | `providers` | `ctx.register_provider(name, cls)` | New LLM provider backends |
 | `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
 | `transformers` | `ctx.register_transformer(name, cls)` | Processing stages (NER, classification, etc.) |
