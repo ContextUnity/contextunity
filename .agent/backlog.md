@@ -139,3 +139,43 @@ Suggested fix: |
   4. Update generic transformers (tabular + XML) to auto-convert using Currency rates.
   5. Rename `price_retail_uah` → `price_retail`, add `display_currency` FK.
   6. Evaluate Oscar's `django-oscar-currency` for storefront-side unification.
+
+## Tech Debt: Triple graph validation duplication (Core + Router ×2)
+Date discovered: 2026-04-27
+Location: packages/core/manifest/router.py:162 (RouterGraph), services/router/service/payloads.py:186 (GraphConfig), services/router/service/payloads.py:249 (GraphEntry)
+Priority: medium
+Status: done (2026-04-27)
+Description: `validate_template_shape()` validator is copy-pasted across 3 Pydantic models with near-identical logic (source_count check, inline guard, `local` deprecation, yaml: prefix, builtin override guard). Will diverge when new graph sources are added.
+Resolution: Extracted `validate_graph_source_shape(...)` to `packages/core/src/contextunity/core/manifest/helpers.py` and reused it from Core `RouterGraph` and Router `GraphEntry`.
+
+## Tech Debt: GraphEntry ≈ GraphConfig ~85% overlap
+Date discovered: 2026-04-27
+Location: services/router/service/payloads.py:150 (GraphConfig), services/router/service/payloads.py:213 (GraphEntry)
+Priority: low
+Status: done (2026-04-27)
+Description: GraphConfig (inbound single-graph payload) and GraphEntry (multi-graph map entry) have ~85% field overlap. GraphEntry has extra `id`, `config_ref`, `router_callbacks`. Both have their own `validate_template_shape()`. GraphConfig may be a legacy artifact from single-graph era.
+Resolution: Merged runtime registration on `GraphEntry`; `GraphConfig` remains only as a backward-compatible alias.
+
+## Tech Debt: Bare tool refs accepted in RouterNode.tools
+Date discovered: 2026-04-27
+Location: packages/core/manifest/helpers.py:14 (TOOL_REF_RE), packages/core/manifest/router.py:76-83
+Priority: low
+Status: done (2026-04-27)
+Description: `TOOL_REF_RE` made the `platform:`/`federated:` prefix optional for ambiguous tool references.
+Resolution: Made `RouterNode.tools` require explicit `platform:` or `federated:` refs. `type: platform` node `tool_binding` may still use bare registered platform bindings because the node type disambiguates the source; `type: tool` requires `federated:*`.
+
+## Tech Debt: Platform-bound tool nodes strip required platform scopes
+Date discovered: 2026-04-27
+Location: packages/core/src/contextunity/core/manifest/router.py:59, services/router/src/contextunity/router/cortex/compiler/node_factory.py:101/257, services/router/src/contextunity/router/cortex/secure_node.py:114, services/router/src/contextunity/router/cortex/compiler/node_executors/platform.py:104
+Priority: high
+Status: done (2026-04-28)
+Description: Canonical v1alpha5 contract has three node types (`llm`, `agent`, `tool`); platform-vs-federated is selected by `tool_binding: platform:<name>` / `federated:<name>`. Current code drifted: schema/templates/tests still accept `type: platform` and bare platform bindings. Runtime also attenuates platform-bound tool nodes to `tool:<binding>` scopes while PlatformToolRegistry requires service scopes such as `router:execute` or `brain:read`, so compiled platform-bound tools fail. Platform executor reads the token from context but does not inject it into `state['__token__']`, while platform tool helpers require that key.
+Resolution: Removed `platform` from Core/Router node type schemas/templates, routed all tool nodes by normalized `tool_binding`, made bare bindings platform shorthand, restricted federated registration to explicit `federated:*`, attenuated platform nodes to registry `required_scopes`, and injected the effective token into platform executor state. Added/updated schema/compiler/registry tests.
+
+## Tech Debt: Local graph registration hides service config from validator
+Date discovered: 2026-04-27
+Location: services/router/src/contextunity/router/service/graph_registration.py:125
+Priority: high
+Status: done (2026-04-28)
+Description: `_register_local_graph()` wraps graph config as `{\"config\": graph_config.config}`. `validate_manifest_security()` expects `services` at top level for platform dependency checks, so inline platform-bound tool graphs fail registration even when `services.brain.enabled=true` is present inside the graph config.
+Resolution: `_register_local_graph()` now passes the canonical graph config dict directly; config resolution no longer relies on nested wrapper compatibility.
