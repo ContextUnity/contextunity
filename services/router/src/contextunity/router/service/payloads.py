@@ -5,9 +5,10 @@ All payloads follow the ContextUnit protocol pattern.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from contextunity.core.manifest.router import RouterEdge, RouterNode
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class StrictPayloadModel(BaseModel):
@@ -137,16 +138,6 @@ class ExecuteNodePayload(StrictPayloadModel):
     )
 
 
-class FederatedToolBinding(StrictPayloadModel):
-    """Declared handler for a federated tool (YAML template validation)."""
-
-    handler: str = Field(
-        ...,
-        min_length=1,
-        description="Handler path (e.g. module:Callable or auto:Toolkit.method).",
-    )
-
-
 class ToolConfig(StrictPayloadModel):
     """Inline tool registration entry in a manifest bundle."""
 
@@ -156,60 +147,35 @@ class ToolConfig(StrictPayloadModel):
     config: dict[str, Any] = Field(default_factory=dict, description="Type-specific config")
 
 
-class GraphConfig(StrictPayloadModel):
-    """Graph configuration for a project.
+class GraphEntry(StrictPayloadModel):
+    """Graph definition for manifest registration.
 
-    v1alpha runtime supports template graphs and local manifests.
-    Use ``template='yaml:<name>'`` for YAML template routing or
-    ``template='local'`` for project-authored dynamic graph manifests.
+    Unified model for graph entries in the multi-graph manifest map.
+    Validates that exactly one graph source is defined: inline nodes/edges,
+    ``template='yaml:<name>'``, or ``builtin``.
+
+    ``name`` is auto-populated from the graph map key during registration.
 
     Security: ``extra='forbid'`` prevents payload injection.
     """
 
-    name: str = Field(
-        ..., min_length=1, max_length=128, description="Graph name (used as registry key)"
+    name: str | None = Field(
+        None, min_length=1, max_length=128, description="Graph name (auto-set from map key)"
     )
-    template: str = Field(
-        ...,
+    id: str | None = Field(None, max_length=128, description="Graph ID from manifest")
+    template: str | None = Field(
+        None,
         min_length=1,
         max_length=128,
-        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'local'.",
+        description="YAML template source, e.g. yaml:retrieval_augmented.",
     )
-    config: dict[str, Any] = Field(
-        default_factory=dict, description="Configuration injected to nodes matching their keys."
+    builtin: Literal["dispatcher"] | None = Field(
+        None,
+        description="Platform-owned graph source, e.g. dispatcher.",
     )
     overrides: dict[str, dict[str, Any]] | None = Field(
         None,
         description="Per-node override map used natively for templates.",
-    )
-    nodes: list[dict[str, Any]] | None = Field(
-        None, description="Declarative graph nodes (for template='local')"
-    )
-    edges: list[dict[str, Any]] | None = Field(
-        None, description="Declarative graph edges (for template='local')"
-    )
-    federated_tools: dict[str, FederatedToolBinding] | None = Field(
-        None,
-        description="Federated tool declarations for yaml:* template binding validation.",
-    )
-
-
-class GraphEntry(StrictPayloadModel):
-    """Declarative definition of a graph execution context.
-
-    Used inside the multi-graph manifest (router.graph map).
-    """
-
-    id: str | None = Field(None, max_length=128, description="Graph ID from manifest")
-    template: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        description="Template name: built-in (e.g. 'sql_analytics'), yaml ('yaml:rag_retrieval'), or 'local'.",
-    )
-    overrides: dict[str, dict[str, Any]] | None = Field(
-        None,
-        description="Per-node override dict for yaml templates.",
     )
     config_ref: str | None = Field(
         None,
@@ -218,17 +184,37 @@ class GraphEntry(StrictPayloadModel):
         description="Reference to external config file",
     )
     config: dict[str, Any] = Field(
-        default_factory=dict, description="Configuration injected to nodes"
+        default_factory=dict, description="Configuration injected to nodes matching their keys."
     )
     router_callbacks: list[str] | None = Field(
-        None, description="Nodes allowed to be called directly"
+        None, description="Nodes allowed to be called directly via ExecuteNode"
     )
-    nodes: list[dict[str, Any]] | None = Field(None, description="Declarative graph nodes")
-    edges: list[dict[str, Any]] | None = Field(None, description="Declarative graph edges")
-    federated_tools: dict[str, FederatedToolBinding] | None = Field(
-        None,
-        description="Federated tool declarations for yaml:* template binding validation.",
+    nodes: list[RouterNode] | None = Field(
+        None, description="Declarative graph nodes for inline graph source"
     )
+    edges: list[RouterEdge] | None = Field(
+        None, description="Declarative graph edges for inline graph source"
+    )
+
+    @model_validator(mode="after")
+    def validate_template_shape(self) -> "GraphEntry":
+        from contextunity.core.manifest.helpers import validate_graph_source_shape
+
+        validate_graph_source_shape(
+            has_inline=self.nodes is not None or self.edges is not None,
+            has_template=self.template is not None,
+            has_builtin=self.builtin is not None,
+            template=self.template,
+            overrides=self.overrides,
+            nodes=self.nodes,
+            edges=self.edges,
+            label="graph entry",
+        )
+        return self
+
+
+# Backward-compatible alias — GraphConfig was merged into GraphEntry
+GraphConfig = GraphEntry
 
 
 class RegisterManifestPayload(StrictPayloadModel):
@@ -270,7 +256,6 @@ __all__ = [
     "StreamDispatcherEventPayload",
     "ExecuteAgentPayload",
     "ExecuteNodePayload",
-    "FederatedToolBinding",
     "ToolConfig",
     "GraphConfig",
     "GraphEntry",

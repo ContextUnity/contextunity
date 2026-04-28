@@ -39,6 +39,7 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
     node_name = node_spec.get("name", "unnamed_llm")
     model_name = node_spec.get("model", "")
     prompt_ref = node_spec.get("prompt_ref")
+    prompt_version = node_spec.get("prompt_version")
     model_secret_ref = node_spec.get("model_secret_ref")
     node_config = node_spec.get("config", {})
 
@@ -232,7 +233,11 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
                         "event": BrainEvent(
                             type="llm_start",
                             node=node_name,
-                            data={"model": model_name, "args": prompt_text.strip()},
+                            data={
+                                "model": model_name,
+                                "args": prompt_text.strip(),
+                                "prompt_version": prompt_version,
+                            },
                         )
                     },
                 )

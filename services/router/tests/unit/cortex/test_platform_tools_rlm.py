@@ -498,7 +498,7 @@ class TestRLMBulkMatcherTemplate:
         template = load_template("rlm_bulk_matcher")
         iterate_node = next(n for n in template.nodes if n.name == "iterate_brands")
         assert iterate_node.tool_binding == "router_rlm_process"
-        assert iterate_node.type == "platform"
+        assert iterate_node.type == "tool"
 
     def test_federated_nodes(self):
         from contextunity.router.cortex.compiler.template_loader import load_template
@@ -506,7 +506,8 @@ class TestRLMBulkMatcherTemplate:
         template = load_template("rlm_bulk_matcher")
         for name in ("fetch_brands", "aggregate_results"):
             node = next(n for n in template.nodes if n.name == name)
-            assert node.type == "federated", f"{name} should be federated"
+            assert node.type == "tool", f"{name} should be a tool node"
+            assert node.tool_binding.startswith("federated:")
 
     def test_has_edges(self):
         from contextunity.router.cortex.compiler.template_loader import load_template

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import secrets
 
+import grpc
 from contextunity.core import ContextUnit, contextunit_pb2, get_contextunit_logger
+from contextunity.core.discovery import get_project_stream_secret
 from google.protobuf.json_format import MessageToDict
 
 from contextunity.router.service.stream_executors import get_stream_executor_manager
@@ -30,10 +33,21 @@ class StreamMixin:
         manager = get_stream_executor_manager()
         project_id: str | None = None
         send_queue: asyncio.Queue = asyncio.Queue()
+        stream_done = manager.track_stream(send_queue)
 
         # Start background task to read incoming messages from project
+        from contextunity.core.authz.context import get_auth_context
+
+        auth_ctx = get_auth_context()
+        if auth_ctx is None:
+            await context.abort(
+                grpc.StatusCode.UNAUTHENTICATED,
+                "ToolExecutorStream requires a verified auth token",
+            )
+            return
+
         reader_task = asyncio.create_task(
-            self._stream_reader(request_iterator, manager, send_queue)
+            self._stream_reader(request_iterator, manager, send_queue, context, auth_ctx)
         )
 
         try:
@@ -78,22 +92,23 @@ class StreamMixin:
             )
         finally:
             reader_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await reader_task
-            except (asyncio.CancelledError, Exception):
-                pass
             if project_id:
                 manager.unregister(project_id)
                 logger.info(
                     "ToolExecutorStream: project '%s' disconnected",
                     project_id,
                 )
+            manager.untrack_stream(send_queue, stream_done)
 
     async def _stream_reader(
         self,
         request_iterator,
         manager,
         send_queue: asyncio.Queue,
+        context,
+        auth_ctx,
     ):
         """Read incoming messages from project stream.
 
@@ -119,14 +134,42 @@ class StreamMixin:
                         )
                         continue
 
-                    # ── Verify stream secret (one-time use) ──────────
-                    # Secret was generated in RegisterManifest and stored
-                    # in self._stream_secrets.  After successful verify,
-                    # the secret is DELETED (consumed) → per-registration.
-                    # Reconnect requires re-registration → fresh secret.
+                    token = auth_ctx.token
+                    token_project = auth_ctx.project_id or ""
+                    if token_project and token_project != project_id:
+                        await context.abort(
+                            grpc.StatusCode.PERMISSION_DENIED,
+                            "ToolExecutorStream token project does not match ready.project_id",
+                        )
+                        return
+                    if not token.can_access_tenant(project_id):
+                        await context.abort(
+                            grpc.StatusCode.PERMISSION_DENIED,
+                            "ToolExecutorStream token is not scoped to ready.project_id",
+                        )
+                        return
+                    if not (
+                        token.has_permission("stream:executor")
+                        or token.has_permission(f"stream:executor:{project_id}")
+                    ):
+                        await context.abort(
+                            grpc.StatusCode.PERMISSION_DENIED,
+                            "ToolExecutorStream requires stream executor permission",
+                        )
+                        return
+
+                    # ── Verify stream secret ─────────────────────────
+                    # Secret is generated on every RegisterManifest and cached
+                    # both in memory and Redis so restarts or multi-router
+                    # deployments can accept the project reconnect.
 
                     with self._stream_secrets_lock:
                         stored = self._stream_secrets.get(project_id)
+                    if not stored:
+                        stored = get_project_stream_secret(project_id)
+                        if stored:
+                            with self._stream_secrets_lock:
+                                self._stream_secrets[project_id] = stored
 
                     if not stored:
                         logger.warning(
@@ -164,12 +207,8 @@ class StreamMixin:
                         )
                         continue
 
-                    # One-time use: consume the secret (thread-safe)
-                    with self._stream_secrets_lock:
-                        self._stream_secrets.pop(project_id, None)
                     logger.info(
-                        "ToolExecutorStream: project '%s' authenticated "
-                        "(secret consumed, one-time use)",
+                        "ToolExecutorStream: project '%s' authenticated",
                         project_id,
                     )
 
@@ -238,7 +277,8 @@ class StreamMixin:
             )
         finally:
             # Signal sender to stop
-            await send_queue.put(None)
+            with contextlib.suppress(asyncio.QueueFull):
+                send_queue.put_nowait(None)
 
 
 __all__ = ["StreamMixin"]

@@ -19,19 +19,19 @@ defaults:
 
 nodes:
   - name: fetch_products
-    type: federated
-    tool_binding: export_products_for_normalization
+    type: tool
+    tool_binding: federated:export_products_for_normalization
     config:
       output_mode: direct
 
   - name: deterministic_pass
-    type: federated
-    tool_binding: run_deterministic_pass
+    type: tool
+    tool_binding: federated:run_deterministic_pass
     config:
       output_mode: direct
 
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_classify
     config:
       output_mode: direct
@@ -39,8 +39,8 @@ nodes:
       response_format: json
 
   - name: write_results
-    type: federated
-    tool_binding: update_normalized_products
+    type: tool
+    tool_binding: federated:update_normalized_products
     config:
       output_mode: direct
 

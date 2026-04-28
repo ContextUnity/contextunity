@@ -12,9 +12,9 @@ class TestEdgeIntegrityValidation:
     """M3.8: Every from:/to: must reference an existing node name or __start__/__end__."""
 
     def _build(self, nodes, edges, config=None):
-        from contextunity.router.cortex.compiler.builder import build_custom_graph
+        from contextunity.router.cortex.compiler.builder import build_local_graph
 
-        return build_custom_graph(nodes, edges, config or {})
+        return build_local_graph(nodes, edges, config or {})
 
     def test_edge_to_nonexistent_node_rejected(self):
         nodes = [{"name": "classifier", "type": "llm", "model": "test/model"}]
@@ -88,15 +88,15 @@ class TestServiceDependencyValidation:
     """M3.5: Platform nodes require their target service enabled in config."""
 
     def _build(self, nodes, edges, config=None):
-        from contextunity.router.cortex.compiler.builder import build_custom_graph
+        from contextunity.router.cortex.compiler.builder import build_local_graph
 
-        return build_custom_graph(nodes, edges, config or {})
+        return build_local_graph(nodes, edges, config or {})
 
     def test_brain_tool_without_brain_enabled_rejected(self):
         nodes = [
             {
                 "name": "search_kb",
-                "type": "platform",
+                "type": "tool",
                 "tool_binding": "brain_search",
             }
         ]
@@ -112,7 +112,7 @@ class TestServiceDependencyValidation:
         nodes = [
             {
                 "name": "search_kb",
-                "type": "platform",
+                "type": "tool",
                 "tool_binding": "brain_search",
             }
         ]
@@ -126,19 +126,19 @@ class TestServiceDependencyValidation:
         assert graph is not None
 
 
-class TestFederatedBindingNamespace:
-    """M3.6: Local federated/tool nodes require namespaced tool_binding."""
+class TestToolBindingNamespace:
+    """M3.6: tool_binding routes by namespace; bare means platform."""
 
     def _build(self, nodes, edges, config=None):
-        from contextunity.router.cortex.compiler.builder import build_custom_graph
+        from contextunity.router.cortex.compiler.builder import build_local_graph
 
-        return build_custom_graph(nodes, edges, config or {})
+        return build_local_graph(nodes, edges, config or {})
 
-    def test_federated_binding_without_namespace_rejected(self):
+    def test_bare_unknown_binding_is_platform_and_rejected_by_prefix(self):
         nodes = [
             {
                 "name": "fetch_data",
-                "type": "federated",
+                "type": "tool",
                 "tool_binding": "export_products",
             }
         ]
@@ -146,15 +146,44 @@ class TestFederatedBindingNamespace:
             {"from": "__start__", "to": "fetch_data"},
             {"from": "fetch_data", "to": "__end__"},
         ]
-        config = {"require_namespaced_bindings": True}
-        with pytest.raises(GraphBuilderError, match="must be namespaced"):
-            self._build(nodes, edges, config=config)
+        with pytest.raises(GraphBuilderError, match="Unknown platform tool prefix"):
+            self._build(nodes, edges)
 
-    def test_federated_binding_with_namespace_passes(self):
+    def test_platform_node_type_rejected(self):
+        nodes = [
+            {
+                "name": "extract",
+                "type": "platform",
+                "tool_binding": "router_extract_query",
+            }
+        ]
+        edges = [
+            {"from": "__start__", "to": "extract"},
+            {"from": "extract", "to": "__end__"},
+        ]
+        with pytest.raises(GraphBuilderError, match="Unsupported node type 'platform'"):
+            self._build(nodes, edges)
+
+    def test_bare_platform_binding_passes_for_router_tool(self):
+        nodes = [
+            {
+                "name": "extract",
+                "type": "tool",
+                "tool_binding": "router_extract_query",
+            }
+        ]
+        edges = [
+            {"from": "__start__", "to": "extract"},
+            {"from": "extract", "to": "__end__"},
+        ]
+        graph = self._build(nodes, edges)
+        assert graph is not None
+
+    def test_tool_binding_with_namespace_passes(self):
         nodes = [
             {
                 "name": "fetch_data",
-                "type": "federated",
+                "type": "tool",
                 "tool_binding": "federated:export_products",
             }
         ]
@@ -162,6 +191,5 @@ class TestFederatedBindingNamespace:
             {"from": "__start__", "to": "fetch_data"},
             {"from": "fetch_data", "to": "__end__"},
         ]
-        config = {"require_namespaced_bindings": True}
-        graph = self._build(nodes, edges, config=config)
+        graph = self._build(nodes, edges)
         assert graph is not None

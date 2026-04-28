@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
 from langchain_core.tools import BaseTool
 
 logger = get_contextunit_logger(__name__)
@@ -109,7 +110,7 @@ class SecureTool(BaseTool):
 
         token = get_current_access_token()
         if token is None:
-            raise PermissionError(
+            raise SecurityError(
                 f"No access token — tool '{self.name}' blocked (fail-closed). "
                 f"Required permission: {self._effective_permission()}"
             )
@@ -121,7 +122,7 @@ class SecureTool(BaseTool):
             allowed = getattr(token, "allowed_tenants", ()) or ()
             perms = getattr(token, "permissions", ()) or ()
             if "admin:all" not in perms and self.bound_tenant not in allowed:
-                raise PermissionError(
+                raise SecurityError(
                     f"Tenant isolation: tool '{self.name}' is bound to "
                     f"tenant '{self.bound_tenant}', but token allows: "
                     f"{list(allowed)}.  Cross-project access denied."
@@ -144,7 +145,7 @@ class SecureTool(BaseTool):
             service="router",
         )
         if decision.denied:
-            raise PermissionError(
+            raise SecurityError(
                 f"Permission denied for tool '{self.name}'. "
                 f"{decision.reason}. "
                 f"Required: {effective_perm}"

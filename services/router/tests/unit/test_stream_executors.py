@@ -2,7 +2,7 @@
 
 import asyncio
 import threading
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from contextunity.core import ContextUnit, contextunit_pb2
@@ -65,6 +65,22 @@ class TestStreamExecutorRegistration:
         # Both queues should have received None (shutdown sentinel)
         assert dummy_queue.get_nowait() is None
         assert queue2.get_nowait() is None
+
+    async def test_drain_all_tracks_unregistered_streams(self, manager):
+        """Shutdown drains raw streams even before they register an executor."""
+        queue = asyncio.Queue()
+        done = manager.track_stream(queue)
+
+        async def close_stream():
+            assert await queue.get() is None
+            manager.untrack_stream(queue, done)
+
+        closer = asyncio.create_task(close_stream())
+
+        await manager.drain_all()
+        await closer
+
+        assert done.is_set()
 
 
 @pytest.mark.asyncio
@@ -140,6 +156,26 @@ class TestToolExecutorStreamHandshake:
         mixin._stream_secrets_lock = threading.Lock()
         return mixin
 
+    def _auth_ctx(self, project_id="proj-1"):
+        from contextunity.core.authz.context import VerifiedAuthContext
+        from contextunity.core.tokens import ContextToken
+
+        token = ContextToken(
+            token_id="stream-token",
+            permissions=("stream:executor", f"stream:executor:{project_id}"),
+            allowed_tenants=(project_id,),
+        )
+        return VerifiedAuthContext.from_token(token, "token", project_id=project_id)
+
+    def _context(self):
+        context = MagicMock()
+
+        async def _abort(code, details):
+            raise RuntimeError(details)
+
+        context.abort.side_effect = _abort
+        return context
+
     async def test_stream_reader_registers_project_on_valid_secret(self):
         manager = StreamExecutorManager()
         mixin = self._build_mixin()
@@ -158,12 +194,53 @@ class TestToolExecutorStreamHandshake:
             ]
         )
 
-        await mixin._stream_reader(request_iterator, manager, send_queue)
+        await mixin._stream_reader(
+            request_iterator,
+            manager,
+            send_queue,
+            self._context(),
+            self._auth_ctx(),
+        )
 
         executor = manager.get_executor("proj-1")
         assert executor is not None
         assert executor.tool_names == ["tool_A"]
-        assert "proj-1" not in mixin._stream_secrets
+        assert mixin._stream_secrets["proj-1"] == "secret-1"
+        assert await send_queue.get() == {"action": "_registered", "project_id": "proj-1"}
+        assert await send_queue.get() is None
+
+    async def test_stream_reader_registers_project_with_redis_secret_fallback(self):
+        manager = StreamExecutorManager()
+        mixin = self._build_mixin()
+        send_queue = asyncio.Queue()
+        request_iterator = _AsyncIterator(
+            [
+                ContextUnit(
+                    payload={
+                        "action": "ready",
+                        "project_id": "proj-1",
+                        "tools": ["tool_A"],
+                        "stream_secret": "secret-1",
+                    }
+                ).to_protobuf(contextunit_pb2)
+            ]
+        )
+
+        with patch(
+            "contextunity.router.service.mixins.stream.get_project_stream_secret",
+            return_value="secret-1",
+        ):
+            await mixin._stream_reader(
+                request_iterator,
+                manager,
+                send_queue,
+                self._context(),
+                self._auth_ctx(),
+            )
+
+        executor = manager.get_executor("proj-1")
+        assert executor is not None
+        assert mixin._stream_secrets["proj-1"] == "secret-1"
         assert await send_queue.get() == {"action": "_registered", "project_id": "proj-1"}
         assert await send_queue.get() is None
 
@@ -185,7 +262,13 @@ class TestToolExecutorStreamHandshake:
             ]
         )
 
-        await mixin._stream_reader(request_iterator, manager, send_queue)
+        await mixin._stream_reader(
+            request_iterator,
+            manager,
+            send_queue,
+            self._context(),
+            self._auth_ctx(),
+        )
 
         assert manager.get_executor("proj-1") is None
         message = await send_queue.get()

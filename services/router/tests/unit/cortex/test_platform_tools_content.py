@@ -431,7 +431,7 @@ class TestDomainTemplateLoading:
         template = load_template("gardener")
         classify_node = next(n for n in template.nodes if n.name == "classify")
         assert classify_node.tool_binding == "router_classify"
-        assert classify_node.type == "platform"
+        assert classify_node.type == "tool"
 
     def test_enricher_template_loads(self):
         from contextunity.router.cortex.compiler.template_loader import load_template
@@ -472,7 +472,7 @@ class TestDomainTemplateLoading:
         template = load_template("news_pipeline")
         filter_node = next(n for n in template.nodes if n.name == "filter")
         assert filter_node.tool_binding == "router_filter_content"
-        assert filter_node.type == "platform"
+        assert filter_node.type == "tool"
 
     def test_all_templates_have_edges(self):
         from contextunity.router.cortex.compiler.template_loader import load_template

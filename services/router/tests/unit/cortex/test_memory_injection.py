@@ -118,7 +118,7 @@ class TestMemoryAutoInjection:
         assert len(new_nodes) == 1
 
     def test_injected_nodes_are_platform_type(self):
-        """Injected memory nodes must be platform type with brain bindings."""
+        """Injected memory nodes must be tool type with brain bindings."""
         from contextunity.router.cortex.compiler.memory_injection import (
             inject_memory_nodes,
         )
@@ -135,9 +135,9 @@ class TestMemoryAutoInjection:
         load_node = next(n for n in new_nodes if n["name"] == "_memory_load")
         save_node = next(n for n in new_nodes if n["name"] == "_memory_save")
 
-        assert load_node["type"] == "platform"
+        assert load_node["type"] == "tool"
         assert load_node["tool_binding"] == "brain_memory_read"
-        assert save_node["type"] == "platform"
+        assert save_node["type"] == "tool"
         assert save_node["tool_binding"] == "brain_memory_write"
 
     def test_memory_save_has_pii_scan_flag(self):

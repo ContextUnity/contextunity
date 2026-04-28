@@ -374,19 +374,19 @@ async def log_execution_trace(
             if error:
                 sec_flags["error"] = error
 
-        # Brain trace is platform-level telemetry written by Router's
-        # service session token (no embedded user_id). Use "platform"
-        # for Brain's access control; real user_id goes into metadata
-        # for dashboard visibility.
+        # Brain validates payload user_id against the verified token user_id.
+        # Since BrainClient forwards the current request token, the trace payload
+        # must use that same effective identity. Platform/anonym sandbox values
+        # are produced by build_execution_token() for non-user-bound tokens.
+        trace_user_id = effective_user_id or "platform"
         trace_metadata = _clean_for_trace(metadata)
-        if effective_user_id:
-            trace_metadata["user_id"] = effective_user_id
+        trace_metadata["user_id"] = trace_user_id
 
         await _trace_fn.coroutine(
             tenant_id=tenant_id,
             agent_id=params.agent_id or "",
             session_id=metadata.get("session_id", ""),
-            user_id="platform",
+            user_id=trace_user_id,
             graph_name=graph_name,
             tool_calls=auto_tracer.get_tool_calls_summary(),
             token_usage=token_usage,

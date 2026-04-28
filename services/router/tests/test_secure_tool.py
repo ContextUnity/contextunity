@@ -1,6 +1,7 @@
 import time
 
 import pytest
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.tokens import ContextToken
 from langchain_core.tools import BaseTool, tool
 
@@ -134,7 +135,7 @@ class TestPermissionEnforcement:
         """No access token → PermissionError (fail-closed)."""
         ref = _set_token(None)
         try:
-            with pytest.raises(PermissionError, match="No access token"):
+            with pytest.raises(SecurityError, match="No access token"):
                 secure_wrapped._run(query="test")
         finally:
             _reset_token(ref)
@@ -144,7 +145,7 @@ class TestPermissionEnforcement:
         token = _make_token(permissions=("tool:other_tool",))
         ref = _set_token(token)
         try:
-            with pytest.raises(PermissionError, match="Permission denied"):
+            with pytest.raises(SecurityError, match="Permission denied"):
                 secure_wrapped._run(query="test")
         finally:
             _reset_token(ref)
@@ -238,7 +239,7 @@ class TestAsyncEnforcement:
     async def test_async_no_token_raises(self, secure_wrapped):
         ref = _set_token(None)
         try:
-            with pytest.raises(PermissionError, match="No access token"):
+            with pytest.raises(SecurityError, match="No access token"):
                 await secure_wrapped._arun(query="test")
         finally:
             _reset_token(ref)
@@ -286,7 +287,7 @@ class TestMarkInfra:
         assert secure.skip_auth is False  # NOT infra
         ref = _set_token(None)
         try:
-            with pytest.raises(PermissionError, match="No access token"):
+            with pytest.raises(SecurityError, match="No access token"):
                 secure._run(query="spoofed")
         finally:
             _reset_token(ref)
@@ -311,7 +312,7 @@ class TestDirectSubclass:
         tool_inst = DirectSecureTool()
         ref = _set_token(None)
         try:
-            with pytest.raises(PermissionError):
+            with pytest.raises(SecurityError):
                 tool_inst._run(query="blocked")
         finally:
             _reset_token(ref)
@@ -437,7 +438,7 @@ class TestTenantIsolation:
         )
         ref = _set_token(token)
         try:
-            with pytest.raises(PermissionError, match="Tenant isolation"):
+            with pytest.raises(SecurityError, match="Tenant isolation"):
                 secure._run(query="cross-tenant")
         finally:
             _reset_token(ref)
@@ -533,7 +534,7 @@ class TestTenantIsolation:
         )
         ref = _set_token(token)
         try:
-            with pytest.raises(PermissionError, match="Tenant isolation"):
+            with pytest.raises(SecurityError, match="Tenant isolation"):
                 await secure._arun(query="async-cross")
         finally:
             _reset_token(ref)
@@ -593,7 +594,7 @@ class TestTenantIsolation:
             original = sys.modules.get("contextunity.core.authz")
             sys.modules["contextunity.core.authz"] = None  # type: ignore
             try:
-                with pytest.raises((PermissionError, ImportError, TypeError)):
+                with pytest.raises((SecurityError, ImportError, TypeError)):
                     secure._run(query="should-fail")
             finally:
                 if original is not None:

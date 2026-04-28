@@ -71,7 +71,9 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         tenant_id = (filters or {}).get("tenant_id")
         user_id = (filters or {}).get("user_id")
         if not tenant_id:
-            raise PermissionError("tenant_id is required for Postgres retrieval")
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError("tenant_id is required for Postgres retrieval")
 
         source_types: list[str] | None = None
         if filters and (st := filters.get("source_type")):
@@ -119,7 +121,9 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
 
         tenant_id = payload.get("tenant_id")
         if not tenant_id:
-            raise PermissionError("tenant_id is required for Postgres write")
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError("tenant_id is required for Postgres write")
         user_id = payload.get("user_id")
 
         node_id = str(payload.get("id", "")).strip()

@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
 
 logger = get_contextunit_logger(__name__)
 
@@ -51,6 +52,20 @@ class StreamExecutorManager:
     def __init__(self) -> None:
         # project_id → StreamExecutor
         self._executors: dict[str, StreamExecutor] = {}
+        # stream_id → (send_queue, done_event). Tracks every open bidi stream,
+        # including streams that have not sent a valid ready message yet.
+        self._streams: dict[int, tuple[asyncio.Queue, asyncio.Event]] = {}
+
+    def track_stream(self, send_queue: asyncio.Queue) -> asyncio.Event:
+        """Track a raw bidi stream so shutdown can drain it before server.stop()."""
+        done = asyncio.Event()
+        self._streams[id(send_queue)] = (send_queue, done)
+        return done
+
+    def untrack_stream(self, send_queue: asyncio.Queue, done: asyncio.Event) -> None:
+        """Mark a raw bidi stream as closed."""
+        self._streams.pop(id(send_queue), None)
+        done.set()
 
     def register(
         self,
@@ -95,10 +110,16 @@ class StreamExecutorManager:
         CancelledError tracebacks).
         """
         project_ids = list(self._executors.keys())
-        if not project_ids:
+        streams = list(self._streams.values())
+        if not project_ids and not streams:
             return
 
-        logger.debug("Draining %s active stream(s): %s", len(project_ids), project_ids)
+        logger.debug(
+            "Draining %s registered executor(s), %s open stream(s): %s",
+            len(project_ids),
+            len(streams),
+            project_ids,
+        )
         for project_id in project_ids:
             executor = self._executors.get(project_id)
             if executor:
@@ -107,9 +128,18 @@ class StreamExecutorManager:
                     executor.send_queue.put_nowait(None)
                 except asyncio.QueueFull:
                     pass
+        for send_queue, _done in streams:
+            try:
+                send_queue.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
 
-        # Give streams a moment to drain
-        await asyncio.sleep(0.5)
+        done_events = [done.wait() for _queue, done in streams if not done.is_set()]
+        if done_events:
+            try:
+                await asyncio.wait_for(asyncio.gather(*done_events), timeout=1.5)
+            except TimeoutError:
+                logger.debug("Timed out waiting for %s stream(s) to drain", len(done_events))
 
     def is_available(self, project_id: str, tool_name: str) -> bool:
         """Check if a project has an active stream for this tool."""
@@ -164,14 +194,14 @@ class StreamExecutorManager:
                 caller_tenant = (getattr(token, "allowed_tenants", None) or ("",))[0]
                 user_id = getattr(token, "user_id", "") or ""
         except ImportError:
-            raise PermissionError("contextunity.core module unavailable (fail-closed)")
+            raise SecurityError("contextunity.core module unavailable (fail-closed)")
         except Exception:
             pass  # Best-effort extraction
 
         # Fail-closed: if we can't resolve the caller, reject
         # rather than forwarding with empty context.
         if not caller_tenant:
-            raise PermissionError(
+            raise SecurityError(
                 f"Cannot forward execution to project '{project_id}': "
                 f"no caller_tenant resolved. "
                 f"Caller context is mandatory for stream execution."

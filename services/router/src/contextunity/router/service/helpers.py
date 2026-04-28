@@ -49,14 +49,26 @@ def router_error_response_factory(request: Any, context: Any, error: Exception) 
 
     Used with contextunity.core.exceptions.grpc_error_handler to prevent gRPC aborts
     and instead return standard ContextUnity protocol payloads to clients.
+
+    Security: error messages are sanitized per type to avoid leaking internal details.
+    Full error details are available in server logs and gRPC trailing metadata.
     """
-    if isinstance(error, ValueError):
+    from contextunity.core.exceptions import SecurityError
+
+    if isinstance(error, SecurityError):
+        error_type = "permission_denied"
+        # Never leak auth internals (scopes, tenant lists, etc.)
+        error_msg = "Permission denied"
+    elif isinstance(error, ValueError):
         error_type = "validation"
+        # ValueError messages are typically user-input validation — safe to show
+        error_msg = str(error) or "Validation error"
     elif isinstance(error, PermissionError):
         error_type = "permission_denied"
+        error_msg = "Permission denied"
     else:
-        # e.g., 'SecurityError', 'ConfigurationError', etc.
         error_type = type(error).__name__
+        error_msg = f"Internal error: {type(error).__name__}"
 
     try:
         unit = parse_unit(request)
@@ -68,7 +80,7 @@ def router_error_response_factory(request: Any, context: Any, error: Exception) 
         security = None
 
     return make_response(
-        payload={"error": str(error) or repr(error), "error_type": error_type},
+        payload={"error": error_msg, "error_type": error_type},
         trace_id=trace_id,
         security=security,
     )

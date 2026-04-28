@@ -20,13 +20,13 @@ defaults:
 
 nodes:
   - name: prepare
-    type: federated
-    tool_binding: export_product_for_enrichment
+    type: tool
+    tool_binding: federated:export_product_for_enrichment
     config:
       output_mode: direct
 
   - name: enrich
-    type: platform
+    type: tool
     tool_binding: router_generate_content
     config:
       output_mode: direct
@@ -35,7 +35,7 @@ nodes:
       response_format: json
 
   - name: review
-    type: platform
+    type: tool
     tool_binding: router_review_content
     config:
       output_mode: direct

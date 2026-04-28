@@ -165,7 +165,9 @@ def register_tool(
         new_tenant = tool_instance.bound_tenant or ""
 
         if existing_tenant != new_tenant:
-            raise PermissionError(
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError(
                 f"Tool name collision: '{name}' is already registered "
                 f"by tenant '{existing_tenant or 'global'}'. Cannot overwrite from "
                 f"tenant '{new_tenant or 'global'}'."

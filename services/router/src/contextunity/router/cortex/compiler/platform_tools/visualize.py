@@ -184,6 +184,21 @@ def make_visualizer_node(
 
             try:
                 project_config = metadata.get("project_config", {})
+
+                # Extract planner intent from pipeline state.
+                # SqlAnalyticsState stores it directly in state["format"].
+                # Compiled graphs (CustomGraphState) store it in intermediate_results.
+                planner_intent = state.get("format", "") or ""
+                if not planner_intent:
+                    intermediate = state.get("intermediate_results") or {}
+                    planner_out = intermediate.get("planner")
+                    if isinstance(planner_out, dict):
+                        planner_intent = planner_out.get("format", "")
+                if not planner_intent:
+                    fo = state.get("final_output") or {}
+                    if isinstance(fo, dict):
+                        planner_intent = fo.get("format", "")
+
                 if use_parallel:
                     comps, usage = await _parallel_path(
                         llm,
@@ -193,6 +208,7 @@ def make_visualizer_node(
                         columns,
                         config=config,
                         project_config=project_config,
+                        planner_intent=planner_intent,
                     )
                 else:
                     comps, usage = await _single_path(
@@ -270,25 +286,55 @@ async def _parallel_path(
     columns: list,
     config: RunnableConfig,
     project_config: dict[str, Any],
+    planner_intent: str = "",
 ) -> tuple[list[dict], dict]:
-    """Parallel LLM calls path — runs report/table/chart concurrently."""
+    """Parallel LLM calls path — runs report/table/chart concurrently.
+
+    Uses planner intent (format field) to select which sub-calls to run:
+      - "table"  → report + table
+      - "chart"  → report + chart
+      - "report" → report + table + chart (full analysis)
+      - "answer" → report only
+      - ""       → fallback to data heuristics
+    """
     visualizer_node = get_node_config(project_config, "visualizer")
     variants_versions = visualizer_node.get("prompt_variants_versions", {})
 
-    # Determine which sub-calls to run and grab their pre-computed bootstrap hashes
+    # Always include report
     tasks: dict[str, tuple[str, str | None]] = {
         "report": (sub_prompts["report"], variants_versions.get("report"))
     }
-    if _needs_table(rows) and "table" in sub_prompts:
+
+    # Determine table/chart inclusion based on planner intent
+    intent = planner_intent.strip().lower()
+    if intent == "table":
+        want_table, want_chart = True, False
+    elif intent == "chart":
+        want_table, want_chart = False, True
+    elif intent == "answer":
+        want_table, want_chart = False, False
+    elif intent == "report":
+        want_table, want_chart = True, True
+    else:
+        # No intent — fall back to data heuristics
+        want_table, want_chart = True, True
+
+    if want_table and _needs_table(rows) and "table" in sub_prompts:
         tasks["table"] = (
             sub_prompts["table"],
             variants_versions.get("table"),
         )
-    if _needs_chart(rows, columns) and "chart" in sub_prompts:
+    if want_chart and _needs_chart(rows, columns) and "chart" in sub_prompts:
         tasks["chart"] = (
             sub_prompts["chart"],
             variants_versions.get("chart"),
         )
+
+    logger.info(
+        "Visualizer parallel dispatch: intent=%s → tasks=%s",
+        intent or "(heuristic)",
+        list(tasks.keys()),
+    )
 
     results = await _run_parallel_calls(llm, tasks, data_context, config)
 

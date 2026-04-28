@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
 
 from contextunity.router.core.context import (
     get_accumulated_provenance,
@@ -69,7 +70,7 @@ class AgentExecutionMixin:
                 tenant=tenant_id,
             )
             if guard_result.blocked:
-                raise PermissionError(f"Shield blocked: {guard_result.reason}")
+                raise SecurityError(f"Shield blocked: {guard_result.reason}")
 
         execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
             prepare_execution(
@@ -148,7 +149,8 @@ class AgentExecutionMixin:
 
                     await cleanup_zero_session(metadata.get("session_id", "default"))
             except Exception as cleanup_e:
-                logger.warning("Failed to destroy zero session in cleanup: %s", cleanup_e)
+                _details = getattr(cleanup_e, "details", lambda: None)() or str(cleanup_e)
+                logger.warning("Failed to destroy zero session in cleanup: %s", _details)
 
             # Pass the aggregated inner provenances out to trace logger
             metadata["_inner_provenance"] = final_accum
@@ -221,7 +223,7 @@ class AgentExecutionMixin:
                 tenant=tenant_id,
             )
             if guard_result.blocked:
-                raise PermissionError(f"Shield blocked: {guard_result.reason}")
+                raise SecurityError(f"Shield blocked: {guard_result.reason}")
 
         execution_input, metadata, effective_user_id, callbacks, auto_tracer, langfuse_ctx = (
             prepare_execution(
@@ -367,7 +369,8 @@ class AgentExecutionMixin:
 
                     await cleanup_zero_session(metadata.get("session_id", "default"))
             except Exception as cleanup_e:
-                logger.warning("Failed to destroy zero session in cleanup: %s", cleanup_e)
+                _details = getattr(cleanup_e, "details", lambda: None)() or str(cleanup_e)
+                logger.warning("Failed to destroy zero session in cleanup: %s", _details)
 
             metadata["_inner_provenance"] = final_accum
 

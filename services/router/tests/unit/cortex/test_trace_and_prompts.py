@@ -1,7 +1,7 @@
 """Test _trace node injection and prompt resolver (Phase 4.C + 4.D).
 
 RED phase: Tests define contracts for:
-- _trace platform node auto-injection before __end__
+- _trace platform-bound tool node auto-injection before __end__
 - Prompt resolver with ctx_ prefix convention
 """
 
@@ -12,7 +12,7 @@ from contextunity.core.exceptions import ConfigurationError
 
 
 class TestTraceInjection:
-    """_trace platform node auto-injected before __end__ in all compiled graphs."""
+    """_trace platform-bound tool node auto-injected before __end__ in all compiled graphs."""
 
     def test_trace_injected_before_end(self):
         """4.12: inject_trace_node rewires last→__end__ to last→_trace→__end__."""
@@ -35,9 +35,9 @@ class TestTraceInjection:
         node_names = {n["name"] for n in new_nodes}
         assert "_trace" in node_names
 
-        # _trace is platform node calling brain_upsert
+        # _trace is platform-bound tool node calling brain_upsert
         trace_node = next(n for n in new_nodes if n["name"] == "_trace")
-        assert trace_node["type"] == "platform"
+        assert trace_node["type"] == "tool"
         assert trace_node["tool_binding"] == "brain_upsert"
 
     def test_trace_edge_rewiring(self):

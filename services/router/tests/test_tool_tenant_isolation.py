@@ -1,5 +1,6 @@
 import pytest
 from contextunity.core import ContextToken
+from contextunity.core.exceptions import SecurityError
 
 from contextunity.router.core.context import (
     reset_current_access_token,
@@ -22,8 +23,8 @@ async def test_tool_tenant_isolation_no_token():
             await secure_check_policy.ainvoke(
                 {"action": "read", "resource": "brain", "tenant_id": "admin"}
             )
-            assert False, "Expected PermissionError from SecureTool wrapper"
-        except PermissionError as e:
+            assert False, "Expected SecurityError from SecureTool wrapper"
+        except SecurityError as e:
             assert "No access token" in str(e)
     finally:
         reset_current_access_token(token_ref)

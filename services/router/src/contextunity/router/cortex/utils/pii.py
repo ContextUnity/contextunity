@@ -17,6 +17,14 @@ from langchain_core.tools import BaseTool
 logger = get_contextunit_logger(__name__)
 
 
+def _grpc_error_summary(exc: Exception) -> str:
+    """Extract a clean one-line summary from a gRPC AioRpcError."""
+    details = getattr(exc, "details", lambda: None)()
+    if details:
+        return details
+    return str(exc)
+
+
 async def pii_anonymize(
     text: str,
     *,
@@ -45,8 +53,9 @@ async def pii_anonymize(
         if isinstance(result, str):
             return result
     except Exception as e:
-        logger.exception("pii_anonymize FAILED: %s", e)
-        raise RuntimeError(f"contextunity.zero anonymization failed: {e}") from e
+        msg = _grpc_error_summary(e)
+        logger.error("pii_anonymize FAILED: %s", msg)
+        raise RuntimeError(f"contextunity.zero anonymization failed: {msg}") from e
 
     raise RuntimeError("contextunity.zero anonymization failed: tool returned unexpected format")
 
@@ -92,8 +101,9 @@ async def pii_deanonymize(
                 f"contextunity.zero deanonymization failed: {restored.get('error', 'unknown error')}"
             )
     except Exception as e:
-        logger.exception("pii_deanonymize FAILED: %s", e)
-        raise RuntimeError(f"contextunity.zero deanonymization failed: {e}") from e
+        msg = _grpc_error_summary(e)
+        logger.error("pii_deanonymize FAILED: %s", msg)
+        raise RuntimeError(f"contextunity.zero deanonymization failed: {msg}") from e
 
     raise RuntimeError("contextunity.zero deanonymization failed: tool returned unexpected format")
 

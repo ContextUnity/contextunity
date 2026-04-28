@@ -8,7 +8,7 @@ from contextunity.core.exceptions import ConfigurationError, GraphBuilderError
 
 
 class TestTemplateBuilderIntegration:
-    """build_custom_graph() accepts template: key."""
+    """build_local_graph() accepts template: key."""
 
     def _build_from_template(self, template_name, overrides=None, config=None):
         from contextunity.router.cortex.compiler.builder import (
@@ -71,7 +71,7 @@ class TestTraceNodeReserved:
     def test_trace_node_name_rejected_in_manifest(self):
         """User cannot name a node '_trace'."""
         from contextunity.router.cortex.compiler.builder import (
-            build_custom_graph,
+            build_local_graph,
         )
 
         nodes = [{"name": "_trace", "type": "llm", "model": "test/m"}]
@@ -80,4 +80,4 @@ class TestTraceNodeReserved:
             {"from": "_trace", "to": "__end__"},
         ]
         with pytest.raises((GraphBuilderError, Exception), match="_trace"):
-            build_custom_graph(nodes, edges, {})
+            build_local_graph(nodes, edges, {})

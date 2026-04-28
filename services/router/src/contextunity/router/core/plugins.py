@@ -130,9 +130,11 @@ class PluginContext:
     # ---- Capability-gated registration -------------------------------------
 
     def _check_capability(self, cap: PluginCapability) -> None:
-        """Raise PermissionError if capability not granted."""
+        """Raise SecurityError if capability not granted."""
         if cap not in self._capabilities:
-            raise PermissionError(
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError(
                 f"Plugin '{self.name}' lacks '{cap.value}' capability. "
                 f"Add '{cap.value}' to capabilities in plugin.yaml."
             )

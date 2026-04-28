@@ -14,8 +14,10 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
     ContextUnityError,
     FederatedToolTimeout,
+    GraphBuilderError,
     PlatformServiceError,
 )
+from contextunity.core.manifest.helpers import parse_tool_ref
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.cortex.events import BrainEvent
@@ -72,7 +74,18 @@ def make_federated_node(node_spec: dict, config: dict):
     """
     node_name = node_spec.get("name", "unnamed_federated")
     tool_binding = node_spec.get("tool_binding", "")
-    tool_name = node_spec.get("tool_name", tool_binding)
+    kind, parsed_tool_name = (
+        parse_tool_ref(tool_binding) if isinstance(tool_binding, str) else ("", "")
+    )
+    if kind != "federated" or not parsed_tool_name:
+        raise GraphBuilderError(
+            message=(
+                f"Federated node '{node_name}' tool_binding must use 'federated:<name>'; "
+                f"got '{tool_binding}'."
+            ),
+            node_name=node_name,
+        )
+    tool_name = node_spec.get("tool_name", parsed_tool_name)
     tool_kind = node_spec.get("tool_kind", "federated")
     node_config = node_spec.get("config", {})
     node_meta = node_spec.get("meta", {}) if isinstance(node_spec.get("meta"), dict) else {}

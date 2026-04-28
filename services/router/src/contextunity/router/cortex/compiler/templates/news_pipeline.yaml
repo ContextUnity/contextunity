@@ -21,13 +21,13 @@ defaults:
 
 nodes:
   - name: harvest
-    type: federated
-    tool_binding: harvest_news
+    type: tool
+    tool_binding: federated:harvest_news
     config:
       output_mode: direct
 
   - name: filter
-    type: platform
+    type: tool
     tool_binding: router_filter_content
     config:
       output_mode: direct
@@ -36,7 +36,7 @@ nodes:
       criteria_key: filter_criteria
 
   - name: plan
-    type: platform
+    type: tool
     tool_binding: router_plan_content
     config:
       output_mode: direct
@@ -45,7 +45,7 @@ nodes:
       strategy: editorial
 
   - name: generate
-    type: platform
+    type: tool
     tool_binding: router_generate_content
     config:
       output_mode: direct
@@ -53,8 +53,8 @@ nodes:
       output_key: generated_posts
 
   - name: store
-    type: federated
-    tool_binding: store_news_results
+    type: tool
+    tool_binding: federated:store_news_results
     config:
       output_mode: direct
 

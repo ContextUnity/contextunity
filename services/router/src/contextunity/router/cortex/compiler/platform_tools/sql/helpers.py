@@ -121,13 +121,13 @@ async def invoke_model(
             llm_name = candidates[0]
     llm_name = llm_name or getattr(model.__class__, "__name__", "LLM")
 
+    invocation_params = {"prompt_version": prompt_version} if prompt_version else None
     rms = await cb_manager.on_chat_model_start(
         serialized={"name": llm_name},
         messages=[messages],
+        invocation_params=invocation_params,
     )
     run_manager = rms[0] if rms else None
-
-    # prompt_version is recorded on individual LLM spans, not in provenance
 
     response = await model.generate(request)
 

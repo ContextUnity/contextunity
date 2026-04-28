@@ -19,6 +19,7 @@ from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ContextUnityError, PlatformServiceError
+from contextunity.core.manifest.helpers import parse_tool_ref
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.cortex.events import BrainEvent
@@ -55,6 +56,12 @@ def _get_platform_registry():
     return platform_registry
 
 
+def get_platform_required_scopes(tool_name: str) -> list[str]:
+    """Return required scopes for a registered platform tool."""
+    registry = _get_platform_registry()
+    return list(registry.get(tool_name).required_scopes)
+
+
 def make_platform_node(node_spec: dict, config: dict):
     """Create a LangGraph node for platform service calls.
 
@@ -70,7 +77,10 @@ def make_platform_node(node_spec: dict, config: dict):
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
-    tool_name = node_spec.get("tool_name", tool_binding)
+    _kind, parsed_tool_name = (
+        parse_tool_ref(tool_binding) if isinstance(tool_binding, str) else ("", "")
+    )
+    tool_name = node_spec.get("tool_name", parsed_tool_name)
     tool_kind = node_spec.get("tool_kind", "platform")
     node_config = node_spec.get("config", {})
     node_meta = node_spec.get("meta", {}) if isinstance(node_spec.get("meta"), dict) else {}
@@ -99,6 +109,8 @@ def make_platform_node(node_spec: dict, config: dict):
 
         token = state.get("__token__") or get_current_access_token()
         registry.check_scopes(tool_name, token)
+        if token is not None and state.get("__token__") is None:
+            state = {**state, "__token__": token}
 
         # 3. Validate config against tool's Pydantic schema
         # Strip routing keys — they're not part of tool config
@@ -211,4 +223,4 @@ def make_platform_node(node_spec: dict, config: dict):
     return platform_executor
 
 
-__all__ = ["make_platform_node"]
+__all__ = ["get_platform_required_scopes", "make_platform_node"]

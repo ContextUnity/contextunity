@@ -1172,18 +1172,18 @@ class TestTokenSPOTContract:
 
 
 # ============================================================================
-# Manifest v1alpha4: Graph id auto-population
+# Manifest v1alpha5: Graph id auto-population
 # ============================================================================
 
 
-class TestManifestV1Alpha4:
-    """Manifest v1alpha4 contract tests.
+class TestManifestV1Alpha5:
+    """Manifest v1alpha5 contract tests.
 
     Phase 1.4 manifest cleanup:
     - graph `id` is auto-set from map key if omitted
     - explicit `id` that matches key is accepted (backward compat)
     - explicit `id` that conflicts with key raises ConfigurationError
-    - apiVersion: contextunity/v1alpha4 is accepted
+        - apiVersion: contextunity/v1alpha5 is accepted
     """
 
     def test_graph_entry_id_auto_populated_from_key_when_omitted(self):
@@ -1192,7 +1192,7 @@ class TestManifestV1Alpha4:
         from contextunity.router.service.payloads import GraphEntry
 
         # GraphEntry without id
-        entry = GraphEntry(template="retrieval_augmented")
+        entry = GraphEntry(template="yaml:retrieval_augmented")
         assert entry.id is None  # Not yet populated — happens at registration time
 
         # Simulate registration normalizing the id from key
@@ -1217,29 +1217,29 @@ class TestManifestV1Alpha4:
         with pytest.raises(ConfigurationError, match="does not match"):
             _validate_graph_id_consistency(graph_key="my-graph", entry_id="other-name")
 
-    def test_manifest_v1alpha4_apiversion_accepted(self):
-        """Manifest with apiVersion: contextunity/v1alpha4 must parse successfully."""
+    def test_manifest_v1alpha5_apiversion_accepted(self):
+        """Manifest with apiVersion: contextunity/v1alpha5 must parse successfully."""
         from contextunity.core.manifest.models import ContextUnityProject
 
         manifest_data = {
-            "apiVersion": "contextunity/v1alpha4",
+            "apiVersion": "contextunity/v1alpha5",
             "kind": "ContextUnityProject",
             "project": {"id": "test", "name": "Test", "tenant": "test"},
             "services": {"router": {"enabled": True}},
             "router": {
-                "graph": {"main": {"template": "retrieval_augmented"}},
+                "graph": {"main": {"template": "yaml:retrieval_augmented"}},
                 "policy": {"ai_model_policy": {"default_ai_model": "vertex/gemini-2.5-flash"}},
             },
         }
         project = ContextUnityProject.model_validate(manifest_data)
-        assert project.apiVersion == "contextunity/v1alpha4"
+        assert project.apiVersion == "contextunity/v1alpha5"
 
-    def test_manifest_v1alpha4_graph_id_auto_resolved_from_key(self):
+    def test_manifest_v1alpha5_graph_id_auto_resolved_from_key(self):
         """RouterGraph id field should be auto-set to map key via model_validator."""
         from contextunity.core.manifest.models import RouterGraph
 
         # No id provided
-        graph = RouterGraph(template="retrieval_augmented")
+        graph = RouterGraph(template="yaml:retrieval_augmented")
         # After populate_id_from_key validator (to be added), id stays None at model level
         # The key-based auto-id is done at RouterSection level or at registration
         assert graph.id is None  # bare model has no key context — no validator needed here
@@ -1251,24 +1251,24 @@ class TestManifestV1Alpha4:
         section = RouterSection.model_validate(
             {
                 "graph": {
-                    "rag-graph": {"template": "retrieval_augmented"},
-                    "sql-graph": {"template": "sql_analytics"},
+                    "rag-graph": {"template": "yaml:retrieval_augmented"},
+                    "sql-graph": {"template": "yaml:retrieval_augmented"},
                 },
                 "policy": {"ai_model_policy": {"default_ai_model": "vertex/gemini-2.5-flash"}},
             }
         )
-        # After v1alpha4: each graph's id auto-set from its key
+        # After v1alpha5: each graph's id auto-set from its key
         assert section.graph["rag-graph"].id == "rag-graph"
         assert section.graph["sql-graph"].id == "sql-graph"
 
 
 # ============================================================================
-# Manifest v1alpha4: local graph + node metadata contract
+# Manifest v1alpha5: local graph + node metadata contract
 # ============================================================================
 
 
 class TestRouterGraphLocalContract:
-    """RouterGraph local template and node metadata contract."""
+    """RouterGraph inline source and node metadata contract."""
 
     def test_router_graph_rejects_removed_federated_tools_field(self):
         from contextunity.core.manifest.models import RouterGraph
@@ -1284,11 +1284,11 @@ class TestRouterGraphLocalContract:
                 }
             )
 
-    def test_router_graph_local_requires_nodes_and_edges(self):
+    def test_router_graph_rejects_removed_local_template(self):
         from contextunity.core.manifest.models import RouterGraph
         from pydantic import ValidationError
 
-        with pytest.raises(ValidationError, match="template='local'"):
+        with pytest.raises(ValidationError, match="template='local' was removed"):
             RouterGraph.model_validate({"template": "local"})
 
     def test_router_node_meta_roundtrip(self):
@@ -1296,7 +1296,6 @@ class TestRouterGraphLocalContract:
 
         graph = RouterGraph.model_validate(
             {
-                "template": "local",
                 "nodes": [
                     {
                         "name": "tool_exec",

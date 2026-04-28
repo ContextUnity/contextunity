@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from contextunity.core.exceptions import SecurityError
 
 from contextunity.router.core.plugins import (
     PluginCapability,
@@ -148,27 +149,27 @@ class TestPluginContext:
 
     def test_register_tool_without_capability(self):
         ctx = self._ctx([])  # No capabilities
-        with pytest.raises(PermissionError, match="lacks 'tools' capability"):
+        with pytest.raises(SecurityError, match="lacks 'tools' capability"):
             ctx.register_tool(MagicMock(name="fake-tool"))
 
     def test_register_graph_without_capability(self):
         ctx = self._ctx([PluginCapability.TOOLS])  # Only tools
-        with pytest.raises(PermissionError, match="lacks 'graphs' capability"):
+        with pytest.raises(SecurityError, match="lacks 'graphs' capability"):
             ctx.register_graph("test", lambda: None)
 
     def test_register_connector_without_capability(self):
         ctx = self._ctx([])
-        with pytest.raises(PermissionError, match="lacks 'connectors' capability"):
+        with pytest.raises(SecurityError, match="lacks 'connectors' capability"):
             ctx.register_connector("test", MagicMock)
 
     def test_register_provider_without_capability(self):
         ctx = self._ctx([])
-        with pytest.raises(PermissionError, match="lacks 'providers' capability"):
+        with pytest.raises(SecurityError, match="lacks 'providers' capability"):
             ctx.register_provider("test", MagicMock)
 
     def test_register_transformer_without_capability(self):
         ctx = self._ctx([])
-        with pytest.raises(PermissionError, match="lacks 'transformers' capability"):
+        with pytest.raises(SecurityError, match="lacks 'transformers' capability"):
             ctx.register_transformer("test", MagicMock)
 
     def test_summary_empty(self):

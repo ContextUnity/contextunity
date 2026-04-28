@@ -24,20 +24,20 @@ class _FakeGraphConfig:
     def __init__(
         self,
         name: str,
-        template: str,
+        template: str | None = None,
+        builtin: str | None = None,
         config: dict | None = None,
         nodes: list | None = None,
         edges: list | None = None,
         overrides: dict | None = None,
-        federated_tools: dict | None = None,
     ):
         self.name = name
         self.template = template
+        self.builtin = builtin
         self.config = config or {}
         self.nodes = nodes
         self.edges = edges
         self.overrides = overrides or {}
-        self.federated_tools = federated_tools or {}
 
 
 class TestRegistrationTemplateRouting:

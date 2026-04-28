@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from contextunity.core.exceptions import FederatedToolTimeout, PlatformServiceError, SecurityError
 
+from contextunity.router.cortex.compiler.node_executors.agent import make_agent_node
 from contextunity.router.cortex.compiler.node_executors.federated import (
     make_federated_node,
 )
@@ -21,6 +22,47 @@ def _make_state(**kwargs):
     }
     state.update(kwargs)
     return state
+
+
+@pytest.mark.asyncio
+async def test_agent_node_executor_binds_allowed_tools():
+    """Agent node uses explicit tools and keeps tool execution on SecureTool path."""
+    node_spec = {
+        "name": "agent",
+        "type": "agent",
+        "model": "openai/gpt-5-mini",
+        "tools": ["federated:medical_sql"],
+        "config": {"state_output_key": "answer", "tool_choice": "auto"},
+    }
+
+    mock_tool = MagicMock()
+    mock_tool.name = "medical_sql"
+
+    mock_response = MagicMock()
+    mock_response.content = "done"
+    mock_response.tool_calls = []
+
+    mock_bound = AsyncMock()
+    mock_bound.ainvoke.return_value = mock_response
+
+    mock_model = MagicMock()
+    mock_model.bind_tools.return_value = mock_bound
+
+    with (
+        patch(
+            "contextunity.router.modules.models.model_registry.create_llm",
+            return_value=mock_model,
+        ),
+        patch(
+            "contextunity.router.modules.tools.discover_all_tools",
+            return_value=[mock_tool],
+        ),
+    ):
+        executor = make_agent_node(node_spec, {})
+        result = await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
+
+    assert result["answer"] == "done"
+    mock_model.bind_tools.assert_called_once_with([mock_tool], tool_choice="auto")
 
 
 @pytest.mark.asyncio
@@ -66,7 +108,7 @@ async def test_federated_node_executor():
     node_spec = {
         "name": "fetch_custom_data",
         "type": "tool",
-        "tool_binding": "user_custom_tool",
+        "tool_binding": "federated:user_custom_tool",
         "config": {
             "timeout": 10,
             "state_input_key": "some_query",
@@ -88,7 +130,7 @@ async def test_federated_node_executor():
         output = result["products"]
         # Output MUST be tagged as untrusted
         assert output.get("__untrusted__") is True
-        assert output.get("__source__") == "user_custom_tool"
+        assert output.get("__source__") == "federated:user_custom_tool"
         assert output.get("fetched") == 123
 
 
@@ -97,7 +139,7 @@ async def test_federated_node_timeout():
     """Test Federated Node timeout handling — wraps TimeoutError as FederatedToolTimeout."""
     node_spec = {
         "name": "slow_tool",
-        "tool_binding": "slow_action",
+        "tool_binding": "federated:slow_action",
         "config": {"timeout": 5},
     }
 
@@ -114,7 +156,7 @@ async def test_federated_node_timeout():
             await executor(_make_state())
 
         assert exc.value.details.get("node_name") == "slow_tool"
-        assert exc.value.details.get("tool_binding") == "slow_action"
+        assert exc.value.details.get("tool_binding") == "federated:slow_action"
 
 
 @pytest.mark.asyncio
@@ -122,7 +164,7 @@ async def test_platform_node_executor():
     """Test Platform Node execution configuration parsing."""
     node_spec = {
         "name": "save_to_memory",
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_blackboard_write",
         "config": {
             "state_input_key": "classification",
@@ -142,7 +184,7 @@ async def test_federated_node_non_timeout_error():
     """Non-timeout federated errors raise PlatformServiceError, not FederatedToolTimeout."""
     node_spec = {
         "name": "broken_tool",
-        "tool_binding": "broken_action",
+        "tool_binding": "federated:broken_action",
         "config": {"timeout": 5},
     }
 
@@ -173,8 +215,8 @@ async def test_platform_executor_emits_tool_result_ok_event():
     """Platform executor emits unified tool_result event on success."""
     node_spec = {
         "name": "search_brain",
-        "type": "platform",
-        "tool_binding": "platform:brain_search",
+        "type": "tool",
+        "tool_binding": "brain_search",
         "tool_name": "brain_search",
         "tool_kind": "platform",
         "meta": {"handler": "brain_search", "source": "platform_registry"},
@@ -210,7 +252,7 @@ async def test_platform_executor_emits_tool_result_ok_event():
     event = result_events[0][1]["event"]
     assert event.node == "search_brain"
     assert event.data.get("status") == "ok"
-    assert event.data.get("tool_binding") == "platform:brain_search"
+    assert event.data.get("tool_binding") == "brain_search"
     assert isinstance(event.data.get("duration_ms"), int)
 
 
@@ -219,8 +261,8 @@ async def test_platform_executor_tool_result_contains_runtime_metadata():
     """tool_result includes handler/source/toolkit fields for traces."""
     node_spec = {
         "name": "search_brain",
-        "type": "platform",
-        "tool_binding": "platform:brain_search",
+        "type": "tool",
+        "tool_binding": "brain_search",
         "tool_name": "brain_search",
         "tool_kind": "platform",
         "meta": {
@@ -268,8 +310,8 @@ async def test_platform_executor_emits_tool_error_on_failure():
     """Platform executor must emit tool_result(error) BrainEvent on failure."""
     node_spec = {
         "name": "broken_platform",
-        "type": "platform",
-        "tool_binding": "platform:brain_search",
+        "type": "tool",
+        "tool_binding": "brain_search",
         "tool_name": "brain_search",
         "tool_kind": "platform",
         "config": {},

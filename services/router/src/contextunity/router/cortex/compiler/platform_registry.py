@@ -158,7 +158,14 @@ class PlatformToolRegistry:
         token_perms = getattr(token, "permissions", []) or []
 
         for scope in registration.required_scopes:
-            if scope not in token_perms:
+            allowed = scope in token_perms
+            has_permission = getattr(token, "has_permission", None)
+            if not allowed and callable(has_permission):
+                permission_result = has_permission(scope)
+                # ContextToken.has_permission returns bool and supports wildcards.
+                # Ignore mock-like non-bool return values so tests cannot pass by accident.
+                allowed = permission_result if isinstance(permission_result, bool) else False
+            if not allowed:
                 raise SecurityError(
                     message=(
                         f"Platform tool '{binding}' requires scope '{scope}'. "

@@ -37,7 +37,7 @@ async def test_platform_node_dispatches_through_registry():
     """Platform node should lookup tool in registry and call its executor."""
     node_spec = {
         "name": "write_blackboard",
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_blackboard_write",
         "config": {"scope_path": "test.session", "ttl_seconds": 60},
     }
@@ -73,7 +73,7 @@ async def test_platform_node_missing_scope_raises():
     """Platform node rejects execution when token lacks required scopes."""
     node_spec = {
         "name": "write_blackboard",
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_blackboard_write",
         "config": {},
     }
@@ -97,7 +97,7 @@ async def test_platform_node_routes_output_to_config_key():
     """Platform node should respect config state_output_key."""
     node_spec = {
         "name": "search_vectors",
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_search",
         "config": {"state_output_key": "search_results", "top_k": 5},
     }

@@ -20,8 +20,18 @@ def test_graph_entry_schema():
 
 def test_graph_entry_defaults():
     """8.2: GraphEntry has sensible defaults."""
-    entry = GraphEntry(template="local")
+    entry = GraphEntry(template="yaml:retrieval_augmented")
     assert entry.overrides is None
+    assert entry.nodes is None
+    assert entry.edges is None
+
+
+def test_graph_entry_rejects_ambiguous_missing_source():
+    """Graph entry requires one explicit source."""
+    import pytest
+
+    with pytest.raises(Exception, match="exactly one source"):
+        GraphEntry()
 
 
 def test_manifest_payload_graph_structures():
@@ -69,8 +79,8 @@ def registration_mixin():
     return mixin
 
 
-@patch("contextunity.router.cortex.compiler.builder.build_custom_graph")
-@patch("contextunity.router.service.mixins.registration._get_verified_registration_auth_context")
+@patch("contextunity.router.cortex.compiler.builder.build_local_graph")
+@patch("contextunity.router.service.mixins.registration.get_verified_registration_auth_context")
 @patch("contextunity.core.authz.authorize")
 @patch("contextunity.core.discovery.verify_project_owner")
 @patch("contextunity.core.discovery.register_project")
@@ -109,8 +119,14 @@ async def test_register_manifest_multi_graph(
             "project_id": "multi_project",
             "default_graph": "matcher",
             "graph": {
-                "matcher": {"template": "local", "nodes": [], "edges": [], "overrides": {}},
-                "gardener": {"template": "local", "nodes": [], "edges": [], "overrides": {}},
+                "matcher": {
+                    "nodes": [{"name": "step1", "type": "llm"}],
+                    "edges": [{"from": "__start__", "to": "step1"}],
+                },
+                "gardener": {
+                    "nodes": [{"name": "classify", "type": "llm"}],
+                    "edges": [{"from": "__start__", "to": "classify"}],
+                },
             },
         }
     }

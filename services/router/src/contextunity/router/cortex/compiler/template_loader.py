@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 # ── Node type enum (typed, not arbitrary string) ──────────────────
 
-NodeType = Literal["llm", "federated", "platform"]
+NodeType = Literal["llm", "agent", "tool"]
 ResponseFormat = Literal["text", "json"]
 
 # Node name: same regex as validation.py — lowercase, alphanumeric, underscores.
@@ -59,7 +59,7 @@ class TemplateNode(BaseModel, frozen=True):
     - name validated against ^[_a-z][a-z0-9_]{0,63}$
     - response_format restricted to text/json
     - config keys are opaque dict — validated downstream by executor
-    - tool_binding required for platform/federated types (validated in loader)
+    - tool_binding required for tool nodes (validated downstream)
     """
 
     model_config = {"extra": "forbid"}

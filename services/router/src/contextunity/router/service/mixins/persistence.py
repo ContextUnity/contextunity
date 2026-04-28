@@ -8,7 +8,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 
 from contextunity.router.core import get_core_config
-from contextunity.router.service.payloads import GraphConfig, GraphEntry
+from contextunity.router.service.payloads import GraphEntry
 
 logger = get_contextunit_logger(__name__)
 
@@ -16,30 +16,18 @@ logger = get_contextunit_logger(__name__)
 _REDIS_PREFIX = "router:registrations"
 
 
-def _parse_binding(binding: str) -> tuple[str, str]:
-    value = binding.strip()
-    if value.startswith("federated:"):
-        return "federated", value[len("federated:") :]
-    if value.startswith("platform:"):
-        return "platform", value[len("platform:") :]
-    return "", value
-
-
-def _collect_federated_tools_from_nodes(nodes: list[dict[str, object]] | None) -> set[str]:
-    tool_names: set[str] = set()
-    for node in nodes or []:
-        binding = node.get("tool_binding")
-        if isinstance(binding, list):
-            items = [item for item in binding if isinstance(item, str)]
-        elif isinstance(binding, str):
-            items = [binding]
-        else:
-            items = []
-        for item in items:
-            kind, tool_name = _parse_binding(item)
-            if kind == "federated" and tool_name:
-                tool_names.add(tool_name)
-    return tool_names
+def _validate_graph_key_field_consistency(
+    graph_key: str,
+    field_name: str,
+    field_value: str | None,
+) -> None:
+    if field_value is not None and field_value != graph_key:
+        raise ConfigurationError(
+            message=(
+                f"Graph entry {field_name} '{field_value}' does not match its map key "
+                f"'{graph_key}'. The map key is the canonical graph id."
+            )
+        )
 
 
 class PersistenceMixin:
@@ -170,10 +158,14 @@ class PersistenceMixin:
                     if project_id in self._project_tools:
                         self._deregister_project(project_id)
 
-                    # Rebuild federated tool names from graph declaration.
-                    registered_tools: set[str] = set()
+                    # Rebuild federated tool names from generated bundle entries.
+                    registered_tools: set[str] = {
+                        str(tool.get("name"))
+                        for tool in payload.get("tools", [])
+                        if isinstance(tool, dict) and tool.get("name")
+                    }
 
-                    # Re-register graph map (v1alpha4)
+                    # Re-register graph map (v1alpha5)
                     graph_name = None
                     graph_map = payload.get("graph") or {}
                     if isinstance(graph_map, dict) and graph_map:
@@ -182,19 +174,17 @@ class PersistenceMixin:
 
                         for graph_key, raw_entry in graph_map.items():
                             entry = GraphEntry.model_validate(raw_entry)
-                            graph_config = GraphConfig(
-                                name=graph_key,
-                                template=entry.template,
-                                overrides=entry.overrides.copy() if entry.overrides else None,
-                                config=entry.config,
-                                nodes=entry.nodes,
-                                edges=entry.edges,
+                            _validate_graph_key_field_consistency(graph_key, "id", entry.id)
+                            _validate_graph_key_field_consistency(graph_key, "name", entry.name)
+                            if entry.id is None:
+                                entry = entry.model_copy(update={"id": graph_key})
+                            entry = entry.model_copy(update={"name": graph_key})
+                            g_name = self._register_graph(
+                                project_id,
+                                entry,
+                                available_tools=set(registered_tools),
                             )
-                            g_name = self._register_graph(project_id, graph_config)
                             registered_graph_map[graph_key] = g_name
-                            registered_tools.update(
-                                _collect_federated_tools_from_nodes(entry.nodes)
-                            )
                             if entry.router_callbacks:
                                 callbacks_map[graph_key] = list(entry.router_callbacks)
 

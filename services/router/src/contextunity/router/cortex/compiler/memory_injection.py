@@ -153,7 +153,7 @@ def _make_memory_load_node(graph_config: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "name": "_memory_load",
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_memory_read",
         "config": node_config,
     }
@@ -167,7 +167,7 @@ def _make_memory_save_node() -> dict[str, Any]:
     """
     return {
         "name": "_memory_save",
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_memory_write",
         "config": {
             "state_input_key": "messages",

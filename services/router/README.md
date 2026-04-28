@@ -44,8 +44,10 @@ src/contextunity/router/
 │   ├── graphs/                   # Graph definitions
 │   │   ├── dispatcher.py         # Central graph router
 │   │   ├── compiler/             # ⭐ Graph compiler engine
-│   │   │   ├── builder.py        # build_from_template(), build_custom_graph()
+│   │   │   ├── builder.py        # build_from_template(), build_local_graph()
 │   │   │   ├── template_loader.py # YAML → Pydantic validation
+│   │   │   ├── topology.py       # Edge auto-completion, tool ref parsing
+│   │   │   ├── node_factory.py   # Node compilation (type → executor)
 │   │   │   ├── platform_registry.py # PlatformToolRegistry
 │   │   │   └── platform_tools/   # 22 modules, 29 registered bindings
 │   │   └── rag_retrieval/        # RAG node implementations
@@ -73,17 +75,17 @@ ContextRouter uses a **template-driven graph architecture**. Instead of writing 
 name: gardener
 nodes:
   - name: fetch_products
-    type: federated
-    tool_binding: export_products_for_normalization
+    type: tool
+    tool_binding: federated:export_products_for_normalization
   - name: classify
-    type: platform
-    tool_binding: router_classify         # ← universal LLM capability
+    type: tool
+    tool_binding: router_classify # universal LLM capability
     config:
       taxonomy_key: taxonomy
       response_format: json
   - name: write_results
-    type: federated
-    tool_binding: update_normalized_products
+    type: tool
+    tool_binding: federated:update_normalized_products
 edges:
   - from: __start__
     to: fetch_products
@@ -175,7 +177,7 @@ def on_load(ctx):
 | `providers` | `ctx.register_provider()` | New LLM provider backends |
 | `connectors` | `ctx.register_connector()` | Data source adapters |
 | `transformers` | `ctx.register_transformer()` | Processing stages |
-| `graphs` | `ctx.register_graph()` | Custom graph state machines |
+| `graphs` | `ctx.register_graph()` | Project graph state machines |
 
 Plugins are scanned from directories listed in `settings.toml` under `[plugins].paths`. See the [Plugin System docs](../../docs/website/src/content/docs/router/yaml-plugins.md) for the full API reference.
 

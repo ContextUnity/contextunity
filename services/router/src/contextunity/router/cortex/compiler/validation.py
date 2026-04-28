@@ -5,14 +5,15 @@ Security by Construction:
 - Node count is limited to prevent graph bombs (M7.1)
 - Node names are validated to prevent provenance forgery
 - Edge integrity: dangling from:/to: references rejected (M3.8)
-- Service dependencies: platform tools require their service enabled (M3.5)
-- Federated bindings: must exist in graph federated bindings list (M3.6)
+- Service dependencies: platform-bound tools require their service enabled (M3.5)
+- Tool bindings: federated tools must use the federated: namespace; bare bindings are platform shorthand
 - Cycle detection: back-edges require config.max_retries (M3.9)
 """
 
 import re
 
 from contextunity.core.exceptions import GraphBuilderError, SecurityError
+from contextunity.core.manifest.helpers import parse_tool_ref
 
 # Reserved names that could be used for provenance forgery or confusion.
 RESERVED_NODE_NAMES: frozenset[str] = frozenset(
@@ -122,16 +123,38 @@ def validate_manifest_security(
             )
 
         node_type = node_spec.get("type", "llm")
+        if node_type not in {"llm", "agent", "tool"}:
+            raise GraphBuilderError(
+                message=(
+                    f"Unsupported node type '{node_type}' on node '{name}'. "
+                    "Supported types: llm, agent, tool. Platform routing is selected "
+                    "with tool_binding: platform:<name> or bare platform shorthand."
+                ),
+            )
 
-        # M3.5: Service dependency validation — platform nodes require service enabled
-        if node_type == "platform":
-            tool_binding = node_spec.get("tool_binding", "")
-            _validate_service_dependency(tool_binding, name, config)
+        if node_type == "agent":
+            for tool_ref in node_spec.get("tools") or []:
+                if not isinstance(tool_ref, str):
+                    raise GraphBuilderError(
+                        message=f"Agent node '{name}' has a non-string tool reference.",
+                    )
+                from contextunity.core.manifest.helpers import TOOL_REF_RE
 
-        # M3.6: Tool node binding must use namespaced binding.
-        if node_type in ("federated", "tool") and bool(config.get("require_namespaced_bindings")):
+                if not TOOL_REF_RE.match(tool_ref):
+                    raise GraphBuilderError(
+                        message=(
+                            f"Agent node '{name}' tool ref '{tool_ref}' is invalid. "
+                            "Expected 'platform:<name>' or 'federated:<name>'."
+                        ),
+                    )
+
+        # Tool node binding routes by namespace. Bare bindings are platform shorthand.
+        if node_type == "tool":
             tool_binding = node_spec.get("tool_binding", "")
-            _validate_tool_binding_namespace(tool_binding, name)
+            _validate_tool_binding(tool_binding, name)
+            kind, _tool_name = parse_tool_ref(tool_binding)
+            if kind == "platform":
+                _validate_service_dependency(tool_binding, name, config)
 
     # M3.8: Edge integrity — every from:/to: references existing node or __start__/__end__
     _validate_edge_integrity(edges, seen_names)
@@ -146,15 +169,25 @@ def _validate_service_dependency(tool_binding: str, node_name: str, config: dict
     Self-hosted tools (router_*, language_*) run inside the Router process
     and skip service dependency validation.
     """
+    kind, tool_name = parse_tool_ref(tool_binding)
+    if kind and kind != "platform":
+        raise GraphBuilderError(
+            message=(
+                f"Node '{node_name}' uses non-platform tool binding '{tool_binding}' "
+                "on a platform node. Use type='tool' for federated bindings."
+            ),
+        )
+    binding_name = tool_name or tool_binding
+
     # Self-hosted tools — no external service dependency
     for prefix in _SELF_HOSTED_PREFIXES:
-        if tool_binding.startswith(prefix):
+        if binding_name.startswith(prefix):
             return
 
     services_config = config.get("services", {})
 
     for prefix, service_key in _SERVICE_PREFIX_MAP.items():
-        if tool_binding.startswith(prefix):
+        if binding_name.startswith(prefix):
             service_conf = services_config.get(service_key, {})
             if not (isinstance(service_conf, dict) and service_conf.get("enabled")):
                 raise GraphBuilderError(
@@ -175,20 +208,25 @@ def _validate_service_dependency(tool_binding: str, node_name: str, config: dict
     )
 
 
-def _validate_tool_binding_namespace(tool_binding: str, node_name: str) -> None:
-    """M3.6: Tool/federated nodes must use explicit binding namespace."""
+def _validate_tool_binding(tool_binding: str, node_name: str) -> None:
+    """M3.6: Tool nodes must declare a valid binding.
+
+    Bare bindings are platform shorthand. Federated tools must be explicit.
+    """
     if not isinstance(tool_binding, str) or not tool_binding:
         raise GraphBuilderError(
             message=(
                 f"Node '{node_name}' has invalid tool_binding. "
-                "Expected 'federated:<name>' or 'platform:<name>'."
+                "Expected '<platform_tool>', 'platform:<name>', or 'federated:<name>'."
             ),
         )
-    if not (tool_binding.startswith("federated:") or tool_binding.startswith("platform:")):
+    from contextunity.core.manifest.helpers import TOOL_BINDING_RE
+
+    if not TOOL_BINDING_RE.match(tool_binding.strip()):
         raise GraphBuilderError(
             message=(
-                f"Node '{node_name}' tool_binding '{tool_binding}' must be namespaced as "
-                "'federated:<name>' or 'platform:<name>'."
+                f"Node '{node_name}' tool_binding '{tool_binding}' is invalid. "
+                "Expected '<platform_tool>', 'platform:<name>', or 'federated:<name>'."
             ),
         )
 
@@ -283,8 +321,8 @@ def _validate_no_unguarded_cycles(edges: list[dict], node_names: set[str], confi
             dfs(node)
 
     if has_cycle:
-        graph_level_config = config.get("config", {}) or {}
-        max_retries = graph_level_config.get("max_retries")
+        inner = config.get("config", {}) or {}
+        max_retries = inner.get("max_retries")
         if not max_retries:
             raise GraphBuilderError(
                 message=(

@@ -1,6 +1,6 @@
 """Trace Node Injection for the Graph Compiler (Phase 4.C).
 
-Auto-injects the ``_trace`` platform node before ``__end__`` in
+Auto-injects the ``_trace`` platform-bound tool node before ``__end__`` in
 all compiled graphs. Provides execution observability by logging
 token usage, timing, tool calls, and security flags to Brain.
 
@@ -27,7 +27,7 @@ _TRACE_NODE_NAME = "_trace"
 
 
 def _make_trace_node() -> dict[str, Any]:
-    """Create the _trace platform node spec.
+    """Create the _trace platform-bound tool node spec.
 
     Calls brain_upsert to persist execution telemetry:
     - token_usage: prompt/completion token counts
@@ -37,7 +37,7 @@ def _make_trace_node() -> dict[str, Any]:
     """
     return {
         "name": _TRACE_NODE_NAME,
-        "type": "platform",
+        "type": "tool",
         "tool_binding": "brain_upsert",
         "config": {
             "state_input_key": "trace_data",

@@ -19,7 +19,7 @@ Configuration:
     # In config or environment
     router.graph = "rlm_bulk_matcher" # Use built-in matcher template
     router.graph = "rag_retrieval" # Use RAG graph (default)
-    router.override_path = "myapp.graphs:custom_builder"  # Custom graph
+    router.override_path = "myapp.graphs:project_builder"  # Project-specific graph
 """
 
 from __future__ import annotations

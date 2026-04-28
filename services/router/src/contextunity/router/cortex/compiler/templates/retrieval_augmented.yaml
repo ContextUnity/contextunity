@@ -31,20 +31,20 @@ config:
 nodes:
   # Base Shared Nodes
   - name: extract_query
-    type: platform
+    type: tool
     tool_binding: router_extract_query
     config:
       output_mode: direct
 
   - name: detect_intent
-    type: platform
+    type: tool
     tool_binding: router_detect_intent
     config:
       output_mode: direct
 
   # Vector RAG Path
   - name: retrieve
-    type: platform
+    type: tool
     tool_binding: router_retrieve
     config:
       output_mode: direct
@@ -52,26 +52,26 @@ nodes:
       rerank: true
 
   - name: ground
-    type: platform
+    type: tool
     tool_binding: router_ground
     config:
       output_mode: direct
 
   - name: generate
-    type: platform
+    type: tool
     tool_binding: router_generate
     config:
       output_mode: direct
 
   - name: suggest
-    type: platform
+    type: tool
     tool_binding: router_suggest
     config:
       output_mode: direct
 
   # SQL Path
   - name: plan
-    type: platform
+    type: tool
     tool_binding: router_sql_plan
     config:
       output_mode: direct
@@ -79,7 +79,7 @@ nodes:
       pii_masking: false
 
   - name: execute_sql
-    type: platform
+    type: tool
     tool_binding: router_sql_execute
     config:
       output_mode: direct
@@ -87,14 +87,14 @@ nodes:
       max_rows: 1000
 
   - name: verify
-    type: platform
+    type: tool
     tool_binding: router_sql_verify
     config:
       output_mode: direct
       strict_mode: true
 
   - name: visualize
-    type: platform
+    type: tool
     tool_binding: router_sql_visualize
     config:
       output_mode: direct
@@ -103,13 +103,13 @@ nodes:
 
   # Shared Terminals
   - name: reflect
-    type: platform
+    type: tool
     tool_binding: router_reflect
     config:
       output_mode: direct
 
   - name: format_output
-    type: platform
+    type: tool
     tool_binding: router_format_output
     config:
       output_mode: direct
@@ -118,19 +118,19 @@ nodes:
       include_citations: true
 
   - name: web_search
-    type: platform
+    type: tool
     tool_binding: router_web_search
     config:
       output_mode: direct
 
   - name: synthesizer
-    type: platform
+    type: tool
     tool_binding: router_synthesize_results
     config:
       output_mode: direct
 
   - name: no_results
-    type: platform
+    type: tool
     tool_binding: router_no_results
     config:
       output_mode: direct

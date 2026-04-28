@@ -29,8 +29,8 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     # Node Execution (Worker → Router callback)
     "ExecuteNode": Permissions.ROUTER_EXECUTE_NODE,
     # Registration & federated execution: handler-managed auth.
-    # Every project must register — tools:register is not a privilege, it's a
-    # prerequisite.  Handlers verify token identity + project ownership.
+    # RegisterManifest requires tools:register:<project_id> inside the handler
+    # after it reads the bundle project_id.
     "RegisterManifest": "",
     "ToolExecutorStream": "",
 }

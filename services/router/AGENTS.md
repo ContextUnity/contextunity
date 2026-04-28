@@ -34,10 +34,14 @@ src/contextunity/router/
 │   │   ├── dispatcher.py          # Central graph router (builtin_graphs dict)
 │   │   ├── dispatcher_agent/      # Dispatcher agent
 │   │   ├── compiler/              # ⭐ Graph Compiler Engine
-│   │   │   ├── builder.py         # build_from_template(), build_custom_graph()
+│   │   │   ├── builder.py         # build_from_template(), build_local_graph()
 │   │   │   ├── template_loader.py # YAML → Pydantic validation (TemplateDefinition)
 │   │   │   ├── platform_registry.py  # PlatformToolRegistry singleton
 │   │   │   ├── validation.py      # DAG validation, cycle detection
+│   │   │   ├── topology.py        # Edge auto-completion, tool ref parsing
+│   │   │   ├── node_factory.py    # Node compilation dispatch (type → executor)
+│   │   │   ├── state.py           # CustomGraphState TypedDict
+│   │   │   ├── node_executors/    # Per-type node execution (llm, agent, platform, federated)
 │   │   │   └── platform_tools/    # 22 platform tool modules (one per capability)
 │   │   │       ├── __init__.py    # Registry init: register_all_platform_tools()
 │   │   │       ├── extract.py, intent.py, retrieve.py, ground.py  # RAG pipeline
@@ -51,7 +55,6 @@ src/contextunity/router/
 │   │   │       ├── worker.py      # Worker workflow tools
 │   │   │       ├── zero.py        # Zero privacy tools
 │   │   │       └── web_search.py  # Web search grounding
-│   │   ├── rag_retrieval/         # RAG node business logic (router_* tool implementations)
 │   │   ├── dispatcher_agent/      # Multi-agent dispatcher graph
 │   │   └── states/                # Shared graph state schemas
 │   ├── templates/                 # ⭐ YAML graph templates (5 built-in)
@@ -70,8 +73,12 @@ src/contextunity/router/
 │   ├── dispatcher_service.py      # DispatcherService (composes mixins)
 │   ├── server.py                  # gRPC server setup
 │   ├── payloads.py                # Request/response payloads
+│   ├── helpers.py                 # Error response factory (type-aware sanitization)
 │   ├── security.py                # validate_dispatcher_access
+│   ├── graph_registration.py      # Graph compilation and registry management
+│   ├── registration_auth.py       # Three-layer tenant auth for registration
 │   ├── stream_executors.py        # StreamExecutorManager (bidi routing)
+│   ├── tool_factory.py            # Tool instantiation for compiled graphs
 │   └── mixins/                    # execution, registration, stream, persistence
 │
 ├── core/                          # Configuration and infrastructure
@@ -111,8 +118,8 @@ defaults:
   model: openai/gpt-4o
 nodes:
   - name: my_node
-    type: platform           # platform | federated | llm
-    tool_binding: router_*   # registered in PlatformToolRegistry
+    type: tool               # llm | agent | tool (platform via tool_binding)
+    tool_binding: router_* # registered in PlatformToolRegistry
     config:
       output_mode: direct    # direct = state passthrough
 edges:
@@ -140,7 +147,7 @@ config:
 | Web | `web_search.py` | 1 (`router_web_search`) |
 
 ### Key files
-- **`compiler/builder.py`** — `build_from_template()`, `build_custom_graph()`, override merging
+- **`compiler/builder.py`** — `build_from_template()`, `build_local_graph()`, override merging
 - **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
 - **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
 - **`compiler/validation.py`** — `_SELF_HOSTED_PREFIXES` for router_/language_ tools
@@ -275,7 +282,7 @@ result = await model.generate(
 ```yaml
 nodes:
   - name: rlm_process
-    type: platform
+    type: tool
     tool_binding: router_rlm_process
     model: rlm/gpt-5-mini
     config:
@@ -358,7 +365,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 
 ### Adding a Graph Template
 1. Create YAML in `cortex/templates/my_template.yaml`
-2. Define nodes with `type: platform` + `tool_binding: router_*` (or federated/llm)
+2. Define nodes with `type: tool` + `tool_binding: router_*`, `type: tool` + `tool_binding: federated:*`, `type: agent`, or `type: llm`
 3. Define edges with `from`/`to` (compiler normalises to `from_node`/`to_node`)
 4. Add template name to `builtin_graphs` in `dispatcher.py`
 5. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`

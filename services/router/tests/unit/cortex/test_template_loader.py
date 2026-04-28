@@ -76,7 +76,7 @@ class TestTemplateSchemaHardening:
             )
 
     def test_template_node_type_literal(self):
-        """Node type must be Literal['llm', 'federated', 'platform']."""
+        """Node type must be Literal['llm', 'agent', 'tool']; platform is a binding namespace."""
         from contextunity.router.cortex.compiler.template_loader import (
             TemplateNode,
         )
@@ -165,7 +165,7 @@ class TestOverrideMerge:
                 TemplateNode(name="intent", type="llm", prompt_ref="test_intent"),
                 TemplateNode(
                     name="search",
-                    type="platform",
+                    type="tool",
                     tool_binding="brain_search",
                     config={"top_k": 10, "rerank": True},
                 ),
@@ -223,13 +223,13 @@ class TestOverrideMerge:
             merge_overrides(tpl, overrides)
 
     def test_override_cannot_change_node_type(self):
-        """Security: cannot escalate platform → federated via override."""
+        """Security: cannot change tool → llm via override."""
         from contextunity.router.cortex.compiler.template_loader import (
             merge_overrides,
         )
 
         tpl = self._make_template()
-        overrides = {"search": {"type": "federated"}}
+        overrides = {"search": {"type": "llm"}}
         with pytest.raises(ConfigurationError, match="Cannot change node type"):
             merge_overrides(tpl, overrides)
 
@@ -309,7 +309,7 @@ class TestTemplateSecurityHardening:
         node = TemplateNode(name="extract_query", type="llm")
         assert node.name == "extract_query"
 
-        node2 = TemplateNode(name="_internal", type="platform")
+        node2 = TemplateNode(name="_internal", type="tool")
         assert node2.name == "_internal"
 
     def test_model_secret_ref_rejects_path_traversal(self):

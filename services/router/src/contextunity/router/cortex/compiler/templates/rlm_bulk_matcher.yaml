@@ -32,13 +32,13 @@ defaults:
 
 nodes:
   - name: fetch_brands
-    type: federated
-    tool_binding: export_matcher_brands
+    type: tool
+    tool_binding: federated:export_matcher_brands
     config:
       output_mode: direct
 
   - name: iterate_brands
-    type: platform
+    type: tool
     tool_binding: router_rlm_process
     config:
       output_mode: direct
@@ -48,8 +48,8 @@ nodes:
       reasoning_effort: none
 
   - name: aggregate_results
-    type: federated
-    tool_binding: report_final_stats
+    type: tool
+    tool_binding: federated:report_final_stats
     config:
       output_mode: direct
 

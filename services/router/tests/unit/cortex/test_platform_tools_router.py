@@ -300,7 +300,7 @@ class TestDirectOutputMode:
 
         node_spec = {
             "name": "extract_query",
-            "type": "platform",
+            "type": "tool",
             "tool_binding": "router_extract_query",
             "config": {"output_mode": "direct"},
         }
@@ -338,7 +338,7 @@ class TestDirectOutputMode:
 
         node_spec = {
             "name": "search",
-            "type": "platform",
+            "type": "tool",
             "tool_binding": "brain_search",
             "config": {},
         }
@@ -372,16 +372,14 @@ class TestRetrievalAugmentedTemplate:
         assert template.version == "1.0"
 
     def test_all_nodes_are_platform_type(self):
-        """Every node in v1.0 must be type:platform."""
+        """Every node in v1.0 must be type:tool."""
         from contextunity.router.cortex.compiler.template_loader import (
             load_template,
         )
 
         template = load_template("retrieval_augmented")
         for node in template.nodes:
-            assert node.type == "platform", (
-                f"Node '{node.name}' must be type:platform, got '{node.type}'"
-            )
+            assert node.type == "tool", f"Node '{node.name}' must be type:tool, got '{node.type}'"
 
     def test_all_nodes_have_router_tool_binding(self):
         """Every node must have a router_* tool_binding."""
@@ -505,7 +503,7 @@ class TestOverrideMechanism:
 
         template = self._load_rag_template()
         with pytest.raises(ConfigurationError, match="Cannot change node type"):
-            merge_overrides(template, {"generate": {"type": "federated"}})
+            merge_overrides(template, {"generate": {"type": "llm"}})
 
     def test_phantom_node_blocked(self):
         """Cannot inject override for non-existent node."""

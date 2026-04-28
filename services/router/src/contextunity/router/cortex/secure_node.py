@@ -32,7 +32,9 @@ def make_secure_node(
     prompt_signature: str | None = None,
     schema_tools: list[str] | None = None,
     execute_tools: list[str] | None = None,
+    service_scopes: list[str] | None = None,
     pass_through_token: bool = False,
+    inject_token_into_state: bool = False,
 ) -> Callable[[StateT], ReturnT]:
     """Wrap a LangGraph node to strictly execute with narrowed permissions (Capability Stripping).
 
@@ -47,8 +49,10 @@ def make_secure_node(
         model_secret_ref: Secret reference. Will grant 'shield:secrets:read:<tenant>/api_keys/<ref>'.
         prompt_signature: Serialized HMAC signature for prompt tamper-proofing.
         schema_tools: List of tool names bound for schema reading only. No execution permissions granted.
-        execute_tools: List of tool names bound for execution. Will grant 'tool:<name>'.
-        pass_through_token: If true, skips attenuation and passes the full token to the node (for platform nodes).
+        execute_tools: List of federated tool names bound for execution. Will grant 'tool:<name>'.
+        service_scopes: Platform/service permissions required by platform-bound tool nodes.
+        pass_through_token: If true, skips attenuation and passes the full token to the node (for injected infrastructure nodes).
+        inject_token_into_state: If true, passes the effective token in ``state['__token__']``.
     """
 
     def execute_with_token(state: StateT, required_scopes: list[str]) -> tuple[Any, Any]:
@@ -95,7 +99,7 @@ def make_secure_node(
                 dynamic_secret_ref = node_cfg.get("model_secret_ref")
                 dynamic_pii_masking = node_cfg.get("pii_masking")
                 if "type" in node_cfg:
-                    actual_requires_llm = node_cfg.get("type") == "llm"
+                    actual_requires_llm = node_cfg.get("type") in ("llm", "agent")
 
             # Permissions stay canonical: tool:name:mode — never federated_tool: in permissions.
             # The federated distinction is a provenance/observability concern only.
@@ -117,6 +121,11 @@ def make_secure_node(
                 scope = f"tool:{t}:execute"
                 if scope not in dynamic_tool_scopes:
                     dynamic_tool_scopes.append(scope)
+
+        if service_scopes:
+            for scope in service_scopes:
+                if scope not in required_scopes:
+                    required_scopes.append(scope)
 
         required_scopes.extend(dynamic_tool_scopes)
         # Grant bare tool scope — SecureTool._enforce_permission expects tool:{name}
@@ -238,7 +247,12 @@ def make_secure_node(
                 pass
 
             try:
-                result = await node_func(state, *args, **kwargs)
+                effective_state = (
+                    {**state, "__token__": attenuated}
+                    if inject_token_into_state and isinstance(state, dict)
+                    else state
+                )
+                result = await node_func(effective_state, *args, **kwargs)
                 try:
                     dispatch_custom_event(
                         "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}
@@ -279,7 +293,12 @@ def make_secure_node(
             pass
 
         try:
-            result = node_func(state, *args, **kwargs)
+            effective_state = (
+                {**state, "__token__": attenuated}
+                if inject_token_into_state and isinstance(state, dict)
+                else state
+            )
+            result = node_func(effective_state, *args, **kwargs)
             try:
                 dispatch_custom_event(
                     "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}

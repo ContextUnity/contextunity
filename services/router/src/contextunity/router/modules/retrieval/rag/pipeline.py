@@ -57,8 +57,9 @@ class RetrievalPipeline(RetrievalMixin):
         if isinstance(tok, ContextToken):
             return tok
 
-        # Security is always enforced — missing token is an error.
-        raise PermissionError("Access token missing from AgentState")
+        from contextunity.core.exceptions import SecurityError
+
+        raise SecurityError("Access token missing from AgentState")
 
     async def execute(self, state: AgentState) -> RetrievalResult:
         """Execute retrieval pipeline and return results."""
@@ -100,7 +101,7 @@ class RetrievalPipeline(RetrievalMixin):
             from contextunity.core.exceptions import RetrievalError
 
             raise RetrievalError(
-                f"Failed to resolve access token: {str(e)}", code="AUTH_ERROR"
+                f"Failed to resolve access token: {type(e).__name__}", code="AUTH_ERROR"
             ) from e
 
         all_docs: list[RetrievedDoc] = []

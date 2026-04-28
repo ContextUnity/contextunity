@@ -14,7 +14,7 @@ class TestCycleDetection:
         from contextunity.core.exceptions import GraphBuilderError
 
         from contextunity.router.cortex.compiler.builder import (
-            build_custom_graph,
+            build_local_graph,
         )
 
         nodes = [
@@ -29,7 +29,7 @@ class TestCycleDetection:
         config = {"config": {}, "services": {}}
 
         with pytest.raises(GraphBuilderError, match="cycle"):
-            build_custom_graph(nodes, edges, config, router_defaults={})
+            build_local_graph(nodes, edges, config, router_defaults={})
 
     def test_cycle_with_max_retries_accepted(self):
         """A→B→A with max_retries is acceptable (controlled retry loop)."""

@@ -46,7 +46,7 @@ class _PersistenceHarness(PersistenceMixin):
     def _deregister_project(self, project_id: str):
         return []
 
-    def _register_graph(self, project_id: str, graph_config):
+    def _register_graph(self, project_id: str, graph_config, **kwargs):
         self.register_calls.append((project_id, graph_config.name))
         return f"project:{project_id}:{graph_config.name}"
 

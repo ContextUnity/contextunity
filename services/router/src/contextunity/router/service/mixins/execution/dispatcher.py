@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
 
 from contextunity.router.core.context import (
     reset_current_access_token,
@@ -52,7 +53,7 @@ class DispatcherExecutionMixin:
                 tenant=tenant_id,
             )
             if guard_result.blocked:
-                raise PermissionError(f"Shield blocked: {guard_result.reason}")
+                raise SecurityError(f"Shield blocked: {guard_result.reason}")
 
         # Inject model_key and project prompt
         dispatch_metadata = dict(params.metadata)
@@ -150,7 +151,7 @@ class DispatcherExecutionMixin:
                 tenant=tenant_id,
             )
             if guard_result.blocked:
-                raise PermissionError(f"Shield blocked: {guard_result.reason}")
+                raise SecurityError(f"Shield blocked: {guard_result.reason}")
 
         token_ref = set_current_access_token(token)
         try:
