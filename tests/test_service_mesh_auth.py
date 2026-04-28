@@ -63,7 +63,7 @@ def _make_metadata(token: ContextToken | None = None) -> list[tuple[str, str]]:
     if token is None:
         return []
     token_str = serialize_token(token, backend=_test_backend)
-    return [("x-context-token", token_str)]
+    return [("authorization", f"Bearer {token_str}")]
 
 
 def _make_details(

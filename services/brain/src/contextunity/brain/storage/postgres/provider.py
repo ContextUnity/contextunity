@@ -68,7 +68,9 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         """
         tenant_id = (filters or {}).get("tenant_id")
         if not tenant_id:
-            raise PermissionError("tenant_id is required for Postgres retrieval")
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError("tenant_id is required for Postgres retrieval")
 
         # TODO: Embeddings should come from a simpler interface in brain
         # Router-specific logic (model_registry, rag_cfg) removed.
@@ -91,7 +93,9 @@ class PostgresProvider(BaseProvider, IRead, IWrite):
         metadata = payload.get("metadata", {})
         tenant_id = metadata.get("tenant_id") if isinstance(metadata, dict) else None
         if not tenant_id:
-            raise PermissionError("tenant_id is required for Postgres write")
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError("tenant_id is required for Postgres write")
         user_id = metadata.get("user_id") if isinstance(metadata, dict) else None
 
         node_id = str(data.unit_id)

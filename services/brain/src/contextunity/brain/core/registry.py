@@ -23,7 +23,7 @@ graph_registry: "Registry"
 
 
 def register_graph(name: str) -> Callable[[Callable[[], object]], Callable[[], object]]:
-    """Decorator to register a custom graph builder.
+    """Decorator to register a graph builder.
 
     Args:
         name: Graph name/key for lookup in config
@@ -32,9 +32,9 @@ def register_graph(name: str) -> Callable[[Callable[[], object]], Callable[[], o
         Decorator function
 
     Example:
-        @register_graph("my_custom_graph")
+        @register_graph("my_project_graph")
         def build_my_graph():
-            # Custom graph building logic
+            # Inline graph building logic
             return StateGraph(...)
     """
 
@@ -329,7 +329,7 @@ __all__ = [
     "graph_registry",  # Dynamic graph registration
     "register_agent",  # For custom agents
     "register_connector",  # For custom connectors
-    "register_graph",  # For custom graphs
+    "register_graph",  # For inline/project graphs
     "register_provider",  # For custom providers
     "register_transformer",  # For custom transformers
     "select_provider",  # Dynamic provider selection

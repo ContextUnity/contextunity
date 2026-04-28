@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from contextunity.core.exceptions import SecurityError
 from contextunity.shield.delegation import AttenuationBlock, ChainToken, DelegationChain
 
 
@@ -131,7 +132,7 @@ class TestDelegationChain:
             ttl=3600,
         )
         # Try to add a permission that root doesn't have
-        with pytest.raises(PermissionError, match="Delegation violation: requested permissions exceed parent scope"):
+        with pytest.raises(SecurityError, match="Delegation violation: requested permissions exceed parent scope"):
             chain.attenuate(
                 root,
                 permissions=["brain:read", "admin:write"],  # admin:write not in root!

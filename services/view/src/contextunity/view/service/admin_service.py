@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import grpc
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.authz import authorize, get_auth_context
 from contextunity.core.config import get_core_config
+from contextunity.core.exceptions import SecurityError, grpc_error_handler
 from contextunity.core.permissions import Permissions
 
 logger = get_contextunit_logger(__name__)
@@ -31,13 +31,13 @@ def _require_admin(context, *, permission: str, rpc_name: str):
         rpc_name: RPC method name for audit.
 
     Raises:
-        grpc.RpcError on authorization failure.
+        SecurityError: on missing auth context or denied authorization.
     """
     auth_ctx = get_auth_context()
     if auth_ctx is None:
-        context.abort(
-            grpc.StatusCode.UNAUTHENTICATED,
+        raise SecurityError(
             "No verified auth context — fail-closed",
+            code="UNAUTHENTICATED",
         )
     decision = authorize(
         auth_ctx,
@@ -46,7 +46,7 @@ def _require_admin(context, *, permission: str, rpc_name: str):
         rpc_name=rpc_name,
     )
     if decision.denied:
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, decision.reason)
+        raise SecurityError(decision.reason)
 
 
 class AdminService(admin_pb2_grpc.AdminServiceServicer):
@@ -75,6 +75,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             redis_url=redis_url,
         )
 
+    @grpc_error_handler
     async def ListAgents(self, request, context):
         """List all registered agents with their permissions.
 
@@ -136,6 +137,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 # Fallback: return as bytes if protobuf not available
                 return response_unit.to_protobuf()
 
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"ListAgents failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -148,6 +151,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def GetTraceDetails(self, request, context):
         """Get full trace details for a given trace_id.
 
@@ -229,6 +233,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
 
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"GetTraceDetails failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -241,6 +247,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def GetAgentConfig(self, request, context):
         """Get configuration for a specific agent.
 
@@ -297,6 +304,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"GetAgentConfig failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -309,6 +318,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def GetServiceHealth(self, request, context):
         """Get health status of all services."""
         try:
@@ -325,6 +335,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"GetServiceHealth failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -334,6 +346,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def GetMemoryStats(self, request, context):
         """Get statistics for all memory layers.
 
@@ -402,6 +415,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"GetMemoryStats failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -411,6 +426,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def SearchTraces(self, request, context):
         """Search traces by criteria."""
         try:
@@ -446,6 +462,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"SearchTraces failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -455,6 +473,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def GetAgentActivity(self, request, context):
         """Get activity log for an agent."""
         try:
@@ -482,6 +501,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"GetAgentActivity failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -491,6 +512,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def UpdateAgentPermissions(self, request, context):
         """Update permissions for an agent."""
         try:
@@ -526,6 +548,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"UpdateAgentPermissions failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -535,6 +559,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def UpdateAgentTools(self, request, context):
         """Update allowed/denied tools for an agent."""
         try:
@@ -573,6 +598,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"UpdateAgentTools failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -582,6 +609,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def BrowseMemory(self, request, context):
         """Browse memory contents for a user/session.
 
@@ -639,6 +667,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"BrowseMemory failed: {e}", exc_info=True)
             error_unit = ContextUnit(
@@ -648,6 +678,7 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
                 return error_unit.to_protobuf(contextunit_pb2)
             return error_unit.to_protobuf()
 
+    @grpc_error_handler
     async def GetTraceLangfuse(self, request, context):
         """Get Langfuse cross-reference URL for a trace.
 
@@ -689,6 +720,8 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if contextunit_pb2:
                 return response_unit.to_protobuf(contextunit_pb2)
             return response_unit.to_protobuf()
+        except SecurityError:
+            raise
         except Exception as e:
             logger.error(f"GetTraceLangfuse failed: {e}", exc_info=True)
             error_unit = ContextUnit(

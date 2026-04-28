@@ -292,10 +292,10 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         )
 
     async def Encrypt(self, request: ContextUnit, context) -> ContextUnit:
-        context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Encrypt RPC is not implemented")
 
     async def Decrypt(self, request: ContextUnit, context) -> ContextUnit:
-        context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Decrypt RPC is not implemented")
 
     # --- GetStats ---
 

@@ -90,11 +90,21 @@ class PKIHandler:
     # Only these permissions can be auto-provisioned via manifest services.
     _SERVICE_PERMISSIONS_MAP: dict[str, list[str]] = {
         "brain": ["brain:read", "brain:write", "trace:read", "trace:write", "memory:read", "memory:write"],
-        "router": ["router:execute"],
+        "router": ["router:execute", "tool:*", "graph:*", "shield:secrets:read"],
         "worker": ["worker:execute", "worker:schedule"],
         "zero": ["zero:*"],
         "shield": ["shield:secrets:read", "shield:secrets:write", "shield:session_token:issue"],
     }
+
+    @staticmethod
+    def _is_project_scoped_runtime_permission(permission: str, project_id: str) -> bool:
+        """Allow bootstrap-scoped runtime permissions that are bound to this project."""
+        return permission in {
+            f"tools:register:{project_id}",
+            "tools:register",
+            f"stream:executor:{project_id}",
+            "stream:executor",
+        }
 
     async def issue_session_token(self, request: ContextUnit, context) -> ContextUnit:
         """Authenticate project and issue Ed25519-signed session token.
@@ -149,8 +159,29 @@ class PKIHandler:
 
         # Get policy for permission constraints (re-read after possible update)
         policy = self._db.get_policy(project_id)
-        permissions = list(policy.allowed_permissions) if policy else []
+        policy_permissions = set(policy.allowed_permissions) if policy else set()
         max_ttl = policy.max_ttl_seconds if policy else 86400
+
+        requested = payload.get("requestedToken") or payload.get("requested_token") or {}
+        requested_permissions = (
+            [str(p) for p in requested.get("permissions", []) if str(p)] if isinstance(requested, dict) else []
+        )
+        if requested_permissions:
+            denied = [
+                p
+                for p in requested_permissions
+                if p not in policy_permissions and not self._is_project_scoped_runtime_permission(p, project_id)
+            ]
+            if denied:
+                return self._respond(
+                    {
+                        "error": "permission_denied",
+                        "message": f"Requested permissions exceed project policy: {sorted(denied)}",
+                    }
+                )
+            permissions = requested_permissions
+        else:
+            permissions = list(policy_permissions)
 
         key_info = self._db.get_public_key(project_id)
         if not key_info:
@@ -158,11 +189,18 @@ class PKIHandler:
 
         _pub_b64, _algorithm, kid = key_info
         now = time.time()
-        expires_at = now + max_ttl
+        requested_exp = requested.get("exp_unix") if isinstance(requested, dict) else None
+        requested_exp = float(requested_exp) if requested_exp else None
+        expires_at = min(now + max_ttl, requested_exp) if requested_exp else now + max_ttl
 
         # Session tokens issued from a project bootstrap proof must remain bound to that project.
         # Cross-tenant scope must only be minted by a separate platform-admin workflow.
-        allowed_tenants = [project_id]
+        requested_tenants = requested.get("allowed_tenants", []) if isinstance(requested, dict) else []
+        allowed_tenants = [str(t) for t in requested_tenants if str(t)] or [project_id]
+        if any(t != project_id for t in allowed_tenants):
+            return self._respond(
+                {"error": "permission_denied", "message": "Requested token tenant scope exceeds project"}
+            )
 
         # Build ContextToken-compatible payload and sign with project's Ed25519 key
         token_payload = json.dumps(
@@ -171,7 +209,11 @@ class PKIHandler:
                 "permissions": permissions,
                 "allowed_tenants": allowed_tenants,
                 "exp_unix": expires_at,
-                "agent_id": f"project:{project_id}",
+                "user_id": requested.get("user_id") if isinstance(requested, dict) else None,
+                "agent_id": (requested.get("agent_id") if isinstance(requested, dict) else None)
+                or f"project:{project_id}",
+                "user_namespace": (requested.get("user_namespace") if isinstance(requested, dict) else None)
+                or "default",
             }
         ).encode()
 

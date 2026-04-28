@@ -204,7 +204,7 @@ class DelegationChain:
         """Add an attenuation block to the chain.
 
         The new block can only RESTRICT permissions/tenants/ttl.
-        Any attempt to expand raises ``PermissionError`` (fail-closed).
+        Any attempt to expand raises ``SecurityError`` (fail-closed).
         """
         if self._signer is None:
             raise RuntimeError("Cannot attenuate: no signer configured")

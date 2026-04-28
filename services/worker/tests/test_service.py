@@ -48,6 +48,7 @@ class TestWorkerServiceInit:
 class TestWorkerServiceTenantBinding:
     @pytest.mark.asyncio
     async def test_get_task_status_requires_tenant_id(self):
+        """Verify GetTaskStatus aborts when tenant_id cannot be resolved."""
         service = WorkerService.__new__(WorkerService)
         service.engine = MagicMock()
 
@@ -56,23 +57,23 @@ class TestWorkerServiceTenantBinding:
         unit.security = None
         unit.trace_id = uuid4()
 
-        context = MagicMock()
-        context.abort.side_effect = grpc.RpcError("abort")
+        # Token with empty allowed_tenants and no payload tenant_id
+        # → _resolve_tenant_id should abort
+        token = MagicMock()
+        token.allowed_tenants = ()
+
+        context = AsyncMock()
 
         with (
             patch("contextunity.worker.service.parse_unit", return_value=unit),
-            patch("contextunity.worker.service._get_verified_token", return_value=MagicMock()),
+            patch("contextunity.worker.service._get_verified_token", return_value=token),
             patch("contextunity.worker.service._authorize_worker"),
-            patch("contextunity.worker.service.ContextUnit") as context_unit_cls,
-            patch("contextunity.worker.service.contextunit_pb2", object()),
         ):
-            response_unit = MagicMock()
-            response_unit.to_protobuf.return_value = object()
-            context_unit_cls.return_value = response_unit
-
+            # With @grpc_error_handler + raise SecurityError,
+            # the decorator catches and calls set_code/set_details
             await service.GetTaskStatus(object(), context)
 
-        context.abort.assert_called_once()
+        context.set_code.assert_called_once_with(grpc.StatusCode.PERMISSION_DENIED)
 
     @pytest.mark.asyncio
     async def test_get_task_status_authorizes_with_tenant(self):

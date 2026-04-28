@@ -217,46 +217,6 @@ class ReadBlackboardPayload(StrictPayloadModel):
 
 
 # =====================================================
-# Commerce/Dealer Operations
-# =====================================================
-
-
-class GetProductsPayload(StrictPayloadModel):
-    """Payload for GetProducts RPC."""
-
-    tenant_id: str
-    product_ids: list[int]
-
-
-class UpsertDealerProductPayload(StrictPayloadModel):
-    """Payload for UpsertDealerProduct RPC."""
-
-    tenant_id: str
-    dealer_code: str
-    dealer_name: str
-    sku: str
-    name: str = ""
-    category: str = ""
-    brand_name: str = ""
-    quantity: int = 0
-    price_retail: float = 0.0
-    currency: str = "UAH"
-    params: dict[str, Any] = Field(default_factory=dict)
-    status: str = "raw"  # raw, enriched, pending_human
-    trace_id: Optional[str] = None
-
-
-class UpdateEnrichmentPayload(StrictPayloadModel):
-    """Payload for UpdateEnrichment RPC."""
-
-    tenant_id: str
-    product_id: int
-    enrichment: dict[str, Any]
-    trace_id: Optional[str] = None
-    status: str = "enriched"
-
-
-# =====================================================
 # Gardener / Human-in-the-Loop
 # =====================================================
 

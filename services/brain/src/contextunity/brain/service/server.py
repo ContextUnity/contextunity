@@ -13,12 +13,6 @@ from contextunity.core import (
 )
 
 from .brain_service import BrainService
-from .commerce_service import HAS_COMMERCE
-
-if HAS_COMMERCE:
-    from contextunity.core import commerce_pb2_grpc
-
-    from .commerce_service import CommerceService
 
 logger = get_contextunit_logger(__name__)
 
@@ -54,17 +48,12 @@ async def serve():
     brain = BrainService()
 
     # Ensure schema exists on startup (idempotent — uses IF NOT EXISTS)
-    include_commerce = HAS_COMMERCE
     await brain.storage.ensure_schema(
-        include_commerce=include_commerce,
+        include_commerce=True,
         vector_dim=brain_config.postgres.vector_dim,
     )
 
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
-
-    if HAS_COMMERCE:
-        commerce_pb2_grpc.add_CommerceServiceServicer_to_server(CommerceService(brain), server)
-        logger.info("Commerce Service registered")
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 

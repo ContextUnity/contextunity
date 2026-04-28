@@ -63,7 +63,7 @@ Proto definitions: `packages/core/protos/brain.proto`
 | Knowledge | Search, Upsert, GraphSearch, CreateKGRelation | `handlers/knowledge.py` |
 | Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts, GetEpisodeStats | `handlers/memory.py` |
 | Taxonomy | GetTaxonomy, SyncTaxonomy, UpsertTaxonomy | `handlers/taxonomy.py` |
-| Commerce | GetProducts, UpdateEnrichment | `handlers/commerce.py` |
+| Commerce | MatchDuckDB, GetPendingVerifications, SubmitVerification | `handlers/commerce.py` |
 | Blackboard | WriteBlackboard, ReadBlackboard | `handlers/blackboard.py` |
 | Traces | LogTrace, GetTraces | `handlers/traces.py` |
 

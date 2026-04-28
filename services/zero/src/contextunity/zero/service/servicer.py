@@ -154,8 +154,8 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         except Exception as e:
             logger.error("Anonymize failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(str(e))
-            return self._build_error(str(e), req_unit)
+            context.set_details("Internal processing error")
+            return self._build_error("Internal processing error", req_unit)
 
     def Deanonymize(self, request, context):
         """Restore PII in LLM response."""
@@ -186,8 +186,8 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         except Exception as e:
             logger.error("Deanonymize failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(str(e))
-            return self._build_error(str(e), req_unit)
+            context.set_details("Internal processing error")
+            return self._build_error("Internal processing error", req_unit)
 
     def ScanPII(self, request, context):
         """Scan text for PII without modifying it."""
@@ -219,8 +219,8 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         except Exception as e:
             logger.error("ScanPII failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(str(e))
-            return self._build_error(str(e), req_unit)
+            context.set_details("Internal processing error")
+            return self._build_error("Internal processing error", req_unit)
 
     def ProcessPrompt(self, request, context):
         """Full pipeline: anonymize → return anonymized payload."""
@@ -260,8 +260,8 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         except Exception as e:
             logger.error("ProcessPrompt failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(str(e))
-            return self._build_error(str(e), req_unit)
+            context.set_details("Internal processing error")
+            return self._build_error("Internal processing error", req_unit)
 
     def DestroySession(self, request, context):
         """Destroy a session and wipe all encryption keys."""
@@ -286,8 +286,8 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         except Exception as e:
             logger.error("DestroySession failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(str(e))
-            return self._build_error(str(e), req_unit)
+            context.set_details("Internal processing error")
+            return self._build_error("Internal processing error", req_unit)
 
     def GetStats(self, request, context):
         """Return service statistics."""
@@ -301,5 +301,5 @@ class ZeroServicer(zero_pb2_grpc.ZeroServiceServicer):
         except Exception as e:
             logger.error("GetStats failed: %s", e, exc_info=True)
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(str(e))
-            return self._build_error(str(e), req_unit)
+            context.set_details("Internal processing error")
+            return self._build_error("Internal processing error", req_unit)
