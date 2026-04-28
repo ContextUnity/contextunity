@@ -61,9 +61,12 @@ def has_registration_access(
     """Check if a permission set grants tool registration for project_id.
 
     Checks in order:
-    1. ``tools:register`` (generic — register for ANY project)
-    2. ``tools:register:{project_id}`` (project-specific)
-    3. ``admin:all`` (superadmin)
+    1. ``tools:register:{project_id}`` (project-specific)
+    2. ``admin:all`` (superadmin)
+
+    The generic ``tools:register`` string is not sufficient for
+    RegisterManifest. Registration is project-scoped to prevent cross-project
+    takeover.
 
     Args:
         permissions: Permission strings from a ContextToken.
@@ -74,20 +77,11 @@ def has_registration_access(
 
     Example::
 
-        # Generic registration permission
-        has_registration_access(("tools:register",), "nszu")  # True
-        has_registration_access(("tools:register",), "acme")  # True
-
-        # Project-specific
         has_registration_access(("tools:register:nszu",), "nszu")  # True
         has_registration_access(("tools:register:nszu",), "acme")  # False
     """
     perm_set = set(permissions)
-    return (
-        Permissions.TOOLS_REGISTER in perm_set
-        or Permissions.ADMIN_ALL in perm_set
-        or f"tools:register:{project_id}" in perm_set
-    )
+    return Permissions.ADMIN_ALL in perm_set or f"tools:register:{project_id}" in perm_set
 
 
 def has_graph_access(permissions: tuple[str, ...] | list[str], graph_name: str) -> bool:

@@ -4,6 +4,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Callable
 
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
 
 from .loop import _bootstrap_loop
 from .manifest import _auto_resolve_prompt_refs, _load_manifest, _resolve_prompt_refs, _sign_prompt_integrity
@@ -13,16 +14,6 @@ if TYPE_CHECKING:
     from contextunity.core.sdk.streaming.bidi import FederatedToolCallContext
 
 logger = get_contextunit_logger(__name__)
-
-
-def _parse_tool_binding(binding: str) -> tuple[str, str]:
-    """Parse namespaced tool binding into kind and local name."""
-    value = binding.strip()
-    if value.startswith("federated:"):
-        return "federated", value[len("federated:") :]
-    if value.startswith("platform:"):
-        return "platform", value[len("platform:") :]
-    return "", value
 
 
 def register_and_start(
@@ -177,19 +168,9 @@ def _register_and_start_impl(
 
     payload = {"bundle": bundle}
 
-    tool_names: list[str] = []
-    if manifest.router:
-        federated_names: set[str] = set()
-        for graph in manifest.router.graph.values():
-            for node in graph.nodes or []:
-                bindings = node.tool_binding if isinstance(node.tool_binding, list) else [node.tool_binding]
-                for binding in bindings:
-                    if not isinstance(binding, str):
-                        continue
-                    kind, tool_name = _parse_tool_binding(binding)
-                    if kind == "federated" and tool_name:
-                        federated_names.add(tool_name)
-        tool_names = sorted(federated_names)
+    tool_names = sorted(
+        {str(tool.get("name")) for tool in bundle.get("tools", []) if isinstance(tool, dict) and tool.get("name")}
+    )
 
     backend = config.get_auth_backend(shield_enabled=shield_enabled)
 
@@ -237,8 +218,11 @@ def _resolve_toolkits(manifest) -> None:
     global_refs = manifest.router.toolkits or []
 
     for graph_key, graph in manifest.router.graph.items():
-        # Merge global and per-graph toolkits
-        graph_refs = global_refs + (graph.toolkits or [])
+        # Merge global, per-graph, and agent-node toolkit refs.
+        node_refs = []
+        for node in graph.nodes or []:
+            node_refs.extend(node.toolkits or [])
+        graph_refs = global_refs + (graph.toolkits or []) + node_refs
         if not graph_refs:
             continue
 
@@ -295,6 +279,14 @@ def _resolve_toolkits(manifest) -> None:
                 except ValueError:
                     # If it's already registered globally, we can silently skip since the handler is reused
                     pass
+
+        if resolved_graph_tools:
+            graph_config = dict(graph.config or {})
+            graph_config["federated_tool_map"] = {
+                logical_name: resolved_name
+                for logical_name, (resolved_name, _toolkit_name) in resolved_graph_tools.items()
+            }
+            graph.config = graph_config
 
         # Inject resolver metadata into graph nodes that bind toolkit tools.
         for node in graph.nodes or []:

@@ -22,6 +22,7 @@ import hashlib
 import hmac as hmac_mod
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -33,6 +34,7 @@ logger = get_contextunit_logger(__name__)
 # Default prefix for all service discovery keys in Redis
 DEFAULT_PREFIX = "contextunity:services"
 DEFAULT_TTL = 30  # seconds
+STREAM_SECRET_TTL = 3600  # seconds
 
 
 @dataclass
@@ -461,6 +463,10 @@ def register_project(
                 # Keep old keys unless they are overwritten
                 if project_secret is None and "project_secret" in data:
                     value_dict["project_secret"] = data["project_secret"]
+                if "stream_secret" in data:
+                    value_dict["stream_secret"] = data["stream_secret"]
+                if "stream_secret_expires_at" in data:
+                    value_dict["stream_secret_expires_at"] = data["stream_secret_expires_at"]
                 if public_key_b64 is None and "public_key_b64" in data:
                     value_dict["public_key_b64"] = data["public_key_b64"]
                 if public_key_kid is None and "public_key_kid" in data:
@@ -538,6 +544,84 @@ def update_project_public_key(
     except Exception as e:
         logger.warning("Project keys update failed: %s", e)
         return False
+
+
+def update_project_stream_secret(
+    project_id: str,
+    stream_secret: str,
+    *,
+    redis_url: str | None = None,
+) -> bool:
+    """Update the cached stream secret for project-owned ToolExecutorStream.
+
+    This is deliberately separate from ``project_secret`` key material.  Shield
+    mode may cache public keys here, open-source mode may cache HMAC keys here,
+    and both modes use this stream secret only for the bidi executor handshake.
+    """
+    try:
+        import redis as redis_sync
+    except ImportError:
+        return False
+
+    url = _get_redis_url(redis_url)
+    if not url:
+        return False
+
+    try:
+        r = redis_sync.from_url(url, decode_responses=True)
+        key = _project_key(project_id)
+        existing = r.get(key)
+
+        if existing:
+            data = json.loads(existing)
+        else:
+            data = {"project_id": project_id}
+
+        data["stream_secret"] = _encrypt(stream_secret)
+        data["stream_secret_expires_at"] = time.time() + STREAM_SECRET_TTL
+
+        r.set(key, json.dumps(data))
+        r.close()
+        return True
+    except Exception as e:
+        logger.warning("Project stream secret update failed: %s", e)
+        return False
+
+
+def get_project_stream_secret(
+    project_id: str,
+    *,
+    redis_url: str | None = None,
+) -> str | None:
+    """Return the cached stream secret for project-owned ToolExecutorStream."""
+    try:
+        import redis as redis_sync
+    except ImportError:
+        return None
+
+    url = _get_redis_url(redis_url)
+    if not url:
+        return None
+
+    try:
+        r = redis_sync.from_url(url, decode_responses=True)
+        raw = r.get(_project_key(project_id))
+        r.close()
+
+        if not raw:
+            return None
+
+        data = json.loads(raw)
+        if "stream_secret" not in data:
+            return None
+        expires_at = float(data.get("stream_secret_expires_at") or 0)
+        if expires_at and time.time() >= expires_at:
+            logger.warning("Project stream secret for '%s' expired; re-registration required", project_id)
+            return None
+        return _decrypt(data["stream_secret"])
+    except Exception as e:
+        logger.warning("Project stream secret lookup failed: %s", e)
+        return None
 
 
 def get_project_key(

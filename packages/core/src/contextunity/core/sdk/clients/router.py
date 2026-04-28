@@ -257,6 +257,44 @@ class RouterClient:
                 yield (event_type, res, metrics)
 
 
+def _humanize_grpc_error(exc: Exception, rpc_name: str) -> str:
+    """Extract a clean, one-line error message from a gRPC exception.
+
+    Raw gRPC errors contain nested debug_error_string with duplicated
+    info.  This extracts the 'details' field which carries the actual
+    error description set by the server.
+    """
+    details = getattr(exc, "details", lambda: None)()
+    code_obj = getattr(exc, "code", lambda: None)()
+    code_name = code_obj.name if code_obj else "UNKNOWN"
+
+    if details:
+        # Strip the "Unexpected RuntimeError: " prefix added by grpc_error_handler
+        clean = details
+        for prefix in ("Unexpected RuntimeError: ", "Unexpected Exception: "):
+            if clean.startswith(prefix):
+                clean = clean[len(prefix) :]
+                break
+        # Truncate nested AioRpcError repr — keep only the root cause
+        if "<AioRpcError" in clean:
+            # Extract just the meaningful part before the nested dump
+            idx = clean.find("<AioRpcError")
+            cause = clean[:idx].rstrip(": ")
+            # Try to get nested details
+            nested_details_marker = 'details = "'
+            nd_start = clean.find(nested_details_marker, idx)
+            if nd_start != -1:
+                nd_start += len(nested_details_marker)
+                nd_end = clean.find('"', nd_start)
+                nested_msg = clean[nd_start:nd_end] if nd_end != -1 else clean[nd_start : nd_start + 120]
+                clean = f"{cause}: {nested_msg}" if cause else nested_msg
+            elif cause:
+                clean = cause
+        return f"Router {rpc_name} failed ({code_name}): {clean}"
+
+    return f"Router {rpc_name} failed ({code_name}): {exc}"
+
+
 class SyncRouterClient:
     """Synchronous client for interacting with contextunity.router (e.g. for Django views)."""
 
@@ -350,7 +388,16 @@ class SyncRouterClient:
         req = unit.to_protobuf(contextunit_pb2)
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
-        response_pb = self._stub.ExecuteAgent(req, metadata=grpc_metadata, timeout=120)
+        try:
+            response_pb = self._stub.ExecuteAgent(req, metadata=grpc_metadata, timeout=120)
+        except Exception as exc:
+            import grpc
+
+            if isinstance(exc, grpc.RpcError):
+                from contextunity.core.exceptions import PlatformServiceError
+
+                raise PlatformServiceError(_humanize_grpc_error(exc, "ExecuteAgent")) from exc
+            raise
         wall_ms = (time.monotonic() - t0) * 1000
 
         response = ContextUnit.from_protobuf(response_pb)
@@ -384,7 +431,16 @@ class SyncRouterClient:
         req = unit.to_protobuf(contextunit_pb2)
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
-        response_pb = self._stub.ExecuteNode(req, metadata=grpc_metadata, timeout=120)
+        try:
+            response_pb = self._stub.ExecuteNode(req, metadata=grpc_metadata, timeout=120)
+        except Exception as exc:
+            import grpc
+
+            if isinstance(exc, grpc.RpcError):
+                from contextunity.core.exceptions import PlatformServiceError
+
+                raise PlatformServiceError(_humanize_grpc_error(exc, "ExecuteNode")) from exc
+            raise
         wall_ms = (time.monotonic() - t0) * 1000
 
         response = ContextUnit.from_protobuf(response_pb)
@@ -425,21 +481,30 @@ class SyncRouterClient:
         grpc_metadata = self._get_metadata(metadata)
         t0 = time.monotonic()
 
-        for response_pb in self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120):
-            response = ContextUnit.from_protobuf(response_pb)
-            res = response.payload
-            event_type = res.get("event_type", "unknown")
-            metrics = response.metrics
+        try:
+            for response_pb in self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120):
+                response = ContextUnit.from_protobuf(response_pb)
+                res = response.payload
+                event_type = res.get("event_type", "unknown")
+                metrics = response.metrics
 
-            if event_type == "progress":
-                yield ("progress", res, None)
-            elif event_type == "result":
-                wall_ms = (time.monotonic() - t0) * 1000
-                if metrics and not metrics.latency_ms:
-                    metrics.latency_ms = int(wall_ms)
-                yield ("result", res, metrics)
-            elif event_type in ("done", "error"):
-                yield (event_type, res, metrics)
+                if event_type == "progress":
+                    yield ("progress", res, None)
+                elif event_type == "result":
+                    wall_ms = (time.monotonic() - t0) * 1000
+                    if metrics and not metrics.latency_ms:
+                        metrics.latency_ms = int(wall_ms)
+                    yield ("result", res, metrics)
+                elif event_type in ("done", "error"):
+                    yield (event_type, res, metrics)
+        except Exception as exc:
+            import grpc
+
+            if isinstance(exc, grpc.RpcError):
+                from contextunity.core.exceptions import PlatformServiceError
+
+                raise PlatformServiceError(_humanize_grpc_error(exc, "StreamAgent")) from exc
+            raise
 
 
 __all__ = ["RouterClient", "SyncRouterClient"]

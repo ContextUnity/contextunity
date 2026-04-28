@@ -148,7 +148,7 @@ class TestProjectBootstrapConfig:
     def _manifest_with_node_secrets() -> ContextUnityProject:
         return ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha4",
+                "apiVersion": "contextunity/v1alpha5",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},
@@ -156,7 +156,6 @@ class TestProjectBootstrapConfig:
                     "default_graph": "demo",
                     "graph": {
                         "demo": {
-                            "template": "yaml:demo",
                             "nodes": [
                                 {
                                     "name": "planner",
@@ -164,6 +163,10 @@ class TestProjectBootstrapConfig:
                                     "model": "openai/gpt-5-mini",
                                     "model_secret_ref": "OPENAI_KEY",
                                 }
+                            ],
+                            "edges": [
+                                {"from": "__start__", "to": "planner"},
+                                {"from": "planner", "to": "__end__"},
                             ],
                         }
                     },
@@ -183,7 +186,7 @@ class TestProjectBootstrapConfig:
     def test_resolve_secrets_warns_on_node_name_collision(self, monkeypatch, caplog) -> None:
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha4",
+                "apiVersion": "contextunity/v1alpha5",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},
@@ -191,7 +194,6 @@ class TestProjectBootstrapConfig:
                     "default_graph": "g1",
                     "graph": {
                         "g1": {
-                            "template": "yaml:demo",
                             "nodes": [
                                 {
                                     "name": "planner",
@@ -200,9 +202,12 @@ class TestProjectBootstrapConfig:
                                     "model_secret_ref": "OPENAI_KEY_A",
                                 }
                             ],
+                            "edges": [
+                                {"from": "__start__", "to": "planner"},
+                                {"from": "planner", "to": "__end__"},
+                            ],
                         },
                         "g2": {
-                            "template": "yaml:demo",
                             "nodes": [
                                 {
                                     "name": "planner",
@@ -210,6 +215,10 @@ class TestProjectBootstrapConfig:
                                     "model": "openai/gpt-5-mini",
                                     "model_secret_ref": "OPENAI_KEY_B",
                                 }
+                            ],
+                            "edges": [
+                                {"from": "__start__", "to": "planner"},
+                                {"from": "planner", "to": "__end__"},
                             ],
                         },
                     },
@@ -228,7 +237,7 @@ class TestProjectBootstrapConfig:
     def test_resolve_secrets_includes_policy_langfuse_refs(self, monkeypatch) -> None:
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha4",
+                "apiVersion": "contextunity/v1alpha5",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},
@@ -237,7 +246,6 @@ class TestProjectBootstrapConfig:
                     "graph": {
                         "g1": {
                             "template": "yaml:demo",
-                            "nodes": [],
                         },
                     },
                     "policy": {
@@ -262,13 +270,13 @@ class TestProjectBootstrapConfig:
     def test_resolve_secrets_skips_langfuse_when_tracing_disabled(self, monkeypatch) -> None:
         manifest = ContextUnityProject.model_validate(
             {
-                "apiVersion": "contextunity/v1alpha4",
+                "apiVersion": "contextunity/v1alpha5",
                 "kind": "ContextUnityProject",
                 "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
                 "services": {"router": {"enabled": True}},
                 "router": {
                     "default_graph": "g1",
-                    "graph": {"g1": {"template": "yaml:demo", "nodes": []}},
+                    "graph": {"g1": {"template": "yaml:demo"}},
                     "policy": {
                         "ai_model_policy": {"default_ai_model": "openai/gpt-5-mini"},
                         "langfuse": {

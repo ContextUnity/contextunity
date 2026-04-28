@@ -153,7 +153,7 @@ def test_toolkit_resolution_preserves_bidi_tool_path():
 
     manifest = ContextUnityProject.model_validate(
         {
-            "apiVersion": "contextunity/v1alpha4",
+            "apiVersion": "contextunity/v1alpha5",
             "kind": "ContextUnityProject",
             "project": {"id": "proj", "name": "Project", "tenant": "tenant-a"},
             "services": {"router": {"enabled": True}},

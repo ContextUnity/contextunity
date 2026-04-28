@@ -12,9 +12,6 @@ class MockStorage:
         self.hybrid_search = AsyncMock(return_value=[])
         self.upsert_knowledge = AsyncMock(return_value=MagicMock(id="test-123"))
         self.upsert_graph = AsyncMock()
-        self.get_products_by_ids = AsyncMock(return_value=[])
-        self.update_product_enrichment = AsyncMock()
-        self.upsert_dealer_product = AsyncMock(return_value=42)
 
 
 class MockEmbedder:
@@ -80,78 +77,6 @@ class TestKnowledgeMixinLocalMode:
             )
             # Should return empty string due to import error in test env
             assert isinstance(result, str)
-
-
-class TestCommerceMixinLocalMode:
-    """Tests for CommerceMixin in local mode."""
-
-    @pytest.fixture
-    def mock_client(self):
-        """Create a mock client in local mode."""
-        client = MagicMock()
-        client.mode = "local"
-        client._service = MockService()
-        return client
-
-    @pytest.mark.asyncio
-    async def test_local_get_products_calls_storage(self, mock_client):
-        """Local get_products should call storage."""
-        from contextunity.core.sdk.clients.brain.commerce import CommerceMixin
-
-        _local_get_products = CommerceMixin._local_get_products.__get__(mock_client, type(mock_client))
-
-        await _local_get_products(
-            tenant_id="test",
-            product_ids=[1, 2, 3],
-        )
-
-        mock_client._service.storage.get_products_by_ids.assert_called_once_with(
-            tenant_id="test",
-            product_ids=[1, 2, 3],
-        )
-
-    @pytest.mark.asyncio
-    async def test_local_update_enrichment_returns_bool(self, mock_client):
-        """Local update_enrichment should return boolean."""
-        from contextunity.core.sdk.clients.brain.commerce import CommerceMixin
-
-        _local_update_enrichment = CommerceMixin._local_update_enrichment.__get__(mock_client, type(mock_client))
-
-        result = await _local_update_enrichment(
-            tenant_id="test",
-            product_id=42,
-            enrichment={"taxonomy": "clothing.jackets"},
-            trace_id="trace-123",
-            status="enriched",
-        )
-
-        assert result is True
-        mock_client._service.storage.update_product_enrichment.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_local_upsert_dealer_product_returns_id(self, mock_client):
-        """Local upsert_dealer_product should return product ID."""
-        from contextunity.core.sdk.clients.brain.commerce import CommerceMixin
-
-        _local_upsert = CommerceMixin._local_upsert_dealer_product.__get__(mock_client, type(mock_client))
-
-        result = await _local_upsert(
-            tenant_id="test",
-            dealer_code="VYSOTA",
-            dealer_name="Vysota",
-            sku="WJ-001",
-            name="Winter Jacket",
-            category="Clothing > Jackets",
-            brand_name="Nike",
-            quantity=10,
-            price_retail=1500.00,
-            currency="UAH",
-            params={"color": "black"},
-            status="raw",
-        )
-
-        assert result == 42
-        mock_client._service.storage.upsert_dealer_product.assert_called_once()
 
 
 class TestBrainClientModeSelection:

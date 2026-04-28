@@ -1,15 +1,13 @@
-from pathlib import Path
-
 import pytest
-import yaml
 from contextunity.core.manifest import ContextUnityMigrationOverlay, ContextUnityProject
+from contextunity.core.manifest.generators import ArtifactGenerator
 from pydantic import ValidationError
 
 
 @pytest.fixture
 def minimal_nszu_payload() -> dict:
     return {
-        "apiVersion": "contextunity/v1alpha4",
+        "apiVersion": "contextunity/v1alpha5",
         "kind": "ContextUnityProject",
         "project": {
             "id": "tenant_a",
@@ -29,7 +27,7 @@ def minimal_nszu_payload() -> dict:
             "graph": {
                 "main": {
                     "id": "tenant_a",
-                    "template": "sql_analytics",
+                    "template": "yaml:retrieval_augmented",
                     "config_ref": "router/sql_analytics.yaml",
                 }
             },
@@ -158,9 +156,27 @@ def test_reject_removed_graph_federated_tools(minimal_nszu_payload):
     assert "Extra inputs are not permitted" in str(exc.value)
 
 
+def test_router_node_type_rejects_platform(minimal_nszu_payload):
+    """Canonical router node types are llm, agent, and tool only."""
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {"name": "tool_exec", "type": "platform", "tool_binding": "router_extract_query"}
+    ]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "tool_exec"},
+        {"from": "tool_exec", "to": "__end__"},
+    ]
+
+    with pytest.raises(ValidationError):
+        ContextUnityProject(**minimal_nszu_payload)
+
+
 def test_router_node_type_inferred_from_tool_binding(minimal_nszu_payload):
     """Node type defaults to 'tool' when tool_binding is present."""
-    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [{"name": "tool_exec", "tool_binding": "medical_sql"}]
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {"name": "tool_exec", "tool_binding": "federated:medical_sql"}
+    ]
     minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
         {"from": "__start__", "to": "tool_exec"},
         {"from": "tool_exec", "to": "__end__"},
@@ -170,8 +186,24 @@ def test_router_node_type_inferred_from_tool_binding(minimal_nszu_payload):
     assert project.router.graph["main"].nodes[0].type == "tool"
 
 
+def test_graph_bare_tool_binding_is_accepted_as_platform_shorthand(minimal_nszu_payload):
+    """Bare node tool_binding is accepted as platform shorthand."""
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {"name": "tool_exec", "tool_binding": "router_extract_query"}
+    ]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "tool_exec"},
+        {"from": "tool_exec", "to": "__end__"},
+    ]
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    assert project.router.graph["main"].nodes[0].tool_binding == "router_extract_query"
+
+
 def test_graph_federated_bindings_strip_known_prefixes(minimal_nszu_payload):
     """Node tool_binding keeps explicit namespaces."""
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
     minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
         {"name": "tool_exec", "tool_binding": "federated:medical_sql"}
     ]
@@ -184,8 +216,79 @@ def test_graph_federated_bindings_strip_known_prefixes(minimal_nszu_payload):
     assert project.router.graph["main"].nodes[0].tool_binding == "federated:medical_sql"
 
 
+def test_artifact_generator_registers_only_explicit_federated_tools(minimal_nszu_payload):
+    """Bare/platform tool bindings do not become project-side BiDi tools."""
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {"name": "extract", "type": "tool", "tool_binding": "router_extract_query"},
+        {"name": "search", "type": "tool", "tool_binding": "platform:brain_search"},
+        {"name": "custom", "type": "tool", "tool_binding": "federated:medical_sql"},
+    ]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "extract"},
+        {"from": "extract", "to": "search"},
+        {"from": "search", "to": "custom"},
+        {"from": "custom", "to": "__end__"},
+    ]
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    bundle = ArtifactGenerator(project).generate_router_registration_bundle()
+
+    assert [tool["name"] for tool in bundle["tools"]] == ["medical_sql"]
+    node_bindings = bundle["graph"]["main"]["config"]["node_tool_bindings"]
+    assert node_bindings == {"custom": {"medical_sql": "execute"}}
+
+
+def test_router_agent_node_accepts_tools(minimal_nszu_payload):
+    """Agent node is separate from simple llm and carries a tool allowlist."""
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
+    minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
+        {
+            "name": "medical_agent",
+            "type": "agent",
+            "model": "openai/gpt-5-mini",
+            "tools": ["federated:medical_sql"],
+        }
+    ]
+    minimal_nszu_payload["router"]["graph"]["main"]["edges"] = [
+        {"from": "__start__", "to": "medical_agent"},
+        {"from": "medical_agent", "to": "__end__"},
+    ]
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    node = project.router.graph["main"].nodes[0]
+    assert node.type == "agent"
+    assert node.tools == ["federated:medical_sql"]
+
+
+def test_yaml_template_accepts_overrides_not_nodes(minimal_nszu_payload):
+    """YAML templates are fixed topology; projects customize via overrides."""
+    minimal_nszu_payload["router"]["graph"]["main"] = {
+        "template": "yaml:retrieval_augmented",
+        "overrides": {"generate": {"config": {"temperature": 0.1}}},
+    }
+
+    project = ContextUnityProject(**minimal_nszu_payload)
+    assert project.router.graph["main"].overrides["generate"]["config"]["temperature"] == 0.1
+
+
+def test_yaml_template_rejects_nodes(minimal_nszu_payload):
+    """YAML templates must not accept project-authored nodes."""
+    minimal_nszu_payload["router"]["graph"]["main"] = {
+        "template": "yaml:retrieval_augmented",
+        "nodes": [{"name": "extra", "type": "llm"}],
+        "edges": [{"from": "__start__", "to": "extra"}],
+    }
+
+    with pytest.raises(ValidationError) as exc:
+        ContextUnityProject(**minimal_nszu_payload)
+
+    assert "exactly one graph source" in str(exc.value)
+
+
 def test_router_node_meta_fields(minimal_nszu_payload):
     """Node meta supports handler/source/toolkit contract."""
+    minimal_nszu_payload["router"]["graph"]["main"].pop("template", None)
     minimal_nszu_payload["router"]["graph"]["main"]["nodes"] = [
         {
             "name": "tool_exec",
@@ -213,7 +316,7 @@ def test_router_node_meta_fields(minimal_nszu_payload):
 def test_overlay_reference_coupling():
     """Positive: valid migration overlay."""
     payload = {
-        "apiVersion": "contextunity/v1alpha4",
+        "apiVersion": "contextunity/v1alpha5",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -243,7 +346,7 @@ def test_overlay_reference_coupling():
 def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
     """Negative: If a legacy bridge is true, there must be gaps documenting it."""
     payload = {
-        "apiVersion": "contextunity/v1alpha4",
+        "apiVersion": "contextunity/v1alpha5",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -265,7 +368,7 @@ def test_reject_unaddressed_legacy_bridges(minimal_nszu_payload):
 def test_reject_blocking_gap_no_phases():
     """Negative: Blocking gaps must have at least one migration phase defined."""
     payload = {
-        "apiVersion": "contextunity/v1alpha4",
+        "apiVersion": "contextunity/v1alpha5",
         "kind": "ContextUnityMigrationOverlay",
         "target_ref": "contextunity.project.yaml",
         "project": {"id": "tagrai"},
@@ -291,14 +394,3 @@ def test_reject_blocking_gap_no_phases():
         ContextUnityMigrationOverlay(**payload)
 
     assert "but no migration phases are defined" in str(exc.value)
-
-
-def test_commerce_extension_manifest_validates():
-    """extensions/commerce/contextunity.project.yaml matches ContextUnityProject (strict router section)."""
-    repo_root = Path(__file__).resolve().parents[4]
-    path = repo_root / "extensions" / "commerce" / "contextunity.project.yaml"
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    project = ContextUnityProject.model_validate(raw)
-    assert project.router is not None
-    assert "gardener" in project.router.graph
-    assert project.router.graph["rlm_bulk_matcher"].toolkits is not None

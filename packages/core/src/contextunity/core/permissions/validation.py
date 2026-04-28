@@ -14,7 +14,7 @@ def validate_attenuation_permissions(
     """Validates that requested_permissions do not exceed parent_permissions.
 
     If requested_permissions is None, returns the parent permissions unchanged.
-    If requested permissions contain unauthorized elements, raises PermissionError.
+    If requested permissions contain unauthorized elements, raises SecurityError.
 
     Args:
         parent_permissions: The permissions held by the parent token.
@@ -24,7 +24,7 @@ def validate_attenuation_permissions(
         The validated tuple of permissions for the child token.
 
     Raises:
-        PermissionError: If requested permissions exceed the parent's scope.
+        SecurityError: If requested permissions exceed the parent's scope.
     """
     if requested_permissions is None:
         return tuple(parent_permissions)
@@ -53,7 +53,9 @@ def validate_attenuation_permissions(
             unauthorized.add(perm)
 
         if unauthorized:
-            raise PermissionError(
+            from contextunity.core.exceptions import SecurityError
+
+            raise SecurityError(
                 f"Delegation violation: requested permissions exceed parent scope: {sorted(unauthorized)}. Parent had: {sorted(parent_expanded)}"
             )
 

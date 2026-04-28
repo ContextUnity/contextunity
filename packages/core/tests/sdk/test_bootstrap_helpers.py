@@ -90,7 +90,6 @@ class TestBuildPromptMap:
                 "router": {
                     "graph": {
                         "id": "test",
-                        "template": "sql_analytics",
                         "nodes": [
                             {
                                 "name": "planner",

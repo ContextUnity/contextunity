@@ -369,6 +369,39 @@ class TestProjectRegistry:
         assert result is True
         mock_redis.set.assert_called_once()
 
+    def test_update_project_stream_secret_persists_separately_from_key_material(self):
+        """Stream secrets are cached for router restarts without leaking through key lookup."""
+        from contextunity.core.discovery import (
+            get_project_key,
+            get_project_stream_secret,
+            register_project,
+            update_project_stream_secret,
+        )
+
+        mock_redis = MagicMock()
+        stored: dict[str, str] = {}
+
+        def set_value(key, value):
+            stored[key] = value
+
+        mock_redis.get.side_effect = lambda key: stored.get(key)
+        mock_redis.set.side_effect = set_value
+
+        with patch("redis.from_url", return_value=mock_redis):
+            result = register_project("tenant_a", "tenant_a", redis_url="redis://localhost")
+            updated = update_project_stream_secret(
+                "tenant_a",
+                "stream-secret",
+                redis_url="redis://localhost",
+            )
+            stream_secret = get_project_stream_secret("tenant_a", redis_url="redis://localhost")
+            key_data = get_project_key("tenant_a", redis_url="redis://localhost")
+
+        assert result is True
+        assert updated is True
+        assert stream_secret == "stream-secret"
+        assert key_data == {}
+
     def test_register_same_owner_idempotent(self):
         """Re-registering by same owner is idempotent."""
         from contextunity.core.discovery import register_project

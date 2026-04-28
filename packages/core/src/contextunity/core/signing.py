@@ -156,30 +156,25 @@ class SessionTokenBackend:
         return [("authorization", f"Bearer {self._token}")]
 
     def create_grpc_metadata(self, token: "ContextToken" | str) -> list[tuple[str, str]]:
-        """Create gRPC metadata with dual headers for Enterprise mode.
+        """Create gRPC metadata for Enterprise mode.
 
-        - ``authorization``: Ed25519 SessionToken (project-level authn)
-        - ``x-context-token``: HMAC-signed per-request ContextToken (user identity)
-
-        The interceptor verifies ``authorization`` for project auth, then
-        parses ``x-context-token`` for user identity — eliminating the need
-        for unsigned metadata fallbacks.
+        Enterprise mode sends exactly one Router auth header: a Shield-issued
+        Ed25519 ContextToken in ``authorization``. HMAC is used only as the
+        project bootstrap proof when asking Shield to issue/refresh a token.
         """
         if isinstance(token, str):
             if not token.startswith("Bearer "):
                 return [("authorization", f"Bearer {token}")]
             return [("authorization", token)]
 
-        # Project-level SessionToken in authorization header
-        metadata = self.get_auth_metadata()
-
-        # Per-request ContextToken (carries user_id) signed via HMAC
-        from contextunity.core.token_utils.serialization import serialize_token
-
-        user_token_str = serialize_token(token, backend=self._hmac_backend)
-        metadata.append(("x-context-token", user_token_str))
-
-        return metadata
+        # Exchange requested per-call claims for a Shield-signed token.
+        new_token, new_kid, new_exp = _request_session_token(
+            self._project_id,
+            self._shield_url,
+            self._hmac_backend,
+            requested_token=token,
+        )
+        return [("authorization", f"Bearer {new_token}")]
 
     def update_token(self, new_token: str, new_kid: str, expires_at: float) -> None:
         self._token = new_token
@@ -324,6 +319,7 @@ def _request_session_token(
     shield_url: str,
     hmac_backend: HmacBackend,
     required_services: dict[str, bool] | None = None,
+    requested_token: "ContextToken | None" = None,
 ) -> tuple[str, str, float]:
     """Request a signed session token from Shield via gRPC.
 
@@ -348,8 +344,34 @@ def _request_session_token(
         from .sdk.contextunit import ContextUnit as PydanticUnit
 
         payload: dict = {"project_id": project_id}
+        if requested_token is not None:
+            payload["requested_token"] = {
+                "permissions": list(requested_token.permissions),
+                "allowed_tenants": list(requested_token.allowed_tenants),
+                "user_id": requested_token.user_id,
+                "agent_id": requested_token.agent_id,
+                "user_namespace": requested_token.user_namespace,
+                "exp_unix": requested_token.exp_unix,
+            }
         if required_services:
-            payload["required_services"] = required_services
+            # Validate: only known service names allowed (defense against compromised SDK)
+            _KNOWN_SERVICES = {"router", "brain", "worker", "shield", "zero"}
+            unknown = set(required_services.keys()) - _KNOWN_SERVICES
+            if unknown:
+                logger.warning(
+                    "Shield auto-provision: rejecting unknown services %s for project '%s'",
+                    unknown,
+                    project_id,
+                )
+                required_services = {k: v for k, v in required_services.items() if k in _KNOWN_SERVICES}
+
+            if required_services:
+                payload["required_services"] = required_services
+                logger.info(
+                    "Shield auto-provisioning services=%s for project='%s'",
+                    sorted(k for k, v in required_services.items() if v),
+                    project_id,
+                )
 
         unit = PydanticUnit(
             payload=payload,

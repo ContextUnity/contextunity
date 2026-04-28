@@ -302,12 +302,14 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
     ) -> grpc.RpcMethodHandler:
         """Intercept incoming gRPC calls for permission validation.
 
-        Dual-header flow (Enterprise mode with SessionTokenBackend):
-          - ``authorization``: Ed25519 SessionToken → project-level authn + permission check
-          - ``x-context-token``: HMAC ContextToken → per-request user identity
+        Enterprise Shield flow:
+          - ``authorization``: Ed25519 SessionToken → authn, claims, permissions
 
-        Single-header flow (HMAC mode):
-          - ``authorization``: HMAC ContextToken → both authn and user identity
+        OpenSource HMAC flow:
+          - ``authorization``: HMAC ContextToken → authn, claims, permissions
+
+        The verified ``authorization`` token is the single source of identity,
+        tenant scope, and permissions.
         """
         method = handler_call_details.method or ""
 
@@ -325,11 +327,7 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         if auth.startswith("Bearer "):
             auth_token_str = auth[7:].strip()
 
-        # Secondary: x-context-token (user identity in dual-header mode)
-        user_token_str = metadata.get("x-context-token", "").strip()
-
-        # Pick the primary token string for auth/permission verification
-        token_str = auth_token_str or user_token_str
+        token_str = auth_token_str
 
         # Build Verifier Backend & Verify Token
         token: ContextToken | None = None
@@ -485,59 +483,6 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             token.token_id if token else "anonymous",
         )
 
-        # ── User identity enrichment from x-context-token ─────────
-        # Two distinct modes — no mixing:
-        #   Enterprise (Ed25519 session token): transport already authenticated,
-        #     parse x-context-token for user_id without HMAC (Router doesn't
-        #     have project HMAC key — by design).
-        #   Open-Source (HMAC): verify x-context-token cryptographically.
-        user_identity_token: ContextToken | None = None
-        if token is not None and user_token_str and auth_token_str and user_token_str != auth_token_str:
-            user_id_from_auth = getattr(token, "user_id", None)
-            if not user_id_from_auth or user_id_from_auth == "system":
-                # Detect mode from primary auth kid
-                primary_is_enterprise = False
-                parts = auth_token_str.rsplit(".", 2)
-                if len(parts) == 3 and ":" in parts[0]:
-                    _, key_ver = parts[0].split(":", 1)
-                    primary_is_enterprise = "session" in key_ver
-
-                if primary_is_enterprise:
-                    # Enterprise: session token proves caller identity.
-                    # x-context-token carries user_id under authenticated transport.
-                    parsed = parse_token_string(user_token_str)
-                    if parsed and parsed.user_id:
-                        user_identity_token = parsed
-                        logger.debug(
-                            "%s: user identity from x-context-token (enterprise): user_id=%s",
-                            self._service_name,
-                            parsed.user_id,
-                        )
-                else:
-                    # Open-Source: HMAC verification required.
-
-                    user_backend = await self._build_verifier_backend(user_token_str)
-                    if user_backend:
-                        try:
-                            user_identity_token = verify_token_string(user_token_str, user_backend)
-                            if user_identity_token and user_identity_token.user_id:
-                                logger.debug(
-                                    "%s: user identity from verified x-context-token: user_id=%s",
-                                    self._service_name,
-                                    user_identity_token.user_id,
-                                )
-                        except Exception as e:
-                            logger.warning(
-                                "%s: failed to verify x-context-token: %s",
-                                self._service_name,
-                                e,
-                            )
-                    else:
-                        logger.warning(
-                            "%s: ignoring x-context-token — no verifier backend available",
-                            self._service_name,
-                        )
-
         # ── Set verified auth context for downstream handlers ─────
         if token is not None and token_str:
             from ..authz.context import VerifiedAuthContext, set_auth_context
@@ -548,20 +493,8 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             if len(parts) == 3 and ":" in parts[0]:
                 project_id = parts[0].split(":", 1)[0]
 
-            # If we have a user identity token, enrich the auth context
-            # with user_id (verified via HMAC or parsed under Enterprise session)
-            effective_token = token
-            if user_identity_token and user_identity_token.user_id:
-                import dataclasses
-
-                effective_token = dataclasses.replace(
-                    token,
-                    user_id=user_identity_token.user_id,
-                    user_namespace=user_identity_token.user_namespace,
-                )
-
             auth_ctx = VerifiedAuthContext.from_token(
-                effective_token,
+                token,
                 token_str,
                 project_id=project_id,
             )

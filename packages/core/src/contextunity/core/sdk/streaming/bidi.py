@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING, Any, Callable
 from contextunity.core.logging import get_contextunit_logger
 
 if TYPE_CHECKING:
-    from contextunity.core.security.protocols import AuthBackend
+    from contextunity.core.signing import AuthBackend
+    from contextunity.core.tokens import ContextToken
 
 logger = get_contextunit_logger(__name__)
 
@@ -77,6 +78,17 @@ def format_grpc_error(e: Exception) -> str:
     except ImportError:
         pass
     return str(e)[:120]
+
+
+def _create_stream_metadata(
+    token: "ContextToken",
+    backend: "AuthBackend | None",
+) -> list[tuple[str, str]]:
+    """Create metadata for ToolExecutorStream using the active auth backend."""
+
+    from contextunity.core.token_utils import create_grpc_metadata_with_token
+
+    return create_grpc_metadata_with_token(token, backend=backend)
 
 
 # ---------------------------------------------------------------------------
@@ -186,16 +198,15 @@ def _run_stream(
     import grpc
     from contextunity.core import router_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
-    from contextunity.core.token_utils import create_grpc_metadata_with_token
     from contextunity.core.tokens import ContextToken
 
     token = ContextToken(
         token_id=f"{project_id}-executor",
-        permissions=tuple([f"tool:{t}" for t in tool_names] + ["stream:executor", "tools:register"]),
+        permissions=("stream:executor", f"stream:executor:{project_id}"),
         allowed_tenants=(project_id,),
         exp_unix=time.time() + TOKEN_TTL_STREAM,
     )
-    metadata = create_grpc_metadata_with_token(token, backend=backend)
+    metadata = _create_stream_metadata(token, backend)
 
     channel = create_channel_sync(router_url)
     try:

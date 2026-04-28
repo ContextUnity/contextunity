@@ -17,7 +17,9 @@ You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md)
 src/contextunity/core/
 ├── manifest/                    # Declarative Layer
 │   ├── models.py                # ContextUnityProject (Pydantic schema)
+│   ├── router.py                # RouterNode, RouterEdge, GraphConfig models
 │   ├── generators.py            # ArtifactGenerator (manifest → bundles)
+│   ├── helpers.py               # Canonical parse_tool_ref, TOOL_REF_RE
 │   └── examples/                # Canonical manifest examples
 │
 ├── sdk/                         # Runtime Layer (clients + bootstrap)

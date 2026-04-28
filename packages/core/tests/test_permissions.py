@@ -712,12 +712,12 @@ class TestRegistrationPermissions:
         """TOOLS_REGISTER constant is the generic form."""
         assert Permissions.TOOLS_REGISTER == "tools:register"
 
-    def test_generic_grants_all(self) -> None:
-        """Generic tools:register grants registration for any project."""
+    def test_generic_does_not_grant_registration(self) -> None:
+        """Generic tools:register is not sufficient for RegisterManifest."""
         perms = (Permissions.TOOLS_REGISTER,)
-        assert has_registration_access(perms, "tenant_a") is True
-        assert has_registration_access(perms, "tenant_b") is True
-        assert has_registration_access(perms, "anything") is True
+        assert has_registration_access(perms, "tenant_a") is False
+        assert has_registration_access(perms, "tenant_b") is False
+        assert has_registration_access(perms, "anything") is False
 
     def test_project_specific_grants_only_that_project(self) -> None:
         """Project-specific permission grants only that project."""

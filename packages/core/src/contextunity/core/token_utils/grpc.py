@@ -15,7 +15,6 @@ logger = get_contextunit_logger(__name__)
 
 # gRPC metadata keys
 GRPC_AUTH_HEADER = "authorization"
-GRPC_TOKEN_HEADER = "x-context-token"  # nosec B105
 
 
 def extract_token_from_grpc_metadata(
@@ -34,9 +33,6 @@ def extract_token_from_grpc_metadata(
             if token_str:
                 return parse_token_string(token_str)
 
-        token_str = metadata.get(GRPC_TOKEN_HEADER, "").strip()
-        if token_str:
-            return parse_token_string(token_str)
     except Exception as e:
         logger.warning("Failed to extract token from gRPC metadata: %s", e)
 
@@ -57,9 +53,6 @@ def extract_and_verify_token_from_grpc_metadata(
             if token_str:
                 return verify_token_string(token_str, verifier_backend)
 
-        token_str = metadata.get(GRPC_TOKEN_HEADER, "").strip()
-        if token_str:
-            return verify_token_string(token_str, verifier_backend)
     except Exception as e:
         logger.warning("Failed to verify token from gRPC metadata: %s", e)
 

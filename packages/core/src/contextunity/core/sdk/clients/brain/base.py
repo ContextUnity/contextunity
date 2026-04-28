@@ -14,7 +14,6 @@ logger = get_contextunit_logger(__name__)
 # Proto imports (lazy, may not be available)
 contextunit_pb2 = None
 brain_pb2_grpc = None
-commerce_pb2_grpc = None
 
 
 def _ensure_protos():
@@ -24,7 +23,7 @@ def _ensure_protos():
     (e.g. patching only ``contextunit_pb2``) must not short-circuit
     loading of the gRPC stub module.
     """
-    global contextunit_pb2, brain_pb2_grpc, commerce_pb2_grpc
+    global contextunit_pb2, brain_pb2_grpc
     if contextunit_pb2 is None or brain_pb2_grpc is None:
         try:
             from .... import brain_pb2_grpc as brain_grpc
@@ -32,13 +31,6 @@ def _ensure_protos():
 
             contextunit_pb2 = cu_pb2
             brain_pb2_grpc = brain_grpc
-
-            try:
-                from .... import commerce_pb2_grpc as commerce_grpc
-
-                commerce_pb2_grpc = commerce_grpc
-            except ImportError:
-                pass
         except ImportError:
             raise ImportError("Brain gRPC protos not available")
 
@@ -75,7 +67,6 @@ class BrainClientBase:
         self.host = host
         self.token = token
         self._stub = None
-        self._commerce_stub = None
         self._service = None
         self.channel = None
 
@@ -92,8 +83,6 @@ class BrainClientBase:
 
             self.channel = create_channel(self.host)
             self._stub = brain_pb2_grpc.BrainServiceStub(self.channel)
-            if commerce_pb2_grpc:
-                self._commerce_stub = commerce_pb2_grpc.CommerceServiceStub(self.channel)
         else:
             try:
                 from contextunity.brain import BrainService

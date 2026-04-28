@@ -18,9 +18,19 @@ from typing import Any
 
 from contextunity.core.logging import get_contextunit_logger
 
+from .helpers import parse_tool_ref
 from .models import ContextUnityProject
 
 logger = get_contextunit_logger(__name__)
+
+
+def _iter_bindings(value: str | list[str] | None):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, str):
+                yield item
 
 
 class ArtifactGenerator:
@@ -51,6 +61,7 @@ class ArtifactGenerator:
             return {}
 
         graphs_dict: dict[str, Any] = {}
+        federated_tool_names: set[str] = set()
         for graph_key, graph_model in router.graph.items():
             graph_config = dict(graph_model.config or {})
 
@@ -62,23 +73,30 @@ class ArtifactGenerator:
                     if node.pii_masking:
                         graph_config["pii_masking"] = True
 
-                    # Tool binding for tool nodes
+                    # Tool binding for tool nodes. Bare bindings normalize to platform.
+                    # Only explicit federated:* bindings become project BiDi tools.
                     if node.tool_binding:
-                        if "node_tool_bindings" not in graph_config:
-                            graph_config["node_tool_bindings"] = {}
+                        for binding in _iter_bindings(node.tool_binding):
+                            kind, tool_name = parse_tool_ref(binding)
+                            if kind == "federated" and tool_name:
+                                if "node_tool_bindings" not in graph_config:
+                                    graph_config["node_tool_bindings"] = {}
+                                if node_name not in graph_config["node_tool_bindings"]:
+                                    graph_config["node_tool_bindings"][node_name] = {}
+                                graph_config["node_tool_bindings"][node_name][tool_name] = "execute"
+                                federated_tool_names.add(tool_name)
 
-                        # Ensure node key exists
-                        if node_name not in graph_config["node_tool_bindings"]:
-                            graph_config["node_tool_bindings"][node_name] = {}
+                    if node.tools:
+                        for binding in node.tools:
+                            kind, tool_name = parse_tool_ref(binding)
+                            if kind == "federated" and tool_name:
+                                federated_tool_names.add(tool_name)
 
-                        bindings = node.tool_binding if isinstance(node.tool_binding, list) else [node.tool_binding]
-                        for binding in bindings:
-                            if ":" in binding:
-                                tool_name, mode = binding.split(":", 1)
-                            else:
-                                tool_name, mode = binding, "execute"  # default to execute if unspecified
-
-                            graph_config["node_tool_bindings"][node_name][tool_name] = mode
+            resolved_tools = graph_config.get("federated_tool_map")
+            if isinstance(resolved_tools, dict):
+                for tool_name in resolved_tools.values():
+                    if isinstance(tool_name, str) and tool_name:
+                        federated_tool_names.add(tool_name)
 
             # If no model_key set explicitly, use default from policy
             if "model_key" not in graph_config and router.policy and router.policy.ai_model_policy:
@@ -98,6 +116,15 @@ class ArtifactGenerator:
             "tenant_id": self.manifest.project.tenant,
             "default_graph": router.default_graph,
             "graph": graphs_dict,
+            "tools": [
+                {
+                    "name": tool_name,
+                    "type": "bidi",
+                    "description": f"Federated project tool: {tool_name}",
+                    "config": {"project_id": self.manifest.project.id},
+                }
+                for tool_name in sorted(federated_tool_names)
+            ],
             "policy": {
                 "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),
                 "ai_model_policy_ref": (router.policy.ai_model_policy_ref if router.policy else None),
