@@ -227,10 +227,9 @@ def build_from_template(
         merged_config.setdefault("model_secret_ref", template.defaults.model_secret_ref)
 
     # Merge template graph-level configuration (e.g. max_retries for cycle detection)
-    inner_cfg = merged_config.setdefault("config", {})
     for key, val in template.config.model_dump().items():
-        if val is not None and key not in inner_cfg:
-            inner_cfg[key] = val
+        if val is not None and key not in merged_config:
+            merged_config[key] = val
 
     logger.info(
         "📋 Building graph from template '%s' v%s (%d nodes, %d edges)",

@@ -26,7 +26,7 @@ class TestCycleDetection:
             {"from": "node_a", "to": "node_b"},
             {"from": "node_b", "to": "node_a"},  # back-edge → cycle
         ]
-        config = {"config": {}, "services": {}}
+        config = {"services": {}}
 
         with pytest.raises(GraphBuilderError, match="cycle"):
             build_local_graph(nodes, edges, config, router_defaults={})
@@ -46,7 +46,7 @@ class TestCycleDetection:
             {"from": "node_a", "to": "node_b"},
             {"from": "node_b", "to": "node_a"},
         ]
-        config = {"config": {"max_retries": 3}, "services": {}}
+        config = {"max_retries": 3, "services": {}}
 
         # Should not raise — max_retries provides the guard
         _validate_manifest_security(nodes, edges, config)
@@ -75,7 +75,7 @@ class TestCycleDetection:
                 },
             },
         ]
-        config = {"config": {}, "services": {}}
+        config = {"services": {}}
 
         with pytest.raises(GraphBuilderError, match="cycle"):
             _validate_manifest_security(nodes, edges, config)
@@ -102,7 +102,7 @@ class TestCycleDetection:
                 },
             },
         ]
-        config = {"config": {"max_retries": 2}, "services": {}}
+        config = {"max_retries": 2, "services": {}}
 
         # Should not raise
         _validate_manifest_security(nodes, edges, config)
@@ -124,7 +124,7 @@ class TestCycleDetection:
             {"from": "node_b", "to": "node_c"},
             {"from": "node_c", "to": "__end__"},
         ]
-        config = {"config": {}, "services": {}}
+        config = {"services": {}}
 
         # Should not raise
         _validate_manifest_security(nodes, edges, config)
@@ -142,7 +142,7 @@ class TestCycleDetection:
             {"from": "__start__", "to": "looper"},
             {"from": "looper", "to": "looper"},  # self-loop
         ]
-        config = {"config": {}, "services": {}}
+        config = {"services": {}}
 
         with pytest.raises(GraphBuilderError, match="cycle"):
             _validate_manifest_security(nodes, edges, config)

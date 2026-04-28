@@ -1,7 +1,10 @@
 """Tests for compiler config resolution — 3-level hierarchy.
 
 Config priority: per-node → graph-wide → Router defaults.
-TDD: RED phase — tests written before implementation.
+
+v1alpha5: graph_config is passed as a flat dict (no nested "config" wrapper).
+Callers (graph_registration, build_local_graph) unwrap RouterGraph.config
+before passing to resolve_* functions.
 """
 
 
@@ -22,9 +25,7 @@ class TestResolveNodeConfig:
             "type": "llm",
             "config": {"temperature": 0.9, "max_tokens": 4000},
         }
-        graph_config = {
-            "config": {"temperature": 0.3, "max_tokens": 2000, "timeout": 120},
-        }
+        graph_config = {"temperature": 0.3, "max_tokens": 2000, "timeout": 120}
         router_defaults = {"temperature": 0.7, "max_tokens": 1000, "timeout": 300}
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -40,7 +41,7 @@ class TestResolveNodeConfig:
         )
 
         node_spec = {"name": "classifier", "type": "llm", "config": {}}
-        graph_config = {"config": {"temperature": 0.1, "timeout": 60}}
+        graph_config = {"temperature": 0.1, "timeout": 60}
         router_defaults = {"temperature": 0.7, "timeout": 300, "max_tokens": 2000}
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -56,7 +57,7 @@ class TestResolveNodeConfig:
         )
 
         node_spec = {"name": "simple", "type": "llm", "config": {}}
-        graph_config = {"config": {}}
+        graph_config = {}
         router_defaults = {"temperature": 0.7, "max_tokens": 2000}
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -70,9 +71,7 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        result = resolve_node_config(
-            {"name": "bare", "type": "llm", "config": {}}, {"config": {}}, {}
-        )
+        result = resolve_node_config({"name": "bare", "type": "llm", "config": {}}, {}, {})
         assert result == {}
 
     def test_node_config_not_dict_uses_empty(self):
@@ -82,7 +81,7 @@ class TestResolveNodeConfig:
         )
 
         node_spec = {"name": "no_config", "type": "llm"}
-        graph_config = {"config": {"temperature": 0.5}}
+        graph_config = {"temperature": 0.5}
         router_defaults = {}
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -102,7 +101,7 @@ class TestResolveNodeConfig:
                 "state_output_key": "analysis",
             },
         }
-        result = resolve_node_config(node_spec, {"config": {}}, {})
+        result = resolve_node_config(node_spec, {}, {})
 
         assert result["state_input_key"] == "user_query"
         assert result["state_output_key"] == "analysis"
@@ -122,7 +121,7 @@ class TestResolveModel:
 
         result = resolve_model(
             node_spec={"model": "anthropic/claude-sonnet-4-20250514"},
-            graph_config={"config": {"default_model": "openai/gpt-5-mini"}},
+            graph_config={"default_model": "openai/gpt-5-mini"},
             router_defaults={"default_model": "openai/gpt-4o"},
         )
         assert result == "anthropic/claude-sonnet-4-20250514"
@@ -135,7 +134,7 @@ class TestResolveModel:
 
         result = resolve_model(
             node_spec={"name": "no_model"},
-            graph_config={"config": {"default_model": "openai/gpt-5-mini"}},
+            graph_config={"default_model": "openai/gpt-5-mini"},
             router_defaults={},
         )
         assert result == "openai/gpt-5-mini"
@@ -148,7 +147,7 @@ class TestResolveModel:
 
         result = resolve_model(
             node_spec={},
-            graph_config={"config": {}},
+            graph_config={},
             router_defaults={"default_model": "openai/gpt-4o"},
         )
         assert result == "openai/gpt-4o"
@@ -159,7 +158,7 @@ class TestResolveModel:
             resolve_model,
         )
 
-        result = resolve_model(node_spec={}, graph_config={"config": {}}, router_defaults={})
+        result = resolve_model(node_spec={}, graph_config={}, router_defaults={})
         assert result == ""
 
 
@@ -176,7 +175,7 @@ class TestResolveModelSecretRef:
 
         result = resolve_model_secret_ref(
             node_spec={"model_secret_ref": "NODE_KEY"},
-            graph_config={"config": {"default_model_secret_ref": "GRAPH_KEY"}},
+            graph_config={"default_model_secret_ref": "GRAPH_KEY"},
             router_defaults={"default_model_secret_ref": "ROUTER_KEY"},
         )
         assert result == "NODE_KEY"
@@ -188,7 +187,7 @@ class TestResolveModelSecretRef:
 
         result = resolve_model_secret_ref(
             node_spec={},
-            graph_config={"config": {"default_model_secret_ref": "GRAPH_KEY"}},
+            graph_config={"default_model_secret_ref": "GRAPH_KEY"},
             router_defaults={},
         )
         assert result == "GRAPH_KEY"
@@ -200,7 +199,7 @@ class TestResolveModelSecretRef:
 
         result = resolve_model_secret_ref(
             node_spec={},
-            graph_config={"config": {}},
+            graph_config={},
             router_defaults={"default_model_secret_ref": "ROUTER_KEY"},
         )
         assert result == "ROUTER_KEY"
@@ -210,9 +209,7 @@ class TestResolveModelSecretRef:
             resolve_model_secret_ref,
         )
 
-        result = resolve_model_secret_ref(
-            node_spec={}, graph_config={"config": {}}, router_defaults={}
-        )
+        result = resolve_model_secret_ref(node_spec={}, graph_config={}, router_defaults={})
         assert result is None
 
 

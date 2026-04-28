@@ -33,9 +33,8 @@ def resolve_node_config(
     base = dict(router_defaults)
 
     # Layer 2: graph-wide config overrides router defaults.
-    # Callers pass the full graph dict; the actual config lives under the
-    # "config" key (both v1alpha4 and v1alpha5).
-    graph_level = (graph_config or {}).get("config", {}) or {}
+    # v1alpha5 passes graph config directly (no nested compatibility wrapper).
+    graph_level = graph_config or {}
     base.update(graph_level)
 
     # Layer 1: per-node config overrides everything
@@ -64,7 +63,7 @@ def resolve_model(
         return model
 
     # 2. Graph-wide default_model
-    graph_level = (graph_config or {}).get("config", {}) or {}
+    graph_level = graph_config or {}
     model = graph_level.get("default_model")
     if model:
         return model
@@ -94,7 +93,7 @@ def resolve_model_secret_ref(
     if ref:
         return ref
 
-    graph_level = (graph_config or {}).get("config", {}) or {}
+    graph_level = graph_config or {}
     ref = graph_level.get("default_model_secret_ref")
     if ref:
         return ref

@@ -321,8 +321,7 @@ def _validate_no_unguarded_cycles(edges: list[dict], node_names: set[str], confi
             dfs(node)
 
     if has_cycle:
-        inner = config.get("config", {}) or {}
-        max_retries = inner.get("max_retries")
+        max_retries = config.get("max_retries")
         if not max_retries:
             raise GraphBuilderError(
                 message=(
