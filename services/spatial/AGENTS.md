@@ -10,7 +10,7 @@ Outer-world interaction layer: voice/telephony, geospatial intelligence, vision 
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -32,4 +32,4 @@ src/contextunity/spatial/
 
 ## Further Reading
 - [Astro Docs: Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
-- [Spatial Operations Skill](../../.agent/skills/spatial_ops/SKILL.md)
+- [Spatial Operations Skill](../../.agents/skills/contextunity-spatial-internals/SKILL.md)

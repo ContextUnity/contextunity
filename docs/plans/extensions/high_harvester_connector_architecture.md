@@ -154,7 +154,7 @@ Commerce would then re-export: `from contextunity.core.ingest import BaseFetcher
 
 Once Phase 1 is done and the connector boundary is solid:
 
-- [x] **harvest management command** — logged as tech debt in `.agent/backlog.md`
+- [x] **harvest management command** — logged as tech debt in `.agents/backlog.md`
 - [x] **normalizer.py** — stays as-is (it's PIM-specific, talks to Gardener/NER)
 - [x] **transform_utils.py** — stays as-is (generic helpers, used by both platform and project transformers)
 
@@ -176,11 +176,11 @@ Once Phase 1 is done and the connector boundary is solid:
 - [x] **1.9** Deleted old `src/connectors/` directory (full parity confirmed in `traverse/connectors/`)
 
 ### Phase 2: Document Fetcher Extraction (No Code)
-- [x] **2.1** Logged as tech debt in `.agent/backlog.md` with trigger condition (when Router needs file_download tool)
-- [x] **2.2** Harvest command cleanup logged as tech debt in `.agent/backlog.md`
+- [x] **2.1** Logged as tech debt in `.agents/backlog.md` with trigger condition (when Router needs file_download tool)
+- [x] **2.2** Harvest command cleanup logged as tech debt in `.agents/backlog.md`
 
 ### Phase 3: Harvest Command Cleanup (Future)
-- [x] **3.1** Logged as tech debt in `.agent/backlog.md`
+- [x] **3.1** Logged as tech debt in `.agents/backlog.md`
 
 ## 5. Resolved Questions
 

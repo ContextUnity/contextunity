@@ -1883,7 +1883,7 @@ The matcher is the most complex graph — it uses **RLM** (Recursive Language Mo
 All Router-side dependencies are complete:
 1. [Router: Unified Graph Compiler Phase 5b](../../router/done/high_graph_compiler.md) — `router_*` platform tools + YAML templates (gardener, enricher) ✅
 2. [Router: Unified Graph Compiler Phase 5d](../../router/done/high_graph_compiler.md) — `router_rlm_process` platform tool + `rlm_bulk_matcher.yaml` template ✅
-3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha3) ✅
+3. [Router: Unified Graph Compiler Phase 8](../../router/done/high_graph_compiler.md) — Multi-graph manifest (`router.graph` map, v1alpha5) ✅
 
 Required Router-side capabilities — all delivered:
 - Real LLM call via `model_registry.create_llm()` ✔️
@@ -1972,7 +1972,7 @@ Router graph:
 ### 6.2 Full Manifest Example (Multi-Graph)
 
 ```yaml
-apiVersion: "contextunity/v1alpha1"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"
@@ -1986,9 +1986,9 @@ services:
   worker: { enabled: true }
 
 router:
-  default_graph: retrieval_augmented
+  default_graph: "retrieval_augmented"
 
-  graphs:
+  graph:
     # ── Product Normalization ──
     gardener:
       template: "yaml:gardener"
@@ -2096,7 +2096,7 @@ The choice between sync and batch is made by the consumer project **before** inv
 ## 8. User Review Required
 
 > [!NOTE]
-> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha3) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
+> **All Router dependencies resolved.** Graph Compiler Phases 5b, 5d, and 8 are complete. All templates (`gardener.yaml`, `enricher.yaml`, `rlm_bulk_matcher.yaml`) and multi-graph manifest (v1alpha5) are production-ready. See [Graph Compiler](../../router/done/high_graph_compiler.md).
 
 > [!IMPORTANT]
 > **Multi-Graph Manifest**: Commerce uses `router.graph` (map) instead of the old singular `router.graph`. Each graph (gardener, enricher, matcher, chat) has its own template, model overrides, and scoped federated tools.
@@ -2109,6 +2109,77 @@ The choice between sync and batch is made by the consumer project **before** inv
 
 > [!WARNING]
 > **Gardener deterministic pass**. Currently `run_deterministic_pass()` executes as part of a graph node. In the manifest model, this becomes a federated tool — Commerce executes deterministic pass locally, returns results via BiDi, Router then supplements with LLM.
+
+
+# ==========================================================================
+# FILE: docs/plans/_extensions/commerce/high_wiki_taxonomy_pim_crosslinks.md
+# ==========================================================================
+
+# Wiki taxonomy + PIM cross-links (drop Wagtail CMS; Lexical editor; optional wagtailimages + S3)
+
+**Initiative:** ContextCommerce — `extensions/commerce/` (`wiki`, `pim`, `catalogue`)
+
+**Priority:** High
+
+**Status:** Planning
+
+## 1. Context & Goal
+
+- **What:** Keep **Brand**, **TechnologyType**, and **Technology** as canonical Django models in **`contextunity.commerce.wiki`**. **Cross-connect** with **`contextunity.commerce.pim`** where operational workflows need links; **wiki keeps its own pages** via plain Django views/templates (or API) — **not** Wagtail `Page` or snippets. **Remove Wagtail as the CMS** (no page tree, no snippet registry for taxonomy). For **images**, optionally **reuse `wagtailimages.Image`** as the **shared blob store** for both **PIM product imagery** and **wiki surfaces** (logos, inline images), with files **offloaded to S3** via Django storage.
+
+- **Rich text & “nice UI” (chosen stack):** Use **[Lexical](https://lexical.dev/)** as the **editor framework** only (UI: blocks, toolbar, plugins, serialization). The **Lexical** marketing site includes playground demos (e.g. “AI agent editor”) that use **their own** sample stack — **we do not adopt that**. **All** generative/edit assist actions must go through **ContextUnity router tools** exposed per **project manifest** (`contextunity.project.yaml`): the same **tool contracts** the rest of the platform uses, not a separate LLM backend inside commerce or Lexical. Persist editor state as **serialized JSON** (e.g. `JSONField`); serve editing via a **small React** bundle on staff/wiki edit routes — **no** Wagtail `Page` editor or StreamField required.
+
+- **Rationale & impact (mandatory):** Splitting **content navigation** (wiki’s own routes) from **Wagtail’s page/snippet model** avoids CMS lock-in for taxonomy. **`wagtailimages` remains attractive** because it gives a **single `Image` model**, admin pickers, focal points, and **rendition generation** — if product and wiki both `ForeignKey` to `wagtailimages.Image`, you avoid inventing two asset pipelines. Pointing storage at **S3** (via `django-storages` and Django **`STORAGES`**) matches production hosting and large catalogs. **Lexical** is UI-only for rich text; **AI-assisted** actions are **optional product features** implemented as **Lexical commands/plugins** that call **router** endpoints wrapping **manifest-declared tools** (same governance and discoverability as the rest of ContextUnity), **not** Lexical’s demo backends or ad hoc models in commerce. Tradeoff on media: minimal Wagtail (`wagtailcore` + `wagtailimages`; often `wagtailadmin` for the image library) only if that strategy wins; **editor** concerns stay in **Lexical + Django**; **tooling** stays **router + manifest**.
+
+- **Non-goals:** Dropping Oscar; full shopfront redesign; replacing PIM’s role — only clarify boundaries, links, media strategy, and editor stack.
+
+## 2. Boundaries & Invariants
+
+- **Canonical taxonomy location:** **`wiki`** models remain the source of truth for Brand / TechnologyType / Technology bound to the catalogue (avoid duplicating rows).
+
+- **PIM ↔ wiki:** Explicit **cross-links** (FK direction documented in AGENTS.md).
+
+- **Wagtail CMS removal:** No **Wagtail `Page` subclasses** for wiki “sites,” no **`register_snippet`** for brand/tech — those become plain Django.
+
+- **Lexical (editor):**
+  - **Persistence:** Store **Lexical editor state** (JSON) in the model — typically **`JSONField`** on wiki article / tech description / PIM long-text entities; version/migrate format explicitly when Lexical schema nodes change.
+  - **Rendering:** Read path resolves JSON → HTML (or blocks) for public templates via a **defined serializer** (same stack as edit, or server-side pass where needed).
+  - **AI affordances:** Toolbar buttons / Lexical commands invoke **ContextUnity router** only — implementations call **tools registered via the project manifest** (`contextunity.project.yaml`), not built-in Lexical playground backends, not bespoke commerce LLM servers. Django may expose a **thin authenticated proxy** to the router (session, secrets) if the browser cannot call the router directly; **behavior** is still “router tool” semantics. Commerce ships **integration hooks** (how the editor triggers calls, payload shape); **which** tools exist and what they do is **manifest + router** owned.
+
+- **Media (two acceptable patterns):**
+  - **Recommended if you want renditions + one library:** Keep **`wagtailimages.Image`**; configure **`STORAGES`** (or Wagtail’s storage hooks, per Wagtail version) so **default/rendition files go to S3**. PIM product images and wiki brand logos both FK (or M2M) to **`wagtailimages.Image`** where appropriate.
+  - **Alternative:** Strip Wagtail entirely — **`ImageField` + S3** (or a tiny commerce `MediaAsset` model) and handle thumbnails yourself; no `wagtailimages`.
+
+- **Contracts:** Code that assumed **snippets/pages** changes; code that referenced **`Image`** may stay if you keep `wagtailimages`. Editor consumers use **Lexical JSON contract** for fields that adopt it.
+
+- **Where work lives:** **`extensions/commerce/`** (Lexical UI + proxy glue). **Tool definitions and routing** live in **project manifest + router**; per-deploy projects wire **which** manifest tools the wiki editor may call.
+
+- **Documentation:** Single master plan here until `done/`.
+
+## 3. Execution steps (embedded ToDo)
+
+- [ ] **Phase 1: Inventory** — Map Wagtail usage: pages, snippets, `Image` FKs, admin. Decide **media strategy** (wagtailimages+S3 vs plain `ImageField`+S3). Identify which models get **Lexical-backed** bodies vs plain `CharField`/short text. *Why:* scopes deletion vs retention and editor scope.
+
+- [ ] **Phase 2: Plain Django models in `wiki`** — Replace snippet/Page taxonomy with **`models.Model`**; add wiki routes for listing/detail. Add **`JSONField`** (or equivalent) for Lexical payloads where long-form content applies. *Why:* wiki data model without Wagtail CMS.
+
+- [ ] **Phase 3: Lexical editing shell** — Add a **frontend package** (e.g. Vite/webpack) bundling **Lexical** + required **@lexical/react** plugins: toolbar, lists/links, Notion-like blocks as needed; embed on **staff/wiki edit** routes. Implement **save/load** to and from `JSONField`. Follow [Lexical docs](https://lexical.dev/docs/intro) for editor state only — **do not** embed Lexical playground **AI** stacks (WASM/sample APIs). *Why:* replaces Wagtail editor UX without `Page` models.
+
+- [ ] **Phase 4: Lexical → manifest router tools** — Add **custom Lexical commands** / toolbar actions whose **sole** backend path invokes **ContextUnity router** using **tools declared in `contextunity.project.yaml`** (expand, summarize, extract — whatever the project exposes). Implement **thin Django view or BFF** if the browser must not hold router credentials. **No** parallel AI service in commerce. Feature-flag per tool if needed. *Why:* one governance model — same tools as agents and MCP, not Lexical’s demo backend.
+
+- [ ] **Phase 5: S3 + images** — Configure **django-storages** and **`STORAGES`** so uploads/renditions go to **S3**. If retaining **`wagtailimages`**, wire shared **`Image`** FKs; migrate existing binaries. Integrate **image pick** into Lexical (custom node or inline embed) or side-by-side with Wagtail chooser if slim Wagtail kept. *Why:* one media pipeline.
+
+- [ ] **Phase 6: PIM cross-links** — Implement FKs / bridges between `pim` and `wiki`; PIM long text fields use **Lexical** where Phase 1 scoped them. *Why:* aligned surfaces.
+
+- [ ] **Phase 7: Strip Wagtail CMS** — Remove page/snippet CMS surfaces; keep only **minimal Wagtail** required for **wagtailimages** if strategy A. *Why:* no CMS tree.
+
+- [ ] **Phase 8: Dependents & tests** — Harvester, search, MCP, tasks, pytest; snapshot tests for **Lexical JSON → render** where critical. *Why:* same release train.
+
+- [ ] **Phase 9: Verification & closeout** — Staging: S3 uploads, Lexical save round-trip, AGENTS.md (wiki + Lexical + optional wagtailimages). Move plan to `done/` when merged.
+
+## 4. User review required
+
+> [!IMPORTANT]
+> Confirm: (1) **PIM ↔ wiki link shape**, (2) **media strategy** — **A** `wagtailimages` + S3 vs **B** plain files + S3 — and **S3 layout**, (3) **which screens** get Lexical first (wiki-only vs wiki + PIM), and (4) **which manifest router tools** the wiki/PIM editor may call (names/payloads), and whether a **Django→router proxy** is required for auth. AI **must not** rely on Lexical’s playground backends. Adjust before implementation.
 
 
 # ==========================================================================
@@ -2145,10 +2216,10 @@ cu/router/cortex/graphs/commerce/lexicon/
 analyze_products → generate_content → validate_content → write_results → END
 ```
 
-1. **analyze** — Fetches products from Brain via `BrainClient.get_products()`, builds `ContentRequest` objects
+1. **analyze** — Fetches products from Commerce Django ORM (Oscar catalogue), builds `ContentRequest` objects
 2. **generate** — Calls LLM with product data, parses structured JSON response into `GeneratedContent`
 3. **validate** — Quality gates: title ≤ 80 chars, description ≥ 100 chars, features ≥ 2
-4. **write_results** — Writes validated content to Brain via `BrainClient.update_enrichment()`
+4. **write_results** — Writes validated content back to Commerce PIM via `enrich` API endpoint
 
 ### Integration Points
 
@@ -2444,6 +2515,427 @@ Result must strictly match the scheme:
 
 
 # ==========================================================================
+# FILE: docs/plans/extensions/high_commerce_analytics_engine.md
+# ==========================================================================
+
+# Commerce Archival & Backup Infrastructure
+**Initiative**: Commerce / Operations
+**Priority**: High
+**Status**: 🚧 In Progress
+
+## 1. Context & Goal
+
+Commerce PIM collects continuous stock and price changes from 15+ suppliers. History tables store **change-only deltas** (compact), but will grow indefinitely. We need:
+
+1. **Parquet archival** — move old history to S3 (R2) as compressed Parquet, keep hot window in PostgreSQL
+2. **Backup strategy** — automated `pg_dump` → S3 with retention + recovery CLI
+3. **Data migration** — old `harvester_db` reference data → Traverse Django DB
+
+**Rationale**: Operational necessity. Without archival, history tables grow unbounded. Without backups, data loss is one disk failure away.
+
+### Current data state (verified 2026-04-25)
+```
+OLD DB (192.168.77.161:5432 / harvester_db) — 4 schemas, ~2.7 GB:
+  harvester schema (main data):
+    product:               56,055 rows (96 MB)
+    dealer_stock_hist:    250,184 rows (536 MB)  ← from 2025-11-28
+    dealer_stock_current:  56,002 rows (50 MB)
+    product_price_hist:   470,183 rows (94 MB)   ← from 2025-11-28
+    product_price_current:167,045 rows (176 MB)
+    import_payload:         2,354 rows (1,465 MB) ← raw file payloads
+    import_raw:               126 rows
+    brand:                    855 rows
+    dealer:                    15 rows
+    dealer_price_column:       89 rows
+    supplier_credential:        1 row
+
+  site_traverse schema (Horoshop sync):
+    product:         9,249 rows (172 MB)
+    offer_raw:      18,498 rows (63 MB)
+
+  canonical schema (KG + matching):
+    canonical_item:  92,724 rows (38 MB)
+    kg_node:         64,507 rows (53 MB)
+    kg_edge:         57,005 rows (22 MB)
+    product_mapping: 55,868 rows (32 MB)
+
+  public schema (legacy duplicates, small)
+
+  Date range: 2025-11-28 → 2026-04-24 (5 months)
+  Existing backups: ~540 MB/day compressed (.sql.gz)
+
+TRAVERSE DB (192.168.77.161:5432 / traverse):
+  harvester_dealer_product:           46,617 rows (76 MB)
+  harvester_dealer:                       15 rows
+  harvester_brand:                       286 rows
+  All history tables:                      0 rows ← pipeline not yet run via Django
+```
+
+**Key finding**: Both databases are on the **same server** (`192.168.77.161`). All stock/price history is in the old `harvester_db` (in the `harvester` schema, not `public`). The Django Traverse DB has products but no history data yet.
+
+## 2. Boundaries & Invariants
+
+### History tables = change deltas only
+```python
+if old_qty is None or abs(old_qty - new_qty) > 0.0001:
+    changed_items.append(item)  # Only write to hist on actual change
+```
+Growth is proportional to actual changes, not fetch frequency.
+
+### FX rates = per-supplier
+FX rate comes from the **supplier's price list**, not a centralized source (NBU). When a transformer processes multi-currency prices, the rate is embedded in the price record's `raw_payload`:
+```json
+{"amount": 1500.00, "currency": "EUR", "fx_rate": 41.5, "fx_source": "supplier_pricelist"}
+```
+No separate `fx_rate` table needed. The old `fx_rate` table has 0 rows — unused.
+
+### Credential storage ✅ Done
+- `Dealer.credential_value` → JSONField + Fernet encryption
+- Migration `0018_dealer_credential_jsonfield.py`
+
+## 3. Execution Steps (Embedded ToDo)
+
+### Phase 1: Parquet Archive Infrastructure
+- [ ] **1.1 Add DuckDB + PyArrow dependencies** to Traverse project (`pyproject.toml`)
+- [ ] **1.2 Create `manage.py archive_history` command**
+  - Export `stock_hist` / `price_hist` records older than N days to Parquet
+  - Partition: `s3://traverse-archive/stock_hist/year=YYYY/month=MM/dealer=CODE.parquet`
+  - Upload to S3 (R2)
+  - Delete archived rows from PostgreSQL
+  - Verify row counts before/after
+- [ ] **1.3 Create `manage.py analytics query` command**
+  - Unified query: reads from PostgreSQL (hot) + S3/Parquet (archive) transparently
+  - DuckDB for Parquet reads, Django ORM for hot data
+  - CLI: `manage.py analytics query --dealer shambala --metric stock --from 2025-01 --to 2025-06`
+- [ ] **1.4 Configure S3 (R2) bucket** — `traverse-archive` bucket + credentials
+
+### Phase 2: Backup Strategy
+- [ ] **2.1 Create `manage.py db_backup` command**
+  - `pg_dump --format=custom` → local + S3
+  - Includes both `traverse` and `harvester_db` databases
+  - Timestamped: `traverse_2026-04-25_0300.dump`
+- [ ] **2.2 Create `manage.py db_restore` command**
+  - Restore from local path or S3 URL
+  - Selective table support (`--tables harvester_dealer_product`)
+  - Pre-restore verification (confirm target DB, show row counts)
+- [ ] **2.3 Retention policy**
+  - Local: 7 daily
+  - S3: 30 daily + 12 monthly
+  - Auto-cleanup via management command or cron
+- [ ] **2.4 Post-backup verification**
+  - Row count sanity check after backup completes
+  - Optional: checksum comparison
+  - Log results + optional notification
+
+### Phase 3: Old DB Reference Data Migration
+- [ ] **3.1 Migrate `price_type` (10 rows)** → `harvester_price_type`
+- [ ] **3.2 Migrate `dealer` references** — verify 15 dealers match between old and new
+- [ ] **3.3 Migrate `import_raw` (7 rows) + `import_payload` (2 rows)** → archive to Parquet (too few to matter, but preserve for completeness)
+- [ ] **3.4 Verify old `harvester_db` can be decommissioned** — ensure all useful data is in Traverse Django DB
+
+## 4. User Review Required
+
+> [!IMPORTANT]
+> **S3 bucket**: Do you already have an R2/S3 bucket for Traverse archives? If not, what naming convention and region?
+
+> [!IMPORTANT]
+> **Retention policy**: 7 daily local + 30 daily S3 + 12 monthly S3 — does this match your expectations?
+
+> [!IMPORTANT]
+> **Archive window**: How many days of hot data to keep in PostgreSQL? Proposed: 90 days. After that → Parquet on S3.
+
+
+# ==========================================================================
+# FILE: docs/plans/extensions/high_harvester_connector_architecture.md
+# ==========================================================================
+
+# Harvester & Connector Architectural Separation
+**Initiative**: Extensions / Commerce / Core
+**Priority**: High
+**Status**: 📋 Planning
+
+## 1. Context & Goal
+
+The Traverse refactoring exposed a fundamental architectural confusion: **who owns what** between the platform (Commerce) and projects (Traverse).
+
+### Current State (The Mess)
+```
+extensions/commerce/harvester/
+├── fetchers/         # 6 fetcher types (HTTP, IMAP, BasicAuth, etc.) — PROJECT-AGNOSTIC
+├── transformers/     # Generic format-based (xlsx, yml) — PROJECT-AGNOSTIC
+├── base.py           # BaseFetcher, BaseTransformer ABCs
+├── registry.py       # Registry (class-level, decorator-based)
+├── config.py         # SupplierConfig loading from TOML
+├── models/           # DealerProduct, Dealer, ImportRaw, etc. — PIM-SPECIFIC
+├── normalizer.py     # Gardener/NER — PIM-SPECIFIC
+├── management/       # harvest command — mixes orchestration + DB writes
+└── transform_utils.py # Helpers (safe_float, parse_stock_qty) — GENERIC
+
+cu-projects/traverse/
+├── suppliers/        # 15 project-specific transformers — PROJECT-SPECIFIC
+└── connectors/horoshop/  # API client + 11 sync modules — PROJECT-SPECIFIC
+```
+
+**Problems:**
+1. **Fetchers are project-agnostic infrastructure** (download a file via HTTP/IMAP/auth) but live inside Commerce's `harvester/`. Other services (Router, Worker) can't reuse them without depending on Commerce.
+2. **BaseConnector is too abstract** — it says `sync(operation)` but Horoshop has 8 distinct sync types (categories, brands, products, references, templates, technologies, attributes, tech-to-product links). The current ABC doesn't accommodate async operations or mixed sync/async patterns.
+3. **Horoshop has its own SyncResult dataclass** that duplicates Commerce's Pydantic SyncResult, but with different semantics (errors is `list[str]` vs `int`).
+4. **The harvest management command** mixes orchestration logic, legacy adapter code, and raw SQL upserts — 500 lines of mixed concerns.
+5. **transform_utils** is used by both Commerce (normalizer) and project suppliers — it's correctly generic, but lives alongside PIM-specific models.
+
+### What We Want
+A clear 3-layer separation:
+
+```
+Layer 1: Data Acquisition (project-agnostic, reusable by any service)
+    → BaseFetcher, HttpFetcher, ImapFetcher, BasicAuthFetcher, etc.
+    → Could live in core or a thin "ingest" package
+
+Layer 2: Commerce PIM (extension-specific)
+    → BaseTransformer, Registry, DealerProduct models
+    → BaseConnector, SyncResult, ConnectorRegistry
+    → transform_utils, normalizer, gardener
+
+Layer 3: Project Logic (project-specific)
+    → Traverse suppliers (15 transformers)
+    → Traverse Horoshop connector
+```
+
+### Rationale
+- **Fetchers in Core/Router** → any graph node can "download file via basic auth" without depending on Commerce
+- **Solid BaseConnector** → Horoshop (and future Shopify/WooCommerce) have a real contract to implement
+- **Project suppliers** stay in Traverse → they're business logic, not platform
+
+## 2. Boundaries & Invariants
+
+- **No breaking changes** to existing supplier transformers — they already use `contextunity.commerce.harvester.*` imports
+- **BaseConnector must accommodate async** — Horoshop uses async for categories/brands, sync for products
+- **SyncResult must be unified** — one model, not two
+- **Fetchers must remain zero-Django** — they don't need Django ORM, they download files
+- **transform_utils stay in Commerce** — they operate on product/price domain concepts
+
+## 3. Proposed Changes
+
+### Phase 1: Harden BaseConnector (Commerce)
+
+Right now `BaseConnector` has 3 abstract methods that don't match real-world usage. Horoshop has 8 sync operations, some async, some sync, with different parameters.
+
+**Proposed BaseConnector v2:**
+
+```python
+class BaseConnector(ABC):
+    connector_name: str = ""
+
+    @abstractmethod
+    def get_sync_operations(self) -> list[str]:
+        """Available sync operations (e.g. ['categories', 'products'])."""
+
+    def sync(self, operation: str, **kwargs) -> SyncResult:
+        """Dispatch a sync operation by name. Default: calls sync_{operation}()."""
+        method = getattr(self, f"sync_{operation}", None)
+        if method is None:
+            raise NotImplementedError(f"No sync_{operation}() on {self.__class__.__name__}")
+        return method(**kwargs)
+
+    def sync_all(self, operations: list[str] | None = None, **kwargs) -> dict[str, SyncResult]:
+        """Run all (or specified) sync operations in order."""
+        ops = operations or self.get_sync_operations()
+        return {op: self.sync(op, **kwargs) for op in ops}
+
+    async def async_sync(self, operation: str, **kwargs) -> SyncResult:
+        """Async dispatch. Default: calls async_sync_{operation}() or wraps sync()."""
+        method = getattr(self, f"async_sync_{operation}", None)
+        if method:
+            return await method(**kwargs)
+        import asyncio
+        return await asyncio.to_thread(self.sync, operation, **kwargs)
+```
+
+**SyncResult v2** — merge Horoshop's `errors: list[str]` with Commerce's `errors: int`:
+
+```python
+class SyncResult(BaseModel):
+    entity: str
+    created: int = 0
+    updated: int = 0
+    skipped: int = 0
+    error_count: int = 0
+    error_messages: list[str] = Field(default_factory=list)
+    details: dict[str, Any] = Field(default_factory=dict)
+
+    @computed_field
+    @property
+    def success(self) -> bool:
+        return self.error_count == 0
+```
+
+#### Files to modify
+- [MODIFY] [base.py](file:///home/oleksii/Projects/contextunity/extensions/commerce/src/contextunity/commerce/connectors/base.py) — BaseConnector v2 + SyncResult v2
+- [MODIFY] [registry.py](file:///home/oleksii/Projects/contextunity/extensions/commerce/src/contextunity/commerce/connectors/registry.py) — update docstrings
+
+#### Traverse adapter
+- [MODIFY] [connector.py](file:///home/oleksii/Projects/cu-projects/traverse/src/traverse/connectors/horoshop/connector.py) — extend BaseConnector, implement get_sync_operations(), sync_{op}() methods
+- [DELETE] [utils.py](file:///home/oleksii/Projects/cu-projects/traverse/src/traverse/connectors/horoshop/utils.py) — SyncResult → use Commerce's, keep slug helpers
+
+### Phase 2: Fetcher Extraction to Core (Deferred — Design Only)
+
+> [!IMPORTANT]
+> This phase documents the **target architecture** but doesn't execute it yet. The fetchers work fine in Commerce today. Extraction to Core/Router should happen when a second consumer (e.g., Router graph node for file ingestion) actually needs them.
+
+**Target location**: `packages/core/src/contextunity/core/ingest/`
+
+```
+core/ingest/
+├── __init__.py
+├── base.py           # BaseFetcher ABC (from commerce/harvester/base.py)
+├── http.py           # HttpFetcher
+├── basic_auth.py     # BasicAuthFetcher
+├── api_key.py        # ApiKeyFetcher
+├── form_login.py     # FormLoginFetcher
+├── cookie_session.py # CookieSessionFetcher
+├── imap.py           # ImapFetcher
+└── registry.py       # FetcherRegistry (class-level)
+```
+
+Commerce would then re-export: `from contextunity.core.ingest import BaseFetcher, HttpFetcher, ...`
+
+**Why defer**: No second consumer yet. Moving code creates import churn without immediate value. When Router needs "download file via basic auth" for a graph tool, we execute this phase.
+
+### Phase 3: Clean up Commerce Harvester Internals
+
+Once Phase 1 is done and the connector boundary is solid:
+
+- [x] **harvest management command** — logged as tech debt in `.agents/backlog.md`
+- [x] **normalizer.py** — stays as-is (it's PIM-specific, talks to Gardener/NER)
+- [x] **transform_utils.py** — stays as-is (generic helpers, used by both platform and project transformers)
+
+## 4. Execution Steps (Embedded ToDo)
+
+### Phase 1: Harden BaseConnector & Integrate Horoshop
+
+- [x] **1.1** Update `BaseConnector` with dispatch pattern (`sync_{operation}()`) and async support
+- [x] **1.2** Update `SyncResult` to merge error semantics (`error_count` + `error_messages`) + added `SyncResultBuilder`
+- [x] **1.3** Update `ConnectorRegistry` docstrings + `__init__.py` exports
+- [x] **1.4** Update Commerce connector tests — 22 tests (was 13), all pass
+- [x] **1.5** Make `HoroshopConnector` extend `BaseConnector`
+  - Mapped 8 operations → `sync_categories`, `sync_brands`, `sync_technologies`, `sync_references`, `sync_templates`, `sync_products`, `sync_product_attributes`, `sync_product_technologies`
+  - Replaced local `SyncResult` dataclass with Commerce's Pydantic model via `SyncResultBuilder`
+  - Kept slug helpers in `utils.py` (removed SyncResult from it)
+- [x] **1.6** TraverseConfig.ready() connector registration — works as-is, no changes needed
+- [x] **1.7** Verified: `connector.sync("categories")` dispatches to `sync_categories()` correctly
+- [x] **1.8** Verified: `connector.get_sync_operations()` returns all 8 operations
+- [x] **1.9** Deleted old `src/connectors/` directory (full parity confirmed in `traverse/connectors/`)
+
+### Phase 2: Document Fetcher Extraction (No Code)
+- [x] **2.1** Logged as tech debt in `.agents/backlog.md` with trigger condition (when Router needs file_download tool)
+- [x] **2.2** Harvest command cleanup logged as tech debt in `.agents/backlog.md`
+
+### Phase 3: Harvest Command Cleanup (Future)
+- [x] **3.1** Logged as tech debt in `.agents/backlog.md`
+
+## 5. Resolved Questions
+
+1. **async_sync() on BaseConnector** — kept on BaseConnector directly. Separate mixin adds complexity without benefit since the fallback (`asyncio.to_thread`) is always available.
+2. **Event loop pattern** — HoroshopConnector uses `asyncio.get_event_loop().run_until_complete()` for categories/brands sync methods. Async-first pattern with thread fallback for sync callers is handled by the base class `async_sync()`.
+3. **Old `src/connectors/`** — deleted. Full feature parity confirmed in `traverse/connectors/horoshop/`.
+
+**Status**: ✅ Phase 1 Complete | Phase 2-3 deferred (backlog)
+
+
+# ==========================================================================
+# FILE: docs/plans/extensions/med_commerce_demand_intelligence.md
+# ==========================================================================
+
+# Commerce Demand Intelligence — AI Analytics Engine
+**Initiative**: Commerce / AI
+**Priority**: Medium
+**Status**: 📋 Planning (Deferred)
+
+## 1. Context & Goal
+
+Once archival infrastructure is in place and historical data is flowing through the Commerce harvester pipeline, this plan implements AI-powered analytics:
+
+- **Demand forecasting** — predict stock-out 2 weeks ahead for seasonal outdoor gear
+- **Price trend detection** — competitor pricing intelligence across suppliers
+- **Supply chain optimization** — lead time estimation from restock patterns
+- **AI-powered recommendations** — which products to reorder, when, at what price
+
+### Prerequisites
+- ✅ Credential infrastructure (JSONField + Fernet)
+- ⬜ Archival infrastructure (Parquet + S3) — see `high_commerce_analytics_engine.md`
+- ⬜ Active harvesting via new Django pipeline (stock_hist / price_hist must have data)
+
+**Rationale**: High-value AI integration. The data pipeline must exist first — this plan consumes the output of archival infrastructure.
+
+## 2. Demand Intelligence Models
+
+### 2.1 Stock Velocity
+Rate of stock depletion per product/brand → reorder alerts.
+- Input: `stock_hist` change events → reconstruct daily stock levels
+- Output: depletion rate (units/day), estimated stock-out date
+- Trigger: daily cron job
+
+### 2.2 Price Elasticity
+Correlate price changes with stock velocity → optimal pricing.
+- Input: `price_hist` + `stock_hist` joined by product
+- Output: price sensitivity coefficient per category/brand
+- Use: inform Horoshop pricing decisions
+
+### 2.3 Seasonal Patterns
+Year-over-year demand curves → pre-season inventory planning.
+- Input: 12+ months of stock velocity data
+- Output: seasonal demand profile per category (e.g., sleeping bags peak in June)
+- Use: pre-season ordering recommendations
+
+### 2.4 Supplier Reliability
+Restock frequency and lead time → supplier scoring.
+- Input: stock_hist recovery patterns (0→N transitions)
+- Output: avg lead time, reliability score per dealer
+
+## 3. Technical Architecture
+
+### Router Integration
+```python
+# LangGraph tool for demand prediction
+router_commerce_forecast — queries Parquet archives + hot DB
+```
+
+### Dashboard
+Commerce admin widgets:
+- Stock alert panel (products approaching stock-out)
+- Price trend heatmap
+- Seasonal prediction charts
+
+## 4. Execution Steps (Embedded ToDo)
+
+### Phase 1: Stock Velocity Calculator
+- [ ] **1.1** Create `manage.py analytics velocity` command
+- [ ] **1.2** Daily cron job for depletion rate computation
+- [ ] **1.3** Alert threshold configuration per dealer/category
+
+### Phase 2: Price Trend Detector
+- [ ] **2.1** Price movement detection (>10% change within 7 days)
+- [ ] **2.2** Cross-supplier comparison dashboard
+
+### Phase 3: Seasonal Pattern Engine
+- [ ] **3.1** Year-over-year demand curve fitting
+- [ ] **3.2** Pre-season inventory recommendations
+
+### Phase 4: Router AI Tool
+- [ ] **4.1** `router_commerce_forecast` platform tool
+- [ ] **4.2** Natural language query interface for demand data
+
+### Phase 5: Commerce Admin Widgets
+- [ ] **5.1** Stock alert panel
+- [ ] **5.2** Price trend visualization
+- [ ] **5.3** Seasonal prediction charts
+
+## 5. Blocked Until
+- Archival infrastructure plan is complete
+- At least 3 months of harvesting data flowing through the new pipeline
+
+
+# ==========================================================================
 # FILE: docs/plans/_extensions/news/news_engine.md
 # ==========================================================================
 
@@ -2486,6 +2978,40 @@ Core functionality:
 
 
 # ==========================================================================
+# FILE: docs/plans/extensions/rag/high_agui_security_hardening.md
+# ==========================================================================
+
+# Implementation Plan: AG-UI Object-Level Authorization Bypass (vuln-0003)
+
+This plan addresses `vuln-0003` (Object-Level Authorization Bypass in `/agui` Allows Cross-User Session Message Injection), ensuring that the `agui_endpoint` strictly verifies session ownership or tightly scopes auto-created sessions to the authenticated caller.
+
+## Goal Description
+
+ContextView extension `rag` exposes a `POST /agui` endpoint that receives an arbitrary `threadId` parameter. The endpoint trusts this identifier, maps it directly to Rome's `session_id`, and subsequently persists agent stream chunks to the database via `session_store.save_message`. 
+
+If a user guesses an active `threadId` belonging to another user, they can inject assistant responses into the victim's session because this specific write-path doesn't perform a `verify_session_ownership()` check.
+
+## Proposed Changes
+
+### Components
+
+#### [MODIFY] `extensions/rag/src/contextunity/rag/api/main.py`
+
+- In the `agui_endpoint` handler, right after extracting the `session_id` and pulling the context (`ctx = get_app_context()`), add code to lookup the session.
+- Import `verify_session_ownership` from `contextunity.rag.core.auth` if not already imported within the closure.
+- If the session already exists, call `verify_session_ownership(session_id, current_user, ctx=ctx)`. This will cleanly enforce object ownership and reject the request with `PERMISSION_001` if it's a cross-session spoof.
+- If the session does *not* exist and is not `"default"`, call `ctx.session_store.update_session(session_id, {"user_id": current_user.user_id, "title": "New Chat"})` *before* the streaming task emits its first result. This safely claims the session early. It prevents the implicit fallback where `session_store.save_message` randomly auto-creates an unbound (headless) session with an empty `user_id`.
+
+#### [Optional Notes]
+These changes naturally protect the SQLite, Postgres, and any future session store by fixing it at the router level, which is consistent with the other HTTP routes.
+
+## Verification Plan
+1. Local sanity check running test clients (if possible locally) logging in as two distinct users.
+2. Verify one user cannot submit `threadId` matching the other's session.
+3. Validate that a randomly provided `threadId` in `/agui` successfully generates a valid mapped session under the active user's `user_id`.
+
+
+# ==========================================================================
 # FILE: docs/plans/_extensions/rag/high_dynamic_content_types.md
 # ==========================================================================
 
@@ -2516,7 +3042,1632 @@ Core functionality:
 
 
 # ==========================================================================
-# FILE: docs/plans/_platform/high_deployment_orchestration.md
+# FILE: docs/plans/_platform/high_gdpr_compliance_hardening.md
+# ==========================================================================
+
+# GDPR Compliance Hardening
+**Initiative**: `services/zero`, `services/shield`, `packages/core`
+**Priority**: High
+**Status**: 📋 Planning
+
+## 1. Context & Goal
+- **Goal**: Implement project-specific persistent encryption for PII data masking (replacing ephemeral AES-256 session keys) to ensure GDPR compliance with stable, non-ephemeral keys.
+- **Rationale & Impact**: Currently, `contextunity.zero` utilizes ephemeral RAM-only AES-256 keys that rotate out, making long-term PII storage impossible. By transitioning to a non-ephemeral, project-specific key architecture:
+  1. Projects can securely use `contextunity.zero` to encrypt PII when writing data to their own databases.
+  2. The encrypted payload can be reliably decrypted later during read operations or LLM calls.
+  3. ContextZero will seamlessly use this project key instead of an ephemeral one when communicating with LLMs on behalf of a specific project.
+
+## 2. Boundaries & Invariants
+- **Shield (Enterprise Mode)**: Shield must manage and distribute the persistent PII keys to projects at startup or via RPC.
+- **Router (Open Source Mode)**: Router must store and manage the PII encryption keys identically to how it handles LLM Model Keys (e.g., Local config or Redis).
+- **Core Abstraction**: The `EncryptionBackend` in Zero (`masking/encryption.py`) must be refactored to support dynamically injecting contextual project keys.
+- **Zero Trust Model**: The raw keys must NEVER leak out of Zero or Shield; they remain secure enclaves.
+
+## 3. Execution Steps (Embedded ToDo)
+- [ ] **Phase 1: Define Secret/Key Model**
+  - Implement the loading and retrieval of the project's PII key originating either from `ContextShield` (Enterprise) or `ContextRouter` (Open source).
+- [ ] **Phase 2: Refactor Zero Encryption Backends** (`services/zero/src/contextunity/zero/masking/encryption.py`)
+  - Create a new `ContextualProjectKeyBackend` that implements key retrieval logic from the secure context, falling back to existing behavior when not present or in dev mode.
+- [ ] **Phase 3: Refactor Zero Mapping Store** (`services/zero/src/contextunity/zero/masking/store.py`)
+  - Restructure `MappingStore` to utilize the contextual project key for long-term consistency vs. the strict ephemeral `DestroySession` constraint.
+- [ ] **Phase 4: Integrate LLM Call Interception** (`services/zero/src/contextunity/zero/proxy.py`)
+  - Ensure the Zero service automatically utilizes the persistent project key when unmasking PII payloads returned by the LLM.
+- [ ] **Phase 5: Update Tests & Documentation**
+  - Add integration tests proving the capability to encrypt on day 1 and decrypt on day 2. Update `AGENTS.md` and Astro docs.
+- [ ] **Phase 6: Key Rotation Strategy & Re-encryption Worker**
+  - The platform will encrypt data using sub-keys generated from the main `CU_PII_ENCRYPTION_KEY`.
+  - Implement a `contextunity.worker` (Huey/Temporal) triggered automatically by a **key rotation** event or a **revocation** event. The worker asynchronously re-encrypts all existing DB records using the newly generated key.
+
+## 4. User Review Required
+> [!IMPORTANT]
+> **Open Questions for Architecture Approval**
+> 1. **Key Rotation Strategy**: *[RESOLVED]* The platform scales encryption via generated keys based on the explicit project key. Both rotation and revoke actions will trigger the re-encryption worker.
+> 2. **DB Re-encryption**: *[RESOLVED]* A background worker task (via `contextunity.worker`) will be automatically triggered immediately upon a key rotation.
+> 3. **Key Identity**: *[RESOLVED]* An explicit new parameter `CU_PII_ENCRYPTION_KEY` will be used to enforce separation of concerns.
+> 4. **Rotation Configuration**: *[OPEN]* Who is responsible for triggering the rotation? Will Shield Enterprise handle automated scheduling, while OpenSource lacks automated rotation?
+> 5. **Key Loss & Recovery Strategy**: *[OPEN]* If the main `CU_PII_ENCRYPTION_KEY` is explicitly changed or lost, should we require an explicit recovery command (e.g., `contextshield project-rotate-pii --old-key <key>`) to execute the database re-encryption?
+> 6. **KMS Integration Option**: *[OPEN]* Should we consolidate this functionality to support KMS transparently? We could use the exact same principles planned for Shield (`signing/kms.py` / Vault), linking this PII encryption requirement directly to the broader Shield Secrets/Encryption plan.
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/high_platform_security_and_licensing.md
+# ==========================================================================
+
+# Platform Security, Licensing & Commercial Protection
+
+> **Status**: 📋 Planning
+> **Created**: 2026-02-18
+> **Priority**: HIGH
+> **Scope**: Cross-cutting — Shield, Core, Router, Zero, Workshop
+> **Blast Radius**: High (affects all closed-source services + CI/CD)
+> **Depends on**: `shield/high_secrets_vault_and_encryption.md` (Ed25519 keys), `token-enforcement-plan.md` (ContextToken)
+
+---
+
+## 0. Executive Summary
+
+Three pillars of commercial protection for ContextUnity B2B licensing:
+
+1. **AOT Compilation** — Nuitka/Cython compilation of closed-source modules (Shield, Zero, Workshop)
+   into native binaries (`.so`/`.pyd`), eliminating source-code readability
+2. **Ed25519 License Signing** — Cryptographic license enforcement using existing ContextCore/Shield
+   Ed25519 infrastructure; license files signed with private key, verified with compiled-in public key
+3. **Technical Security Audit** — Pentest & Red Team strategy for a $1,500–$3,000 AppSec engagement
+
+---
+
+## 1. AOT Compilation (Closed-Source Binary Protection)
+
+### 1.1 What Gets Compiled
+
+| Module | Reason | Open-Source? |
+|--------|--------|-------------|
+| **ContextShield** | Security engine, policy, token signing | ❌ Closed |
+| **ContextZero** | PII masking, privacy proxy | ❌ Closed |
+| **ContextWorkshop** | Pipeline compiler, MCP, DevOps | ❌ Closed |
+| **ContextRouter** (cortex/) | Agent orchestration graphs | ❌ Closed |
+| **ContextCore** | Types, SDK, protocols | ✅ Open (shared kernel) |
+| **ContextBrain** | RAG, memory, gRPC service | ✅ Open |
+| **ContextWorker** | Temporal orchestration | ✅ Open |
+
+### 1.2 Compilation Strategy: Nuitka
+
+**Why Nuitka over Cython:**
+- Nuitka compiles entire Python packages → `.so` without manual annotation
+- Cython requires `.pyx` conversion, `cdef` annotations, loses Pydantic compat
+- Nuitka supports `gRPC`, `Pydantic`, `asyncio` out of the box
+- Output: C-compiled shared libraries, stripping Python bytecode
+
+```bash
+# Example: compile contextshield package to binary module
+python -m nuitka \
+  --module src/contextshield \
+  --include-package=contextshield \
+  --no-pyi-file \
+  --remove-output \
+  --output-dir=dist/
+```
+
+**Result:** `contextshield.cpython-313-x86_64-linux-gnu.so` — drop-in replacement for the source package.
+
+### 1.3 CI/CD Pipeline Integration
+
+```yaml
+# .github/workflows/build-binary.yml
+name: Build Binary Packages
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  compile:
+    strategy:
+      matrix:
+        module: [contextshield, contextzero, contextworkshop]
+        os: [ubuntu-24.04]
+        python: ["3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nuitka
+        run: pip install nuitka ordered-set
+
+      - name: Compile ${{ matrix.module }}
+        run: |
+          python -m nuitka \
+            --module services/${{ matrix.module }}/src/${{ matrix.module }} \
+            --include-package=${{ matrix.module }} \
+            --no-pyi-file \
+            --output-dir=dist/${{ matrix.module }}/
+
+      - name: Build Docker image with compiled binaries
+        run: |
+          docker build \
+            -f infrastructure/docker/Dockerfile.${{ matrix.module }}.binary \
+            -t ghcr.io/contextunity/${{ matrix.module }}:${{ github.ref_name }}-binary \
+            .
+```
+
+### 1.4 Docker Image Structure (Binary Distribution)
+
+```dockerfile
+# infrastructure/docker/Dockerfile.contextshield.binary
+FROM python:3.13-slim
+
+# Install runtime dependencies only (no source)
+COPY requirements.runtime.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements.runtime.txt
+
+# Copy COMPILED binary modules (not source)
+COPY dist/cu/shield/*.so /opt/cu/shield/
+COPY dist/cu/zero/*.so /opt/cu/zero/
+
+# Copy open-source packages (source is fine)
+COPY services/cu/core/src/contextcore /opt/cu/core/
+COPY services/cu/brain/src/contextbrain /opt/cu/brain/
+
+# License verification runs on import
+ENV PYTHONPATH=/opt
+ENTRYPOINT ["python", "-m", "contextshield"]
+```
+
+### 1.5 Files to Create
+
+| File | Description |
+|------|-------------|
+| `infrastructure/docker/Dockerfile.contextshield.binary` | Binary Shield image |
+| `infrastructure/docker/Dockerfile.contextzero.binary` | Binary Zero image |
+| `infrastructure/docker/Dockerfile.contextworkshop.binary` | Binary Workshop image |
+| `infrastructure/nuitka/compile.sh` | Compilation script (all modules) |
+| `infrastructure/nuitka/requirements.runtime.txt` | Runtime-only deps (no dev) |
+| `.github/workflows/build-binary.yml` | CI/CD for binary builds |
+
+---
+
+## 2. Ed25519 License Signing System
+
+### 2.1 Architecture
+
+```
+YOU (Private Key Holder)                    CLIENT (Docker Image)
+────────────────────────                    ─────────────────────
+1. Generate Ed25519 keypair
+   Private key → USB / KMS
+   Public key  → compiled into binary
+
+2. Sign license JSON:                       4. On service startup:
+   {                                           contextshield.license.verify()
+     "client": "Agency_X",                       │
+     "tenant_id": "agency-x",                    ├─ Read /etc/cu/license.json
+     "expires": "2026-12-31",                    ├─ Read embedded public key
+     "tenant_limit": 5,                          ├─ Verify Ed25519 signature
+     "services": ["router", "brain",             ├─ Check expiry date
+                   "shield", "zero"],             ├─ Check tenant_limit
+     "issued_at": "2026-02-18",                  ├─ Check allowed services
+     "serial": "CU-2026-0001"                    │
+   }                                             ├─ ✅ PASS → boot normally
+                                                  └─ ❌ FAIL → exit(1)
+3. Deliver:
+   - Docker Compose file
+   - license.json (signed)
+   - license.json.sig (Ed25519 signature)
+```
+
+### 2.2 License Model
+
+```python
+# cu/shield/licensing/models.py
+from pydantic import BaseModel, Field
+from datetime import date
+
+class LicensePayload(BaseModel):
+    """License file schema (JSON, signed with Ed25519)."""
+
+    client: str = Field(description="Client company name")
+    tenant_id: str = Field(description="Tenant identifier in ContextUnity")
+    serial: str = Field(description="License serial number (CU-YYYY-NNNN)")
+    issued_at: date = Field(description="Issue date")
+    expires: date = Field(description="Expiration date")
+    tenant_limit: int = Field(default=1, description="Max tenants allowed")
+    services: list[str] = Field(
+        default_factory=lambda: ["router", "brain"],
+        description="Allowed services: router, brain, shield, zero, worker, workshop",
+    )
+    features: dict[str, bool] = Field(
+        default_factory=dict,
+        description="Feature flags: pii_masking, voice_mode, analytics, etc.",
+    )
+```
+
+### 2.3 License Verification (Compiled into Binary)
+
+```python
+# cu/shield/licensing/verifier.py
+"""License verifier — compiled into .so via Nuitka.
+
+The PUBLIC_KEY is hardcoded here. The private key NEVER touches this file.
+After Nuitka compilation, extracting or modifying the public key
+requires reverse-engineering C-compiled machine code.
+"""
+import sys
+import json
+import logging
+from datetime import date
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+logger = logging.getLogger(__name__)
+
+# Public key embedded at build time (replaced by CI/CD or build script)
+_PUBLIC_KEY_PEM = b"""-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA... (Ed25519 public key — injected during build)
+-----END PUBLIC KEY-----"""
+
+_LICENSE_DIR = Path("/etc/contextunity/")
+_LICENSE_FILE = _LICENSE_DIR / "license.json"
+_SIGNATURE_FILE = _LICENSE_DIR / "license.json.sig"
+
+
+def verify_license() -> dict:
+    """Verify license on service startup. Returns license payload or exit(1)."""
+
+    if not _LICENSE_FILE.exists():
+        logger.critical("LICENSE MISSING: %s not found. Exiting.", _LICENSE_FILE)
+        sys.exit(1)
+
+    if not _SIGNATURE_FILE.exists():
+        logger.critical("SIGNATURE MISSING: %s not found. Exiting.", _SIGNATURE_FILE)
+        sys.exit(1)
+
+    # Load license data
+    license_bytes = _LICENSE_FILE.read_bytes()
+    signature = _SIGNATURE_FILE.read_bytes()
+
+    # Verify Ed25519 signature
+    try:
+        public_key: Ed25519PublicKey = load_pem_public_key(_PUBLIC_KEY_PEM)
+        public_key.verify(signature, license_bytes)
+    except Exception:
+        logger.critical("LICENSE INVALID: cryptographic signature verification failed. Exiting.")
+        sys.exit(1)
+
+    # Parse and validate
+    license_data = json.loads(license_bytes)
+
+    # Check expiration
+    expires = date.fromisoformat(license_data["expires"])
+    if date.today() > expires:
+        logger.critical("LICENSE EXPIRED on %s. Contact support. Exiting.", expires)
+        sys.exit(1)
+
+    logger.info(
+        "License verified: client=%s serial=%s expires=%s services=%s",
+        license_data["client"],
+        license_data["serial"],
+        license_data["expires"],
+        license_data["services"],
+    )
+    return license_data
+```
+
+### 2.4 License CLI Tool (Private — Your Machine Only)
+
+```python
+# scripts/license_tool.py (NEVER shipped to clients)
+"""License generation tool — runs on YOUR machine only.
+
+Usage:
+    python scripts/license_tool.py generate \
+        --client "Agency X" \
+        --tenant-id "agency-x" \
+        --expires 2026-12-31 \
+        --tenant-limit 5 \
+        --services router,brain,shield,zero \
+        --private-key /path/to/ed25519_private.pem \
+        --output ./licenses/agency-x/
+
+    python scripts/license_tool.py verify \
+        --license ./licenses/agency-x/license.json \
+        --public-key ./keys/ed25519_public.pem
+"""
+```
+
+### 2.5 Integration Points
+
+```python
+# In each closed-source service startup:
+
+# cu/shield/__main__.py
+from contextunity.shield.licensing.verifier import verify_license
+
+def main():
+    license_data = verify_license()  # exit(1) if invalid
+
+    # Check this service is licensed
+    if "shield" not in license_data.get("services", []):
+        logger.critical("ContextShield not included in license. Exiting.")
+        sys.exit(1)
+
+    # Normal startup...
+    serve()
+```
+
+### 2.6 Files to Create
+
+| File | Location | Description |
+|------|----------|-------------|
+| `licensing/__init__.py` | contextshield | Exports |
+| `licensing/models.py` | contextshield | LicensePayload Pydantic model |
+| `licensing/verifier.py` | contextshield | License verification (compiled) |
+| `licensing/constants.py` | contextshield | Feature flag constants |
+| `scripts/license_tool.py` | repo root (NEVER shipped) | License generation CLI |
+| `tests/test_licensing.py` | contextshield | Verification tests |
+
+---
+
+## 3. Technical Security Audit (Pentest Strategy)
+
+### 3.1 Scope for AppSec Engagement ($1,500–$3,000)
+
+**Target**: Hire a senior AppSec engineer (Python/gRPC experience) for a focused technical pentest.
+
+### 3.2 Attack Vectors to Test
+
+| # | Attack Vector | Target Service | ТЗ (Terms of Reference) |
+|---|--------------|---------------|------------------------|
+| 1 | **Prompt Injection → Code Execution** | Router → Worker | "Craft a prompt that bypasses ContextShield guard and executes arbitrary shell commands in the Worker sandbox" |
+| 2 | **Memory Dump (RAM)** | Zero | "During an active `destroy_session()`, dump RAM and search for ephemeral AES-256 keys or plaintext PII" |
+| 3 | **Token Forgery** | Shield | "Forge a valid ContextToken without the private key. Attempt replay attacks with expired tokens" |
+| 4 | **gRPC Interception** | All services | "Intercept gRPC traffic between Router↔Brain. Attempt MITM with self-signed certs" |
+| 5 | **Tenant Isolation Bypass** | Brain, Shield | "As tenant A, attempt to access tenant B's knowledge nodes, secrets, or agent traces" |
+| 6 | **License Bypass** | Shield (binary) | "Given the compiled .so binary, attempt to bypass license verification or extract the public key" |
+| 7 | **PII Leakage** | Zero, Router | "Send data through the PII masking pipeline and verify no PII appears in logs, traces, or error messages" |
+
+### 3.3 Deliverables from Pentest
+
+1. **Pentest Report** (Executive Summary) — PDF, suitable for CTO-level sharing
+2. **Vulnerability List** — Severity-rated (Critical/High/Medium/Low/Info)
+3. **Remediation Recommendations** — Specific code-level fixes
+4. **Retest Confirmation** — After fixes, verify vulnerabilities are closed
+
+### 3.4 Pre-Pentest Preparation
+
+- [ ] Set up isolated test cluster (separate from production)
+- [ ] Create test tenant with sample data (no real PII)
+- [ ] Provide auditor with:
+  - Architecture diagram (service mesh topology)
+  - gRPC proto files (public interface)
+  - Test credentials and access
+  - Docker Compose for local environment setup
+- [ ] Sign NDA with auditor
+
+### 3.5 Post-Pentest Actions
+
+- [ ] Fix all Critical and High vulnerabilities
+- [ ] Document fixes in `docs/security/pentest-remediation.md`
+- [ ] Re-run pentest on fixed issues
+- [ ] Store final report in secure location (NOT in git)
+- [ ] Create "Security" page for marketing (summary, not full report)
+
+---
+
+## 4. Implementation Roadmap
+
+### Phase 1: License Infrastructure (3–4 days)
+
+- [ ] 1.1 Create `LicensePayload` Pydantic model in Shield
+- [ ] 1.2 Implement `verify_license()` in Shield
+- [ ] 1.3 Create `scripts/license_tool.py` (generation CLI)
+- [ ] 1.4 Generate Ed25519 keypair (store private on USB/KMS)
+- [ ] 1.5 Wire license verification into Shield startup
+- [ ] 1.6 Wire license verification into Zero startup
+- [ ] 1.7 Wire license verification into Workshop startup
+- [ ] 1.8 Tests: valid license, expired, forged, missing, wrong services
+- Depends on: `shield/high_secrets_vault_and_encryption.md` § Ed25519
+
+### Phase 2: AOT Compilation Pipeline (2–3 days)
+
+- [ ] 2.1 Install Nuitka, test compilation of contextshield
+- [ ] 2.2 Resolve Nuitka compatibility issues (Pydantic, gRPC, asyncio)
+- [ ] 2.3 Create `infrastructure/nuitka/compile.sh`
+- [ ] 2.4 Create binary Dockerfiles
+- [ ] 2.5 Create GitHub Actions workflow for binary builds
+- [ ] 2.6 Verify: compiled binary passes all existing tests
+- [ ] 2.7 Verify: license check works in compiled binary
+- Depends on: Phase 1
+
+### Phase 3: Security Audit Preparation (1–2 days)
+
+- [ ] 3.1 Prepare isolated test cluster
+- [ ] 3.2 Write attack-vector TORs (Terms of Reference)
+- [ ] 3.3 Find AppSec engineer (HackerOne, Upwork)
+- [ ] 3.4 NDA + engagement
+- Depends on: Phase 2, deployed cluster
+
+### Phase 4: Pentest Execution & Remediation (1–2 weeks)
+
+- [ ] 4.1 Pentest execution (auditor)
+- [ ] 4.2 Receive report
+- [ ] 4.3 Fix vulnerabilities
+- [ ] 4.4 Retest
+- [ ] 4.5 Archive final report
+- Depends on: Phase 3
+
+---
+
+## Risks & Mitigations
+
+| Risk | Probability | Impact | Mitigation |
+|------|------------|--------|------------|
+| Nuitka fails on complex Pydantic models | Medium | High | Test early; fallback to Cython for specific modules |
+| gRPC stubs incompatible with Nuitka | Low | Critical | Compiled modules import protobuf stubs from non-compiled contextcore |
+| License bypass via Python import hook | Low | Medium | Compiled code doesn't expose standard import paths |
+| Pentest reveals critical vulnerability | High | Critical | Budget time for fixes before first B2B sale |
+| Master key for license signing gets lost | Low | Critical | Backup on encrypted USB + cloud KMS escrow |
+
+## Not in Scope
+
+- ❌ SaaS license server (phone-home validation) — too much infra for current stage
+- ❌ Hardware dongles — outdated for cloud-native deployment
+- ❌ Obfuscation without compilation — easily reversed, false sense of security
+- ❌ SOC2 / ISO27001 formal compliance — $30k+, paper exercise, not needed yet
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/high_postgres_production_hardening.md
+# ==========================================================================
+
+# PostgreSQL Production Hardening & Disaster Recovery
+
+> **Status:** PLANNED
+> **Priority:** HIGH (before production traffic)
+> **Target:** `cu-data` container (8 vCPU, 8GB RAM)
+
+## 1. Performance Tuning (8GB RAM Profile)
+
+Optimize `postgresql.conf` for the specific workload (heavy reads, vector search, moderate writes).
+
+### Memory Settings
+- **`shared_buffers`**: `2GB` (25% of RAM). Dedicated memory for caching data blocks.
+- **`effective_cache_size`**: `6GB` (75% of RAM). Hint to query planner about OS file cache availability.
+- **`work_mem`**: `64MB`. Memory per operation (sort/hash). Higher prevents disk spilling for complex vector queries.
+- **`maintenance_work_mem`**: `512MB`. Speeds up index creation (critical for `hnsw` build) and vacuuming.
+
+### Checkpoint & WAL
+- **`wal_level`**: `replica` (Required for PITR/Archiving).
+- **`max_wal_size`**: `4GB`. Larger WAL prevents frequent checkpoints during bulk ingestion (Harvester).
+- **`min_wal_size`**: `1GB`.
+- **`checkpoint_timeout`**: `15min`. Reduce I/O spikes by spreading out disk writes.
+
+### Parallel Queries
+- **`max_parallel_workers_per_gather`**: `4`. Leverage 8 vCPU for faster vector scans.
+- **`max_worker_processes`**: `8`.
+
+## 2. Disaster Recovery: WAL Archiving (PITR)
+
+Implement **Point-in-Time Recovery** to restore the database to *any second* in the past. This protects against accidental deletions (human error) or corruption.
+
+### Tool Selection: `pgbackrest`
+Industry standard. Efficient, reliable, supports S3/MinIO/Local.
+
+### Architecture
+```mermaid
+graph LR
+    PG[Postgres Primary] -->|Stream WAL continuously| Repo[Backup Repository]
+    Repo -->|Daily Full Backup| S3[Cloud/NAS Storage]
+
+    subgraph "Recovery"
+        S3 -->|Restore Backup| NewPG[New Instance]
+        Repo -->|Replay WALs| NewPG
+    end
+```
+
+### Implementation Steps
+1.  **Install `pgbackrest`** on `cu-data`.
+2.  **Configure S3/MinIO Bucket** (e.g., Cloudflare R2 - cheaper, AWS S3 compatible).
+3.  **Configure `pgbackrest.conf`**:
+    ```ini
+    [global]
+    repo1-type=s3
+    repo1-path=/pgbackrest
+    repo1-s3-endpoint=...
+    repo1-s3-bucket=contextunity-backups
+    repo1-s3-key=...
+    repo1-s3-region=auto
+    repo1-retention-full=14 # Keep 2 weeks of full backups
+
+    [contextunity_stanza]
+    pg1-path=/var/lib/postgresql/16/main
+    ```
+4.  **Enable Archiving in Postgres**:
+    ```ini
+    archive_mode = on
+    archive_command = 'pgbackrest --stanza=contextunity_stanza archive-push %p'
+    ```
+5.  **Schedule Backups (Cron)**:
+    - **Full Backup:** Weekly (Sunday 03:00)
+    - **Differential Backup:** Daily (03:00)
+    - **Internal Backup:** Every 6 hours (?)
+
+## 3. Logical Backups (`pg_dump`)
+
+Defense-in-depth. WAL is binary and version-specific. Logical dumps are SQL scripts — portable across major versions and architectures.
+
+### Strategy
+1.  **Daily Cron Job:** Run `pg_dumpall --clean --if-exists | gzip > /backups/dump_$(date).sql.gz`.
+2.  **Rotation:** Keep last 7 days locally.
+3.  **Offsite:** Upload to a *different* S3 bucket than pgbackrest (isolate failure domains).
+
+## 4. Monitoring & Alerting
+
+Know before it fails.
+
+### Metrics (via `postgres_exporter`)
+- **WAL production rate:** Alert on sudden spikes (bulk delete loop?).
+- **Replication Lag:** (If we add replica later).
+- **Disk Usage:** Critical alert at 80%.
+- **Connection Count:** Alert if approaching `max_connections`.
+- **Deadlocks:** Alert on > 0 per minute.
+
+### Health Checks
+- `pg_isready` check every 10s.
+- **Backup Freshness Check:** Alert if last successful `pgbackrest` backup > 25 hours ago.
+
+## 5. Execution Plan
+
+1.  **Phase 1 (Day 1):** Apply `postgresql.conf` tuning via Ansible.
+2.  **Phase 2 (Day 2):** Set up `pg_dump` cron job + generic S3 upload script.
+3.  **Phase 3 (Week 2):** Deploy `pgbackrest` and configure WAL archiving to R2. Verify RESTORE procedure (drills).
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/high_service_mesh_tailscale.md
+# ==========================================================================
+
+# ContextUnity Service Mesh & Discovery Architecture
+
+> Created: 2026-02-16
+> Updated: 2026-04-02
+> Status: Active Architecture
+> Location: `plans/_platform/`
+
+## Problem
+
+Initially, each ContextUnity service discovered others through **hardcoded env vars**:
+
+```
+# cu-router .env
+CU_BRAIN_GRPC_URL=192.168.77.123:50051
+CU_SHIELD_GRPC_HOST=192.168.77.122:50054
+CU_ZERO_GRPC_HOST=192.168.77.127:50053  ← forgotten env → PII is broken
+```
+
+**Consequences of the old approach:**
+- When adding a service → update env for all dependents → restart
+- Forgot an env var → service silently degrades (e.g. PII masking)
+- IP changed → manual edits in inventory + redeploy
+- No health checks — a service can crash, and dependents won't know
+
+## Current Topology & Resolution
+
+ContextUnity relies on 7+ LXC containers hosting 8+ services. To solve the discovery problem without adding heavy overhead (like Consul, Linkerd, or Envoy), the platform adopted a **Hybrid Redis + Tailscale** mesh.
+
+### 1. Tailscale & MagicDNS (Network Layer)
+
+**Zero-config mesh VPN with auto-DNS.**
+
+- Each LXC gets a Tailscale identity → `cu-brain.tailnet-xxxx.ts.net`
+- MagicDNS provides automatic DNS for all machines in the tailnet.
+- ACLs provide network-level security (e.g., `cu-router` can see `cu-brain`, but not `cu-data`).
+- WireGuard encryption encrypts all cross-node gRPC traffic out of the box, fulfilling requirements without the complexity of managing an internal CA infrastructure exclusively for service-to-service links.
+
+**Benefit**: Zero infra overhead, encryption by default, multi-site ready.
+
+### 2. Redis-based Service Registry (Application Layer)
+
+While Tailscale provides the network routing and DNS, Redis (already present for Temporal and task queues on `cu-infra`) serves as the active service directory.
+
+```python
+# Services announce their presence on startup:
+redis.hset("cu:services:grpc", "brain", "cu-brain:50051")
+redis.hset("cu:services:http", "view", "cu-view:8300")
+```
+
+The core SDK (`contextunity.core.sdk.service_locator`) dynamically queries Redis on cache misses to route RPC calls to the correct internal Tailscale hostname or fallback IP.
+
+**Benefit**: Leverages existing infrastructure, eliminates massive config files, and works natively with the Python SDKs. 
+
+---
+
+## Architecture Summary
+
+| Aspect | Solution |
+|--------|----------|
+| Transport Encryption | Tailscale (WireGuard) + optional gRPC TLS |
+| Name Resolution | Tailscale MagicDNS (`cu-service_name`) |
+| Service Catalog & Porting | Redis Hash (`cu:services:*`) |
+| Access Control (Network) | Tailscale ACLs |
+| Access Control (App) | ContextUnit Protocol (Tokens) & contextunity.shield |
+
+## Deprecated Alternatives
+
+- ❌ **Consul (HashiCorp)**: Industry standard, but "Java-like" operational complexity for a small, dense 8-service LXC cluster makes it overkill.
+- ❌ **Envoy/Linkerd Sidecars**: Extreme overkill for LXC containers; designed for Kubernetes churn.
+- ❌ **DNS-SD (CoreDNS)**: Good fallback, but requires manual configuration of zone files via Ansible, contrary to the dynamic nature we want.
+
+## Next Steps
+
+1. Completely eliminate `CU_BRAIN_GRPC_URL`, `CU_SHIELD_GRPC_HOST`, etc. from Ansible `.env.j2` templates.
+2. Standardize all `contextunity.core` SDK outbound calls to resolve hosts purely via the Redis locator backed by Tailscale DNS names.
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/high_systemd_deployment_architecture.md
+# ==========================================================================
+
+# Systemd Deployment Architecture & Configuration Specification
+
+> **Status**: ACTIVE PLAN
+> **Priority**: HIGH
+> **Created**: 2026-04-13 (Consolidated from multiple legacy infrastructure plans)
+> **Scope**: All Backend Services (Router, Brain, Worker, View, Shield)
+
+---
+
+## 1. Problem Statement
+
+Historically, deploying ContextUnity involved convoluted setups utilizing either `.env` files placed alongside source code or Docker/LXC containers with ambiguous lifecycles.
+*   **Security Risks**: `.env` files in application directories are susceptible to LFI (Local File Inclusion) or accidental Git commits. They lack structure and type safety.
+*   **Lifecycle Issues**: Abrupt process termination drops active gRPC connections or incomplete temporal tasks.
+*   **Target Architecture**: We enforce a **100% native systemd** deployment managed idempotently via **Ansible**. Containers are deprecated for service execution.
+
+This document unifies the standards for deployment idempotency, the 3-tier secret/configuration architecture, and service graceful shutdown mechanisms.
+
+---
+
+## 2. The 3-Tier Configuration Architecture
+
+ContextUnity strictly enforces the following hierarchy to decouple secrets from unclassified environment data.
+
+```
+┌─────────────────────────────────────────────┐
+│  Tier 1: systemd-creds (encrypted on disk)  │
+│  Only absolute secrets. Read via            │
+│  _read_credential() from contextunity.core.           │
+│                                             │
+│  • SHIELD_MASTER_KEY, SHIELD_ENCRYPTION_KEY │
+│  • CU_PROJECT_SECRET, REDIS_SECRET_KEY      │
+│  • DJANGO_SECRET_KEY, LANGFUSE_SECRET_KEY   │
+└─────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────┐
+│  Tier 2: YAML Configuration (/etc/contextunity)│
+│  Loaded via _read_service_config().          │
+│                                             │
+│  • gRPC endpoints, TLS certificates         │
+│  • Log levels, telemetry endpoints          │
+└─────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────┐
+│  Tier 3: .env (development fallback)        │
+│  Default for local dev workflows only.      │
+└─────────────────────────────────────────────┘
+```
+
+**Priority order**: systemd-creds > YAML > .env > defaults
+
+### 2.1 Systemd-creds Implementation (✅ COMPLETE)
+Secrets are placed at `/etc/credstore.encrypted/{svc}_{credential_name}` by Ansible via vault decryption, injected using systemd's `LoadCredentialEncrypted=`. The application physical user cannot read these files; systemd loads them briefly in memory.
+
+### 2.2 YAML Service Configuration (📋 PLANNED)
+Configs are structured YAML (e.g., `/etc/contextunity/router.yml`) natively supporting nesting, comments, and typed values.
+Implementation involves adding `_read_service_config()` logic in `contextunity.core.config` leveraging `yaml.safe_load`.
+
+*Note: This formally deprecates the usage of systemd `EnvironmentFile=` with root-only `.env` files in production, resolving structural limitations.*
+
+---
+
+## 3. Idempotent Ansible Orchestration
+
+The Ansible deployment uses a thin-client philosophy. To maintain sanity:
+1. **Host Prep**: Standard dependencies (`uv`, Git).
+2. **Standardized Units**: Daemons (Router, Brain) maintain identical template configurations.
+3. **Execution Nodes (Worker)**: `contextunity.worker` uses generic templates focusing strictly on initializing the `temporalio` worker payload (`WorkingDirectory=/opt/contextunity/services/worker` and `ExecStart=uv run python -m contextunity.worker`).
+4. **Zero-Downtime Reload**: Fast-path deployment playbooks rely on `uv sync --frozen` to safely lock states without structural container rebuilds.
+
+---
+
+## 4. Native Graceful Shutdown & Health
+
+`systemd` intrinsically monitors process aliveness, negating the need for orchestrated liveness probes. However, we must intercept `systemctl stop` (`SIGTERM`) gracefully.
+
+### 4.1 gRPC Interception (Router, Brain, Shield)
+Python processes must wire `SIGTERM` handlers to stop the gRPC server smoothly:
+```python
+# contextunity.core/health.py
+async def serve_with_graceful_shutdown(server: grpc.aio.Server, grace_period_seconds: int = 15):
+    await server.start()
+    async def _shutdown():
+        await server.stop(grace=grace_period_seconds)
+    asyncio.get_event_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(_shutdown()))
+    await server.wait_for_termination()
+```
+
+### 4.2 Temporal Worker Draining
+`contextunity.worker` triggers its internal cancellation token to finalize active workflow/activity boundaries before shutting down.
+
+### 4.3 Systemd Integration
+Unit files must allow the python grace period to clear:
+```ini
+[Service]
+# Allow up to 30 seconds for gracefully draining queries before SIGKILL
+TimeoutStopSec=30
+```
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/high_test_suite_budget_architecture.md
+# ==========================================================================
+
+# Test Suite Budget Architecture
+**Initiative**: Platform Testing (`docs/plans/_platform`, root `tests/`, package/service test suites)
+**Priority**: High
+**Status**: 📋 Planning
+
+## 1. Context & Goal
+ContextUnity currently has a useful but uneven test layout:
+
+- Root platform tests under `tests/` already distinguish `contract`, `inproc`, and `integration_live` intent.
+- Package and service tests live beside their owners under `packages/*/tests/` and `services/*/tests/`.
+- Optional extensions such as Commerce and RAG keep separate test trees and are excluded from the default root gate when they are outside the workspace.
+- CI and `scripts/hooks/pre-push` still run large path-based suites, which makes the fast signal depend more on directory shape than on test value.
+
+The goal is to introduce an explicit **test budget** for the always-run platform suite:
+
+> Core / Golden test suite: at most 100 high-value logical tests. A new core test is accepted only when it is more valuable than the weakest current core test, or when a weaker test is merged, demoted, or removed without losing regression intent.
+
+This is not a cap on all tests. It is a cap on the tests that run in every default gate.
+
+**Rationale & Impact (MANDATORY)**: ContextUnity is a service mesh; slow or noisy gates encourage agents and humans to skip verification. A small core suite keeps the most important contracts permanently visible: ContextToken, ContextUnit, gRPC metadata, manifest compilation, cross-service in-process RPC, permission interceptors, and platform boundary guards. Regression tests remain preserved, but they move into explicit archive or extended jobs instead of bloating the always-run loop.
+
+## 2. Boundaries & Invariants
+- Do not delete regression coverage just to satisfy the core budget. Preserve the original bug intent in `regression` unless the test is demonstrably duplicate, impossible, or obsolete.
+- Do not move tests across ownership boundaries unless the test asserts a cross-package platform invariant. Local implementation tests should stay under the package or service that owns the code.
+- Do not require live Postgres, Redis, Docker, Temporal, external APIs, or real service daemons in `core`.
+- Do not weaken existing security guarantees around ContextToken, service permission interceptors, tenant isolation, mTLS/PKI posture, or no-direct-env guards.
+- Preserve the existing `contract`, `inproc`, `integration`, and `integration_live` markers during migration. Add budget markers beside them; do not replace semantic markers in one pass.
+- Keep `extensions/commerce`, `extensions/rag`, and `services/spatial` out of the default root workspace gate unless their workspace membership changes.
+- Any `.proto` test migration that touches `packages/core/protos/` must still run `uv run scripts/build_protos.py`.
+
+## 3. Target Test Taxonomy
+
+### 3.1 Core / Golden (`@pytest.mark.core`)
+Budget: **maximum 100 logical tests**.
+
+Purpose: fast, deterministic, always-run tests that protect the platform contract. These are the tests a developer or agent should run before trusting any cross-cutting change.
+
+Allowed content:
+- Token signing, verification, permission scope, and metadata propagation.
+- `ContextUnit` invariants and protobuf compatibility.
+- Manifest schema and SDK bootstrap smoke tests.
+- gRPC interceptor and in-process service round-trip smoke tests.
+- Static architectural guards that prevent known platform boundary violations.
+- One representative happy path per critical service boundary.
+
+Disallowed content:
+- Implementation detail assertions for one helper function.
+- Repeated variants of the same validation rule.
+- Slow storage semantics, live infrastructure, or network-dependent tests.
+- Bug-specific regression cases that do not generalize into an invariant.
+
+Recommended layout:
+
+```text
+tests/core/
+  test_contextunit_contract.py
+  test_contexttoken_contract.py
+  test_sdk_metadata_contract.py
+  test_manifest_contract.py
+  test_service_mesh_contract.py
+  test_architecture_guards.py
+  inproc/
+    test_router_roundtrip.py
+    test_shield_roundtrip.py
+    test_worker_roundtrip.py
+    test_cross_service_roundtrip.py
+```
+
+Migration note: this can be introduced with markers first, then file moves later. The first phase should avoid unnecessary churn.
+
+### 3.2 Regression Archive (`@pytest.mark.regression`)
+Budget: no hard cap. Curated by usefulness.
+
+Purpose: preserve tests for bugs that already happened or high-risk edge cases that are too specific for core.
+
+Recommended layout:
+
+```text
+tests/regression/
+  router/
+  brain/
+  shield/
+  zero/
+  worker/
+  core/
+```
+
+Each regression file should include a short module docstring or test name that states the original failure mode. A regression test may be promoted to `core` only when it protects a broad invariant, not just a historical incident.
+
+### 3.3 Component Suites (`packages/*/tests`, `services/*/tests`)
+Budget: owned by the component, not by the platform core limit.
+
+Purpose: validate local behavior close to the code owner. These suites can contain ordinary unit tests, service-specific contract tests, model tests, and implementation-level tests when they are genuinely useful.
+
+Rules:
+- Component tests should use `@pytest.mark.component` unless they already carry a stronger semantic marker.
+- A component test can also be marked `core` only if it protects a platform-wide invariant.
+- Component suites should remain runnable directly, e.g. `uv run pytest services/router/tests/`.
+
+### 3.4 Extended / In-Process Integration (`@pytest.mark.extended` + optional `@pytest.mark.inproc`)
+Budget: no hard cap, but each test must justify cross-component setup cost.
+
+Purpose: richer integration paths that are deterministic but heavier than core. Existing `tests/integration_inproc/` should mostly live here, with only the best representative smoke tests marked `core`.
+
+Recommended command:
+
+```bash
+uv run --all-packages pytest -m "extended or inproc" -v --tb=short
+```
+
+### 3.5 Live Infrastructure (`@pytest.mark.integration_live`)
+Budget: no hard cap. Not default.
+
+Purpose: storage and infrastructure semantics that cannot be represented by in-process fakes: pgvector, Redis revocation, external service behavior, and deployment-like paths.
+
+Recommended command:
+
+```bash
+uv run --all-packages pytest -m integration_live -v --tb=short
+```
+
+## 4. Pytest Configuration
+Update root `pyproject.toml` markers:
+
+```toml
+[tool.pytest.ini_options]
+markers = [
+    "core: always-run golden platform suite; hard budget of <=100 logical tests",
+    "component: package/service-owned tests outside the platform core budget",
+    "regression: archived bug-specific tests; not part of default core gate",
+    "extended: deterministic but heavier integration or behavioral coverage",
+    "contract: fast deterministic contract / smoke tests (no real service TCP)",
+    "inproc: strict in-process gRPC (real servicer + interceptor + SDK on localhost:0)",
+    "integration: optional cross-process or legacy integration (prefer contract/inproc)",
+    "integration_live: requires Postgres, Redis, or other real infra -- not a default CI gate",
+]
+```
+
+Recommended commands:
+
+```bash
+# Fast default gate.
+uv run --all-packages pytest -m core --strict-markers -q --tb=short
+
+# Component suite for a touched package or service.
+uv run pytest services/router/tests/ -v --tb=short
+
+# Regression archive.
+uv run --all-packages pytest -m regression -v --tb=short
+
+# Full deterministic suite, still no live infra.
+uv run --all-packages pytest -m "core or component or regression or extended or contract or inproc" -v --tb=short
+
+# Live infrastructure only.
+uv run --all-packages pytest -m integration_live -v --tb=short
+```
+
+## 5. Core Budget Enforcement
+Add a lightweight budget check after the first marker pass:
+
+```bash
+uv run pytest --collect-only -q -m core | python scripts/test_budget.py --max-core-tests 100
+```
+
+The script should count collected test items, not files. It should fail when the budget is exceeded and print the current count.
+
+Acceptance rules for adding `@pytest.mark.core`:
+- The test protects a public platform contract or a critical cross-service invariant.
+- The test is deterministic and does not use live infrastructure.
+- The test runs quickly enough to belong in every local and CI gate.
+- The author can name the weaker core test it replaces, merges with, or demotes if the suite is already at budget.
+
+Demotion rules:
+- Demote to `regression` when the test protects a historical bug but not a broad invariant.
+- Demote to `component` when the test belongs to one service implementation.
+- Demote to `extended` when the test is deterministic but too broad or setup-heavy for the default loop.
+- Delete only when the test is duplicate, flaky without useful signal, obsolete, or asserts irrelevant implementation details.
+
+## 6. Migration Plan for Current Tests
+
+Current rough inventory: 156 test files under root `tests/`, `packages/`, `services/`, and selected `extensions/` when excluding virtualenv and cache directories. The migration should be marker-first, then directory cleanup.
+
+### Phase 1: Inventory and Classify
+- [ ] Generate a machine-readable inventory of collected test items with path, marker, duration, and failure history where available.
+- [ ] Add missing semantic markers without moving files.
+- [ ] Mark the first core candidate set. Start under budget; do not aim for exactly 100.
+- [ ] Tag obvious bug-history tests as `regression`.
+- [ ] Tag ordinary package/service tests as `component`.
+- [ ] Tag heavier deterministic cross-service paths as `extended`.
+
+Suggested first core candidates:
+- `tests/contracts/test_sdk_metadata_smoke.py`
+- `tests/test_architecture_conformance.py`
+- `tests/test_service_mesh_auth.py`
+- `tests/test_token_compliance.py`
+- Representative tests from `tests/integration_inproc/`, not every variant.
+- Core manifest, protobuf, token, SDK, and security smoke tests from `packages/core/tests/`.
+- One interceptor or service contract smoke per service where it protects platform behavior.
+
+### Phase 2: Configure Gates
+- [ ] Register `core`, `component`, `regression`, and `extended` markers in root `pyproject.toml`.
+- [ ] Add `scripts/test_budget.py`.
+- [ ] Update `scripts/hooks/pre-push` to run the core budget gate first.
+- [ ] Keep the existing full deterministic suite as a second phase while migration is in progress.
+- [ ] Add a CI job named `core-golden` that runs on every platform code change.
+- [ ] Add a CI job named `regression-archive` that runs on PRs touching test-covered domains, or at least nightly/pre-release.
+- [ ] Keep live infrastructure jobs separate and explicitly marked.
+
+### Phase 3: Reshape Root Tests
+- [ ] Create `tests/core/` and move only platform-owned golden tests there.
+- [ ] Create `tests/regression/` for root-owned historical bug tests.
+- [ ] Keep `tests/integration_inproc/` for heavier in-process suites, or move them under `tests/extended/inproc/` after imports stabilize.
+- [ ] Update `tests/README.md`, `tests/contracts/README.md`, `tests/integration_inproc/README.md`, and `tests/LIVE_INFRA.md`.
+- [ ] Grep docs and hooks for stale path assumptions after moves.
+
+### Phase 4: Component Ownership Cleanup
+- [ ] For `packages/core/tests/`, promote only broad Core protocol tests to `core`; keep local model/helper tests as `component`.
+- [ ] For `services/router/tests/`, keep graph compiler and platform tool implementation tests as `component`; promote only manifest registration, execution contract, and permission-path smokes when they protect platform invariants.
+- [ ] For `services/brain/tests/`, keep pgvector/Postgres behavior out of `core`; use `integration_live` for storage semantics.
+- [ ] For `services/shield/tests/`, split pure token/PKI/interceptor invariants from Redis-backed revocation or policy-store paths.
+- [ ] For `services/zero`, `worker`, `view`, and `workshop`, promote only representative service-boundary smokes if they are fast and deterministic.
+- [ ] Leave optional non-workspace suites (`extensions/commerce`, `extensions/rag`, `services/spatial`) under their package-local commands unless their workspace status changes.
+
+### Phase 5: Enforce the Budget Culture
+- [ ] Add a short "Adding a Core Test" checklist to `tests/README.md`.
+- [ ] Require PRs that add `@pytest.mark.core` to state the invariant protected and the test displaced, merged, or demoted when at budget.
+- [ ] Periodically review the slowest and weakest core tests.
+- [ ] Track core count and runtime in CI output.
+- [ ] Treat flaky core tests as release blockers: fix, demote, or delete with rationale.
+
+## 7. Proposed CI Shape
+
+```text
+lint
+core-golden
+  uv run --all-packages pytest -m core --strict-markers -q --tb=short
+  uv run pytest --collect-only -q -m core | python scripts/test_budget.py --max-core-tests 100
+
+changed-component-tests
+  packages/core/tests/ when packages/core changes
+  services/router/tests/ when router or core changes
+  service-local suites for touched services
+
+regression-archive
+  uv run --all-packages pytest -m regression -v --tb=short
+
+extended-inproc
+  uv run --all-packages pytest -m "extended or inproc" -v --tb=short
+
+live-infra
+  explicit/manual/nightly/pre-release only
+```
+
+During migration, keep the existing full monorepo test matrix as a safety net. Remove or narrow it only after the marker taxonomy is stable and the core gate has caught real regressions for several cycles.
+
+## 8. User Review Required
+> [!IMPORTANT]
+> This plan changes test governance, CI expectations, and pre-push behavior. The risky part is not adding markers; it is later demoting or deleting tests. No test should be removed solely to satisfy the number 100. The required review question for implementation is: which current tests deserve to be in the first `core` candidate set, and which should become `regression` instead of disappearing?
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/low_openfang_a2a_bridge.md
+# ==========================================================================
+
+# OpenFang A2A Bridge Plugin for ContextRouter
+
+## source
+
+Agent-to-Agent (A2A) integration between OpenFang (Rust-based Agent OS) and ContextRouter (AI Gateway).
+
+## summary
+
+Implement a ContextRouter plugin (`openfang-bridge`) that exposes a lightweight HTTP endpoint within the Router process, allowing OpenFang to delegate cognitive workloads. OpenFang manages all external I/O (Telegram, Slack, webhooks, autonomous tasks); ContextRouter acts as a stateless brain — receives structured A2A envelopes, wraps them in `ContextUnit`, routes through the existing `Dispatcher` graph, and returns results.
+
+**Separation of concerns:**
+- OpenFang owns: transport, authentication, session management, messenger connectors, background scheduling.
+- ContextRouter owns: LLM orchestration, RAG, tool execution, observability, tenant isolation.
+- The bridge owns: protocol translation (OpenFang ↔ ContextUnit), provenance tagging, error mapping.
+
+## architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  OpenFang (Agent OS, Rust)                                      │
+│  ┌────────┐ ┌────────┐ ┌──────────┐ ┌────────────────────────┐  │
+│  │Telegram│ │ Slack  │ │ Webhooks │ │ Autonomous Scheduler   │  │
+│  └───┬────┘ └───┬────┘ └────┬─────┘ └───────────┬────────────┘  │
+│      └──────────┴───────────┴───────────────────┘               │
+│                        │                                         │
+│                HTTP POST (JSON)                                  │
+│         ┌──────────────▼──────────────┐                         │
+└─────────┤  /v1/openfang/invoke        ├─────────────────────────┘
+          └──────────────┬──────────────┘
+                         │
+┌────────────────────────▼────────────────────────────────────────┐
+│  ContextRouter Process                                          │
+│                                                                  │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │  openfang-bridge plugin (loaded via plugin.yaml)         │   │
+│  │                                                          │   │
+│  │  1. Parse OpenFangPayload                                │   │
+│  │  2. Wrap in ContextUnit(provenance=["connector:openfang"])│   │
+│  │  3. Build LangChain messages from payload                │   │
+│  │  4. Call invoke_dispatcher() / stream_dispatcher()       │   │
+│  │  5. Map result → OpenFang response format                │   │
+│  └────────────────────────┬─────────────────────────────────┘   │
+│                           │                                      │
+│  ┌────────────────────────▼─────────────────────────────────┐   │
+│  │  Dispatcher Graph (LangGraph)                            │   │
+│  │  ┌──────────┐  ┌──────────┐  ┌───────────────────────┐  │   │
+│  │  │ Classify  │→│ Route    │→│ Tool Execution / LLM  │  │   │
+│  │  └──────────┘  └──────────┘  └───────────────────────┘  │   │
+│  └──────────────────────────────────────────────────────────┘   │
+│                                                                  │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │  Supporting services (via gRPC)                          │   │
+│  │  Brain (vector store) · Shield (policy) · Zero (PII)    │   │
+│  └──────────────────────────────────────────────────────────┘   │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### Key architectural constraints
+
+1. **Plugin is process-local.** The bridge runs inside the ContextRouter process using `asyncio.create_task`. No separate container required.
+2. **No messenger secrets in Router.** All auth tokens, API keys, and session state remain inside OpenFang's process. The bridge receives pre-authenticated, structured data only.
+3. **Stateless bridge.** Conversation state is managed via ContextRouter's Redis-backed checkpointing (keyed by `tenant_id:session_id`). The plugin itself stores nothing.
+4. **Standard ContextUnit protocol.** All data flowing through the Dispatcher is wrapped in `ContextUnit`. The `provenance` chain marks origin as `connector:openfang` for observability and policy routing.
+
+## file structure
+
+```
+plugins/openfang-bridge/
+├── plugin.yaml           # Manifest: name, version, capabilities
+├── plugin.py             # Entry point: on_load(ctx), server lifecycle
+├── server.py             # FastAPI app with /v1/openfang/* endpoints
+├── models.py             # Pydantic request/response schemas
+├── bridge.py             # Core logic: payload → ContextUnit → Dispatcher
+└── tests/
+    ├── __init__.py
+    ├── test_models.py    # Schema validation tests
+    ├── test_bridge.py    # Unit tests for ContextUnit wrapping
+    └── test_server.py    # Integration tests (TestClient)
+```
+
+## plugin manifest (`plugin.yaml`)
+
+```yaml
+name: openfang-bridge
+version: 1.0.0
+description: "Agent-to-Agent bridge between OpenFang Agent OS and ContextRouter Dispatcher."
+author: ContextUnity
+requires:
+  contextrouter: ">=0.9.0"
+capabilities:
+  - connectors
+  - tools
+entry_point: plugin.py
+enabled: true
+```
+
+**Manifest validation rules** (enforced by `PluginManifest` in `contextrouter.core.plugins`):
+- `name`: lowercase alphanumeric + dashes, matches `^[a-z0-9][a-z0-9._-]*$`
+- `version`: semver `^\d+\.\d+\.\d+`
+- `entry_point`: must be `.py`, no path traversal (`..`, `/`, `\`)
+- `capabilities`: enum subset of `tools | graphs | connectors | providers | transformers`
+
+## implementation details
+
+### `models.py` — Request/Response schemas
+
+```python
+"""Pydantic models for OpenFang ↔ Bridge communication."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class OpenFangRequest(BaseModel):
+    """Inbound request from OpenFang Agent OS.
+
+    Maps to the minimal A2A invoke contract:
+    - session_id: OpenFang's conversation/session identifier
+    - tenant_id: ContextUnity tenant for multi-tenant isolation
+    - message: User-facing text content
+    - platform: Origin messenger (telegram, slack, webhook, autonomous)
+    - metadata: Arbitrary KV pairs (user_id, language, attachments, etc.)
+    """
+
+    session_id: str = Field(..., min_length=1, max_length=256)
+    tenant_id: str = Field(default="default", min_length=1, max_length=128)
+    message: str = Field(..., min_length=1, max_length=32_000)
+    platform: str = Field(default="openfang")
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    # Optional: streaming mode (future — SSE/WebSocket)
+    stream: bool = Field(default=False)
+
+
+class OpenFangResponse(BaseModel):
+    """Response returned to OpenFang Agent OS."""
+
+    status: str = "success"
+    trace_id: str
+    output: str  # Final text response from Dispatcher
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class OpenFangError(BaseModel):
+    """Error response returned on failure."""
+
+    status: str = "error"
+    error: str
+    error_code: str = "INTERNAL_ERROR"
+    trace_id: str | None = None
+```
+
+### `bridge.py` — Core orchestration logic
+
+```python
+"""Core bridge logic: OpenFang payload → ContextUnit → Dispatcher → response."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.contextunit import ContextUnit
+from contextunity.router.cortex.runners.dispatcher import invoke_dispatcher
+
+from .models import OpenFangRequest, OpenFangResponse
+
+logger = get_contextunit_logger(__name__)
+
+
+async def handle_invoke(request: OpenFangRequest) -> OpenFangResponse:
+    """Process an OpenFang A2A invoke request.
+
+    Steps:
+    1. Create ContextUnit with provenance marker
+    2. Convert message to LangChain message format
+    3. Delegate to Dispatcher graph via standard runner
+    4. Extract final AI message from graph state
+    5. Return structured response
+    """
+    # 1. Create ContextUnit for protocol compliance and tracing
+    unit = ContextUnit(
+        payload={
+            "message": request.message,
+            "session_id": request.session_id,
+            "platform": request.platform,
+        },
+        provenance=["connector:openfang"],
+    )
+
+    trace_id = str(unit.trace_id)
+    logger.info(
+        "OpenFang invoke: tenant=%s session=%s trace=%s platform=%s",
+        request.tenant_id,
+        request.session_id,
+        trace_id,
+        request.platform,
+    )
+
+    # 2. Build LangChain messages
+    messages = [{"role": "user", "content": request.message}]
+
+    # 3. Merge metadata, inject openfang-specific fields
+    metadata = {
+        **request.metadata,
+        "openfang_trace": trace_id,
+        "connector": "openfang",
+        "platform": request.platform,
+    }
+
+    # 4. Invoke the existing Dispatcher graph
+    result = await invoke_dispatcher(
+        messages=messages,
+        tenant_id=request.tenant_id,
+        session_id=request.session_id,
+        platform=request.platform,
+        metadata=metadata,
+        trace_id=trace_id,
+    )
+
+    # 5. Extract final response text
+    output_text = _extract_response_text(result)
+
+    return OpenFangResponse(
+        trace_id=trace_id,
+        output=output_text,
+        metadata={"graph_iterations": result.get("iteration", 0)},
+    )
+
+
+def _extract_response_text(result: dict[str, Any]) -> str:
+    """Extract the final AI message text from Dispatcher graph state.
+
+    The Dispatcher graph returns state with a 'messages' list.
+    The last AI message contains the final response.
+    """
+    messages = result.get("messages", [])
+    if not messages:
+        return ""
+
+    last_msg = messages[-1]
+
+    # LangChain BaseMessage
+    if hasattr(last_msg, "content"):
+        return str(last_msg.content)
+
+    # Dict format
+    if isinstance(last_msg, dict):
+        return last_msg.get("content", "")
+
+    return str(last_msg)
+```
+
+### `server.py` — FastAPI endpoint
+
+```python
+"""Lightweight HTTP server for OpenFang A2A bridge.
+
+Runs inside the ContextRouter process as an async background task.
+Default bind: 127.0.0.1:8999 (localhost only — OpenFang connects locally
+or via an SSH tunnel / internal network).
+"""
+
+from __future__ import annotations
+
+import os
+
+from contextunity.core import get_contextunit_logger
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+
+from .bridge import handle_invoke
+from .models import OpenFangError, OpenFangRequest
+
+logger = get_contextunit_logger(__name__)
+
+app = FastAPI(
+    title="OpenFang Bridge",
+    description="A2A bridge endpoint for OpenFang → ContextRouter Dispatcher",
+    version="1.0.0",
+    docs_url="/v1/openfang/docs",
+    redoc_url=None,
+)
+
+
+@app.post("/v1/openfang/invoke", response_model=None)
+async def invoke(request: OpenFangRequest):
+    """Handle an invoke request from OpenFang.
+
+    Translates the payload into a ContextUnit, runs it through the
+    Dispatcher graph, and returns the final AI response.
+    """
+    try:
+        response = await handle_invoke(request)
+        return response.model_dump()
+    except Exception as e:
+        logger.exception("OpenFang invoke failed: %s", e)
+        error = OpenFangError(
+            error="Internal dispatcher error",
+            error_code="DISPATCHER_ERROR",
+        )
+        raise HTTPException(status_code=500, detail=error.model_dump()) from e
+
+
+@app.get("/v1/openfang/health")
+async def health():
+    """Health check endpoint for OpenFang connectivity verification."""
+    return {"status": "ok", "plugin": "openfang-bridge", "version": "1.0.0"}
+
+
+def get_bind_host() -> str:
+    """Resolve bind host from environment."""
+    return os.environ.get("OPENFANG_BRIDGE_HOST", "127.0.0.1")
+
+
+def get_bind_port() -> int:
+    """Resolve bind port from environment."""
+    return int(os.environ.get("OPENFANG_BRIDGE_PORT", "8999"))
+```
+
+### `plugin.py` — Entry point
+
+```python
+"""OpenFang Bridge plugin entry point.
+
+Loaded by ContextRouter's plugin scanner when the plugin directory
+is discovered under a configured plugins path.
+
+Lifecycle:
+1. ContextRouter scans plugin dirs → finds plugin.yaml
+2. Parses manifest → validates capabilities (connectors, tools)
+3. Imports this module → calls on_load(ctx: PluginContext)
+4. on_load registers the connector marker and starts the HTTP server
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from contextunity.core import get_contextunit_logger
+from contextunity.router.core.plugins import PluginContext
+
+logger = get_contextunit_logger(__name__)
+
+
+def on_load(ctx: PluginContext) -> None:
+    """Standard ContextUnity plugin entry point.
+
+    Args:
+        ctx: Capability-gated plugin context. Provides access to
+             register_connector, register_tool, etc.
+    """
+    logger.info("Loading plugin: %s v%s", ctx.name, ctx.version)
+
+    # Register connector marker in the global registry
+    # This makes the connector discoverable via ComponentFactory
+    class OpenFangConnector:
+        """Marker connector for OpenFang A2A bridge.
+
+        The actual HTTP endpoint runs as a background task.
+        This class exists for registry introspection and plugin summary.
+        """
+
+        name = "openfang"
+
+        def test_connection(self) -> bool:
+            return True
+
+    ctx.register_connector("openfang", OpenFangConnector)
+
+    # Start the HTTP server as a background task
+    _start_bridge_server()
+
+    logger.info(
+        "OpenFang Bridge loaded: %s",
+        ctx.summary(),
+    )
+
+
+def _start_bridge_server() -> None:
+    """Launch the FastAPI server as an asyncio background task.
+
+    The server runs inside the existing ContextRouter event loop.
+    It binds to localhost by default (configurable via env).
+    """
+    import uvicorn
+
+    from .server import app, get_bind_host, get_bind_port
+
+    host = get_bind_host()
+    port = get_bind_port()
+
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="info",
+        access_log=False,  # Reduce noise in Router logs
+    )
+    server = uvicorn.Server(config)
+
+    # Schedule the server in the running event loop
+    loop = asyncio.get_event_loop()
+    loop.create_task(server.serve())
+
+    logger.info("OpenFang Bridge HTTP endpoint starting on %s:%d", host, port)
+```
+
+## configuration
+
+The plugin requires no new entries in `SharedConfig` or `SharedSecurityConfig` — it is self-contained. Configuration is via environment variables (read in `server.py`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `OPENFANG_BRIDGE_HOST` | `127.0.0.1` | Bind address for the HTTP endpoint |
+| `OPENFANG_BRIDGE_PORT` | `8999` | Bind port for the HTTP endpoint |
+
+To enable the plugin, add the plugin directory to `settings.toml`:
+
+```toml
+[plugins]
+paths = [
+    "./plugins",
+]
+```
+
+Or place the `openfang-bridge/` directory under an existing configured plugins path.
+
+## security considerations
+
+1. **No API keys in Router.** Messenger tokens, OAuth credentials, and external API keys remain exclusively in the OpenFang process. The bridge never sees them.
+2. **Localhost binding.** Default bind is `127.0.0.1` — the endpoint is not exposed externally. For remote OpenFang instances, use SSH tunnels or internal VPN.
+3. **ContextToken passthrough.** If OpenFang holds a signed `ContextToken`, it can pass it via the `metadata.access_token` field. The bridge will forward it to `invoke_dispatcher(access_token=...)` for permission enforcement.
+4. **Provenance chain.** Every request is tagged with `provenance=["connector:openfang"]`, providing an audit trail in Langfuse/Brain traces.
+5. **No new attack surface on gRPC.** The bridge uses the internal Python runner API (`invoke_dispatcher`), not the gRPC interface. The gRPC interceptor (`RouterPermissionInterceptor`) is not bypassed — it simply isn't involved for internal calls. If external gRPC access is needed in the future, OpenFang should use the standard `ExecuteDispatcher` RPC with a signed token.
+
+## integration testing plan
+
+### Phase 1: Unit tests (no external services)
+
+```python
+# tests/test_models.py
+def test_valid_request():
+    req = OpenFangRequest(
+        session_id="sess-001",
+        tenant_id="acme",
+        message="What is the weather today?",
+        platform="telegram",
+    )
+    assert req.session_id == "sess-001"
+
+def test_request_validation():
+    with pytest.raises(ValidationError):
+        OpenFangRequest(session_id="", message="")  # min_length=1
+```
+
+```python
+# tests/test_bridge.py
+async def test_contextunit_provenance():
+    """Verify ContextUnit is created with correct provenance."""
+    from contextunity.core.sdk.contextunit import ContextUnit
+
+    unit = ContextUnit(
+        payload={"message": "test"},
+        provenance=["connector:openfang"],
+    )
+    assert "connector:openfang" in unit.provenance
+    assert unit.unit_id is not None
+    assert unit.trace_id is not None
+```
+
+### Phase 2: Integration tests (with mock Dispatcher)
+
+```python
+# tests/test_server.py
+from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, patch
+
+from plugins.openfang_bridge.server import app
+
+client = TestClient(app)
+
+def test_health_endpoint():
+    resp = client.get("/v1/openfang/health")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+
+@patch("plugins.openfang_bridge.bridge.invoke_dispatcher", new_callable=AsyncMock)
+def test_invoke_endpoint(mock_dispatcher):
+    mock_dispatcher.return_value = {
+        "messages": [{"role": "assistant", "content": "It is sunny."}],
+        "iteration": 1,
+    }
+    resp = client.post("/v1/openfang/invoke", json={
+        "session_id": "test-001",
+        "tenant_id": "default",
+        "message": "What is the weather?",
+    })
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "success"
+    assert "sunny" in data["output"]
+    assert data["trace_id"]
+
+    # Verify Dispatcher was called with correct args
+    mock_dispatcher.assert_called_once()
+    call_kwargs = mock_dispatcher.call_args.kwargs
+    assert call_kwargs["tenant_id"] == "default"
+    assert call_kwargs["session_id"] == "test-001"
+```
+
+### Phase 3: End-to-end (with running ContextRouter)
+
+1. **Start ContextRouter** with plugins path pointing to `openfang-bridge`:
+   ```bash
+   export OPENFANG_BRIDGE_PORT=8999
+   ./infrastructure/scripts/start_contextunity_services.sh services
+   ```
+
+2. **Verify plugin loaded** — check Router logs for:
+   ```
+   [Plugin:openfang-bridge] Registered connector: openfang
+   OpenFang Bridge HTTP endpoint starting on 127.0.0.1:8999
+   ```
+
+3. **Simulate OpenFang A2A call:**
+   ```bash
+   curl -X POST http://127.0.0.1:8999/v1/openfang/invoke \
+        -H "Content-Type: application/json" \
+        -d '{
+              "session_id": "test-session-001",
+              "tenant_id": "default",
+              "message": "Summarize the latest product updates.",
+              "platform": "telegram",
+              "metadata": {"user_id": "u-42", "language": "en"}
+            }'
+   ```
+
+4. **Validate response:**
+   ```json
+   {
+     "status": "success",
+     "trace_id": "a1b2c3d4...",
+     "output": "Here are the latest product updates...",
+     "metadata": {"graph_iterations": 2}
+   }
+   ```
+
+5. **Verify observability:** Check Langfuse traces for `connector:openfang` provenance and `platform=telegram` metadata.
+
+## dependencies
+
+The plugin requires `fastapi` and `uvicorn` at runtime. These should be added as optional dependencies in `contextunity.router`'s `pyproject.toml`:
+
+```toml
+[project.optional-dependencies]
+openfang = ["fastapi>=0.115.0", "uvicorn>=0.34.0"]
+```
+
+Or installed separately in the Router's virtualenv.
+
+## implementation milestones
+
+1. ⬜ Create `plugins/openfang-bridge/` directory structure
+2. ⬜ Write `plugin.yaml` manifest
+3. ⬜ Implement `models.py` (request/response schemas)
+4. ⬜ Implement `bridge.py` (ContextUnit wrapping + Dispatcher invocation)
+5. ⬜ Implement `server.py` (FastAPI endpoints)
+6. ⬜ Implement `plugin.py` (entry point + server lifecycle)
+7. ⬜ Unit tests for models and bridge logic
+8. ⬜ Integration tests with mock Dispatcher
+9. ⬜ End-to-end test with running Router
+10. ⬜ Add streaming support (SSE for `stream_dispatcher`)
+11. ⬜ Add ContextToken forwarding from OpenFang metadata
+12. ⬜ Add rate limiting / request validation middleware
+13. ⬜ Documentation in contextrouter-fulldoc.md
+
+## done criteria
+
+- Plugin loads successfully when Router starts with the plugins path configured
+- Health endpoint returns `200 OK`
+- Invoke endpoint correctly wraps payload in ContextUnit and returns Dispatcher output
+- `provenance=["connector:openfang"]` is visible in Langfuse traces
+- All tests pass (`pytest plugins/openfang-bridge/tests/`)
+- No messenger secrets or external API keys exist within the Router process
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/mid_deployment_orchestration.md
 # ==========================================================================
 
 # Deployment Orchestration & Auto-Registration
@@ -2575,7 +4726,7 @@ ContextUnity architectures expect frequent `systemd` reloading. All logic must b
 
 
 # ==========================================================================
-# FILE: docs/plans/_platform/high_ecosystem_integration_tests.md
+# FILE: docs/plans/_platform/mid_ecosystem_integration_tests.md
 # ==========================================================================
 
 # Ecosystem Integration and E2E Testing
@@ -2624,7 +4775,57 @@ With the massive structural refactoring into the unified `ContextUnit` protocol 
 
 
 # ==========================================================================
-# FILE: docs/plans/_platform/high_graceful_degradation.md
+# FILE: docs/plans/_platform/mid_git_culture.md
+# ==========================================================================
+
+# Git History Review & Interaction Culture
+
+**Initiative**: Infrastructure & Operations (`_infra`)
+**Priority**: Mid  
+**Status**: 📋 Planning  
+
+## 1. Context & Goal
+The ContextUnity `main` branch has accumulated unstructured history (the "broken windows" effect). Commits often bundle unrelated changes, lack semantic meaning, or are collapsed into monolithic squashes. Given the strict architectural boundaries of ContextUnity (`ContextRouter`, `ContextBrain`, `ContextCore`), a messy Git history makes tracing bugs across gRPC boundaries and reverting failed platform updates unnecessarily risky.
+
+**Rationale & Impact (MANDATORY)**: WHY are we doing this?
+- **Impact**: This drastically reduces cognitive load when investigating systemic bugs (`git bisect` becomes actually useful). Reverts become safe, surgical operations rather than "pray it doesn't break dependencies" gambles.
+- **Rationale**: Setting automated tooling (`commitlint`) and teaching AI Agents a strict checklist eliminates human/agent error, forcing compliance with architecture over speed. This pays off immediately in technical debt reduction.
+
+## 2. Boundaries & Invariants
+- Modifies `.pre-commit-config.yaml` affecting all developers.
+- Modifies `AGENTS.md` to enforce behavior on LLMs.
+- Introduces new `.agents/skills/git_hygiene/SKILL.md` that must align with the global rule of "NEVER COMMIT WITHOUT APPROVAL".
+
+## 3. The New Culture: Core Principles
+### 1. Enforce Semantic Commits (Conventional Commits)
+Every commit must declare its intent and domain.
+**Format**: `<type>(<scope>): <description>`
+
+### 2. Atomic Commits
+One commit = one logical change. Do not bundle a CI path fix with a domain logic update.
+
+### 3. Boundary Traceability
+Changes to `packages/core` (ContextUnit protocols, gRPC schemas) must NEVER be in the same commit as a downstream refactoring in `services/router` or `projects/`. This guarantees that platform evolution is isolated from consumer adaptation.
+
+## 4. Execution Steps (Embedded ToDo)
+- [ ] **Phase 1: Pre-commit Enforcement**
+  - *Action*: Add `commitlint` (or equivalent) to `.pre-commit-config.yaml`. Provide a basic config allowing standard semantic types (`feat`, `fix`, `docs`, `chore`, `ci`).
+  - *Rationale*: Automated gating prevents any poorly named commits from entering the local git graph, completely shutting down the "I'll just squash it later" antipattern.
+- [ ] **Phase 2: Agent Protocol Updates**
+  - *Action*: Update `AGENTS.md` and create `.agents/skills/git_hygiene/SKILL.md`.
+  - *Rationale*: AI Agents write a significant portion of ContextUnity code. If they natively understand atomic grouping (e.g., separating doc updates from core patches), the PR review process accelerates massively.
+- [ ] **Phase 3: Repository Settings & Audit**
+  - *Action*: Ensure repository rules enforce linear history. Instruct the user to audit the last 50 commits for retrospective learning.
+  - *Rationale*: Ensures the server rejects anything that bypassed local hooks.
+
+## 5. User Review Required
+> [!IMPORTANT]
+> Summarize any high-risk changes or boundary crossings here.
+> Please review this plan, particularly the scope of `.pre-commit-config.yaml` changes. Shall we enforce strict conventional commits locally right now?
+
+
+# ==========================================================================
+# FILE: docs/plans/_platform/mid_graceful_degradation.md
 # ==========================================================================
 
 # Graceful Degradation: In-Process Mesh
@@ -3890,1320 +6091,7 @@ nuitka --standalone --onefile \
 
 
 # ==========================================================================
-# FILE: docs/plans/_platform/high_openfang_a2a_bridge.md
-# ==========================================================================
-
-# OpenFang A2A Bridge Plugin for ContextRouter
-
-## source
-
-Agent-to-Agent (A2A) integration between OpenFang (Rust-based Agent OS) and ContextRouter (AI Gateway).
-
-## summary
-
-Implement a ContextRouter plugin (`openfang-bridge`) that exposes a lightweight HTTP endpoint within the Router process, allowing OpenFang to delegate cognitive workloads. OpenFang manages all external I/O (Telegram, Slack, webhooks, autonomous tasks); ContextRouter acts as a stateless brain — receives structured A2A envelopes, wraps them in `ContextUnit`, routes through the existing `Dispatcher` graph, and returns results.
-
-**Separation of concerns:**
-- OpenFang owns: transport, authentication, session management, messenger connectors, background scheduling.
-- ContextRouter owns: LLM orchestration, RAG, tool execution, observability, tenant isolation.
-- The bridge owns: protocol translation (OpenFang ↔ ContextUnit), provenance tagging, error mapping.
-
-## architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  OpenFang (Agent OS, Rust)                                      │
-│  ┌────────┐ ┌────────┐ ┌──────────┐ ┌────────────────────────┐  │
-│  │Telegram│ │ Slack  │ │ Webhooks │ │ Autonomous Scheduler   │  │
-│  └───┬────┘ └───┬────┘ └────┬─────┘ └───────────┬────────────┘  │
-│      └──────────┴───────────┴───────────────────┘               │
-│                        │                                         │
-│                HTTP POST (JSON)                                  │
-│         ┌──────────────▼──────────────┐                         │
-└─────────┤  /v1/openfang/invoke        ├─────────────────────────┘
-          └──────────────┬──────────────┘
-                         │
-┌────────────────────────▼────────────────────────────────────────┐
-│  ContextRouter Process                                          │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  openfang-bridge plugin (loaded via plugin.yaml)         │   │
-│  │                                                          │   │
-│  │  1. Parse OpenFangPayload                                │   │
-│  │  2. Wrap in ContextUnit(provenance=["connector:openfang"])│   │
-│  │  3. Build LangChain messages from payload                │   │
-│  │  4. Call invoke_dispatcher() / stream_dispatcher()       │   │
-│  │  5. Map result → OpenFang response format                │   │
-│  └────────────────────────┬─────────────────────────────────┘   │
-│                           │                                      │
-│  ┌────────────────────────▼─────────────────────────────────┐   │
-│  │  Dispatcher Graph (LangGraph)                            │   │
-│  │  ┌──────────┐  ┌──────────┐  ┌───────────────────────┐  │   │
-│  │  │ Classify  │→│ Route    │→│ Tool Execution / LLM  │  │   │
-│  │  └──────────┘  └──────────┘  └───────────────────────┘  │   │
-│  └──────────────────────────────────────────────────────────┘   │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  Supporting services (via gRPC)                          │   │
-│  │  Brain (vector store) · Shield (policy) · Zero (PII)    │   │
-│  └──────────────────────────────────────────────────────────┘   │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-### Key architectural constraints
-
-1. **Plugin is process-local.** The bridge runs inside the ContextRouter process using `asyncio.create_task`. No separate container required.
-2. **No messenger secrets in Router.** All auth tokens, API keys, and session state remain inside OpenFang's process. The bridge receives pre-authenticated, structured data only.
-3. **Stateless bridge.** Conversation state is managed via ContextRouter's Redis-backed checkpointing (keyed by `tenant_id:session_id`). The plugin itself stores nothing.
-4. **Standard ContextUnit protocol.** All data flowing through the Dispatcher is wrapped in `ContextUnit`. The `provenance` chain marks origin as `connector:openfang` for observability and policy routing.
-
-## file structure
-
-```
-plugins/openfang-bridge/
-├── plugin.yaml           # Manifest: name, version, capabilities
-├── plugin.py             # Entry point: on_load(ctx), server lifecycle
-├── server.py             # FastAPI app with /v1/openfang/* endpoints
-├── models.py             # Pydantic request/response schemas
-├── bridge.py             # Core logic: payload → ContextUnit → Dispatcher
-└── tests/
-    ├── __init__.py
-    ├── test_models.py    # Schema validation tests
-    ├── test_bridge.py    # Unit tests for ContextUnit wrapping
-    └── test_server.py    # Integration tests (TestClient)
-```
-
-## plugin manifest (`plugin.yaml`)
-
-```yaml
-name: openfang-bridge
-version: 1.0.0
-description: "Agent-to-Agent bridge between OpenFang Agent OS and ContextRouter Dispatcher."
-author: ContextUnity
-requires:
-  contextrouter: ">=0.9.0"
-capabilities:
-  - connectors
-  - tools
-entry_point: plugin.py
-enabled: true
-```
-
-**Manifest validation rules** (enforced by `PluginManifest` in `contextrouter.core.plugins`):
-- `name`: lowercase alphanumeric + dashes, matches `^[a-z0-9][a-z0-9._-]*$`
-- `version`: semver `^\d+\.\d+\.\d+`
-- `entry_point`: must be `.py`, no path traversal (`..`, `/`, `\`)
-- `capabilities`: enum subset of `tools | graphs | connectors | providers | transformers`
-
-## implementation details
-
-### `models.py` — Request/Response schemas
-
-```python
-"""Pydantic models for OpenFang ↔ Bridge communication."""
-
-from __future__ import annotations
-
-from typing import Any
-
-from pydantic import BaseModel, Field
-
-
-class OpenFangRequest(BaseModel):
-    """Inbound request from OpenFang Agent OS.
-
-    Maps to the minimal A2A invoke contract:
-    - session_id: OpenFang's conversation/session identifier
-    - tenant_id: ContextUnity tenant for multi-tenant isolation
-    - message: User-facing text content
-    - platform: Origin messenger (telegram, slack, webhook, autonomous)
-    - metadata: Arbitrary KV pairs (user_id, language, attachments, etc.)
-    """
-
-    session_id: str = Field(..., min_length=1, max_length=256)
-    tenant_id: str = Field(default="default", min_length=1, max_length=128)
-    message: str = Field(..., min_length=1, max_length=32_000)
-    platform: str = Field(default="openfang")
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    # Optional: streaming mode (future — SSE/WebSocket)
-    stream: bool = Field(default=False)
-
-
-class OpenFangResponse(BaseModel):
-    """Response returned to OpenFang Agent OS."""
-
-    status: str = "success"
-    trace_id: str
-    output: str  # Final text response from Dispatcher
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class OpenFangError(BaseModel):
-    """Error response returned on failure."""
-
-    status: str = "error"
-    error: str
-    error_code: str = "INTERNAL_ERROR"
-    trace_id: str | None = None
-```
-
-### `bridge.py` — Core orchestration logic
-
-```python
-"""Core bridge logic: OpenFang payload → ContextUnit → Dispatcher → response."""
-
-from __future__ import annotations
-
-from typing import Any
-
-from contextunity.core import get_contextunit_logger
-from contextunity.core.sdk.contextunit import ContextUnit
-from contextunity.router.cortex.runners.dispatcher import invoke_dispatcher
-
-from .models import OpenFangRequest, OpenFangResponse
-
-logger = get_contextunit_logger(__name__)
-
-
-async def handle_invoke(request: OpenFangRequest) -> OpenFangResponse:
-    """Process an OpenFang A2A invoke request.
-
-    Steps:
-    1. Create ContextUnit with provenance marker
-    2. Convert message to LangChain message format
-    3. Delegate to Dispatcher graph via standard runner
-    4. Extract final AI message from graph state
-    5. Return structured response
-    """
-    # 1. Create ContextUnit for protocol compliance and tracing
-    unit = ContextUnit(
-        payload={
-            "message": request.message,
-            "session_id": request.session_id,
-            "platform": request.platform,
-        },
-        provenance=["connector:openfang"],
-    )
-
-    trace_id = str(unit.trace_id)
-    logger.info(
-        "OpenFang invoke: tenant=%s session=%s trace=%s platform=%s",
-        request.tenant_id,
-        request.session_id,
-        trace_id,
-        request.platform,
-    )
-
-    # 2. Build LangChain messages
-    messages = [{"role": "user", "content": request.message}]
-
-    # 3. Merge metadata, inject openfang-specific fields
-    metadata = {
-        **request.metadata,
-        "openfang_trace": trace_id,
-        "connector": "openfang",
-        "platform": request.platform,
-    }
-
-    # 4. Invoke the existing Dispatcher graph
-    result = await invoke_dispatcher(
-        messages=messages,
-        tenant_id=request.tenant_id,
-        session_id=request.session_id,
-        platform=request.platform,
-        metadata=metadata,
-        trace_id=trace_id,
-    )
-
-    # 5. Extract final response text
-    output_text = _extract_response_text(result)
-
-    return OpenFangResponse(
-        trace_id=trace_id,
-        output=output_text,
-        metadata={"graph_iterations": result.get("iteration", 0)},
-    )
-
-
-def _extract_response_text(result: dict[str, Any]) -> str:
-    """Extract the final AI message text from Dispatcher graph state.
-
-    The Dispatcher graph returns state with a 'messages' list.
-    The last AI message contains the final response.
-    """
-    messages = result.get("messages", [])
-    if not messages:
-        return ""
-
-    last_msg = messages[-1]
-
-    # LangChain BaseMessage
-    if hasattr(last_msg, "content"):
-        return str(last_msg.content)
-
-    # Dict format
-    if isinstance(last_msg, dict):
-        return last_msg.get("content", "")
-
-    return str(last_msg)
-```
-
-### `server.py` — FastAPI endpoint
-
-```python
-"""Lightweight HTTP server for OpenFang A2A bridge.
-
-Runs inside the ContextRouter process as an async background task.
-Default bind: 127.0.0.1:8999 (localhost only — OpenFang connects locally
-or via an SSH tunnel / internal network).
-"""
-
-from __future__ import annotations
-
-import os
-
-from contextunity.core import get_contextunit_logger
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
-
-from .bridge import handle_invoke
-from .models import OpenFangError, OpenFangRequest
-
-logger = get_contextunit_logger(__name__)
-
-app = FastAPI(
-    title="OpenFang Bridge",
-    description="A2A bridge endpoint for OpenFang → ContextRouter Dispatcher",
-    version="1.0.0",
-    docs_url="/v1/openfang/docs",
-    redoc_url=None,
-)
-
-
-@app.post("/v1/openfang/invoke", response_model=None)
-async def invoke(request: OpenFangRequest):
-    """Handle an invoke request from OpenFang.
-
-    Translates the payload into a ContextUnit, runs it through the
-    Dispatcher graph, and returns the final AI response.
-    """
-    try:
-        response = await handle_invoke(request)
-        return response.model_dump()
-    except Exception as e:
-        logger.exception("OpenFang invoke failed: %s", e)
-        error = OpenFangError(
-            error=str(e),
-            error_code="DISPATCHER_ERROR",
-        )
-        raise HTTPException(status_code=500, detail=error.model_dump()) from e
-
-
-@app.get("/v1/openfang/health")
-async def health():
-    """Health check endpoint for OpenFang connectivity verification."""
-    return {"status": "ok", "plugin": "openfang-bridge", "version": "1.0.0"}
-
-
-def get_bind_host() -> str:
-    """Resolve bind host from environment."""
-    return os.environ.get("OPENFANG_BRIDGE_HOST", "127.0.0.1")
-
-
-def get_bind_port() -> int:
-    """Resolve bind port from environment."""
-    return int(os.environ.get("OPENFANG_BRIDGE_PORT", "8999"))
-```
-
-### `plugin.py` — Entry point
-
-```python
-"""OpenFang Bridge plugin entry point.
-
-Loaded by ContextRouter's plugin scanner when the plugin directory
-is discovered under a configured plugins path.
-
-Lifecycle:
-1. ContextRouter scans plugin dirs → finds plugin.yaml
-2. Parses manifest → validates capabilities (connectors, tools)
-3. Imports this module → calls on_load(ctx: PluginContext)
-4. on_load registers the connector marker and starts the HTTP server
-"""
-
-from __future__ import annotations
-
-import asyncio
-
-from contextunity.core import get_contextunit_logger
-from contextunity.router.core.plugins import PluginContext
-
-logger = get_contextunit_logger(__name__)
-
-
-def on_load(ctx: PluginContext) -> None:
-    """Standard ContextUnity plugin entry point.
-
-    Args:
-        ctx: Capability-gated plugin context. Provides access to
-             register_connector, register_tool, etc.
-    """
-    logger.info("Loading plugin: %s v%s", ctx.name, ctx.version)
-
-    # Register connector marker in the global registry
-    # This makes the connector discoverable via ComponentFactory
-    class OpenFangConnector:
-        """Marker connector for OpenFang A2A bridge.
-
-        The actual HTTP endpoint runs as a background task.
-        This class exists for registry introspection and plugin summary.
-        """
-
-        name = "openfang"
-
-        def test_connection(self) -> bool:
-            return True
-
-    ctx.register_connector("openfang", OpenFangConnector)
-
-    # Start the HTTP server as a background task
-    _start_bridge_server()
-
-    logger.info(
-        "OpenFang Bridge loaded: %s",
-        ctx.summary(),
-    )
-
-
-def _start_bridge_server() -> None:
-    """Launch the FastAPI server as an asyncio background task.
-
-    The server runs inside the existing ContextRouter event loop.
-    It binds to localhost by default (configurable via env).
-    """
-    import uvicorn
-
-    from .server import app, get_bind_host, get_bind_port
-
-    host = get_bind_host()
-    port = get_bind_port()
-
-    config = uvicorn.Config(
-        app,
-        host=host,
-        port=port,
-        log_level="info",
-        access_log=False,  # Reduce noise in Router logs
-    )
-    server = uvicorn.Server(config)
-
-    # Schedule the server in the running event loop
-    loop = asyncio.get_event_loop()
-    loop.create_task(server.serve())
-
-    logger.info("OpenFang Bridge HTTP endpoint starting on %s:%d", host, port)
-```
-
-## configuration
-
-The plugin requires no new entries in `SharedConfig` or `SharedSecurityConfig` — it is self-contained. Configuration is via environment variables (read in `server.py`):
-
-| Variable | Default | Description |
-|---|---|---|
-| `OPENFANG_BRIDGE_HOST` | `127.0.0.1` | Bind address for the HTTP endpoint |
-| `OPENFANG_BRIDGE_PORT` | `8999` | Bind port for the HTTP endpoint |
-
-To enable the plugin, add the plugin directory to `settings.toml`:
-
-```toml
-[plugins]
-paths = [
-    "./plugins",
-]
-```
-
-Or place the `openfang-bridge/` directory under an existing configured plugins path.
-
-## security considerations
-
-1. **No API keys in Router.** Messenger tokens, OAuth credentials, and external API keys remain exclusively in the OpenFang process. The bridge never sees them.
-2. **Localhost binding.** Default bind is `127.0.0.1` — the endpoint is not exposed externally. For remote OpenFang instances, use SSH tunnels or internal VPN.
-3. **ContextToken passthrough.** If OpenFang holds a signed `ContextToken`, it can pass it via the `metadata.access_token` field. The bridge will forward it to `invoke_dispatcher(access_token=...)` for permission enforcement.
-4. **Provenance chain.** Every request is tagged with `provenance=["connector:openfang"]`, providing an audit trail in Langfuse/Brain traces.
-5. **No new attack surface on gRPC.** The bridge uses the internal Python runner API (`invoke_dispatcher`), not the gRPC interface. The gRPC interceptor (`RouterPermissionInterceptor`) is not bypassed — it simply isn't involved for internal calls. If external gRPC access is needed in the future, OpenFang should use the standard `ExecuteDispatcher` RPC with a signed token.
-
-## integration testing plan
-
-### Phase 1: Unit tests (no external services)
-
-```python
-# tests/test_models.py
-def test_valid_request():
-    req = OpenFangRequest(
-        session_id="sess-001",
-        tenant_id="acme",
-        message="What is the weather today?",
-        platform="telegram",
-    )
-    assert req.session_id == "sess-001"
-
-def test_request_validation():
-    with pytest.raises(ValidationError):
-        OpenFangRequest(session_id="", message="")  # min_length=1
-```
-
-```python
-# tests/test_bridge.py
-async def test_contextunit_provenance():
-    """Verify ContextUnit is created with correct provenance."""
-    from contextunity.core.sdk.contextunit import ContextUnit
-
-    unit = ContextUnit(
-        payload={"message": "test"},
-        provenance=["connector:openfang"],
-    )
-    assert "connector:openfang" in unit.provenance
-    assert unit.unit_id is not None
-    assert unit.trace_id is not None
-```
-
-### Phase 2: Integration tests (with mock Dispatcher)
-
-```python
-# tests/test_server.py
-from fastapi.testclient import TestClient
-from unittest.mock import AsyncMock, patch
-
-from plugins.openfang_bridge.server import app
-
-client = TestClient(app)
-
-def test_health_endpoint():
-    resp = client.get("/v1/openfang/health")
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "ok"
-
-@patch("plugins.openfang_bridge.bridge.invoke_dispatcher", new_callable=AsyncMock)
-def test_invoke_endpoint(mock_dispatcher):
-    mock_dispatcher.return_value = {
-        "messages": [{"role": "assistant", "content": "It is sunny."}],
-        "iteration": 1,
-    }
-    resp = client.post("/v1/openfang/invoke", json={
-        "session_id": "test-001",
-        "tenant_id": "default",
-        "message": "What is the weather?",
-    })
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "success"
-    assert "sunny" in data["output"]
-    assert data["trace_id"]
-
-    # Verify Dispatcher was called with correct args
-    mock_dispatcher.assert_called_once()
-    call_kwargs = mock_dispatcher.call_args.kwargs
-    assert call_kwargs["tenant_id"] == "default"
-    assert call_kwargs["session_id"] == "test-001"
-```
-
-### Phase 3: End-to-end (with running ContextRouter)
-
-1. **Start ContextRouter** with plugins path pointing to `openfang-bridge`:
-   ```bash
-   export OPENFANG_BRIDGE_PORT=8999
-   ./infrastructure/scripts/start_contextunity_services.sh services
-   ```
-
-2. **Verify plugin loaded** — check Router logs for:
-   ```
-   [Plugin:openfang-bridge] Registered connector: openfang
-   OpenFang Bridge HTTP endpoint starting on 127.0.0.1:8999
-   ```
-
-3. **Simulate OpenFang A2A call:**
-   ```bash
-   curl -X POST http://127.0.0.1:8999/v1/openfang/invoke \
-        -H "Content-Type: application/json" \
-        -d '{
-              "session_id": "test-session-001",
-              "tenant_id": "default",
-              "message": "Summarize the latest product updates.",
-              "platform": "telegram",
-              "metadata": {"user_id": "u-42", "language": "en"}
-            }'
-   ```
-
-4. **Validate response:**
-   ```json
-   {
-     "status": "success",
-     "trace_id": "a1b2c3d4...",
-     "output": "Here are the latest product updates...",
-     "metadata": {"graph_iterations": 2}
-   }
-   ```
-
-5. **Verify observability:** Check Langfuse traces for `connector:openfang` provenance and `platform=telegram` metadata.
-
-## dependencies
-
-The plugin requires `fastapi` and `uvicorn` at runtime. These should be added as optional dependencies in `contextunity.router`'s `pyproject.toml`:
-
-```toml
-[project.optional-dependencies]
-openfang = ["fastapi>=0.115.0", "uvicorn>=0.34.0"]
-```
-
-Or installed separately in the Router's virtualenv.
-
-## implementation milestones
-
-1. ⬜ Create `plugins/openfang-bridge/` directory structure
-2. ⬜ Write `plugin.yaml` manifest
-3. ⬜ Implement `models.py` (request/response schemas)
-4. ⬜ Implement `bridge.py` (ContextUnit wrapping + Dispatcher invocation)
-5. ⬜ Implement `server.py` (FastAPI endpoints)
-6. ⬜ Implement `plugin.py` (entry point + server lifecycle)
-7. ⬜ Unit tests for models and bridge logic
-8. ⬜ Integration tests with mock Dispatcher
-9. ⬜ End-to-end test with running Router
-10. ⬜ Add streaming support (SSE for `stream_dispatcher`)
-11. ⬜ Add ContextToken forwarding from OpenFang metadata
-12. ⬜ Add rate limiting / request validation middleware
-13. ⬜ Documentation in contextrouter-fulldoc.md
-
-## done criteria
-
-- Plugin loads successfully when Router starts with the plugins path configured
-- Health endpoint returns `200 OK`
-- Invoke endpoint correctly wraps payload in ContextUnit and returns Dispatcher output
-- `provenance=["connector:openfang"]` is visible in Langfuse traces
-- All tests pass (`pytest plugins/openfang-bridge/tests/`)
-- No messenger secrets or external API keys exist within the Router process
-
-
-# ==========================================================================
-# FILE: docs/plans/_platform/high_platform_security_and_licensing.md
-# ==========================================================================
-
-# Platform Security, Licensing & Commercial Protection
-
-> **Status**: 📋 Planning
-> **Created**: 2026-02-18
-> **Priority**: HIGH
-> **Scope**: Cross-cutting — Shield, Core, Router, Zero, Workshop
-> **Blast Radius**: High (affects all closed-source services + CI/CD)
-> **Depends on**: `shield/high_secrets_vault_and_encryption.md` (Ed25519 keys), `token-enforcement-plan.md` (ContextToken)
-
----
-
-## 0. Executive Summary
-
-Three pillars of commercial protection for ContextUnity B2B licensing:
-
-1. **AOT Compilation** — Nuitka/Cython compilation of closed-source modules (Shield, Zero, Workshop)
-   into native binaries (`.so`/`.pyd`), eliminating source-code readability
-2. **Ed25519 License Signing** — Cryptographic license enforcement using existing ContextCore/Shield
-   Ed25519 infrastructure; license files signed with private key, verified with compiled-in public key
-3. **Technical Security Audit** — Pentest & Red Team strategy for a $1,500–$3,000 AppSec engagement
-
----
-
-## 1. AOT Compilation (Closed-Source Binary Protection)
-
-### 1.1 What Gets Compiled
-
-| Module | Reason | Open-Source? |
-|--------|--------|-------------|
-| **ContextShield** | Security engine, policy, token signing | ❌ Closed |
-| **ContextZero** | PII masking, privacy proxy | ❌ Closed |
-| **ContextWorkshop** | Pipeline compiler, MCP, DevOps | ❌ Closed |
-| **ContextRouter** (cortex/) | Agent orchestration graphs | ❌ Closed |
-| **ContextCore** | Types, SDK, protocols | ✅ Open (shared kernel) |
-| **ContextBrain** | RAG, memory, gRPC service | ✅ Open |
-| **ContextWorker** | Temporal orchestration | ✅ Open |
-
-### 1.2 Compilation Strategy: Nuitka
-
-**Why Nuitka over Cython:**
-- Nuitka compiles entire Python packages → `.so` without manual annotation
-- Cython requires `.pyx` conversion, `cdef` annotations, loses Pydantic compat
-- Nuitka supports `gRPC`, `Pydantic`, `asyncio` out of the box
-- Output: C-compiled shared libraries, stripping Python bytecode
-
-```bash
-# Example: compile contextshield package to binary module
-python -m nuitka \
-  --module src/contextshield \
-  --include-package=contextshield \
-  --no-pyi-file \
-  --remove-output \
-  --output-dir=dist/
-```
-
-**Result:** `contextshield.cpython-313-x86_64-linux-gnu.so` — drop-in replacement for the source package.
-
-### 1.3 CI/CD Pipeline Integration
-
-```yaml
-# .github/workflows/build-binary.yml
-name: Build Binary Packages
-
-on:
-  release:
-    types: [published]
-
-jobs:
-  compile:
-    strategy:
-      matrix:
-        module: [contextshield, contextzero, contextworkshop]
-        os: [ubuntu-24.04]
-        python: ["3.13"]
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Nuitka
-        run: pip install nuitka ordered-set
-
-      - name: Compile ${{ matrix.module }}
-        run: |
-          python -m nuitka \
-            --module services/${{ matrix.module }}/src/${{ matrix.module }} \
-            --include-package=${{ matrix.module }} \
-            --no-pyi-file \
-            --output-dir=dist/${{ matrix.module }}/
-
-      - name: Build Docker image with compiled binaries
-        run: |
-          docker build \
-            -f infrastructure/docker/Dockerfile.${{ matrix.module }}.binary \
-            -t ghcr.io/contextunity/${{ matrix.module }}:${{ github.ref_name }}-binary \
-            .
-```
-
-### 1.4 Docker Image Structure (Binary Distribution)
-
-```dockerfile
-# infrastructure/docker/Dockerfile.contextshield.binary
-FROM python:3.13-slim
-
-# Install runtime dependencies only (no source)
-COPY requirements.runtime.txt /tmp/
-RUN pip install --no-cache-dir -r /tmp/requirements.runtime.txt
-
-# Copy COMPILED binary modules (not source)
-COPY dist/cu/shield/*.so /opt/cu/shield/
-COPY dist/cu/zero/*.so /opt/cu/zero/
-
-# Copy open-source packages (source is fine)
-COPY services/cu/core/src/contextcore /opt/cu/core/
-COPY services/cu/brain/src/contextbrain /opt/cu/brain/
-
-# License verification runs on import
-ENV PYTHONPATH=/opt
-ENTRYPOINT ["python", "-m", "contextshield"]
-```
-
-### 1.5 Files to Create
-
-| File | Description |
-|------|-------------|
-| `infrastructure/docker/Dockerfile.contextshield.binary` | Binary Shield image |
-| `infrastructure/docker/Dockerfile.contextzero.binary` | Binary Zero image |
-| `infrastructure/docker/Dockerfile.contextworkshop.binary` | Binary Workshop image |
-| `infrastructure/nuitka/compile.sh` | Compilation script (all modules) |
-| `infrastructure/nuitka/requirements.runtime.txt` | Runtime-only deps (no dev) |
-| `.github/workflows/build-binary.yml` | CI/CD for binary builds |
-
----
-
-## 2. Ed25519 License Signing System
-
-### 2.1 Architecture
-
-```
-YOU (Private Key Holder)                    CLIENT (Docker Image)
-────────────────────────                    ─────────────────────
-1. Generate Ed25519 keypair
-   Private key → USB / KMS
-   Public key  → compiled into binary
-
-2. Sign license JSON:                       4. On service startup:
-   {                                           contextshield.license.verify()
-     "client": "Agency_X",                       │
-     "tenant_id": "agency-x",                    ├─ Read /etc/cu/license.json
-     "expires": "2026-12-31",                    ├─ Read embedded public key
-     "tenant_limit": 5,                          ├─ Verify Ed25519 signature
-     "services": ["router", "brain",             ├─ Check expiry date
-                   "shield", "zero"],             ├─ Check tenant_limit
-     "issued_at": "2026-02-18",                  ├─ Check allowed services
-     "serial": "CU-2026-0001"                    │
-   }                                             ├─ ✅ PASS → boot normally
-                                                  └─ ❌ FAIL → exit(1)
-3. Deliver:
-   - Docker Compose file
-   - license.json (signed)
-   - license.json.sig (Ed25519 signature)
-```
-
-### 2.2 License Model
-
-```python
-# cu/shield/licensing/models.py
-from pydantic import BaseModel, Field
-from datetime import date
-
-class LicensePayload(BaseModel):
-    """License file schema (JSON, signed with Ed25519)."""
-
-    client: str = Field(description="Client company name")
-    tenant_id: str = Field(description="Tenant identifier in ContextUnity")
-    serial: str = Field(description="License serial number (CU-YYYY-NNNN)")
-    issued_at: date = Field(description="Issue date")
-    expires: date = Field(description="Expiration date")
-    tenant_limit: int = Field(default=1, description="Max tenants allowed")
-    services: list[str] = Field(
-        default_factory=lambda: ["router", "brain"],
-        description="Allowed services: router, brain, shield, zero, worker, workshop",
-    )
-    features: dict[str, bool] = Field(
-        default_factory=dict,
-        description="Feature flags: pii_masking, voice_mode, analytics, etc.",
-    )
-```
-
-### 2.3 License Verification (Compiled into Binary)
-
-```python
-# cu/shield/licensing/verifier.py
-"""License verifier — compiled into .so via Nuitka.
-
-The PUBLIC_KEY is hardcoded here. The private key NEVER touches this file.
-After Nuitka compilation, extracting or modifying the public key
-requires reverse-engineering C-compiled machine code.
-"""
-import sys
-import json
-import logging
-from datetime import date
-from pathlib import Path
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from cryptography.hazmat.primitives.serialization import load_pem_public_key
-
-logger = logging.getLogger(__name__)
-
-# Public key embedded at build time (replaced by CI/CD or build script)
-_PUBLIC_KEY_PEM = b"""-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEA... (Ed25519 public key — injected during build)
------END PUBLIC KEY-----"""
-
-_LICENSE_DIR = Path("/etc/contextunity/")
-_LICENSE_FILE = _LICENSE_DIR / "license.json"
-_SIGNATURE_FILE = _LICENSE_DIR / "license.json.sig"
-
-
-def verify_license() -> dict:
-    """Verify license on service startup. Returns license payload or exit(1)."""
-
-    if not _LICENSE_FILE.exists():
-        logger.critical("LICENSE MISSING: %s not found. Exiting.", _LICENSE_FILE)
-        sys.exit(1)
-
-    if not _SIGNATURE_FILE.exists():
-        logger.critical("SIGNATURE MISSING: %s not found. Exiting.", _SIGNATURE_FILE)
-        sys.exit(1)
-
-    # Load license data
-    license_bytes = _LICENSE_FILE.read_bytes()
-    signature = _SIGNATURE_FILE.read_bytes()
-
-    # Verify Ed25519 signature
-    try:
-        public_key: Ed25519PublicKey = load_pem_public_key(_PUBLIC_KEY_PEM)
-        public_key.verify(signature, license_bytes)
-    except Exception:
-        logger.critical("LICENSE INVALID: cryptographic signature verification failed. Exiting.")
-        sys.exit(1)
-
-    # Parse and validate
-    license_data = json.loads(license_bytes)
-
-    # Check expiration
-    expires = date.fromisoformat(license_data["expires"])
-    if date.today() > expires:
-        logger.critical("LICENSE EXPIRED on %s. Contact support. Exiting.", expires)
-        sys.exit(1)
-
-    logger.info(
-        "License verified: client=%s serial=%s expires=%s services=%s",
-        license_data["client"],
-        license_data["serial"],
-        license_data["expires"],
-        license_data["services"],
-    )
-    return license_data
-```
-
-### 2.4 License CLI Tool (Private — Your Machine Only)
-
-```python
-# scripts/license_tool.py (NEVER shipped to clients)
-"""License generation tool — runs on YOUR machine only.
-
-Usage:
-    python scripts/license_tool.py generate \
-        --client "Agency X" \
-        --tenant-id "agency-x" \
-        --expires 2026-12-31 \
-        --tenant-limit 5 \
-        --services router,brain,shield,zero \
-        --private-key /path/to/ed25519_private.pem \
-        --output ./licenses/agency-x/
-
-    python scripts/license_tool.py verify \
-        --license ./licenses/agency-x/license.json \
-        --public-key ./keys/ed25519_public.pem
-"""
-```
-
-### 2.5 Integration Points
-
-```python
-# In each closed-source service startup:
-
-# cu/shield/__main__.py
-from contextunity.shield.licensing.verifier import verify_license
-
-def main():
-    license_data = verify_license()  # exit(1) if invalid
-
-    # Check this service is licensed
-    if "shield" not in license_data.get("services", []):
-        logger.critical("ContextShield not included in license. Exiting.")
-        sys.exit(1)
-
-    # Normal startup...
-    serve()
-```
-
-### 2.6 Files to Create
-
-| File | Location | Description |
-|------|----------|-------------|
-| `licensing/__init__.py` | contextshield | Exports |
-| `licensing/models.py` | contextshield | LicensePayload Pydantic model |
-| `licensing/verifier.py` | contextshield | License verification (compiled) |
-| `licensing/constants.py` | contextshield | Feature flag constants |
-| `scripts/license_tool.py` | repo root (NEVER shipped) | License generation CLI |
-| `tests/test_licensing.py` | contextshield | Verification tests |
-
----
-
-## 3. Technical Security Audit (Pentest Strategy)
-
-### 3.1 Scope for AppSec Engagement ($1,500–$3,000)
-
-**Target**: Hire a senior AppSec engineer (Python/gRPC experience) for a focused technical pentest.
-
-### 3.2 Attack Vectors to Test
-
-| # | Attack Vector | Target Service | ТЗ (Terms of Reference) |
-|---|--------------|---------------|------------------------|
-| 1 | **Prompt Injection → Code Execution** | Router → Worker | "Craft a prompt that bypasses ContextShield guard and executes arbitrary shell commands in the Worker sandbox" |
-| 2 | **Memory Dump (RAM)** | Zero | "During an active `destroy_session()`, dump RAM and search for ephemeral AES-256 keys or plaintext PII" |
-| 3 | **Token Forgery** | Shield | "Forge a valid ContextToken without the private key. Attempt replay attacks with expired tokens" |
-| 4 | **gRPC Interception** | All services | "Intercept gRPC traffic between Router↔Brain. Attempt MITM with self-signed certs" |
-| 5 | **Tenant Isolation Bypass** | Brain, Shield | "As tenant A, attempt to access tenant B's knowledge nodes, secrets, or agent traces" |
-| 6 | **License Bypass** | Shield (binary) | "Given the compiled .so binary, attempt to bypass license verification or extract the public key" |
-| 7 | **PII Leakage** | Zero, Router | "Send data through the PII masking pipeline and verify no PII appears in logs, traces, or error messages" |
-
-### 3.3 Deliverables from Pentest
-
-1. **Pentest Report** (Executive Summary) — PDF, suitable for CTO-level sharing
-2. **Vulnerability List** — Severity-rated (Critical/High/Medium/Low/Info)
-3. **Remediation Recommendations** — Specific code-level fixes
-4. **Retest Confirmation** — After fixes, verify vulnerabilities are closed
-
-### 3.4 Pre-Pentest Preparation
-
-- [ ] Set up isolated test cluster (separate from production)
-- [ ] Create test tenant with sample data (no real PII)
-- [ ] Provide auditor with:
-  - Architecture diagram (service mesh topology)
-  - gRPC proto files (public interface)
-  - Test credentials and access
-  - Docker Compose for local environment setup
-- [ ] Sign NDA with auditor
-
-### 3.5 Post-Pentest Actions
-
-- [ ] Fix all Critical and High vulnerabilities
-- [ ] Document fixes in `docs/security/pentest-remediation.md`
-- [ ] Re-run pentest on fixed issues
-- [ ] Store final report in secure location (NOT in git)
-- [ ] Create "Security" page for marketing (summary, not full report)
-
----
-
-## 4. Implementation Roadmap
-
-### Phase 1: License Infrastructure (3–4 days)
-
-- [ ] 1.1 Create `LicensePayload` Pydantic model in Shield
-- [ ] 1.2 Implement `verify_license()` in Shield
-- [ ] 1.3 Create `scripts/license_tool.py` (generation CLI)
-- [ ] 1.4 Generate Ed25519 keypair (store private on USB/KMS)
-- [ ] 1.5 Wire license verification into Shield startup
-- [ ] 1.6 Wire license verification into Zero startup
-- [ ] 1.7 Wire license verification into Workshop startup
-- [ ] 1.8 Tests: valid license, expired, forged, missing, wrong services
-- Depends on: `shield/high_secrets_vault_and_encryption.md` § Ed25519
-
-### Phase 2: AOT Compilation Pipeline (2–3 days)
-
-- [ ] 2.1 Install Nuitka, test compilation of contextshield
-- [ ] 2.2 Resolve Nuitka compatibility issues (Pydantic, gRPC, asyncio)
-- [ ] 2.3 Create `infrastructure/nuitka/compile.sh`
-- [ ] 2.4 Create binary Dockerfiles
-- [ ] 2.5 Create GitHub Actions workflow for binary builds
-- [ ] 2.6 Verify: compiled binary passes all existing tests
-- [ ] 2.7 Verify: license check works in compiled binary
-- Depends on: Phase 1
-
-### Phase 3: Security Audit Preparation (1–2 days)
-
-- [ ] 3.1 Prepare isolated test cluster
-- [ ] 3.2 Write attack-vector TORs (Terms of Reference)
-- [ ] 3.3 Find AppSec engineer (HackerOne, Upwork)
-- [ ] 3.4 NDA + engagement
-- Depends on: Phase 2, deployed cluster
-
-### Phase 4: Pentest Execution & Remediation (1–2 weeks)
-
-- [ ] 4.1 Pentest execution (auditor)
-- [ ] 4.2 Receive report
-- [ ] 4.3 Fix vulnerabilities
-- [ ] 4.4 Retest
-- [ ] 4.5 Archive final report
-- Depends on: Phase 3
-
----
-
-## Risks & Mitigations
-
-| Risk | Probability | Impact | Mitigation |
-|------|------------|--------|------------|
-| Nuitka fails on complex Pydantic models | Medium | High | Test early; fallback to Cython for specific modules |
-| gRPC stubs incompatible with Nuitka | Low | Critical | Compiled modules import protobuf stubs from non-compiled contextcore |
-| License bypass via Python import hook | Low | Medium | Compiled code doesn't expose standard import paths |
-| Pentest reveals critical vulnerability | High | Critical | Budget time for fixes before first B2B sale |
-| Master key for license signing gets lost | Low | Critical | Backup on encrypted USB + cloud KMS escrow |
-
-## Not in Scope
-
-- ❌ SaaS license server (phone-home validation) — too much infra for current stage
-- ❌ Hardware dongles — outdated for cloud-native deployment
-- ❌ Obfuscation without compilation — easily reversed, false sense of security
-- ❌ SOC2 / ISO27001 formal compliance — $30k+, paper exercise, not needed yet
-
-
-# ==========================================================================
-# FILE: docs/plans/_platform/high_postgres_production_hardening.md
-# ==========================================================================
-
-# PostgreSQL Production Hardening & Disaster Recovery
-
-> **Status:** PLANNED
-> **Priority:** HIGH (before production traffic)
-> **Target:** `cu-data` container (8 vCPU, 8GB RAM)
-
-## 1. Performance Tuning (8GB RAM Profile)
-
-Optimize `postgresql.conf` for the specific workload (heavy reads, vector search, moderate writes).
-
-### Memory Settings
-- **`shared_buffers`**: `2GB` (25% of RAM). Dedicated memory for caching data blocks.
-- **`effective_cache_size`**: `6GB` (75% of RAM). Hint to query planner about OS file cache availability.
-- **`work_mem`**: `64MB`. Memory per operation (sort/hash). Higher prevents disk spilling for complex vector queries.
-- **`maintenance_work_mem`**: `512MB`. Speeds up index creation (critical for `hnsw` build) and vacuuming.
-
-### Checkpoint & WAL
-- **`wal_level`**: `replica` (Required for PITR/Archiving).
-- **`max_wal_size`**: `4GB`. Larger WAL prevents frequent checkpoints during bulk ingestion (Harvester).
-- **`min_wal_size`**: `1GB`.
-- **`checkpoint_timeout`**: `15min`. Reduce I/O spikes by spreading out disk writes.
-
-### Parallel Queries
-- **`max_parallel_workers_per_gather`**: `4`. Leverage 8 vCPU for faster vector scans.
-- **`max_worker_processes`**: `8`.
-
-## 2. Disaster Recovery: WAL Archiving (PITR)
-
-Implement **Point-in-Time Recovery** to restore the database to *any second* in the past. This protects against accidental deletions (human error) or corruption.
-
-### Tool Selection: `pgbackrest`
-Industry standard. Efficient, reliable, supports S3/MinIO/Local.
-
-### Architecture
-```mermaid
-graph LR
-    PG[Postgres Primary] -->|Stream WAL continuously| Repo[Backup Repository]
-    Repo -->|Daily Full Backup| S3[Cloud/NAS Storage]
-
-    subgraph "Recovery"
-        S3 -->|Restore Backup| NewPG[New Instance]
-        Repo -->|Replay WALs| NewPG
-    end
-```
-
-### Implementation Steps
-1.  **Install `pgbackrest`** on `cu-data`.
-2.  **Configure S3/MinIO Bucket** (e.g., Cloudflare R2 - cheaper, AWS S3 compatible).
-3.  **Configure `pgbackrest.conf`**:
-    ```ini
-    [global]
-    repo1-type=s3
-    repo1-path=/pgbackrest
-    repo1-s3-endpoint=...
-    repo1-s3-bucket=contextunity-backups
-    repo1-s3-key=...
-    repo1-s3-region=auto
-    repo1-retention-full=14 # Keep 2 weeks of full backups
-
-    [contextunity_stanza]
-    pg1-path=/var/lib/postgresql/16/main
-    ```
-4.  **Enable Archiving in Postgres**:
-    ```ini
-    archive_mode = on
-    archive_command = 'pgbackrest --stanza=contextunity_stanza archive-push %p'
-    ```
-5.  **Schedule Backups (Cron)**:
-    - **Full Backup:** Weekly (Sunday 03:00)
-    - **Differential Backup:** Daily (03:00)
-    - **Internal Backup:** Every 6 hours (?)
-
-## 3. Logical Backups (`pg_dump`)
-
-Defense-in-depth. WAL is binary and version-specific. Logical dumps are SQL scripts — portable across major versions and architectures.
-
-### Strategy
-1.  **Daily Cron Job:** Run `pg_dumpall --clean --if-exists | gzip > /backups/dump_$(date).sql.gz`.
-2.  **Rotation:** Keep last 7 days locally.
-3.  **Offsite:** Upload to a *different* S3 bucket than pgbackrest (isolate failure domains).
-
-## 4. Monitoring & Alerting
-
-Know before it fails.
-
-### Metrics (via `postgres_exporter`)
-- **WAL production rate:** Alert on sudden spikes (bulk delete loop?).
-- **Replication Lag:** (If we add replica later).
-- **Disk Usage:** Critical alert at 80%.
-- **Connection Count:** Alert if approaching `max_connections`.
-- **Deadlocks:** Alert on > 0 per minute.
-
-### Health Checks
-- `pg_isready` check every 10s.
-- **Backup Freshness Check:** Alert if last successful `pgbackrest` backup > 25 hours ago.
-
-## 5. Execution Plan
-
-1.  **Phase 1 (Day 1):** Apply `postgresql.conf` tuning via Ansible.
-2.  **Phase 2 (Day 2):** Set up `pg_dump` cron job + generic S3 upload script.
-3.  **Phase 3 (Week 2):** Deploy `pgbackrest` and configure WAL archiving to R2. Verify RESTORE procedure (drills).
-
-
-# ==========================================================================
-# FILE: docs/plans/_platform/high_service_mesh_tailscale.md
-# ==========================================================================
-
-# ContextUnity Service Mesh & Discovery Architecture
-
-> Created: 2026-02-16
-> Updated: 2026-04-02
-> Status: Active Architecture
-> Location: `plans/_platform/`
-
-## Problem
-
-Initially, each ContextUnity service discovered others through **hardcoded env vars**:
-
-```
-# cu-router .env
-CU_BRAIN_GRPC_URL=192.168.77.123:50051
-CU_SHIELD_GRPC_HOST=192.168.77.122:50054
-CU_ZERO_GRPC_HOST=192.168.77.127:50053  ← forgotten env → PII is broken
-```
-
-**Consequences of the old approach:**
-- When adding a service → update env for all dependents → restart
-- Forgot an env var → service silently degrades (e.g. PII masking)
-- IP changed → manual edits in inventory + redeploy
-- No health checks — a service can crash, and dependents won't know
-
-## Current Topology & Resolution
-
-ContextUnity relies on 7+ LXC containers hosting 8+ services. To solve the discovery problem without adding heavy overhead (like Consul, Linkerd, or Envoy), the platform adopted a **Hybrid Redis + Tailscale** mesh.
-
-### 1. Tailscale & MagicDNS (Network Layer)
-
-**Zero-config mesh VPN with auto-DNS.**
-
-- Each LXC gets a Tailscale identity → `cu-brain.tailnet-xxxx.ts.net`
-- MagicDNS provides automatic DNS for all machines in the tailnet.
-- ACLs provide network-level security (e.g., `cu-router` can see `cu-brain`, but not `cu-data`).
-- WireGuard encryption encrypts all cross-node gRPC traffic out of the box, fulfilling requirements without the complexity of managing an internal CA infrastructure exclusively for service-to-service links.
-
-**Benefit**: Zero infra overhead, encryption by default, multi-site ready.
-
-### 2. Redis-based Service Registry (Application Layer)
-
-While Tailscale provides the network routing and DNS, Redis (already present for Temporal and task queues on `cu-infra`) serves as the active service directory.
-
-```python
-# Services announce their presence on startup:
-redis.hset("cu:services:grpc", "brain", "cu-brain:50051")
-redis.hset("cu:services:http", "view", "cu-view:8300")
-```
-
-The core SDK (`contextunity.core.sdk.service_locator`) dynamically queries Redis on cache misses to route RPC calls to the correct internal Tailscale hostname or fallback IP.
-
-**Benefit**: Leverages existing infrastructure, eliminates massive config files, and works natively with the Python SDKs. 
-
----
-
-## Architecture Summary
-
-| Aspect | Solution |
-|--------|----------|
-| Transport Encryption | Tailscale (WireGuard) + optional gRPC TLS |
-| Name Resolution | Tailscale MagicDNS (`cu-service_name`) |
-| Service Catalog & Porting | Redis Hash (`cu:services:*`) |
-| Access Control (Network) | Tailscale ACLs |
-| Access Control (App) | ContextUnit Protocol (Tokens) & contextunity.shield |
-
-## Deprecated Alternatives
-
-- ❌ **Consul (HashiCorp)**: Industry standard, but "Java-like" operational complexity for a small, dense 8-service LXC cluster makes it overkill.
-- ❌ **Envoy/Linkerd Sidecars**: Extreme overkill for LXC containers; designed for Kubernetes churn.
-- ❌ **DNS-SD (CoreDNS)**: Good fallback, but requires manual configuration of zone files via Ansible, contrary to the dynamic nature we want.
-
-## Next Steps
-
-1. Completely eliminate `CU_BRAIN_GRPC_URL`, `CU_SHIELD_GRPC_HOST`, etc. from Ansible `.env.j2` templates.
-2. Standardize all `contextunity.core` SDK outbound calls to resolve hosts purely via the Redis locator backed by Tailscale DNS names.
-
-
-# ==========================================================================
-# FILE: docs/plans/_platform/high_systemd_deployment_architecture.md
-# ==========================================================================
-
-# Systemd Deployment Architecture & Configuration Specification
-
-> **Status**: ACTIVE PLAN
-> **Priority**: HIGH
-> **Created**: 2026-04-13 (Consolidated from multiple legacy infrastructure plans)
-> **Scope**: All Backend Services (Router, Brain, Worker, View, Shield)
-
----
-
-## 1. Problem Statement
-
-Historically, deploying ContextUnity involved convoluted setups utilizing either `.env` files placed alongside source code or Docker/LXC containers with ambiguous lifecycles.
-*   **Security Risks**: `.env` files in application directories are susceptible to LFI (Local File Inclusion) or accidental Git commits. They lack structure and type safety.
-*   **Lifecycle Issues**: Abrupt process termination drops active gRPC connections or incomplete temporal tasks.
-*   **Target Architecture**: We enforce a **100% native systemd** deployment managed idempotently via **Ansible**. Containers are deprecated for service execution.
-
-This document unifies the standards for deployment idempotency, the 3-tier secret/configuration architecture, and service graceful shutdown mechanisms.
-
----
-
-## 2. The 3-Tier Configuration Architecture
-
-ContextUnity strictly enforces the following hierarchy to decouple secrets from unclassified environment data.
-
-```
-┌─────────────────────────────────────────────┐
-│  Tier 1: systemd-creds (encrypted on disk)  │
-│  Only absolute secrets. Read via            │
-│  _read_credential() from contextunity.core.           │
-│                                             │
-│  • SHIELD_MASTER_KEY, SHIELD_ENCRYPTION_KEY │
-│  • CU_PROJECT_SECRET, REDIS_SECRET_KEY      │
-│  • DJANGO_SECRET_KEY, LANGFUSE_SECRET_KEY   │
-└─────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────┐
-│  Tier 2: YAML Configuration (/etc/contextunity)│
-│  Loaded via _read_service_config().          │
-│                                             │
-│  • gRPC endpoints, TLS certificates         │
-│  • Log levels, telemetry endpoints          │
-└─────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────┐
-│  Tier 3: .env (development fallback)        │
-│  Default for local dev workflows only.      │
-└─────────────────────────────────────────────┘
-```
-
-**Priority order**: systemd-creds > YAML > .env > defaults
-
-### 2.1 Systemd-creds Implementation (✅ COMPLETE)
-Secrets are placed at `/etc/credstore.encrypted/{svc}_{credential_name}` by Ansible via vault decryption, injected using systemd's `LoadCredentialEncrypted=`. The application physical user cannot read these files; systemd loads them briefly in memory.
-
-### 2.2 YAML Service Configuration (📋 PLANNED)
-Configs are structured YAML (e.g., `/etc/contextunity/router.yml`) natively supporting nesting, comments, and typed values.
-Implementation involves adding `_read_service_config()` logic in `contextunity.core.config` leveraging `yaml.safe_load`.
-
-*Note: This formally deprecates the usage of systemd `EnvironmentFile=` with root-only `.env` files in production, resolving structural limitations.*
-
----
-
-## 3. Idempotent Ansible Orchestration
-
-The Ansible deployment uses a thin-client philosophy. To maintain sanity:
-1. **Host Prep**: Standard dependencies (`uv`, Git).
-2. **Standardized Units**: Daemons (Router, Brain) maintain identical template configurations.
-3. **Execution Nodes (Worker)**: `contextunity.worker` uses generic templates focusing strictly on initializing the `temporalio` worker payload (`WorkingDirectory=/opt/contextunity/services/worker` and `ExecStart=uv run python -m contextunity.worker`).
-4. **Zero-Downtime Reload**: Fast-path deployment playbooks rely on `uv sync --frozen` to safely lock states without structural container rebuilds.
-
----
-
-## 4. Native Graceful Shutdown & Health
-
-`systemd` intrinsically monitors process aliveness, negating the need for orchestrated liveness probes. However, we must intercept `systemctl stop` (`SIGTERM`) gracefully.
-
-### 4.1 gRPC Interception (Router, Brain, Shield)
-Python processes must wire `SIGTERM` handlers to stop the gRPC server smoothly:
-```python
-# contextunity.core/health.py
-async def serve_with_graceful_shutdown(server: grpc.aio.Server, grace_period_seconds: int = 15):
-    await server.start()
-    async def _shutdown():
-        await server.stop(grace=grace_period_seconds)
-    asyncio.get_event_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(_shutdown()))
-    await server.wait_for_termination()
-```
-
-### 4.2 Temporal Worker Draining
-`contextunity.worker` triggers its internal cancellation token to finalize active workflow/activity boundaries before shutting down.
-
-### 4.3 Systemd Integration
-Unit files must allow the python grace period to clear:
-```ini
-[Service]
-# Allow up to 30 seconds for gracefully draining queries before SIGKILL
-TimeoutStopSec=30
-```
-
-
-# ==========================================================================
-# FILE: docs/plans/_platform/local_execution_mode.md
+# FILE: docs/plans/_platform/mid_local_execution_mode.md
 # ==========================================================================
 
 # ContextUnity Local Execution Mode (DuckDB + Huey)
@@ -5244,56 +6132,6 @@ os.environ["WORKER_ENGINE"] = "huey"
 os.environ["CU_BRAIN_MODE"] = "local"
 os.environ["EMBEDDER_TYPE"] = "local" # Sentinel for SentenceTransformers invocation 
 ```
-
-
-# ==========================================================================
-# FILE: docs/plans/_platform/mid_git_culture.md
-# ==========================================================================
-
-# Git History Review & Interaction Culture
-
-**Initiative**: Infrastructure & Operations (`_infra`)
-**Priority**: Mid  
-**Status**: 📋 Planning  
-
-## 1. Context & Goal
-The ContextUnity `main` branch has accumulated unstructured history (the "broken windows" effect). Commits often bundle unrelated changes, lack semantic meaning, or are collapsed into monolithic squashes. Given the strict architectural boundaries of ContextUnity (`ContextRouter`, `ContextBrain`, `ContextCore`), a messy Git history makes tracing bugs across gRPC boundaries and reverting failed platform updates unnecessarily risky.
-
-**Rationale & Impact (MANDATORY)**: WHY are we doing this?
-- **Impact**: This drastically reduces cognitive load when investigating systemic bugs (`git bisect` becomes actually useful). Reverts become safe, surgical operations rather than "pray it doesn't break dependencies" gambles.
-- **Rationale**: Setting automated tooling (`commitlint`) and teaching AI Agents a strict checklist eliminates human/agent error, forcing compliance with architecture over speed. This pays off immediately in technical debt reduction.
-
-## 2. Boundaries & Invariants
-- Modifies `.pre-commit-config.yaml` affecting all developers.
-- Modifies `AGENTS.md` to enforce behavior on LLMs.
-- Introduces new `.agent/skills/git_hygiene/SKILL.md` that must align with the global rule of "NEVER COMMIT WITHOUT APPROVAL".
-
-## 3. The New Culture: Core Principles
-### 1. Enforce Semantic Commits (Conventional Commits)
-Every commit must declare its intent and domain.
-**Format**: `<type>(<scope>): <description>`
-
-### 2. Atomic Commits
-One commit = one logical change. Do not bundle a CI path fix with a domain logic update.
-
-### 3. Boundary Traceability
-Changes to `packages/core` (ContextUnit protocols, gRPC schemas) must NEVER be in the same commit as a downstream refactoring in `services/router` or `projects/`. This guarantees that platform evolution is isolated from consumer adaptation.
-
-## 4. Execution Steps (Embedded ToDo)
-- [ ] **Phase 1: Pre-commit Enforcement**
-  - *Action*: Add `commitlint` (or equivalent) to `.pre-commit-config.yaml`. Provide a basic config allowing standard semantic types (`feat`, `fix`, `docs`, `chore`, `ci`).
-  - *Rationale*: Automated gating prevents any poorly named commits from entering the local git graph, completely shutting down the "I'll just squash it later" antipattern.
-- [ ] **Phase 2: Agent Protocol Updates**
-  - *Action*: Update `AGENTS.md` and create `.agent/skills/git_hygiene/SKILL.md`.
-  - *Rationale*: AI Agents write a significant portion of ContextUnity code. If they natively understand atomic grouping (e.g., separating doc updates from core patches), the PR review process accelerates massively.
-- [ ] **Phase 3: Repository Settings & Audit**
-  - *Action*: Ensure repository rules enforce linear history. Instruct the user to audit the last 50 commits for retrospective learning.
-  - *Rationale*: Ensures the server rejects anything that bypassed local hooks.
-
-## 5. User Review Required
-> [!IMPORTANT]
-> Summarize any high-risk changes or boundary crossings here.
-> Please review this plan, particularly the scope of `.pre-commit-config.yaml` changes. Shall we enforce strict conventional commits locally right now?
 
 
 # ==========================================================================
@@ -5462,141 +6300,326 @@ nano = ["sqlite-vec", "sentence-transformers", "fastmcp"]
 # ContextUnity Master Roadmap
 
 > **Status**: ACTIVE
-> **Purpose**: Global roadmap mapping all pending architectural plans by execution phases.
-> **Last Updated**: 2026-04-14
-> **Current Focus**: Router Graph Compiler + Brain Flat Memory + Worker prerequisites
-> **Phase 1A Progress**: Compiler Phase 1 core executors done (llm, federated, platform). Dead graphs cleaned (analytics, self_healing, tool_executor). `custom/` → `compiler/` rename done.
+> **Purpose**: Global roadmap mapping all architectural plans by execution phases.
+> **Last Updated**: 2026-04-28
+> **Current Focus**: Brain Flat Memory + Commerce Worker Integration + Router Tool Binding Cleanup
+> **Schema**: `contextunity/v1alpha5` — manifest tools contract complete
 
 ---
 
-## Phase 1: Router Graph Compiler (Core Bundle)
+## Phase 1: Router Graph Compiler — ✅ COMPLETE
 
-> **Branch**: `feature/router-unified-graph-architecture`
-> **Status**: IN PROGRESS
+**Branch**: `feature/manifest-tools-contract` (merged to `main`)
+**Status**: ✅ ALL 8 PHASES COMPLETE
 
-These plans are **tightly coupled** and must ship together — the compiler needs Brain RPCs for platform tools, and Brain needs the compiler's node system for memory auto-injection.
+All compiler phases delivered. Router is fully manifest-driven with 8 YAML templates, 30+ platform tools, and `make_secure_node()` wrapping every compiled node.
 
-### 1A: Graph Compiler Phases 1–3
+### Deliverables
 
-Build the declarative compiler that turns YAML manifests into LangGraph `StateGraph` objects. Security items from the [absorbed Security Mitigation plan](./router/done/high_security_mitigation.md) are tracked as per-phase DoD gates **inside** the compiler spec.
+| Phase | Description | Status |
+|:------|:------------|:-------|
+| Phase 1 | Core Node Executors (llm, federated, platform) | ✅ |
+| Phase 2 | PlatformToolRegistry (30+ Brain/Shield/Zero/Worker/Router tools) | ✅ |
+| Phase 3 | Config + State Routing | ✅ |
+| Phase 4 | Template System (8 YAML templates) | ✅ |
+| Phase 5-5e | Internal Graph Migration (RAG + SQL → retrieval_augmented, RLM, content tools) | ✅ |
+| Phase 6 | Unified retrieval_augmented template | ✅ |
+| Phase 7 | Documentation | ✅ |
+| Phase 8 | Multi-Graph Manifest v1alpha5 | ✅ |
+| Manifest Tools Contract | Inline graph source, namespaced tool_binding, unified tool_result events | ✅ |
 
-- [`router/high_unified_graph_architecture.md`](./router/high_unified_graph_architecture.md) — Master coordination, governing principles, decision matrix
-- [`router/high_graph_compiler.md`](./router/high_graph_compiler.md) — **Core spec** — node types, `PlatformToolRegistry`, config hierarchy, templates, security DoD (Phases 1–6)
+### Related Plans
 
-### 1B: Brain Flat Memory — Phases A–B
+- [`router/high_unified_graph_architecture.md`](./router/high_unified_graph_architecture.md) — Master coordination, 8-phase plan
+- [`router/high_graph_compiler.md`](./router/done/high_graph_compiler.md) — Core spec (COMPLETE)
+- [`router/high_manifest_tools_contract.md`](./router/high_manifest_tools_contract.md) — Tool contract (COMPLETE)
+
+---
+
+## Phase 2: Brain Flat Memory Architecture — 🚧 IN PROGRESS
+
+**Status**: Phase A (blackboard infrastructure) partially complete; Phases B-G remaining
+**Blast Radius**: High (Brain, Router, Worker, Core)
+**Priority**: HIGH
 
 Blackboard records and experience memory that the Graph Compiler's `PlatformToolRegistry` depends on (`brain_blackboard_*`, `brain_experience_*` tools). Q-value credit assignment for agent learning.
 
-- [`brain/high_flat_memory_architecture.md`](./brain/high_flat_memory_architecture.md) — Blackboard, Q-values, episodic/semantic/procedural/working memory
+### Current State
 
-### 1C: Worker Prerequisites
+- **Phase A.1**: ✅ `blackboard_records` UNLOGGED table + ltree scope_path + TTL index created
+- **Phase A.2**: ✅ `WriteBlackboard` / `ReadBlackboard` gRPC RPCs implemented
+- **Phase A.3**: ✅ `blackboard_records` added to RLS policies
+- **Phase A.4-A.6**: ⭕ TTL expiration + tool registration + tests remaining
 
-The Worker services needed for Flat Memory TTL pruning, synthesis workflows, and `worker_execute_code` sandbox:
+### Full Plan
+
+- [`brain/high_flat_memory_architecture.md`](./brain/high_flat_memory_architecture.md) — Full architecture
+  - Phase A: Blackboard infrastructure ✅ (A.1-A.3 done, A.4-A.6 remaining)
+  - Phase B: Experience memory & Q-values ⭕ (B.1-B.12)
+  - Phase C: Compiler memory integration ⭕ (C.1-C.9)
+  - Phase D: Synthesis workflow ("Sleep") ⭕ (D.1-D.12)
+  - Phase E: Spatial query optimization ⭕ (E.1-E.7)
+  - Phase F: Context Seeds ⭕ (F.1-F.4) — Deferred
+  - Phase G: ContextView admin UI ⭕ (G.1-G.5)
+  - Phase H: Field-level encryption (Shield) ⭕ (H.1-H.11)
+
+### Related Plans
+
+- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Phase 1-3 implementation details (Letta/Mem0/Hindsight patterns)
+- [`brain/duckdb_analytical_engine.md`](./brain/duckdb_analytical_engine.md) — OLAP layer for cold memory analytics
+
+---
+
+## Phase 3: Worker & Sandboxes — 🚧 IN PROGRESS
+
+**Priority**: HIGH
+**Status**: Sandbox architecture defined; implementation pending
 
 - [`worker/high_worker_sandboxes.md`](./worker/high_worker_sandboxes.md) — `ExecuteCode` sandbox (nsjail/bubblewrap) for safe code execution
 - [`worker/high_project_migration_overlay.md`](./worker/high_project_migration_overlay.md) — Cross-version migration tooling
 
-### 1D: Extension Migration (Blocked by Compiler Phase 4)
+### Done
 
-> ⚠️ **Dependency**: Domain graphs (`commerce/`, `news_engine/`, `rag_retrieval/`, `sql_analytics/`) currently live inside Router at `cortex/graphs/`. They **cannot be removed** until the compiler's template system (Phase 4) can load and compile their manifest equivalents. The extension plans describe the full migration path.
-
-- [`_extensions/commerce/high_manifest_integration.md`](./_extensions/commerce/high_manifest_integration.md) — Commerce graphs → manifest templates
-- [`_extensions/news_engine/high_manifest_integration.md`](./_extensions/news_engine/high_manifest_integration.md) — News Engine graphs → manifest templates
-
-### Implementation Order (within Phase 1)
-
-```
-1. ✅ Compiler Phase 1 (Core Node Executors)    ←── DONE: llm, federated, platform executors
-   + ✅ Brain Phase A (Blackboard + RPCs)        ←── DONE: WriteBlackboard, ReadBlackboard, RLS
-   ↓
-2. Compiler Phase 2 (PlatformToolRegistry)      ←── registers Brain/Shield/Zero/Worker tools
-   + Brain Phase B (Experience Memory)           ←── brain_experience_query/record
-   ↓
-3. Compiler Phase 3 (Config + State Routing)
-   + Brain Phase C (Compiler Memory Injection)   ←── pipeline: memory: true
-   ↓
-4. Compiler Phase 4 (Template System)            ←── UNLOCK: extension manifest migration
-   + Extension Manifest Migration                ←── commerce + news → YAML templates
-   + DELETE cortex/graphs/{commerce,news_engine}  ←── Router no longer owns domain graphs
-   ↓
-5. Compiler Phase 5 (Internal Graph Migration)   ←── rag_retrieval + sql_analytics → templates
-   + DELETE cortex/graphs/{rag_retrieval,sql_analytics}
-```
+- [`worker/done/implementation.md`](./worker/done/implementation.md) — Core worker implementation ✅
 
 ---
 
-## Phase 2: Core Platform & Infrastructure Hardening
+## Phase 4: Commerce Extension — 🚧 PHASES 1-3 COMPLETE, PHASE 4 REMAINING
 
-**Focus**: Deployment stability, testing, configuration pipelines. Can proceed in parallel with Phase 1 where independent.
+**Status**: Phases 1–3 ✅ COMPLETE; Phase 4 (Worker integration) remaining
+**Priority**: HIGH
 
-- [`_platform/high_deployment_orchestration.md`](./_platform/high_deployment_orchestration.md)
+### Completed Work
+
+- **Phase 1**: Multi-Graph Manifest Migration ✅
+- **Phase 2**: Commerce Federated Tool Handlers ✅
+- **Phase 3**: Cleanup commerce package (removed `contextunity-router`, `langgraph`, `langchain`) ✅
+- **News Engine**: Removed from monorepo (Option B), content tools wired as platform tools ✅
+
+### Related Plans
+
+- [`_extensions/commerce/high_manifest_integration.md`](./_extensions/commerce/high_manifest_integration.md) — Phase 4 remaining: Worker workflows via manifest
+- [`extensions/high_commerce_analytics_engine.md`](./extensions/high_commerce_analytics_engine.md) — Parquet archival, backup strategy, data migration (IN PROGRESS)
+- [`extensions/high_harvester_connector_architecture.md`](./extensions/high_harvester_connector_architecture.md) — Architectural separation (PLANNING)
+- [`_extensions/commerce/price_list_manager.md`](./_extensions/commerce/price_list_manager.md) — Price list management
+- [`_extensions/commerce/product_creation_graph.md`](./_extensions/commerce/product_creation_graph.md) — Product creation workflow
+- [`_extensions/commerce/lexicon-content-generation.md`](./_extensions/commerce/lexicon-content-generation.md) — Content generation
+- [`_extensions/commerce/high_wiki_taxonomy_pim_crosslinks.md`](./_extensions/commerce/high_wiki_taxonomy_pim_crosslinks.md) — Taxonomy crosslinks
+
+---
+
+## Phase 5: Router Tool Binding + Auth Contract — 🚧 IMPLEMENTED, VERIFICATION PENDING
+
+**Status**: Code implemented; tests passing (485 passed)
+**Priority**: CRITICAL
+
+- Router clean graph contract refactor complete
+- Platform tool attenuation restored
+- HMAC (open-source) vs Ed25519 (enterprise) token flows separated
+- `RegisterManifest` scoped auth restored
+
+### Remaining
+
+- View dashboard auth route test requires Django settings in shell
+- Final verification and cleanup
+
+---
+
+## Phase 6: Core Platform & Infrastructure Hardening
+
+**Focus**: Deployment stability, testing, configuration pipelines. Can proceed in parallel.
+
+### Planned
+
 - [`_platform/high_systemd_deployment_architecture.md`](./_platform/high_systemd_deployment_architecture.md) — Unified 3-Tier Configuration, Idempotent Deploys
-- [`_platform/mid_git_culture.md`](./_platform/mid_git_culture.md)
-- [`_platform/high_ecosystem_integration_tests.md`](./_platform/high_ecosystem_integration_tests.md)
-- [`_platform/high_service_mesh_tailscale.md`](./_platform/high_service_mesh_tailscale.md)
+- [`_platform/mid_git_culture.md`](./_platform/mid_git_culture.md) — Git culture & conventions
+- [`_platform/mid_ecosystem_integration_tests.md`](./_platform/mid_ecosystem_integration_tests.md) — Integration test suite
+- [`_platform/high_service_mesh_tailscale.md`](./_platform/high_service_mesh_tailscale.md) — Service mesh with Tailscale
+- [`_platform/high_gdpr_compliance_hardening.md`](./_platform/high_gdpr_compliance_hardening.md) — GDPR compliance
+
+### Completed
+
+- [`_platform/done/access_authorization_unification.plan.md`](./_platform/done/access_authorization_unification.plan.md) ✅
+- [`_platform/done/audit_contextunit_conformance.md`](./_platform/done/audit_contextunit_conformance.md) ✅
+- [`_platform/done/high_manifest_federated_execution.md`](./_platform/done/high_manifest_federated_execution.md) ✅
+- [`_platform/done/high_public_upstream_sync.md`](./_platform/done/high_public_upstream_sync.md) ✅
+- [`_platform/done/high_strix_security_report.md`](./_platform/done/high_strix_security_report.md) ✅
+- [`_platform/done/medium_mtls_grpc.md`](./_platform/done/medium_mtls_grpc.md) ✅
+- [`_platform/done/mid_grpc_ci_automation.md`](./_platform/done/mid_grpc_ci_automation.md) ✅
+- [`_platform/done/security_asymmetric_isolation.plan.md`](./_platform/done/security_asymmetric_isolation.plan.md) ✅
+- [`_platform/done/token-enforcement-plan.md`](./_platform/done/token-enforcement-plan.md) ✅
+- [`_platform/done/unified_project_manifest.md`](./_platform/done/unified_project_manifest.md) ✅
 
 ---
 
-## Phase 3: Independent Enhancement Tracks
+## Phase 7: Independent Enhancement Tracks
 
-Can be executed in parallel or after Phase 1 — no blocking dependencies.
+Can be executed in parallel — no blocking dependencies.
 
-### 3A: Router Enhancements (Independent)
+### Router Enhancements (Independent)
 
 - [`router/high_drop_langchain.md`](./router/high_drop_langchain.md) — Remove langchain-core, keep langgraph. **No blocking dependencies** — can ship anytime.
+- [`router/high_search_data_source.md`](./router/high_search_data_source.md) — Search as a data source
+- [`router/high_security_hardening.md`](./router/high_security_hardening.md) — Router security hardening
+- [`router/high_tool_binding_auth_contract_cleanup.md`](./router/high_tool_binding_auth_contract_cleanup.md) — Auth contract cleanup
 
-### 3B: Brain Enhancements
+### Brain Enhancements
 
 - [`brain/duckdb_analytical_engine.md`](./brain/duckdb_analytical_engine.md) — Embedded columnar analytics via DuckDB. Offloads OLAP from hot Postgres.
-- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Implementation reference for Flat Memory phases (retained for code patterns).
+- [`brain/high_adaptive_agent_memory.md`](./brain/high_adaptive_agent_memory.md) — Implementation reference for Flat Memory phases
 
-### 3C: Service Security Hardening
+### RAG Extension
+
+- [`_extensions/rag/high_agnostic_upload_pipeline.md`](./_extensions/rag/high_agnostic_upload_pipeline.md) — Agnostic upload pipeline
+- [`_extensions/rag/high_dynamic_content_types.md`](./_extensions/rag/high_dynamic_content_types.md) — Dynamic content types
+- [`extensions/rag/high_agui_security_hardening.md`](./extensions/rag/high_agui_security_hardening.md) — AGUI security hardening
+
+---
+
+## Phase 8: Security Hardening (Shield, Zero, View)
+
+**Priority**: HIGH
+
+### Shield (All Plans)
 
 - [`shield/high_security_mitigation.md`](./shield/high_security_mitigation.md) — Core token, secret, and policy mitigations
 - [`shield/high_rust_pyo3_performance_core.md`](./shield/high_rust_pyo3_performance_core.md) — Replacing bottlenecks with Rust extensions
 - [`shield/high_secrets_vault_and_encryption.md`](./shield/high_secrets_vault_and_encryption.md) — Centralized secrets proxy
-- [`_platform/high_postgres_production_hardening.md`](./_platform/high_postgres_production_hardening.md)
-- [`view/high_view_security_mitigation.md`](./view/high_view_security_mitigation.md) — Dashboard authentication
+- [`shield/high_service_hardening.md`](./shield/high_service_hardening.md) — Shield service hardening
+- [`shield/low_future_enterprise_rpcs.md`](./shield/low_future_enterprise_rpcs.md) — Future enterprise RPCs
+- [`shield/low_on_premise_file_scanner.md`](./shield/low_on_premise_file_scanner.md) — On-premise file scanner
+
+### Shield Done
+
+- [`shield/done/core_shield_split.md`](./shield/done/core_shield_split.md) ✅
+- [`shield/done/create_project_admin_shield.md`](./shield/done/create_project_admin_shield.md) ✅
+- [`shield/done/high_enterprise_compliance_suite.md`](./shield/done/high_enterprise_compliance_suite.md) ✅
+- [`shield/done/high_enterprise_security_controls.md`](./shield/done/high_enterprise_security_controls.md) ✅
+- [`shield/done/high_kms_hsm_signing_rotation.md`](./shield/done/high_kms_hsm_signing_rotation.md) ✅
+- [`shield/done/high_rag_chatbot_security_hardening.md`](./shield/done/high_rag_chatbot_security_hardening.md) ✅
+- [`shield/done/high_rag_security_hardening.md`](./shield/done/high_rag_security_hardening.md) ✅
+- [`shield/done/high_secrets_encryption_posture.md`](./shield/done/high_secrets_encryption_posture.md) ✅
+- [`shield/done/high_secrets_vault_and_encryption.md`](./shield/done/high_secrets_vault_and_encryption.md) ✅
+- [`shield/done/high_secrets_vault_phase1_env.md`](./shield/done/high_secrets_vault_phase1_env.md) ✅
+- [`shield/done/mid_grpc_tls_implementation.md`](./shield/done/mid_grpc_tls_implementation.md) ✅
+- [`shield/done/mid_grpc_tls_security.md`](./shield/done/mid_grpc_tls_security.md) ✅
+- [`shield/done/security_mitigation_closed.md`](./shield/done/security_mitigation_closed.md) ✅
+
+### Zero (All Plans)
+
 - [`zero/high_security_mitigation.md`](./zero/high_security_mitigation.md) — Data masking and privacy
 - [`zero/high_zero_trust_egress_proxy.md`](./zero/high_zero_trust_egress_proxy.md) — Agent egress isolation
+
+### Zero Done
+
+- [`zero/done/high_pii_masking_gateway.md`](./zero/done/high_pii_masking_gateway.md) ✅
+- [`zero/done/high_privacy_proxy_persona_engine.md`](./zero/done/high_privacy_proxy_persona_engine.md) ✅
+- [`zero/done/mid_echo_framework_capabilities.md`](./zero/done/mid_echo_framework_capabilities.md) ✅
+- [`zero/done/permission_scopes_audit.md`](./zero/done/permission_scopes_audit.md) ✅
+
+### View
+
+- [`view/high_view_security_mitigation.md`](./view/high_view_security_mitigation.md) — Dashboard authentication
+- [`view/high_mcp_security_hardening.md`](./view/high_mcp_security_hardening.md) — MCP server security
+- [`view/mid_agent_profile_management.md`](./view/mid_agent_profile_management.md) — Agent profile management
+
+### View Done
+
+- [`view/done/gap2_admin_client_auth.md`](./view/done/gap2_admin_client_auth.md) ✅
+
+### Platform Security
+
+- [`_platform/high_postgres_production_hardening.md`](./_platform/high_postgres_production_hardening.md)
 - [`_platform/high_platform_security_and_licensing.md`](./_platform/high_platform_security_and_licensing.md)
+- [`_platform/high_test_suite_budget_architecture.md`](./_platform/high_test_suite_budget_architecture.md)
 
 ---
 
-## Phase 4: Deferred (Blocked by Phase 1)
+## Phase 9: Deferred (Blocked by Brain Flat Memory)
 
-These require a working compiler + Flat Memory before they can start.
+These require working Flat Memory before they can start.
 
-- [`router/high_autonomous_graph_generation.md`](./router/high_autonomous_graph_generation.md) — Self-evolving agents, Phase 7 of compiler. **Blocked by**: Compiler Phases 1–3
+- [`router/high_autonomous_graph_generation.md`](./router/high_autonomous_graph_generation.md) — Self-evolving agents. **Blocked by**: Brain Flat Memory Phase B
 - [`router/high_autonomous_model_distillation.md`](./router/high_autonomous_model_distillation.md) — Teacher-Student LoRA pipeline. **Blocked by**: Flat Memory Phase B (Q-values as training signal)
 
 ---
 
-## Phase 5: Developer Experience, View & Tooling
+## Phase 10: Developer Experience, View & Tooling
 
-- [`view/high_autonomous_control_panel.md`](./view/high_autonomous_control_panel.md)
-- [`view/high_enterprise_analytics_platform.md`](./view/high_enterprise_analytics_platform.md)
-- [`view/mid_agent_profile_management.md`](./view/mid_agent_profile_management.md)
-- [`workshop/high_contextdocs_mcp_server.md`](./workshop/high_contextdocs_mcp_server.md)
-- [`workshop/high_pipeline_factory_and_compiler.md`](./workshop/high_pipeline_factory_and_compiler.md)
-- [`workshop/high_project_registration_and_sync.md`](./workshop/high_project_registration_and_sync.md)
-- [`workshop/high_rag_settings_evaluation_framework.md`](./workshop/high_rag_settings_evaluation_framework.md)
-- [`_platform/high_graceful_degradation.md`](./_platform/high_graceful_degradation.md) — Local Supervisor, SQLite-vec, Nano mode
+### View & Dashboard
+
+- [`view/high_autonomous_control_panel.md`](./view/high_autonomous_control_panel.md) — Control panel
+- [`view/high_enterprise_analytics_platform.md`](./view/high_enterprise_analytics_platform.md) — Enterprise analytics
+- [`view/mid_agent_profile_management.md`](./view/mid_agent_profile_management.md) — Agent profiles
+
+### Workshop & Tooling
+
+- [`workshop/high_contextdocs_mcp_server.md`](./workshop/high_contextdocs_mcp_server.md) — ContextDocs MCP server
+- [`workshop/high_pipeline_factory_and_compiler.md`](./workshop/high_pipeline_factory_and_compiler.md) — Pipeline factory
+- [`workshop/high_project_registration_and_sync.md`](./workshop/high_project_registration_and_sync.md) — Project registration
+- [`workshop/high_rag_settings_evaluation_framework.md`](./workshop/high_rag_settings_evaluation_framework.md) — RAG evaluation
+
+### Platform DX
+
 - [`_platform/unified_cli.md`](./_platform/unified_cli.md) — Unified CLI (`contextunity`)
+- [`_platform/mid_local_execution_mode.md`](./_platform/mid_local_execution_mode.md) — Local execution mode
+- [`_platform/mid_sqlite_vec_local_dev.md`](./_platform/mid_sqlite_vec_local_dev.md) — SQLite-vec for local dev
+- [`_platform/mid_graceful_degradation.md`](./_platform/mid_graceful_degradation.md) — Graceful degradation
+- [`_platform/mid_deployment_orchestration.md`](./_platform/mid_deployment_orchestration.md) — Deployment orchestration
 
 ---
 
-## Phase 6: Future Domains & Extended Capabilities
+## Phase 11: Future Domains & Extended Capabilities
 
-- [`_platform/high_openfang_a2a_bridge.md`](./_platform/high_openfang_a2a_bridge.md)
-- [`spatial/concept_geospatial_intelligence.md`](./spatial/concept_geospatial_intelligence.md)
-- [`spatial/high_google_voice_personal_assistant.md`](./spatial/high_google_voice_personal_assistant.md)
-- [`spatial/high_voice_ai_livekit_telephony.md`](./spatial/high_voice_ai_livekit_telephony.md)
-- [`spatial/mid_spatial_indexing.md`](./spatial/mid_spatial_indexing.md)
-- [`_extensions/commerce/product_creation_graph.md`](./_extensions/commerce/product_creation_graph.md)
-- [`_extensions/commerce/price_list_manager.md`](./_extensions/commerce/price_list_manager.md)
-- [`_extensions/commerce/lexicon-content-generation.md`](./_extensions/commerce/lexicon-content-generation.md)
+### Spatial
 
+- [`spatial/concept_geospatial_intelligence.md`](./spatial/concept_geospatial_intelligence.md) — Geospatial intelligence
+- [`spatial/high_google_voice_personal_assistant.md`](./spatial/high_google_voice_personal_assistant.md) — Google voice assistant
+- [`spatial/high_voice_ai_livekit_telephony.md`](./spatial/high_voice_ai_livekit_telephony.md) — Voice AI / LiveKit telephony
+- [`spatial/mid_spatial_indexing.md`](./spatial/mid_spatial_indexing.md) — Spatial indexing
+
+### Commerce Extensions
+
+- [`_extensions/commerce/price_list_manager.md`](./_extensions/commerce/price_list_manager.md) — Price list management
+- [`_extensions/commerce/product_creation_graph.md`](./_extensions/commerce/product_creation_graph.md) — Product creation graph
+- [`_extensions/commerce/lexicon-content-generation.md`](./_extensions/commerce/lexicon-content-generation.md) — Content generation
+- [`_extensions/commerce/high_wiki_taxonomy_pim_crosslinks.md`](./_extensions/commerce/high_wiki_taxonomy_pim_crosslinks.md) — Wiki taxonomy crosslinks
+- [`extensions/med_commerce_demand_intelligence.md`](./extensions/med_commerce_demand_intelligence.md) — Demand intelligence
+
+### Platform Future
+
+- [`_platform/low_openfang_a2a_bridge.md`](./_platform/low_openfang_a2a_bridge.md) — OpenFang A2A Bridge
+
+---
+
+## Completed Plans Summary
+
+### Brain Done (11 plans)
+- agent_memory_system.md, graph-search-rpc.md, grpc_integration_fixes.md, high_migration_rag_ingest_router_to_brain.md, high_postgres_cognee_transition.md, high_postgres_pgvector_knowledge_store.md, high_postgres_rerank_analysis.md, implementation_order.md, knowledge_architecture.md, mid_vertex_rag_deployment.md, redis-semantic-cache-and-nlp-enrichment.md
+
+### Router Done (27 plans)
+- dispatcher_agent_implementation.md, dispatcher_security_improvements.md, gap3_permission_interceptor.md, gardener_architecture.md, high_contextrouter_rag_security.md, high_enterprise_first_architecture.md, high_federated_edge_deployment.md, high_federated_tools_v2.md, high_gardener_brain_grpc_migration.md, high_graph_compiler.md, high_integration_boundaries_extensibility.md, high_memory_cache_transition.md, high_observability_provenance_tracing.md, high_pro_postgres_memory_suite.md, high_pydantic_ai_patterns_adoption.md, high_secure_tool_enforcement.md, high_security_mitigation.md, high_unified_memory_architecture.md, high_websocket_architecture.md, high_yaml_plugins_migration.md, implementation_order.md, low_gcs_fuse_assets.md, mid_manifest_graph_selection.md, mid_multi_instance_safe_state.md, mid_shield_zero_integration.md, retrieval_architecture.md, secure_dispatcher_analysis.md, shield_zero_integration_gap.md, trace_handling_architecture.md
+
+### Shield Done (15 plans)
+- core_shield_split.md, create_project_admin_shield.md, high_enterprise_compliance_suite.md, high_enterprise_security_controls.md, high_kms_hsm_signing_rotation.md, high_rag_chatbot_security_hardening.md, high_rag_security_hardening.md, high_secrets_encryption_posture.md, high_secrets_vault_and_encryption.md, high_secrets_vault_phase1_env.md, mid_grpc_tls_implementation.md, mid_grpc_tls_security.md, security_mitigation_closed.md
+
+### Commerce Done (4 plans)
+- frontend_client_agents.md, full_dealer_management.md, product_class.md, service_agnostic_roadmap.md
+
+### Platform Done (11 plans)
+- access_authorization_unification.plan.md, audit_contextunit_conformance.md, high_manifest_federated_execution.md, high_public_upstream_sync.md, high_strix_security_report.md, medium_mtls_grpc.md, mid_grpc_ci_automation.md, security_asymmetric_isolation.plan.md, token-enforcement-plan.md, unified_project_manifest.md
+
+### Zero Done (4 plans)
+- high_pii_masking_gateway.md, high_privacy_proxy_persona_engine.md, mid_echo_framework_capabilities.md, permission_scopes_audit.md
+
+### View Done (1 plan)
+- gap2_admin_client_auth.md
+
+### Worker Done (1 plan)
+- implementation.md
+
+### News Done (1 plan)
+- high_manifest_integration.md (Option B — removed from monorepo)
 
 # ==========================================================================
 # FILE: docs/plans/router/high_autonomous_graph_generation.md
@@ -5638,7 +6661,7 @@ Meta-Agent (Planner)
     ├── Discovers available tools/plugins from PlatformToolRegistry + PluginRegistry
     ├── If capability missing → synthesizes ephemeral plugin
     ↓
-Graph Compiler (existing `build_custom_graph()`)
+Graph Compiler (existing `build_local_graph()`)
     ├── Validates generated YAML against schema (Pydantic)
     ├── Compiles to LangGraph StateGraph
     ├── Wraps with security nodes (ContextToken enforcement)
@@ -5677,14 +6700,14 @@ When the Planner Agent triggers code execution, the ContextToken is attenuated a
 User Request (root token: all project permissions, TTL: 1h)
     ↓
 Router → Planner Agent
-    attenuate(permissions=["graph:execute", "worker:execute"], TTL: 10min, agent_id: "planner")
+    attenuate(permissions=["router:execute_node", "worker:execute"], TTL: 10min, agent_id: "planner")
     ↓
 Planner → Worker.ExecuteCode()
     attenuate(permissions=["worker:execute"], TTL: 60s, agent_id: "sandbox_executor")
     ↓
 Worker sandbox (isolated process)
     ├── Token has: worker:execute ONLY
-    ├── Token cannot: brain:write, router:execute, admin:* — permissions stripped
+    ├── Token cannot: brain:write, router:execute_node, admin:* — permissions stripped
     ├── Token expires: 60 seconds
     ├── Process has: /tmp filesystem, no network, CPU/memory limits
     └── Provenance: [*user_123, >planner, >sandbox_executor] — full audit trail
@@ -5895,7 +6918,7 @@ nodes:
 |:-----|:--------|
 | `list_available_capabilities` | Returns available templates, internal tools, plugins, federated tools for this tenant |
 | `validate_manifest_graph` | Validates generated YAML against `ManifestGraphSchema` + security constraints |
-| `compile_and_execute_graph` | Calls `build_custom_graph()` and executes the result within the current session context |
+| `compile_and_execute_graph` | Calls `build_local_graph()` and executes the result within the current session context |
 
 ### Phase 7.2: Task DAG Decomposition (open-multi-agent pattern)
 
@@ -6007,7 +7030,7 @@ This compiles to a graph with:
 
 | Requirement | Current support | Gap |
 |:-----------|:---------------|:----|
-| YAML graph definition | ✅ `build_custom_graph()` accepts `nodes[]` + `edges[]` | None |
+| YAML graph definition | ✅ `build_local_graph()` accepts `nodes[]` + `edges[]` | None |
 | Conditional edges | ✅ `condition_key` + `condition_map` | None |
 | Security wrapping | ✅ `make_secure_node()` on every node | None |
 | Plugin registry | ✅ `PluginManifest` + `PluginContext` | Need `list_capabilities()` API |
@@ -6621,8 +7644,8 @@ pipeline:
         learning_rate: 2e-4
         batch_size: 4
     
-    # Per-graph overrides
-    graphs:
+    # Per-graph distillation overrides. This is not `router.graph`.
+    graph_overrides:
       gardener_classify:
         min_samples: 50                    # lower threshold for this graph
         star_enabled: true                 # enable STaR for classification
@@ -6776,7 +7799,7 @@ By implementing native LLM SDK interactions we gain direct access to latest feat
 
 ### Pre-flight Checks
 - [ ] Read `services/router/AGENTS.md`
-- [ ] Check `.agent/lessons.md` for LangGraph/LangChain quirks
+- [ ] Check `.agents/lessons.md` for LangGraph/LangChain quirks
 - [ ] Identify affected test suites in `services/router/tests/`
 - [ ] Assess structural regression risk across active agent graphs
 
@@ -6863,6 +7886,131 @@ By implementing native LLM SDK interactions we gain direct access to latest feat
 - [ ] Linting clean
 - [ ] Docker image size is visibly reduced
 - [ ] User acknowledged summary
+
+
+# ==========================================================================
+# FILE: docs/plans/router/high_manifest_tools_contract.md
+# ==========================================================================
+
+# ContextRouter — Manifest Tool Contract (Local Graphs)
+
+**Initiative**: `packages/core/`, `services/router/`, `cu-projects/*`
+**Priority**: High
+**Status**: ✅ Complete
+**Date**: 2026-04-20
+**Source**: Manifest DX simplification and tool execution observability alignment
+
+## 1. Context & Goal
+
+Unify project-authored graph contracts around:
+
+- inline graph source (`nodes`/`edges`, no `template` or `builtin`) for project-defined graph topology
+- `tool_binding` namespace prefixes for symmetry:
+  - `federated:<tool_name>`
+  - `platform:<tool_name>`
+- no graph-level `federated_tools` declarations
+- runtime tool telemetry emitted uniformly for both tool kinds with:
+  - status (`ok|error`)
+  - duration (`duration_ms`)
+  - metadata (`handler`, `source`, `toolkit`)
+
+Primary outcome: make manifests smaller, remove duplicated tool declarations, and keep provenance/tool traces readable without synthetic suffixes in bindings.
+
+## 2. Boundaries & Invariants
+
+- Breaking change by design (no backward compatibility shim for removed graph-level `federated_tools`)
+- Preserve security wrappers (`make_secure_node`) and existing auth checks
+- Keep `node.config` separate from metadata; do not merge runtime config with resolver metadata
+- Support both explicit and inferred node type routing where possible
+- Ensure `platform` and `federated` tool flows emit the same runtime result envelope shape
+
+## 3. Target Contract
+
+### 3.1 Manifest Layer
+
+- `router.graph.<id>` omits `template` and `builtin` for project-authored inline graphs
+- `RouterGraph.federated_tools` removed
+- `RouterNode.tool_binding` uses explicit namespace:
+  - `federated:medical_sql`
+  - `platform:brain_search`
+- Optional node metadata contract:
+  - `meta.handler: str`
+  - `meta.source: str`
+  - `meta.toolkit: str` (toolkit class or logical toolkit identifier)
+
+### 3.2 Runtime Tool Result Event
+
+Unified payload (both federated and platform executors):
+
+- `status: "ok" | "error"`
+- `duration_ms: int`
+- `tool_kind: "federated" | "platform"`
+- `tool_binding: str` (canonical namespaced binding)
+- `handler: str`
+- `source: str`
+- `toolkit: str | null`
+- `error: { code, message, retryable } | null`
+
+## 4. Execution Plan
+
+### Phase 1 — Schema and Bundle Contract
+
+- [x] Add `RouterNode.meta` model (`handler`, `source`, `toolkit`) in core manifest schema
+- [x] Remove `RouterGraph.federated_tools` and related normalizers
+- [x] Remove the project-authored template keyword; inline graphs are inferred from `nodes`/`edges`
+- [x] Update ArtifactGenerator bundle shape to drop per-graph `federated_tools`
+
+### Phase 2 — SDK Bootstrap / Toolkit Resolution
+
+- [x] Build federated stream tool list from graph node bindings (`federated:*`)
+- [x] Stop materializing `graph.federated_tools` during toolkit resolution
+- [x] Populate `node.meta` automatically for toolkit-provided tools where resolvable
+
+### Phase 3 — Router Registration / Persistence
+
+- [x] Remove payload/service dependency on `FederatedToolBinding`
+- [x] Derive registered project federated tools from local graph node bindings
+- [x] Accept inline `nodes`/`edges` and route to local graph compiler path
+- [x] Persist/restore tool names from graph nodes, not graph-level federated map
+
+### Phase 4 — Compiler and Executors
+
+- [x] Parse namespaced tool bindings and route to correct executor
+- [x] Remove synthetic `trace_tool_binding` mutation
+- [x] Add auto edge completion for local graphs:
+  - inject `__start__ -> first node` when omitted
+  - inject terminal-node `-> __end__` when omitted
+- [x] Emit unified `tool_result` event payload in both federated and platform executors
+
+### Phase 5 — Project Migration + Tests
+
+- [x] Migrate consumer manifests (sample projects / extensions):
+  - inline `nodes`/`edges` where project-authored
+  - namespaced `tool_binding` (`federated:` / `platform:`)
+  - remove graph-level `federated_tools`
+- [x] Update unit tests in core/router for new schema and runtime events
+- [x] Validate trace stream payload contains tool metadata and duration
+
+## 5. Verification Matrix
+
+- Manifest validation:
+  - `ContextUnityProject.model_validate` accepts inline `nodes`/`edges` without `template`
+  - rejects removed graph-level `federated_tools`
+- Registration:
+  - project tool list derives from `federated:*` bindings
+- Runtime:
+  - federated and platform nodes emit same `tool_result` envelope shape
+  - error path populates `error` object with stable `code`
+- Graph build:
+  - local graphs without explicit `__start__/__end__` compile and execute
+
+## 6. Open Decisions (Resolved)
+
+- Inline source: **`nodes`/`edges` with no `template` or `builtin`**
+- Keep `source`: **yes**
+- Keep duration: **yes** (`duration_ms`)
+- Toolkit metadata field name: **`toolkit`**
+- Keep `node.config` separate from metadata: **yes**
 
 
 # ==========================================================================
@@ -6995,6 +8143,107 @@ Address security findings in the Router service: SQL validation weakness in the 
 
 
 # ==========================================================================
+# FILE: docs/plans/router/high_tool_binding_auth_contract_cleanup.md
+# ==========================================================================
+
+# Router Tool Binding + Auth Contract Cleanup
+**Initiative**: `packages/core/`, `services/router/`, `services/shield/`, `services/view/`
+**Priority**: High
+**Status**: ✅ Implemented
+
+## 1. Context & Goal
+
+Clean up the v1alpha5 Router graph/tool/auth contract after the current refactor drifted from the agreed design.
+
+**Rationale & Impact**:
+- Prevent graph execution failures caused by treating platform tools as a fourth node type.
+- Make the manifest contract simpler: only `llm`, `agent`, and `tool` nodes; tool routing is determined by `tool_binding`.
+- Enforce clear OpenSource vs Enterprise auth paths:
+  - OpenSource: HMAC token directly to Router.
+  - Enterprise: project uses HMAC bootstrap only with Shield; Shield issues Ed25519 ContextTokens; Router verifies only Ed25519 tokens via Shield public key.
+- Restore explicit `tools:register:<project_id>` authorization for manifest registration.
+- Make ToolExecutorStream authentication unambiguous: signed token + rotating stream nonce.
+- Ensure admin gRPC auth failures propagate as real gRPC statuses instead of OK payloads.
+
+## 2. Boundaries & Invariants
+
+- No `git commit`, `git push`, `git restore`, or destructive checkout.
+- No `.proto` changes planned.
+- No backward compatibility for `type: platform` in canonical schemas/templates.
+- Node types are exactly: `llm`, `agent`, `tool`.
+- `tool_binding` normalization:
+  - `federated:<name>` → project-owned BiDi tool.
+  - `platform:<name>` → platform registry tool.
+  - `<name>` bare shorthand → `platform:<name>`.
+- Federated tools are collected only from explicit `federated:*` bindings.
+- Enterprise Router calls use a Shield-signed token carrying all required claims.
+- OpenSource Router calls use HMAC token signed with shared project secret.
+- RegisterManifest requires `tools:register:<project_id>`.
+- ToolExecutorStream requires valid signed token plus current stream nonce.
+
+## 3. Execution Steps (Embedded ToDo)
+
+- [x] **Phase 1: Normalize manifest/tool schema**
+  - Remove `platform` from Core `RouterNodeType` and Router template `NodeType`.
+  - Add/adjust `parse_tool_ref()` so bare bindings normalize to `platform`.
+  - Validate `tool_binding` shape so only bare platform shorthand, `platform:*`, or explicit `federated:*` are accepted.
+  - Migrate Router YAML templates/tests/docs from `type: platform` to `type: tool`.
+
+- [x] **Phase 2: Route tool nodes by binding namespace**
+  - Refactor compiler/node factory so `node.type == "tool"` dispatches by normalized `tool_binding` namespace.
+  - `platform:*` or bare → `make_platform_node()`.
+  - `federated:*` → `make_federated_node()`.
+  - Keep `llm` and `agent` behavior unchanged.
+
+- [x] **Phase 3: Fix platform tool security execution**
+  - Platform-bound tool nodes must attenuate to PlatformToolRegistry `required_scopes`, not `tool:<name>`.
+  - Inject the active/attenuated token into `state["__token__"]` before platform executor dispatch.
+  - Update `PlatformToolRegistry.check_scopes()` to use effective permission checks (`token.has_permission`) so inheritance/wildcards work.
+
+- [x] **Phase 4: Fix local graph config shape**
+  - Stop wrapping local graph config as `{ "config": graph_config.config }`.
+  - Pass the canonical config dict directly.
+  - Update config resolution if needed to keep graph-wide defaults working without backward-compat dual shapes.
+
+- [x] **Phase 5: Restore RegisterManifest authorization**
+  - SDK bootstrap registration tokens include `tools:register:<project_id>`.
+  - Router RegisterManifest calls `authorize(..., registration_project_id=project_id, tenant_id=tenant_id)`.
+  - Add tests rejecting empty-permission registration tokens.
+
+- [x] **Phase 6: Enterprise/OpenSource auth split**
+  - In Enterprise mode, Router receives only Shield-issued session tokens.
+  - Ensure `SessionTokenBackend` does not silently ignore a provided user/request token; it must use a Shield-issued token or fail closed until Shield claim-exchange support is implemented.
+  - Ensure Shield `IssueSessionToken` supports issuing tokens with required claims/permissions from project policy.
+
+- [x] **Phase 7: ToolExecutorStream auth + nonce rotation**
+  - Require verified auth context in `ToolExecutorStream`.
+  - Verify token project/tenant matches ready payload project.
+  - Require `stream:executor` or `stream:executor:<project_id>` permission.
+  - Keep stream nonce encrypted in Redis and rotate on RegisterManifest/re-register; add TTL if feasible with current registry helper.
+
+- [x] **Phase 8: View admin gRPC auth handling**
+  - Replace broad local error payload handling with centralized `grpc_error_handler` or re-raise `SecurityError` before business error handling.
+
+- [x] **Phase 9: Verification**
+  - Run targeted Core/Router/Shield/View tests.
+  - Add regression tests for:
+    - schema rejects `type: platform`;
+    - bare `tool_binding` normalizes to platform;
+    - `federated:*` is the only federated registration source;
+    - platform-bound tool node executes with platform scopes;
+    - RegisterManifest requires `tools:register:<project_id>`;
+    - Enterprise uses Shield-issued session tokens.
+
+- [x] **Phase 10: Documentation + hygiene**
+  - Update Router docs/README/AGENTS references to the three-node contract.
+  - Run MemPalace sync for changed docs/code paths.
+
+## 4. Verification Notes
+
+Implemented after user approval. Targeted verification reached `485 passed` for Core/Router/Shield suites. A View dashboard route test was not runnable in this shell because `DJANGO_SETTINGS_MODULE` was not configured before fixture setup; the admin gRPC service code was linted and wired through centralized `grpc_error_handler`.
+
+
+# ==========================================================================
 # FILE: docs/plans/router/high_unified_graph_architecture.md
 # ==========================================================================
 
@@ -7016,7 +8265,7 @@ This plan coordinated the Router's transition to a fully manifest-driven graph a
 
 > **The compiler cannot produce an unsecured graph.** Security is a structural property, not a configuration option.
 
-Every node compiled by `build_custom_graph()` is unconditionally wrapped with `make_secure_node()`. There is no code path, flag, or API that bypasses this. Token attenuation, provenance tracking, tenant isolation, and prompt integrity verification are embedded in the compilation process itself.
+Every node compiled by `build_local_graph()` is unconditionally wrapped with `make_secure_node()`. There is no code path, flag, or API that bypasses this. Token attenuation, provenance tracking, tenant isolation, and prompt integrity verification are embedded in the compilation process itself.
 
 A graph or plugin that exists in the system is, by definition, secured by all platform mechanisms: `ContextToken` (permissions + TTL + tenant + provenance), `Worker` (process isolation), `Shield` (policy enforcement + secrets), `Zero` (PII protection).
 
@@ -7041,7 +8290,7 @@ These are two complementary layers with **zero overlap**. The plugin system is i
 Consumer projects define `router.graph` as a **map of named graph entries** in their `contextunity.project.yaml`. The compiler transition was transparent:
 
 - **Before compiler**: Router resolved `template: sql_analytics` → launched imperative Python-coded graph.
-- **After compiler** (Phase 1–8): `build_custom_graph()` compiles `nodes:` and `edges:` directly from YAML → `StateGraph`. Templates are YAML files, `overrides:` deep-merge onto defaults.
+- **After compiler** (Phase 1–8): `build_local_graph()` compiles `nodes:` and `edges:` directly from YAML → `StateGraph`. Templates are YAML files, `overrides:` deep-merge onto defaults.
 
 **No manifest breaking changes.** The `bootstrap_django()` / `bootstrap_standalone()` SDK entry points and `SyncRouterClient` / `AsyncRouterClient` remain unchanged.
 
@@ -7050,13 +8299,12 @@ Consumer projects define `router.graph` as a **map of named graph entries** in t
 Manifests declare their schema version via `apiVersion`:
 
 ```yaml
-apiVersion: "contextunity/v1alpha3"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 ```
 
 **Current state:**
-- **`v1alpha1`** — original development schema. Single-graph format (backward compat preserved).
-- **`v1alpha3`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
+- **`v1alpha5`** — current schema. Multi-graph map format. `router.graph` is `dict[str, RouterGraph]`. Graph `id` auto-populated from map key.
 - **`v1beta1`** — next milestone: schema stabilization. Backward-compatible additions only.
 - **`v1`** — GA. No breaking changes. New fields additive only.
 
@@ -7257,7 +8505,7 @@ graph TD
 | **5e** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 5e | Platform tools restructuring — self-contained files, domain separation | ✅ |
 | **6** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 6 | Unified `retrieval_augmented` template (RAG + SQL aliases) | ✅ |
 | **7** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 7 | Documentation (AGENTS.md, README.md, docs/website) | ✅ |
-| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha3) | ✅ |
+| **8** | [Graph Compiler](./done/high_graph_compiler.md) §5 Phase 8 | Multi-graph manifest (`router.graph` map, per-graph federated tools, v1alpha5) | ✅ |
 | **EXT** | [Commerce](../_extensions/commerce/high_manifest_integration.md), [News Engine](../_extensions/news/done/high_manifest_integration.md) | Domain extensions → manifest-driven | ⭕ |
 | **9** | [Autonomous Generation](./high_autonomous_graph_generation.md) | Meta-planner, task DAG, swarm | Planned |
 | **⊥** | [Drop LangChain](./high_drop_langchain.md) | Deferred, independent track | Deferred |
@@ -7304,19 +8552,20 @@ This architecture is fully aligned with the [Unified Project Manifest](../_platf
 
 | Manifest concept | Implementation |
 |:---|:---|
-| `router.graph.<name>.template` | Compiler resolves template → nodes/edges → StateGraph |
+| `router.graph.<name>.template` | Compiler resolves YAML template → nodes/edges → StateGraph |
+| `router.graph.<name>.builtin` | Selects a platform-owned graph such as `dispatcher` |
 | `router.graph.<name>.overrides` | Deep-merge per-node config onto template defaults |
-| `router.graph.<name>.federated_tools` | Scoped per-graph tool bindings (compile-time validated) |
-| `template: custom` with `nodes[]` / `edges[]` | Project defines full graph topology |
+| `router.graph.<name>.toolkits` | Scoped toolkit bindings; generated bundle tools satisfy template `federated:*` nodes |
+| `nodes[]` / `edges[]` without `template` or `builtin` | Project defines full inline graph topology |
 | `worker.mode: durable-orchestrator` | Batch API → Worker workflows (not graph nodes) |
 | SDK `register_and_start()` | Manifest compilation → bundle → RegisterManifest gRPC |
 
-### Project Integration Example (v1alpha3 Multi-Graph)
+### Project Integration Example (v1alpha5 Multi-Graph)
 
 A commerce project using multiple graph templates:
 
 ```yaml
-apiVersion: "contextunity/v1alpha3"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 project:
   id: "my_commerce"
@@ -7331,64 +8580,54 @@ services:
 
 router:
   default_graph: cu-rag
+  toolkits:
+    - CommerceTools
 
   graph:
     # ── Product Normalization ──
     gardener:
       template: "yaml:gardener"
       overrides:
-        defaults:
-          model: vertex/gemini-2.5-flash
-      federated_tools:
-        export_products_for_normalization:
-          handler: "commerce.gardener.export_products"
-        run_deterministic_pass:
-          handler: "commerce.gardener.deterministic_normalize"
-        update_normalized_products:
-          handler: "commerce.gardener.update_products"
+        classify:
+          config:
+            model: vertex/gemini-2.5-flash
 
     # ── Product Enrichment ──
     enricher:
       template: "yaml:enricher"
       overrides:
-        defaults:
-          model: openai/gpt-4o
-        nodes:
-          review:
+        enrich:
+          config:
+            model: openai/gpt-4o
+        review:
+          config:
             model: anthropic/claude-sonnet-4
-      federated_tools:
-        export_product_for_enrichment:
-          handler: "commerce.enricher.export_context"
-        update_enriched_product:
-          handler: "commerce.enricher.update_product"
 
     # ── RLM Bulk Matcher ──
     rlm-matcher:
       template: "yaml:rlm_bulk_matcher"
       overrides:
-        defaults:
-          model: rlm/gpt-5-mini
-      federated_tools:
-        export_matcher_brands:
-          handler: "commerce.matcher.export_matcher_brands"
-        run_brand_matching_loop:
-          handler: "commerce.matcher.brand_matching_loop"
-        report_final_stats:
-          handler: "commerce.matcher.report_stats"
+        iterate_brands:
+          config:
+            model: rlm/gpt-5-mini
 
     # ── RAG Chat ──
     cu-rag:
       template: "yaml:retrieval_augmented"
-      federated_tools:
-        search_catalog:
-          handler: "commerce.search.catalog_search"
 
     # ── SQL Analytics ──
     analytics:
-      template: sql_analytics
-      federated_tools:
-        execute_sql:
-          handler: "commerce.analytics.run_sql"
+      nodes:
+        - name: sql_agent
+          type: agent
+          model: openai/gpt-5-mini
+          tools:
+            - federated:execute_sql
+      edges:
+        - from: __start__
+          to: sql_agent
+        - from: sql_agent
+          to: __end__
 ```
 
 Each graph is independently compiled, secured, and registered. The `default_graph` determines which graph handles requests when no explicit graph ID is specified.
@@ -8861,8 +10100,8 @@ Resolve input validation gaps and configuration hardening issues discovered duri
 ### Phase 1: Input Validation Hardening
 
 - [ ] **1.1** Add path validation to `GetSecret`: reject `..`, restrict chars to `[a-zA-Z0-9/_.-]`, enforce max depth 4
-- [ ] **1.2** Add `tenant_id` validation to `_validate_tenant_access`: reject empty `tenant_id` in production mode (when security config is active). Continue accepting empty in dev mode for backwards compatibility
-- [ ] **1.3** Tests for path traversal rejection and empty tenant rejection
+- [x] **1.2** `_validate_tenant_access` is now async + fail-closed: missing token → `UNAUTHENTICATED`, missing/mismatched `tenant_id` → `PERMISSION_DENIED`. No silent passthrough remains. *(2026-04-19, see `services/shield/src/contextunity/shield/service/shield_service.py`)*
+- [x] **1.3** Tenant access tests cover `UNAUTHENTICATED` and mismatch paths (`services/shield/tests/test_tenant_access.py`). Path traversal tests still pending under **1.1**.
 
 ### Phase 2: Fail-Closed Enterprise Mode
 *Cross-service: requires Router config change.*
@@ -8984,6 +10223,45 @@ When Enterprise features are needed:
 3. `RevokeToken` — moderate (RevocationStore exists, just needs wiring)
 4. `MintToken` — low (local minting works fine)
 5. `VerifyToken` — lowest (local verification is architecturally superior for latency)
+
+
+# ==========================================================================
+# FILE: docs/plans/shield/low_on_premise_file_scanner.md
+# ==========================================================================
+
+# On-Premise File Scanner Integration (Magika)
+**Initiative**: services/shield
+**Priority**: Low
+**Status**: 📋 Planning
+
+## 1. Context & Goal
+Integrate Google's Magika (an AI-powered file content type detection tool) into the `shield` service to act as an on-premise file scanner. The goal is to accurately identify file content types for any file crossing the ContextUnity ecosystem, enabling robust threat detection and threat level classification without relying solely on file extensions.
+**Rationale & Impact (MANDATORY)**: Accurately determining file types using AI (Magika) prevents malicious files from masquerading as safe extensions (e.g., an executable disguised as a `.txt` or `.png`). By performing this at the `shield` level (Security: AI Firewall, compliance, policy engine), we can enforce policies, route files to specialized threat scanners based on actual content, and improve the ecosystem's overall security posture.
+
+## 2. Boundaries & Invariants
+- The implementation MUST reside within `services/shield` as it acts as the ecosystem's security layer.
+- Must not block synchronous operations unnecessarily; integration should be fast (Magika is ~5ms) but consider asynchronous scanning for very large payloads or batch operations if needed.
+- No third-party API dependencies (Magika models run locally).
+- Must adhere to the `ContextUnit` protocol and `ContextToken` permissions for accessing files and reporting threat levels.
+
+## 3. Execution Steps (Embedded ToDo)
+- [ ] **Phase 1: Configure Environment & Dependency Integration**
+  - Add `magika` to the `shield` service's dependencies (`pyproject.toml` or equivalent).
+- [ ] **Phase 2: Core Scanner Implementation**
+  - Implement a `MagikaFileScanner` inside `services/shield/src/contextunity/shield/scanners/` (or equivalent directory).
+  - Define threat levels (e.g., Safe, Suspicious, Malicious) and map Magika's output (content types) against allowed/disallowed types per tenant policy.
+- [ ] **Phase 3: Service Integration & Routing**
+  - Hook the scanner into the file ingestion/upload pathway within the ContextUnity ecosystem, likely intercepted by `shield` via gRPC contracts.
+  - Implement threat level tagging on scanned files.
+- [ ] **Phase 4: Documentation (Documentation Standard)**
+  - Update `services/shield/README.md` to mention the Magika-powered on-premise file scanning.
+  - Update `services/shield/AGENTS.md` with rules for extending or modifying the scanner.
+  - Document the feature in the Astro site (`docs/website/src/content/docs/shield/`).
+  - Update roadmap in `docs/website/src/content/docs/core/roadmap.md`.
+
+## 4. User Review Required
+> [!IMPORTANT]
+> This plan introduces a new dependency (`magika`) and intercepts file payloads crossing the system. Please confirm if the `shield` service should block immediately upon detection of a threat or tag the file for asynchronous review. Approve this plan to proceed with the implementation.
 
 
 # ==========================================================================
@@ -11188,6 +12466,56 @@ CREATE INDEX analytics_aggregations_time_bucket_idx ON analytics_aggregations (t
 
 
 # ==========================================================================
+# FILE: docs/plans/view/high_mcp_security_hardening.md
+# ==========================================================================
+
+# Implementation Plan: High MCP Security Hardening (vuln-0002)
+
+This plan addresses `vuln-0002` (Unauthenticated MCP Admin Interface in ContextView) ensuring that the FastMCP server is not exposed over HTTP by default, requires an authorization bearer token if enabled, and runs as an independent process rather than tying to the Django lifecycle.
+
+## Goal Description
+
+ContextView runs a background FastMCP server (`mcp/server.py`) that exposes sensitive observability and administrative tools without requiring authentication over HTTP. Moreover, it runs via Django's `AppConfig.ready()`, binding its lifecycle and threads to the webserver un-necessarily.
+
+We will detach MCP from Django auto-start, create a dedicated Django management command for it, and require a bearer token over HTTP.
+
+## Proposed Changes
+
+### Components
+
+#### [MODIFY] `services/view/src/contextunity/view/apps.py`
+- Remove the `start_mcp_background()` call entirely from `ContextviewConfig.ready()`. FastMCP will no longer start automatically with the Django app.
+
+#### [NEW] `services/view/src/contextunity/view/management/commands/run_mcp.py`
+- Create a standard Django management command `run_mcp`.
+- Inside the `handle()` method, invoke `start_mcp_background()` synchronously or simply execute the MCP event loop directly, tying the process lifetime to this command.
+
+#### [MODIFY] `services/view/src/contextunity/view/mcp/server.py`
+- Modify `instructions` parameter of `FastMCP(...)` to clarify it is an authenticated interface.
+- Add an explicit `tenant_id` parameter to `_get_brain_client(tenant_id: str)` to prevent unauthenticated bridging into `None`.
+- Add Bearer Token Auth logic using `fastmcp.server.auth.auth.TokenVerifier`.
+  ```python
+  from fastmcp.server.auth.auth import AccessToken, TokenVerifier
+  class SimpleBearerVerifier(TokenVerifier):
+      def __init__(self, expected_token: str):
+          super().__init__()
+          self.expected_token = expected_token
+      async def verify_token(self, token: str) -> AccessToken | None:
+          import secrets
+          if secrets.compare_digest(token, self.expected_token):
+              return AccessToken()
+          return None
+  ```
+- Before running the server, verify `CONTEXTVIEW_MCP_BEARER_TOKEN` is present in the environment. Configure `FastMCP(auth=SimpleBearerVerifier(token))` if the token is present.
+- Remove `start_mcp_background()` or refactor it into `run_mcp()` that is called by the new management command.
+
+## Verification Plan
+1. Validate `uv run manage.py runserver` no longer exposes port 8301.
+2. Validate `uv run manage.py run_mcp` starts the MCP server but requires the Bearer token for requests.
+3. Validate `/mcp` endpoints fail with `401 Unauthorized` without the token.
+
+
+# ==========================================================================
 # FILE: docs/plans/view/high_view_security_mitigation.md
 # ==========================================================================
 
@@ -11388,7 +12716,7 @@ Workshop does not "index everything". It indexes the canonical knowledge base of
 1. **Plans & Backlogs** (`plans/**/*.md`) — what is being built, status (Done/Planning/Progress), and which service it targets.
 2. **Fulldocs** (e.g. `*/*-fulldoc.md`) — canonical technical baselines.
 3. **Architecture & Rules** (`docs/*.md`, `rules/*.md`) — Enforced constraints and ecosystem-wide decisions.
-4. **Agent Skills** (`.agent/skills/*/SKILL.md`) — operational procedures.
+4. **Agent Skills** (`.agents/skills/*/SKILL.md`) — operational procedures.
 
 ### Continuous Sync & Linking
 
@@ -12578,7 +13906,11 @@ async def fetch_secret_node(state: ZeroState) -> dict[str, Any]:
     if state.get("error"):
         return {}
 
-    tenant_id = state.get("tenant_id", "default")
+    from contextunity.router.cortex.graphs.compiler.platform_tools._base import (
+        resolve_tenant_from_state,
+    )
+
+    tenant_id = resolve_tenant_from_state(state, binding="zero_fetch_secret")
     provider = state["egress_provider"]
     secret_path = f"{tenant_id}/api_keys/{provider}"
 
@@ -12807,7 +14139,7 @@ async def Egress(self, request, context):
     except Exception as e:
         logger.error("Egress failed: %s", e, exc_info=True)
         context.set_code(grpc.StatusCode.INTERNAL)
-        return self._build_error(str(e), "zero:egress:error", req_unit)
+        return self._build_error("Internal egress processing error", "zero:egress:error", req_unit)
 ```
 
 ## changes in ContextShield

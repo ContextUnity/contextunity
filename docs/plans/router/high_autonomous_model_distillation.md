@@ -548,8 +548,8 @@ pipeline:
         learning_rate: 2e-4
         batch_size: 4
     
-    # Per-graph overrides
-    graphs:
+    # Per-graph distillation overrides. This is not `router.graph`.
+    graph_overrides:
       gardener_classify:
         min_samples: 50                    # lower threshold for this graph
         star_enabled: true                 # enable STaR for classification

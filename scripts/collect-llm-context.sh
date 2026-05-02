@@ -48,7 +48,7 @@ rules_skills_agents=()
 [[ -f "README.md" ]] && rules_skills_agents+=("README.md")
 [[ -f "AGENTS.md" ]] && rules_skills_agents+=("AGENTS.md")
 
-mapfile -t rules_skills < <(find rules .agent/skills -name '*.md' -type f 2>/dev/null | sort || true)
+mapfile -t rules_skills < <(find rules .agents/skills -name '*.md' -type f 2>/dev/null | sort || true)
 for rs in "${rules_skills[@]}"; do
     rules_skills_agents+=("$rs")
 done

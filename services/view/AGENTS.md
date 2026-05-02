@@ -12,7 +12,7 @@ Observability Dashboard: Django admin UI, gRPC AdminService, MCP diagnostic tool
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -152,5 +152,5 @@ uv run python manage.py seed_agents
 
 ## Further Reading
 - [Astro Docs: ContextView](../../docs/website/src/content/docs/view.mdx)
-- [View Operations Skill](../../.agent/skills/view_ops/SKILL.md)
-- [View Template Debug Skill](../../.agent/skills/view_template_debug/SKILL.md)
+- [View Operations Skill](../../.agents/skills/contextunity-view-internals/SKILL.md)
+- [View Template Debug Skill](../../.agents/skills/django-template-debug/SKILL.md)

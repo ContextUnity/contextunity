@@ -434,7 +434,7 @@ router:
 - [x] **6.1** Update Astro docs: `docs/website/src/content/docs/router/bidi-execution.md` — add Toolkit section
 - [x] **6.2** Update `services/router/AGENTS.md` — Toolkit golden path
 - [x] **6.3** Update `services/router/README.md` — mention toolkits in Tool Integration section
-- [x] **6.4** Update `.agent/skills/contextunity_router_internals/SKILL.md` — toolkit reference
+- [x] **6.4** Update `.agents/skills/contextunity_router_internals/SKILL.md` — toolkit reference
 - [x] **6.5** Update `packages/core/README.md` — SDK exports
 - [x] **6.6** Update `examples/plugins/README.md` — add toolkit example (directory deprecated, omitted)
 

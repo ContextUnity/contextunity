@@ -210,7 +210,7 @@ cu-projects/<name>/
 │   ├── chat/                   # AI chat app (apps.py, views.py, prompts.py)
 │   └── manage.py
 ├── AGENTS.md                   # Agent guidelines
-├── .agent/skills/              # Project-specific skills
+├── .agents/skills/              # Project-specific skills
 ├── pyproject.toml              # Dependencies (cu.core as optional ai extra)
 ├── example.env                 # Template (safe to commit)
 ├── .env                        # Active config (gitignored)

@@ -9,7 +9,7 @@ Knowledge layer: vector storage, knowledge graphs, taxonomy hierarchies, and epi
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -122,4 +122,4 @@ All config accessed via `contextunity.brain.core.get_core_config()`. No `os.gete
 
 ## Further Reading
 - [Astro Docs: ContextBrain](../../docs/website/src/content/docs/brain/)
-- [Brain Operations Skill](../../.agent/skills/brain_ops/SKILL.md)
+- [Brain Operations Skill](../../.agents/skills/contextunity-brain-internals/SKILL.md)

@@ -69,6 +69,8 @@ Services provide infrastructure, protocols, and raw AI capabilities.
 ### Projects (`cu-projects/`)
 Project repositories (external to this monorepo) integrate with the ContextUnity core through isolated manifests. Keep all deployment behavior, project-specific business logic, and custom taxonomy content in the client repositories.
 
+**Manifests** use strict Pydantic (`ContextUnityProject`): project-authored graphs use `template: local` with namespaced `tool_binding` values (`federated:…`, `platform:…`); federated BiDi tools are registered from template nodes plus `toolkits:`, not from a removed graph-level `federated_tools` block. See `docs/plans/router/high_manifest_tools_contract.md` and the docs site Router pages.
+
 ## Execution & Communication
 
 All services communicate strictly via **gRPC** using the **ContextUnit** protocol.
@@ -121,16 +123,17 @@ All extended architectural and technical documentation is maintained in the cano
 
 ## Agent Governance & Control
 
-### Agent Runtime (`.agent/`)
-**MANDATORY RULE**: Agents MUST actively use, consult, and continuously write to `.agent/backlog.md`, `.agent/lessons.md`, and `.agent/todo.md` throughout their execution cycle to preserve context across sessions.
+### Agent Runtime (`.agents/`)
+**MANDATORY RULE**: Agents MUST actively use, consult, and continuously write to `.agents/backlog.md`, `.agents/lessons.md`, and `.agents/todo.md` throughout their execution cycle to preserve context across sessions.
 
-- **CRITICAL PLANNING OVERRIDE**: If the user asks you to "create a plan", "plan a task", or implies a multi-step execution, you MUST explicitly read `.agent/skills/planning/SKILL.md` before taking any action. Never skip this.
-- **CRITICAL LESSONS OVERRIDE**: You MUST ALWAYS read `.agent/lessons.md` manually at the start of any significant session. You will forget otherwise.
-- **MEMPALACE HYGIENE**: If you move, rename, or delete documentation or code files, you MUST:
-  1. Run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to auto-purge the dead paths.
-  2. Use the `mcp_mempalace_mempalace_add_drawer` tool to re-file the newly created or moved content back into the palace.
+- **CRITICAL PLANNING OVERRIDE**: If the user asks you to "create a plan", "plan a task", or implies a multi-step execution, you MUST explicitly read `.agents/skills/create-contextunity-plan/SKILL.md` before taking any action. Never skip this.
+- **CRITICAL LESSONS OVERRIDE**: You MUST ALWAYS read `.agents/lessons.md` manually at the start of any significant session. You will forget otherwise.
+- **MEMPALACE HYGIENE (always on handoff)**: Whenever you **add, move, rename, or delete** any documentation or code file under `docs/`, `tests/`, `packages/`, `services/`, or `extensions/`, you MUST before ending the turn or declaring the task done:
+  1. Run `python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py` (idempotent; purges palace drawers whose `source_file` no longer exists). Automated execution hooks can also run this on agent handoff (fail-open; requires local `python3` + `~/.mempalace/palace` for Chroma).
+  2. Use the MemPalace MCP tool `mempalace_add_drawer` to file **verbatim** text for each new or materially moved high-signal doc (plans, test-layer READMEs, boundary docs). Hooks do **not** add drawers — agents still must file new content.
+  3. Update memos: append a dated `[PROCESS]` line to `.agents/lessons.md` **or** write a short `mempalace_diary_write` entry when canonical paths or CI test layout change, so the next session inherits the map.
 
-- `skills/`: Standard Operational Procedures (how to do X). Use `view_file` to read `SKILL.md` when relevant.
+- `skills/`: Standard Operational Procedures (how to do X). Read the relevant `SKILL.md` before applying a skill-specific workflow.
 - `todo.md`: Active task plans (created per-task). Add future/roadmap tasks here.
 - `backlog.md`: Tech debt discovered during work. Fix structural debt, but log tangential debt.
 - `lessons.md`: Categorized learnings to prevent regressions.
@@ -156,11 +159,11 @@ All extended architectural and technical documentation is maintained in the cano
 
 
 # ==========================================================================
-# FILE: .agent/skills/brain_client_sdk/SKILL.md
+# FILE: .agents/skills/brain-client-sdk/SKILL.md
 # ==========================================================================
 
 ---
-name: brain_client_sdk
+name: brain-client-sdk
 description: How to connect to ContextBrain via gRPC from any component
 ---
 
@@ -374,7 +377,7 @@ cd packages/core
 
 
 # ==========================================================================
-# FILE: .agent/skills/caveman-commit/SKILL.md
+# FILE: .agents/skills/caveman-commit/SKILL.md
 # ==========================================================================
 
 ---
@@ -444,7 +447,7 @@ Always include body for: breaking changes, security fixes, data migrations, anyt
 Only generates the commit message. Does not run `git commit`, does not stage files, does not amend. Output the message as a code block ready to paste. "stop caveman-commit" or "normal mode": revert to verbose commit style.
 
 # ==========================================================================
-# FILE: .agent/skills/caveman/SKILL.md
+# FILE: .agents/skills/caveman/SKILL.md
 # ==========================================================================
 
 ---
@@ -516,11 +519,11 @@ Example — destructive op:
 Code/commits/PRs: write normal. "stop caveman" or "normal mode": revert. Level persist until changed or session end.
 
 # ==========================================================================
-# FILE: .agent/skills/code_quality/SKILL.md
+# FILE: .agents/skills/code-quality/SKILL.md
 # ==========================================================================
 
 ---
-name: Code Quality
+name: code-quality
 description: Use continuously when writing or reviewing code. Dictates coding standards, self-review checklist, SOLID principles, Technical Debt tracking, and architectural boundaries.
 ---
 
@@ -731,11 +734,11 @@ Do NOT hardcode business constraints into ContextCore, ContextBrain, etc.
 
 
 # ==========================================================================
-# FILE: .agent/skills/commerce_gardener_graph/SKILL.md
+# FILE: .agents/skills/commerce-gardener-graph/SKILL.md
 # ==========================================================================
 
 ---
-name: commerce_gardener_graph
+name: commerce-gardener-graph
 description: Product normalization via Gardener — taxonomy classification, field extraction, and pre-matcher enrichment for DealerProduct and Oscar Product.
 ---
 
@@ -955,11 +958,11 @@ Review candidates in PIM UI → approve → add synonym to YAML.
 
 
 # ==========================================================================
-# FILE: .agent/skills/commerce_image_pipeline/SKILL.md
+# FILE: .agents/skills/commerce-image-pipeline/SKILL.md
 # ==========================================================================
 
 ---
-name: commerce_image_pipeline
+name: commerce-image-pipeline
 description: Unified image processing and storage via Django Storage Backend → R2/S3. Covers DealerProduct, Oscar Product, Wiki Brand/Technology, and Category images.
 ---
 
@@ -1122,11 +1125,11 @@ model_instance.image_field.save(
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_brain_internals/SKILL.md
+# FILE: .agents/skills/contextunity-brain-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_brain_internals
+name: contextunity-brain-internals
 description: Manage ContextBrain knowledge store, vectors, graph, and gRPC service.
 ---
 
@@ -1244,11 +1247,11 @@ When extending Brain's gRPC capabilities, follow this golden path:
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_commerce_internals/SKILL.md
+# FILE: .agents/skills/contextunity-commerce-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_commerce_internals
+name: contextunity-commerce-internals
 description: Manage contextunity.commerce PIM, harvester, taxonomy, and product matching.
 ---
 
@@ -1366,11 +1369,11 @@ Key methods: GetProducts, UpdateEnrichment, UpsertDealerProduct, CreateKGRelatio
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_core_architecture/SKILL.md
+# FILE: .agents/skills/contextunity-core-architecture/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_core_architecture
+name: contextunity-core-architecture
 description: "MANDATORY: Read ContextUnity Core Rules. Type system architecture, ContextUnit Protocol, and service contracts."
 ---
 
@@ -1596,11 +1599,11 @@ sed -i 's/^import \([a-z_]*\)_pb2 as/from . import \1_pb2 as/' src/contextunity.
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_router_internals/SKILL.md
+# FILE: .agents/skills/contextunity-router-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_router_internals
+name: contextunity-router-internals
 description: Manage contextunity.router agents (LangGraph) and RAG pipeline.
 ---
 
@@ -1953,11 +1956,11 @@ if match:
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_spatial_internals/SKILL.md
+# FILE: .agents/skills/contextunity-spatial-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_spatial_internals
+name: contextunity-spatial-internals
 description: "[ROADMAP] Architectural rules and constraints for ContextSpatial (Audio, VR, AR, and Vision Recognition engines). Not yet implemented."
 ---
 
@@ -1988,11 +1991,11 @@ ContextSpatial is the engine for immersive and natural interfaces, including Aud
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_view_internals/SKILL.md
+# FILE: .agents/skills/contextunity-view-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_view_internals
+name: contextunity-view-internals
 description: Manage contextunity.view admin dashboard, MCP server, agent configs, and observability.
 ---
 
@@ -2113,11 +2116,11 @@ LANGFUSE_PROJECT_ID=my-project
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_worker_internals/SKILL.md
+# FILE: .agents/skills/contextunity-worker-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_worker_internals
+name: contextunity-worker-internals
 description: Manage contextunity.worker Temporal workflows, schedules, and agent registry.
 ---
 
@@ -2247,11 +2250,11 @@ Key methods: StartWorkflow, GetTaskStatus, ExecuteCode.
 
 
 # ==========================================================================
-# FILE: .agent/skills/contextunity_workshop_internals/SKILL.md
+# FILE: .agents/skills/contextunity-workshop-internals/SKILL.md
 # ==========================================================================
 
 ---
-name: contextunity_workshop_internals
+name: contextunity-workshop-internals
 description: "Architectural rules and constraints for ContextWorkshop (IDE, Visual Builder, and Pulumi Automation)."
 ---
 
@@ -2278,11 +2281,11 @@ ContextWorkshop is the visual development environment, control plane, and real-t
 
 
 # ==========================================================================
-# FILE: .agent/skills/create_contextunity_plan/SKILL.md
+# FILE: .agents/skills/create-contextunity-plan/SKILL.md
 # ==========================================================================
 
 ---
-name: create_contextunity_plan
+name: create-contextunity-plan
 description: "MANDATORY: Use for complex tasks. Defines the strict boundaries for storing plans in docs/plans/ and enforces embedding actionable, detail-rich ToDo checklists directly into the plan rather than in external trackers."
 ---
 
@@ -2298,7 +2301,7 @@ This skill defines the mandatory lifecycle for multi-step tasks, refactoring, or
 3. You are refactoring structural architecture (e.g. gRPC payloads).
 
 ## 1. Directory Structure Boundaries (Where to save plans)
-Plans are saved strictly inside the `docs/plans/` directory taxonomy. Under no circumstances should plans be saved in `.agent/` or `services/`.
+Plans are saved strictly inside the `docs/plans/` directory taxonomy. Under no circumstances should plans be saved in `.agents/` or `services/`.
 - `docs/plans/_infra/` (Deployment, Git Hooks, GitHub Actions, DB init)
 - `docs/plans/_system/` (Cross-cutting concerns, Monorepo rules, Agent capabilities)
 - `docs/plans/<service_name>/` (e.g. `core`, `router`, `brain`, `commerce`, `view`)
@@ -2346,14 +2349,14 @@ Upon completion:
 2. Provide a Walkthrough summary to the user.
 3. **Update Documentation**: Ensure all relevant documentation artifacts (Astro site, README.md, AGENTS.md, skills) accurately reflect the completed work.
 4. Use file move (e.g. Git or Bash) to move the plan to its `/done/` subfolder.
-5. **MemPalace Hygiene (MANDATORY)**: Because you just moved the plan file to `/done/` (and potentially reorganized code files during execution), you MUST run `python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py` to purge dead paths. Then use `mcp_mempalace_mempalace_add_drawer` to index the relocated plan and any newly created documentation.
+5. **MemPalace Hygiene (MANDATORY)**: Because you just moved the plan file to `/done/` (and potentially reorganized code files during execution), you MUST run `python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py` to purge dead paths. Then use `mcp_mempalace_mempalace_add_drawer` to index the relocated plan and any newly created documentation.
 
 # ==========================================================================
-# FILE: .agent/skills/django_template_debug/SKILL.md
+# FILE: .agents/skills/django-template-debug/SKILL.md
 # ==========================================================================
 
 ---
-name: View Template Debug
+name: django-template-debug
 description: How to debug and fix Django template rendering issues in Django projects
 ---
 
@@ -2604,11 +2607,11 @@ for t in ['base.html', 'chat/index.html', 'dashboard/index.html']:
 
 
 # ==========================================================================
-# FILE: .agent/skills/enforce_security_model/SKILL.md
+# FILE: .agents/skills/enforce-security-model/SKILL.md
 # ==========================================================================
 
 ---
-name: enforce_security_model
+name: enforce-security-model
 description: ContextUnity security model — per-project signing (HMAC/Shield), token permissions, defense-in-depth, and project compliance. Use when implementing security features or auditing project integrations.
 ---
 
@@ -2623,6 +2626,7 @@ description: ContextUnity security model — per-project signing (HMAC/Shield), 
 - Migrating from legacy shared-secret to per-project isolation
 
 ---
+
 
 ## Per-Project Signing (Always On)
 
@@ -2646,6 +2650,7 @@ CU_ROUTER_GRPC_URL=localhost:50050
 
 ---
 
+
 ## Architecture: Defense in Depth
 
 ```
@@ -2662,6 +2667,7 @@ Layer 1: REGISTRATION ─ Three-Layer project ownership (token + granular perm +
 Each layer operates **independently**. Bypassing one does NOT bypass the others.
 
 ---
+
 
 ## Token Basics
 
@@ -2699,6 +2705,7 @@ token = ContextToken(
 | `stream:executor` | Project stream token | Open ToolExecutorStream |
 
 ---
+
 
 ## Project Integration: Security Checklist
 
@@ -2743,6 +2750,7 @@ channel = create_channel_sync(router_url)  # TLS-aware via GRPC_TLS_ENABLED
 
 ---
 
+
 ## Prompt Integrity (Tamper-Proofing)
 
 LLM prompts are signed at bootstrap and verified at runtime. Content-addressable versioning provides zero-overhead prompt tracking.
@@ -2761,6 +2769,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 
 ---
 
+
 ## Key Files
 
 | File | Purpose |
@@ -2776,6 +2785,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 
 ---
 
+
 ## References
 
 - `plans/security_asymmetric_isolation.plan.md` — implementation plan
@@ -2783,6 +2793,7 @@ LLM prompts are signed at bootstrap and verified at runtime. Content-addressable
 - `AGENTS.md` — Security section
 
 ---
+
 
 # contextunity.shield Policy Management (Advanced)
 
@@ -2853,6 +2864,7 @@ Tokens start with broad policies (e.g., `tool:*`) and are systematically strippe
 - **Validation:** When `contextunity.router` wraps a graph node, it takes the project's broad Token and attempts to build an "Execution Token". If the exact requested capability (or a wildcard prefix like `tool:*`) exists in the broad Token, the Execution Token is successfully minted with the reduced scope.
 ---
 
+
 # ContextUnity Project Registration Flow
 
 The registration flow bridges the gap between an independent project application (e.g. Django) and the central ContextUnity infrastructure (`contextunity.router`, `contextunity.shield`).
@@ -2916,7 +2928,7 @@ If you see this warning during Enterprise startup, it means the `contextunity.ro
 
 
 # ==========================================================================
-# FILE: .agent/skills/find-skills/SKILL.md
+# FILE: .agents/skills/find-skills/SKILL.md
 # ==========================================================================
 
 ---
@@ -3064,11 +3076,11 @@ npx skills init my-xyz-skill
 
 
 # ==========================================================================
-# FILE: .agent/skills/manage_deployments/SKILL.md
+# FILE: .agents/skills/manage-deployments/SKILL.md
 # ==========================================================================
 
 ---
-name: manage_deployments
+name: manage-deployments
 description: How to create Ansible deployment for ContextUnity projects. Covers playbooks, roles, secrets, Nginx hardening, and common pitfalls.
 ---
 
@@ -3262,11 +3274,11 @@ google_client_secret
 
 
 # ==========================================================================
-# FILE: .agent/skills/mempalace_files_changed/SKILL.md
+# FILE: .agents/skills/mempalace-files-changed/SKILL.md
 # ==========================================================================
 
 ---
-name: mempalace_files_changed
+name: mempalace-files-changed
 description: MemPalace vector database hygiene. Use this skill immediately after renaming, moving, or deleting any files in the workspace to prevent AI hallucination and sync drift.
 ---
 
@@ -3287,14 +3299,14 @@ If you rename, move, or delete a documentation artifact or code file, the old ve
 Execute the automated sync script which safely scans the entire MemPalace ChromaDB and purges any records whose `source_file` no longer exists on the local filesystem.
 
 ```bash
-python3 .agent/skills/mempalace_files_changed/scripts/mempalace_sync.py
+python3 .agents/skills/mempalace-files-changed/scripts/mempalace_sync.py
 ```
 
 ### 2. File New or Moved Content
 The sync script strictly **deletes** obsolete files. It does not automatically index new content. 
 If you **moved** a file, or if you **created a completely new file** (like a new plan, documentation, or code module), you MUST manually file it into the palace so other agents can discover it.
 
-Use your MCP server tool (`mcp_mempalace_mempalace_add_drawer`) to insert the raw verbatim text of the new document immediately after creating or moving it.
+Use the MemPalace MCP tool `mempalace_add_drawer` to insert the raw verbatim text of the new document immediately after creating or moving it. After boundary-changing work, also append `.agent/lessons.md` or call `mempalace_diary_write` so memos stay aligned with the palace.
 
 ## When to Use This Skill
 - You completely rewrote and moved an `X-fulldoc.md` into `docs/website/`.
@@ -3303,11 +3315,11 @@ Use your MCP server tool (`mcp_mempalace_mempalace_add_drawer`) to insert the ra
 
 
 # ==========================================================================
-# FILE: .agent/skills/namespace_vigilance/SKILL.md
+# FILE: .agents/skills/namespace-vigilance/SKILL.md
 # ==========================================================================
 
 ---
-name: Namespace Vigilance
+name: namespace-vigilance
 description: ContextUnity Namespace Vigilance — rules for PEP 420 namespaces and PyPI packages
 ---
 
@@ -3347,11 +3359,11 @@ Failure to follow these protocols will break both integration downstream and `te
 
 
 # ==========================================================================
-# FILE: .agent/skills/platform_boundary/SKILL.md
+# FILE: .agents/skills/platform-boundary/SKILL.md
 # ==========================================================================
 
 ---
-name: Platform Boundary
+name: platform-boundary
 description: Enforces the absolute boundary between contextunity.* platform packages and project-level domain logic (projects/*). Use when building or reviewing any package code.
 ---
 
@@ -3447,12 +3459,12 @@ Core services (contextrouter, contextbrain, contextworker, etc.) MUST be generic
 
 
 # ==========================================================================
-# FILE: .agent/skills/systematic_debugging/SKILL.md
+# FILE: .agents/skills/systematic-debugging/SKILL.md
 # ==========================================================================
 
 ---
-name: systematic_debugging
-description: MANDATORY: Framework for debugging issues in ContextUnity. Focuses on gRPC boundaries, tracing data flows, and preventing "guess-and-check" thrashing.
+name: systematic-debugging
+description: "MANDATORY: Framework for debugging issues in ContextUnity. Focuses on gRPC boundaries, tracing data flows, and preventing guess-and-check thrashing."
 ---
 
 # Systematic Debugging in ContextUnity
@@ -3512,13 +3524,12 @@ If you catch yourself thinking or saying:
 
 **Cross-Reference:** Always verify your fixes against `ContextCore rules` (see `contextunity_core_architecture`) to ensure you didn't bypass the `ContextUnit` protocol just to make a test pass.
 
-
 # ==========================================================================
-# FILE: .agent/skills/test_driven_development/SKILL.md
+# FILE: .agents/skills/test-driven-development/SKILL.md
 # ==========================================================================
 
 ---
-name: test_driven_development
+name: test-driven-development
 description: Test-Driven Development (TDD) rules for ContextUnity.
 ---
 
@@ -3575,7 +3586,7 @@ This skill strictly augments `verification_before_completion`. You cannot mark a
 
 
 # ==========================================================================
-# FILE: .agent/skills/verification_before_completion/SKILL.md
+# FILE: .agents/skills/verification-before-completion/SKILL.md
 # ==========================================================================
 
 ---
@@ -3739,7 +3750,7 @@ Domain layer: Enterprise Django PIM, catalogue schemas, Harvester (supplier inte
 - **Lint**: `uv run ruff check src/ tests/` → `uv run ruff format src/ tests/`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -3767,13 +3778,13 @@ Commerce is fully decoupled from Router — **zero `contextunity-router` depende
 
 All AI logic is declared in `contextunity.project.yaml` with 5 graphs:
 
-| Graph | Template | Federated Tools |
-|-------|----------|----------------|
-| `gardener` | `yaml:gardener` | `export_products_for_normalization`, `run_deterministic_pass`, `update_normalized_products` |
-| `enricher` | `yaml:enricher` | `export_product_for_enrichment`, `update_enriched_product` |
-| `writer` | `yaml:enricher` | `export_product_for_enrichment`, `update_enriched_product` (same as enricher, different prompts) |
-| `rlm_bulk_matcher` | `yaml:rlm_bulk_matcher` | `rlm_bulk_match_node` (imperative, handles brand iteration + BiDi) |
-| `rag` | `yaml:retrieval_augmented` | (uses platform tools only) |
+| Graph | Template | Federated tools (from template + toolkits) |
+|-------|----------|-------------------------------------------|
+| `gardener` | `yaml:gardener` | Gardener MCP tools (normalize, export, deterministic pass, etc.) |
+| `enricher` | `yaml:enricher` | Enrichment MCP tools (export/update enriched product) |
+| `writer` | `yaml:enricher` | Same toolkit as enricher; different `config.task` / prompts |
+| `rlm_bulk_matcher` | `yaml:rlm_bulk_matcher` | Matcher MCP tools (RLM loop, exports, bulk link) |
+| `rag` | `yaml:retrieval_augmented` | Platform/RAG tools only |
 
 ### Federated Tool Pattern
 Domain-specific logic lives in `mcp/tools/` as `@federated_tool` handlers. Router calls them via BiDi gRPC during graph execution:
@@ -3782,7 +3793,7 @@ Router (LLM node) → BiDi stream → Commerce federated tool → returns data �
 ```
 
 ### Key files
-- **`contextunity.project.yaml`** — manifest: graphs, secrets, tools, worker workflows
+- **`contextunity.project.yaml`** — manifest: graphs, `toolkits`, secrets, worker workflows (no legacy `router.tools` or graph-level `federated_tools`)
 - **`mcp/tools/gardener.py`** — gardener federated tools (normalize, classify)
 - **`mcp/tools/enrichment.py`** — enricher/writer federated tools (export, update)
 - **`mcp/tools/matcher/node.py`** — RLM matcher node (BiDi brand iteration)
@@ -3799,12 +3810,43 @@ Router (LLM node) → BiDi stream → Commerce federated tool → returns data �
 - **Django Integration**: Ensure any added commands or scripts load Django settings correctly via `os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")`.
 - **i18n**: When dealing with multi-language texts, respect the local Django translation utilities.
 
+## Configuration
+
+| Variable | Description |
+|----------|-------------|
+| `DJANGO_SETTINGS_MODULE` | Django settings module (typically `config.settings`) |
+| `DATABASE_URL` | Primary Commerce database connection string |
+| `REDIS_URL` | Cache/background queue backend |
+| `CU_ROUTER_GARDENER_MODEL_KEY` | API key for gardener graph LLM nodes |
+| `CU_ROUTER_ENRICHMENT_MODEL_KEY` | API key for enricher graph LLM nodes |
+| `CU_ROUTER_MATCHER_MODEL_KEY` | API key for RLM matcher graph |
+| `OPENAI_API_KEY` | Provider key for OpenAI-backed models/tools |
+
+## Golden Paths
+
+### Add a New Federated Tool
+1. Implement an async handler in `src/contextunity/commerce/mcp/tools/` with `@federated_tool("<name>")`.
+2. Keep business logic in commerce modules/services — tool wrapper should stay thin.
+3. Ensure manifest graph/template can resolve the binding via `toolkits`.
+4. Add or update contract tests under `tests/router_graph/unit/`.
+
+### Update Graph Manifest Safely
+1. Edit `contextunity.project.yaml` graph map (`router.graph.<id>`).
+2. Keep namespaced bindings for local graphs (`federated:...` / `platform:...`).
+3. Do not add legacy `router.tools` or graph-level `federated_tools`.
+4. Validate with bootstrap/manifest tests before deployment.
+
+### Add a Matcher Flow Step
+1. Extend matcher domain logic in `mcp/tools/matcher/` or `modules/matcher/`.
+2. Preserve SPOT tenant boundaries and deterministic progress reporting.
+3. Add test coverage for brand iteration + delegation behavior.
+
 ## Further Reading
 - [Astro Docs: ContextCommerce](../../docs/website/src/content/docs/extensions/commerce/index.mdx)
 - [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
-- [Commerce Internals Skill](../../.agent/skills/contextunity_commerce_internals/SKILL.md)
-- [Commerce Image Pipeline Skill](../../.agent/skills/commerce_image_pipeline/SKILL.md)
-- [Commerce Gardener Graph Skill](../../.agent/skills/commerce_gardener_graph/SKILL.md)
+- [Commerce Internals Skill](../../.agents/skills/contextunity-commerce-internals/SKILL.md)
+- [Commerce Image Pipeline Skill](../../.agents/skills/commerce-image-pipeline/SKILL.md)
+- [Commerce Gardener Graph Skill](../../.agents/skills/commerce-gardener-graph/SKILL.md)
 
 
 # ==========================================================================
@@ -3823,7 +3865,7 @@ Agnostic RAG and Chat HTTP Gateway serving the web frontend and Telegram bots.
 - **Test**: `uv run pytest` (Task: `mise run api-test`)
 
 ## Code Standards
-Read `.agent/skills/code_quality/SKILL.md` before coding.
+Read `.agents/skills/code-quality/SKILL.md` before coding.
 - **Pydantic V2 Only**: Keep validation in Pydantic models.
 - **Async Execution**: Endpoints must be `async def`. Do not block the event loop.
 
@@ -3855,7 +3897,7 @@ Kernel: shared types (`ContextUnit`, `ContextToken`), gRPC contracts (Protobufs)
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -3863,7 +3905,9 @@ You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md)
 src/contextunity/core/
 ├── manifest/                    # Declarative Layer
 │   ├── models.py                # ContextUnityProject (Pydantic schema)
+│   ├── router.py                # RouterNode, RouterEdge, GraphConfig models
 │   ├── generators.py            # ArtifactGenerator (manifest → bundles)
+│   ├── helpers.py               # Canonical parse_tool_ref, TOOL_REF_RE
 │   └── examples/                # Canonical manifest examples
 │
 ├── sdk/                         # Runtime Layer (clients + bootstrap)
@@ -4012,9 +4056,9 @@ Auto-detected during bootstrap — no configuration toggles:
 
 ## Further Reading
 - [Astro Docs: ContextCore](../../docs/website/src/content/docs/core/)
-- [Core Skill](../../.agent/skills/contextcore/SKILL.md)
-- [Namespace Vigilance Skill](../../.agent/skills/namespace_vigilance/SKILL.md)
-- [Service Contracts Skill](../../.agent/skills/service_contracts/SKILL.md)
+- [Core Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)
+- [Namespace Vigilance Skill](../../.agents/skills/namespace-vigilance/SKILL.md)
+- [Service Contracts Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)
 
 
 # ==========================================================================
@@ -4032,7 +4076,7 @@ Knowledge layer: vector storage, knowledge graphs, taxonomy hierarchies, and epi
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -4075,6 +4119,7 @@ src/contextunity/brain/
 - **No Naked SQL**: All PostgreSQL access through `storage/` abstraction layer. Never raw SQL in handlers.
 - **Security Non-Negotiable**: `BrainPermissionInterceptor` must be active. All handlers validate tokens via `validate_token_for_read/write`.
 - **Tenant Isolation**: `tenant_id` is physically enforced via PostgreSQL RLS. Every query sets `SET LOCAL app.current_tenant`.
+- **Strict Payloads**: Brain payload models use Pydantic `extra="forbid"` and require explicit `tenant_id` for tenant-scoped RPCs.
 - **Exception Hierarchy**: All exceptions extend `ContextUnityError`. Use `@grpc_error_handler` / `@grpc_stream_error_handler`.
 
 ## gRPC Interface
@@ -4083,9 +4128,9 @@ Proto definitions: `packages/core/protos/brain.proto`
 | Handler | Methods | Location |
 |---------|---------|----------|
 | Knowledge | Search, Upsert, GraphSearch, CreateKGRelation | `handlers/knowledge.py` |
-| Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts | `handlers/memory.py` |
+| Memory | AddEpisode, GetRecentEpisodes, UpsertFact, GetUserFacts, GetEpisodeStats | `handlers/memory.py` |
 | Taxonomy | GetTaxonomy, SyncTaxonomy, UpsertTaxonomy | `handlers/taxonomy.py` |
-| Commerce | GetProducts, UpdateEnrichment | `handlers/commerce.py` |
+| Commerce | MatchDuckDB, GetPendingVerifications, SubmitVerification | `handlers/commerce.py` |
 | Blackboard | WriteBlackboard, ReadBlackboard | `handlers/blackboard.py` |
 | Traces | LogTrace, GetTraces | `handlers/traces.py` |
 
@@ -4105,7 +4150,9 @@ Two-layer defense:
 from contextunity.brain.service.helpers import validate_token_for_read
 
 async def Search(self, request, context):
-    token = validate_token_for_read(context, params.tenant_id)
+    unit = parse_unit(request)
+    token = extract_token_from_context(context)
+    validate_token_for_read(unit, token, context)
 ```
 
 ## Configuration
@@ -4138,11 +4185,11 @@ All config accessed via `contextunity.brain.core.get_core_config()`. No `os.gete
 
 ### ContextUnit Protocol
 - Always populate `unit.provenance` with transformation context
-- Always enforce `unit.payload.tenant_id` — isolation is query-level
+- Always require and enforce `unit.payload.tenant_id` for tenant-scoped RPCs
 
 ## Further Reading
 - [Astro Docs: ContextBrain](../../docs/website/src/content/docs/brain/)
-- [Brain Operations Skill](../../.agent/skills/brain_ops/SKILL.md)
+- [Brain Operations Skill](../../.agents/skills/contextunity-brain-internals/SKILL.md)
 
 
 # ==========================================================================
@@ -4160,7 +4207,7 @@ AI Gateway and Agent Orchestration: LangGraph agents, LLM provider routing, Grap
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -4185,10 +4232,14 @@ src/contextunity/router/
 │   │   ├── dispatcher.py          # Central graph router (builtin_graphs dict)
 │   │   ├── dispatcher_agent/      # Dispatcher agent
 │   │   ├── compiler/              # ⭐ Graph Compiler Engine
-│   │   │   ├── builder.py         # build_from_template(), build_custom_graph()
+│   │   │   ├── builder.py         # build_from_template(), build_local_graph()
 │   │   │   ├── template_loader.py # YAML → Pydantic validation (TemplateDefinition)
 │   │   │   ├── platform_registry.py  # PlatformToolRegistry singleton
 │   │   │   ├── validation.py      # DAG validation, cycle detection
+│   │   │   ├── topology.py        # Edge auto-completion, tool ref parsing
+│   │   │   ├── node_factory.py    # Node compilation dispatch (type → executor)
+│   │   │   ├── state.py           # CustomGraphState TypedDict
+│   │   │   ├── node_executors/    # Per-type node execution (llm, agent, platform, federated)
 │   │   │   └── platform_tools/    # 22 platform tool modules (one per capability)
 │   │   │       ├── __init__.py    # Registry init: register_all_platform_tools()
 │   │   │       ├── extract.py, intent.py, retrieve.py, ground.py  # RAG pipeline
@@ -4202,7 +4253,6 @@ src/contextunity/router/
 │   │   │       ├── worker.py      # Worker workflow tools
 │   │   │       ├── zero.py        # Zero privacy tools
 │   │   │       └── web_search.py  # Web search grounding
-│   │   ├── rag_retrieval/         # RAG node business logic (router_* tool implementations)
 │   │   ├── dispatcher_agent/      # Multi-agent dispatcher graph
 │   │   └── states/                # Shared graph state schemas
 │   ├── templates/                 # ⭐ YAML graph templates (5 built-in)
@@ -4221,8 +4271,12 @@ src/contextunity/router/
 │   ├── dispatcher_service.py      # DispatcherService (composes mixins)
 │   ├── server.py                  # gRPC server setup
 │   ├── payloads.py                # Request/response payloads
+│   ├── helpers.py                 # Error response factory (type-aware sanitization)
 │   ├── security.py                # validate_dispatcher_access
+│   ├── graph_registration.py      # Graph compilation and registry management
+│   ├── registration_auth.py       # Three-layer tenant auth for registration
 │   ├── stream_executors.py        # StreamExecutorManager (bidi routing)
+│   ├── tool_factory.py            # Tool instantiation for compiled graphs
 │   └── mixins/                    # execution, registration, stream, persistence
 │
 ├── core/                          # Configuration and infrastructure
@@ -4262,8 +4316,8 @@ defaults:
   model: openai/gpt-4o
 nodes:
   - name: my_node
-    type: platform           # platform | federated | llm
-    tool_binding: router_*   # registered in PlatformToolRegistry
+    type: tool               # llm | agent | tool (platform via tool_binding)
+    tool_binding: router_* # registered in PlatformToolRegistry
     config:
       output_mode: direct    # direct = state passthrough
 edges:
@@ -4291,7 +4345,7 @@ config:
 | Web | `web_search.py` | 1 (`router_web_search`) |
 
 ### Key files
-- **`compiler/builder.py`** — `build_from_template()`, `build_custom_graph()`, override merging
+- **`compiler/builder.py`** — `build_from_template()`, `build_local_graph()`, override merging
 - **`compiler/template_loader.py`** — `TemplateDefinition`, `TemplateConfig` (frozen, extra=forbid), edge normalisation
 - **`compiler/platform_registry.py`** — `PlatformToolRegistry` singleton, `ToolRegistration` dataclass
 - **`compiler/validation.py`** — `_SELF_HOSTED_PREFIXES` for router_/language_ tools
@@ -4308,7 +4362,6 @@ builtin_graphs = {
     "news_pipeline": lambda: build_from_template("news_pipeline"),
     "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
     "dispatcher": build_dispatcher_graph,
-    # NOTE: "commerce" entry exists but references deleted code — tech debt (dead import)
 }
 ```
 
@@ -4427,7 +4480,7 @@ result = await model.generate(
 ```yaml
 nodes:
   - name: rlm_process
-    type: platform
+    type: tool
     tool_binding: router_rlm_process
     model: rlm/gpt-5-mini
     config:
@@ -4436,21 +4489,17 @@ nodes:
       max_timeout: 300
 ```
 
-**In multi-graph manifest** (consumer project):
+**In multi-graph manifest** (consumer project), attach toolkit classes and optional per-graph overrides — federated handlers come from templates + toolkits, not a graph-level map:
 ```yaml
-graphs:
-  rlm_bulk_matcher:
-    template: "yaml:rlm_bulk_matcher"
-    overrides:
-      defaults:
-        model: rlm/gpt-5-mini
-    federated_tools:
-      export_unmatched_products:
-        handler: "commerce.matcher.export_unmatched"
-      export_site_products:
-        handler: "commerce.matcher.export_site"
-      bulk_link_products:
-        handler: "commerce.matcher.bulk_link"
+router:
+  graph:
+    rlm_bulk_matcher:
+      template: "yaml:rlm_bulk_matcher"
+      toolkits:
+        - MatcherTools
+      overrides:
+        defaults:
+          model: rlm/gpt-5-mini
 ```
 
 ## Security Architecture
@@ -4496,7 +4545,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 
 | Variable | Description |
 |----------|-------------|
-| `ROUTER_PORT` | gRPC server port (default 50052) |
+| `ROUTER_PORT` | gRPC server port (default 50050) |
 | `REDIS_URL` | Service discovery and persistence |
 | `CU_ROUTER_DEFAULT_LLM` | Baseline LLM (e.g. `openai/gpt-5-mini`) |
 | `CU_ROUTER_FALLBACK_LLMS` | Comma-separated global fallback chain |
@@ -4514,7 +4563,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 
 ### Adding a Graph Template
 1. Create YAML in `cortex/templates/my_template.yaml`
-2. Define nodes with `type: platform` + `tool_binding: router_*` (or federated/llm)
+2. Define nodes with `type: tool` + `tool_binding: router_*`, `type: tool` + `tool_binding: federated:*`, `type: agent`, or `type: llm`
 3. Define edges with `from`/`to` (compiler normalises to `from_node`/`to_node`)
 4. Add template name to `builtin_graphs` in `dispatcher.py`
 5. Tests: template loads via `load_template()`, graph compiles via `build_from_template()`
@@ -4567,7 +4616,7 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 - [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
 - [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
 - [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
-- [Router Operations Skill](../../.agent/skills/router_ops/SKILL.md)
+- [Router Operations Skill](../../.agents/skills/contextunity-router-internals/SKILL.md)
 
 
 # ==========================================================================
@@ -4587,7 +4636,7 @@ Security layer: AI Firewall, Policy Engine, PKI & token signing, compliance audi
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -4670,7 +4719,7 @@ src/contextunity/shield/
 
 > **Unimplemented RPCs**: `EvaluatePolicy`, `CheckCompliance`, `RecordAudit`, `MintToken`, `VerifyToken`, `RevokeToken` are defined in `shield.proto` but have **no implementation** — gRPC returns `UNIMPLEMENTED`. See [Future Enterprise RPCs](../../docs/plans/shield/low_future_enterprise_rpcs.md).
 
-> **Security note**: `_validate_tenant_access()` silently passes on empty `tenant_id` (dev/platform-level contexts). Production callers MUST always supply `tenant_id`.
+> **Security note**: `_validate_tenant_access()` is **fail-closed** and MUST be awaited — it is async because `grpc.aio` `context.abort()` returns a coroutine. Missing token → `UNAUTHENTICATED`; missing or unauthorized `tenant_id` → `PERMISSION_DENIED`.
 
 ## Admin Token Architecture
 Admin tokens decouple project operations from `SHIELD_MASTER_KEY`:
@@ -4757,8 +4806,8 @@ contextshield serve
 
 ## Further Reading
 - [Astro Docs: ContextShield](../../docs/website/src/content/docs/shield/)
-- [Shield Policy Skill](../../.agent/skills/shield_policy/SKILL.md)
-- [Security Model Skill](../../.agent/skills/security_model/SKILL.md)
+- [Shield Policy Skill](../../.agents/skills/enforce-security-model/SKILL.md)
+- [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)
 
 
 # ==========================================================================
@@ -4777,7 +4826,7 @@ Outer-world interaction layer: voice/telephony, geospatial intelligence, vision 
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -4799,7 +4848,7 @@ src/contextunity/spatial/
 
 ## Further Reading
 - [Astro Docs: Spatial Roadmap](../../docs/website/src/content/docs/roadmap/spatial.md)
-- [Spatial Operations Skill](../../.agent/skills/spatial_ops/SKILL.md)
+- [Spatial Operations Skill](../../.agents/skills/contextunity-spatial-internals/SKILL.md)
 
 
 # ==========================================================================
@@ -4820,7 +4869,7 @@ Observability Dashboard: Django admin UI, gRPC AdminService, MCP diagnostic tool
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -4960,8 +5009,8 @@ uv run python manage.py seed_agents
 
 ## Further Reading
 - [Astro Docs: ContextView](../../docs/website/src/content/docs/view.mdx)
-- [View Operations Skill](../../.agent/skills/view_ops/SKILL.md)
-- [View Template Debug Skill](../../.agent/skills/view_template_debug/SKILL.md)
+- [View Operations Skill](../../.agents/skills/contextunity-view-internals/SKILL.md)
+- [View Template Debug Skill](../../.agents/skills/django-template-debug/SKILL.md)
 
 
 # ==========================================================================
@@ -4970,7 +5019,7 @@ uv run python manage.py seed_agents
 
 # ContextWorker — Agent Instructions
 
-Action layer: Temporal workflow execution, gRPC service, sub-agent sandbox, scheduled tasks, and module registry.
+Action layer: Temporal workflow execution, gRPC service, schedule registration, local tool execution, Router graph orchestration, and module registry.
 
 ## Entry & Execution
 - **Workspace**: `services/worker/`
@@ -4980,7 +5029,7 @@ Action layer: Temporal workflow execution, gRPC service, sub-agent sandbox, sche
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -4989,7 +5038,7 @@ src/contextunity/worker/
 ├── __main__.py              # Entrypoint
 ├── cli.py                   # CLI commands (Typer)
 ├── config.py                # WorkerConfig (Pydantic settings)
-├── service.py               # gRPC WorkerService (StartWorkflow, GetTaskStatus, ExecuteCode)
+├── service.py               # gRPC WorkerService (StartWorkflow, GetTaskStatus, RegisterSchedules, ExecuteCode)
 ├── server.py                # gRPC server setup
 ├── schedules.py             # Temporal schedule CRUD + CLI
 ├── schemas.py               # Request/response schemas
@@ -5007,14 +5056,13 @@ src/contextunity/worker/
 │   └── huey_engine.py       # Huey task queue engine
 │
 └── jobs/
-    ├── orchestrator.py      # Job orchestration
-    ├── retention.py         # Data retention policies
-    └── scrum_master.py      # Automated task management
+    ├── orchestrator.py      # Generic local-tool / Router-graph orchestration
+    └── retention.py         # Retention helpers (invoked explicitly)
 ```
 
 ## Strict Boundaries
-- **Infrastructure ONLY**: Worker provides Temporal execution, scheduling, agent lifecycle, gRPC service. NO business logic.
-- **Business logic belongs in domain packages**: Commerce harvesting → `contextunity.commerce`, AI enrichment → `contextunity.router`.
+- **Infrastructure ONLY**: Worker provides Temporal execution, schedule registration, workflow lifecycle management, and gRPC service. NO business logic.
+- **Business logic belongs outside Worker**: domain packages register their own workflows and schedules via `WORKER_MODULES` or explicit RPC calls.
 - **ContextUnit Protocol**: All gRPC communication uses `ContextUnit` envelope.
 - **Config-First**: Use `WorkerConfig`. No direct `os.environ`.
 - **Temporal Determinism**: No `datetime.now()`, no raw threading in workflows. Use `workflow.now()`.
@@ -5032,8 +5080,10 @@ Both implement `BaseEngine` protocol. Selected via configuration.
 |----------|---------|-------------|
 | `TEMPORAL_HOST` | `localhost:7233` | Temporal server address |
 | `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
-| `WORKER_PORT` | `50053` | gRPC server port |
-| `BRAIN_ENDPOINT` | `localhost:50051` | Brain gRPC endpoint |
+| `WORKER_PORT` | `50052` | gRPC server port |
+| `CU_BRAIN_GRPC_URL` | `localhost:50051` | Brain gRPC endpoint |
+| `WORKER_MODULES` | `` | Extra worker module import paths |
+| `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`) |
 | `LOG_LEVEL` | `INFO` | Log level |
 
 ## Dual-Mode Operation
@@ -5042,20 +5092,20 @@ Both implement `BaseEngine` protocol. Selected via configuration.
 |------|---------|---------|
 | gRPC Service | `python -m contextunity.worker` | Receives workflow triggers from other services |
 | Temporal Worker | `python -m contextunity.worker --temporal` | Executes registered workflows and activities |
-| Specific Modules | `python -m contextunity.worker --temporal --modules harvest gardener` | Run only selected modules |
+| Specific Modules | `python -m contextunity.worker --temporal --modules orchestrator` | Run only selected modules |
 
 ## Module Registry
 
 ```python
-from contextunity.worker.core.registry import WorkerRegistry, ModuleConfig
+from contextunity.worker.core.registry import WorkerRegistry
 
 registry = WorkerRegistry()
-registry.register(ModuleConfig(
-    name="harvest",
-    queue="harvest-tasks",
-    workflows=[HarvestWorkflow],
-    activities=[download_feed, parse_products],
-))
+registry.register(
+    name="sync",
+    queue="tenant-a-tasks",
+    workflows=[SyncWorkflow],
+    activities=[sync_records],
+)
 ```
 
 At startup with `--temporal`, the registry discovers modules from installed packages via `discover_plugins()`.
@@ -5066,20 +5116,20 @@ At startup with `--temporal`, the registry discovers modules from installed pack
 ### Adding a Temporal Workflow
 1. Create `workflows/myworkflow.py` with `@workflow.defn` class and `@activity.defn` functions
 2. Use `@dataclass` for input/output (Temporal serialization)
-3. Register in `service.py` `StartWorkflow` handler with `workflow_type` routing
-4. Register in `WorkerRegistry` with module config
+3. Register the workflow class and its activities in `WorkerRegistry` with a module name and queue
+4. Start or target that queue through `StartWorkflow`
 5. Add tests using `WorkflowEnvironment.start_time_skipping()`
 
-### Adding a Background Agent
-1. Create `agents/myagent.py` with `@register("myagent")` decorated `BaseAgent` subclass
-2. Implement `run()` polling loop with `asyncio.sleep()` interval
-3. Register import in `registry.py` `_load_agents()`
-4. Test with `python -m contextunity.worker --agents myagent`
+### Adding Orchestrated Tool Execution
+1. Register the tool in the project process with `@federated_tool(...)` or a `FederatedToolkit`
+2. Ensure the Worker runtime imports that module so the tool is present in `ToolRegistry`
+3. Invoke `ExecuteToolWorkflow` through `StartWorkflow` with the target tool name and tenant
+4. Add a test that exercises the tool through `contextunity.worker.execute_federated_tool`
 
 ### Adding a Schedule
-1. Add `ScheduleConfig` to `DEFAULT_SCHEDULES` in `schedules.py`
-2. Create via CLI: `python -m contextunity.worker.schedules create --tenant-id myproject`
-3. Manage: `python -m contextunity.worker.schedules list|pause|trigger|delete`
+1. Build a `ScheduleConfig` in the caller or project manifest
+2. Send it through `RegisterSchedules` or call `create_schedule(...)`
+3. Manage with `python -m contextunity.worker.schedules list|pause|unpause|delete`
 
 ### Testing Workflows
 ```python
@@ -5093,7 +5143,7 @@ async def test_my_workflow():
 
 ## Further Reading
 - [Astro Docs: ContextWorker](../../docs/website/src/content/docs/worker/)
-- [Worker Operations Skill](../../.agent/skills/worker_ops/SKILL.md)
+- [Worker Operations Skill](../../.agents/skills/contextunity-worker-internals/SKILL.md)
 
 
 # ==========================================================================
@@ -5113,7 +5163,7 @@ Developer Experience (DX) Platform: project scaffolding, MCP-based dev tools, do
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -5157,8 +5207,8 @@ src/contextunity/workshop/
 
 ## Further Reading
 - [Astro Docs: Workshop Roadmap](../../docs/website/src/content/docs/roadmap/workshop.md)
-- [Workshop Operations Skill](../../.agent/skills/workshop_ops/SKILL.md)
-- [Deploy Operations Skill](../../.agent/skills/deploy_ops/SKILL.md)
+- [Workshop Operations Skill](../../.agents/skills/contextunity-workshop-internals/SKILL.md)
+- [Deploy Operations Skill](../../.agents/skills/manage-deployments/SKILL.md)
 
 
 # ==========================================================================
@@ -5178,7 +5228,7 @@ Privacy Proxy: PII anonymization, persona engine, LangGraph privacy pipeline, gR
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -5272,4 +5322,4 @@ masking/rules/
 
 ## Further Reading
 - [Astro Docs: ContextZero](../../docs/website/src/content/docs/zero.mdx)
-- [Security Model Skill](../../.agent/skills/security_model/SKILL.md)
+- [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)

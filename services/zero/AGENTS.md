@@ -11,7 +11,7 @@ Privacy Proxy: PII anonymization, persona engine, LangGraph privacy pipeline, gR
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -105,4 +105,4 @@ masking/rules/
 
 ## Further Reading
 - [Astro Docs: ContextZero](../../docs/website/src/content/docs/zero.mdx)
-- [Security Model Skill](../../.agent/skills/security_model/SKILL.md)
+- [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)

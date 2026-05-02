@@ -11,7 +11,7 @@ Security layer: AI Firewall, Policy Engine, PKI & token signing, compliance audi
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -181,5 +181,5 @@ contextshield serve
 
 ## Further Reading
 - [Astro Docs: ContextShield](../../docs/website/src/content/docs/shield/)
-- [Shield Policy Skill](../../.agent/skills/shield_policy/SKILL.md)
-- [Security Model Skill](../../.agent/skills/security_model/SKILL.md)
+- [Shield Policy Skill](../../.agents/skills/enforce-security-model/SKILL.md)
+- [Security Model Skill](../../.agents/skills/enforce-security-model/SKILL.md)

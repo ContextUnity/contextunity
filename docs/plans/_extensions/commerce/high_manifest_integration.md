@@ -200,9 +200,9 @@ services:
   worker: { enabled: true }
 
 router:
-  default_graph: retrieval_augmented
+  default_graph: "retrieval_augmented"
 
-  graphs:
+  graph:
     # ── Product Normalization ──
     gardener:
       template: "yaml:gardener"

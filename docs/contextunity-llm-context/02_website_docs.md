@@ -1024,7 +1024,6 @@ cu/core/protos/
 ├── brain.proto          # BrainService RPCs
 ├── router.proto         # RouterService RPCs
 ├── worker.proto         # WorkerService RPCs
-├── commerce.proto       # CommerceService RPCs
 ├── shield.proto         # ShieldService RPCs
 ├── admin.proto          # AdminService RPCs (ContextView)
 └── zero.proto           # ZeroService RPCs
@@ -1138,20 +1137,9 @@ service ZeroService {
 }
 ```
 
-### CommerceService
-
-```protobuf
-service CommerceService {
-    rpc GetProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateProduct(ContextUnit) returns (ContextUnit);
-    rpc GetProducts(ContextUnit) returns (stream ContextUnit);
-    rpc UpsertDealerProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateEnrichment(ContextUnit) returns (ContextUnit);
-    rpc TriggerHarvest(ContextUnit) returns (ContextUnit);
-    rpc GetPendingVerifications(ContextUnit) returns (stream ContextUnit);
-    rpc SubmitVerification(ContextUnit) returns (ContextUnit);
-}
-```
+:::note[Commerce Operations]
+`CommerceService` was decommissioned. Commerce matching operations (`MatchDuckDB`, `GetPendingVerifications`, `SubmitVerification`) are now handled as mixins on `BrainService`. Product CRUD operations live in the Commerce Django extension.
+:::
 
 ### AdminService (ContextView)
 
@@ -1514,12 +1502,12 @@ When a new project is provisioned (usually via the ContextView admin dashboard),
 ```python
 from contextunity.core import register_project
 
-# Binds the "contextmed_portal" project to the "tenant_contextmed_auth" identity.
+# Binds the "project_portal" project to the "tenant_project_ops" identity.
 # It also declares exactly which external tools this project is allowed to host.
 register_project(
-    project_id="contextmed_portal",
-    owner_tenant="tenant_contextmed_auth",
-    tools=["search_medical_records", "create_patient"],
+    project_id="project_portal",
+    owner_tenant="tenant_project_ops",
+    tools=["search_records", "create_record"],
 )
 ```
 
@@ -1543,7 +1531,7 @@ if not is_owner:
     raise SecurityError("Tenant spoofing detected: Token does not own this project.")
 ```
 
-If the token belongs to `tenant_malicious`, the `verify_project_owner` function checks Redis, sees that `contextmed_portal` belongs to `tenant_contextmed_auth`, and immediately terminates the connection.
+If the token belongs to `tenant_malicious`, the `verify_project_owner` function checks Redis, sees that `project_portal` belongs to `tenant_project_ops`, and immediately terminates the connection.
 
 ---
 
@@ -1606,7 +1594,7 @@ ContextUnity is explicitly designed for a painless local development experience.
 If ContextCore attempts to register a project or verify an owner, and `redis` is missing (or fails to connect), the system **degrades gracefully**:
 
 1. **Logs a Warning**: The system prints a debug/warning log:
-   > *"Project registry: redis not installed — ownership enforcement DISABLED for 'contextmed_portal'. Install redis to enable project hijack protection."*
+   > *"Project registry: redis not installed — ownership enforcement DISABLED for 'project_portal'. Install redis to enable project hijack protection."*
 2. **Fails Open**: `verify_project_owner()` will automatically return `True`.
 
 **Why Fail-Open?**
@@ -1670,20 +1658,9 @@ service BrainService {
 }
 ```
 
-### commerce.proto — 8 RPCs
-
-```protobuf
-service CommerceService {
-    rpc GetProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateProduct(ContextUnit) returns (ContextUnit);
-    rpc GetProducts(ContextUnit) returns (stream ContextUnit);
-    rpc UpsertDealerProduct(ContextUnit) returns (ContextUnit);
-    rpc UpdateEnrichment(ContextUnit) returns (ContextUnit);
-    rpc TriggerHarvest(ContextUnit) returns (ContextUnit);
-    rpc GetPendingVerifications(ContextUnit) returns (stream ContextUnit);
-    rpc SubmitVerification(ContextUnit) returns (ContextUnit);
-}
-```
+:::note[Commerce Operations]
+`CommerceService` was decommissioned. Commerce matching operations (`MatchDuckDB`, `GetPendingVerifications`, `SubmitVerification`) are now handled as mixins on `BrainService`. Product CRUD operations live in the Commerce Django extension (Oscar/Wagtail).
+:::
 
 ### worker.proto — 3 RPCs
 
@@ -2199,7 +2176,7 @@ This model is built-in to the open-source `contextunity.core` package and requir
 
 1. **Project Secret**: Each project generates its own `CU_PROJECT_SECRET` using the built-in CLI: `python -m contextunity.core.cli.mint hmac`.
 2. **Bootstrap**: On startup, `contextunity.core.sdk.bootstrap.bootstrap_django()` (or `bootstrap_standalone()`) auto-detects `CU_PROJECT_SECRET` in the environment and creates an `HmacBackend`. It then calls `set_signing_backend(backend)` to cache it as a singleton.
-3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router. The bundle includes the `project_secret`, which the Router stores **encrypted** in Redis (via `REDIS_SECRET_KEY`).
+3. **Registration**: The project sends a `RegisterManifest` gRPC to the Router **without** embedding `project_secret` in the bundle. Project signing material is resolved from secure runtime configuration (`CU_PROJECT_SECRET`) and discovery/Shield state.
 4. **Signing**: For all subsequent calls, the project creates a `ContextToken` with a composite `kid` (e.g., `myproject:hmac-v1`) and signs it with its own HMAC secret.
 5. **Verification**: The Router's `ServicePermissionInterceptor` parses the composite `kid`, fetches the project's encrypted secret from Redis via `get_project_key()`, builds an `HmacBackend`, and verifies the signature.
 
@@ -2266,6 +2243,17 @@ To interact with the Secrets API, a service must present a `ContextToken` carryi
 - `shield:secrets:write` — required to modify (`PutSecret`, `RotateSecret`)
 
 Because tokens are securely signed (via KmsBackend or HmacBackend) and strictly scoped to a `tenant_id`, the Secrets API guarantees that **Tenant A can never read Tenant B's API keys**.
+
+### Manifest vs. runtime access
+
+Bootstrap may **resolve** env vars listed under `manifest.secrets`, under `router.policy.langfuse` (`public_key_ref`, `secret_key_ref`, `host_ref`), and under LLM nodes (`model_secret_ref`) — and **sync** those values into Shield when enabled. **Storing a value in Shield is not authorization to use it.** Runtime reads still require a `ContextToken` whose permissions are **attenuated** to the paths the Router grants for that project (for example `shield:secrets:read:<tenant>/api_keys/<suffix>` derived from the registered manifest). Unreferenced paths are not readable even if they exist in the vault. Declare Langfuse only as nested `router.policy.langfuse` in the manifest — there is no separate legacy `langfuse_tracing_enabled` field on `policy`.
+
+### Router gRPC authentication modes
+
+Router accepts `authorization: Bearer <ContextToken>`.
+
+- **OpenSource mode**: the project sends an HMAC-signed `ContextToken` directly to Router.
+- **Enterprise Shield mode**: the project uses HMAC only to bootstrap/exchange with Shield; Shield issues an Ed25519-signed `ContextToken` carrying the required claims and permissions, and the project sends that token to Router.
 
 ### How Shield Manages Secrets
 
@@ -2624,48 +2612,44 @@ ContextUnity separates **shared services** (the platform) from **projects** (dom
 Every project starts with `contextunity.project.yaml` at the project root:
 
 ```yaml
-apiVersion: "contextunity/v1alpha1"
+apiVersion: "contextunity/v1alpha5"
 kind: "ContextUnityProject"
 
 project:
-  id: "my-project"       # Unique ID (namespace in Router)
-  name: "My Project"     # Human-readable
-  tenant: "my-project"   # Tenant ID for data isolation
+  id: "my-project"
+  name: "My Project"
+  tenant: "my-project"
 
 services:
-  router: { enabled: true }   # Required: LLM orchestration
-  brain: { enabled: true }    # Traces, episodic memory, knowledge search
-  shield: { enabled: true }   # Secret management, compliance
-  zero: { enabled: true }     # PII anonymization
+  router: { enabled: true }
+  brain: { enabled: true }
+  shield: { enabled: true }
+  zero: { enabled: true }
 
 router:
   graph:
-    id: "my-project"
-    template: "sql_analytics"  # Built-in: sql_analytics, gardener, dispatcher, rag_retrieval
-    nodes:
-      - name: "planner"
-        type: "llm"
-        model: "openai/gpt-5-mini"
-        model_secret_ref: "MY_API_KEY"     # Env var with API key
-        prompt_ref: "src/app/prompts.py::SYSTEM_PROMPT"
-        pii_masking: true
-
-      - name: "tool_execution"
-        type: "tool"
-        tool_binding: "my_sql_tool"
-
-  tools:
-    - name: "my_sql_tool"
-      type: "sql"
-      execution: "federated"           # Runs in YOUR process, not Router
-
+    my-project:
+      nodes:
+        - name: "planner"
+          model: "openai/gpt-5-mini"
+          model_secret_ref: "MY_API_KEY"
+          prompt_ref: "src/app/prompts.py::SYSTEM_PROMPT"
+        - name: "run_tool"
+          tool_binding: "federated:my_sql_tool"
+      edges:
+        - from: "planner"
+          to: "run_tool"
+      config: {}
   policy:
     ai_model_policy:
       default_ai_model: "openai/gpt-5-mini"
-    tracing_enabled: true
+    langfuse:
+      tracing_enabled: false
 ```
 
-> **Full manifest reference:** `packages/core/src/cu.core/manifest/examples/contextunity.project.yaml`
+`router.graph` is a **map** of graph id → graph definition. Tools are defined in Python (`@federated_tool`) and referenced as `federated:<name>`. Langfuse and model policy live under `router.policy`.
+
+> **Full validated example:** `packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml` in the monorepo.
 
 ### 2. Bootstrap in One Call
 
@@ -2700,8 +2684,8 @@ The `import chat.tools` line ensures that Python evaluates your tool modules, tr
 from contextunity.core.sdk.tools import federated_tool
 from contextunity.core.sdk import FederatedToolCallContext
 
-@federated_tool("patient_sql_tool")
-async def execute_patient_query(query: str, ctx: FederatedToolCallContext) -> dict:
+@federated_tool("my_sql_tool")
+async def execute_my_sql(query: str, ctx: FederatedToolCallContext) -> dict:
     """All tools execute within your project process.
     The SDK automatically connects them to the Router via gRPC BiDi stream.
     """
@@ -2818,7 +2802,7 @@ cu-projects/<name>/
 │   ├── chat/                   # AI chat app (apps.py, views.py, prompts.py)
 │   └── manage.py
 ├── AGENTS.md                   # Agent guidelines
-├── .agent/skills/              # Project-specific skills
+├── .agents/skills/              # Project-specific skills
 ├── pyproject.toml              # Dependencies (cu.core as optional ai extra)
 ├── example.env                 # Template (safe to commit)
 ├── .env                        # Active config (gitignored)
@@ -2857,127 +2841,152 @@ cu-projects/<name>/
 
 ---
 title: Quick Start
-description: Install ContextUnity services and run your first agent.
+description: Bootstrap the open-source ContextUnity stack from GitHub (Core, Brain, Router, Worker) using uv.
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+## What this covers
+
+This guide is for the **open-source** services that ship as separate Git repositories under the [ContextUnity](https://github.com/ContextUnity) organization:
+
+| Component | GitHub repository | Installable package name (PyPI) |
+|-----------|-------------------|----------------------------------|
+| **ContextUnity Core** | [`ContextUnity/contextunity-core`](https://github.com/ContextUnity/contextunity-core) | `contextunity-core` *(coming to PyPI)* |
+| **ContextBrain** | [`ContextUnity/contextbrain`](https://github.com/ContextUnity/contextbrain) | `contextunity-brain` *(coming to PyPI)* |
+| **ContextRouter** | [`ContextUnity/contextrouter`](https://github.com/ContextUnity/contextrouter) | `contextunity-router` *(coming to PyPI)* |
+| **ContextWorker** | [`ContextUnity/contextworker`](https://github.com/ContextUnity/contextworker) | `contextunity-worker` *(coming to PyPI)* |
+
+**Today:** clone the repositories and install with **[uv](https://docs.astral.sh/uv/)**, wiring **Core** into the other three via a **local path** source (below). **PyPI-only** installs for the same package names are planned; when they land, you will be able to `uv add contextunity-core` (and peers) without cloning Core first.
+
+---
 
 ## Prerequisites
 
-- Python **3.13+**
-- PostgreSQL **16+** with `vector` and `ltree` extensions
-- [uv](https://docs.astral.sh/uv/) package manager
-- [Temporal Server](https://temporal.io/) (for ContextWorker)
+- **Python 3.13+**
+- **[uv](https://docs.astral.sh/uv/)**
+- **PostgreSQL 16+** with `vector` and `ltree` extensions (Brain)
+- **Redis** (Router — typical local setup)
+- **Temporal** in dev mode (Worker — `temporal server start-dev`, or your own cluster)
 
-## 1. Install ContextCore
+---
 
-ContextCore is the shared kernel — install it first.
+## 1. Clone the four repositories
 
-```bash
-pip install contextcore
-```
-
-Or add as a dependency in your project:
+Use a **sibling directory layout** so each service can reference Core with a short relative path:
 
 ```bash
-uv add contextcore
-```
+mkdir contextunity && cd contextunity
 
-## 2. Set Up ContextBrain
-
-ContextBrain provides the knowledge store.
-
-```bash
-# Clone and install
+git clone https://github.com/ContextUnity/contextunity-core.git
 git clone https://github.com/ContextUnity/contextbrain.git
-cd contextbrain
+git clone https://github.com/ContextUnity/contextrouter.git
+git clone https://github.com/ContextUnity/contextworker.git
+```
+
+---
+
+## 2. ContextUnity Core (kernel)
+
+**Repository:** [github.com/ContextUnity/contextunity-core](https://github.com/ContextUnity/contextunity-core)
+
+```bash
+cd contextunity-core
+uv sync
+uv run pytest
+```
+
+- **CLI:** `contextunity-core` (see `--help` after install).
+- **Imports:** `contextunity.core` (types, gRPC stubs, `RouterClient` / `BrainClient`, tokens).
+
+---
+
+## 3. Point Brain, Router, and Worker at your Core clone
+
+Until `contextunity-core` is consumed from PyPI alone, add a **path source** in each service repository’s `pyproject.toml` (paths assume the sibling layout from step 1):
+
+```toml
+[tool.uv.sources]
+contextunity-core = { path = "../contextunity-core" }
+```
+
+Adjust `../contextunity-core` if your directories differ. Then run `uv sync` in each service checkout so the resolver picks up the local kernel.
+
+---
+
+## 4. ContextBrain
+
+**Repository:** [github.com/ContextUnity/contextbrain](https://github.com/ContextUnity/contextbrain)
+
+```bash
+cd ../contextbrain
 uv sync
 
-# Create database
 createdb brain
 psql brain -c "CREATE EXTENSION IF NOT EXISTS vector;"
 psql brain -c "CREATE EXTENSION IF NOT EXISTS ltree;"
+uv run alembic upgrade head
 
-# Configure
-export BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"
-export BRAIN_PORT=50051
-export EMBEDDER_TYPE="openai"       # or "local" for SentenceTransformers
-export OPENAI_API_KEY="sk-..."      # required for OpenAI embeddings
-export PGVECTOR_DIM=1536            # 1536 for OpenAI, 768 for local
+export BRAIN_DATABASE_URL="postgresql://USER:PASS@localhost:5432/brain"
+export EMBEDDER_TYPE="openai"
+export OPENAI_API_KEY="sk-..."   # when using OpenAI embeddings
 
-# Initialize schema and start
-uv run python scripts/init_db.py
-uv run python -m contextbrain
+uv run python -m contextunity.brain
+# equivalent: uv run contextbrain
 ```
 
-## 3. Set Up ContextRouter
+Defaults and full tables of environment variables are in the **ContextBrain** repository `README.md`.
 
-ContextRouter is the agent gateway.
+---
+
+## 5. ContextRouter
+
+**Repository:** [github.com/ContextUnity/contextrouter](https://github.com/ContextUnity/contextrouter)
 
 ```bash
-git clone https://github.com/ContextUnity/contextrouter.git
-cd contextrouter
+cd ../contextrouter
 uv sync
 
-# Configure
-export ROUTER_PORT=50052
-export BRAIN_HOST="localhost:50051"
+export REDIS_URL="redis://localhost:6379/0"
+export CU_BRAIN_GRPC_URL="localhost:50051"
+export CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
 export OPENAI_API_KEY="sk-..."
 
-# Start
-uv run python -m contextrouter
+uv run python -m contextunity.router
+# equivalent: uv run contextrouter
 ```
 
-## 4. Your First Query
+Clients (and Core’s defaults) typically use **`CU_ROUTER_GRPC_URL`** (for example `localhost:50050`) to reach the Router gRPC endpoint. Match that to the address and port your Router process listens on; see the **ContextRouter** `README.md` and [Router configuration](/router/configuration/).
 
-Once Brain and Router are running, connect from any Python script:
+---
 
-```python
-from contextunity.core import ContextUnit, create_channel_sync
-from contextunity.core import router_pb2, router_pb2_grpc
+## 6. ContextWorker (optional)
 
-# Connect to Router
-channel = create_channel_sync("localhost:50052")
-stub = router_pb2_grpc.RouterServiceStub(channel)
-
-# Send a query
-unit = ContextUnit(
-    payload={"query": "What is retrieval-augmented generation?"},
-    provenance=["client:quickstart"],
-)
-
-response = stub.Route(unit.to_protobuf(router_pb2))
-print(response)
-```
-
-## 5. Add ContextWorker (Optional)
-
-For background jobs and scheduled tasks:
+**Repository:** [github.com/ContextUnity/contextworker](https://github.com/ContextUnity/contextworker)
 
 ```bash
-# Install and start Temporal (if not running)
-temporal server start-dev
-
-# Clone and install Worker
-git clone https://github.com/ContextUnity/contextworker.git
-cd contextworker
+cd ../contextworker
 uv sync
 
-# Configure
-export WORKER_PORT=50053
 export TEMPORAL_HOST="localhost:7233"
 
-# Start
-uv run python -m contextworker
+uv run python -m contextunity.worker
+# Temporal worker loop, if you use the CLI flags from the Worker README:
+# uv run python -m contextunity.worker --temporal
 ```
 
-## What's Next?
+Use **`contextworker`** for Typer-based CLI entrypoints where documented in the Worker repository.
 
-- [Architecture](/architecture/) — understand how services communicate
-- [ContextUnit Protocol](/concepts/contextunit/) — the universal data envelope
-- [ContextToken Security](/concepts/contexttoken/) — capability-based authorization
-- [ContextRouter Agents](/router/agents/) — build multi-step reasoning agents
-- [ContextBrain RAG](/brain/rag/) — configure retrieval-augmented generation
+---
+
+## 7. Next steps
+
+- [Architecture](/architecture/) — how the pieces fit together
+- [ContextUnit](/concepts/contextunit/) — request envelope
+- [ContextToken](/concepts/contexttoken/) — capabilities and auth
+- [ContextUnity Core](/core/) — SDK and gRPC contracts
+- [ContextRouter](/router/) — agents and graphs
+- [ContextBrain](/brain/) — memory and RAG backends
+
+To call Router from Python after it is running, configure **`CU_ROUTER_GRPC_URL`** and use **`RouterClient`** / **`SyncRouterClient`** from `contextunity.core` as described in [Core SDK](/core/sdk/).
 
 
 # ==========================================================================
@@ -3073,6 +3082,12 @@ contextunity.router never hardcodes LLM provider clients (like `openai.ChatCompl
 
 This registry ensures high availability. If the primary model (e.g., `openai/gpt-5-mini`) experiences a rate limit or a 500 error from the provider, the registry automatically retries against the configured `fallback_keys` (e.g., Anthropic or Vertex) without failing the user request.
 
+### Policy: models and Langfuse
+
+Model keys belong next to **`router.policy.ai_model_policy`** (`default_ai_model`, `default_model_secret_ref`, fallbacks). Langfuse belongs only under **`router.policy.langfuse`**: optional **`tracing_enabled`**, and **`public_key_ref` / `secret_key_ref`** (optional **`host_ref`**) whose values are **env var names** (same convention as `model_secret_ref` on nodes). Do not use a top-level `langfuse_tracing_enabled` field on `policy` — it is not part of the schema and will fail validation.
+
+Bootstrap resolves those env var names from the process environment and can sync values to Shield; runtime tracing still follows Router and token rules.
+
 **Project Fallbacks:**
 Projects specify their own `fallback_keys` array when defining an LLM node in the `contextunity.project.yaml` manifest. The Router then automatically handles rate limits or provider outages by cycling through the node's explicit fallback constraints.
 
@@ -3109,70 +3124,74 @@ response = await model.generate(request)
 
 ## Agent Graphs (State Machines)
 
-To handle complex, multi-step workflows (like verifying news, parsing catalogs, or resolving medical anomalies), contextunity.router represents processes as Directed Acyclic Graphs (DAGs).
+ContextRouter executes agent workflows as LangGraph state machines. Projects register graph topology declaratively via `contextunity.project.yaml`; Router compiles and caches each graph per tenant.
 
-These Agent graphs are defined in `cortex/graphs/` using LangGraph's `StateGraph`. This allows agents to:
-1. Have a defined, immutable state at each step.
-2. Route conditionally (e.g., if a tool fails, route back to the LLM to fix the arguments).
-3. Produce deterministic execution traces for the [contextunity.view](../concepts/glossary/#contextunity.view) dashboard.
+This provides:
+1. Deterministic state transitions per node.
+2. Conditional routing via `condition_key` / `condition_map`.
+3. Typed execution telemetry (`tool_result`) for observability.
 
 ![router-agents](../../../assets/diagrams/router-agents.svg)
 
-### Built-in Graphs
+### Manifest-Driven Graph Registration
 
-| Graph | Purpose | Location |
-|-------|---------|----------|
-| **Dispatcher** | Central request routing | `graphs/dispatcher.py` |
-| **RAG Retrieval** | Knowledge retrieval pipeline | `graphs/rag_retrieval/` |
-| **Gardener** | Product taxonomy classification | `graphs/commerce/gardener/` |
-| **Matcher** | Product linking (RLM-based) | `graphs/commerce/matcher/` |
-| **News Engine** | Multi-stage news pipeline | `graphs/news_engine/` |
-| **Analytics** | Data analytics pipeline | `graphs/analytics/` |
-| **Self-healing** | Auto-recovery logic | `graphs/self_healing/` |
+Project manifests use a graph map under `router.graph`:
 
-## Plugin Architecture & Manifest Assembly
-
-Because contextunity.router acts as the central brain for multiple distinct projects, it does not contain hardcoded project-specific pipelines. Instead, Graph Architecture is **manifest-driven** and assembled dynamically when a project connects.
-
-Projects register their graphs in two ways using `contextunity.project.yaml`:
-
-### 1. Template Instantiation 
-Used for standardized topologies (like RAG or Medical SQL Analyst). The project references a predefined `template` and provides `nodes` just to pass configuration (like prompts and model keys). The `type` and `description` fields of nodes are ignored for templates.
 ```yaml
 router:
+  # Optional fallback graph when caller omits graph id
+  default_graph: "analytics"
   graph:
-    id: "contextmed_analyst"
-    template: "sql_analytics"
-    nodes:
-      - name: "planner"
-        model: "openai/gpt-5-mini"
+    analytics:
+      template: "yaml:retrieval_augmented"
+      overrides:
+        generate:
+          config:
+            model: "openai/gpt-5-mini"
 ```
 
-### 2. Custom Dynamic Assembly
-Used when a project needs a unique topology (like Pink Pony). If `template` isn't provided, or is explicitly set to `custom` (without quotes), contextunity.router dynamically compiles a StateGraph from the declarative `nodes` and `edges`.
+### Project-Authored Local Graphs
+
+For project-specific topology, define an inline graph with explicit nodes and edges:
 
 ```yaml
 router:
   graph:
-    id: "my-project"
-    template: custom # Or simply omit template
-    nodes:
-      - name: "tech_reporter"
-        type: "llm"  # Required for custom
-        model: "openai/gpt-5-mini"
-      - name: "store_outputs"
-        type: "tool"
-    edges:
-      - from: "__start__"
-        to: "tech_reporter"
-      # Conditional routing (Agentic Loops)
-      - from: "tech_reporter"
-        condition_key: "agent_action"
-        condition_map:
-          "call_tool": "store_outputs"
-          "finish": "__end__"
+    newsroom:
+      nodes:
+        - name: "planner"
+          type: "llm"
+          model: "openai/gpt-5-mini"
+        - name: "agent"
+          type: "agent"
+          model: "openai/gpt-5-mini"
+          tools:
+            - "federated:store_outputs"
+          config:
+            tool_choice: "auto"
+            max_tool_calls: 5
+        - name: "store"
+          tool_binding: "federated:store_outputs"
+      edges:
+        - from: "__start__"
+          to: "planner"
+        - from: "planner"
+          to: "agent"
+        - from: "agent"
+          to: "store"
 ```
-contextunity.router's `CustomGraphBuilder` natively translates `nodes` into execution blocks (`make_llm_node`, `make_tool_node`) and constructs a parallel LangGraph `StateGraph` directly from the `edges`, including cyclic conditional routing.
+
+Tool bindings are namespaced:
+- `platform:<tool_name>`
+- `federated:<tool_name>`
+
+Node types are explicit:
+- `llm` — one direct model call, no tool-calling loop
+- `agent` — model call with an explicit `tools` or `toolkits` allowlist
+- `tool` — deterministic execution of one `tool_binding`
+- `platform` — internal ContextUnity platform tool
+
+See [Graph Compiler & Templates](/router/graph-compiler/) for the full compiler contract.
 
 
 ## Plugin System
@@ -3261,7 +3280,7 @@ description: Environment variables and settings for contextunity.router.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ROUTER_PORT` | `50052` | gRPC server port |
+| `ROUTER_PORT` | `50050` | gRPC server port |
 | `REDIS_URL` | `redis://localhost:6379/0` | Service discovery and persistence (auto-registers Router) |
 | `REDIS_SECRET_KEY` | — | Encryption key for discovery registry |
 | `CU_BRAIN_GRPC_URL` | — | Optional override for contextunity.brain host |
@@ -3551,6 +3570,150 @@ if scan_result.blocked:
 
 
 # ==========================================================================
+# FILE: docs/website/src/content/docs/router/examples.md
+# ==========================================================================
+
+---
+title: Router Manifest Examples
+description: Canonical ContextUnity router graph manifest patterns.
+---
+
+These examples use the clean v1alpha5 graph contract:
+
+- Inline graphs omit `template` and `builtin`; `nodes` and `edges` define the topology.
+- `template: yaml:<name>` owns topology in the Router template and accepts `overrides` only.
+- `builtin: dispatcher` selects a platform-owned graph.
+- `type: llm` is one direct model call.
+- `type: agent` is a model call with an explicit tool allowlist.
+- `type: tool` executes one `tool_binding`.
+
+## Local Single Tool
+
+```yaml
+router:
+  default_graph: analytics
+  graph:
+    analytics:
+      nodes:
+        - name: planner
+          type: llm
+          model: openai/gpt-5-mini
+          prompt_ref: src/prompts.py::PLANNER_PROMPT
+
+        - name: query_database
+          type: tool
+          tool_binding: federated:medical_sql
+
+        - name: verifier
+          type: llm
+          model: openai/gpt-5-mini
+          prompt_ref: src/prompts.py::VERIFIER_PROMPT
+
+      edges:
+        - from: __start__
+          to: planner
+        - from: planner
+          to: query_database
+        - from: query_database
+          to: verifier
+        - from: verifier
+          to: __end__
+```
+
+## Local Agent With One Tool
+
+```yaml
+router:
+  default_graph: assistant
+  graph:
+    assistant:
+      nodes:
+        - name: medical_agent
+          type: agent
+          model: openai/gpt-5-mini
+          prompt_ref: src/prompts.py::AGENT_PROMPT
+          tools:
+            - federated:medical_sql
+          config:
+            tool_choice: auto
+            max_tool_calls: 5
+
+      edges:
+        - from: __start__
+          to: medical_agent
+        - from: medical_agent
+          to: __end__
+```
+
+## Local Agent With Toolkit
+
+```yaml
+router:
+  graph:
+    research:
+      nodes:
+        - name: research_agent
+          type: agent
+          model: openai/gpt-5-mini
+          toolkits:
+            - MedicalToolkit
+          config:
+            tool_choice: auto
+            max_tool_calls: 8
+
+      edges:
+        - from: __start__
+          to: research_agent
+        - from: research_agent
+          to: __end__
+```
+
+## YAML Template With Overrides
+
+```yaml
+router:
+  graph:
+    rag:
+      template: yaml:retrieval_augmented
+      overrides:
+        detect_intent:
+          config:
+            temperature: 0.1
+        generate:
+          config:
+            model: openai/gpt-5-mini
+```
+
+`nodes` and `edges` are not valid here. Add or remove nodes by creating a new template or by switching to an inline graph.
+
+## Multi-Graph
+
+```yaml
+router:
+  default_graph: rag
+  toolkits:
+    - SearchToolkit
+
+  graph:
+    rag:
+      template: yaml:retrieval_augmented
+
+    assistant:
+      nodes:
+        - name: agent
+          type: agent
+          model: openai/gpt-5-mini
+          toolkits:
+            - SearchToolkit
+      edges:
+        - from: __start__
+          to: agent
+        - from: agent
+          to: __end__
+```
+
+
+# ==========================================================================
 # FILE: docs/website/src/content/docs/router/graph-compiler.md
 # ==========================================================================
 
@@ -3563,13 +3726,14 @@ The **Graph Compiler** is the engine that transforms declarative YAML templates 
 
 ## Why Templates?
 
-Graphs are **configuration, not code**. Each node does one of three things:
+Graphs are **configuration, not code**. Each node does one of four things:
 
 | Node Type | What it does | Example |
 |-----------|-------------|---------|
 | `platform` | Calls an internal Router capability (LLM, retrieval, classification) | `router_classify`, `router_generate` |
-| `federated` | Executes a tool on the consumer project side via BiDi gRPC | `export_products`, `store_news_results` |
+| `tool` | Executes a federated tool on the consumer project side via BiDi gRPC | `federated:export_products`, `federated:store_news_results` |
 | `llm` | Direct LLM invocation with prompt + model config | Custom classification prompt |
+| `agent` | Agent node with tool access and autonomous reasoning | Multi-tool agent with toolkits |
 
 By treating graphs as YAML configurations, we gain:
 - **Reproducibility** — same template produces identical graph topology
@@ -3598,7 +3762,7 @@ __start__ → extract_query → detect_intent
 - `router_generate` — multi-source prompt assembly with citation formatting
 - `router_sql_plan` / `router_sql_execute` / `router_sql_verify` / `router_sql_visualize` — SQL analytics path
 
-**Usage:** This is the default graph. In `contextunity.project.yaml`, set `router.graph.main.template: "rag_retrieval"` or `"sql_analytics"` — both resolve to this template with appropriate defaults.
+**Usage:** This is the default graph. In `contextunity.project.yaml`, set `router.graph.<id>.template: "yaml:retrieval_augmented"`. The template handles both RAG and SQL analytics paths via `detect_intent` routing.
 
 ### `gardener` (v1.0)
 
@@ -3620,7 +3784,7 @@ defaults:
   model: openai/gpt-4o              # graph default
 nodes:
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_classify
     config:
       model: vertex/gemini-2.5-flash  # cheap, fast — good for classification
@@ -3735,14 +3899,12 @@ graph:
   rlm_bulk_matcher:
     template: "yaml:rlm_bulk_matcher"
     overrides:
-      defaults:
-        model: rlm/gpt-5-mini            # default for all nodes
-      nodes:
-        rlm_process:
-          config:
-            rlm_environment: docker       # isolated REPL
-            max_iterations: 15
-            max_timeout: 300
+      iterate_brands:
+        config:
+          model: rlm/gpt-5-mini          # model for this platform node
+          rlm_environment: docker        # isolated REPL
+          max_iterations: 15
+          max_timeout: 300
 ```
 
 The `rlm/` prefix tells the model registry to wrap the base model (gpt-5-mini, claude-sonnet, gemini) with the RLM REPL layer. Any base model becomes RLM-capable.
@@ -3799,11 +3961,11 @@ defaults:
 
 nodes:
   - name: fetch_products
-    type: federated
-    tool_binding: export_products_for_classification
+    type: tool
+    tool_binding: federated:export_products_for_classification
 
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_rlm_process
     model: rlm/gpt-5-mini          # per-node override if needed
     config:
@@ -3813,8 +3975,8 @@ nodes:
       task_type: classification     # hint for prompt assembly
 
   - name: write_results
-    type: federated
-    tool_binding: update_classified_products
+    type: tool
+    tool_binding: federated:update_classified_products
 
 edges:
   - from: __start__
@@ -3834,28 +3996,20 @@ Register a dedicated RLM graph for the consumer project:
 ```yaml
 # contextunity.project.yaml
 router:
+  # Optional: used when caller does not provide graph id
   default_graph: retrieval_augmented
 
   graph:
     rlm_bulk_matcher:
       template: "yaml:rlm_bulk_matcher"
+      toolkits:
+        - MatcherTools
       overrides:
-        defaults:
-          model: rlm/gpt-5-mini
-        nodes:
-          rlm_process:
-            config:
-              rlm_environment: docker
-              max_iterations: 15
-      federated_tools:
-        export_unmatched_products:
-          handler: "commerce.matcher.export_unmatched"
-        export_site_products:
-          handler: "commerce.matcher.export_site"
-        export_taxonomies:
-          handler: "commerce.matcher.export_taxonomies"
-        bulk_link_products:
-          handler: "commerce.matcher.bulk_link"
+        iterate_brands:
+          config:
+            model: rlm/gpt-5-mini
+            rlm_environment: docker
+            max_iterations: 15
 ```
 
 Then trigger from the UI or API:
@@ -3894,7 +4048,7 @@ Override the model for a specific node:
 ```yaml
 nodes:
   - name: classify
-    type: platform
+    type: tool
     tool_binding: router_classify
     model: vertex/gemini-2.5-flash         # ← this node uses Gemini
 ```
@@ -3924,23 +4078,26 @@ graph:
   gardener:
     template: "yaml:gardener"
     overrides:
-      defaults:
-        model: vertex/gemini-2.5-flash      # fast + cheap for classification
+      classify:
+        config:
+          model: vertex/gemini-2.5-flash      # fast + cheap for classification
 
   enricher:
     template: "yaml:enricher"
     overrides:
-      defaults:
-        model: openai/gpt-4o               # quality for content generation
-      nodes:
-        review:
+      enrich:
+        config:
+          model: openai/gpt-4o               # quality for content generation
+      review:
+        config:
           model: anthropic/claude-sonnet-4  # Claude is strong at review
 
   rlm_bulk_matcher:
     template: "yaml:rlm_bulk_matcher"
     overrides:
-      defaults:
-        model: rlm/gpt-5-mini              # RLM wraps gpt-5-mini with REPL
+      iterate_brands:
+        config:
+          model: rlm/gpt-5-mini              # RLM wraps gpt-5-mini with REPL
 ```
 
 Each graph selects the best model for its workload. Within a graph, individual nodes can override further. The consumer never touches Router configuration — everything is in the manifest.
@@ -3975,13 +4132,13 @@ defaults:
 
 nodes:
   - name: extract
-    type: platform
+    type: tool
     tool_binding: router_extract_query
     config:
       output_mode: direct
 
   - name: process
-    type: platform
+    type: tool
     tool_binding: router_classify
     config:
       output_mode: direct
@@ -3989,8 +4146,8 @@ nodes:
       response_format: json
 
   - name: export
-    type: federated
-    tool_binding: my_export_tool
+    type: tool
+    tool_binding: federated:my_export_tool
     config:
       output_mode: direct
 
@@ -4032,14 +4189,15 @@ When a consumer project connects via `contextunity.project.yaml` with a single g
 ```yaml
 router:
   graph:
-    template: "yaml:retrieval_augmented"
-    overrides:
-      defaults:
-        model: "anthropic/claude-sonnet-4"
-      nodes:
+    main:
+      template: "yaml:retrieval_augmented"
+      overrides:
         detect_intent:
           config:
             temperature: 0.1
+        generate:
+          config:
+            model: "anthropic/claude-sonnet-4"
 ```
 
 Overrides are merged at compile time. The template's `frozen` config schemas validate the final merged result — unknown fields are rejected.
@@ -4050,52 +4208,49 @@ Projects requiring multiple entry points (e.g., commerce with gardener, enricher
 
 ```yaml
 router:
+  # Optional: used when caller does not provide graph id
   default_graph: retrieval_augmented
+  toolkits:
+    - GardenerTools
+    - EnrichmentTools
 
   graph:
     gardener:
       template: "yaml:gardener"
       overrides:
-        defaults:
-          model: "vertex/gemini-2.5-flash"
-      federated_tools:
-        export_products_for_normalization:
-          handler: "commerce.gardener.export_products"
-        run_deterministic_pass:
-          handler: "commerce.gardener.deterministic_normalize"
-        update_normalized_products:
-          handler: "commerce.gardener.update_products"
+        classify:
+          config:
+            model: "vertex/gemini-2.5-flash"
 
     enricher:
       template: "yaml:enricher"
-      federated_tools:
-        export_product_for_enrichment:
-          handler: "commerce.enricher.export_context"
+      toolkits:
+        - EnrichmentTools
 
     retrieval_augmented:
       template: "yaml:retrieval_augmented"
-      federated_tools:
-        search_catalog:
-          handler: "commerce.search.catalog_search"
 ```
 
 **Key properties:**
 
 | Property | Meaning |
 |:---------|:--------|
-| `default_graph` | Graph used by `StreamDispatcher()` when caller doesn't specify |
+| `default_graph` | Optional fallback graph used when caller doesn't specify graph id |
 | `graph.<name>.template` | YAML template to compile |
 | `graph.<name>.overrides` | Per-graph config overrides (merged at compile time) |
-| `graph.<name>.federated_tools` | Tools scoped to this graph ONLY — not shared across graphs |
+| `graph.<name>.toolkits` | Toolkit classes whose `@federated_tool` handlers satisfy template federated nodes |
+| `router.toolkits` | Default toolkits merged into every graph when not overridden |
 
 **How it works:**
 
-1. At `RegisterTools`, Router loads each graph's template and validates that all `type: federated` tool bindings have matching handler declarations — **fail-fast on mismatch**
+1. At registration, Router loads each graph's template and resolves `type: tool` + `federated:*` bindings against generated bundle tools from explicit graph bindings and toolkit handlers — **fail-fast on mismatch**
 2. Each graph is compiled independently with its own overrides
 3. Consumer calls `ExecuteAgent(graph="gardener")` or `ExecuteAgent(graph="enricher")` — Router resolves the pre-compiled graph by `(tenant_id, graph_name)`
-4. `StreamDispatcher()` uses the `default_graph`
+4. `StreamDispatcher()` uses `default_graph` if configured
 
-**Tool isolation:** Federated tools in the gardener graph are NOT available in the enricher graph. This prevents accidental cross-graph tool leakage and ensures each graph's security boundary is self-contained.
+**Tool isolation:** Federated tools used by one graph's template are not implicitly available in another graph unless the same toolkit + template wiring applies. Each graph is compiled with its own topology and toolkit list.
+
+**Project-authored graphs** omit `template` and `builtin` with explicit `type: llm`, `type: agent`, `type: tool`, or `type: tool`. Project tools use `tool_binding: federated:...`; internal platform tools use `type: tool` — see [Tool System](/router/tools/).
 
 ## Security Model
 
@@ -4137,17 +4292,32 @@ Template configs are validated through Pydantic models with:
 The compiler enforces:
 - **Cycle detection** — DAG validation prevents infinite loops
 - **Phantom node rejection** — edges cannot reference undefined nodes
-- **Type validation** — only `platform`, `federated`, and `llm` node types are accepted
+- **Type validation** — only `platform`, `tool`, `agent`, and `llm` node types are accepted
 - **Prefix validation** — tool bindings must start with a known service prefix
 
 ## File Layout
 
 ```
-cortex/graphs/compiler/
-├── builder.py              # build_from_template(), build_custom_graph()
+cortex/compiler/
+├── builder.py              # build_from_template(), build_local_graph()
 ├── template_loader.py      # YAML parsing, Pydantic validation
 ├── platform_registry.py    # PlatformToolRegistry singleton
 ├── validation.py           # DAG validation, cycle detection
+├── topology.py             # Edge auto-completion, tool ref parsing
+├── node_factory.py         # Node compilation dispatch (type → executor)
+├── state.py                # CustomGraphState TypedDict
+├── config_resolver.py      # Model/config 3-level resolution
+├── prompt_resolver.py      # prompt_ref → callable resolution
+├── state_routing.py        # Conditional edge routing
+├── memory_injection.py     # Brain memory injection per-node
+├── trace_injection.py      # Observability callback injection
+├── provenance.py           # Provenance tracking per-node
+├── node_executors/         # Per-type node execution logic
+│   ├── __init__.py         # Executor dispatch
+│   ├── llm.py              # LLM node executor
+│   ├── agent.py            # Agent node executor (tool loop)
+│   ├── platform.py         # Platform tool executor
+│   └── federated.py        # Federated tool executor
 ├── platform_tools/         # 22 individual modules (one per capability)
 │   ├── __init__.py         # register_all_platform_tools() — wires 29 bindings
 │   ├── extract.py          # router_extract_query
@@ -4504,21 +4674,24 @@ Consumer Project                    Router (Cognition Provider)
 
 ### Declaring Federated Tools in Manifest
 
-Consumer projects declare federated tools per-graph in `contextunity.project.yaml`:
+Consumer projects do **not** declare a graph-level `federated_tools` map. Federated BiDi tools are discovered from:
+
+1. **`toolkits:`** on the router or per-graph — toolkit classes register `@federated_tool` handlers.
+2. **Template nodes** — YAML templates list `type: tool` nodes with `tool_binding: federated:<tool_name>`.
+3. **Inline** graphs — each project tool node uses `type: tool` or inferred tool type with a namespaced binding, e.g. `tool_binding: federated:medical_sql`, with optional `meta` (`handler`, `source`, `toolkit`).
 
 ```yaml
 router:
+  toolkits:
+    - GardenerTools
   graph:
     gardener:
       template: "yaml:gardener"
-      federated_tools:
-        export_products_for_normalization:
-          handler: "contextunity.commerce.mcp.tools.gardener.export_products_for_normalization"
-        run_deterministic_pass:
-          handler: "contextunity.commerce.mcp.tools.gardener.run_deterministic_pass"
+      config:
+        taxonomy_version: "v2"
 ```
 
-**Tool isolation**: Federated tools declared in the `gardener` graph are NOT available in the `enricher` graph. Each graph's security boundary is self-contained.
+**Tool isolation**: Tools attached via a graph’s template + toolkits apply only to that compiled graph. Router derives the BiDi tool list from `federated:*` node bindings for registration.
 
 ### Implementing a Federated Tool
 
@@ -4532,14 +4705,14 @@ async def export_products_for_normalization(state: dict) -> dict:
     return {"products": products}
 ```
 
-The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At `RegisterManifest` time, Router validates that every `type: federated` node in the template has a matching declared handler.
+The `@federated_tool` decorator registers the handler in the project `ToolRegistry`. At `RegisterManifest` time, Router validates that every template `type: tool` node with `tool_binding: federated:*` is satisfied by generated bundle tools from explicit graph bindings or `toolkits`.
 
 ## Tool Registration Flow
 
 ```
 1. Consumer sends RegisterManifest(yaml) via gRPC
 2. Router parses manifest → loads template → validates:
-   a. All federated tool_bindings have declared handlers ✓
+   a. All `federated:*` tool bindings have handlers from explicit bindings or toolkits ✓
    b. All platform tool_bindings exist in PlatformToolRegistry ✓
    c. DAG is valid (no cycles, no phantom nodes) ✓
 3. Graph compiled and cached by (tenant_id, graph_name)
@@ -4547,6 +4720,7 @@ The `@federated_tool` decorator registers the handler in the `ToolRegistry`. At 
 5. On ExecuteAgent(graph="gardener"):
    - Platform nodes execute locally in Router
    - Federated nodes stream requests to consumer via BiDi
+6. Both kinds emit a unified `tool_result` trace event (`status`, `duration_ms`, `handler`, `source`, `toolkit`, `error`)
 ```
 
 
@@ -4572,7 +4746,7 @@ ContextUnity has **two complementary extension mechanisms** with zero overlap:
 | New external tool | → **Plugin** with `tools` capability |
 | New data source connector | → **Plugin** with `connectors` capability |
 | New processing transformer | → **Plugin** with `transformers` capability |
-| Custom graph topology | → `overrides:` or `template: custom` in project manifest |
+| Custom graph topology | → inline graph (project-authored `nodes`/`edges`) or template `overrides:` in project manifest |
 | Domain-specific graph (commerce, analytics) | → Manifest YAML owned by the project, **never** a plugin |
 
 **Rule of thumb**: Manifests define *what graphs to run*. Plugins define *what capabilities the Router has*.
@@ -4622,7 +4796,7 @@ Capabilities control what a plugin can register. A plugin that declares `capabil
 | Capability | Grants Access To | Use Case |
 |:-----------|:----------------|:---------|
 | `tools` | `ctx.register_tool(instance)` | Custom LLM function-calling tools |
-| `graphs` | `ctx.register_graph(name, builder)` | Custom graph state machines |
+| `graphs` | `ctx.register_graph(name, builder)` | Project graph state machines |
 | `providers` | `ctx.register_provider(name, cls)` | New LLM provider backends |
 | `connectors` | `ctx.register_connector(name, cls)` | Data source adapters |
 | `transformers` | `ctx.register_transformer(name, cls)` | Processing stages (NER, classification, etc.) |
@@ -4844,7 +5018,7 @@ title: Execution Engines & Jobs
 description: Pluggable execution backends (Temporal, Huey) and built-in job orchestration.
 ---
 
-ContextWorker uses pluggable execution engines and a job orchestration layer to run background tasks.
+ContextWorker uses pluggable execution engines and a job orchestration layer to run durable workflows, registered tools, and Router graph calls.
 
 ## Execution Engines
 
@@ -4856,9 +5030,10 @@ Production-grade durable workflows using [Temporal.io](https://temporal.io/):
 ```python
 from contextunity.worker.engines.temporal_engine import TemporalEngine
 
-engine = TemporalEngine(config)
-await engine.start()
+engine = TemporalEngine("localhost:7233")
 ```
+
+`TemporalEngine` implements the `BaseEngine` methods used by `WorkerService`: `start_workflow()`, `get_task_status()`, and `register_schedules()`.
 
 Temporal workflows survive process restarts, network failures, and server crashes with automatic state persistence and retry.
 
@@ -4868,11 +5043,10 @@ Lightweight task queue using [Huey](https://huey.readthedocs.io/) for simpler de
 ```python
 from contextunity.worker.engines.huey_engine import HueyEngine
 
-engine = HueyEngine(config)
-await engine.start()
+engine = HueyEngine()
 ```
 
-Both engines implement the `BaseEngine` protocol from `engines/base.py`. The engine is selected via configuration.
+Both engines implement the `BaseEngine` protocol from `engines/base.py`. The active engine is selected via `WORKER_ENGINE`.
 
 ## Built-in Jobs
 
@@ -4880,23 +5054,23 @@ Worker includes several built-in job types in `jobs/`:
 
 | Module | Purpose |
 |--------|---------|
-| `orchestrator.py` | Job orchestration and coordination |
+| `orchestrator.py` | Durable execution of registered tools and Router graphs |
 | `retention.py` | Data retention policies and cleanup |
-| `scrum_master.py` | Automated task management and scheduling |
 
 ## Module Registry
 
 Domain-specific plugins register their workflows and activities via the `WorkerRegistry`:
 
 ```python
-from contextunity.worker.core.registry import WorkerRegistry, ModuleConfig
+from contextunity.worker.core.registry import WorkerRegistry
 
 registry = WorkerRegistry()
-registry.register(ModuleConfig(
-    name="harvest",
-    workflows=[HarvestWorkflow],
-    activities=[fetch_products, transform_data],
-))
+registry.register(
+    name="sync",
+    queue="tenant-a-tasks",
+    workflows=[SyncWorkflow],
+    activities=[sync_records, persist_results],
+)
 ```
 
 Modules are discovered at startup and can be filtered via `--modules` flag.
@@ -4919,31 +5093,32 @@ description: Environment variables and settings for ContextWorker.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `WORKER_PORT` | `50053` | gRPC server port |
+| `WORKER_PORT` | `50052` | gRPC server port |
 | `TEMPORAL_HOST` | `localhost:7233` | Temporal server address |
 | `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
-| `TEMPORAL_TASK_QUEUE` | `contextunity.worker` | Temporal task queue name |
-| `BRAIN_HOST` | `localhost:50051` | ContextBrain gRPC address |
-| `ROUTER_HOST` | `localhost:50052` | ContextRouter gRPC address |
+| `CU_BRAIN_GRPC_URL` | `localhost:50051` | ContextBrain gRPC address |
+| `WORKER_ENGINE` | `temporal` | Execution backend (`temporal` or `huey`) |
+| `WORKER_MODULES` | `` | Extra worker module import paths |
+| `WORKER_INSTANCE_NAME` | `default` | Service discovery instance name |
+| `WORKER_TENANTS` | `` | Comma-separated tenant list for discovery |
 
 ## Running
 
 ```bash
 # Mode 1: gRPC service (receives workflow triggers)
-uv run python -m contextworker
+uv run python -m contextunity.worker
 
 # Mode 2: Temporal worker (executes workflows)
-uv run python -m contextworker --temporal
+uv run python -m contextunity.worker --temporal
 
 # Mode 2 with specific modules
-uv run python -m contextworker --temporal --modules harvest gardener
+uv run python -m contextunity.worker --temporal --modules orchestrator
 ```
 
 ## Prerequisites
 
 - [Temporal Server](https://temporal.io/) running locally or in the cloud
-- PostgreSQL (for Brain integration)
-- ContextBrain service (for step recording)
+- ContextBrain service when your workflows depend on Brain-backed helpers
 
 ### Quick Temporal Setup
 

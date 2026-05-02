@@ -9,7 +9,6 @@ from contextunity.core.manifest import router as _router
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AiModelPolicy = _router.AiModelPolicy
-RouterAuthzPolicy = _router.RouterAuthzPolicy
 RouterEdge = _router.RouterEdge
 RouterGraph = _router.RouterGraph
 RouterGraphBuiltin = _router.RouterGraphBuiltin

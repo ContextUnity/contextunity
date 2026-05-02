@@ -145,10 +145,6 @@ class ArtifactGenerator:
         if router.policy and router.policy.ai_model_policy:
             bundle["policy"]["ai_model_policy"] = router.policy.ai_model_policy.model_dump(exclude_none=True)
 
-        # Compile authorization policy from manifest
-        if router.policy and router.policy.authz:
-            bundle["policy"]["authz"] = router.policy.authz.model_dump(exclude_none=True)
-
         return bundle
 
     def generate_worker_bindings(self) -> dict[str, Any]:

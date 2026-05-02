@@ -14,7 +14,7 @@ The ContextUnity `main` branch has accumulated unstructured history (the "broken
 ## 2. Boundaries & Invariants
 - Modifies `.pre-commit-config.yaml` affecting all developers.
 - Modifies `AGENTS.md` to enforce behavior on LLMs.
-- Introduces new `.agent/skills/git_hygiene/SKILL.md` that must align with the global rule of "NEVER COMMIT WITHOUT APPROVAL".
+- Introduces new `.agents/skills/git_hygiene/SKILL.md` that must align with the global rule of "NEVER COMMIT WITHOUT APPROVAL".
 
 ## 3. The New Culture: Core Principles
 ### 1. Enforce Semantic Commits (Conventional Commits)
@@ -32,7 +32,7 @@ Changes to `packages/core` (ContextUnit protocols, gRPC schemas) must NEVER be i
   - *Action*: Add `commitlint` (or equivalent) to `.pre-commit-config.yaml`. Provide a basic config allowing standard semantic types (`feat`, `fix`, `docs`, `chore`, `ci`).
   - *Rationale*: Automated gating prevents any poorly named commits from entering the local git graph, completely shutting down the "I'll just squash it later" antipattern.
 - [ ] **Phase 2: Agent Protocol Updates**
-  - *Action*: Update `AGENTS.md` and create `.agent/skills/git_hygiene/SKILL.md`.
+  - *Action*: Update `AGENTS.md` and create `.agents/skills/git_hygiene/SKILL.md`.
   - *Rationale*: AI Agents write a significant portion of ContextUnity code. If they natively understand atomic grouping (e.g., separating doc updates from core patches), the PR review process accelerates massively.
 - [ ] **Phase 3: Repository Settings & Audit**
   - *Action*: Ensure repository rules enforce linear history. Instruct the user to audit the last 50 commits for retrospective learning.

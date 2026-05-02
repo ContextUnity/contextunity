@@ -9,7 +9,7 @@ Kernel: shared types (`ContextUnit`, `ContextToken`), gRPC contracts (Protobufs)
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -168,6 +168,6 @@ Auto-detected during bootstrap — no configuration toggles:
 
 ## Further Reading
 - [Astro Docs: ContextCore](../../docs/website/src/content/docs/core/)
-- [Core Skill](../../.agent/skills/contextcore/SKILL.md)
-- [Namespace Vigilance Skill](../../.agent/skills/namespace_vigilance/SKILL.md)
-- [Service Contracts Skill](../../.agent/skills/service_contracts/SKILL.md)
+- [Core Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)
+- [Namespace Vigilance Skill](../../.agents/skills/namespace-vigilance/SKILL.md)
+- [Service Contracts Skill](../../.agents/skills/contextunity-core-architecture/SKILL.md)

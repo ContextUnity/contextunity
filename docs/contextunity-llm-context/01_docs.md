@@ -29,7 +29,7 @@ ContextUnity is a modular AI service mesh built on the **Mind / Memory / Hands**
 ## Communication
 
 All inter-service communication uses **gRPC** with the **ContextUnit** protocol.
-Capability-based access control via **ContextToken** (see `docs/security_architecture.md`).
+Capability-based access control via **ContextToken** (see `docs/website/src/content/docs/core/security-scope.md`).
 
 ```
 ┌──────────────┐    gRPC     ┌──────────────┐    gRPC     ┌──────────────┐
@@ -71,7 +71,7 @@ message ContextUnit {
 ### ContextToken
 
 Capability-based access token with signing, delegation chains, and instant revocation.
-Full specification: `docs/security_architecture.md`.
+Full specification: `docs/website/src/content/docs/core/security-scope.md`.
 
 ## Configuration Stack
 
@@ -96,13 +96,11 @@ Each service defines its own config model extending `SharedConfig` from contextu
 
 ## References
 
-- Plans & roadmap: `plans/readme.md`
 - Deployment: `docs/deployment.md`
-- Projects: `docs/projects.md`
-- Security: `docs/security_architecture.md`
-- Service reference: `services/<name>/<name>-fulldoc.md`
-- Vision & ecosystem: `docs/unity/ecosystem.md`
-- Repositories: `docs/unity/repositories.md`
+- Documentation index: `docs/README.md`
+- Core security scope: `docs/website/src/content/docs/core/security-scope.md`
+- Router docs: `docs/website/src/content/docs/router/`
+- Service quickstarts and agent contracts: `services/<name>/README.md` and `services/<name>/AGENTS.md`
 
 
 # ==========================================================================
@@ -201,9 +199,9 @@ infrastructure/
 ## References
 
 - Architecture: `docs/architecture.md`
-- Projects: `docs/projects.md`
-- Security: `docs/security_architecture.md`
-- Plans: `plans/readme.md`
+- Security scope: `docs/website/src/content/docs/core/security-scope.md`
+- Documentation index: `docs/README.md`
+- Plans: `docs/plans/`
 
 
 
@@ -227,6 +225,7 @@ infrastructure/
   - `docs/architecture.md` — service mesh, protocols, design principles
   - `docs/deployment.md` — local startup, endpoints, infrastructure
   - `docs/website/` — unified docs site (Security, ContextToken, etc.)
+- Router manifest contract (local graphs, namespaced `tool_binding`, no graph-level `federated_tools`): `docs/plans/router/high_manifest_tools_contract.md`
 
 ## Documentation Sites
 

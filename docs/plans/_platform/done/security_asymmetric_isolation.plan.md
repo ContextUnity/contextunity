@@ -779,11 +779,11 @@ dichotomy as the core architectural paradigm.
 
 #### 9.5 Agent skills (3 files)
 
-**`.agent/skills/security_model/SKILL.md`:**
+**`.agents/skills/security_model/SKILL.md`:**
 Full rewrite. New model: auto-detect, session tokens, policy, Redis encryption,
 kid versioning, rotation, restart scenarios.
 
-**`.agent/skills/new_project/SKILL.md`:**
+**`.agents/skills/new_project/SKILL.md`:**
 Add bootstrap guides:
 
 ```markdown
@@ -801,10 +801,10 @@ Add bootstrap guides:
 Add `REDIS_SECRET_KEY=false` to service .env files.
 ```
 
-**`.agent/skills/ContextCore/SKILL.md`:**
+**`.agents/skills/ContextCore/SKILL.md`:**
 Remove UnsignedBackend refs. Add SessionTokenBackend.
 
-**`.agent/skills/service_contracts/SKILL.md`:**
+**`.agents/skills/service_contracts/SKILL.md`:**
 Remove UnsignedBackend refs.
 
 #### 9.6 Shield README & skill

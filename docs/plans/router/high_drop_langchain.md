@@ -12,7 +12,7 @@ By implementing native LLM SDK interactions we gain direct access to latest feat
 
 ### Pre-flight Checks
 - [ ] Read `services/router/AGENTS.md`
-- [ ] Check `.agent/lessons.md` for LangGraph/LangChain quirks
+- [ ] Check `.agents/lessons.md` for LangGraph/LangChain quirks
 - [ ] Identify affected test suites in `services/router/tests/`
 - [ ] Assess structural regression risk across active agent graphs
 

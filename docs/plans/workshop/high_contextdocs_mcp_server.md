@@ -29,7 +29,7 @@ Workshop does not "index everything". It indexes the canonical knowledge base of
 1. **Plans & Backlogs** (`plans/**/*.md`) — what is being built, status (Done/Planning/Progress), and which service it targets.
 2. **Fulldocs** (e.g. `*/*-fulldoc.md`) — canonical technical baselines.
 3. **Architecture & Rules** (`docs/*.md`, `rules/*.md`) — Enforced constraints and ecosystem-wide decisions.
-4. **Agent Skills** (`.agent/skills/*/SKILL.md`) — operational procedures.
+4. **Agent Skills** (`.agents/skills/*/SKILL.md`) — operational procedures.
 
 ### Continuous Sync & Linking
 

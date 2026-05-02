@@ -10,7 +10,7 @@ Action layer: Temporal workflow execution, gRPC service, schedule registration, 
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -124,4 +124,4 @@ async def test_my_workflow():
 
 ## Further Reading
 - [Astro Docs: ContextWorker](../../docs/website/src/content/docs/worker/)
-- [Worker Operations Skill](../../.agent/skills/worker_ops/SKILL.md)
+- [Worker Operations Skill](../../.agents/skills/contextunity-worker-internals/SKILL.md)

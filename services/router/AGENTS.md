@@ -9,7 +9,7 @@ AI Gateway and Agent Orchestration: LangGraph agents, LLM provider routing, Grap
 - **Lint**: `uv run ruff check .`
 
 ## Code Standards
-You MUST adhere to [Code Standards](../../.agent/skills/code_standards/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
+You MUST adhere to [Code Standards](../../.agents/skills/code-quality/SKILL.md): 400-line limit, Pydantic strictness, `mise` sync, Ruff compliance.
 
 ## Architecture
 
@@ -418,4 +418,4 @@ Dispatcher calls `self._guard.check_input()` before every LLM call (Enterprise).
 - [Astro Docs: ContextRouter](../../docs/website/src/content/docs/router/)
 - [Graph Compiler & Templates](../../docs/website/src/content/docs/router/graph-compiler.md)
 - [Plugin System & PluginContext API](../../docs/website/src/content/docs/router/yaml-plugins.md)
-- [Router Operations Skill](../../.agent/skills/router_ops/SKILL.md)
+- [Router Operations Skill](../../.agents/skills/contextunity-router-internals/SKILL.md)

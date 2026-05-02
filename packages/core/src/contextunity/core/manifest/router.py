@@ -237,17 +237,6 @@ class RouterLangfusePolicy(BaseModel):
     host_ref: str | None = None
 
 
-class RouterAuthzPolicy(BaseModel):
-    """Project-level authorization defaults for the Router."""
-
-    model_config = ConfigDict(extra="forbid")
-    default_scope: str | None = None
-    tenant_binding: Literal["explicit", "inferred", "none"] = "inferred"
-    default_risk: Literal["low", "standard", "high"] = "standard"
-    role_bindings: dict[str, list[str]] | None = None
-    admin_permissions: list[str] | None = None
-
-
 class RouterPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allowed_tools: list[str] | None = None
@@ -255,7 +244,6 @@ class RouterPolicy(BaseModel):
     ai_model_policy: AiModelPolicy | None = None
     prompts_ref: str | None = None
     langfuse: RouterLangfusePolicy | None = None
-    authz: RouterAuthzPolicy | None = None
 
     @model_validator(mode="after")
     def check_ai_policy_mutually_exclusive(self) -> Self:
