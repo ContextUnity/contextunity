@@ -14,15 +14,13 @@ Dispatch flow:
 
 from __future__ import annotations
 
-import time
+import asyncio
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ContextUnityError, PlatformServiceError
 from contextunity.core.manifest.helpers import parse_tool_ref
-from langchain_core.callbacks import dispatch_custom_event
 
-from contextunity.router.cortex.events import BrainEvent
+from contextunity.router.cortex.compiler.node_executors.telemetry import with_tool_telemetry
 
 logger = get_contextunit_logger(__name__)
 
@@ -116,101 +114,28 @@ def make_platform_node(node_spec: dict, config: dict):
         # Strip routing keys — they're not part of tool config
         tool_config_dict = {k: v for k, v in node_config.items() if k not in _ROUTING_KEYS}
         validated_config = registry.validate_config(tool_name, tool_config_dict)
-        started_at = time.perf_counter()
 
-        # 4. Execute tool
+        # 4. Execute tool with telemetry
+        async def _execute():
+            return await registration.executor(state, validated_config)
+
         try:
-            result = await registration.executor(state, validated_config)
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            payload = {
-                "status": "ok",
-                "duration_ms": duration_ms,
-                "tool_kind": tool_kind,
-                "tool_binding": tool_binding,
-                "handler": node_meta.get("handler", tool_name),
-                "source": node_meta.get("source", "platform_registry"),
-                "toolkit": node_meta.get("toolkit"),
-                "args": state.get("args") if hasattr(state, "get") else None,
-                "result": result,
-                "error": None,
-            }
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {"event": BrainEvent(type="tool_result", node=node_name, data=payload)},
-                )
-            except RuntimeError:
-                pass
-        except PlatformServiceError as e:
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            # Phase 1.4: Emit tool_error event
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="tool_result",
-                            node=node_name,
-                            data={
-                                "status": "error",
-                                "duration_ms": duration_ms,
-                                "tool_kind": tool_kind,
-                                "tool_binding": tool_binding,
-                                "handler": node_meta.get("handler", tool_name),
-                                "source": node_meta.get("source", "platform_registry"),
-                                "toolkit": node_meta.get("toolkit"),
-                                "args": state.get("args") if hasattr(state, "get") else None,
-                                "result": None,
-                                "error": {
-                                    "code": "platform_service_error",
-                                    "message": e.message,
-                                    "retryable": False,
-                                },
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
-            raise
-        except ContextUnityError:
-            raise
-        except Exception as e:
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            # Phase 1.4: Emit tool_error event
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="tool_result",
-                            node=node_name,
-                            data={
-                                "status": "error",
-                                "duration_ms": duration_ms,
-                                "tool_kind": tool_kind,
-                                "tool_binding": tool_binding,
-                                "handler": node_meta.get("handler", tool_name),
-                                "source": node_meta.get("source", "platform_registry"),
-                                "toolkit": node_meta.get("toolkit"),
-                                "args": state.get("args") if hasattr(state, "get") else None,
-                                "result": None,
-                                "error": {
-                                    "code": "execution_error",
-                                    "message": str(e),
-                                    "retryable": False,
-                                },
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
-            raise PlatformServiceError(
-                message=(f"Platform tool '{tool_name}' execution failed on node '{node_name}'"),
+            result = await with_tool_telemetry(
                 node_name=node_name,
-                tool_binding=tool_name,
-            ) from e
+                tool_binding=tool_binding,
+                tool_kind=tool_kind,
+                node_meta=node_meta,
+                state=state,
+                execute_fn=_execute,
+            )
+        except asyncio.TimeoutError as exc:
+            from contextunity.core.exceptions import PlatformServiceError
+
+            raise PlatformServiceError(
+                message=f"Platform tool '{tool_name}' timed out on node '{node_name}'",
+                node_name=node_name,
+                tool_binding=tool_binding,
+            ) from exc
 
         # 5. Route output — direct mode for router_* tools (state field updates),
         #    wrapped mode (default) for brain/shield/worker/zero tools.

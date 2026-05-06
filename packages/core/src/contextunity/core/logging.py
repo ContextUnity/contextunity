@@ -222,7 +222,60 @@ class ContextUnitFormatter(logging.Formatter):
 class ContextUnitLoggerAdapter(logging.LoggerAdapter):
     """Logger adapter that automatically adds trace_id and unit_id to log records.
 
-    Usage:
+    Error Logging Guide
+    -------------------
+    Three methods for error-level logging. Pick by what you **know** at the catch site:
+
+    **logger.error_exc()** — compact, 1 line. Use for **expected failures**
+    where you know the failure class (network, config, auth, service down).
+    Logs ``msg: ExceptionType: message`` without traceback.
+
+    ::
+
+        # Network/service down, invalid key, auth failure, known API error:
+        except Exception as exc:
+            logger.error_exc("Brain lookup failed", exc=exc)
+            raise PlatformServiceError(message="Brain lookup failed.") from exc
+        # → ERROR Brain lookup failed: ConnectionError: connection refused
+
+    **logger.exception()** — full traceback. Use for **catch-all / unknown failures**
+    where you don't know what went wrong and need the stack to find WHERE it broke.
+
+    ::
+
+        # Catch-all at boundaries (telemetry decorator, thread pool, CLI guard):
+        except Exception as exc:
+            logger.exception("Unhandled error in tool %s", tool_name)
+            raise PlatformServiceError(message="Execution failed.") from exc
+        # → ERROR Unhandled error in tool foo
+        #   Traceback (most recent call last):
+        #     File "...", line 42, in execute
+        #       ...
+        #   SomeUnexpectedError: something broke
+
+    **logger.error()** — no exception info. Use for **non-exception errors**
+    (business logic, validation, missing data).
+
+    ::
+
+        if not user.has_permission(scope):
+            logger.error("User %s lacks scope %s", user.id, scope)
+
+    Security Rule
+    ~~~~~~~~~~~~~
+    NEVER put ``str(exc)`` or ``f"{exc}"`` into exception ``message=`` fields.
+    Those propagate to API/gRPC/UI. Log the details server-side, raise with
+    a static safe message::
+
+        # WRONG — leaks internals to client:
+        raise PlatformServiceError(message=f"Failed: {exc}")
+
+        # RIGHT — details stay in logs, client gets safe text:
+        logger.error_exc("Failed to connect", exc=exc)
+        raise PlatformServiceError(message="Failed to connect.")
+
+    Usage::
+
         logger = get_contextunit_logger(__name__)
         logger.info("Processing unit", unit=my_unit)
     """
@@ -265,6 +318,31 @@ class ContextUnitLoggerAdapter(logging.LoggerAdapter):
         kwargs["extra"] = extra
 
         return msg, kwargs
+
+    def error_exc(self, msg: str, *args: Any, exc: BaseException | None = None, **kwargs: Any) -> None:
+        """Log an error with compact exception info (type + message, no traceback).
+
+        Unlike ``logger.exception()`` which dumps the full traceback, this logs
+        a single-line error with the exception class name and its message —
+        sufficient for rapid triage without log noise.
+
+        Use ``logger.exception()`` when you explicitly need the full stack.
+
+        Example::
+
+            except Exception as exc:
+                logger.error_exc("Node '%s' failed", node_name, exc=exc)
+                # → ERROR Node 'summarizer' failed: PermissionError: Shield denied ...
+        """
+        if exc is None:
+            import sys
+
+            exc = sys.exc_info()[1]
+        if exc is not None:
+            exc_brief = f"{type(exc).__name__}: {exc}"
+            msg = f"{msg}: %s"
+            args = (*args, exc_brief)
+        self.error(msg, *args, **kwargs)
 
 
 def setup_logging(

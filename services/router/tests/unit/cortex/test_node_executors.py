@@ -240,7 +240,7 @@ async def test_platform_executor_emits_tool_result_ok_event():
             return_value=mock_registry,
         ),
         patch(
-            "contextunity.router.cortex.compiler.node_executors.platform.dispatch_custom_event",
+            "contextunity.router.cortex.compiler.node_executors.telemetry.dispatch_custom_event",
             side_effect=capture_event,
         ),
     ):
@@ -290,7 +290,7 @@ async def test_platform_executor_tool_result_contains_runtime_metadata():
             return_value=mock_registry,
         ),
         patch(
-            "contextunity.router.cortex.compiler.node_executors.platform.dispatch_custom_event",
+            "contextunity.router.cortex.compiler.node_executors.telemetry.dispatch_custom_event",
             side_effect=capture_event,
         ),
     ):
@@ -338,7 +338,7 @@ async def test_platform_executor_emits_tool_error_on_failure():
             return_value=mock_registry,
         ),
         patch(
-            "contextunity.router.cortex.compiler.node_executors.platform.dispatch_custom_event",
+            "contextunity.router.cortex.compiler.node_executors.telemetry.dispatch_custom_event",
             side_effect=capture_event,
         ),
     ):

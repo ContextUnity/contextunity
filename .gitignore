@@ -43,6 +43,7 @@ uv.lock
 # Misc
 *.log
 *.bak
+.pi-lens/
 
 # LLM context collection (auto-generated symlinks)
 shield.db
