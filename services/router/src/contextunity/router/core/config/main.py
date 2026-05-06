@@ -1,6 +1,5 @@
 """Main configuration class that combines all config modules."""
 
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -152,35 +151,30 @@ class Config(BaseModel):
         if paths.env_file.exists():
             load_dotenv(paths.env_file, override=False)
 
-        # Optional explicit override for core config path.
-        # This is intentionally separate from ingestion's CU_ROUTER_CONFIG_PATH.
-        core_config_path = get_env("CU_ROUTER_CORE_CONFIG_PATH")
+        # ── Config file (Tier 2 — YAML or TOML) ─────────────────────
+        # Unified loader from core: tries /etc/contextunity/router.{yml,toml},
+        # then CU_ROUTER_CONFIG_FILE env, then ./config.{yml,toml}.
+        # Secret keys are auto-stripped — secrets go via systemd-creds / env.
+        from contextunity.core.config import _load_config_file, _read_service_file
 
-        # Load from TOML if available
-        toml_path = (
-            Path(config_path)
-            if config_path
-            else (Path(core_config_path).resolve() if core_config_path else paths.toml_config)
-        )
-        if toml_path.exists():
-            try:
-                with open(toml_path, "rb") as f:
-                    toml_data = tomllib.load(f)
+        if config_path:
+            # Explicit path override (backward compat for programmatic callers)
+            file_data = _load_config_file(Path(config_path))
+        else:
+            # Check legacy env var first, then use unified discovery
+            core_config_path = get_env("CU_ROUTER_CORE_CONFIG_PATH")
+            if core_config_path and Path(core_config_path).resolve().is_file():
+                file_data = _load_config_file(Path(core_config_path).resolve())
+            else:
+                file_data = _read_service_file("router")
 
-                # Remove read-only properties (like 'paths')
-                toml_data.pop("paths", None)
-
-                # Merge TOML data with defaults using Pydantic
-                config_dict = config.model_dump()
-                config_dict.update(toml_data)
-                config = cls.model_validate(config_dict)
-
-                # Restore paths_cache to avoid recomputation
-                config.paths_cache = paths
-                config.loaded_from.append(toml_path)
-            except Exception as e:
-                logger = get_contextunit_logger(__name__)
-                logger.warning("Failed to load TOML config from %s: %s", toml_path, e)
+        if file_data:
+            # Remove read-only properties (like 'paths')
+            file_data.pop("paths", None)
+            config_dict = config.model_dump()
+            config_dict.update(file_data)
+            config = cls.model_validate(config_dict)
+            config.paths_cache = paths
 
         # Override with environment variables
         config._apply_env_overrides()

@@ -21,10 +21,15 @@ from . import (  # isort:skip
 )
 from .config import (
     LogLevel,
+    ServiceConfig,
     SharedConfig,
     SharedSecurityConfig,
+    get_bool_env,
     get_core_config,
+    get_env,
+    load_service_config,
     load_shared_config_from_env,
+    set_env_default,
 )
 
 # Proto enums re-exported for convenience
@@ -151,10 +156,15 @@ __all__ = [
     "ContextUnitLoggerAdapter",
     # Config
     "load_shared_config_from_env",
+    "load_service_config",
     "get_core_config",
     "SharedConfig",
     "SharedSecurityConfig",
+    "ServiceConfig",
     "LogLevel",
+    "get_env",
+    "get_bool_env",
+    "set_env_default",
     # SDK
     "ContextUnit",
     "BrainClient",

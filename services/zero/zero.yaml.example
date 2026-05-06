@@ -1,0 +1,25 @@
+# =============================================================================
+# ContextZero — zero.yaml.example
+# =============================================================================
+# Place in .contextunity/zero.yml (project) or /etc/contextunity/zero.yml (system).
+# Values here OVERRIDE .env for non-secret settings.
+# SECRETS MUST stay in .env or systemd-creds — never here.
+# See: packages/core/src/contextunity/core/config/loader.py
+# =============================================================================
+
+# ── Logging ──────────────────────────────────────────────────────────
+log_level: INFO
+
+# ── Zero-Specific ───────────────────────────────────────────────────
+# zero_enabled: false
+
+# ── Privacy Proxy ───────────────────────────────────────────────────
+# anonymize_outbound: true     # Mask PII before LLM calls
+# restore_inbound: true        # Unmask PII in LLM responses
+
+# ── Persona Engine ──────────────────────────────────────────────────
+# persona_enabled: false
+# default_persona: neutral
+
+# ── Audit ────────────────────────────────────────────────────────────
+# audit_enabled: true          # Log anonymization events (no PII)

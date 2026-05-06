@@ -16,24 +16,24 @@ from contextunity.core.sdk.bootstrap.helpers import (
 
 class TestFindManifestPath:
     def test_explicit_hint_wins(self):
-        import contextunity.core.config as core_config
+        from contextunity.core.config import reset_core_config
 
-        core_config._core_config = None
+        reset_core_config()
         result = _find_manifest_path("/some/explicit/path.yaml")
         assert result == "/some/explicit/path.yaml"
 
     def test_env_var_second(self, monkeypatch):
-        import contextunity.core.config as core_config
+        from contextunity.core.config import reset_core_config
 
-        core_config._core_config = None
+        reset_core_config()
         monkeypatch.setenv("CU_MANIFEST_PATH", "/env/manifest.yaml")
         result = _find_manifest_path()
         assert result == "/env/manifest.yaml"
 
     def test_walks_up_cwd(self, tmp_path, monkeypatch):
-        import contextunity.core.config as core_config
+        from contextunity.core.config import reset_core_config
 
-        core_config._core_config = None
+        reset_core_config()
         manifest = tmp_path / "contextunity.project.yaml"
         manifest.write_text("project:\n  id: test\n")
 
@@ -46,9 +46,9 @@ class TestFindManifestPath:
         assert result == str(manifest)
 
     def test_default_fallback(self, tmp_path, monkeypatch):
-        import contextunity.core.config as core_config
+        from contextunity.core.config import reset_core_config
 
-        core_config._core_config = None
+        reset_core_config()
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("CU_MANIFEST_PATH", raising=False)
         result = _find_manifest_path()

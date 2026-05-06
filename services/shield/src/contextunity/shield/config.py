@@ -1,9 +1,16 @@
+"""contextunity.shield service configuration."""
+
 from __future__ import annotations
 
 import os
 from enum import Enum
 
-from contextunity.core.config import SharedConfig, _read_credential, load_shared_config_from_env
+from contextunity.core.config import (
+    ServiceConfig,
+    _read_credential,
+    get_env,
+    load_service_config,
+)
 from pydantic import Field, field_validator
 
 
@@ -21,7 +28,7 @@ class EncryptionBackendType(str, Enum):
     PLAINTEXT = "plaintext"
 
 
-class ShieldConfig(SharedConfig):
+class ShieldConfig(ServiceConfig):
     """contextunity.shield service configuration."""
 
     # Secret Store Configuration
@@ -73,21 +80,24 @@ class ShieldConfig(SharedConfig):
 
 
 def load_shield_config() -> ShieldConfig:
-    """Load Shield configuration from environment variables."""
-    base_config = load_shared_config_from_env()
+    """Load Shield configuration from environment + YAML."""
+    from contextunity.core.config import _shared_env_kwargs
 
-    # Extend base config with Shield-specific fields
-    return ShieldConfig(
-        **base_config.model_dump(),
-        shield_secret_backend=os.getenv("SHIELD_SECRET_BACKEND", "env"),
-        shield_secret_dsn=os.getenv("SHIELD_SECRET_DSN", ""),
-        shield_encryption_backend=os.getenv("SHIELD_ENCRYPTION_BACKEND", "fernet"),
-        shield_encryption_key=_read_credential("shield_encryption_key", os.getenv("SHIELD_ENCRYPTION_KEY", "")),
-        shield_secret_acl_path=os.getenv("SHIELD_SECRET_ACL_PATH", ""),
-        shield_db_path=os.getenv("SHIELD_DB_PATH", "data/shield.db"),
-        shield_master_key=base_config.security.shield_master_key,
-        shield_audit_log_path=os.getenv("SHIELD_AUDIT_LOG_PATH", ""),
-    )
+    base = _shared_env_kwargs()
+
+    # Shield-specific env overrides
+    extra = {
+        "shield_secret_backend": get_env("SHIELD_SECRET_BACKEND", "env"),
+        "shield_secret_dsn": get_env("SHIELD_SECRET_DSN", ""),
+        "shield_encryption_backend": get_env("SHIELD_ENCRYPTION_BACKEND", "fernet"),
+        "shield_encryption_key": _read_credential("shield_encryption_key", os.getenv("SHIELD_ENCRYPTION_KEY", "")),
+        "shield_secret_acl_path": get_env("SHIELD_SECRET_ACL_PATH", ""),
+        "shield_db_path": get_env("SHIELD_DB_PATH", "data/shield.db"),
+        "shield_master_key": base["security"].shield_master_key,
+        "shield_audit_log_path": get_env("SHIELD_AUDIT_LOG_PATH", ""),
+    }
+
+    return load_service_config(ShieldConfig, "shield", extra_env=extra)
 
 
 __all__ = ["ShieldConfig", "load_shield_config", "SecretBackendType", "EncryptionBackendType"]

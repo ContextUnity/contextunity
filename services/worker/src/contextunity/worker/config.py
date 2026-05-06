@@ -1,71 +1,56 @@
 """
 Configuration for contextunity.worker.
 
-Single entry: .env is loaded only via this module (pydantic_settings env_file).
+Single entry: config loaded via load_service_config (env + YAML).
 All service code must use get_config(); do not use os.getenv for worker settings.
 """
 
 from typing import Optional
 
 from contextunity.core import get_contextunit_logger
-from pydantic import ConfigDict, Field
-from pydantic_settings import BaseSettings
+from contextunity.core.config import ServiceConfig, get_env, load_service_config
+from pydantic import Field
 
 
-class WorkerConfig(BaseSettings):
+class WorkerConfig(ServiceConfig):
     """Configuration for contextunity.worker.
 
-    Single entry: only this config loads .env (service's own). All code must use get_config().
+    Inherits from ServiceConfig (→ SharedConfig):
+    - temporal_host (from SharedConfig, env: TEMPORAL_HOST)
+    - brain_url (from SharedConfig, env: CU_BRAIN_GRPC_URL)
+
+    Worker-specific fields defined here.
     """
 
-    model_config = ConfigDict(
-        env_prefix="",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
-
     # Temporal
-    temporal_host: str = Field(
-        default="localhost:7233",
-        description="Temporal server address",
-    )
     temporal_namespace: str = Field(
         default="default",
         description="Temporal namespace",
     )
 
-    # Service endpoints (env names match start script / project .env)
-    brain_endpoint: str = Field(
-        default="localhost:50051",
-        description="contextunity.brain gRPC endpoint",
-        validation_alias="CU_BRAIN_GRPC_URL",
-    )
+    # Worker service
     worker_port: int = Field(
         default=50052,
         description="Worker gRPC port",
-        validation_alias="WORKER_PORT",
     )
     worker_instance_name: str = Field(
         default="default",
-        validation_alias="WORKER_INSTANCE_NAME",
     )
     worker_tenants: str = Field(
         default="",
-        validation_alias="WORKER_TENANTS",
     )
     worker_modules: str = Field(
         default="",
-        validation_alias="WORKER_MODULES",
     )
     worker_engine: str = Field(
         default="temporal",
         description="Execution engine: 'temporal' (default) or 'huey' (local)",
-        validation_alias="WORKER_ENGINE",
     )
 
-    # Logging
-    log_level: str = Field(default="INFO")
+    @property
+    def brain_endpoint(self) -> str:
+        """Alias for brain_url — backward compat for worker service code."""
+        return self.brain_url
 
 
 # Singleton
@@ -76,7 +61,23 @@ def get_config() -> WorkerConfig:
     """Get or create the global config instance (single entry for config/env)."""
     global _config
     if _config is None:
-        _config = WorkerConfig()
+        extra = {}
+        # Worker-specific env reads (not handled by SharedConfig)
+        if v := get_env("WORKER_PORT"):
+            try:
+                extra["worker_port"] = int(v)
+            except ValueError:
+                pass
+        if v := get_env("WORKER_INSTANCE_NAME"):
+            extra["worker_instance_name"] = v
+        if v := get_env("WORKER_TENANTS"):
+            extra["worker_tenants"] = v
+        if v := get_env("WORKER_MODULES"):
+            extra["worker_modules"] = v
+        if v := get_env("WORKER_ENGINE"):
+            extra["worker_engine"] = v
+
+        _config = load_service_config(WorkerConfig, "worker", extra_env=extra)
         _resolve_endpoints(_config)
     return _config
 
@@ -88,13 +89,13 @@ def _resolve_endpoints(cfg: WorkerConfig) -> None:
 
     logger = get_contextunit_logger(__name__)
 
-    cfg.brain_endpoint = resolve_service_endpoint(
+    cfg.brain_url = resolve_service_endpoint(
         "brain",
-        configured_host=cfg.brain_endpoint,
+        configured_host=cfg.brain_url,
         default_host="localhost:50051",
     )
 
-    logger.info("Worker service endpoints resolved: brain=%s", cfg.brain_endpoint)
+    logger.info("Worker service endpoints resolved: brain=%s", cfg.brain_url)
 
 
 __all__ = ["WorkerConfig", "get_config"]

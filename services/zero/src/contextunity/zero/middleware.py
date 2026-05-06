@@ -184,6 +184,6 @@ class PrivacyMiddleware:
         """Get combined stats."""
         return {
             "anonymizer": self._anonymizer.get_stats(),
-            "config_enabled": self._config.enabled,
+            "config_enabled": self._config.zero_enabled,
             "persona_enabled": self._config.persona_enabled,
         }

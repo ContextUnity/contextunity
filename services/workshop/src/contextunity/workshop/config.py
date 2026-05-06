@@ -1,12 +1,12 @@
-"""Workshop configuration — Pydantic settings for MCP server."""
+"""Workshop configuration — ServiceConfig-based for MCP server."""
 
 from __future__ import annotations
 
 import subprocess  # nosec B404 — used only for git root detection
 from pathlib import Path
 
+from contextunity.core.config import ServiceConfig, get_env, load_service_config
 from pydantic import Field
-from pydantic_settings import BaseSettings
 
 
 def _detect_monorepo_root() -> str:
@@ -23,7 +23,7 @@ def _detect_monorepo_root() -> str:
         return str(Path(__file__).resolve().parents[4])
 
 
-class WorkshopConfig(BaseSettings):
+class WorkshopConfig(ServiceConfig):
     """Workshop MCP server configuration.
 
     Environment variables:
@@ -33,28 +33,18 @@ class WorkshopConfig(BaseSettings):
         BRAIN_TENANT: Tenant ID for documentation storage in Brain (default: workshop)
     """
 
-    context_brain_url: str = Field(
-        default="localhost:50051",
-        alias="CU_BRAIN_GRPC_URL",
-        description="Brain gRPC endpoint",
-    )
     monorepo_root: str = Field(
         default_factory=_detect_monorepo_root,
-        alias="MONOREPO_ROOT",
         description="Path to ContextUnity monorepo root",
     )
     mcp_port: int = Field(
         default=8302,
-        alias="MCP_PORT",
         description="Port for streamable-http MCP transport",
     )
     brain_tenant: str = Field(
         default="workshop",
-        alias="BRAIN_TENANT",
         description="Tenant ID for documentation vectors in Brain",
     )
-
-    model_config = {"env_prefix": "", "case_sensitive": True, "extra": "ignore"}
 
     @property
     def monorepo_path(self) -> Path:
@@ -79,7 +69,23 @@ class WorkshopConfig(BaseSettings):
             return None
 
 
+def _load_workshop_config() -> WorkshopConfig:
+    """Load workshop config with env overrides."""
+    extra = {}
+    if v := get_env("MONOREPO_ROOT"):
+        extra["monorepo_root"] = v
+    if v := get_env("MCP_PORT"):
+        try:
+            extra["mcp_port"] = int(v)
+        except ValueError:
+            pass
+    if v := get_env("BRAIN_TENANT"):
+        extra["brain_tenant"] = v
+
+    return load_service_config(WorkshopConfig, "workshop", extra_env=extra)
+
+
 # Singleton — loaded once at import
-config = WorkshopConfig()
+config = _load_workshop_config()
 
 __all__ = ["WorkshopConfig", "config"]

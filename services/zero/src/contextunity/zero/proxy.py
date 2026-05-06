@@ -288,7 +288,7 @@ class ProxyService:
             "active_sessions": len(self._sessions),
             "total_requests": self._total_requests,
             "total_entities_masked": self._total_entities,
-            "config_enabled": self._config.enabled,
+            "config_enabled": self._config.zero_enabled,
             "encryption": "AES-256-GCM (ephemeral)",
         }
 

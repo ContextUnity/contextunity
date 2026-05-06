@@ -1,0 +1,28 @@
+# =============================================================================
+# ContextShield — shield.yaml.example
+# =============================================================================
+# Place in .contextunity/shield.yml (project) or /etc/contextunity/shield.yml (system).
+# Values here OVERRIDE .env for non-secret settings.
+# SECRETS (master keys, encryption keys) MUST stay in .env or systemd-creds.
+# See: packages/core/src/contextunity/core/config/loader.py
+# =============================================================================
+
+# ── Logging ──────────────────────────────────────────────────────────
+log_level: INFO
+
+# ── gRPC Server ──────────────────────────────────────────────────────
+# port: 50054
+# grpc_reuse_port: false
+
+# ── Shield-Specific ─────────────────────────────────────────────────
+# db_path: data/shield.db
+# audit_log_path: /var/log/shield/audit.jsonl
+
+# ── AI Firewall ──────────────────────────────────────────────────────
+# firewall_enabled: true
+
+# ── Token Revocation ─────────────────────────────────────────────────
+# revocation_key_prefix: "contextunity:revoked"
+
+# ── TLS ──────────────────────────────────────────────────────────────
+# tls_enabled: false
