@@ -80,13 +80,13 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
             # shield_key_name is auto-inferred from attenuated token permissions
             # in create_llm (lines 80-98 of registry/main.py)
             llm = registry.create_llm(model_name, config=None, **create_kwargs)
-        except Exception as e:
-            logger.exception("Node '%s' failed to create LLM '%s'", node_name, model_name)
+        except Exception as exc:
+            logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, model_name)
             raise LLMExecutionError(
-                message=f"Node '{node_name}' failed to create LLM '{model_name}': {e}",
+                message=f"Node '{node_name}' failed to create LLM.",
                 node_name=node_name,
                 model=model_name,
-            ) from e
+            ) from exc
 
         # Resolve prompt from config.
         # _resolve_prompt_refs writes prompt text to entry["config"]["{node_name}_prompt"],
@@ -261,11 +261,11 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
                     )
                 except RuntimeError:
                     pass
-                logger.exception(
+                logger.error_exc(
                     "Node '%s' LLM invocation failed (model=%s)", node_name, model_name
                 )
                 raise LLMExecutionError(
-                    message=f"Node '{node_name}' LLM invocation failed: {e}",
+                    message=f"Node '{node_name}' LLM invocation failed.",
                     node_name=node_name,
                     model=model_name,
                 ) from e
@@ -286,7 +286,7 @@ def make_llm_node(node_spec: dict, manifest_config: dict):
                     pass
                 logger.exception("Node '%s' unexpected LLM error (model=%s)", node_name, model_name)
                 raise LLMExecutionError(
-                    message=f"Node '{node_name}' unexpected LLM error: {e}",
+                    message=f"Node '{node_name}' unexpected LLM error.",
                     node_name=node_name,
                     model=model_name,
                 ) from e

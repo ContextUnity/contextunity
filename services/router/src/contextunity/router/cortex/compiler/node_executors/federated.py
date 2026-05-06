@@ -7,20 +7,17 @@ via the BiDi stream_executor_manager. Output is tagged as untrusted.
 from __future__ import annotations
 
 import asyncio
-import time
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import (
-    ContextUnityError,
     FederatedToolTimeout,
     GraphBuilderError,
     PlatformServiceError,
 )
 from contextunity.core.manifest.helpers import parse_tool_ref
-from langchain_core.callbacks import dispatch_custom_event
 
-from contextunity.router.cortex.events import BrainEvent
+from contextunity.router.cortex.compiler.node_executors.telemetry import with_tool_telemetry
 
 logger = get_contextunit_logger(__name__)
 
@@ -159,17 +156,13 @@ def make_federated_node(node_spec: dict, config: dict):
             tool_name,
         )
 
-        started_at = time.perf_counter()
-        try:
+        async def _execute():
             # Retry loop for connection-level errors.
-            # Two failure modes, unified into one path:
-            #   1. Exception: stream not registered yet (project reconnecting)
-            #   2. Dict result: SDK reports "{error: 'connection is closed'}"
             last_conn_error = ""
             for attempt in range(_CONN_RETRY_ATTEMPTS):
                 conn_error = ""
                 try:
-                    result = await asyncio.wait_for(
+                    res = await asyncio.wait_for(
                         manager.execute(
                             project_id=project_id,
                             tool_name=tool_name,
@@ -178,15 +171,15 @@ def make_federated_node(node_spec: dict, config: dict):
                         timeout=timeout,
                     )
                     # Check for connection-level error in result dict
-                    if isinstance(result, dict) and "error" in result and not result.get("rows"):
-                        msg = str(result["error"])
+                    if isinstance(res, dict) and "error" in res and not res.get("rows"):
+                        msg = str(res["error"])
                         if _is_connection_error(msg):
                             conn_error = msg
                 except (ConnectionError, PermissionError) as exc:
                     conn_error = str(exc)
 
                 if not conn_error:
-                    break
+                    return res
 
                 last_conn_error = conn_error
                 delay = _CONN_RETRY_DELAYS[min(attempt, len(_CONN_RETRY_DELAYS) - 1)]
@@ -211,56 +204,16 @@ def make_federated_node(node_spec: dict, config: dict):
                     tool_binding=tool_binding,
                 )
 
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            event_payload = {
-                "status": "ok",
-                "duration_ms": duration_ms,
-                "tool_kind": tool_kind,
-                "tool_binding": tool_binding,
-                "handler": node_meta.get("handler", tool_name),
-                "source": node_meta.get("source", "registry"),
-                "toolkit": node_meta.get("toolkit"),
-                "args": state.get("args") if hasattr(state, "get") else None,
-                "result": result,
-                "error": None,
-            }
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {"event": BrainEvent(type="tool_result", node=node_name, data=event_payload)},
-                )
-            except RuntimeError:
-                pass
+        try:
+            result = await with_tool_telemetry(
+                node_name=node_name,
+                tool_binding=tool_binding,
+                tool_kind=tool_kind,
+                node_meta=node_meta,
+                state=state,
+                execute_fn=_execute,
+            )
         except asyncio.TimeoutError as e:
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="tool_result",
-                            node=node_name,
-                            data={
-                                "status": "error",
-                                "duration_ms": duration_ms,
-                                "tool_kind": tool_kind,
-                                "tool_binding": tool_binding,
-                                "handler": node_meta.get("handler", tool_name),
-                                "source": node_meta.get("source", "registry"),
-                                "toolkit": node_meta.get("toolkit"),
-                                "args": state.get("args") if hasattr(state, "get") else None,
-                                "result": None,
-                                "error": {
-                                    "code": "timeout",
-                                    "message": f"Federated tool timed out after {timeout}s",
-                                    "retryable": True,
-                                },
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
             raise FederatedToolTimeout(
                 message=(
                     f"Node '{node_name}' federated tool '{tool_binding}' "
@@ -269,105 +222,6 @@ def make_federated_node(node_spec: dict, config: dict):
                 node_name=node_name,
                 tool_binding=tool_binding,
                 timeout_seconds=timeout,
-            ) from e
-        except FederatedToolTimeout:
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="tool_result",
-                            node=node_name,
-                            data={
-                                "status": "error",
-                                "duration_ms": duration_ms,
-                                "tool_kind": tool_kind,
-                                "tool_binding": tool_binding,
-                                "handler": node_meta.get("handler", tool_name),
-                                "source": node_meta.get("source", "registry"),
-                                "toolkit": node_meta.get("toolkit"),
-                                "args": state.get("args") if hasattr(state, "get") else None,
-                                "result": None,
-                                "error": {
-                                    "code": "timeout",
-                                    "message": "Federated tool timeout",
-                                    "retryable": True,
-                                },
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
-            raise
-        except PlatformServiceError as e:
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="tool_result",
-                            node=node_name,
-                            data={
-                                "status": "error",
-                                "duration_ms": duration_ms,
-                                "tool_kind": tool_kind,
-                                "tool_binding": tool_binding,
-                                "handler": node_meta.get("handler", tool_name),
-                                "source": node_meta.get("source", "registry"),
-                                "toolkit": node_meta.get("toolkit"),
-                                "args": state.get("args") if hasattr(state, "get") else None,
-                                "result": None,
-                                "error": {
-                                    "code": "platform_service_error",
-                                    "message": e.message,
-                                    "retryable": False,
-                                },
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
-            raise
-        except ContextUnityError:
-            raise
-        except Exception as e:
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            try:
-                dispatch_custom_event(
-                    "brain_event",
-                    {
-                        "event": BrainEvent(
-                            type="tool_result",
-                            node=node_name,
-                            data={
-                                "status": "error",
-                                "duration_ms": duration_ms,
-                                "tool_kind": tool_kind,
-                                "tool_binding": tool_binding,
-                                "handler": node_meta.get("handler", tool_name),
-                                "source": node_meta.get("source", "registry"),
-                                "toolkit": node_meta.get("toolkit"),
-                                "args": state.get("args") if hasattr(state, "get") else None,
-                                "result": None,
-                                "error": {
-                                    "code": "execution_error",
-                                    "message": str(e),
-                                    "retryable": False,
-                                },
-                            },
-                        )
-                    },
-                )
-            except RuntimeError:
-                pass
-            raise PlatformServiceError(
-                message=(f"Node '{node_name}' federated tool '{tool_binding}' execution failed"),
-                node_name=node_name,
-                tool_binding=tool_binding,
             ) from e
 
         # M2.6: Tag output as untrusted — federated source cannot be trusted
