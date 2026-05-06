@@ -63,6 +63,9 @@ FORBIDDEN_GETENV_PATTERNS = [
 # Files where config loading IS allowed (the config modules themselves)
 CONFIG_ALLOWLIST = {
     "config.py",
+    "factory.py",  # contextunity.core.config.factory (env → SharedConfig)
+    "env.py",  # contextunity.core.config.env (get_env, _read_credential)
+    "loader.py",  # contextunity.core.config.loader (file discovery, CU_*_CONFIG_FILE env)
     "settings.py",  # Django settings
     "guard.py",  # BOOTSTRAP EXCEPTION for CU_SHIELD_ENABLED
     "base.py",  # Pydantic base config classes
@@ -189,7 +192,7 @@ class TestNoSecurityConfigDuplication:
     """Ensure services don't re-define SharedSecurityConfig from scratch.
 
     Legitimate SecurityConfig names exist in:
-    - contextunity.core/config.py → SharedSecurityConfig (the canonical base)
+    - contextunity.core/config/models.py → SharedSecurityConfig (the canonical base)
     - contextunity.core/security.py → SecurityConfig (guard/interceptor dataclass, different purpose)
     - contextunity.brain/core/config/security.py → SecurityConfig (domain-specific policies)
 

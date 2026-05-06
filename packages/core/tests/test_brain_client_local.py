@@ -84,11 +84,11 @@ class TestBrainClientModeSelection:
 
     @pytest.fixture(autouse=True)
     def reset_core_config(self):
-        import contextunity.core.config
+        from contextunity.core.config import reset_core_config
 
-        contextunity.core.config._core_config = None
+        reset_core_config()
         yield
-        contextunity.core.config._core_config = None
+        reset_core_config()
 
     def test_default_mode_is_grpc(self, monkeypatch):
         """Without env or explicit arg, mode defaults to 'grpc'."""

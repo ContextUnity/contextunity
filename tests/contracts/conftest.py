@@ -11,12 +11,11 @@ from contextunity.core import ContextToken, TokenBuilder
 @pytest.fixture(autouse=True)
 def auth_env(monkeypatch):
     """Open-source auth: HMAC backend + project identity for signed metadata."""
-    from contextunity.core import config as core_config_module
-    from contextunity.core.config import get_core_config
+    from contextunity.core.config import get_core_config, reset_core_config
     from contextunity.core.sdk.identity import set_project_identity
     from contextunity.core.signing import HmacBackend, set_signing_backend
 
-    monkeypatch.setattr(core_config_module, "_core_config", None)
+    reset_core_config()
     monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
 
     config = get_core_config()

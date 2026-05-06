@@ -16,7 +16,6 @@ from .knowledge import get_knowledge_node_by_id, get_knowledge_nodes, get_knowle
 from .traces import (
     estimate_trace_cost,
     get_filter_options,
-    get_langfuse_url,
     get_related_episodes,
     get_session_traces,
     get_trace_by_id,
@@ -36,7 +35,6 @@ __all__ = [
     "get_knowledge_stats",
     "estimate_trace_cost",
     "get_filter_options",
-    "get_langfuse_url",
     "get_related_episodes",
     "get_session_traces",
     "get_trace_by_id",

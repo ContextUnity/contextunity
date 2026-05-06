@@ -19,8 +19,6 @@ class TestSharedConfig:
         config = SharedConfig()
         assert config.log_level == LogLevel.INFO
         assert config.redis_url is None
-        assert config.otel_enabled is False
-        assert config.otel_endpoint is None
         assert config.service_name is None
         assert config.service_version is None
         assert config.router_url == "localhost:50050"
@@ -34,15 +32,11 @@ class TestSharedConfig:
         config = SharedConfig(
             log_level=LogLevel.DEBUG,
             redis_url="redis://localhost:6379/0",
-            otel_enabled=True,
-            otel_endpoint="http://localhost:4318",
             service_name="test-service",
             service_version="1.0.0",
         )
         assert config.log_level == LogLevel.DEBUG
         assert config.redis_url == "redis://localhost:6379/0"
-        assert config.otel_enabled is True
-        assert config.otel_endpoint == "http://localhost:4318"
         assert config.service_name == "test-service"
         assert config.service_version == "1.0.0"
 
@@ -98,7 +92,6 @@ class TestLoadSharedConfigFromEnv:
         config = load_shared_config_from_env()
         assert config.log_level == LogLevel.INFO
         assert config.redis_url is None
-        assert config.otel_enabled is False
         assert config.router_url == "localhost:50050"
         assert config.brain_url == "localhost:50051"
         assert config.worker_url == "localhost:50052"
@@ -108,8 +101,6 @@ class TestLoadSharedConfigFromEnv:
         {
             "LOG_LEVEL": "DEBUG",
             "REDIS_URL": "redis://localhost:6379/0",
-            "OTEL_ENABLED": "true",
-            "OTEL_ENDPOINT": "http://localhost:4318",
             "SERVICE_NAME": "test-service",
             "SERVICE_VERSION": "1.0.0",
         },
@@ -120,25 +111,9 @@ class TestLoadSharedConfigFromEnv:
         config = load_shared_config_from_env()
         assert config.log_level == LogLevel.DEBUG
         assert config.redis_url == "redis://localhost:6379/0"
-        assert config.otel_enabled is True
-        assert config.otel_endpoint == "http://localhost:4318"
         assert config.service_name == "test-service"
         assert config.service_version == "1.0.0"
         assert config.service_version == "1.0.0"
-
-    @patch.dict(os.environ, {"OTEL_ENABLED": "1"}, clear=True)
-    def test_otel_enabled_variants(self) -> None:
-        """Test OTEL_ENABLED accepts various true values."""
-        for value in ("true", "1", "yes", "on"):
-            with patch.dict(os.environ, {"OTEL_ENABLED": value}, clear=True):
-                config = load_shared_config_from_env()
-                assert config.otel_enabled is True
-
-    @patch.dict(os.environ, {"OTEL_ENABLED": "false"}, clear=True)
-    def test_otel_enabled_false(self) -> None:
-        """Test OTEL_ENABLED false values."""
-        config = load_shared_config_from_env()
-        assert config.otel_enabled is False
 
 
 class TestProjectBootstrapConfig:

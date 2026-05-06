@@ -116,14 +116,6 @@ class RouterClient:
         if config.cu_platform:
             meta["platform"] = config.cu_platform
 
-        meta["langfuse_enabled"] = config.langfuse_enabled
-
-        if config.langfuse_project_id:
-            meta["langfuse_project_id"] = config.langfuse_project_id
-
-        if config.langfuse_host:
-            meta["langfuse_host"] = config.langfuse_host
-
         return meta
 
     async def execute_node(
@@ -348,14 +340,6 @@ class SyncRouterClient:
         meta: dict[str, Any] = {"tenant_id": get_tenant_id()}
         if config.cu_platform:
             meta["platform"] = config.cu_platform
-
-        meta["langfuse_enabled"] = config.langfuse_enabled
-
-        if config.langfuse_project_id:
-            meta["langfuse_project_id"] = config.langfuse_project_id
-
-        if config.langfuse_host:
-            meta["langfuse_host"] = config.langfuse_host
 
         return meta
 

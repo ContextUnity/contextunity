@@ -50,7 +50,7 @@ def generate(
     stream: Annotated[bool, typer.Option(help="Enable streaming output")] = True,
 ) -> None:
     """Quick smoke test for an LLM model."""
-    from contextunity.router.core.config import Config
+    from contextunity.router.core.config import get_core_config
     from contextunity.router.modules.models.registry import model_registry
     from contextunity.router.modules.models.types import (
         FinalTextEvent,
@@ -60,7 +60,7 @@ def generate(
     )
 
     async def _run() -> None:
-        cfg = Config.load()
+        cfg = get_core_config()
         try:
             llm = model_registry.create_llm(model, config=cfg)
         except Exception as e:
@@ -115,11 +115,11 @@ def test_multimodal(
 
             console.print(f"\n[bold cyan]## Testing {prov} ({model_key})[/bold cyan]")
 
-            from contextunity.router.core.config import Config
+            from contextunity.router.core.config import get_core_config
             from contextunity.router.modules.models.registry import model_registry
             from contextunity.router.modules.models.types import ImagePart, ModelRequest, TextPart
 
-            config = Config.load()
+            config = get_core_config()
             try:
                 llm = model_registry.create_llm(model_key, config=config)
             except Exception as e:

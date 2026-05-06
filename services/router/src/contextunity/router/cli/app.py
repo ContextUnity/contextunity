@@ -16,7 +16,6 @@ from rich.traceback import install as install_rich_traceback
 # Trigger builtin command discovery (side-effect imports that call register_command).
 from contextunity.router.cli import commands as _commands  # noqa: F401
 from contextunity.router.cli.registry import iter_commands
-from contextunity.router.core import Config, set_core_config
 from contextunity.router.core.registry import scan
 
 logger = get_contextunit_logger(__name__)
@@ -77,8 +76,15 @@ def cli(
         get_contextunit_logger(logger_name).setLevel(logging.WARNING)
 
     # Load layered config
-    cfg_obj = Config.load(str(config_path) if config_path else None)
-    set_core_config(cfg_obj)
+    if config_path:
+        from contextunity.router.core.config import load_config, set_core_config
+
+        cfg_obj = load_config(str(config_path))
+        set_core_config(cfg_obj)
+    else:
+        from contextunity.router.core.config import get_core_config
+
+        cfg_obj = get_core_config()
 
     # Plugin scanning
     for plugin_path in cfg_obj.plugins.paths or []:

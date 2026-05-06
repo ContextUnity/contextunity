@@ -14,17 +14,23 @@ from contextunity.core import ContextToken, TokenBuilder
 @pytest.fixture(autouse=True)
 def inproc_auth_env(monkeypatch: pytest.MonkeyPatch):
     """HMAC signing + project identity (matches contract smoke setup)."""
-    from contextunity.core import config as core_config_module
-    from contextunity.core.config import get_core_config
+    from contextunity.core.config import get_core_config, reset_core_config
     from contextunity.core.sdk.identity import set_project_identity
     from contextunity.core.signing import HmacBackend, set_signing_backend
 
-    monkeypatch.setattr(core_config_module, "_core_config", None)
+    reset_core_config()
     monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
 
     config = get_core_config()
     monkeypatch.setattr(config.security, "project_secret", "test-secret-1234")
     monkeypatch.setattr(config, "shield_url", "")
+
+    # In-process tests don't have Redis — disable revocation checks
+    from unittest.mock import AsyncMock as _AsyncMock
+
+    from contextunity.core.security.interceptors import ServicePermissionInterceptor
+
+    monkeypatch.setattr(ServicePermissionInterceptor, "_is_token_revoked", _AsyncMock(return_value=False))
     monkeypatch.setenv("CU_PROJECT_SECRET", "test-secret-1234")
 
     set_project_identity(project_id="test-project", tenant_id="test-project")

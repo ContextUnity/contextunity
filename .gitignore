@@ -58,3 +58,5 @@ build/
 .output/
 
 staticfiles/
+
+.pi-lens

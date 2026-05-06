@@ -8,19 +8,19 @@ dependencies = []
 
 [tool.uv.workspace]
 members = [
-    # packages (foundational libraries)
-    "packages/core",
-    "packages/cli",
-    # extensions (optional domain modules)
-    "extensions/django-grid",
-    # services (autonomous processes)
-    "services/brain",
-    "services/router",
-    "services/worker",
-    "services/shield",
-    "services/zero",
-    "services/view",
-    "services/workshop",
+  # packages (foundational libraries)
+  "packages/core",
+  "packages/cli",
+  # extensions (optional domain modules)
+  "extensions/django-grid",
+  # services (autonomous processes)
+  "services/brain",
+  "services/router",
+  "services/worker",
+  "services/shield",
+  "services/zero",
+  "services/view",
+  "services/workshop",
 ]
 
 [tool.uv.sources]
@@ -35,17 +35,17 @@ contextunity-workshop = { workspace = true }
 
 [dependency-groups]
 dev = [
-    "contextunity-core",
-    "contextunity-brain",
-    "contextunity-router",
-    "contextunity-worker",
-    "contextunity-shield",
-    "contextunity-zero",
-    "contextunity-view",
-    "contextunity-workshop",
-    "pytest>=8.0",
-    "pytest-asyncio>=0.23",
-    "ruff>=0.8",
+  "contextunity-core",
+  "contextunity-brain",
+  "contextunity-router",
+  "contextunity-worker",
+  "contextunity-shield",
+  "contextunity-zero",
+  "contextunity-view",
+  "contextunity-workshop",
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+  "ruff>=0.8",
 ]
 
 [tool.pytest.ini_options]
@@ -54,21 +54,33 @@ python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
 addopts = ["--import-mode=importlib"]
 markers = [
-    "contract: fast deterministic contract / smoke tests (no real service TCP)",
-    "inproc: strict in-process gRPC (real servicer + interceptor + SDK on localhost:0)",
-    "integration: optional cross-process or legacy integration (prefer contract/inproc)",
-    "integration_live: requires Postgres, Redis, or other real infra — not a default CI gate",
+  "contract: fast deterministic contract / smoke tests (no real service TCP)",
+  "inproc: strict in-process gRPC (real servicer + interceptor + SDK on localhost:0)",
+  "integration: optional cross-process or legacy integration (prefer contract/inproc)",
+  "integration_live: requires Postgres, Redis, or other real infra — not a default CI gate",
 ]
 
 [tool.ruff]
 target-version = "py313"
 line-length = 120
-exclude = [
-    "*_pb2.py",
-    "*_pb2_grpc.py",
-    "*/migrations/*",
-]
+exclude = ["*_pb2.py", "*_pb2_grpc.py", "*/migrations/*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
-ignore = ["E501"]  # Line length enforced by formatter
+ignore = ["E501"]             # Line length enforced by formatter
+
+[tool.pyright]
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+extraPaths = [
+  "packages/core/src",
+  "packages/cli/src",
+  "services/brain/src",
+  "services/router/src",
+  "services/worker/src",
+  "services/shield/src",
+  "services/zero/src",
+  "services/view/src",
+  "services/workshop/src",
+]

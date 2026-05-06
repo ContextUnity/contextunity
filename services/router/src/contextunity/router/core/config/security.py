@@ -1,5 +1,6 @@
 """Security configuration for contextunity.router."""
 
+from contextunity.core.config.models import SharedSecurityConfig
 from contextunity.core.permissions import Permissions
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +29,7 @@ class SecurityPoliciesConfig(BaseModel):
     )
 
 
-class SecurityConfig(BaseModel):
+class SecurityConfig(SharedSecurityConfig):
     """Security settings for contextunity.router.
 
     Security is always enforced — there is no toggle.

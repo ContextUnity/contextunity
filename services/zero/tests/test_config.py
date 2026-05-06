@@ -10,7 +10,7 @@ class TestZeroConfig:
         """Verify defaults are privacy-safe."""
         config = ZeroConfig()
 
-        assert config.enabled is False
+        assert config.zero_enabled is False
         assert config.anonymize_outbound is True
         assert config.restore_inbound is True
         assert config.persona_enabled is False
@@ -21,21 +21,24 @@ class TestZeroConfig:
     def test_env_prefix(self, monkeypatch):
         """Verify CU_ZERO_ env prefix works."""
         monkeypatch.setenv("CU_ZERO_ENABLED", "true")
-        monkeypatch.setenv("CU_ZERO_LOG_LEVEL", "DEBUG")
+        monkeypatch.setenv("LOG_LEVEL", "DEBUG")
         monkeypatch.setenv("CU_ZERO_DEFAULT_PERSONA", "professional")
 
-        config = ZeroConfig()
+        from contextunity.zero.config import reset_config
 
-        assert config.enabled is True
+        reset_config()
+        config = get_config()
+
+        assert config.zero_enabled is True
         assert config.log_level == "DEBUG"
         assert config.default_persona == "professional"
 
     def test_get_config_singleton(self):
         """Verify get_config returns singleton."""
-        import contextunity.zero.config as cfg
+        from contextunity.zero.config import reset_config
 
-        cfg._config = None
+        reset_config()
         c1 = get_config()
         c2 = get_config()
         assert c1 is c2
-        cfg._config = None  # cleanup
+        reset_config()  # cleanup
