@@ -15,6 +15,7 @@ Module structure::
 
 from .env import _read_credential, get_bool_env, get_env, set_env_default
 from .factory import (
+    ServiceConfigRegistry,
     _shared_env_kwargs,
     get_core_config,
     load_service_config,
@@ -41,6 +42,7 @@ __all__ = [
     "load_service_config",
     "get_core_config",
     "reset_core_config",
+    "ServiceConfigRegistry",
     "_shared_env_kwargs",
     # Env helpers
     "get_env",

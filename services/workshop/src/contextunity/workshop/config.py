@@ -5,7 +5,12 @@ from __future__ import annotations
 import subprocess  # nosec B404 — used only for git root detection
 from pathlib import Path
 
-from contextunity.core.config import ServiceConfig, get_env, load_service_config
+from contextunity.core.config import (
+    ServiceConfig,
+    ServiceConfigRegistry,
+    get_env,
+    load_service_config,
+)
 from pydantic import Field
 
 
@@ -59,33 +64,51 @@ class WorkshopConfig(ServiceConfig):
     def get_system_token(self):
         """Create a service identity token for Brain calls."""
         try:
+            from contextunity.core.permissions import Permissions
             from contextunity.core.tokens import mint_service_token
 
             return mint_service_token(
                 "contextunity.workshop",
-                permissions=("brain:read", "brain:write", "memory:read", "memory:write"),
+                permissions=(
+                    Permissions.BRAIN_READ,
+                    Permissions.BRAIN_WRITE,
+                    Permissions.MEMORY_READ,
+                    Permissions.MEMORY_WRITE,
+                ),
             )
         except ImportError:
             return None
 
 
-def _load_workshop_config() -> WorkshopConfig:
-    """Load workshop config with env overrides."""
+def load_config(config_path: str | None = None) -> WorkshopConfig:
+    """Load workshop config through the unified config loader."""
     extra = {}
     if v := get_env("MONOREPO_ROOT"):
         extra["monorepo_root"] = v
     if v := get_env("MCP_PORT"):
-        try:
-            extra["mcp_port"] = int(v)
-        except ValueError:
-            pass
+        extra["mcp_port"] = v
     if v := get_env("BRAIN_TENANT"):
         extra["brain_tenant"] = v
 
-    return load_service_config(WorkshopConfig, "workshop", extra_env=extra)
+    return load_service_config(
+        WorkshopConfig,
+        "workshop",
+        extra_env=extra,
+        config_path=config_path,
+    )
 
 
-# Singleton — loaded once at import
-config = _load_workshop_config()
+_registry = ServiceConfigRegistry(load_config)
 
-__all__ = ["WorkshopConfig", "config"]
+get_config = _registry.get
+reset_config = _registry.reset
+
+
+# Backward compatibility — `from contextunity.workshop.config import config`
+def __getattr__(name):
+    if name == "config":
+        return get_config()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["WorkshopConfig", "get_config", "load_config", "reset_config"]

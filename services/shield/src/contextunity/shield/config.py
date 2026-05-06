@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from enum import Enum
 
 from contextunity.core.config import (
     ServiceConfig,
+    ServiceConfigRegistry,
     _read_credential,
     get_env,
     load_service_config,
@@ -73,31 +73,45 @@ class ShieldConfig(ServiceConfig):
 
     @field_validator("shield_encryption_key")
     @classmethod
-    def validate_master_key(cls, v: str, info) -> str:
+    def validate_master_key(cls, v: str, _info) -> str:
         # We can implement basic validation here if needed
         # For now, allow empty string only if backend is plaintext or env (which doesn't use it)
         return v
 
 
-def load_shield_config() -> ShieldConfig:
-    """Load Shield configuration from environment + YAML."""
-    from contextunity.core.config import _shared_env_kwargs
-
-    base = _shared_env_kwargs()
-
-    # Shield-specific env overrides
+def load_config(config_path: str | None = None) -> ShieldConfig:
+    """Load shield config through the unified config loader."""
     extra = {
         "shield_secret_backend": get_env("SHIELD_SECRET_BACKEND", "env"),
         "shield_secret_dsn": get_env("SHIELD_SECRET_DSN", ""),
         "shield_encryption_backend": get_env("SHIELD_ENCRYPTION_BACKEND", "fernet"),
-        "shield_encryption_key": _read_credential("shield_encryption_key", os.getenv("SHIELD_ENCRYPTION_KEY", "")),
+        "shield_encryption_key": _read_credential(
+            "shield_encryption_key",
+            get_env("SHIELD_ENCRYPTION_KEY", ""),
+        ),
         "shield_secret_acl_path": get_env("SHIELD_SECRET_ACL_PATH", ""),
         "shield_db_path": get_env("SHIELD_DB_PATH", "data/shield.db"),
-        "shield_master_key": base["security"].shield_master_key,
+        "shield_master_key": _read_credential("shield_master_key", get_env("SHIELD_MASTER_KEY", "")),
         "shield_audit_log_path": get_env("SHIELD_AUDIT_LOG_PATH", ""),
     }
 
-    return load_service_config(ShieldConfig, "shield", extra_env=extra)
+    return load_service_config(ShieldConfig, "shield", extra_env=extra, config_path=config_path)
 
 
-__all__ = ["ShieldConfig", "load_shield_config", "SecretBackendType", "EncryptionBackendType"]
+_registry = ServiceConfigRegistry(load_config)
+
+get_config = _registry.get
+reset_config = _registry.reset
+
+# Backward compatibility
+load_shield_config = get_config
+
+__all__ = [
+    "ShieldConfig",
+    "get_config",
+    "load_config",
+    "load_shield_config",
+    "reset_config",
+    "SecretBackendType",
+    "EncryptionBackendType",
+]

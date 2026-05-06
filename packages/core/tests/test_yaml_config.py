@@ -18,9 +18,23 @@ from contextunity.core.config import (
     load_service_config,
     set_env_default,
 )
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 # ── Helpers & fixtures ───────────────────────────────────────────────
+
+
+class DemoModelsConfig(BaseModel):
+    """Nested demo model for merge regression tests."""
+
+    default_llm: str = "default-model"
+    fallback_llms: list[str] = Field(default_factory=list)
+
+
+class DemoRouterConfig(BaseModel):
+    """Nested demo router section for merge regression tests."""
+
+    port: int = 9000
+    tenants: list[str] = Field(default_factory=list)
 
 
 class DemoServiceConfig(ServiceConfig):
@@ -29,6 +43,8 @@ class DemoServiceConfig(ServiceConfig):
     demo_port: int = Field(default=9090)
     demo_name: str = Field(default="demo")
     demo_debug: bool = Field(default=False)
+    models: DemoModelsConfig = Field(default_factory=DemoModelsConfig)
+    router: DemoRouterConfig = Field(default_factory=DemoRouterConfig)
 
 
 @pytest.fixture()
@@ -247,6 +263,9 @@ class TestLoadConfigFile:
             log_level: DEBUG
             password: should-be-stripped
             api_key: should-be-stripped
+            openai:
+              api_key: nested-should-be-stripped
+              organization: safe-non-secret
             security:
               redis_secret_key: nope
             demo_port: 1234
@@ -258,6 +277,7 @@ class TestLoadConfigFile:
         assert result["demo_port"] == 1234
         assert "password" not in result
         assert "api_key" not in result
+        assert result["openai"] == {"organization": "safe-non-secret"}
         assert "security" not in result
 
     def test_secret_keys_stripped_toml(self, tmp_path: Path) -> None:
@@ -295,11 +315,11 @@ class TestLoadServiceConfig:
         assert cfg.log_level == "WARNING"
 
     @patch.dict(os.environ, {"LOG_LEVEL": "WARNING"}, clear=True)
-    def test_file_overrides_env(self) -> None:
+    def test_env_overrides_file(self) -> None:
         file_data = {"log_level": "ERROR", "demo_port": 5555}
         with patch(f"{_FACTORY}._read_service_file", return_value=file_data):
             cfg = load_service_config(DemoServiceConfig, "demo")
-        assert cfg.log_level == "ERROR"
+        assert cfg.log_level == "WARNING"
         assert cfg.demo_port == 5555
 
     @patch.dict(os.environ, {}, clear=True)
@@ -310,12 +330,49 @@ class TestLoadServiceConfig:
         assert cfg.demo_name == "from-extra"
 
     @patch.dict(os.environ, {}, clear=True)
-    def test_file_wins_over_extra_env(self) -> None:
+    def test_explicit_config_path(self, tmp_path: Path) -> None:
+        config_path = tmp_path / "explicit.yml"
+        config_path.write_text("demo_name: from-explicit\n", encoding="utf-8")
+
+        cfg = load_service_config(DemoServiceConfig, "demo", config_path=config_path)
+
+        assert cfg.demo_name == "from-explicit"
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_extra_env_wins_over_file(self) -> None:
         extra = {"demo_name": "from-extra"}
         file_data = {"demo_name": "from-file"}
         with patch(f"{_FACTORY}._read_service_file", return_value=file_data):
             cfg = load_service_config(DemoServiceConfig, "demo", extra_env=extra)
-        assert cfg.demo_name == "from-file"
+        assert cfg.demo_name == "from-extra"
+
+    @patch.dict(os.environ, {"CU_DEMO_DEFAULT_LLM": "env-model"}, clear=True)
+    def test_nested_overrides_deep_merge_without_wiping_siblings(self) -> None:
+        """Nested env/extra overrides preserve sibling keys in the same section."""
+        extra = {"models": {"fallback_llms": ["a", "b"]}}
+        with patch(f"{_FACTORY}._read_service_file", return_value={}):
+            cfg = load_service_config(
+                DemoServiceConfig,
+                "demo",
+                env_mappings={"CU_DEMO_DEFAULT_LLM": "models.default_llm"},
+                extra_env=extra,
+            )
+        assert cfg.models.default_llm == "env-model"
+        assert cfg.models.fallback_llms == ["a", "b"]
+
+    @patch.dict(os.environ, {"CU_DEMO_ROUTER_PORT": "1234"}, clear=True)
+    def test_dotted_extra_env_deep_merge_without_wiping_siblings(self) -> None:
+        """Dotted computed overrides do not replace the whole parent section."""
+        extra = {"router.tenants": ["tenant-a", "tenant-b"]}
+        with patch(f"{_FACTORY}._read_service_file", return_value={}):
+            cfg = load_service_config(
+                DemoServiceConfig,
+                "demo",
+                env_mappings={"CU_DEMO_ROUTER_PORT": "router.port"},
+                extra_env=extra,
+            )
+        assert cfg.router.port == 1234
+        assert cfg.router.tenants == ["tenant-a", "tenant-b"]
 
 
 # ── Environment helpers ──────────────────────────────────────────────

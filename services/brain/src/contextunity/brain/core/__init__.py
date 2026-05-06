@@ -22,6 +22,8 @@ from contextunity.brain.core.config import (
     get_bool_env,
     get_core_config,
     get_env,
+    load_config,
+    reset_core_config,
     set_core_config,
 )
 from contextunity.brain.core.config.base import set_env_default
@@ -44,6 +46,8 @@ __all__ = [
     "ContextUnit",
     "Config",
     "get_core_config",
+    "load_config",
+    "reset_core_config",
     "set_core_config",
     "get_env",
     "get_bool_env",

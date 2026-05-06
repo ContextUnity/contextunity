@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextunity.core.config import reset_core_config
-from contextunity.worker.config import WorkerConfig, get_config
+from contextunity.worker.config import WorkerConfig, get_config, reset_config
 
 
 class TestWorkerConfig:
@@ -25,9 +25,7 @@ class TestWorkerConfig:
 
     def test_custom_env_values(self, monkeypatch):
         """SharedConfig fields (temporal_host) loaded via load_service_config."""
-        import contextunity.worker.config as cfg
-
-        monkeypatch.setattr(cfg, "_config", None)
+        reset_config()
         reset_core_config()
 
         monkeypatch.setenv("TEMPORAL_HOST", "temporal.prod:7233")
@@ -42,9 +40,7 @@ class TestWorkerConfig:
 
     def test_worker_config_from_env(self, monkeypatch):
         """CU_BRAIN_GRPC_URL maps to brain_url (and brain_endpoint alias)."""
-        import contextunity.worker.config as cfg
-
-        monkeypatch.setattr(cfg, "_config", None)
+        reset_config()
         reset_core_config()
 
         monkeypatch.setenv("CU_BRAIN_GRPC_URL", "brain.remote:50051")
@@ -58,23 +54,19 @@ class TestWorkerConfig:
 class TestGetConfig:
     """Test get_config() singleton."""
 
-    def test_returns_singleton(self, monkeypatch):
-        import contextunity.worker.config as cfg
-
-        monkeypatch.setattr(cfg, "_config", None)
+    def test_returns_singleton(self):
+        reset_config()
         reset_core_config()
 
         c1 = get_config()
         c2 = get_config()
         assert c1 is c2
 
-    def test_reset_creates_new(self, monkeypatch):
-        import contextunity.worker.config as cfg
-
-        monkeypatch.setattr(cfg, "_config", None)
+    def test_reset_creates_new(self):
+        reset_config()
         reset_core_config()
 
         c1 = get_config()
-        monkeypatch.setattr(cfg, "_config", None)
+        reset_config()
         c2 = get_config()
         assert c1 is not c2

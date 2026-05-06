@@ -1,5 +1,6 @@
 """Security configuration for contextunity.brain."""
 
+from contextunity.core.config.models import SharedSecurityConfig
 from contextunity.core.permissions import Permissions
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -16,7 +17,7 @@ class SecurityPoliciesConfig(BaseModel):
     write_permission: str = Permissions.BRAIN_WRITE
 
 
-class SecurityConfig(BaseModel):
+class SecurityConfig(SharedSecurityConfig):
     """Security settings for contextunity.brain.
 
     Security is always enforced — there is no toggle.

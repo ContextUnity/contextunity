@@ -156,9 +156,9 @@ class ApiEmbedder:
 
     def __init__(self, model_name: str = "text-embedding-3-small"):
         self._model_name = model_name
-        from contextunity.brain.core.config.main import Config
+        from contextunity.brain.core.config import get_core_config
 
-        cfg = Config.load()
+        cfg = get_core_config()
         self._api_key = cfg.openai.api_key
         # Default to OpenAI, but allow overriding for local API providers (Ollama/vLLM)
         self._base_url = "https://api.openai.com/v1/embeddings"
@@ -175,9 +175,9 @@ class ApiEmbedder:
     @classmethod
     def get_instance(cls) -> "ApiEmbedder":
         if cls._instance is None:
-            from contextunity.brain.core.config.main import Config
+            from contextunity.brain.core.config import get_core_config
 
-            model = Config.load().openai.embedding_model or "text-embedding-3-small"
+            model = get_core_config().openai.embedding_model or "text-embedding-3-small"
             cls._instance = cls(model_name=model)
         return cls._instance
 
@@ -306,9 +306,9 @@ def get_embedder(config=None):
     redis_url = getattr(config, "redis_url", None) if config else None
     get_embedding_cache(redis_url=redis_url)
 
-    from contextunity.brain.core.config.main import Config
+    from contextunity.brain.core.config import get_core_config
 
-    brain_cfg = config or Config.load()
+    brain_cfg = config or get_core_config()
     embedder_type = brain_cfg.embedder_type.lower()
     openai_key = brain_cfg.openai.api_key
 

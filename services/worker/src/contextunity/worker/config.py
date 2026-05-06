@@ -5,10 +5,13 @@ Single entry: config loaded via load_service_config (env + YAML).
 All service code must use get_config(); do not use os.getenv for worker settings.
 """
 
-from typing import Optional
-
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import ServiceConfig, get_env, load_service_config
+from contextunity.core.config import (
+    ServiceConfig,
+    ServiceConfigRegistry,
+    get_env,
+    load_service_config,
+)
 from pydantic import Field
 
 
@@ -53,49 +56,46 @@ class WorkerConfig(ServiceConfig):
         return self.brain_url
 
 
-# Singleton
-_config: Optional[WorkerConfig] = None
-
-
-def get_config() -> WorkerConfig:
-    """Get or create the global config instance (single entry for config/env)."""
-    global _config
-    if _config is None:
-        extra = {}
-        # Worker-specific env reads (not handled by SharedConfig)
-        if v := get_env("WORKER_PORT"):
-            try:
-                extra["worker_port"] = int(v)
-            except ValueError:
-                pass
-        if v := get_env("WORKER_INSTANCE_NAME"):
-            extra["worker_instance_name"] = v
-        if v := get_env("WORKER_TENANTS"):
-            extra["worker_tenants"] = v
-        if v := get_env("WORKER_MODULES"):
-            extra["worker_modules"] = v
-        if v := get_env("WORKER_ENGINE"):
-            extra["worker_engine"] = v
-
-        _config = load_service_config(WorkerConfig, "worker", extra_env=extra)
-        _resolve_endpoints(_config)
-    return _config
-
-
-def _resolve_endpoints(cfg: WorkerConfig) -> None:
-    """Resolve service endpoints once at startup (env → Redis → defaults)."""
+def _resolve_endpoints(config: WorkerConfig) -> WorkerConfig:
+    """Return a config copy with runtime service endpoints resolved."""
 
     from contextunity.core.discovery import resolve_service_endpoint
 
     logger = get_contextunit_logger(__name__)
 
-    cfg.brain_url = resolve_service_endpoint(
+    brain_url = resolve_service_endpoint(
         "brain",
-        configured_host=cfg.brain_url,
+        configured_host=config.brain_url,
         default_host="localhost:50051",
     )
+    data = config.model_dump()
+    data["brain_url"] = brain_url
 
-    logger.info("Worker service endpoints resolved: brain=%s", cfg.brain_url)
+    logger.info("Worker service endpoints resolved: brain=%s", brain_url)
+    return WorkerConfig.model_validate(data)
 
 
-__all__ = ["WorkerConfig", "get_config"]
+def load_config(config_path: str | None = None) -> WorkerConfig:
+    """Load worker config through the unified config loader."""
+    extra = {}
+    if v := get_env("WORKER_PORT"):
+        extra["worker_port"] = v
+    if v := get_env("WORKER_INSTANCE_NAME"):
+        extra["worker_instance_name"] = v
+    if v := get_env("WORKER_TENANTS"):
+        extra["worker_tenants"] = v
+    if v := get_env("WORKER_MODULES"):
+        extra["worker_modules"] = v
+    if v := get_env("WORKER_ENGINE"):
+        extra["worker_engine"] = v
+
+    cfg = load_service_config(WorkerConfig, "worker", extra_env=extra, config_path=config_path)
+    return _resolve_endpoints(cfg)
+
+
+_registry = ServiceConfigRegistry(load_config)
+
+get_config = _registry.get
+reset_config = _registry.reset
+
+__all__ = ["WorkerConfig", "get_config", "load_config", "reset_config"]

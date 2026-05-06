@@ -12,10 +12,40 @@ from dataclasses import dataclass
 from typing import Any
 
 from contextunity.core.tokens import ContextToken, TokenBuilder
+from pydantic import BaseModel, ConfigDict, Field
 
-from contextunity.router.core.config import Config, FlowConfig, get_core_config
+from contextunity.router.core.config import Config, get_core_config
 from contextunity.router.core.interfaces import BaseConnector, BaseProvider, BaseTransformer
 from contextunity.router.core.registry import ComponentFactory, Registry
+
+
+class FlowConfig(BaseModel):
+    """Configuration for a specific data processing flow.
+
+    This is used by the flow manager to execute custom processing pipelines.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    # Flow identification
+    name: str = ""
+    description: str = ""
+
+    # Source configuration
+    source: str = ""  # e.g., "web", "file", "api"
+    source_params: dict[str, Any] = Field(default_factory=dict)
+
+    # Processing pipeline
+    logic: list[str] = Field(default_factory=list)  # Transformer names
+    logic_params: dict[str, Any] = Field(default_factory=dict)
+
+    # Sink configuration
+    sink: str = ""  # e.g., "vertex", "postgres"
+    sink_params: dict[str, Any] = Field(default_factory=dict)
+
+    # Execution controls
+    overwrite: bool = True
+    workers: int = 1
 
 
 @dataclass(frozen=True)

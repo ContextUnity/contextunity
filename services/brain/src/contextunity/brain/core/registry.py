@@ -64,10 +64,6 @@ class ComponentFactory:
 
         # Fallback to built-in providers
         providers = {
-            "vertex": (
-                "contextunity.brain.modules.providers.storage.vertex",
-                "VertexProvider",
-            ),
             "postgres": (
                 "contextunity.brain.modules.providers.storage.postgres.provider",
                 "PostgresProvider",

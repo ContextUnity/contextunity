@@ -86,6 +86,15 @@ def _read_service_file(service_name: str) -> dict[str, Any]:
     return {}
 
 
+def _strip_secrets(data: dict[str, Any]) -> None:
+    """Recursively remove secret-like keys from a dictionary."""
+    for key in list(data.keys()):
+        if key in _SECRET_KEYS:
+            data.pop(key, None)
+        elif isinstance(data[key], dict):
+            _strip_secrets(data[key])
+
+
 def _load_config_file(path: Path) -> dict[str, Any]:
     """Load a YAML or TOML file and return its top-level dict.
 
@@ -118,8 +127,7 @@ def _load_config_file(path: Path) -> dict[str, Any]:
         raise ConfigurationError(f"Config file must be a mapping, got {type(data).__name__}: {path}")
 
     # Strip secret keys — they must come from systemd-creds / env only
-    for key in _SECRET_KEYS:
-        data.pop(key, None)
+    _strip_secrets(data)
 
     return data
 

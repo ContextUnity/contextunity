@@ -6,10 +6,14 @@ No direct os.environ access — use ZeroConfig.
 
 from __future__ import annotations
 
-from contextunity.core.config import ServiceConfig, get_env, load_service_config
+from contextunity.core.config import (
+    ServiceConfig,
+    ServiceConfigRegistry,
+    get_bool_env,
+    get_env,
+    load_service_config,
+)
 from pydantic import Field
-
-__all__ = ["ZeroConfig", "get_config"]
 
 
 class ZeroConfig(ServiceConfig):
@@ -35,33 +39,30 @@ class ZeroConfig(ServiceConfig):
     audit_enabled: bool = Field(default=True, description="Log anonymization events")
 
 
-_config: ZeroConfig | None = None
+def load_config(config_path: str | None = None) -> ZeroConfig:
+    """Load zero config through the unified config loader."""
+    extra = {}
+    if (v := get_bool_env("CU_ZERO_ENABLED")) is not None:
+        extra["zero_enabled"] = v
+    if (v := get_bool_env("CU_ZERO_ANONYMIZE_OUTBOUND")) is not None:
+        extra["anonymize_outbound"] = v
+    if (v := get_bool_env("CU_ZERO_RESTORE_INBOUND")) is not None:
+        extra["restore_inbound"] = v
+    if (v := get_bool_env("CU_ZERO_PERSONA_ENABLED")) is not None:
+        extra["persona_enabled"] = v
+    if v := get_env("CU_ZERO_DEFAULT_PERSONA"):
+        extra["default_persona"] = v
+    if (v := get_bool_env("CU_ZERO_AUDIT_ENABLED")) is not None:
+        extra["audit_enabled"] = v
+    if v := get_env("CU_ZERO_SESSION_KEY_TTL_SECONDS"):
+        extra["session_key_ttl_seconds"] = v
+
+    return load_service_config(ZeroConfig, "zero", extra_env=extra, config_path=config_path)
 
 
-def get_config() -> ZeroConfig:
-    """Get or create the singleton ZeroConfig."""
-    global _config
-    if _config is None:
-        extra = {
-            "zero_enabled": get_env("CU_ZERO_ENABLED", "false"),
-            "anonymize_outbound": get_env("CU_ZERO_ANONYMIZE_OUTBOUND", "true"),
-            "restore_inbound": get_env("CU_ZERO_RESTORE_INBOUND", "true"),
-            "persona_enabled": get_env("CU_ZERO_PERSONA_ENABLED", "false"),
-            "default_persona": get_env("CU_ZERO_DEFAULT_PERSONA", "neutral"),
-            "audit_enabled": get_env("CU_ZERO_AUDIT_ENABLED", "true"),
-        }
-        # Convert string booleans
-        for key in ("zero_enabled", "anonymize_outbound", "restore_inbound", "persona_enabled", "audit_enabled"):
-            val = extra[key]
-            if isinstance(val, str):
-                extra[key] = val.lower() in ("true", "1", "yes", "on")
+_registry = ServiceConfigRegistry(load_config)
 
-        session_ttl = get_env("CU_ZERO_SESSION_KEY_TTL_SECONDS")
-        if session_ttl:
-            try:
-                extra["session_key_ttl_seconds"] = int(session_ttl)
-            except ValueError:
-                pass
+get_config = _registry.get
+reset_config = _registry.reset
 
-        _config = load_service_config(ZeroConfig, "zero", extra_env=extra)
-    return _config
+__all__ = ["ZeroConfig", "get_config", "load_config", "reset_config"]

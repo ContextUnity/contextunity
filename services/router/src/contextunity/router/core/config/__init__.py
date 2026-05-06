@@ -11,9 +11,9 @@ from .base import (
 # from .ingestion import RAGConfig
 from .main import (
     Config,
-    ConfigPaths,
-    FlowConfig,
     get_core_config,
+    load_config,
+    reset_core_config,
     set_core_config,
 )
 from .models import (
@@ -44,10 +44,10 @@ from .security import (
 __all__ = [
     # Main classes
     "Config",
-    "FlowConfig",
-    "ConfigPaths",
     # Main functions
     "get_core_config",
+    "load_config",
+    "reset_core_config",
     "set_core_config",
     # Base utilities
     "get_env",

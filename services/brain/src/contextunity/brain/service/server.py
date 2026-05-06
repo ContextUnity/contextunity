@@ -18,10 +18,10 @@ logger = get_contextunit_logger(__name__)
 
 
 async def serve():
-    """Start the gRPC server. Config: .env loaded only via Config.load() (single entry)."""
-    from contextunity.brain.core.config import Config
+    """Start the gRPC server."""
+    from contextunity.brain.core.config import get_core_config
 
-    Config.load()  # Load service .env once; port and rest from env
+    get_core_config()  # Load service config once; port and rest from env
     config = load_shared_config_from_env()
     setup_logging(config=config, service_name="contextunity.brain")
 
@@ -69,5 +69,5 @@ async def serve():
 
 
 if __name__ == "__main__":
-    # .env loaded in serve() via Config.load()
+    # .env loaded in serve() via get_core_config()
     asyncio.run(serve())
