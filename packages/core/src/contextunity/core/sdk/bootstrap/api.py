@@ -126,14 +126,6 @@ def _register_and_start_impl(
         raise ConfigurationError(f"Config validation failed: {str(e)}") from e
 
     resolved_secrets = config.resolve_secrets(manifest)
-
-    if manifest.router and manifest.router.policy and manifest.router.policy.langfuse:
-        lf = manifest.router.policy.langfuse
-        if lf.tracing_enabled is not None:
-            from contextunity.core.config import get_core_config
-
-            get_core_config().langfuse_enabled = lf.tracing_enabled
-
     generator = ArtifactGenerator(manifest)
     bundle = generator.generate_router_registration_bundle()
     worker_bindings = generator.generate_worker_bindings()

@@ -6,7 +6,6 @@ from datetime import datetime
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.authz import authorize, get_auth_context
-from contextunity.core.config import get_core_config
 from contextunity.core.exceptions import SecurityError, grpc_error_handler
 from contextunity.core.permissions import Permissions
 
@@ -698,22 +697,22 @@ class AdminService(admin_pb2_grpc.AdminServiceServicer):
             if not trace_id:
                 raise ValueError("trace_id is required")
 
-            # Langfuse URL construction
-            config = get_core_config()
-            langfuse_host = config.langfuse_host or "https://cloud.langfuse.com"
-            langfuse_project_id = config.langfuse_project_id or ""
+            from contextunity.view.data.brain_db.traces import get_trace_by_id
 
-            langfuse_url = ""
-            if langfuse_project_id:
-                langfuse_url = f"{langfuse_host}/project/{langfuse_project_id}/traces/{trace_id}"
-            elif langfuse_host:
-                langfuse_url = f"{langfuse_host}/traces/{trace_id}"
+            trace = get_trace_by_id(trace_id)
+            if not trace:
+                raise ValueError(f"Trace {trace_id} not found")
+
+            metadata = trace.get("metadata", {})
+            langfuse_url = metadata.get("langfuse_trace_url", "")
+            langfuse_trace_id = metadata.get("langfuse_trace_id", trace_id)
+            langfuse_host = metadata.get("langfuse_host", "")
 
             response_unit = ContextUnit(
                 payload={
                     "trace_id": trace_id,
                     "langfuse_url": langfuse_url,
-                    "langfuse_trace_id": trace_id,
+                    "langfuse_trace_id": langfuse_trace_id,
                     "langfuse_host": langfuse_host,
                 },
             )

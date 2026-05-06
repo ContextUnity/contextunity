@@ -3,7 +3,6 @@
 from typing import Any
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.config import get_core_config
 
 from .helpers import _estimate_cost, _format_row, _hours_to_interval, get_db_cursor
 from .schemas import TraceRow, TraceStats
@@ -204,18 +203,3 @@ def get_related_episodes(trace_id: str) -> list[TraceRow]:
     except Exception as e:
         logger.warning("Failed to read related episodes for trace %s: %s", trace_id, e)
         return []
-
-
-def get_langfuse_url(trace_id: str) -> str:
-    """Build Langfuse URL for a trace (if configured)."""
-    if not trace_id:
-        return ""
-
-    config = get_core_config()
-    host = config.langfuse_host or "https://cloud.langfuse.com"
-    project_id = config.langfuse_project_id or ""
-
-    clean_host = host.rstrip("/")
-    if project_id:
-        return f"{clean_host}/project/{project_id}/traces?peek={trace_id}"
-    return f"{clean_host}/traces?peek={trace_id}"

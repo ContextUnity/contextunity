@@ -94,15 +94,6 @@ class SharedConfig(BaseModel):
     )
 
     # Observability
-    otel_enabled: bool = Field(
-        default=False,
-        description="Enable OpenTelemetry tracing",
-    )
-    otel_endpoint: Optional[str] = Field(
-        default=None,
-        description="OpenTelemetry collector endpoint",
-    )
-
     service_name: Optional[str] = Field(
         default=None,
         description="Service name for observability (e.g., 'contextunity.brain', 'contextunity.router')",
@@ -114,18 +105,6 @@ class SharedConfig(BaseModel):
     cu_platform: Optional[str] = Field(
         default=None,
         description="ContextUnity platform identifier",
-    )
-    langfuse_enabled: bool = Field(
-        default=False,
-        description="Enable Langfuse OpenTelemetry tracing",
-    )
-    langfuse_project_id: Optional[str] = Field(
-        default=None,
-        description="Langfuse project ID",
-    )
-    langfuse_host: Optional[str] = Field(
-        default="https://cloud.langfuse.com",
-        description="Langfuse host URL",
     )
 
     # TLS configurations

@@ -50,12 +50,8 @@ def trace_detail(request, trace_id):
         # Model info from metadata
         meta = trace.get("metadata") or {}
 
-        # Langfuse URL — prefer pre-built URL from Router (has correct project_id),
-        # then try langfuse_trace_id from metadata, finally fall back to stripped UUID
+        # Langfuse URL — use pre-built URL from Router (has correct project_id)
         langfuse_url = meta.get("langfuse_trace_url", "")
-        if not langfuse_url:
-            lf_trace_id = meta.get("langfuse_trace_id") or trace_id.replace("-", "")
-            langfuse_url = brain_db.get_langfuse_url(lf_trace_id)
 
         # Extract metadata fields
         trace["model_key"] = meta.get("model_key", "")
